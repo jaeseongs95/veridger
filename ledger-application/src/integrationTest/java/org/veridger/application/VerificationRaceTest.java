@@ -45,7 +45,7 @@ class VerificationRaceTest {
                 () -> VerificationRuleTest.verify(s, checker, "FAIL", kind, id));
 
         Optional<ErrorCode> outcome = failing.commitBefore(() -> Expect.outcome(
-                () -> VerificationRuleTest.complete(s, path, kind, id, null)));
+                () -> VerificationRuleTest.complete(s, path, kind, id)));
 
         assertThat(outcome).contains(TransitionCode.VERIFICATION_REQUIRED);
         assertThat(VerificationRuleTest.state(s, kind, id)).isEqualTo(before);
@@ -60,7 +60,7 @@ class VerificationRaceTest {
         String id = VerificationRuleTest.target(s, kind);
         VerificationRuleTest.verify(s, "PASS", kind, id);
         HeldTransaction<Long> completing = HeldTransaction.start(s.ctx(),
-                () -> VerificationRuleTest.complete(s, path, kind, id, null));
+                () -> VerificationRuleTest.complete(s, path, kind, id));
 
         String checker = s.actorWith("verification_record");
         Optional<ErrorCode> outcome = completing.commitBefore(() -> Expect.outcome(

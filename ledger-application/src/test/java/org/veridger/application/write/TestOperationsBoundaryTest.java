@@ -529,20 +529,22 @@ class TestOperationsBoundaryTest {
         when(gateScopes.selectors(gateOwner)).thenReturn(List.of(new TestScopeRepository.Selector("P1", "ISSUE",
                 "ACME-I-0001", 1, "M1", TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", AUTHOR.value(), NOW)));
         when(gateScopes.members(gateOwner)).thenReturn(Set.of());
-        assertThatThrownBy(() -> testGate.waiverOf(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),
+        WriteContext agent = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR), new Reason("the work is done"),
+                new OperationKey("op-gate"));
+        assertThatThrownBy(() -> testGate.waiverOf(agent, HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),
                 IssueStatus.RESOLVED, null))
                 .satisfies(failedWith(TransitionCode.TESTS_INCOMPLETE, "issue", "ACME-I-0001", "members=0", "M1"));
         verify(gatePin).pin("P1", "M1");
 
         // Work without a scope blocks too: it names no milestone, so none is locked, and a waiver records none.
-        assertThatThrownBy(() -> testGate.waiverOf(HistoryEntity.ISSUE, "ACME-I-0002", ProjectId.of("P1"),
+        assertThatThrownBy(() -> testGate.waiverOf(agent, HistoryEntity.ISSUE, "ACME-I-0002", ProjectId.of("P1"),
                 IssueStatus.RESOLVED, null))
                 .isInstanceOfSatisfying(TransitionException.class, e -> {
                     assertThat(e.code()).isEqualTo(TransitionCode.TESTS_INCOMPLETE);
                     assertThat(e.args()).containsExactly("issue", "ACME-I-0002", "members=0", "-");
                     assertThat(e.details()).doesNotContainKey("milestone_id");
                 });
-        TestGate.Status waived = Objects.requireNonNull(testGate.waiverOf(HistoryEntity.ISSUE, "ACME-I-0002",
+        TestGate.Status waived = Objects.requireNonNull(testGate.waiverOf(agent, HistoryEntity.ISSUE, "ACME-I-0002",
                 ProjectId.of("P1"), IssueStatus.RESOLVED, "no test covers a text change"));
         assertThat(waived.milestoneId()).isNull();
         verifyNoMoreInteractions(gatePin);
@@ -550,7 +552,7 @@ class TestOperationsBoundaryTest {
         // A milestone that is gone (the pin finds nothing to lock) fails loudly instead of silently skipping Tier 9 lock.
         LookupException gone = new LookupException(LookupCode.NOT_FOUND, List.of("milestone", "M1"));
         org.mockito.Mockito.doThrow(gone).when(gatePin).pin("P1", "M1");
-        assertThatThrownBy(() -> testGate.waiverOf(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),
+        assertThatThrownBy(() -> testGate.waiverOf(agent, HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),
                 IssueStatus.RESOLVED, null))
                 .isSameAs(gone);
         org.mockito.Mockito.doNothing().when(gatePin).pin("P1", "M1");

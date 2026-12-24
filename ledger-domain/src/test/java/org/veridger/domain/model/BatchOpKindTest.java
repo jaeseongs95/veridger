@@ -34,14 +34,14 @@ class BatchOpKindTest {
         assertThat(BatchOpKind.TEST_TAG.allowedKeys()).containsExactlyInAnyOrder("project_id", "action", "code", "name",
                 "expected_version", "reason", "op");
         // The verification record op of a batch takes the arguments of ledger_record_verification, and both completion
-        // operations take the waiver reason of a completion without a passing record
+        // operations take the reason of work without a test case; the reasons of the owner have no key
         assertThat(BatchOpKind.RECORD_VERIFICATION.requiredKeys()).containsExactlyInAnyOrder("project_id", "targets",
                 "method_summary", "items", "result", "reason");
         assertThat(BatchOpKind.RECORD_VERIFICATION.allowedKeys()).containsExactlyInAnyOrder("project_id", "targets",
                 "method_summary", "items", "result", "reason", "performed_at", "environment", "attachment_ids", "op");
         assertThat(List.of(BatchOpKind.TRANSITION, BatchOpKind.RECORD_DELIVERABLE)).allSatisfy(kind -> {
-            assertThat(kind.allowedKeys()).contains("verification_waived_reason");
-            assertThat(kind.requiredKeys()).doesNotContain("verification_waived_reason");
+            assertThat(kind.allowedKeys()).contains("tests_waived_reason").doesNotContain("verification_waived_reason", "rules_waived_reason");
+            assertThat(kind.requiredKeys()).doesNotContain("tests_waived_reason");
         });
         assertThat(BatchOpKind.SAVE.requiredKeys()).containsExactlyInAnyOrder("entity", "fields", "reason");
         assertThat(BatchOpKind.SAVE.allowedKeys()).containsExactlyInAnyOrder("entity", "fields", "reason", "id",

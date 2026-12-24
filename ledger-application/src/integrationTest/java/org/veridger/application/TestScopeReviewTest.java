@@ -20,6 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.history.Change;
 import org.veridger.application.read.TestReadService;
@@ -190,7 +191,7 @@ class TestScopeReviewTest {
         assertThat(Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                 new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED", Scenario.REASON,
                         Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null, null)),
-                TransitionCode.TESTS_INCOMPLETE).args()).anyMatch(arg -> String.valueOf(arg).contains("members=0"));
+                TransitionCode.TESTS_INCOMPLETE).args()).anyMatch(arg -> arg.contains("members=0"));
 
         // Removed test_plan entity is rejected on ledger_review
         var badEntity = Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.REVIEWER,
@@ -355,12 +356,9 @@ class TestScopeReviewTest {
         scope(s, add(s, task, null, "TAG", "c"));
         passAndFail(s, List.of("c::one"), List.of("c::two"));
 
-        // Complete the task with a test waiver while c::two is FAIL
-        TransitionResult completed = s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED",
-                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null,
-                        "Temporary waiver pending fixture repair"));
-        assertThat(completed.to()).isEqualTo("COMPLETED");
+        // the owner completes the task while c::two fails
+        s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), "task", task, s.task(task).version(),
+                "COMPLETED", Scenario.REASON, null, "Temporary waiver pending fixture repair");
 
         // While COMPLETED (unverified), excluding failing c::two must STILL be refused
         var blocked = Expect.failure(() -> scope(s, exclude(s, task, "c::two")),
@@ -369,7 +367,7 @@ class TestScopeReviewTest {
 
         // After reviewer verifies the task, terminal VERIFIED state is no longer protected
         TransitionResult verified = s.bean(ReviewService.class).review(Scenario.REVIEWER,
-                new TransitionCommand(Scenario.uuid(), "task", task, completed.version(), "VERIFIED", Scenario.REASON,
+                new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "VERIFIED", Scenario.REASON,
                         Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null));
         assertThat(verified.to()).isEqualTo("VERIFIED");
         TestScopeResult afterVerify = scope(s, exclude(s, task, "c::two"));

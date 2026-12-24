@@ -343,8 +343,8 @@ class AdminScreensAndServicesBoundaryTest {
         ItemStatusService itemStatus = new ItemStatusService(consoleTransitions);
         OwnerIdentity owner = OwnerIdentity.of("token:owner");
         itemStatus.change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v");
-        verify(consoleTransitions).change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v", null);
-        assertThat(itemStatus.changeWithRuleWarning(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null))
+        verify(consoleTransitions).change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v", null, null);
+        assertThat(itemStatus.changeWithRuleWarning(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null, null, null))
                 .isEmpty();
 
         // ProjectService: values-only edit (fields == false, values == true), fields+values, fields-only, and no-op

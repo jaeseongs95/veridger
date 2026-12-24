@@ -150,8 +150,8 @@ class WorkRulePurposeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0112")
     @Test
-    @DisplayName("work reported without the check of a rule says so, with the reason that was given")
-    void aWaivedRuleStaysVisible() {
+    @DisplayName("only the owner completes work without the check of a rule, and the work says so with the reason of the owner")
+    void onlyTheOwnerGoesPastARule() {
         String project = projectWithRule("waived", "CHECK");
         Session agent = agent(project);
         confirm(agent, rules(agent));
@@ -159,12 +159,14 @@ class WorkRulePurposeTest {
         String reason = "There is no cart in this part of the shop";
         agent.checks(Unit.TASK, task, "PASS");
 
-        agent.delivers(Unit.TASK, task, Map.of("attachment_id", agent.evidence("The change"), "rules_waived_reason", reason)).data();
+        agent.delivers(Unit.TASK, task, Map.of("attachment_id", agent.evidence("The change"), "rules_waived_reason", reason)).refusal();
+        assertUnchecked(agent, Unit.TASK, task);
 
-        JsonNode reported = agent.history(task).valueStream().filter(entry -> entry.path("to_state").asString("").equals("COMPLETED"))
-                .findFirst().orElseThrow();
+        ledger.owner().completes(task, agent.version(task), List.of(new Input("rulesWaivedReason", reason)));
+
+        JsonNode reported = agent.completion(task);
         assertThat(reported.path("changes").path("rules_waived").get(1).asString()).isEqualTo(reason);
-        assertThat(reported.path("author_id").asString()).isEqualTo(agent.author());
+        assertThat(reported.path("author_id").asString()).isEqualTo("user:owner");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0113")

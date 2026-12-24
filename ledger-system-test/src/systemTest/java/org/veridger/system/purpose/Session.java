@@ -145,6 +145,12 @@ record Session(InstalledProduct product, String vendor, String id, String projec
         return Map.of("entity", unit.token(), "id", record, "expected_version", version(record), "to", state, "reason", REASON);
     }
 
+    /** The entry of the history that completed the task. */
+    JsonNode completion(String task) {
+        return history(task).valueStream().filter(entry -> entry.path("to_state").asString("").equals("COMPLETED")).findFirst()
+                .orElseThrow();
+    }
+
     /** The history of one record from its first entry on. */
     JsonNode history(String record) {
         return does("ledger_history", Map.of("entity_id", record, "include_before", true)).path("items");

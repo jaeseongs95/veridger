@@ -245,8 +245,7 @@ public final class Scenario {
         }
         return new RecordDeliverableCommand(c.operationKey(), c.targetEntity(), c.targetId(), c.kind(),
                 c.deliverableRef(), c.reason(), c.location(), c.summary(), c.checkRef(), c.checkResult(), c.checkedAt(),
-                c.markDone(), archivedAttachment(actor), c.verificationWaivedReason(), c.testsWaivedReason(),
-                c.rulesWaivedReason());
+                c.markDone(), archivedAttachment(actor), c.testsWaivedReason());
     }
 
     public RecordCaseCommand withEvidence(@Nullable String actor, RecordCaseCommand c) {

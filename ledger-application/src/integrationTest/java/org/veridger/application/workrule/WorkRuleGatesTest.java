@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -16,6 +17,7 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
+import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
@@ -57,6 +59,7 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleText;
 import org.veridger.testing.TestOwners;
@@ -165,8 +168,8 @@ class WorkRuleGatesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8882")
     @Test
-    @DisplayName("CHECK gate enforces MUST+BEFORE_COMPLETE via VER rule_id/ver_no, same-batch VER, waivers, NA actual, issue_rule link, and owner override")
-    void checkGateVerificationWaiverAndConsoleOverride(Scenario s) {
+    @DisplayName("CHECK gate enforces MUST+BEFORE_COMPLETE via VER rule_id/ver_no, same-batch VER, NA actual and issue_rule link")
+    void checkGateNeedsEveryRequiredRule(Scenario s) {
         WorkRuleWriteService ruleWrites = s.bean(WorkRuleWriteService.class);
         WorkRuleReadService read = s.bean(WorkRuleReadService.class);
         SaveService saves = s.bean(SaveService.class);
@@ -257,42 +260,21 @@ class WorkRuleGatesTest {
                         List.of(new ItemInput("rule v2", "ran", "ok", "ok", "PASS", mustRule.ruleId())),
                         "PASS", Scenario.REASON, null, null, List.of()),
                 new BatchOpInput.Transition("task", task2.id(), 2L, "COMPLETED", Scenario.REASON,
-                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null, null)));
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER))));
         assertThat(sameBatch.results()).hasSize(2);
 
-        // Waiver path: rules_waived_reason allows completion and records immutable work_rule_waiver
+        // A deliverable that finishes its issue goes through the same gate
         SaveResult issue = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, null, Fields.of(s.issueFields("Waived issue")), Scenario.REASON));
+                new SaveCommand(Scenario.uuid(), "issue", null, null, Fields.of(s.issueFields("Delivered issue")), Scenario.REASON));
         verifications.recordVerification(Scenario.REVIEWER, new RecordVerificationCommand(Scenario.uuid(), s.projectId(),
                 List.of(new TargetInput("issue", issue.id())), "general ver",
                 List.of(new ItemInput("general", "ran", "ok", "ok", "PASS", null)),
                 "PASS", Scenario.REASON, null, null, List.of()));
-        // Deliverable with mark_done=true without waiver -> RULES_UNCHECKED
-        String authorAtt = s.archivedAttachment(Scenario.AUTHOR);
         assertThatThrownBy(() -> deliverables.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
                 "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON, "repo", "summary",
-                null, null, null, true, authorAtt, null, null, null)))
+                null, null, null, true, s.archivedAttachment(Scenario.AUTHOR))))
                 .isInstanceOfSatisfying(TransitionException.class,
                         e -> assertThat(e.code()).isEqualTo(TransitionCode.RULES_UNCHECKED));
-
-        String waiverKey = Scenario.uuid();
-        deliverables.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(waiverKey,
-                "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON, "repo", "summary",
-                null, null, null, true, authorAtt, null, null, "Emergency hotfix waived by release lead"));
-        assertThat(s.bean(WorkRuleReadRepository.class).waiversOfTarget(DeliverableTarget.ISSUE, issue.id()))
-                .singleElement()
-                .satisfies(w -> {
-                    assertThat(w.targetId()).isEqualTo(issue.id());
-                    assertThat(w.reason()).isEqualTo("Emergency hotfix waived by release lead");
-                    assertThat(w.missingRules()).contains(mustRule.ruleId());
-                });
-
-        // Replaying same operationKey with DIFFERENT rules_waived_reason -> OPERATION_CONFLICT
-        assertThatThrownBy(() -> deliverables.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(waiverKey,
-                "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON, "repo", "summary",
-                null, null, null, true, authorAtt, null, null, "Different waiver reason text")))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.OPERATION_CONFLICT));
 
         // issue_rule link add/remove works for effective rule, rejects unknown rule
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_rule", issue.id(), mustRule.ruleId(),
@@ -302,18 +284,6 @@ class WorkRuleGatesTest {
         assertThatThrownBy(() -> links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_rule",
                 issue.id(), s.code() + "-R-9999", Scenario.REASON, false)))
                 .satisfies(refusal("b", ValidationReason.WORK_RULE_NOT_APPLICABLE, s.code() + "-R-9999"));
-
-        // Owner console transition is non-blocking and logs RULE_GATE_OVERRIDE
-        SaveResult ownerTask = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Owner override task")),
-                        Scenario.REASON));
-        transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", ownerTask.id(),
-                1L, "ACTIVE", Scenario.REASON, null, null, null, null));
-        s.bean(ConsoleTransitionService.class).change(TestOwners.OWNER, Scenario.uuid(), "task", ownerTask.id(), 2L,
-                "COMPLETED", "Owner completes via admin console", "Owner waives verification");
-        assertThat(s.bean(OwnerAuditRepository.class).findByActorOrderById(TestOwners.OWNER.value()))
-                .anyMatch(a -> a.operation() == OwnerAction.RULE_GATE_OVERRIDE
-                        && a.subject().contains(ownerTask.id()));
 
         // Closed RULES_ENFORCEMENT group and reserved RELATION_KIND/issue_rule rejected
         CommonCodeService codes = s.bean(CommonCodeService.class);
@@ -329,5 +299,43 @@ class WorkRuleGatesTest {
                 "issue_rule", "규칙", "Rule", null, null, 99, CodeState.ACTIVE.name()),
                 TestOwners.OWNER))
                 .satisfies(refusal("code", ValidationReason.RESERVED_LINK_TOKEN, "issue_rule"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10067")
+    @Test
+    @DisplayName("work whose verification did not check a required rule is completed only by the owner, who gives a reason; the reason stays with the completion")
+    void onlyTheOwnerGoesPastAnUncheckedRule(Scenario s) {
+        s.requireVerification();
+        setEnforce(s, "CHECK");
+        DraftItemView rule = addAndPublishRule(s, "MUST", List.of("BEFORE_COMPLETE"), "Check tests", "Verify full suite");
+        ackBoth(s, s.bean(WorkRuleReadService.class), s.bean(WorkRuleWriteService.class));
+        SaveResult task = s.newTask("work with an unchecked rule");
+        s.bean(RecordVerificationService.class).recordVerification(Scenario.AUTHOR, new RecordVerificationCommand(
+                Scenario.uuid(), s.projectId(), List.of(new TargetInput("task", task.id())), "checked in general",
+                List.of(new ItemInput("general check", "ran", "pass", "passed", "PASS", null)),
+                "PASS", Scenario.REASON, null, null, List.of()));
+        long version = s.task(task.id()).version();
+        String reason = "The release lead accepts it without the check";
+
+        Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(
+                Scenario.uuid(), "task", task.id(), version, "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                s.archivedAttachment(Scenario.AUTHOR), null, null, reason)), TransitionCode.RULES_UNCHECKED);
+        Expect.fails(() -> completeAsOwner(s, task.id(), version, null), TransitionCode.RULES_UNCHECKED);
+        assertThat(s.task(task.id()).version()).isEqualTo(version);
+
+        completeAsOwner(s, task.id(), version, reason);
+        assertThat(s.task(task.id()).state()).isEqualTo(TaskState.COMPLETED);
+        assertThat(s.bean(WorkRuleReadRepository.class).waiversOfTarget(DeliverableTarget.TASK, task.id()))
+                .singleElement().satisfies(w -> {
+                    assertThat(w.reason()).isEqualTo(reason);
+                    assertThat(w.missingRules()).contains(rule.ruleId());
+                });
+        assertThat(s.bean(OwnerAuditRepository.class).findByActorOrderById(TestOwners.OWNER.value()))
+                .anyMatch(a -> a.operation() == OwnerAction.RULE_GATE_OVERRIDE && a.subject().contains(task.id()));
+    }
+
+    private static void completeAsOwner(Scenario s, String task, long version, @Nullable String rulesWaiver) {
+        s.bean(ConsoleTransitionService.class).change(TestOwners.OWNER, Scenario.uuid(), "task", task, version,
+                "COMPLETED", Scenario.REASON, null, null, rulesWaiver);
     }
 }

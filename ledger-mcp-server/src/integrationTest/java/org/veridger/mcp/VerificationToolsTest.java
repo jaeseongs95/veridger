@@ -3,6 +3,7 @@
 package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.Arrays;
 import java.util.List;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
@@ -26,6 +28,7 @@ import org.veridger.mcp.tool.VerificationItem;
 import org.veridger.mcp.tool.VerificationOutputs;
 import org.veridger.mcp.tool.VerificationTarget;
 import org.veridger.mcp.tool.WriteOutputs;
+import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -108,9 +111,14 @@ class VerificationToolsTest {
         assertThat(projects.get("items").get(0).get("verification_required").asBoolean()).isTrue();
     }
 
+    private static void assertUnknownArgument(ToolError refused, String path) {
+        assertThat(refused.issues()).extracting(ToolError.Issue::path, ToolError.Issue::reason)
+                .containsExactly(tuple(path, "is not a known argument"));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0694")
     @Test
-    @DisplayName("VER-37: a batch records a failed check before a transition of the same task and is refused; a waiver reason completes the task, and the list shows the waived completion")
+    @DisplayName("VER-37: a batch records a failed check before a transition of the same task and is refused; no tool takes a reason in place of the check, and the completion that the owner makes for a reason is in the list")
     void batchAndWaiver(McpSession session, Scenario scenario) {
         scenario.requireVerification();
         String task = session.ok("ledger_task_save", Calls.TaskSave.create(scenario.projectId(), "task", Scenario.AUTHOR),
@@ -125,22 +133,34 @@ class VerificationToolsTest {
                 .with("operationKey", UUID.randomUUID().toString()).with("_hostAttestation", Scenario.AUTHOR));
         assertThat(refused.code()).isEqualTo("VERIFICATION_REQUIRED");
 
-        WriteOutputs.Transitioned done = session.ok("ledger_transition",
-                Args.from(session.mapper(), Calls.Transition.of("task", task, 1, "COMPLETED", Scenario.AUTHOR))
-                        .with("attachment_id", attachment).with("verification_waived_reason", "No bench this week."),
-                WriteOutputs.Transitioned.class);
-        assertThat(done.to()).isEqualTo("COMPLETED");
+        Args single = Args.from(session.mapper(), Calls.Transition.of("task", task, 1, "COMPLETED", Scenario.AUTHOR))
+                .with("attachment_id", attachment);
+        Args deliverable = Args.from(session.mapper(), Calls.RecordDeliverable.ofIssue(task, "rev-reason", Scenario.AUTHOR))
+                .with("target_entity", "task")
+                .with("attachment_id", attachment);
+        for (String reason : List.of("verification_waived_reason", "rules_waived_reason")) {
+            assertUnknownArgument(session.failed("ledger_transition", single.with(reason, "No bench this week.")), reason);
+            assertUnknownArgument(session.failed("ledger_record_deliverable", deliverable.with(reason, "No bench this week.")),
+                    reason);
+            assertUnknownArgument(session.failed("ledger_batch", Args.of()
+                    .with("ops", List.of(move.with(reason, "No bench this week.")))
+                    .with("operationKey", UUID.randomUUID().toString()).with("_hostAttestation", Scenario.AUTHOR)),
+                    "ops[0]." + reason);
+        }
+
+        long completed = scenario.bean(ConsoleTransitionService.class).change(TestOwners.OWNER, UUID.randomUUID().toString(),
+                "task", task, 1L, "COMPLETED", "The owner takes the work as it is", "No bench this week.").historyId();
         VerificationOutputs.Page waived = session.ok("ledger_verifications", Args.of().with("project", scenario.projectId())
                 .with("show", "WAIVED"), VerificationOutputs.Page.class);
         assertThat(waived.items()).singleElement().satisfies(row -> {
             assertThat(row.kind()).isEqualTo("waiver");
             assertThat(row.reason()).isEqualTo("No bench this week.");
-            assertThat(row.historyId()).isEqualTo(done.historyId());
+            assertThat(row.historyId()).isEqualTo(completed);
         });
         ReadOutputs.Task detail = session.ok("ledger_task", Args.of().with("id", task), ReadOutputs.Task.class);
         assertThat(Objects.requireNonNull(detail.verification()).waivers()).singleElement().satisfies(waiver -> {
             assertThat(waiver.reason()).isEqualTo("No bench this week.");
-            assertThat(waiver.historyId()).isEqualTo(done.historyId());
+            assertThat(waiver.historyId()).isEqualTo(completed);
             assertThat(waiver.toState()).isEqualTo("COMPLETED");
         });
 

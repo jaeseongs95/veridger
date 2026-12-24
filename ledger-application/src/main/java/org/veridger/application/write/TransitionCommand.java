@@ -5,9 +5,10 @@ package org.veridger.application.write;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Moves an issue, specification, task, or milestone criterion to another state. {@code verificationWaivedReason} completes an
- * issue or task without a passing verification record in a project that requires one (see {@link VerificationGate}), and
- * {@code testsWaivedReason} without a met test scope in a project whose test gate is on (see {@link TestGate}).
+ * Moves an issue, specification, task, or milestone criterion to another state. {@code testsWaivedReason} says why an issue or
+ * task without a test case is complete ({@link TestGate}). The owner at the admin console can also complete one whose cases are
+ * not met, one without a passing verification record ({@code verificationWaivedReason}, {@link VerificationGate}) and one whose
+ * required work rules were not checked ({@code rulesWaivedReason}, {@link WorkRuleCheckGate}); from anyone else these are refused.
  */
 public record TransitionCommand(String operationKey, @Nullable String entity, @Nullable String id,
         @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason, @Nullable String evidenceUri,

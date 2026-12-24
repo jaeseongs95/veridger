@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -148,13 +149,6 @@ class WriteOpsBoundaryTest {
         List<WriteResult> flushed = buffer.flush(mock(IdAllocator.class), mock(IssueCaseRepository.class),
                 historyWriter, receipts);
         assertThat(flushed).containsExactly(caseSaveRes, syncRes, runRes, propRes, ackRes, decRes, pubRes);
-
-        // BatchOpInput.RecordDeliverable 14-arg constructor defaults rulesWaivedReason to null
-        BatchOpInput.RecordDeliverable rd = new BatchOpInput.RecordDeliverable(
-                "issue", "P1-I-1", "CODE_PATCH", "ref-1", "reason", null, "summary", null, null, null,
-                true, null, null, "tests-waived");
-        assertThat(rd.rulesWaivedReason()).isNull();
-        assertThat(rd.testsWaivedReason()).isEqualTo("tests-waived");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1061")
@@ -202,7 +196,7 @@ class WriteOpsBoundaryTest {
                 ValidationReason.MUST_BE_EXACTLY_ONE_OF, "issue");
         when(op.runAsConsole(any())).thenThrow(unknownEntity);
         assertThatThrownBy(() -> service.change(OwnerIdentity.of("token:owner"), "op-1", "not_stateful",
-                "X-1", 1L, "DONE", "reason", null, null))
+                "X-1", 1L, "DONE", "reason", null, null, null))
                 .isSameAs(unknownEntity);
     }
 
@@ -368,7 +362,8 @@ class WriteOpsBoundaryTest {
                 eq(IssueStatus.RESOLVED), any())).thenReturn(Optional.empty());
         TestGate.Status testWaiverStatus = new TestGate.Status(true, "m-1",
                 new TestTally(2, 1, 0, 1, 0, 0, 0));
-        when(testGate.waiverOf(HistoryEntity.ISSUE, issueId.value(), P1, IssueStatus.RESOLVED, "test-waive"))
+        when(testGate.waiverOf(any(), eq(HistoryEntity.ISSUE), eq(issueId.value()), eq(P1), eq(IssueStatus.RESOLVED),
+                eq("test-waive")))
                 .thenReturn(testWaiverStatus);
         WorkRuleCheckGate.WaiverPlan ruleWaiverPlan = new WorkRuleCheckGate.WaiverPlan(1L, "R-1@v1", "rule-waive");
         when(workRuleCheckGate.waiverOf(any(), eq(HistoryEntity.ISSUE), eq(issueId.value()), eq(P1),
@@ -397,7 +392,8 @@ class WriteOpsBoundaryTest {
         when(rows.saveTask(any())).thenReturn(completedTask);
         when(verificationGate.requireForCompletion(any(), eq(HistoryEntity.TASK), eq(taskId.value()), eq(P1),
                 eq(TaskState.COMPLETED), any())).thenReturn(Optional.empty());
-        when(testGate.waiverOf(HistoryEntity.TASK, taskId.value(), P1, TaskState.COMPLETED, null)).thenReturn(null);
+        when(testGate.waiverOf(any(), eq(HistoryEntity.TASK), eq(taskId.value()), eq(P1), eq(TaskState.COMPLETED),
+                isNull())).thenReturn(null);
         when(workRuleCheckGate.waiverOf(any(), eq(HistoryEntity.TASK), eq(taskId.value()), eq(P1),
                 eq(TaskState.COMPLETED), eq("rule-waive"))).thenReturn(ruleWaiverPlan);
         when(history.append(any(), any())).thenReturn(702L);

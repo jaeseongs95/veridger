@@ -54,16 +54,16 @@ public class DetailScreens {
     /** What the owner sent to change a state; kept so that a refusal shows the page again with the choice and the reason. */
     public record StatusForm(HistoryEntity entity, String id, @Nullable Long version, @Nullable String to,
             @Nullable String reason, @Nullable String operationKey, @Nullable String verificationWaivedReason,
-            @Nullable String testsWaivedReason) {
+            @Nullable String testsWaivedReason, @Nullable String rulesWaivedReason) {
 
         public StatusForm(HistoryEntity entity, String id, @Nullable Long version, @Nullable String to,
                 @Nullable String reason, @Nullable String operationKey) {
-            this(entity, id, version, to, reason, operationKey, null, null);
+            this(entity, id, version, to, reason, operationKey, null, null, null);
         }
 
         public StatusForm(HistoryEntity entity, String id, @Nullable Long version, @Nullable String to,
                 @Nullable String reason, @Nullable String operationKey, @Nullable String verificationWaivedReason) {
-            this(entity, id, version, to, reason, operationKey, verificationWaivedReason, null);
+            this(entity, id, version, to, reason, operationKey, verificationWaivedReason, null, null);
         }
     }
 
@@ -144,7 +144,7 @@ public class DetailScreens {
         milestones.changeItemMilestone(HistoryEntity.TASK, id, name, !remove);
     }
 
-    /** Moves the issue to another state as the owner; returns any unchecked CHECK-mode rules for non-blocking warning. */
+    /** Moves the issue to another state as the owner; returns the required work rules that the completion went past. */
     public List<MissingRule> changeIssueStatus(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure) {
         return change(owner, form, failure, this::issueModel);
     }
@@ -154,7 +154,7 @@ public class DetailScreens {
         change(owner, form, failure, this::specModel);
     }
 
-    /** Moves the task to another state as the owner; returns any unchecked CHECK-mode rules for non-blocking warning. */
+    /** Moves the task to another state as the owner; returns the required work rules that the completion went past. */
     public List<MissingRule> changeTaskStatus(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure) {
         return change(owner, form, failure, this::taskModel);
     }
@@ -169,7 +169,7 @@ public class DetailScreens {
         failure.show(() -> withStatusPanel(page.apply(form.id()), form.entity(), form.id(), form));
         return transitions.changeWithRuleWarning(owner, FormOperationKey.required(form.operationKey()),
                 form.entity().token(), form.id(), form.version(), form.to(), form.reason(),
-                form.verificationWaivedReason(), form.testsWaivedReason());
+                form.verificationWaivedReason(), form.testsWaivedReason(), form.rulesWaivedReason());
     }
 
     /**

@@ -84,12 +84,9 @@ class DeliverableTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8206")
     @ParameterizedTest
     @EnumSource(DeliverableTarget.class)
-    void amendingCheckMetadataDoesNotReportCompletion(DeliverableTarget kind, Scenario s) {
-        SaveResult target = switch (kind) {
-            case ISSUE -> s.newIssue("issue");
-            case SPEC -> s.newSpec("spec");
-            case TASK -> s.newTask("task");
-        };
+    @DisplayName("a recorded deliverable that is sent again with new check facts and mark_done=true is amended and completes its target")
+    void anAmendedDeliverableCompletesItsTarget(DeliverableTarget kind, Scenario s) {
+        SaveResult target = open(s, kind);
         String entity = kind.token();
         String creator = s.actorWith("deliverable_create");
         String updater = s.actorWith("deliverable_update", kind.historyEntity().updateScope().token());
@@ -97,8 +94,61 @@ class DeliverableTest {
         var added = record(s, creator, cmd(entity, target.id(), reference, "check", "failed", null, false));
         var amended = record(s, updater, cmd(entity, target.id(), reference, "check", "passed", null, true));
         assertThat(amended.deliverableId()).isEqualTo(added.deliverableId());
-        assertThat(amended.targetState()).isEqualTo(added.targetState());
-        assertThat(amended.transitionHistoryId()).isNull();
+        assertThat(amended.targetState()).isEqualTo(done(kind));
+        assertThat(amended.ownerActorId()).isEqualTo(updater);
+        assertThat(s.historyRow(amended.historyId()).op()).isEqualTo(HistoryOp.EDIT);
+        assertThat(s.historyRow(Objects.requireNonNull(amended.transitionHistoryId())).toState()).isEqualTo(done(kind));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10068")
+    @ParameterizedTest
+    @EnumSource(DeliverableTarget.class)
+    @DisplayName("a recorded deliverable that is sent again with mark_done=true and nothing new completes its target once")
+    void aRecordedDeliverableCompletesItsTarget(DeliverableTarget kind, Scenario s) {
+        SaveResult target = open(s, kind);
+        var reference = Scenario.ref('a');
+        var added = record(s, Scenario.AUTHOR, cmd(kind.token(), target.id(), reference, null, null, null, false));
+
+        var completed = record(s, Scenario.AUTHOR, cmd(kind.token(), target.id(), reference, null, null, null, true));
+
+        assertThat(completed.deliverableId()).isEqualTo(added.deliverableId());
+        assertThat(completed.targetState()).isEqualTo(done(kind));
+        assertThat(completed.transitionHistoryId()).isNotNull().isEqualTo(completed.historyId());
+        assertThat(s.historyRow(completed.historyId()).toState()).isEqualTo(done(kind));
+        assertThat(s.bean(DeliverableRepository.class).findByTargetEntityAndTargetIdOrderById(kind, target.id())).hasSize(1);
+        Expect.fails(() -> record(s, Scenario.AUTHOR, cmd(kind.token(), target.id(), reference, null, null, null, true)),
+                TransitionCode.DELIVERABLE_ALREADY_RECORDED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10069")
+    @ParameterizedTest
+    @EnumSource(value = DeliverableTarget.class, names = {"ISSUE", "TASK"})
+    @DisplayName("a deliverable that was recorded before is no way around the verification record")
+    void aRecordedDeliverableNeedsTheVerificationToo(DeliverableTarget kind, Scenario s) {
+        s.requireVerification();
+        SaveResult target = open(s, kind);
+        var reference = Scenario.ref('a');
+        long version = record(s, Scenario.AUTHOR, cmd(kind.token(), target.id(), reference, null, null, null, false)).version();
+
+        Expect.fails(() -> record(s, Scenario.AUTHOR, cmd(kind.token(), target.id(), reference, null, null, null, true)),
+                TransitionCode.VERIFICATION_REQUIRED);
+        assertThat(VerificationRuleTest.version(s, kind.historyEntity(), target.id())).isEqualTo(version);
+
+        VerificationRuleTest.verify(s, "PASS", kind.historyEntity(), target.id());
+        assertThat(record(s, Scenario.AUTHOR, cmd(kind.token(), target.id(), reference, null, null, null, true)).targetState())
+                .isEqualTo(done(kind));
+    }
+
+    private static SaveResult open(Scenario s, DeliverableTarget kind) {
+        return switch (kind) {
+            case ISSUE -> s.newIssue("issue");
+            case SPEC -> s.newSpec("spec");
+            case TASK -> s.newTask("task");
+        };
+    }
+
+    private static String done(DeliverableTarget kind) {
+        return kind == DeliverableTarget.ISSUE ? "RESOLVED" : "COMPLETED";
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8207")

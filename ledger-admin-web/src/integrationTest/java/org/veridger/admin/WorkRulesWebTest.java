@@ -386,17 +386,29 @@ class WorkRulesWebTest {
                 "attr_names", "rules_enforce", "attr_rules_enforce", "CHECK"), csrf))
                 .andExpect(redirectedUrl("/projects"));
 
-        // Owner completion with verification waiver succeeds non-blocking with warning + audit
+        // The owner completes past an unchecked rule only with a reason, which the form asks for
         long taskVer = jdbc.sql("SELECT version FROM task WHERE id = :id").param("id", taskId)
                 .query(Long.class).single();
         String taskHtml = owner.perform(owner.get("/tasks/detail").param("id", taskId)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(taskHtml).contains("id=\"status-rules-note\"", "Verify check gate");
+        assertThat(taskHtml).contains("id=\"status-rules-note\"", "Verify check gate", "name=\"rulesWaivedReason\"");
+
+        var unexplained = Form.of(
+                "id", taskId, "version", Long.toString(taskVer), "to", "COMPLETED",
+                "reason", "Owner completing task despite unchecked MUST rule",
+                "verificationWaivedReason", "Owner direct sign-off waiver",
+                "operationKey", UUID.randomUUID().toString());
+        String refusedHtml = owner.perform(owner.form("/tasks/status", unexplained, csrf)).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(refusedHtml).contains("id=\"status-rules-refused\"", "Owner direct sign-off waiver");
+        assertThat(jdbc.sql("SELECT state FROM task WHERE id = :id").param("id", taskId).query(String.class).single())
+                .isNotEqualTo("COMPLETED");
 
         FlashMap statusFlash = owner.perform(owner.form("/tasks/status", Form.of(
                 "id", taskId, "version", Long.toString(taskVer), "to", "COMPLETED",
                 "reason", "Owner completing task despite unchecked MUST rule",
                 "verificationWaivedReason", "Owner direct sign-off waiver",
+                "rulesWaivedReason", "The rule does not hold for this work",
                 "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(status().is3xxRedirection()).andReturn().getFlashMap();
         assertThat(statusFlash.get("flashKey")).isEqualTo("status.changed");

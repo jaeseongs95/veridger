@@ -112,8 +112,8 @@ final class FlashKeys {
     }
 
     /**
-     * Goes to {@code address} after the owner changed a status: the page says so, and it also warns, without blocking, when
-     * the completion bypassed CHECK rules.
+     * Goes to {@code address} after the owner changed a status: the page says so, and it also names the
+     * required work rules that the completion went past.
      */
     static String afterOwnerStatusChange(RedirectAttributes flash, List<MissingRule> unchecked, String address) {
         if (!unchecked.isEmpty()) {

@@ -41,7 +41,7 @@ final class AttentionSql {
 
     /**
      * The latest move of the issue or task (the newest of its history rows that set a state) is a completion whose test gate the
-     * author waived with {@code tests_waived_reason}.
+     * completion waived with a reason.
      */
     private static String testsWaived(String entity, String table) {
         return "EXISTS (SELECT 1 FROM test_completion_waiver tw WHERE tw.target_entity = " + entity

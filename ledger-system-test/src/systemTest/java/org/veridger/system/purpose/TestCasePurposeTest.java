@@ -25,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -279,17 +280,34 @@ class TestCasePurposeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0106")
     @Test
-    @DisplayName("work reported with unmet cases says so, with the reason that was given")
-    void unmetCasesStayVisible() {
+    @DisplayName("only the owner completes work with unmet cases, and the work says so with the reason of the owner")
+    void onlyTheOwnerGoesPastAnUnmetCase() {
         Session agent = tester();
         String task = taskWithScope(agent, testCase(agent));
         String reason = "The test machine is away";
 
+        assertThat(report(agent, Unit.TASK, task, Map.of("tests_waived_reason", reason)).refusal()).isEqualTo(UNMET);
+        assertUnmet(agent, Unit.TASK, task);
+
+        ledger.owner().completes(task, agent.version(task), List.of(new Input("testsWaivedReason", reason)));
+        assertThat(agent.completion(task).path("changes").path("tests_waived").get(1).asString()).isEqualTo(reason);
+        assertThat(agent.completion(task).path("author_id").asString()).isEqualTo("user:owner");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0116")
+    @Test
+    @DisplayName("work that has no case is reported for a reason, which its reviewer reads")
+    void workWithoutACaseSaysWhy() {
+        Session agent = tester();
+        String task = agent.creates(Unit.TASK);
+        String reason = "This is a study, there is nothing to run";
+        assertUnmet(agent, Unit.TASK, task);
+
         report(agent, Unit.TASK, task, Map.of("tests_waived_reason", reason)).data();
 
-        JsonNode reported = agent.history(task).valueStream().filter(entry -> entry.path("to_state").asString("").equals("COMPLETED"))
-                .findFirst().orElseThrow();
-        assertThat(reported.path("changes").path("tests_waived").get(1).asString()).isEqualTo(reason);
+        assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
+        assertThat(ledger.session(SHOP, Ledger.REVIEW).completion(task).path("changes").path("tests_waived").get(1).asString())
+                .isEqualTo(reason);
     }
 
     /** Each way that would take the case out of the scope of the work without saying so is refused. */

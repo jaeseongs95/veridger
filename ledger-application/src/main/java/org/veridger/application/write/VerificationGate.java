@@ -28,8 +28,8 @@ import org.springframework.stereotype.Component;
  * The one rule of a completion that needs a verification record: an issue that moves to {@code RESOLVED} and a task
  * that moves to {@code COMPLETED}, in a project whose {@code verify_required} is on, needs a latest standing verification record
  * of that issue or task that passed and that is not older than the last return of the work by a reviewer; otherwise the
- * completion is refused with {@code VERIFICATION_REQUIRED}, unless the caller gives a waiver reason, which is then recorded with
- * the completion. Every completion path asks this class: {@link TransitionOperation} (the transition tool, the batch, the owner
+ * completion is refused with {@code VERIFICATION_REQUIRED}. Only the owner at the admin console can complete without such a
+ * record, for a reason that is recorded with the completion; the reason of an agent changes nothing. Every completion path asks this class: {@link TransitionOperation} (the transition tool, the batch, the owner
  * at the admin console) and {@link RecordDeliverableOperation} (a deliverable recorded with {@code mark_done}, alone or in a
  * batch).
  *
@@ -51,7 +51,7 @@ public class VerificationGate {
             return Optional.ofNullable(missing);
         }
 
-        /** Whether a completion is refused without a waiver reason. */
+        /** Whether a completion is refused, unless the owner gives a waiver reason. */
         public boolean blocks() {
             return required && missing != null;
         }
@@ -107,31 +107,22 @@ public class VerificationGate {
     /**
      * Decides a completion of {@code entity} {@code id} (the caller holds its row): passes when the rule does not cover the move,
      * when the project does not require verification records, or when the latest standing record passed; otherwise returns the
-     * waiver reason to record with the completion, or refuses the completion when there is none.
+     * reason of the owner to record with the completion, or refuses the completion.
      *
-     * @param waiverReason the validated waiver reason of the call, or null
+     * @param waiverReason the validated waiver reason of the owner at the console, or null
      * @return the waiver reason to record with the completion, or empty when nothing is waived
-     * @throws TransitionException VERIFICATION_REQUIRED when the completion needs a passing record and has no waiver reason
+     * @throws TransitionException VERIFICATION_REQUIRED when the completion needs a passing record and the owner gave no reason
      */
     Optional<String> requireForCompletion(WriteContext ctx, HistoryEntity entity, String id, ProjectId project,
             LifecycleState to, @Nullable String waiverReason) {
-        return Optional.ofNullable(waiverOf(ctx, entity, id, project, to, waiverReason));
-    }
-
-    /**
-     * As {@link #requireForCompletion}, for a caller that keeps the answer in a field: the waiver reason to record with the
-     * completion, or null when nothing is waived.
-     */
-    @Nullable String waiverOf(WriteContext ctx, HistoryEntity entity, String id, ProjectId project, LifecycleState to,
-            @Nullable String waiverReason) {
         if (isExempt(entity, to)) {
-            return null;
+            return Optional.empty();
         }
         Status status = status(entity, id, project, ctx);
         if (!status.blocks()) {
-            return null;
+            return Optional.empty();
         }
-        if (waiverReason == null) {
+        if (waiverReason == null || !ctx.session().console()) {
             String gap = Objects.requireNonNull(status.missing()).name();
             Map<String, List<String>> details = new LinkedHashMap<>();
             details.put("gap", List.of(gap));
@@ -143,25 +134,13 @@ public class VerificationGate {
             throw new TransitionException(TransitionCode.VERIFICATION_REQUIRED, List.of(entity.token(), id, gap,
                     latestId == null ? "-" : latestId), details);
         }
-        return waiverReason;
+        return Optional.of(waiverReason);
     }
 
-    /**
-     * Records the waiver of a completion once its transition history row is known: at once for a single write, after the history
-     * of the batch is written for a batch (the waiver row refers to the history row).
-     */
+    /** Records the waiver of a completion, which refers to the history row of its transition. */
     void recordWaiver(WriteContext ctx, long historyId, HistoryEntity entity, String id, ProjectId project, String toState,
             String reason) {
-        java.time.Instant now = clock.instant();
-        String by = ctx.author().value();
-        DeliverableTarget kind = DeliverableTarget.of(entity);
-        BatchBuffer batch = ctx.batch();
-        if (batch != null) {
-            batch.afterHistory(historyId, realId -> verifications.insertWaiver(new VerificationRepository.Waiver(realId,
-                    project.value(), kind, id, toState, reason, by, now)));
-        } else {
-            verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.value(), kind, id, toState,
-                    reason, by, now));
-        }
+        verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.value(),
+                DeliverableTarget.of(entity), id, toState, reason, ctx.author().value(), clock.instant()));
     }
 }

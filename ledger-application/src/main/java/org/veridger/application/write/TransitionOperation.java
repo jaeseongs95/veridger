@@ -394,7 +394,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 : verificationGate.requireForCompletion(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to,
                         waiver.verification());
         TestGate.Status testsWaived = reversal ? null
-                : testGate.waiverOf(HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver.tests());
+                : testGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver.tests());
         Issue saved = rows.saveIssue(row.transitioned(to, mergedTo, now));
         if (!locked) {
             authorize(ctx, authTargets);
@@ -482,7 +482,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 : verificationGate.requireForCompletion(ctx, HistoryEntity.TASK, id.value(), pinnedProject, to,
                         waiver.verification());
         TestGate.Status testsWaived = reversal ? null
-                : testGate.waiverOf(HistoryEntity.TASK, id.value(), pinnedProject, to, waiver.tests());
+                : testGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject, to, waiver.tests());
         WorkRuleCheckGate.WaiverPlan rulesWaived = reversal ? null
                 : workRuleCheckGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject, to, waiver.rules());
         Task saved = rows.saveTask(row.transitioned(to, now));

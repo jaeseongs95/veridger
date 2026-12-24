@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -57,8 +58,9 @@ import org.veridger.testing.TestOwners;
 
 /**
  * VER: the completion of an issue (RESOLVED) or a task (COMPLETED) in a project that requires verification records needs a
- * passing latest standing record or a waiver reason, the same on every completion path: the transition tool, a
- * deliverable recorded with {@code mark_done}, both inside a batch, and the owner at the admin console.
+ * passing latest standing record, the same on every completion path: the transition tool, a deliverable recorded with
+ * {@code mark_done}, both inside a batch, and the owner at the admin console. Only the owner can go without one, for a reason
+ * that stays with the completion.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -91,16 +93,15 @@ class VerificationRuleTest {
         if (kind == HistoryEntity.ISSUE) {
             String id = s.newIssue("verified work").id();
             s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                    deliverable("issue", id, 'a', false, null)));
+                    deliverable("issue", id, 'a', false)));
             return id;
         }
         return s.newTask("verified task").id();
     }
 
-    static RecordDeliverableCommand deliverable(String entity, String id, char ref, @Nullable Boolean markDone,
-            @Nullable String waiver) {
+    static RecordDeliverableCommand deliverable(String entity, String id, char ref, @Nullable Boolean markDone) {
         return new RecordDeliverableCommand(Scenario.uuid(), entity, id, "code_change", Scenario.ref(ref), Scenario.REASON,
-                "repo/e2e", "Deliverable for " + id, null, null, null, markDone, null, waiver);
+                "repo/e2e", "Deliverable for " + id, null, null, null, markDone);
     }
 
     static long version(Scenario s, HistoryEntity kind, String id) {
@@ -116,28 +117,33 @@ class VerificationRuleTest {
     }
 
     /** Completes the target through {@code path}; answers the history id of the completion. */
-    static long complete(Scenario s, Path path, HistoryEntity kind, String id, @Nullable String waiver) {
+    static long complete(Scenario s, Path path, HistoryEntity kind, String id) {
         String attachment = s.archivedAttachment(Scenario.AUTHOR);
         return switch (path) {
             case TRANSITION -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                     new TransitionCommand(Scenario.uuid(), kind.token(), id, version(s, kind, id), done(kind),
-                            Scenario.REASON, Scenario.EVIDENCE, null, null, attachment, waiver)).historyId();
+                            Scenario.REASON, Scenario.EVIDENCE, null, null, attachment)).historyId();
             case DELIVERABLE -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                    s.withEvidence(Scenario.AUTHOR, deliverable(kind.token(), id, 'b', true, waiver)))
+                    s.withEvidence(Scenario.AUTHOR, deliverable(kind.token(), id, 'b', true)))
                     .transitionHistoryId();
             case BATCH_TRANSITION -> ((TransitionResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                     List.of(new BatchOpInput.Transition(kind.token(), id, version(s, kind, id), done(kind),
-                            Scenario.REASON, Scenario.EVIDENCE, null, null, attachment, waiver)))
+                            Scenario.REASON, Scenario.EVIDENCE, null, null, attachment)))
                     .results().getFirst()).historyId();
             case BATCH_DELIVERABLE -> ((org.veridger.application.write.WriteResult.RecordDeliverableResult) s
                     .bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                             List.of(new BatchOpInput.RecordDeliverable(kind.token(), id, "code_change", Scenario.ref('b'),
                                     Scenario.REASON, "repo/e2e", "Deliverable for " + id, null, null, null, true,
-                                    attachment, waiver)))
+                                    attachment)))
                     .results().getFirst()).transitionHistoryId();
-            case CONSOLE -> s.bean(ConsoleTransitionService.class).change(PERSON, Scenario.uuid(), kind.token(), id,
-                    version(s, kind, id), done(kind), Scenario.REASON, waiver).historyId();
+            case CONSOLE -> completeAsOwner(s, kind, id, null);
         };
+    }
+
+    /** Completes the target as the owner at the admin console; answers the history id of the completion. */
+    static long completeAsOwner(Scenario s, HistoryEntity kind, String id, @Nullable String waiver) {
+        return s.bean(ConsoleTransitionService.class).change(PERSON, Scenario.uuid(), kind.token(), id,
+                version(s, kind, id), done(kind), Scenario.REASON, waiver).historyId();
     }
 
     static ItemInput item(String what, String outcome) {
@@ -181,13 +187,13 @@ class VerificationRuleTest {
         long deliverables = s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_id = ?").param(id).query(Long.class).single();
         long history = s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id = ?").param(id).query(Long.class).single();
 
-        LedgerException failure = Expect.failure(() -> complete(s, path, kind, id, null),
+        LedgerException failure = Expect.failure(() -> complete(s, path, kind, id),
                 TransitionCode.VERIFICATION_REQUIRED);
 
         assertThat(failure.args()).containsExactly(kind.token(), id, "NONE", "-");
         assertThat(failure.details()).doesNotContainKey("latest_verification").containsEntry("gap", List.of("NONE"))
                 .containsEntry("target", List.of(kind.token(), id));
-        assertThat(Expect.message(failure)).contains("ledger_record_verification").contains("verification_waived_reason")
+        assertThat(Expect.message(failure)).contains("ledger_record_verification").contains("admin web")
                 .contains("mark_done=false");
         assertThat(version(s, kind, id)).isEqualTo(version);
         assertThat(state(s, kind, id)).isNotEqualTo(done(kind));
@@ -197,14 +203,14 @@ class VerificationRuleTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8793")
-    @ParameterizedTest(name = "{0} {1}")
-    @MethodSource("pathsAndKinds")
-    @DisplayName("VER-02: a waiver reason completes on every path; the transition row carries it and a waiver row names that row")
-    void waiverCompletesEverywhere(Path path, HistoryEntity kind, Scenario s) {
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "TASK"})
+    @DisplayName("VER-02: the owner completes without a passing record by giving a reason; the transition row carries it and a waiver row names that row and the owner")
+    void theOwnerCompletesForAReason(HistoryEntity kind, Scenario s) {
         s.requireVerification();
         String id = target(s, kind);
 
-        long historyId = complete(s, path, kind, id, "  " + WAIVER + "  ");
+        long historyId = completeAsOwner(s, kind, id, "  " + WAIVER + "  ");
 
         assertThat(state(s, kind, id)).isEqualTo(done(kind));
         HistoryEntry row = s.historyRow(historyId);
@@ -217,19 +223,39 @@ class VerificationRuleTest {
         assertThat(waiver.targetId()).isEqualTo(id);
         assertThat(waiver.toState()).isEqualTo(done(kind));
         assertThat(waiver.projectId()).isEqualTo(s.projectId());
-        assertThat(waiver.waivedBy()).isEqualTo(path == Path.CONSOLE ? "user:owner" : Scenario.AUTHOR);
+        assertThat(waiver.waivedBy()).isEqualTo("user:owner");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10065")
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "TASK"})
+    @DisplayName("the reason of an agent does not stand in for a passing record: the completion is refused and nothing changes")
+    void theReasonOfAnAgentIsNoRecord(HistoryEntity kind, Scenario s) {
+        s.requireVerification();
+        String id = target(s, kind);
+        String before = state(s, kind, id);
+        long version = version(s, kind, id);
+        TransitionCommand reasoned = new TransitionCommand(Scenario.uuid(), kind.token(), id, version, done(kind),
+                Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), WAIVER);
+
+        Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, reasoned),
+                TransitionCode.VERIFICATION_REQUIRED);
+
+        assertThat(state(s, kind, id)).isEqualTo(before);
+        assertThat(version(s, kind, id)).isEqualTo(version);
+        assertThat(waivers(s, id)).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8794")
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("pathsAndKinds")
-    @DisplayName("VER-03: with a passing latest record every path completes without a waiver row; a waiver reason given anyway is not recorded")
+    @DisplayName("VER-03: with a passing latest record every path completes and no waiver is recorded")
     void passingRecordCompletesEverywhere(Path path, HistoryEntity kind, Scenario s) {
         s.requireVerification();
         String id = target(s, kind);
         verify(s, "PASS", kind, id);
 
-        long historyId = complete(s, path, kind, id, WAIVER);
+        long historyId = complete(s, path, kind, id);
 
         assertThat(state(s, kind, id)).isEqualTo(done(kind));
         assertThat(s.changes(historyId).entries()).doesNotContainKey("verification_waived");
@@ -246,7 +272,7 @@ class VerificationRuleTest {
         verify(s, "PASS", kind, id);
         String failed = verify(s, "FAIL", kind, id).id();
 
-        LedgerException failure = Expect.failure(() -> complete(s, path, kind, id, null),
+        LedgerException failure = Expect.failure(() -> complete(s, path, kind, id),
                 TransitionCode.VERIFICATION_REQUIRED);
 
         assertThat(failure.args()).containsExactly(kind.token(), id, "LATEST_FAILED", failed);
@@ -261,7 +287,7 @@ class VerificationRuleTest {
     void ruleOffCompletesEverywhere(Path path, HistoryEntity kind, Scenario s) {
         String id = target(s, kind);
 
-        complete(s, path, kind, id, null);
+        complete(s, path, kind, id);
 
         assertThat(state(s, kind, id)).isEqualTo(done(kind));
         assertThat(waivers(s, id)).isZero();
@@ -278,7 +304,7 @@ class VerificationRuleTest {
         verify(s, "FAIL", HistoryEntity.TASK, id);
         verify(s, "PASS", HistoryEntity.TASK, id);
 
-        complete(s, Path.TRANSITION, HistoryEntity.TASK, id, null);
+        complete(s, Path.TRANSITION, HistoryEntity.TASK, id);
 
         assertThat(s.task(id).state().name()).isEqualTo("COMPLETED");
     }
@@ -293,13 +319,13 @@ class VerificationRuleTest {
         RecordVerificationResult passed = verify(s, "PASS", HistoryEntity.ISSUE, id);
         retract(s, Scenario.AUTHOR, passed.historyId());
 
-        LedgerException failure = Expect.failure(() -> complete(s, Path.TRANSITION, HistoryEntity.ISSUE, id, null),
+        LedgerException failure = Expect.failure(() -> complete(s, Path.TRANSITION, HistoryEntity.ISSUE, id),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(failure.args()).containsExactly("issue", id, "LATEST_FAILED", failed);
 
         String other = target(s, HistoryEntity.ISSUE);
         retract(s, Scenario.AUTHOR, verify(s, "PASS", HistoryEntity.ISSUE, other).historyId());
-        assertThat(Expect.failure(() -> complete(s, Path.TRANSITION, HistoryEntity.ISSUE, other, null),
+        assertThat(Expect.failure(() -> complete(s, Path.TRANSITION, HistoryEntity.ISSUE, other),
                 TransitionCode.VERIFICATION_REQUIRED).args()).containsExactly("issue", other, "NONE", "-");
     }
 
@@ -310,7 +336,7 @@ class VerificationRuleTest {
         s.requireVerification();
         String id = target(s, HistoryEntity.ISSUE);
         String before = verify(s, "PASS", HistoryEntity.ISSUE, id).id();
-        complete(s, Path.TRANSITION, HistoryEntity.ISSUE, id, null);
+        complete(s, Path.TRANSITION, HistoryEntity.ISSUE, id);
         String reviewer = s.actorWith("verify");
         TransitionResult returned = s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer,
                 s.move("issue", id, s.issue(id).version(), "OPEN", Scenario.EVIDENCE)));
@@ -323,12 +349,12 @@ class VerificationRuleTest {
         s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer,
                 s.move("issue", id, s.issue(id).version(), "OPEN", Scenario.EVIDENCE)));
 
-        LedgerException failure = Expect.failure(() -> complete(s, Path.TRANSITION, HistoryEntity.ISSUE, id, null),
+        LedgerException failure = Expect.failure(() -> complete(s, Path.TRANSITION, HistoryEntity.ISSUE, id),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(failure.args()).containsExactly("issue", id, "STALE_AFTER_RETURN", before);
 
         verify(s, "PASS", HistoryEntity.ISSUE, id);
-        complete(s, Path.TRANSITION, HistoryEntity.ISSUE, id, null);
+        complete(s, Path.TRANSITION, HistoryEntity.ISSUE, id);
         assertThat(s.issue(id).status().name()).isEqualTo("RESOLVED");
     }
 
@@ -382,12 +408,12 @@ class VerificationRuleTest {
         String id = s.newIssue("deliverable only").id();
 
         Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, deliverable("issue", id, 'c', true, null))),
+                s.withEvidence(Scenario.AUTHOR, deliverable("issue", id, 'c', true))),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_id = ?").param(id).query(Long.class).single()).isZero();
 
         var recorded = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, deliverable("issue", id, 'c', false, null)));
+                s.withEvidence(Scenario.AUTHOR, deliverable("issue", id, 'c', false)));
         assertThat(recorded.targetState()).isEqualTo("OPEN");
         assertThat(s.issue(id).status().name()).isEqualTo("OPEN");
         assertThat(s.history(HistoryEntity.ISSUE, id)).noneMatch(row -> row.op() == HistoryOp.TRANSITION);
@@ -811,7 +837,7 @@ class VerificationRuleTest {
         RecordVerificationResult retracted = verify(s, "PASS", HistoryEntity.ISSUE, b);
         retract(s, Scenario.AUTHOR, retracted.historyId());
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
-        long waived = complete(s, Path.TRANSITION, HistoryEntity.ISSUE, b, WAIVER);
+        long waived = completeAsOwner(s, HistoryEntity.ISSUE, b, WAIVER);
 
         VerificationReadService.ListPage all = reads.list(query(s.projectId(), null, null, null, null));
         assertThat(all.rows()).extracting(r -> r.id() == null ? "W" + r.historyId() : r.id())
@@ -913,7 +939,7 @@ class VerificationRuleTest {
         }
         retract(s, Scenario.AUTHOR,
                 Objects.requireNonNull(s.history(HistoryEntity.VERIFICATION, ids.getLast()).getFirst().id()));
-        complete(s, Path.TRANSITION, HistoryEntity.TASK, task, null);
+        complete(s, Path.TRANSITION, HistoryEntity.TASK, task);
 
         VerificationReadService.ForTarget state = reads.forTarget(HistoryEntity.TASK, task, s.projectId(), 4);
         assertThat(state.status()).isEqualTo("PASSED");
@@ -925,7 +951,7 @@ class VerificationRuleTest {
         assertThat(state.total()).isEqualTo(5);
         assertThat(state.waivers()).isEmpty();
         String waivedTask = target(s, HistoryEntity.TASK);
-        long waivedRow = complete(s, Path.TRANSITION, HistoryEntity.TASK, waivedTask, WAIVER);
+        long waivedRow = completeAsOwner(s, HistoryEntity.TASK, waivedTask, WAIVER);
         assertThat(reads.forTarget(HistoryEntity.TASK, waivedTask, s.projectId(), 4).waivers())
                 .extracting(VerificationReadService.WaiverView::historyId, VerificationReadService.WaiverView::reason,
                         VerificationReadService.WaiverView::toState)
@@ -1020,7 +1046,7 @@ class VerificationRuleTest {
         assertThat(transFail.args()).containsExactly("task", movedTask, "LATEST_FAILED", newerFail.id());
 
         LedgerException delivFail = Expect.failure(() -> s.bean(RecordDeliverableService.class).recordDeliverable(
-                Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, deliverable("task", movedTask, 'm', true, null))),
+                Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, deliverable("task", movedTask, 'm', true))),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(delivFail.args()).containsExactly("task", movedTask, "LATEST_FAILED", newerFail.id());
 

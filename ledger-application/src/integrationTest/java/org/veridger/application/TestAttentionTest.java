@@ -10,6 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.HistoryService;
@@ -34,7 +35,7 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.testing.TestOwners;
 
 /**
- * The attention queue of the test gate. An issue or task completed with {@code tests_waived_reason} stays in the queue until a
+ * The attention queue of the test gate. An issue or task completed for a reason without its cases met stays in the queue until a
  * reviewer verifies it, or until it moves again. One whose scope has a case that failed in a result published after the
  * completion stays there until the case is met by a later result or waived. The history of a milestone holds the rows of its
  * test cases.
@@ -63,18 +64,25 @@ class TestAttentionTest {
                 List.of(TestRuns.rule(s, kind, id, null, "TAG", tag)));
     }
 
-    private static void complete(Scenario s, String kind, String id, @Nullable String testsWaiver) {
+    private static void complete(Scenario s, String task) {
         later(s);
-        if ("issue".equals(kind)) {
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task,
+                s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                s.archivedAttachment(Scenario.AUTHOR)));
+    }
+
+    /** The owner completes an issue or task whose cases are not met, for the reason {@link #WAIVER}. */
+    private static void completeUnmet(Scenario s, String kind, String id) {
+        later(s);
+        boolean issue = "issue".equals(kind);
+        if (issue) {
             s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
                     new RecordDeliverableCommand(Scenario.uuid(), "issue", id, "code_change", Scenario.ref('g'),
-                            Scenario.REASON, "repo/e2e", "Deliverable for " + id, null, null, null, true, null, null,
-                            testsWaiver)));
-            return;
+                            Scenario.REASON, "repo/e2e", "Deliverable for " + id, null, null, null, false)));
         }
-        s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), kind, id,
-                s.task(id).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), null, testsWaiver));
+        s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), kind, id,
+                issue ? s.issue(id).version() : s.task(id).version(), issue ? "RESOLVED" : "COMPLETED", Scenario.REASON,
+                null, WAIVER);
     }
 
     private static void verify(Scenario s, String id) {
@@ -98,7 +106,7 @@ class TestAttentionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8721")
     @Test
-    @DisplayName("TCM-APP-13: an issue or task completed with tests_waived_reason is in the queue until a reviewer verifies it or it moves again; one completed with its scope met is not, and failures known at the completion are not a failure after it")
+    @DisplayName("TCM-APP-13: an issue or task that the owner completed without its cases met is in the queue until a reviewer verifies it or it moves again; one completed with its scope met is not, and failures known at the completion are not a failure after it")
     void waivedCompletions(Scenario s) {
         TestRuns.enable(s, MILESTONE);
         TestRuns.sync(s, MILESTONE, "a::one", "a::two");
@@ -107,14 +115,14 @@ class TestAttentionTest {
 
         String waivedTask = itemIn(s, "task", MILESTONE);
         scope(s, "task", waivedTask, "a");
-        complete(s, "task", waivedTask, WAIVER);
+        completeUnmet(s, "task", waivedTask);
         String waivedIssue = itemIn(s, "issue", MILESTONE);
         scope(s, "issue", waivedIssue, "a");
-        complete(s, "issue", waivedIssue, WAIVER);
+        completeUnmet(s, "issue", waivedIssue);
         String metTask = itemIn(s, "task", MILESTONE);
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(TestRuns.rule(s, "task", metTask, null, "CASE", TestRuns.caseId(s, "a::one"))));
-        complete(s, "task", metTask, null);
+        complete(s, metTask);
 
         assertThat(queue(s, "DONE_TESTS_WAIVED")).containsExactly(waivedTask);
         assertThat(queue(s, "RESOLVED_TESTS_WAIVED")).containsExactly(waivedIssue);
@@ -139,10 +147,10 @@ class TestAttentionTest {
 
         String task = itemIn(s, "task", MILESTONE);
         scope(s, "task", task, "a");
-        complete(s, "task", task, null);
+        complete(s, task);
         String other = itemIn(s, "task", MILESTONE);
         scope(s, "task", other, "b");
-        complete(s, "task", other, null);
+        complete(s, other);
         assertThat(queue(s, "DONE_THEN_FAILED")).isEmpty();
 
         publish(s, "FAIL", "a::one");
