@@ -99,30 +99,6 @@ tasks.named<Test>("integrationTest") {
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
 }
 
-// The screenshots of the README (docs/development.md, "README screenshots"): a source set of its own that sees what the tests
-// see (the integration test support: the test database, the clock, the signing hook, the headless browser). Its one class is run only by
-// readmeScreenshots, never by test or check; check compiles it, so that it keeps building with the code it shows.
-val integrationTestSet: SourceSet = sourceSets.getByName("integrationTest")
-val screenshots: SourceSet = sourceSets.create("screenshots") {
-    compileClasspath += sourceSets.main.get().output + sourceSets.test.get().output + integrationTestSet.output +
-        configurations.getByName("integrationTestCompileClasspath")
-    runtimeClasspath += output + compileClasspath + configurations.getByName("integrationTestRuntimeClasspath")
-}
-configurations["screenshotsImplementation"].extendsFrom(configurations.getByName("integrationTestImplementation"))
-configurations["screenshotsRuntimeOnly"].extendsFrom(configurations.getByName("integrationTestRuntimeOnly"))
-tasks.register<Test>("readmeScreenshots") {
-    description = "Loads the demo ledger into the test database and captures the admin console screenshots of the README."
-    group = "documentation"
-    testClassesDirs = screenshots.output.classesDirs
-    classpath = screenshots.runtimeClasspath
-    jvmArgs("--enable-native-access=ALL-UNNAMED")
-    systemProperty("ledger.screenshots.directory",
-        rootProject.layout.projectDirectory.dir("docs/screenshots").asFile.absolutePath)
-    // The capture measures nothing: it adds no coverage data to the reports of the module.
-    extensions.configure<JacocoTaskExtension> { isEnabled = false }
-}
-tasks.named("check") { dependsOn(screenshots.classesTaskName) }
-
 val veridgerVersion = project.version.toString()
 springBoot {
     // The admin web reads only the version of the build. A build time would change the file at every build, and with it the

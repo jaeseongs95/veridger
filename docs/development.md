@@ -156,31 +156,6 @@ Gradle API model read. The command does not record them, so a build can pass whi
 without a checksum, record its SHA-256 in `gradle/verification-metadata.xml` after you compare the file with the checksum that its
 repository publishes. Do not add a trust rule for it: trust rules are only for the source files above.
 
-### README screenshots
-
-The admin console images of the README (`docs/screenshots/*.png`) are made by one Gradle task, with the same test database as the
-tests:
-
-```sh
-./gradlew :ledger-admin-web:readmeScreenshots
-```
-
-The task starts the admin web on a loopback port against a database of its own copied from the template of the module tests,
-which the schema files of the product built. It writes a fictional demo project, "Harbor Response Drill", through the services
-of the product: the owner adds the project, a category, the grants and two milestones, and two agent sessions, whose calls are
-signed as the hook signs them, write the issues, specifications, tasks, release criteria, verification records, deliverables and a
-decision record under the usual rules of states, grants and independent review. A headless Chrome or Edge (the browser of the
-browser tests) then signs in on the login page with an admin token made for the run and saves `project-overview.png`,
-`issue-detail.png` and `release-criteria.png` (1440 pixels wide), plus `project-overview-mobile.png` and
-`issue-detail-mobile.png` (390 pixels wide, mobile touch emulation): as high as the page, light color scheme, English, UTC. The
-clock of the application stands still during the run, so a second run on the same machine writes the same images; the fonts are
-those of the operating system, so another machine can draw the text slightly differently.
-
-The task replaces the five files. It is not part of `check`, which only compiles it. The demo data is in `DemoLedger.java` and the
-captured pages are in `ReadmeScreenshotsTest.java`, both in `ledger-admin-web/src/screenshots`. Open every image before you commit it:
-it must show no token, path, e-mail address or real name. The alternative text and the caption of each image in `README.md` and
-`README.ko.md` are checked by the documentation tests of `ledger-cli` (`MilestoneTermsDocsTest`).
-
 ## Layout
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-release`, `ledger-web`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,

@@ -144,28 +144,6 @@ IDE 동기화는 이 명령보다 많은 파일을 해석합니다. 예를 들�
 IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없는 파일을 알리면, 그 파일을 저장소가 공개한 체크섬과 비교한 뒤 SHA-256을
 `gradle/verification-metadata.xml`에 기록합니다. 그 파일에 신뢰 규칙을 더하지 않습니다. 신뢰 규칙은 위의 소스 파일에만 씁니다.
 
-### README 스크린숏
-
-README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스크 하나로 만듭니다. 시험과 같은 시험 데이터베이스를 씁니다.
-
-```sh
-./gradlew :ledger-admin-web:readmeScreenshots
-```
-
-이 태스크는 관리자 웹을 루프백 포트로 띄우고, 모듈 시험의 템플릿에서 복제한 자기만의 데이터베이스에 연결합니다. 템플릿은 제품의 스키마 파일이 만든 것입니다.
-그다음 가상의 데모 프로젝트 "Harbor Response Drill"을 제품의 서비스로 기록합니다. 소유자가 프로젝트, 분류, 권한, 마일스톤 두 개를 추가하고,
-훅과 같은 방식으로 호출에 서명하는 에이전트 세션 두 개가 이슈, 명세, 작업, 출시 기준, 검증 기록, 산출물, 결정 기록을 씁니다. 상태 규칙, 권한,
-독립 검토 규칙은 평소와 같이 적용됩니다. 이어서 헤드리스 Chrome 또는 Edge(브라우저 시험이 쓰는 브라우저)가 이번 실행에서 만든 관리자 토큰으로
-로그인 화면에서 로그인한 뒤 `project-overview.png`, `issue-detail.png`, `release-criteria.png`(너비 1440픽셀)와
-`project-overview-mobile.png`, `issue-detail-mobile.png`(너비 390픽셀, 모바일 터치 에뮬레이션)를 저장합니다. 이미지는 높이가
-화면 전체이며, 밝은 색 구성, 영어, UTC로 찍습니다. 실행하는 동안 응용 프로그램의 시계가 멈춰 있으므로 같은 기계에서 다시 실행하면 같은 이미지가
-나옵니다. 글꼴은 운영체제의 글꼴을 쓰므로 다른 기계에서는 글자 모양이 조금 다를 수 있습니다.
-
-태스크는 다섯 파일을 덮어씁니다. `check`에는 들어 있지 않고, `check`는 컴파일만 합니다. 데모 데이터는 `DemoLedger.java`, 찍는 화면은
-`ReadmeScreenshotsTest.java`에 있으며 둘 다 `ledger-admin-web/src/screenshots` 아래에 있습니다. 커밋하기 전에 모든 이미지를 직접 열어 보고,
-토큰, 경로, 전자우편 주소, 실명이 보이지 않는지 확인합니다. `README.md`와 `README.ko.md`의 각 이미지 대체 텍스트와 설명은 `ledger-cli`의 문서 시험
-(`MilestoneTermsDocsTest`)이 확인합니다.
-
 ## 구성
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-release`, `ledger-web`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
