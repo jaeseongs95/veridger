@@ -63,8 +63,8 @@ class TestCaseToolsTest {
         TestCaseCalls.enable(scenario);
     }
 
-    private static void setTestGate(Scenario scenario, boolean enabled) {
-        TestCaseCalls.attribute(scenario, "test_gate", enabled);
+    private static void turnOnTestGate(Scenario scenario) {
+        TestCaseCalls.attribute(scenario, "test_gate", true);
     }
 
     private static String milestoneId(Scenario scenario, String name) {
@@ -440,7 +440,7 @@ class TestCaseToolsTest {
         String m1Id = milestoneId(scenario, MILESTONE);
         String m2Id = milestoneId(scenario, MILESTONE_TWO);
         enableTests(scenario);
-        setTestGate(scenario, true);
+        turnOnTestGate(scenario);
 
         // Create two cases without linking them to any milestone yet
         TestCaseCalls.tags(session, project, "GUARD", "OTHER");
@@ -647,7 +647,7 @@ class TestCaseToolsTest {
     void workWithoutATestScopeCompletesOnlyWithAReason(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         enableTests(scenario);
-        setTestGate(scenario, true);
+        turnOnTestGate(scenario);
         String attachment = Ledger.uploadEvidence(session, Scenario.AUTHOR);
         String issue = session.ok("ledger_issue_save", Calls.IssueSave.create(project, "unscoped issue", Scenario.AUTHOR),
                 WriteOutputs.Saved.class).id();
