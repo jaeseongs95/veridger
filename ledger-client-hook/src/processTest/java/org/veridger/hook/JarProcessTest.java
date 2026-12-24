@@ -51,6 +51,7 @@ class JarProcessTest {
         return text.getBytes(StandardCharsets.UTF_8);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1465")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-016 real jar: a denied call gives one line of JSON on stdout (the denial of the host), an empty stderr and exit 0")

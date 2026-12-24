@@ -89,6 +89,7 @@ class SessionKeyStateTest {
         assertThatThrownBy(() -> register(newAuthor(), fingerprint)).isInstanceOf(DuplicateKeyException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9805")
     @Test
     @DisplayName("a session key that is closed after the clock was set back is closed, at the time it was registered")
     void aKeyIsClosedAlthoughTheClockWentBack() {

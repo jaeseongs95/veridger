@@ -14,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.HistoryQueryRepository.Filter;
 import org.veridger.database.repository.HistoryQueryRepository.Position;
@@ -96,6 +97,7 @@ class HistoryOfMilestoneTest {
         return read;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9942")
     @Test
     @DisplayName("the list and the count of a milestone hold its rows and no row of another milestone or of none, page by page in every order")
     void theRowsOfTheMilestone() {
@@ -108,6 +110,7 @@ class HistoryOfMilestoneTest {
         assertThat(read(all, DateQuery.NONE)).isEqualTo(expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9943")
     @Test
     @DisplayName("a period and a kind narrow the rows of the milestone, both ends of the period included")
     void theOtherConditionsNarrow() {

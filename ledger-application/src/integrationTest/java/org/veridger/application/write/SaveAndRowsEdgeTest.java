@@ -112,6 +112,7 @@ class SaveAndRowsEdgeTest {
                 s.bean(TestScopeOperation.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10036")
     @Test
     @DisplayName("Save creates an issue, spec and task with the ids the counter issues and runs no existence query for them")
     void issuedIdsRunNoExistenceQuery(Scenario s) {

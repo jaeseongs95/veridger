@@ -25,6 +25,7 @@ import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdrRepository;
@@ -174,6 +175,7 @@ class TimeZoneTest {
     private record Stored(Instant instant, LocalDateTime wall) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9825")
     @DisplayName("REPO-029: the stored value is utc and reads back equal in other session zones")
     @ParameterizedTest
     @ValueSource(strings = {"Asia/Seoul", "America/New_York"})
@@ -194,6 +196,7 @@ class TimeZoneTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9826")
     @DisplayName("SVC-TZ-01 / REPO-030: a session that is not utc stops the application with SESSION_ZONE_NOT_UTC and no connection string, and utc starts it")
     @Test
     void svcTz01_aSessionThatIsNotUtcStopsTheApplicationAndUtcStartsIt() {
@@ -227,6 +230,7 @@ class TimeZoneTest {
         return context;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9827")
     @DisplayName("SCH-019: every timestamp column is written through the single utc conversion")
     @Test
     void sch019_everyTimestampColumnIsWrittenThroughTheSingleUtcConversion() {

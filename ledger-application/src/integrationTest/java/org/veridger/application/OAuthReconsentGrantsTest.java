@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -46,6 +47,7 @@ class OAuthReconsentGrantsTest {
                 .collect(Collectors.toMap(grant -> grant.scope().token(), Function.identity()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9886")
     @Test
     @DisplayName("a consent keeps the expiry of a live permission, chosen again or not, and adds only what is missing")
     void theLivePermissionsStay(Scenario s, @TempDir Path keys) {
@@ -64,6 +66,7 @@ class OAuthReconsentGrantsTest {
         assertThat(handoff.issuedGrants()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9887")
     @Test
     @DisplayName("an expired permission is missing: a consent gives it again")
     void anExpiredPermissionIsGivenAgain(Scenario s, @TempDir Path keys) {
@@ -79,6 +82,7 @@ class OAuthReconsentGrantsTest {
         assertThat(live(s, author).get("read").expiresAt()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9888")
     @Test
     @DisplayName("a consent for a scope that stood for several permissions is refused and gives nothing")
     void aRetiredScopeIsRefused(Scenario s, @TempDir Path keys) {

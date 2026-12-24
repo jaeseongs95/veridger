@@ -174,6 +174,7 @@ class CiAndOAuthRepositoryBoundaryTest {
         assertThat(ctx.tx(() -> ciTokens.revoke(ctId, START.plusSeconds(25), "owner"))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9528")
     @Test
     @DisplayName("an exchange token that is revoked after the clock was set back is revoked, at the time it was made")
     void anExchangeTokenIsRevokedAlthoughTheClockWentBack() {

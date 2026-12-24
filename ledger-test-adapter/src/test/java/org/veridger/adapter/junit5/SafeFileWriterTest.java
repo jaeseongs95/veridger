@@ -26,6 +26,7 @@ class SafeFileWriterTest {
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7280")
     @Test
     @DisplayName("The lines are written with LF ends into new folders and replace an earlier file")
     void writesAndReplaces() throws IOException {
@@ -41,6 +42,7 @@ class SafeFileWriterTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7281")
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = { "", "   ", "a\0b.ndjson", "\\\\host\\share\\out.ndjson", "\\/host/share/out.ndjson",
@@ -51,6 +53,7 @@ class SafeFileWriterTest {
         assertThatIOException().isThrownBy(() -> SafeFileWriter.validateOutputPath(path));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7282")
     @ParameterizedTest
     @ValueSource(strings = { "NUL", "com1.txt", "CON .txt", "LPT1.", "CON. ", "CONIN$", "conout$.ndjson", "COM0", "lpt0.txt",
             "COM¹.ndjson", "LPT³", "NUL:stream", "out.ndjson:hidden", "out.ndjson:$DATA", "dir:stream/out.ndjson",
@@ -61,6 +64,7 @@ class SafeFileWriterTest {
         assertThatIOException().isThrownBy(() -> SafeFileWriter.validateOutputPath(tmp + "/" + name));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7283")
     @Test
     @DisplayName("A path that a person gives is refused or taken as the shared contract vectors say, and is never trimmed")
     void givenPaths() throws IOException {
@@ -73,6 +77,7 @@ class SafeFileWriterTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7344")
     @ParameterizedTest
     @ValueSource(strings = { "1:/out.ndjson", "$:/out.ndjson", "@:\\out.ndjson" })
     @DisplayName("A colon behind anything but a letter names no drive")
@@ -81,6 +86,7 @@ class SafeFileWriterTest {
                 .withMessageContaining("alternate data streams");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7345")
     @ParameterizedTest
     @ValueSource(ints = { 0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069 })
     @DisplayName("A character that changes the direction of text is refused wherever it stands")
@@ -92,6 +98,7 @@ class SafeFileWriterTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7346")
     @Test
     @DisplayName("A plain name and a step back out of a real folder are taken")
     void takesPlainPaths() throws IOException {
@@ -105,6 +112,7 @@ class SafeFileWriterTest {
         assertThat(SafeFileWriter.isUncOrDevicePath("/a")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7347")
     @Test
     @DisplayName("Nothing is written into a folder, below a file or through a link")
     void refusesFoldersFilesAndLinks() throws IOException {
@@ -128,6 +136,7 @@ class SafeFileWriterTest {
                 .withMessageContaining("step back out of a file");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7348")
     @Test
     @DisplayName("A failed write keeps its own exception and carries the failure to remove the temporary file")
     void keepsThePrimaryFailure() {

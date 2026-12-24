@@ -146,6 +146,7 @@ class ToolErrorMapperTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6882")
     @Test
     @DisplayName("a deadlock or a lock wait that the database gave up is CONCURRENT_MODIFICATION (send the request again), with no text of the database")
     void aLockFailureOfTheDatabaseIsAConcurrentModification() {

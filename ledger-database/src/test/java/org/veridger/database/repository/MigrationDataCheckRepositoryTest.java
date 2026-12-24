@@ -51,6 +51,7 @@ class MigrationDataCheckRepositoryTest {
         order.verifyNoMoreInteractions();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7574")
     @Test
     @DisplayName("before V61 the selectors and the members it converts are locked, although it has no data check")
     void theTablesThatV61ConvertsAreLocked() {
@@ -67,6 +68,7 @@ class MigrationDataCheckRepositoryTest {
         assertThat(repository.conflictsBefore("V61__test_case_numbers.sql")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7575")
     @Test
     @DisplayName("before V62 the links of the milestones are locked and the history last, although it has no data check")
     void theTablesThatV62ReadsAreLocked() {
@@ -86,6 +88,7 @@ class MigrationDataCheckRepositoryTest {
         assertThat(repository.conflictsBefore("V62__history_milestones.sql")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7576")
     @Test
     @DisplayName("a file without data checks locks nothing")
     void nothingIsLockedWithoutChecks() {

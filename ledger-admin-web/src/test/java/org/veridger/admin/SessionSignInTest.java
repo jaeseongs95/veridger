@@ -165,6 +165,7 @@ class SessionSignInTest {
                 .isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7299")
     @Test
     @DisplayName("in setup mode (no session service) a token sign-in has no digest, so no family of it restores")
     void aTokenSignInWithoutASessionServiceHasNoDigest() {

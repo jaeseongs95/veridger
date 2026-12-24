@@ -56,6 +56,7 @@ class ConsoleWiringTest {
         assertThat(ui.sourceUrl()).isEqualTo(LedgerSourceProperties.PUBLIC_REPOSITORY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9523")
     @Test
     @DisplayName("the constraints of what is stored run in the console: a session time below its minimum is refused at the repository")
     void theConstraintsRun() {

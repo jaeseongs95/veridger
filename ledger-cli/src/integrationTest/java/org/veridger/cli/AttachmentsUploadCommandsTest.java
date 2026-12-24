@@ -258,6 +258,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9687")
     @Test
     @DisplayName("a file to send is measured only as the plain file it names: one behind a link or a junction, or a folder, is "
             + "refused and its bytes are never read")
@@ -276,6 +277,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9688")
     @Test
     @DisplayName("a line of the file list that steps back over a link, lies behind one or carries a control character is refused "
             + "with that line, and nothing is planned")

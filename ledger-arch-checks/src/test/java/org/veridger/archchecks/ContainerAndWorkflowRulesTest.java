@@ -21,6 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -125,6 +126,7 @@ class ContainerAndWorkflowRulesTest {
         return found;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7001")
     @Test
     @DisplayName("The Dockerfile frontend, the base images, the images of the Compose files and the service images of the workflows are pinned by digest; the image of the product itself has no default")
     void everyImageIsPinned() throws IOException {
@@ -145,6 +147,7 @@ class ContainerAndWorkflowRulesTest {
         assertThat(found).as("the images were found").isGreaterThanOrEqualTo(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7002")
     @Test
     @DisplayName("The image rule finds a tag without a digest in every place and accepts a digest, a stage, an argument and a required variable")
     void theImageRuleFindsMovingTags() {
@@ -156,6 +159,7 @@ class ContainerAndWorkflowRulesTest {
         assertThat(List.of("a:1" + digest, "${A:-a:1" + digest + "}", "${A:?set A}")).allMatch(ContainerAndWorkflowRulesTest::isFixedImage);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7003")
     @Test
     @DisplayName("The one health check of the servers is the script of the image, and it goes past a proxy of the environment")
     void theHealthCheckUsesNoProxy() {
@@ -182,6 +186,7 @@ class ContainerAndWorkflowRulesTest {
         return modules;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7004")
     @ParameterizedTest
     @ValueSource(strings = {"ubuntu-group", "windows-group"})
     @DisplayName("The groups of the repository checks run the check of every module of settings.gradle.kts, and a task that one group leaves out runs in another")
@@ -211,6 +216,7 @@ class ContainerAndWorkflowRulesTest {
         assertThat(asked).containsAll(leftOut);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7005")
     @ParameterizedTest
     @ValueSource(strings = {"ubuntu-group", "windows-group"})
     @DisplayName("The core group installs pytest from hashed requirements before the checks, and the checks fail instead of skipping when pytest is missing")
@@ -226,6 +232,7 @@ class ContainerAndWorkflowRulesTest {
         assertThat(text(map(steps.get(checks), "env"), "VERIDGER_REQUIRE_PYTEST")).isEqualTo("true");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7006")
     @Test
     @DisplayName("Every VERIDGER_REQUIRE variable that a workflow sets is read by a test")
     void everyRequirementOfAWorkflowIsRead() throws IOException {
@@ -249,6 +256,7 @@ class ContainerAndWorkflowRulesTest {
 
     // ---- the publication of the image ---------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7007")
     @Test
     @DisplayName("Publishing an image moves the major.minor tag and latest only when the release is the newest of its line and of all, one publication runs at a time, and the pushed digest gets a signed provenance")
     void anOlderReleaseMovesNoTag() {

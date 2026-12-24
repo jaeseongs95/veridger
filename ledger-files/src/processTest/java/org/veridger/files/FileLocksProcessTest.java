@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
 
@@ -32,6 +33,7 @@ class FileLocksProcessTest {
     @TempDir
     Path dir;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1574")
     @Test
     @DisplayName("against another process the wait blocks until that process lets go, and is Busy while it keeps the lock")
     void anotherProcessIsWaitedFor() throws Exception {
@@ -78,6 +80,7 @@ class FileLocksProcessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1575")
     @Test
     @DisplayName("two names of one lock file share one turn: a thread that comes through a folder link waits, and is Busy at its limit")
     void twoNamesOfOneFileShareATurn() throws Exception {

@@ -220,6 +220,7 @@ class TextRuleTest {
         assertThatThrownBy(() -> TextRule.MILESTONE_NAME.optional(tooLong)).isInstanceOf(ValidationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7828")
     @DisplayName("every free text follows the one visible-text policy: invisible-only is blank, control and bidirectional "
             + "characters are refused, a one-line field refuses line breaks, a many-line field stores CR LF as LF")
     @Test
@@ -262,6 +263,7 @@ class TextRuleTest {
         assertThat(TextRule.MILESTONE_NAME.isNormalized("Cafe\u0301")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7829")
     @DisplayName("a control character at an edge of a trimmed field is refused with CONTAINS_CONTROL_CHAR, never stripped away")
     @Test
     void controlCharactersAtEdgesAreRefused() {

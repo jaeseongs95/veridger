@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The globs that a person gives a command. */
@@ -24,6 +25,7 @@ class PathGlobTest {
             Path.of("^1.xml"), Path.of("build", "a.xml"), Path.of("build", "deep", "b1.xml"), Path.of("build", "a.txt"),
             Path.of("a,b}.xml"), Path.of("\uD83D\uDE00.xml"));
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7675")
     @ParameterizedTest
     @ValueSource(strings = {"*.xml", "**.xml", "**/*.xml", "**", "*", "?.xml", "a?xml", "[ab].xml", "[a-b]1.xml", "[!a-b]?.xml",
             "[^1]1.xml", "[b][-1].xml", "[b][1-].xml", "{a,b1}.xml", "build/{a.*,deep/**}", "{,build/}a.xml", "build/*",
@@ -36,6 +38,7 @@ class PathGlobTest {
         assertThat(PATHS).allSatisfy(path -> assertThat(own.matches(path)).as("%s on %s", glob, path).isEqualTo(host.matches(path)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7676")
     @ParameterizedTest
     @ValueSource(strings = {"[unclosed", "[", "[]", "[b-a]", "[a/b]", "{a,b", "{a,{b,c}}", "[a-b-c]", "[a-b-]", "[--a]", "[!--]"})
     @DisplayName("a set or a group that is not whole is refused")
@@ -44,6 +47,7 @@ class PathGlobTest {
                 refused -> assertThat(refused.getPattern()).isEqualTo(glob));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7677")
     @ParameterizedTest
     @CsvSource({"**/, 40", "*a, 40", "'{a,aa}', 40", "**/, 2000"})
     @DisplayName("many wildcards on a long path that does not match are answered at once")
@@ -53,6 +57,7 @@ class PathGlobTest {
         assertThat(new PathGlob(repeated.repeat(times) + "b").matches(path)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7678")
     @Test
     @DisplayName("a set of very many characters is answered like a short one")
     void takesALongSet() {
@@ -62,6 +67,7 @@ class PathGlobTest {
         assertThat(glob.matches(Path.of("a.xml"))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7679")
     @Test
     @DisplayName("a wildcard inside a name never crosses a folder, and two of them do")
     void crossesFoldersOnlyWithTwo() {

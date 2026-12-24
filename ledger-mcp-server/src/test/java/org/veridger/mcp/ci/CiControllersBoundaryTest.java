@@ -370,6 +370,7 @@ class CiControllersBoundaryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6888")
     @Test
     @DisplayName("CiTestsController stages a manifest for the union of milestone_id, milestone, milestone_ids and milestones "
             + "and answers every staged milestone; a results file refuses the keys of a manifest")

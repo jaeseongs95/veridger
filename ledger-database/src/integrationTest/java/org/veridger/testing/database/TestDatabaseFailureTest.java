@@ -21,6 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The failures of the test database support: the first one is the one a test sees, and a wrong setting is refused before it is sent. */
@@ -33,6 +34,7 @@ class TestDatabaseFailureTest {
     private final DataSource source = mock(DataSource.class);
     private final Connection connection = mock(Connection.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10049")
     @ParameterizedTest
     @ValueSource(strings = {"No/Such_Zone", "", "UTC'", "Asia/Seoul; SELECT 1"})
     @DisplayName("TDB-006 a text that is not the id of a time zone is refused before a pool or a statement is made of it")
@@ -40,6 +42,7 @@ class TestDatabaseFailureTest {
         assertThatThrownBy(() -> TestDatabase.config(SETTINGS, "owner", null, 1, zone)).isInstanceOf(DateTimeException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10050")
     @Test
     @DisplayName("TDB-006 the sessions of a pool get the time zone it was asked for")
     void theZoneOfThePoolIsSetForEachSession() {
@@ -48,6 +51,7 @@ class TestDatabaseFailureTest {
         assertThat(config.getConnectionInitSql()).isEqualTo("SET TIME ZONE 'Asia/Seoul'; SET synchronous_commit = off");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10051")
     @Test
     @DisplayName("TDB-007 when the rollback of a failed statement fails too, the failure of the statement is thrown with that of the rollback attached")
     void aFailedRollbackDoesNotHideTheFailureOfTheStatement() throws SQLException {
@@ -66,6 +70,7 @@ class TestDatabaseFailureTest {
         verify(connection).close();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10052")
     @Test
     @DisplayName("TDB-007 work that ends without a failure is committed and not rolled back")
     void workWithoutAFailureIsCommitted() throws SQLException {
@@ -79,6 +84,7 @@ class TestDatabaseFailureTest {
         verify(connection).close();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10053")
     @Test
     @DisplayName("TDB-008 when a connection refuses the schema and then fails to close, the refusal is thrown with the failure of the close attached")
     void aFailedCloseDoesNotHideTheRefusedSchema() throws SQLException {
@@ -97,6 +103,7 @@ class TestDatabaseFailureTest {
         assertThat(catchThrowable(() -> scoped.getConnection("other", "pw"))).isSameAs(refused);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10054")
     @Test
     @DisplayName("TDB-008 a connection that refuses the schema with an unchecked failure is closed and the failure is thrown as it is")
     void anUncheckedFailureClosesTheConnection() throws SQLException {
@@ -110,6 +117,7 @@ class TestDatabaseFailureTest {
         verify(connection).close();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10055")
     @Test
     @DisplayName("TDB-009 the end of the JVM closes both pools after a schema that cannot be dropped and a pool that cannot be closed; the first failure of a close is thrown with the second attached")
     void theEndClosesBothPools() throws SQLException {

@@ -135,6 +135,7 @@ class TransferHttpTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7170")
     @Test
     @DisplayName("the code of a refusal is the top-level code of its JSON body, whatever the layout: an escaped key, a nested code before it, white space and line breaks")
     void theCodeIsReadAsJson() throws Exception {
@@ -145,6 +146,7 @@ class TransferHttpTest {
         assertThat(refused.arguments()).containsExactly(BASE.toString(), "409", "ARTIFACT_BUSY");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7171")
     @Test
     @DisplayName("the refusal of another major version names the server major of its problem document, also under an escaped key")
     void theServerMajorIsReadAsJson() throws Exception {
@@ -155,6 +157,7 @@ class TransferHttpTest {
         assertThat(refused.arguments()).containsExactly(BASE.toString(), ProductVersion.current().text(), "18");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7172")
     @Test
     @DisplayName("a refusal whose body is no JSON object, or whose code is no token of the server, is a refusal without a code")
     void aBodyWithoutAUsableCodeIsARefusalWithoutCode() throws Exception {
@@ -165,6 +168,7 @@ class TransferHttpTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7173")
     @Test
     @DisplayName("two chunks are equal when their bytes are, any other difference tells them apart, and the text of a chunk"
             + " gives the number of its bytes, never the bytes")
@@ -186,6 +190,7 @@ class TransferHttpTest {
         assertThat(chunk).hasToString("Chunk[uploadId=u1, sequence=3, bytes=6]");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7174")
     @Test
     @DisplayName("an answer that is not UTF-8 is a failed transfer with the decoding failure as its cause, never text with replacement characters")
     void anAnswerThatIsNotUtf8Fails() {
@@ -198,6 +203,7 @@ class TransferHttpTest {
         assertThat(failed.getCause()).isInstanceOf(CharacterCodingException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7175")
     @Test
     @DisplayName("a field of the multipart body of a chunk takes only a plain name and a value without quote or line break")
     void aFieldOfAChunkIsWrittenOnlyWhenItCannotEndItsPart() {
@@ -213,6 +219,7 @@ class TransferHttpTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7176")
     @Test
     @DisplayName("a chunk whose staged file id could end a part of the body is refused before anything is sent")
     void aChunkWithAnUnsendableIdIsNeverSent() throws Exception {
@@ -227,6 +234,7 @@ class TransferHttpTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7177")
     @Test
     @DisplayName("a chunk is sent again after a server failure and after a busy refusal, from the status and code of the answer; any other refusal ends at once")
     void aChunkIsSentAgainByTheKindOfTheAnswer() throws Exception {

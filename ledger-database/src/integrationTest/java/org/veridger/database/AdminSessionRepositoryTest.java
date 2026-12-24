@@ -157,6 +157,7 @@ class AdminSessionRepositoryTest {
         assertThat(repo.findLiveFamilies(START.plusSeconds(210))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9525")
     @Test
     @DisplayName("a session family that is revoked after the clock was set back is revoked, at the time it was made")
     void aFamilyIsRevokedAlthoughTheClockWentBack() {

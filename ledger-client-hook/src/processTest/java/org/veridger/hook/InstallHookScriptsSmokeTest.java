@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
@@ -60,6 +61,7 @@ class InstallHookScriptsSmokeTest {
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1461")
     @Test
     @DisplayName("deploy/install-hook.sh --help exits 0 and prints usage mentioning --jars")
     void installHookShHelpExitsZero() throws Exception {
@@ -70,6 +72,7 @@ class InstallHookScriptsSmokeTest {
         assertThat(result.output()).containsIgnoringCase("usage").contains("--jars");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1462")
     @Test
     @DisplayName("deploy/install-hook.sh hands off --jars to ledger-hook-resident.jar install-hook")
     void installHookShHandsOffToResidentInstallHook() throws Exception {
@@ -91,6 +94,7 @@ class InstallHookScriptsSmokeTest {
         assertInstallHookHandoff(result.output());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1463")
     @Test
     @DisplayName("deploy/install-hook.cmd --help exits 0 and prints usage mentioning --jars")
     void installHookCmdHelpExitsZero() throws Exception {
@@ -101,6 +105,7 @@ class InstallHookScriptsSmokeTest {
         assertThat(result.output()).containsIgnoringCase("usage").contains("--jars");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1464")
     @Test
     @DisplayName("deploy/install-hook.cmd hands off --jars to ledger-hook-resident.jar install-hook")
     void installHookCmdHandsOffToResidentInstallHook() throws Exception {

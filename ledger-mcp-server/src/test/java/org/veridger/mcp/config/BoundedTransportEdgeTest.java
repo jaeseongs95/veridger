@@ -725,6 +725,7 @@ class BoundedTransportEdgeTest {
         assertThat(sseOut.getContentAsString()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6889")
     @Test
     @DisplayName("the keep-alive scheduler pings a listening session at every interval, computeSweepInterval clamps bounds, a disallowed DELETE is 405 and a closed transport refuses every method")
     void keepAliveRepeatsAndSweepIntervalBounds() throws Exception {

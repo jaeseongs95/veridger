@@ -129,6 +129,7 @@ class DeliverableTest {
                 ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9609")
     @Test
     @DisplayName("DLV-04: a second deliverable by another actor keeps RESOLVED and the owner who completed the issue")
     void dlv04_ownerStaysOnSecondDeliverable(Scenario s) {

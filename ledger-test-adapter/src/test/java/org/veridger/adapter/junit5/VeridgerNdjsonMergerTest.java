@@ -52,6 +52,7 @@ class VeridgerNdjsonMergerTest {
         return ManifestFiles.write(tmp.resolve(name), lines);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7358")
     @Test
     @DisplayName("A test of several files is one: a field one file leaves out comes from another, and it is disabled only when all say so")
     void joinsManifests() throws IOException {
@@ -82,6 +83,7 @@ class VeridgerNdjsonMergerTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7359")
     @Test
     @DisplayName("Files that contradict each other are refused with every problem, and nothing is written")
     void refusesContradictions() throws IOException {
@@ -103,6 +105,7 @@ class VeridgerNdjsonMergerTest {
         assertThat(out()).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7360")
     @Test
     @DisplayName("Each file is a run of its own: the pass of one never makes the failure of another a flaky pass")
     void joinsResults() throws IOException {
@@ -127,6 +130,7 @@ class VeridgerNdjsonMergerTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7361")
     @Test
     @DisplayName("Files of several environments are joined under a header without one, and every part keeps its own")
     void joinsVariants() throws IOException {
@@ -153,6 +157,7 @@ class VeridgerNdjsonMergerTest {
         assertThat(ManifestFiles.results(out())).as("a joined file can be joined again").isEqualTo(results);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7362")
     @Test
     @DisplayName("A joined result that is longer than a line the server reads is refused, never cut")
     void refusesAJoinedResultThatIsTooLong() throws IOException {
@@ -172,6 +177,7 @@ class VeridgerNdjsonMergerTest {
         assertThat(out()).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7363")
     @Test
     @DisplayName("Files of several suites need the name of the suite of the output")
     void suites() throws IOException {
@@ -191,6 +197,7 @@ class VeridgerNdjsonMergerTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7364")
     @Test
     @DisplayName("Wrong arguments and inputs that are no files are refused")
     void arguments() throws IOException {
@@ -209,6 +216,7 @@ class VeridgerNdjsonMergerTest {
                 .withMessageContaining("step back out of a symlink");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7365")
     @Test
     @DisplayName("A file of another format version is refused with the version to install, and a file must start with one header")
     void headers() throws IOException {
@@ -227,6 +235,7 @@ class VeridgerNdjsonMergerTest {
                 .withMessageContaining("result line found in a merge of manifests");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7366")
     @Test
     @DisplayName("Surrogate pairs, escapes and numbers of every form are read as JSON has them")
     void readsJson() {
@@ -238,6 +247,7 @@ class VeridgerNdjsonMergerTest {
                 .containsEntry("list", List.of()).containsEntry("yes", true);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7367")
     @ParameterizedTest
     @ValueSource(strings = { "{\"x\":\"\\uD83D\"}", "{\"x\":\"\\uD83D\\u0041\"}", "{\"x\":\"\\uDE00\"}", "{\"x\":\"\\u12\"}",
             "{\"x\":\"\\u12GZ\"}", "{\"x\":\"\\q\"}", "{\"x\":-}", "{\"x\":01}", "{\"x\":1.}", "{\"x\":1e+}", "{\"x\":-",
@@ -249,6 +259,7 @@ class VeridgerNdjsonMergerTest {
                 .withMessageContaining("line 7");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7368")
     @Test
     @DisplayName("A line longer than the server reads is refused")
     void refusesLongLines() throws IOException {

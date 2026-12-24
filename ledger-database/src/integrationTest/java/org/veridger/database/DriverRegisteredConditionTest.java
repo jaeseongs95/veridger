@@ -137,6 +137,7 @@ class DriverRegisteredConditionTest {
                 "ledger.jdbc.password=" + settings.ownerPassword().orElseThrow(), "ledger.jdbc.pool-size=1"};
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9535")
     @Test
     @DisplayName("the registered driver is loaded once per context: the evaluations of the condition on two classes in both configuration phases and the registeredDriver bean share one load, the data source uses that driver, and closing the context closes it")
     void theDriverIsLoadedOncePerContext() {
@@ -157,6 +158,7 @@ class DriverRegisteredConditionTest {
                 .doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9536")
     @Test
     @DisplayName("DRV-053 with one attempt: a registered driver whose load fails after the jar was read is tried once per context, the database is not made and the context still starts")
     void aFailedLoadIsTriedOncePerContext() {

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
@@ -65,6 +66,7 @@ class ContainerEntrypointTest {
         return output.lines().toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7008")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("Each word of JAVA_OPTS is one argument between the defaults and -jar, whatever white space separates the words, and a file name pattern or a quote in it is taken literally")
@@ -74,6 +76,7 @@ class ContainerEntrypointTest {
                         "-Dfiles=*", "-Dquoted='a", "-Da=b$HOME", "-jar", jar("mcp-server"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7009")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("Without JAVA_OPTS only the defaults of the component come before -jar, and the arguments of the program stay whole")

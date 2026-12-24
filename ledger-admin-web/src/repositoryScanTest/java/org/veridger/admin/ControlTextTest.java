@@ -27,6 +27,7 @@ import org.springframework.context.support.ResourceBundleMessageSource;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templateresolver.StringTemplateResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -53,6 +54,7 @@ class ControlTextTest {
     private static final Pattern LEAST_LENGTH = Pattern.compile("<(?:input|textarea)\\b(" + ATTRIBUTES
             + "\\bminlength=\"(\\d+)\"" + ATTRIBUTES + ")>");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7043")
     @ParameterizedTest
     @ValueSource(strings = {"admin.properties", "admin_ko.properties"})
     @DisplayName("the accessible name of every button, link and summary with a name of its own holds the text it shows")
@@ -68,6 +70,7 @@ class ControlTextTest {
         assertThat(mismatches).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7044")
     @Test
     @DisplayName("the check of names finds a name that is not translated, a value that is shown but not named, and leaves out a "
             + "text that only a screen reader gets")
@@ -92,6 +95,7 @@ class ControlTextTest {
         assertThat(none).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7045")
     @Test
     @DisplayName("a button that is pressed or not names its state: the text for the pressed state comes with aria-pressed, and "
             + "it is not the action of its tooltip, which would say the opposite")
@@ -114,6 +118,7 @@ class ControlTextTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7046")
     @ParameterizedTest
     @CsvSource({"en, Done", "ko, 완료"})
     @DisplayName("the steps of the passkey setup tell the present step to a screen reader and say which steps are done")
@@ -140,6 +145,7 @@ class ControlTextTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7047")
     @ParameterizedTest
     @ValueSource(strings = {"admin.properties", "admin_ko.properties"})
     @DisplayName("every field with a least length says it in its label or in the hint that describes it")

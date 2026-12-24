@@ -50,6 +50,7 @@ class DescriptionVersionsTest {
         return new DescriptionVersions(server, new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6874")
     @Test
     @DisplayName("the marker refuses server settings without a version instead of stamping without one")
     void refusesSettingsWithoutAVersion() {

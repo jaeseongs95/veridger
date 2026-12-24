@@ -82,6 +82,7 @@ class PerformanceOptimizationTest {
         seed = new Seed(ctx);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9552")
     @Test
     @DisplayName("PERF-DB-01: the schema has the secondary indexes of the links and lists, and the history has five indexes and no other")
     void theIndexesExistInSchema() throws Exception {

@@ -12,6 +12,7 @@ import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The chunked reads of {@link InLists} and the project scope of {@link ProjectScope}. */
@@ -22,6 +23,7 @@ class InListsTest {
         return IntStream.range(0, count).mapToObj(i -> String.format("id-%04d", i)).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7567")
     @Test
     @DisplayName("read: one query per chunk of at most CHUNK_SIZE distinct values, every row once, in the order of the chunks")
     void readQueriesOncePerChunk() {
@@ -39,6 +41,7 @@ class InListsTest {
         assertThat(InLists.read(List.<String>of(), _ -> List.of("never"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7568")
     @Test
     @DisplayName("firstRows: one chunk is returned as its query gave it; several are merged, sorted and cut to the limit")
     void firstRowsMergesSortsAndCuts() {
@@ -51,6 +54,7 @@ class InListsTest {
                 .containsExactly(9, 8, 7, 4, 2, 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7569")
     @Test
     @DisplayName("firstRows with a key keeps the first row of each key across chunks before sorting and cutting")
     void firstRowsWithAKeyDropsRepeats() {
@@ -63,6 +67,7 @@ class InListsTest {
                 .containsExactly(new Row("c", 1), new Row("a", 2), new Row("b", 5));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7570")
     @Test
     @DisplayName("sum adds the count of every chunk")
     void sumAddsEveryChunk() {
@@ -70,6 +75,7 @@ class InListsTest {
         assertThat(InLists.sum(List.<List<Integer>>of(), _ -> 1L)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7571")
     @Test
     @DisplayName("ProjectScope: no allow-list lets everything through; an empty one, or a chosen project outside it, lets nothing")
     void scopeExcludesAll() {
@@ -85,6 +91,7 @@ class InListsTest {
     private record Spanning(@Nullable String project, @Nullable Set<String> allowed, boolean spans) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7572")
     @Test
     @DisplayName("ProjectScope: only a query with no chosen project and an allow-list spans the list chunk by chunk")
     void scopeSpansAllowed() {
@@ -94,6 +101,7 @@ class InListsTest {
                         .isEqualTo(query.spans()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7573")
     @Test
     @DisplayName("ProjectScope.chunks: the ids of the allow-list in sorted order, cut for the number of times one statement binds them")
     void scopeChunksAreSortedAndSized() {

@@ -12,6 +12,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
@@ -23,6 +24,7 @@ import org.veridger.mcp.support.SharedSeed;
 @McpServerTest
 class ToolsListPayloadBudgetTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9684")
     @Test
     @DisplayName("tools/list serves the 50 tools, and its size is reported for the reader: no limit is set on it")
     void theSizeOfTheToolsListIsReported(McpSession session, TestReporter reporter) {
@@ -36,6 +38,7 @@ class ToolsListPayloadBudgetTest {
                 "toolsListBytes", Integer.toString(json.getBytes(StandardCharsets.UTF_8).length)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9933")
     @Test
     @DisplayName("primary read responses omit null/empty auxiliary envelope fields and stay compact on seeded data")
     void primaryReadResponsesStayCompactAndOmitNullAuxiliaryFields(McpSession session, SharedSeed shared,

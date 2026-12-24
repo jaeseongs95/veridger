@@ -197,6 +197,7 @@ class OAuthKeyRetireTest {
                 .isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9884")
     @Test
     @DisplayName("a key that is retired after the clock was set back is retired at the time it was made, and the answer and the audit row name that time")
     void aRetirementAfterTheClockWentBack(Scenario s, @TempDir Path first, @TempDir Path second) {

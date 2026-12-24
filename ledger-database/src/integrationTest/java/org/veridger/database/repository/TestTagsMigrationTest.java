@@ -29,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
@@ -143,6 +144,7 @@ class TestTagsMigrationTest {
         return out;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10043")
     @Test
     @DisplayName("every scope selects the same cases before and after the upgrade, and every case keeps its tags by name, whatever the names are")
     void theScopesSelectTheSameCases() {
@@ -176,6 +178,7 @@ class TestTagsMigrationTest {
         assertThat(scopes(tagsInTable("tag_code"))).isEqualTo(scopesBefore);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10044")
     @Test
     @DisplayName("a code is the name in upper case with an underscore for every other character; names without the form of a code and names of the same code are numbered in the order of the names, past the numbers that are taken")
     void theCodesOfTheNames() {
@@ -195,6 +198,7 @@ class TestTagsMigrationTest {
         assertThat(texts("SELECT pattern FROM test_selector")).containsExactly("ONLY_SELECTED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10045")
     @Test
     @DisplayName("a ledger without a tag is upgraded, and the text of the tags is gone")
     void aLedgerWithoutTags() {
@@ -207,6 +211,7 @@ class TestTagsMigrationTest {
                 + "AND table_name = 'test_case' AND column_name = 'case_tags'")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10046")
     @Test
     @DisplayName("a tag that is longer than a name can be stops the upgrade before the file, in a case and in a selector, and one of 200 characters does not")
     void aTagLongerThanANameStopsTheUpgrade() {
@@ -229,6 +234,7 @@ class TestTagsMigrationTest {
         assertThat(tags()).containsExactly("a SMOKE smoke", "a TAG_1 " + longest, "a WEB web");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10047")
     @Test
     @DisplayName("a tag that another transaction has not committed when the upgrade starts is waited for and moved")
     void aTagWrittenWhileTheUpgradeStarts() throws Exception {

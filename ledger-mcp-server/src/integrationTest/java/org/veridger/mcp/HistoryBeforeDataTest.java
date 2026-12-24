@@ -64,6 +64,7 @@ class HistoryBeforeDataTest {
         assertThat(before).doesNotContainKeys("projectId", "rootCause", "caseSeq", "createdBy");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9657")
     @Test
     @DisplayName("a history call without at_from is answered with the start of the last seven days, also with a selection of fields; one for a single record has no period")
     void theAppliedPeriodIsInTheAnswer(McpSession session, Scenario scenario) {

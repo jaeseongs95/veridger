@@ -301,6 +301,7 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(explicitMissing.data().get("testsDisabledNotice")).isEqualTo(true);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7594")
     @Test
     @DisplayName("MilestoneScreens reads the before-release rules of the project, and covers default disabled attributes, "
             + "empty summary, and unmet preview truncation")

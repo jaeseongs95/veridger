@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.support.Expect;
@@ -83,6 +84,7 @@ class CorrectCompositeKeyTest {
                 .corrects()).isEqualTo(historyId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10031")
     @Test
     @DisplayName("a spec_task row whose ids hold | names the spec of its owner_key, not the pair that splits it at the first |")
     void specTaskRowNamesTheEndsOfItsOwner(Scenario s) {
@@ -96,6 +98,7 @@ class CorrectCompositeKeyTest {
         assertOnlyTheOtherProjectGrantCorrects(s, a, trueLink);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10032")
     @Test
     @DisplayName("a spec_task row without owner_key whose key has two | is refused, not matched to the rows that exist")
     void specTaskRowWithoutOwnerAndTwoReadingsIsRefused(Scenario s) {
@@ -112,6 +115,7 @@ class CorrectCompositeKeyTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10033")
     @Test
     @DisplayName("a criterion_link row whose ids hold | names the criterion of its owner_key, not an active link of another split")
     void criterionLinkRowNamesTheEndsOfItsOwner(Scenario s) {
@@ -136,6 +140,7 @@ class CorrectCompositeKeyTest {
         assertOnlyTheOtherProjectGrantCorrects(s, a, trueLink);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10034")
     @Test
     @DisplayName("a deliverable row of a task whose id holds @ names the task of its owner_key, not the id before the first @")
     void deliverableRowNamesTheTaskOfItsOwner(Scenario s) {

@@ -334,6 +334,7 @@ class GrantPresetServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10024")
     @Test
     @DisplayName("A name that differs only in its case or in full-width letters is the same name, on a create and on a rename")
     void compatibilityFormsOfANameAreOneName(Scenario s) {

@@ -209,6 +209,7 @@ class TestDatabaseTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9824")
     @Test
     @DisplayName("TDB-005 the sweep does not wait for a session that holds a lock of an old schema which neither its statement nor a lock of a table shows: the schema stays, and a later sweep drops it")
     void theSweepLeavesASchemaThatIsLockedMeanwhile(Databases databases) throws Exception {

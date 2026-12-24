@@ -189,6 +189,7 @@ class SuppressionRulesTest {
         assertThat(problems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7028")
     @Test
     @DisplayName("A document may name a marker in a code span, and a marker outside a code span, in a code block or in any other file is still found")
     void aNameInACodeSpanOfADocumentIsNoMarker() {
@@ -200,6 +201,7 @@ class SuppressionRulesTest {
         assertThat(inlineMarkersIn(actingText("a.js", "`x` // `eslint-disable`"))).containsExactly("eslint-disable");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7029")
     @Test
     @DisplayName("The markers of the shell, container, C, C++, C# and PowerShell checkers are found too, and the scan reads the Dockerfile and the Git hooks, which have no extension")
     void theScanCoversTheOtherLanguages() {
@@ -218,6 +220,7 @@ class SuppressionRulesTest {
                 root.resolve("deploy/docker/entrypoint.sh"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7030")
     @Test
     @DisplayName("The test task has every file of the repository as input but the folders the scan skips, so a cached result is never reused after a change of a scanned file")
     void theInputsOfTheTaskAreTheScannedFiles() {

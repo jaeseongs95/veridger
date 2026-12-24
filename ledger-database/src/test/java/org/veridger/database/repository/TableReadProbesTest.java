@@ -46,6 +46,7 @@ class TableReadProbesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7582")
     @Test
     @DisplayName("several tables are read with one statement, their fixed read statements joined in the order asked; with a table that has no statement among them nothing is sent")
     void severalTablesAreReadWithOneStatement() {

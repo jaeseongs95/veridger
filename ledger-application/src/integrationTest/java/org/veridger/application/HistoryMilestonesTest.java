@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.HeldTransaction;
@@ -106,6 +107,7 @@ class HistoryMilestonesTest {
                 new RecordCaseCommand(Scenario.uuid(), issue, "seen", Scenario.REASON, null, null, null)).historyId();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9862")
     @Test
     @DisplayName("a row has every milestone of its record at that time, the unlink row the removed one too, and a rename changes no earlier row")
     void theMilestonesOfThatTime(Scenario s) {
@@ -126,6 +128,7 @@ class HistoryMilestonesTest {
         assertThat(milestonesOf(s, deliverable)).as("so has a deliverable").containsExactly("two");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9863")
     @Test
     @DisplayName("the rows of a batch, which are written together at its end, have the milestones and the names as they were after their own operation")
     void eachOperationOfABatchHasItsOwnState(Scenario s) {
@@ -142,6 +145,7 @@ class HistoryMilestonesTest {
         assertThat(rowsOf(s, two, before)).containsExactly(List.of("two"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9864")
     @Test
     @DisplayName("a link between two records and its correction have the milestones of both, and a criterion that moves has the one it left and the one it joined")
     void linksAndMoves(Scenario s) {
@@ -166,6 +170,7 @@ class HistoryMilestonesTest {
         assertThat(rowsOf(s, criterion, created)).containsExactly(List.of(ONE, TWO), List.of(TWO));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9865")
     @Test
     @DisplayName("a record that leaves the project: its rows there keep the milestones, the row of each removed link names it, and the rows in the new project have none")
     void aRecordThatLeavesTheProject(Scenario s) {
@@ -183,6 +188,7 @@ class HistoryMilestonesTest {
         assertThat(rowsOf(s, task, linked)).containsExactlyInAnyOrder(List.of(), List.of(ONE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9866")
     @Test
     @DisplayName("a rename that waits for the numbers of the history, and a write that holds them and checks the milestone, both end")
     void aRenameTakesTheNumbersBeforeTheMilestone(Scenario s) throws Exception {
@@ -220,6 +226,7 @@ class HistoryMilestonesTest {
                 .param("project", s.projectId()).query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9867")
     @Test
     @DisplayName("a verification record has the milestones of all its targets as they were at its own operation of the batch, and its retraction those of the time of the retraction")
     void aVerificationHasTheMilestonesOfItsTargets(Scenario s) {
@@ -267,6 +274,7 @@ class HistoryMilestonesTest {
                 .query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9868")
     @Test
     @DisplayName("a rename, a new description and a move of a milestone take one number for their history row and leave no number of a history row, a deliverable or a case unused")
     void noNumberIsLeftUnused(Scenario s) {

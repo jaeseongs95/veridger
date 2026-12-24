@@ -65,6 +65,7 @@ class MavenProfileProcessTest {
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1602")
     @Test
     @DisplayName("veridger-tests runs a project without a JUnit BOM: the groups property wins over the groups of default-test, an execution with another id keeps its own, and a rerun is one flaky result of two attempts")
     void theTestProfileRunsTheTagsThatItIsGiven() throws Exception {
@@ -86,6 +87,7 @@ class MavenProfileProcessTest {
         assertThat(caseIds(project.resolve("target/slow-manifest.ndjson"))).containsExactly(SLOW);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1603")
     @Test
     @DisplayName("without tags on the command line the tags of the project's own Surefire configuration stay, in the run and in the discovery")
     void theDiscoveryListsWhatTheRunExecutes() throws Exception {
@@ -114,6 +116,7 @@ class MavenProfileProcessTest {
                 """.formatted(JUNIT)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1604")
     @ParameterizedTest(name = "JUnit {0} {1}")
     @MethodSource("projects")
     @DisplayName("veridger-discover needs no other profile, no JUnit BOM and no launcher of the project, and takes the tags of the command line")

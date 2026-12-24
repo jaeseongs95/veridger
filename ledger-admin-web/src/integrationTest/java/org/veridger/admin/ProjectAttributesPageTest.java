@@ -260,6 +260,7 @@ class ProjectAttributesPageTest {
         assertThat(auditDetail).contains("attributes=atrb01").contains("affected_projects=2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9764")
     @Test
     @DisplayName("a refused edit of a system attribute opens its editor again marked as the edit of a system attribute; a "
             + "refused new attribute is marked as new, also when it has the name of a system attribute")
@@ -275,6 +276,7 @@ class ProjectAttributesPageTest {
                 .doesNotContain("data-attr-def-system");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9765")
     @Test
     @DisplayName("an attribute added under a name that is taken is refused: the add form opens again with what was typed and "
             + "tells that the name exists, and the attribute that has the name stays as it is")
@@ -296,6 +298,7 @@ class ProjectAttributesPageTest {
         assertThat(versionOf(name)).isEqualTo(version);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9766")
     @Test
     @DisplayName("an edit takes a text the owner emptied: the required Korean name is refused and nothing changes, the default "
             + "is cleared and the English name is the Korean one again; a text the form did not send is kept")

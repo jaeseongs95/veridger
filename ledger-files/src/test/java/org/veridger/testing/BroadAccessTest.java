@@ -15,12 +15,14 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The symbolic links of the test fixture: only a host that refuses links makes a test skip; a mistake of the test is thrown. */
 @VeridgerKind("UNIT")
 class BroadAccessTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7247")
     @Test
     @DisplayName("a link is made, or refused by the host with nothing left behind; a link where a file is or in a missing folder is thrown")
     void onlyTheRefusalOfTheHostIsFalse(@TempDir Path temp) throws IOException {

@@ -113,6 +113,7 @@ class PreparedFileBoundaryTest {
         assertRefused(timestampChanged, "changed while being read");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7169")
     @Test
     @DisplayName("a file that takes the place of the measured one before it is opened is refused, though it has the same size")
     void rejectsFileSwappedBeforeTheOpen() throws IOException {

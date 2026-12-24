@@ -43,6 +43,7 @@ class ColdStartCostTest {
             .withInitializer(new ConfigDataApplicationContextInitializer())
             .withUserConfiguration(HookApplication.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1459")
     @Test
     @DisplayName("the start of the resident program and its first call (changed by the user decision of 2026-11-22: the program is the resident Spring Boot jar) load neither the message source of Spring that lists the JDK locales nor that listing")
     void aColdStartDoesNotListTheLocalesOfTheJdk(TestWorkspace workspace) throws Exception {

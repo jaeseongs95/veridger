@@ -32,6 +32,7 @@ class TestIngestReadersBoundaryTest {
         return ManifestText.utf8(text);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7718")
     @Test
     void testNdjsonReaderEnforcesHeaderLimitsFieldTypesEncodingAndLineBounds() throws Exception {
         // Empty / whitespace-only stream -> NO_HEADER.

@@ -16,6 +16,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Every package of every source set of every module, the build logic included, declares its types as not null by default. */
@@ -56,6 +57,7 @@ class NullMarkedRulesTest {
         return unmarked;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7020")
     @Test
     @DisplayName("Every package of every source set, tests and build logic included, has a package-info.java with @NullMarked")
     void everyPackageIsNullMarked() throws IOException {
@@ -68,6 +70,7 @@ class NullMarkedRulesTest {
         assertThat(unmarked(root)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7021")
     @Test
     @DisplayName("Negative control: a package without a package-info.java, or with the annotation in a comment only, is found in any source set")
     void aPackageWithoutTheAnnotationIsFound(@TempDir Path root) throws IOException {

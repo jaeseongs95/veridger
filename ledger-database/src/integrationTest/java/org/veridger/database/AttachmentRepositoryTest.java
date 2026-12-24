@@ -89,6 +89,7 @@ class AttachmentRepositoryTest {
      * The totals and key lists read here (total bytes, files of a key, current key ids) cover the whole schema, so the
      * test runs on a schema of its own: rows that other tests leave in the shared schema would change them.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9526")
     @Test
     void storageCopiesTrackCurrentRevisionAndReplacementGrace() {
         try (LedgerTestContext ctx = LedgerTestContext.create()) {
@@ -149,6 +150,7 @@ class AttachmentRepositoryTest {
     }
 
     /** (V27): the counters of the quota gate are changed by delta, replaced as a whole and refused below zero. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9527")
     @Test
     @DisplayName("the quota counters change by delta, and move bytes from open to kept")
     void theQuotaCountersChangeByDelta(LedgerTestContext ctx) {

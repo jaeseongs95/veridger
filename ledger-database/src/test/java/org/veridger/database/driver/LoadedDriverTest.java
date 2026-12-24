@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -34,6 +35,7 @@ class LoadedDriverTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7564")
     @Test
     @DisplayName("a loaded driver is loaded once per bean factory, handed to every later question, and closed exactly once when the bean factory destroys its singletons")
     void aLoadedDriverIsLoadedOnceAndClosedOnce() {
@@ -57,6 +59,7 @@ class LoadedDriverTest {
         assertThat(beanFactory.containsSingleton(LoadedDriver.BEAN_NAME)).as("the bean factory let go of the outcome").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7565")
     @Test
     @DisplayName("a failed load is kept as the outcome: it is not tried again in the same bean factory, and every question gets the same failure")
     void aFailedLoadIsNotRetried() {
@@ -79,6 +82,7 @@ class LoadedDriverTest {
         beanFactory.destroySingletons();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7566")
     @Test
     @DisplayName("every bean factory has its own attempt: a second context loads its own driver and closing one closes only its own")
     void everyBeanFactoryHasItsOwnAttempt() {

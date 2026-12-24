@@ -181,6 +181,7 @@ class OwnerOnlyFilesTest {
                 .isInstanceOf(FileAlreadyExistsException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7250")
     @Test
     @DisplayName("createDirectories refuses a path that steps back over a link, which the normalized path would no longer show")
     void aStepBackOverALinkIsRefused() throws IOException {
@@ -193,6 +194,7 @@ class OwnerOnlyFilesTest {
         assertThat(root.resolve("real").resolve("state")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7251")
     @Test
     @DisplayName("a new folder that stays open to another account is deleted again, and its private parent is kept")
     void anExposedNewFolderIsDeleted() throws IOException {

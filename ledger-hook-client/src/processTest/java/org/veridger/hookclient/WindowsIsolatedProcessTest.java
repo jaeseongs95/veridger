@@ -40,6 +40,7 @@ class WindowsIsolatedProcessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1592")
     @Test
     @DisplayName("the startup information holds its length, the flag of the standard handles, the three handles and the attribute list at the offsets of the ABI, and zero everywhere else")
     void startupInformationHoldsItsMembersAtTheOffsetsOfTheAbi() {

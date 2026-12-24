@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.value.TestCaseText;
@@ -18,6 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("UNIT")
 class ManifestLimitsContractTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7702")
     @Test
     @DisplayName("TCM-ING-LIM the reader and the case rules of the server use the limits of adapters/contract/manifest-vectors.json")
     void theServerLimitsFollowTheContractVectors() throws IOException {

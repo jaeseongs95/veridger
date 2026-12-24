@@ -120,6 +120,7 @@ class TestCaseCoreTest {
                 .isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9903")
     @Test
     @DisplayName("TCM-APP-02: a later sync tells the cases that lost their test, the tests without a number and the links it disabled, while an unmet case cannot be disabled")
     void differences(Scenario s) {

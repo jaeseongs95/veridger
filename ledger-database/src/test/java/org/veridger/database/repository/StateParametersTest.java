@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttributeFormat;
@@ -36,6 +37,7 @@ class StateParametersTest {
         return values.getValue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7578")
     @Test
     @DisplayName("a state is bound to its stored name, and several are a list of parameters")
     void aStateIsBoundToItsName() {
@@ -44,6 +46,7 @@ class StateParametersTest {
         assertThat(bound()).containsEntry("state_IssueStatus_OPEN", "OPEN").containsEntry("state_IssueStatus_RESOLVED", "RESOLVED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7579")
     @Test
     @DisplayName("the kind of a milestone item is bound to its token, for every kind")
     void aKindIsBoundToItsToken() {
@@ -54,6 +57,7 @@ class StateParametersTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7580")
     @Test
     @DisplayName("a project attribute read as a flag is bound to its name and its value when it is on")
     void aFlagIsBoundToTheNameOfItsAttribute() {
@@ -64,6 +68,7 @@ class StateParametersTest {
         assertThat(values).containsEntry(StateParameters.ON.substring(1), AttributeFormat.YES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7581")
     @Test
     @DisplayName("a constant or an attribute that no statement binds is refused when the fragment is made")
     void anUnboundNameIsRefused() {

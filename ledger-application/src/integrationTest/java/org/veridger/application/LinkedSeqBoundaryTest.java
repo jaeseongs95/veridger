@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
@@ -45,12 +46,14 @@ class LinkedSeqBoundaryTest {
 
     private static final String MILESTONE = "15.3.0";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9877")
     @Test
     @DisplayName("TCM-SEQ-01: with test_ci_gate Y, a result published at the linked_seq of a link is not counted by the standings of the milestone or of a scope, the unmet preview or the attention queue, and a disabled link is no member of a scope count")
     void resultsAtTheLinkedSeqDoNotCountWithTheCiGate(Scenario s) {
         resultsAtTheLinkedSeqDoNotCount(s, "Y");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9878")
     @Test
     @DisplayName("TCM-SEQ-02: with test_ci_gate N (the results that CI did not report), a result published at the linked_seq of a link is not counted by the standings of the milestone or of a scope, the unmet preview or the attention queue, and a disabled link is no member of a scope count")
     void resultsAtTheLinkedSeqDoNotCountWithoutTheCiGate(Scenario s) {
@@ -113,6 +116,7 @@ class LinkedSeqBoundaryTest {
         assertThat(queue(s)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9879")
     @Test
     @DisplayName("TCM-SEQ-03: the attention queue of a failure after a completion reads the latest result of each case: without the CI gate the latest result CI did not report, with it the latest of all; it reads no result of a run, whatever the number of runs")
     void theQueueReadsTheLatestResultOfEachCaseForTheGate(Scenario s) {

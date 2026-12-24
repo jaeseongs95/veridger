@@ -107,6 +107,7 @@ class HostPathGuardTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9723")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_PATHS")
     @DisplayName("render-deploy and prepare-host refuse a path that every other entry point refuses, for each option that takes one, and write nothing")

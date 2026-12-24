@@ -495,6 +495,7 @@ class ResidentProgramTest {
 
     // ---- the start command ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1467")
     @Test
     @DisplayName("the word start, run with real pipes for its output, starts the resident program when none runs and returns when it is ready (exit 0, both pipes ended and empty, the address file names the program), and the program runs on without holding those pipes; start again changes nothing (exit 0, no output, the same program); the program that nobody calls keeps running with its address file in place (no idle end), and the next calls are answered by it without a second start")
     void theStartCommandStartsAProgramThatOutlivesItAndKeepsRunning(HookJar jar, TestWorkspace workspace) throws Exception {
@@ -652,6 +653,7 @@ class ResidentProgramTest {
 
     // ---- one running program, checked from every side ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1468")
     @Test
     @DisplayName("one running resident program: a request without the secret, with a wrong one, with a secret of another start, as another user, or to /stop is refused with 401 and never reaches the hook, a request with the secret is answered and a GET is refused with 405; a declared body beyond the limit is refused with 413 and a body that is no call with 400; it accepts connections on 127.0.0.1 only; its state folder, address file, lock files, log and program copy are open to no other account; a call of the light client loads only java.base classes and its own; a JVM log line of the client never reaches stdout; a second program on the same state folder ends at once and leaves the first as it was; the program keeps running throughout and its secret never appears in the log or in any output")
     void oneRunningResidentProgramIsGuardedFromEverySide(HookJar jar, TestWorkspace workspace) throws Exception {

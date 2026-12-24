@@ -22,6 +22,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -68,6 +69,7 @@ class PrivateCopyAtExitTest {
     @TempDir
     Path temp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1622")
     @Test
     @DisplayName("loading and closing a driver leaves nothing for the end of the JVM: the copy is gone when the driver is closed, and a file that the program puts at the same path later outlives the JVM")
     void aClosedCopyIsNotDeletedAgainWhenTheJvmEnds() throws Exception {

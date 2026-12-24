@@ -158,6 +158,7 @@ class TestCaseTextTest {
         assertThat(TestCaseText.requiredTitle("\u00A0hello" + hangulFiller, "title")).isEqualTo("hello");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7822")
     @Test
     @DisplayName("a control character at an edge of a test case text is refused with CONTAINS_CONTROL_CHAR, never stripped away; white space only is MUST_NOT_BE_BLANK")
     void controlCharactersAtEdgesAreRefused() {
@@ -179,6 +180,7 @@ class TestCaseTextTest {
         assertThat(TestCaseText.requiredPurpose("\n\tStep one\n", "purpose")).isEqualTo("Step one");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7823")
     @Test
     @DisplayName("a kind code is refused with CONTAINS_CONTROL_CHAR when it holds a control or format character, also at an edge; invisible edges are trimmed")
     void kindCodeFollowsTheVisibleTextPolicy() {
@@ -191,6 +193,7 @@ class TestCaseTextTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7824")
     @Test
     @DisplayName("a title and a purpose made from an older text keep the text behind leading invisible or dropped characters, in NFC")
     void clippedTextsKeepTheVisibleText() {
@@ -202,6 +205,7 @@ class TestCaseTextTest {
         assertThat(TestCaseText.clipPurpose("a\r\nb\rc")).isEqualTo("a\nb\nc");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7825")
     @Test
     @DisplayName("priority and the codes of the tags of a case follow one rule for every channel: the exact priority token, blank tags refused, any number of tags, sorted and once each")
     void priorityAndTagsRule() {
@@ -226,6 +230,7 @@ class TestCaseTextTest {
         assertThat(TestCaseText.tagCodes("tags", many)).hasSize(300);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7826")
     @Test
     @DisplayName("a new tag has a code of 1 to 32 upper-case letters, digits and underscores after a letter, and a name of one line of at most 200 characters without a comma")
     void theCodeAndTheNameOfATag() {
@@ -245,6 +250,7 @@ class TestCaseTextTest {
         assertThat(reasonOf(() -> TestCaseText.requiredTagName("  ", "name"))).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7827")
     @Test
     @DisplayName("a test reference of a control character is refused, not taken for none")
     void aControlCharacterIsNoMissingReference() {

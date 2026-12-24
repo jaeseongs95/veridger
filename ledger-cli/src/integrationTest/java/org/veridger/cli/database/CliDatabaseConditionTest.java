@@ -121,6 +121,7 @@ class CliDatabaseConditionTest {
         registered("prepare-host").run(context -> assertThat(context).doesNotHaveBean("databaseBean"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9711")
     @Test
     @DisplayName("the step of tests-migrate decides: export and renumber have the bean, plan, apply, a word that is no step and no step at all do not")
     void theStepOfTestsMigrateDecides() {
@@ -141,6 +142,7 @@ class CliDatabaseConditionTest {
                         "ledger.jdbc.password=" + settings.ownerPassword().orElseThrow(), "ledger.jdbc.pool-size=1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9712")
     @Test
     @DisplayName("a command that uses the database loads the registered driver once: the condition on two classes in both configuration phases and the registeredDriver bean share one load, and closing the context closes it")
     void theDriverIsLoadedOncePerContext() {
@@ -155,6 +157,7 @@ class CliDatabaseConditionTest {
         assertThat(jar.loads().getFirst()).as("the context closed the driver").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9713")
     @Test
     @DisplayName("CLI-PRN-08 with one attempt: a registered driver whose load fails is tried once per context, no bean is made and the context still starts")
     void aFailedLoadIsTriedOncePerContext() {

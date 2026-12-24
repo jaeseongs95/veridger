@@ -99,6 +99,7 @@ class FreeTextIdsTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id_key = ?").param(task.toUpperCase(Locale.ROOT)).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9611")
     @ParameterizedTest
     @ValueSource(strings = {"task", "spec", "criterion"})
     @DisplayName("a create whose id a record of another project has, in other letters, names the id as that record writes it only to a session with a grant in that project; any other session gets back the id it gave")

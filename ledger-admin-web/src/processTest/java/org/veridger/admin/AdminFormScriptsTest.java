@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.StaticAssets;
@@ -80,6 +81,7 @@ class AdminFormScriptsTest {
     @TempDir
     private Path work;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1523")
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "the grid refuses the rows | grid().replaceData = () => Promise.reject(new Error(\"refused\"));",
@@ -110,6 +112,7 @@ class AdminFormScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1524")
     @Test
     @DisplayName("the chip and the address follow an attention kind only once the grid has taken its rows, and a kind that a later "
             + "click replaced raises no error")
@@ -144,6 +147,7 @@ class AdminFormScriptsTest {
         assertThat(result.at("/after/alerts")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1525")
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "the grid takes the rows late | done()",
@@ -179,6 +183,7 @@ class AdminFormScriptsTest {
         assertThat(result.get("after")).as(cause).isEqualTo(result.get("before"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1526")
     @Test
     @DisplayName("an attention kind that a later click replaced before the grid was built never reaches the grid")
     void aKindReplacedBeforeTheGridIsBuiltNeverReachesIt() throws Exception {
@@ -204,6 +209,7 @@ class AdminFormScriptsTest {
         assertThat(result.get("text").asString()).contains("I-3").doesNotContain("I-2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1527")
     @Test
     @DisplayName("the rule enforcement note names the hook version of the page and the authors to wait for, follows the choice, and "
             + "without a version keeps the sentence of the server")
@@ -242,6 +248,7 @@ class AdminFormScriptsTest {
                 .isEqualTo("NONE|Hook 18.0.0, waiting 3|guard");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1528")
     @Test
     @DisplayName("revoking selected connections asks for its confirmation only while a connection is selected")
     void revokingAsksOnlyWithASelection() throws Exception {
@@ -273,6 +280,7 @@ class AdminFormScriptsTest {
         assertThat(result.get("again").asBoolean()).as("the selection taken back").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1529")
     @ParameterizedTest
     @CsvSource({"cancel button", "escape"})
     @DisplayName("a dialog that the page opened by itself gives the focus to the button that opens it when it is closed, and its "
@@ -299,6 +307,7 @@ class AdminFormScriptsTest {
         assertThat(result.get("focus").asString()).isEqualTo("open");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1530")
     @Test
     @DisplayName("the carry-over dialog starts from a milestone other than its target, and keeps a source that already differs")
     void theCarryOverStartsFromAnotherMilestone() throws Exception {
@@ -324,6 +333,7 @@ class AdminFormScriptsTest {
         assertThat(result.get("differs").asString()).isEqualTo("m3");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1531")
     @Test
     @DisplayName("a form that keeps the scroll position tells its result in a toast, where the reader is")
     void aFormThatKeepsThePositionTellsItsResultInAToast() throws Exception {

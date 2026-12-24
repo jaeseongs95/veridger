@@ -18,6 +18,7 @@ import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilter
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ContextConfiguration;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
@@ -133,6 +134,7 @@ class TestTagsScriptTest {
         browser.type(text);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9782")
     @Test
     @DisplayName("the owner adds, renames and retires a tag with the keyboard alone: a wrong code is not sent, a refused form puts the focus on the input that is wrong with the typed text kept, and a retired tag is told")
     void theTagsAreKeptWithTheKeyboard(@TempDir Path work) throws Exception {
@@ -188,6 +190,7 @@ class TestTagsScriptTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9783")
     @ParameterizedTest
     @CsvSource({"en-US, 1280, false, '1 chosen, 300 of 300 shown', '2 chosen, 10 of 300 shown'",
         "ko-KR, 390, true, '1개 선택, 300개 중 300개 표시', '2개 선택, 300개 중 10개 표시'"})

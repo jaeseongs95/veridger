@@ -316,6 +316,7 @@ class SqlRulesTest {
         assertThat(stringProblems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7023")
     @Test
     @DisplayName("Negative control: every written form of a mutation of an append-only table is found, whatever stands between its words")
     void everyFormOfAMutationIsFound() {
@@ -345,6 +346,7 @@ class SqlRulesTest {
                 assertThat(findAppendOnlyMutations(source, appendOnly)).containsExactly(mutation));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7024")
     @Test
     @DisplayName("Negative control: a table of a list, behind any white space of Java, or in a clause appended later is found")
     void aTableIsFoundWhereverTheStatementHidesIt() {
@@ -366,6 +368,7 @@ class SqlRulesTest {
                 .containsExactly(new Mutation("UPSERT", "history"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7025")
     @Test
     @DisplayName("Negative control: a table that arrives through formatting, concatenation or an append is a violation, because the scan cannot read it")
     void aTableThatCannotBeReadIsAViolation() {
@@ -388,6 +391,7 @@ class SqlRulesTest {
                 .containsExactly(new Mutation("TRUNCATE", "table"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7026")
     @Test
     @DisplayName("Text that changes no append-only table is not taken for a mutation: a comment, a row lock, an insert alone, another table and the declaration of the upsert")
     void otherTextIsNoMutation() {
@@ -403,6 +407,7 @@ class SqlRulesTest {
                 .allSatisfy(source -> assertThat(findAppendOnlyMutations(source, appendOnly)).isEmpty());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7027")
     @Test
     @DisplayName("A grant is read in every written form: ON TABLE, several tables, several lines, comments, a schema, and several grants of one table")
     void everyFormOfAGrantIsRead() {

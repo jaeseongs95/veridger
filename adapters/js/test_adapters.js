@@ -15,7 +15,7 @@ const VeridgerVitestReporter = require('./veridger-vitest-reporter.js');
 const discover = require('./veridger-js-discover.js');
 const { callSdk } = require('./sdk-calls.js');
 const nodeReporter = require('./veridger-node-reporter.js');
-const { SDK_VERSION, veridgerKind } = require('./veridger-sdk.js');
+const { SDK_VERSION, veridgerCase, veridgerKind } = require('./veridger-sdk.js');
 
 veridgerKind('UNIT');
 
@@ -353,7 +353,7 @@ function writeVectorFiles(root, entry) {
 }
 
 try {
-  test('the SDK takes the numbers and the kinds of the contract, gives the callback back as it is and refuses everything else', () => {
+  test('the SDK takes the numbers and the kinds of the contract, gives the callback back as it is and refuses everything else', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6814', () => {
     assert.strictEqual(SDK_VERSION, BUILD_VERSION);
     assert.strictEqual(manifest.DEFAULT_TOOL_VERSION, BUILD_VERSION);
     const fn = (x) => x * 2;
@@ -383,9 +383,9 @@ try {
     for (const kind of [...VECTORS.kinds.invalid, null, undefined, 1, ['UNIT']]) {
       assert.throws(() => callSdk('veridgerKind', kind), TypeError, String(kind));
     }
-  });
+  }));
 
-  test('names, paths, messages, suites and limits follow the contract vectors', () => {
+  test('names, paths, messages, suites and limits follow the contract vectors', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6815', () => {
     for (const { name, input, expect } of VECTORS.names.cases) {
       assert.strictEqual(manifest.displayName(expandVector(input)), expandVector(expect), name);
     }
@@ -440,9 +440,9 @@ try {
     for (const entry of VECTORS.linkedCases.refused) {
       assert.throws(() => collect(entry), /more than 100000 test case numbers/, entry.why);
     }
-  });
+  }));
 
-  test('a problem that stops the results as well is never turned into one of the kind alone', () => {
+  test('a problem that stops the results as well is never turned into one of the kind alone', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6816', () => {
     for (const ofKinds of [[false, true], [true, false]]) {
       const collection = new manifest.TestCollection();
       ofKinds.forEach((ofKind) => collection.addProblem('same text', ofKind));
@@ -451,9 +451,9 @@ try {
     const ofKind = new manifest.TestCollection();
     ofKind.addProblem('same text', true);
     assert.doesNotThrow(() => ofKind.requireNoProblems(false));
-  });
+  }));
 
-  test('the runs of one test become one result as the contract vectors say, and a row that passes hides no failure', () => {
+  test('the runs of one test become one result as the contract vectors say, and a row that passes hides no failure', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6817', () => {
     const runOf = ({ part, attempts }) => {
       const fold = manifest.createFold();
       attempts.forEach(({ outcome, message, duration_ms: durationMs }) => manifest.addAttemptToFold(fold, { outcome, message, durationMs }));
@@ -493,9 +493,9 @@ try {
     assert.ok(Buffer.byteLength(text, 'utf8') < 1024 * 1024, String(Buffer.byteLength(text, 'utf8')));
     assert.strictEqual(Array.from(JSON.parse(text).parts[0].message).length, manifest.MAX_PART_MESSAGE_CHARS);
     assert.throws(() => manifest.addAttemptToFold(manifest.createFold(), { outcome: 'passed' }), /invalid outcome/);
-  });
+  }));
 
-  test('safe atomic writer rejects UNC, mixed-slash UNC, reserved device names, and directory junctions/symlinks', () => {
+  test('safe atomic writer rejects UNC, mixed-slash UNC, reserved device names, and directory junctions/symlinks', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6818', () => {
     assert.throws(() => manifest.validateOutputPath(''));
     assert.throws(() => manifest.validateOutputPath('\\\\host\\share\\out.ndjson'));
     assert.throws(() => manifest.validateOutputPath('\\/host/share/out.ndjson'));
@@ -564,9 +564,9 @@ try {
     const invalidUtf8Source = path.join(tmpRoot, 'bad-utf8.test.js');
     fs.writeFileSync(invalidUtf8Source, Buffer.from([0x61, 0xff]));
     assert.throws(() => discover.discoverFiles([invalidUtf8Source], { projectRoot: tmpRoot, framework: 'jest' }), /bad-utf8\.test\.js/);
-  });
+  }));
 
-  test('safe atomic writer preserves primary error when cleanup unlinkSync fails after a failed write', () => {
+  test('safe atomic writer preserves primary error when cleanup unlinkSync fails after a failed write', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6819', () => {
     const outPath = path.join(tmpRoot, 'cleanup-mask', 'results.ndjson');
     const origRename = fs.renameSync;
     const origUnlink = fs.unlinkSync;
@@ -595,9 +595,9 @@ try {
         }
       }
     }
-  });
+  }));
 
-  test('writeNdjsonAtomically preserves primary errors with frozen, non-writable, getter-only, throwing, or falsy values and skips unlink when openSync fails', () => {
+  test('writeNdjsonAtomically preserves primary errors with frozen, non-writable, getter-only, throwing, or falsy values and skips unlink when openSync fails', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6820', () => {
     const outPath = path.join(newProject('cleanup-edges'), 'out', 'edges.ndjson');
 
     const frozen = Object.freeze(new Error('primary-frozen'));
@@ -640,9 +640,9 @@ try {
       assert.throws(() => manifest.writeNdjsonAtomically(outPath, [HEADER]), (thrown) => thrown === eexist);
     }));
     assert.strictEqual(unlinkCalls, 0);
-  });
+  }));
 
-  test('a failed close or a broken error stream never replaces the error that came first', () => {
+  test('a failed close or a broken error stream never replaces the error that came first', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6821', () => {
     const file = writeFile(tmpRoot, 'close-mask.txt', 'abc');
     const closeFailure = new Error('close failed');
     const failingClose = (close) => (fd) => {
@@ -675,9 +675,9 @@ try {
     } finally {
       process.stderr.write = originalWrite;
     }
-  });
+  }));
 
-  test('a path is checked as it is given: white space at an edge, a drive-relative path and a step out are refused before anything resolves them', () => {
+  test('a path is checked as it is given: white space at an edge, a drive-relative path and a step out are refused before anything resolves them', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6822', () => {
     assertRefusals([
       [' out.ndjson', /white space/], ['out.ndjson ', /white space/], ['out.ndjson\n', /white space/], ['\tout.ndjson', /white space/],
       [`${path.join(tmpRoot, 'out.ndjson')}\r\n`, /white space/], ['a\u202Eb.ndjson', /direction of text/],
@@ -718,9 +718,9 @@ try {
     assert.deepStrictEqual(discover.loadFileTests('..dir/a.test.js', { projectRoot }).find(['kept']).caseIds, [caseNo(1)]);
     assert.strictEqual(manifest.sanitizePath(dotted, projectRoot), '..dir/a.test.js');
     assert.strictEqual(manifest.sanitizePath(path.join(outside, 'secret.test.js'), projectRoot), 'secret.test.js');
-  });
+  }));
 
-  test('a path from the root without a drive is looked at on the drive of its base, before it is resolved', () => {
+  test('a path from the root without a drive is looked at on the drive of its base, before it is resolved', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6823', () => {
     const base = newProject('drive-base');
     linkFolder(newProject('drive-target'), path.join(base, 'link'));
     const { root } = path.parse(base);
@@ -732,9 +732,9 @@ try {
     }, () => assert.throws(() => manifest.validateSafePath(given, 'path', base), /step back out/));
     assert.ok(looked.length > 0);
     assert.deepStrictEqual(looked.filter((target) => path.parse(target).root !== root), []);
-  });
+  }));
 
-  test('the project root is a folder that no link leads to, and a file is checked before its path is resolved', () => {
+  test('the project root is a folder that no link leads to, and a file is checked before its path is resolved', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6824', () => {
     const real = newProject('root-real');
     const file = writeFile(real, 'plain.test.js', "veridgerKind('UNIT');\ntest('t', () => {});\n");
     const link = path.join(tmpRoot, 'root-link');
@@ -746,9 +746,9 @@ try {
     }
     assert.throws(() => discover.loadFileTests('   ', { projectRoot: real }), /must not be blank/);
     assert.throws(() => manifest.readPlainFileSync(`${link}${path.sep}..${path.sep}plain.txt`, 10), /step back out/);
-  });
+  }));
 
-  test('a folder that became a link while the output was written gets no file', () => {
+  test('a folder that became a link while the output was written gets no file', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6825', () => {
     const root = newProject('swap-output');
     const outside = newProject('swap-output-outside');
     const parent = path.join(root, 'out');
@@ -763,9 +763,9 @@ try {
     }, () => assert.throws(() => manifest.writeNdjsonAtomically(path.join(parent, 'm.ndjson'), [HEADER]), /symlink or junction/));
     assert.strictEqual(swapped, true);
     assert.strictEqual(fs.existsSync(path.join(outside, 'm.ndjson')), false);
-  });
+  }));
 
-  test('the migration script takes the paths that discovery takes, writes its answer whole, and tells a wrong argument in one line', () => {
+  test('the migration script takes the paths that discovery takes, writes its answer whole, and tells a wrong argument in one line', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6826', () => {
     const root = newProject('migrate');
     const outside = newProject('migrate-outside');
     const kept = writeFile(outside, 'kept.json', 'kept');
@@ -801,9 +801,9 @@ try {
     }
     assert.strictEqual(fs.readFileSync(kept, 'utf8'), 'kept');
     assert.deepStrictEqual(fs.readdirSync(outside, { withFileTypes: true }).map((entry) => entry.name), ['kept.json']);
-  });
+  }));
 
-  test('a folder swapped for a link after the paths were checked never gives a file from outside', () => {
+  test('a folder swapped for a link after the paths were checked never gives a file from outside', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6827', () => {
     const outside = newProject('swap-outside');
     writeFile(outside, 't.test.js', "test('LEAKED_SECRET', () => {});\n");
     const swapped = (name) => {
@@ -832,9 +832,9 @@ try {
       });
       assert.strictEqual(done, true, `${name}: the folder was swapped`);
     }
-  });
+  }));
 
-  test('the Jest reporter writes the tests and the results by number, with retries, disabled tests and masked messages', () => {
+  test('the Jest reporter writes the tests and the results by number, with retries, disabled tests and masked messages', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6828', () => {
     const root = newProject('jest-proj');
     const titles = ['adds item', 'retries network mock', 'disabled case', 'todo case', 'fails assertion', 'crashes with type error'];
     const file = writeFile(root, 'src/cart.test.ts', [
@@ -892,9 +892,9 @@ try {
     assert.match(said, /1 of 9 tests have no test case number/);
     assert.strictEqual(exitCode, undefined);
     assert.strictEqual(reporter.getLastError(), undefined);
-  });
+  }));
 
-  test('the Vitest reporter handles the v1/v2 onFinished and the v3/v4 onTestRunEnd', () => {
+  test('the Vitest reporter handles the v1/v2 onFinished and the v3/v4 onTestRunEnd', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6829', () => {
     const root = newProject('vitest-proj');
     const file = writeFile(root, 'src/order.spec.ts', [
       "veridgerKind('E2E');",
@@ -940,9 +940,9 @@ try {
     assert.strictEqual(third.results.get('SHOP-TC-E2E-0001').outcome, 'SKIP');
     assert.strictEqual(third.results.get('SHOP-TC-E2E-0002').flaky, true);
     assert.strictEqual(third.results.get('SHOP-TC-E2E-0002').attempts, 2);
-  });
+  }));
 
-  test('static discovery collects nested suites and skip/xit/todo and never executes user code', () => {
+  test('static discovery collects nested suites and skip/xit/todo and never executes user code', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6830', () => {
     const root = newProject('discover-proj');
     writeFile(root, 'src/cart.test.ts', [
       "veridgerKind('INT');",
@@ -978,9 +978,9 @@ try {
       ['adds an item', false], ['skips directly', true], ['classic xit', true], ['planned todo', true],
       ['Disabled group > inherits disabled', true], ['Classic disabled group > also disabled', true], ['handles %i', false]
     ]);
-  });
+  }));
 
-  test('the suite is the framework unless one is set, and files of several frameworks need one', () => {
+  test('the suite is the framework unless one is set, and files of several frameworks need one', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6831', () => {
     const root = newProject('suites');
     const jest = writeFile(root, 'a.test.js', "veridgerKind('UNIT');\ntest('a', () => {});\n");
     const node = writeFile(root, 'b.test.js', "const test = require('node:test');\nveridgerKind('UNIT');\ntest('b', () => {});\n");
@@ -1015,9 +1015,9 @@ try {
     }
     assert.throws(() => names({ suite: 'a/b' }), /invalid suite name/);
     assert.throws(() => names({ variant: 'a/b' }), /invalid variant name/);
-  });
+  }));
 
-  test('every way to write the numbers is read or refused, never passed over', () => {
+  test('every way to write the numbers is read or refused, never passed over', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6832', () => {
     const idsOf = (call) => testsOfSource('number-forms', `test('t', ${call});\n`)[0].caseIds;
     const one = caseNo(1);
     for (const call of [
@@ -1100,9 +1100,9 @@ try {
     }
     // what a test does in its body says nothing of the test
     assert.deepStrictEqual(idsOf(`() => { veridgerCase('${one}', () => {}); }`), []);
-  });
+  }));
 
-  test('the kind is one call at the top of the file, and every other way is refused', () => {
+  test('the kind is one call at the top of the file, and every other way is refused', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6833', () => {
     const kindOf = (source) => {
       const root = newProject('kind-forms');
       return discover.discoverFiles([writeFile(root, 'k.test.js', source)], { projectRoot: root, framework: 'jest' })[0].kind;
@@ -1128,9 +1128,9 @@ try {
     // a file without tests needs no kind
     const root = newProject('kind-none');
     assert.deepStrictEqual(discover.discoverFiles([writeFile(root, 'none.test.js', 'run();\n')], { projectRoot: root }), []);
-  });
+  }));
 
-  test('the sources of the contract vectors give the same tests in discovery and in every reporter', () => {
+  test('the sources of the contract vectors give the same tests in discovery and in every reporter', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6834', () => {
     const named = (tests) => Array.from(tests).map((row) => ({ name: row.name, kind: row.case_kind || row.kind, caseIds: row.case_ids || row.caseIds }));
     assert.ok(VECTORS.sources.js.length > 0);
     VECTORS.sources.js.forEach((entry, index) => {
@@ -1157,9 +1157,9 @@ try {
         assert.deepStrictEqual(Array.from(results.keys()), numbers, `${runner}: ${entry.name}`);
       }
     });
-  });
+  }));
 
-  test('what the contract refuses is refused with every place named, by discovery and by a run, and nothing is written', () => {
+  test('what the contract refuses is refused with every place named, by discovery and by a run, and nothing is written', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6835', () => {
     const { js } = VECTORS.sources.refused;
     assert.ok(js.length > 0);
     js.forEach((entry, index) => {
@@ -1181,9 +1181,9 @@ try {
       assert.strictEqual(exitCode, 1, entry.why);
       assert.ok(namesAll(reporter.getLastError().message), entry.why);
     });
-  });
+  }));
 
-  test('a missing kind stops the manifest alone, and an output that cannot be written ends the process with a failure', () => {
+  test('a missing kind stops the manifest alone, and an output that cannot be written ends the process with a failure', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6836', () => {
     const root = newProject('kind-results-only');
     const file = writeFile(root, 'a.test.js', `test('a', veridgerCase('${caseNo(1)}', () => {}));\n`);
     const files = [[file, [jestResult(['a'], 'passed')]]];
@@ -1212,9 +1212,9 @@ try {
       return reporter.getLastError();
     });
     assert.deepStrictEqual([dormant.result, dormant.said, dormant.exitCode], [undefined, '', undefined]);
-  });
+  }));
 
-  test('one number belongs to one test, and two tests with one name cannot have one', () => {
+  test('one number belongs to one test, and two tests with one name cannot have one', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6837', () => {
     const one = caseNo(1);
     assert.throws(() => testsOfSource('twice', `test('a', veridgerCase('${one}', () => {}));\ntest('b', veridgerCase(['${caseNo(2)}', '${one}'], () => {}));\n`),
       (err) => err.message.includes(one) && err.message.includes('probe.test.ts > a and src/probe.test.ts > b'));
@@ -1225,9 +1225,9 @@ try {
     // without a number two tests of one name are listed once, and are off only when both are
     const unnumbered = testsOfSource('same-name', "test('a', () => {});\ntest.skip('a', () => {});\ntest.skip('b', () => {});\n");
     assert.deepStrictEqual(unnumbered.map(({ title, disabled }) => [title, disabled]), [['a', false], ['b', true]]);
-  });
+  }));
 
-  test('a test that a shared function registers in several suites is one test, and each suite is a part of its result', () => {
+  test('a test that a shared function registers in several suites is one test, and each suite is a part of its result', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6838', () => {
     const root = newProject('shared-tests');
     const file = writeFile(root, 'store.test.js', [
       "veridgerKind('UNIT');",
@@ -1278,9 +1278,9 @@ try {
     const refused = runJest(root, [[unclear, [row(['S', 'x 1']), row(['S', '1 y']), row(['S', 'x y'])]]]);
     assert.strictEqual(refused.tests, null);
     assert.match(refused.said, /S > x y: this run may belong to .*x %s or to .*%s y/);
-  });
+  }));
 
-  test('the node:test reporter collects leaf events, skips the suites around them and keeps the files apart', () => {
+  test('the node:test reporter collects leaf events, skips the suites around them and keeps the files apart', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6839', () => {
     const root = newProject('node-rep');
     const file = writeFile(root, 'test/math.test.js', ["veridgerKind('UNIT');", "describe('Math', () => {",
       ...['adds', 'fails assertion', 'skipped case'].map((title, index) => `  test('${title}', veridgerCase('${caseNo(index + 1)}', () => {}));`), '});']);
@@ -1310,9 +1310,9 @@ try {
       nodeEvent('pass', alpha, 0, 'Alpha'), nodeEvent('pass', beta, 0, 'Beta')
     ]);
     assert.deepStrictEqual(Array.from(parallel.tests.keys()), ['test/alpha.test.js > Alpha > case A', 'test/beta.test.js > Beta > case B']);
-  });
+  }));
 
-  test('the parser of discovery handles options, arrow bodies, nested objects, templates and subtests', () => {
+  test('the parser of discovery handles options, arrow bodies, nested objects, templates and subtests', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6840', () => {
     const root = newProject('lexer-edge-proj');
     writeFile(root, 'tests/edge_test.js', [
       '\uFEFFconst test = require(\'node:test\');',
@@ -1347,9 +1347,9 @@ try {
     ]);
     assert.throws(() => testsOfSource('two-levels', `test('p', veridgerCase('${caseNo(1)}', async (t) => {\n  await t.test('s', veridgerCase('${caseNo(2)}', () => {}));\n}));\n`),
       /p: a test with a number has a subtest with a number/);
-  });
+  }));
 
-  test('the subtests of a node:test test that the source does not show as tests are parts of its result', () => {
+  test('the subtests of a node:test test that the source does not show as tests are parts of its result', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6841', () => {
     const root = newProject('node-subtests');
     const file = writeFile(root, 's.test.js', [
       "veridgerKind('UNIT');",
@@ -1372,9 +1372,9 @@ try {
     assert.strictEqual(results.get(caseNo(1)).outcome, 'FAIL');
     assert.deepStrictEqual(partsOf(1), [['rows > b > deep', 'FAIL', 'row b broke'], ['rows > a', 'PASS', null]]);
     assert.deepStrictEqual(partsOf(2), [['alone', 'FAIL', 'after the step'], ['alone > step', 'PASS', null]]);
-  });
+  }));
 
-  test('a real node --test run with the reporter: numbers, subtests, hook failures, a file that crashes, and the exit code', () => {
+  test('a real node --test run with the reporter: numbers, subtests, hook failures, a file that crashes, and the exit code', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6842', () => {
     const root = newProject('real-node-test');
     const sdkPath = path.resolve(__dirname, 'veridger-sdk.js').replace(/\\/g, '/');
     const reporterUrl = url.pathToFileURL(path.resolve(__dirname, 'veridger-node-reporter.js')).href;
@@ -1438,9 +1438,9 @@ try {
     const kindless = run(writeFile(root, 'test/kindless.test.js', [...head(''), "test('passes', () => {});"]));
     assert.deepStrictEqual([kindless.status, kindless.manifest, kindless.results], [1, null, null]);
     assert.match(kindless.stderr, /test\/kindless\.test\.js: the kind of its tests is missing/);
-  });
+  }));
 
-  test('a failure in a hook reaches every test around which it stands, in each reporter, and never a flaky pass', () => {
+  test('a failure in a hook reaches every test around which it stands, in each reporter, and never a flaky pass', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6843', () => {
     const root = newProject('hooks');
     const file = writeFile(root, 'src/hooky.test.js', [
       "veridgerKind('UNIT');",
@@ -1503,9 +1503,9 @@ try {
     const skipped = runNodeEvents(root, [nodeEvent('start', file, 0, 'Hooky'),
       nodeEvent('pass', file, 0, 'Hooky', { skip: 'not here', details: { type: 'suite' } })]);
     assert.deepStrictEqual(outcomes(skipped.results), ['SKIP', 'SKIP', null, null]);
-  });
+  }));
 
-  test('a Vitest module, suite or run that failed outside its tests is an ERROR, with or without an error of its own', () => {
+  test('a Vitest module, suite or run that failed outside its tests is an ERROR, with or without an error of its own', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6844', () => {
     const root = newProject('vitest-states');
     const moduleId = writeFile(root, 'src/s.spec.js', [
       "veridgerKind('UNIT');", `test('t', veridgerCase('${caseNo(1)}', () => {}));`,
@@ -1550,9 +1550,9 @@ try {
       { type: 'suite', name: 'S', result: { state: 'fail', errors: [] }, tasks: [task('fail', { errors: [] })] }] }, []),
     [[caseNo(1), 'PASS'], [caseNo(2), 'ERROR']], 'a failure with no error is no failed assertion');
     assert.deepStrictEqual(v2({ result: { state: 'fail', errors: [] }, tasks: [] }, []), [1, 2, 3].map((number) => [caseNo(number), 'ERROR']));
-  });
+  }));
 
-  test('a test that its source turns off is in the manifest alone, and one that skips while it runs keeps its result', () => {
+  test('a test that its source turns off is in the manifest alone, and one that skips while it runs keeps its result', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6845', () => {
     const root = newProject('off-or-skipped');
     const file = writeFile(root, 'a.test.js', ["veridgerKind('UNIT');", `test.skip('off', veridgerCase('${caseNo(1)}', () => {}));`,
       `test('skips', veridgerCase('${caseNo(2)}', () => {}));`, `test('hooked', veridgerCase('${caseNo(3)}', () => {}));`]);
@@ -1570,9 +1570,9 @@ try {
       assert.deepStrictEqual(Array.from(tests.values()).map((row) => row.disabled === true), [true, false, false], runner);
       assert.deepStrictEqual(Array.from(results, ([caseId, { outcome }]) => [caseId, outcome]), [[caseNo(2), 'SKIP'], [caseNo(3), 'ERROR']], runner);
     }
-  });
+  }));
 
-  test('a run that failed or was stopped never ends as one in which everything passed', () => {
+  test('a run that failed or was stopped never ends as one in which everything passed', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6846', () => {
     const root = newProject('failed-runs');
     const file = writeFile(root, 'a.test.js', `veridgerKind('UNIT');\ntest('a', veridgerCase('${caseNo(1)}', () => {}));\n`
       + `describe('S', () => { test('b', veridgerCase('${caseNo(2)}', () => {})); });\n`);
@@ -1663,9 +1663,9 @@ try {
     const alone = runNodeEvents(root, [nodeEvent('start', file, 0, 'a'), nodeEvent('pass', file, 0, 'a'),
       nodeEvent('start', broken, 0, broken), nodeEvent('fail', broken, 0, broken, hookFailed)]);
     assert.strictEqual(alone.results.get(caseNo(1)).outcome, 'ERROR');
-  });
+  }));
 
-  test('the fields that earlier versions read from the meta of a Vitest test are refused, and other fields belong to the project', () => {
+  test('the fields that earlier versions read from the meta of a Vitest test are refused, and other fields belong to the project', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6847', () => {
     const root = newProject('vitest-meta');
     const moduleId = writeFile(root, 'm.spec.js', "veridgerKind('UNIT');\ntest('t', () => {});\n");
     const run = (meta) => runVitest3(root, [vitestModule({ moduleId, children: [{ test: 't', state: 'passed', meta }] })]);
@@ -1677,9 +1677,9 @@ try {
       assert.deepStrictEqual([v2.tests, v2.exitCode], [null, 1], field);
     }
     assert.strictEqual(run({ title: { of: 'the project' }, tags: 'x', kind: 'any' }).tests.size, 1);
-  });
+  }));
 
-  test('the Vitest 3/4 reporter reads the TestModule, TestSuite and TestCase objects of both versions as static discovery names them', () => {
+  test('the Vitest 3/4 reporter reads the TestModule, TestSuite and TestCase objects of both versions as static discovery names them', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6848', () => {
     const root = newProject('vitest34-api');
     const specFile = writeFile(root, 'src/cart.spec.js', [
       "veridgerKind('UNIT');",
@@ -1720,9 +1720,9 @@ try {
       assert.strictEqual(results.has(caseNo(3)), false, version);
       assert.strictEqual(results.get(caseNo(5)).message, 'expected 1 to be 2', version);
     }
-  });
+  }));
 
-  test('the rows of .each tests and suites are the parts of the test that static discovery lists, and the worst one counts', () => {
+  test('the rows of .each tests and suites are the parts of the test that static discovery lists, and the worst one counts', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6849', () => {
     const root = newProject('vitest34-describe-each');
     const specFile = writeFile(root, 'src/regions.spec.js', [
       "veridgerKind('INT');",
@@ -1772,9 +1772,9 @@ try {
         { name: 'Outer > Region us > edge > Nested > sub > routes > ok', outcome: 'PASS', duration_ms: 1 }
       ]
     });
-  });
+  }));
 
-  test('a row is given to the .each title that surely made its name, and to none when nothing tells', () => {
+  test('a row is given to the .each title that surely made its name, and to none when nothing tells', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6850', () => {
     const root = newProject('each-names');
     const load = (lines) => discover.loadFileTests(writeFile(root, 'src/each.test.js', lines), { projectRoot: root, framework: 'jest' });
     const source = load([
@@ -1810,9 +1810,9 @@ try {
     assert.strictEqual(many.find(['-'.repeat(400)]), null);
     assert.strictEqual(many.find([`${Array(60).fill('v').join('-')} end`]).titles[0], title);
     assert.strictEqual(many.find([`${Array(59).fill('v').join('-')} end`]), null, 'one separator short');
-  });
+  }));
 
-  test('an odd or long title names its test the same in discovery and in a run, and equal titles in two files stay two', () => {
+  test('an odd or long title names its test the same in discovery and in a run, and equal titles in two files stay two', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6851', () => {
     const root = newProject('odd-names');
     const long = `${'\u00e9'.repeat(300)} end`;
     const file = writeFile(root, 'src/odd.test.js', `veridgerKind('UNIT');\ntest('${long}', veridgerCase('${caseNo(1)}', () => {}));\n`
@@ -1829,9 +1829,9 @@ try {
     assert.ok(Buffer.byteLength(statics[0], 'utf8') <= manifest.MAX_NAME_BYTES);
     assert.deepStrictEqual(statics.slice(2), ['src/odd.test.js > tab here', 'src/odd.test.js > plain', 'src/other.test.js > plain']);
     assert.strictEqual(results.get(caseNo(1)).outcome, 'PASS');
-  });
+  }));
 
-  test('a Jest file that only its failureMessage calls failed is an ERROR, and no message is ever "[object Object]"', () => {
+  test('a Jest file that only its failureMessage calls failed is an ERROR, and no message is ever "[object Object]"', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6852', () => {
     const root = newProject('jest-file-failure');
     const file = writeFile(root, 'a.test.js', `veridgerKind('UNIT');\ntest('t', veridgerCase('${caseNo(1)}', () => {}));\n`);
     const row = (testResults, more) => {
@@ -1846,15 +1846,15 @@ try {
     assert.deepStrictEqual(row([], { testExecError: {} }), ['ERROR', 'the test file failed without an error message']);
     assert.deepStrictEqual(row([], { testExecError: { code: 'ERR_X' } }), ['ERROR', 'ERR_X']);
     assert.deepStrictEqual(row([], { testExecError: 'plain text' }), ['ERROR', 'plain text']);
-  });
+  }));
 
-  test('the type declarations name every export of the SDK', () => {
+  test('the type declarations name every export of the SDK', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6853', () => {
     const declarations = fs.readFileSync(path.join(__dirname, 'veridger-sdk.d.ts'), 'utf8');
     const declared = Array.from(declarations.matchAll(/^export declare (?:const|function) (\w+)/gm), (m) => m[1]).sort();
     assert.deepStrictEqual(declared, Object.keys(require('./veridger-sdk.js')).sort());
-  });
+  }));
 
-  test('static discovery reads regular expressions, template escapes, type arguments and expression suites as JavaScript does', () => {
+  test('static discovery reads regular expressions, template escapes, type arguments and expression suites as JavaScript does', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6854', () => {
     // a regular expression with a quote inside a template interpolation ends where JavaScript ends it
     assert.deepStrictEqual(titlesOfSource('interp', "const s = `${/'/.test(x)}`; it('after template', () => {});"), ['after template']);
     // a static template name is its cooked value, as the running test gets it
@@ -1874,9 +1874,9 @@ try {
       "if (ok) /test('ghost two', () => {})/.test(s);",
       "const o = { a: 1 } / 2; it('real', () => {});"
     ].join('\n')), ['real']);
-  });
+  }));
 
-  test('an object literal is the options of a test only when it is the whole argument', () => {
+  test('an object literal is the options of a test only when it is the whole argument', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6855', () => {
     const disabled = (source) => testsOfSource('literal-bounds', source, 'node-test').map((found) => found.disabled);
     for (const options of ['{ skip: true }', '{ skip: true } as any', '({ skip: true }) as Options', '{ skip: true } as unknown as Options<Mode>[]',
       '({ skip: true } satisfies Options)', '{ skip: true } as const']) {
@@ -1890,9 +1890,9 @@ try {
         assert.throws(() => disabled(source), /src\/probe\.test\.ts:2: an object literal in the place of the options/, source);
       }
     }
-  });
+  }));
 
-  test('--files0-from reads NUL-ended paths exactly as written', () => {
+  test('--files0-from reads NUL-ended paths exactly as written', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6856', () => {
     const root = newProject('files0');
     const srcDir = newProject('files0/src');
     const written = [];
@@ -1928,9 +1928,9 @@ try {
       assert.strictEqual(readNdjson(out)[0].tool, 'veridger-jest-discover');
     }
     assert.throws(() => scan('--unknown=1', srcDir), /unknown option/);
-  });
+  }));
 
-  test('a slash is a division or a regular expression by the grammar around it, never by the one token before it', () => {
+  test('a slash is a division or a regular expression by the grammar around it, never by the one token before it', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6857', () => {
     // each probe holds a quote in what must be a division, or a test in what must be a regular expression
     const divisions = [
       'const a = obj.return / 2, b = "/";', 'const a = obj.in / 2, b = "/";', 'const a = obj.for(1) / 2, b = "/";',
@@ -1998,9 +1998,9 @@ try {
     assert.deepStrictEqual(titlesOfSource('code-points', [
       "test('\\u{0000041}', () => {});", "test('\\u{00000000000000000000042}', () => {});", "test(`\\u{1F600}`, () => {});"
     ].join('\n')), ['A', 'B', '\u{1F600}']);
-  });
+  }));
 
-  test('the options object marks a test as its runner does', () => {
+  test('the options object marks a test as its runner does', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6858', () => {
     const disabled = (options, framework) => testsOfSource('option-forms', `test('t', ${options}, () => {});\n`, framework)[0].disabled;
     for (const [options, nodeTest, others] of [
       ['{ skip: 1 }', true, true], ['({ skip: true })', true, true], ["{ 'todo': 'later' }", true, true], ['{ skip: !0 }', true, true],
@@ -2034,7 +2034,7 @@ try {
       });
     assert.strictEqual(run.status, 0, run.stderr);
     assert.deepStrictEqual(readNdjson(manifestOut).slice(1).map((row) => row.disabled === true), given.map((o) => disabled(o, 'node-test')));
-  });
+  }));
 
   process.stdout.write(`ALL ${passed} JS ADAPTER TESTS PASSED\n`);
 } finally {

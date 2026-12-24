@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.hook.Client;
@@ -19,6 +20,7 @@ import org.veridger.hook.Client;
 @VeridgerKind("UNIT")
 class HookInstallOptionsTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6926")
     @Test
     @DisplayName("parses defaults and installs local tag when --jars is supplied without --version")
     void defaultsAndLocalTag() {
@@ -35,6 +37,7 @@ class HookInstallOptionsTest {
         assertThat(options.smoke()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6927")
     @Test
     @DisplayName("resolves install tags from --version and --release-tag")
     void resolvesVersionTags() {
@@ -52,6 +55,7 @@ class HookInstallOptionsTest {
         assertThat(latestWithTag.installTag()).isEqualTo("18.4.0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6928")
     @Test
     @DisplayName("supports inline, multi-arg, and case-insensitive options and maps gemini to antigravity")
     void parsesAllOptionForms() {
@@ -81,6 +85,7 @@ class HookInstallOptionsTest {
         assertThat(options.smoke()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6929")
     @Test
     @DisplayName("recognizes -h and --help without validating other arguments")
     void helpOption() {
@@ -88,6 +93,7 @@ class HookInstallOptionsTest {
         assertThat(HookInstallOptions.parse(List.of("--help")).help()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6930")
     @Test
     @DisplayName("rejects unknown options, missing values, invalid versions, hosts, and repos")
     void rejectsInvalidFlags() {
@@ -120,6 +126,7 @@ class HookInstallOptionsTest {
                 .hasMessageContaining("invalid --repo");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6931")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_REPOSITORIES")
     @DisplayName("refuses every repository that the other entry points refuse")
@@ -128,6 +135,7 @@ class HookInstallOptionsTest {
                 .isInstanceOf(HookInstallException.class).hasMessageContaining("invalid --repo");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6932")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#VALID_REPOSITORIES")
     @DisplayName("accepts every repository that the other entry points accept")
@@ -135,6 +143,7 @@ class HookInstallOptionsTest {
         assertThat(HookInstallOptions.parse(List.of("--repo=" + repository)).repo()).isEqualTo(repository);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6933")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_TAGS")
     @DisplayName("refuses every release tag that the other entry points refuse, as a version and as a release tag")
@@ -145,6 +154,7 @@ class HookInstallOptionsTest {
                 .isInstanceOf(HookInstallException.class).hasMessageContaining("invalid --release-tag");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6934")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_PATHS")
     @DisplayName("refuses every path that the other entry points refuse")
@@ -153,6 +163,7 @@ class HookInstallOptionsTest {
                 .isInstanceOf(HookInstallException.class).hasMessageContaining("invalid path for --jars");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6935")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#VALID_TAGS")
     @DisplayName("accepts every release tag that the other entry points accept")
@@ -160,6 +171,7 @@ class HookInstallOptionsTest {
         assertThat(HookInstallOptions.parse(List.of("--version=" + tag)).installTag()).isEqualTo(tag.substring(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6936")
     @ParameterizedTest
     @ValueSource(strings = {"--version", "--release-tag", "--repo", "--jars", "--java", "--data-dir", "--home-dir", "--config-dir",
             "--cli-bin", "--hosts"})
@@ -169,6 +181,7 @@ class HookInstallOptionsTest {
                 .isInstanceOf(HookInstallException.class).hasMessageContaining("missing value for option: " + option);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6937")
     @ParameterizedTest
     @ValueSource(strings = {"\\\\server\\share\\x", "//server/share/x", "\\/server/share/x", "/\\server/share/x",
             "C:relative", "NUL", "dir/file.txt:stream"})

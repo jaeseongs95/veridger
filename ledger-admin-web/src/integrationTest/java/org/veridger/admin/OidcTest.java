@@ -132,6 +132,7 @@ class OidcTest {
                 .cookie(authorization.correlation()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9759")
     @Test
     @DisplayName("the start of a sign-in by nobody signed in makes no session, and the cross-site callback, which brings the "
             + "correlation cookie but no session cookie, signs the owner in")
@@ -245,6 +246,7 @@ class OidcTest {
         browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9760")
     @Test
     @DisplayName("a failed sign-in of a client that is not a browser is a 403 problem with the code of the cause, and the login page shows the sentence of each cause")
     void aFailedSignInNamesItsCause() throws Exception {
@@ -262,6 +264,7 @@ class OidcTest {
                 .getContentAsString()).contains("was started in another browser");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9761")
     @Test
     @DisplayName("a step-up started in the session survives the cross-site callback that brings no session: the provider's repeated auth_time of the sign-in is not a re-authentication, a later one is")
     void theStepUpCrossesTheCallbackAndNeedsANewAuthentication() throws Exception {
@@ -288,6 +291,7 @@ class OidcTest {
         assertThat(revocationOf(familyOf(fresh))).as("the family of the callback").isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9762")
     @Test
     @DisplayName("a step-up that the provider answers with another account leaves the owner signed in as before, and the page "
             + "shows the reason, with a fresh auth_time and with a stale one")

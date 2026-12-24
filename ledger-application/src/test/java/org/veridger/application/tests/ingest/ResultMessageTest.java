@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
 
@@ -17,6 +18,7 @@ class ResultMessageTest {
 
     private static final String ID = "ACME-I-0001";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7712")
     @Test
     @DisplayName("A message is cut after its ids are masked, at whole characters, and a mask at the cut is dropped whole")
     void theCutKeepsWholeMasksAndCharacters() {
@@ -37,12 +39,14 @@ class ResultMessageTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7713")
     @Test
     @DisplayName("A character the database cannot store is replaced and the rest of the message is kept")
     void unstorableCharactersAreReplaced() {
         assertThat(ResultMessage.of("a\u0000b\uD800c\uDC00d")).isEqualTo("a\uFFFDb\uFFFDc\uFFFDd");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7714")
     @Test
     @DisplayName("A line of a result file and a case of a JUnit file keep the same message")
     void bothFilesKeepTheSameMessage() {

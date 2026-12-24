@@ -206,6 +206,7 @@ class HistoryOwnerKeyTest {
         return new BatchOpInput.MilestoneItems(issue, spec, task);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9869")
     @Test
     @DisplayName("the filter by project and by milestone gives every row to the project and the milestones that it stores, also for ids of the other project that continue an id of this one; a row that stores no project is in none")
     void theFilterReadsWhatTheRowStores(Scenario s) {
@@ -272,6 +273,7 @@ class HistoryOwnerKeyTest {
         assertThat(historyIds(s, other, null)).isNotEmpty().doesNotContainAnyElementsOf(rows);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9870")
     @Test
     @DisplayName("the page of the history names the project and the milestones that rows of all 11 entity types and long deliverable keys were written with; a row written before its record was linked names no milestone")
     void pageMetaNamesTheStoredProjectsAndMilestones(Scenario s) {

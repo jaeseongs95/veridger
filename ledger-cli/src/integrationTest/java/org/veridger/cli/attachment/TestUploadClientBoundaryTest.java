@@ -219,6 +219,7 @@ class TestUploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9697")
     @Test
     @DisplayName("a chunk of test results that the server answers with 409 ARTIFACT_BUSY is sent again after the wait of the attachment chunks, and the upload then succeeds")
     void aBusyChunkIsSentAgainAndTheUploadSucceeds() throws Exception {
@@ -244,6 +245,7 @@ class TestUploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9698")
     @Test
     @DisplayName("a chunk of test results that stays busy ends as ATTACHMENTS_TRANSFER_BUSY after the same four tries as an attachment chunk")
     void aChunkThatStaysBusyEndsAsTransferBusy() throws Exception {
@@ -264,6 +266,7 @@ class TestUploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9699")
     @Test
     @DisplayName("a chunk that the server answers with 503 is sent again after the wait of a busy chunk, and the upload then succeeds")
     void aChunkAnsweredWithAServerFailureIsSentAgain() throws Exception {
@@ -288,6 +291,7 @@ class TestUploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9700")
     @Test
     @DisplayName("a chunk that the server keeps answering with 503 ends as ATTACHMENTS_TRANSFER_FAILED naming the status after the four tries of a busy chunk; a 4xx is not sent again")
     void aLastingServerFailureEndsAfterTheBusyTries() throws Exception {
@@ -321,6 +325,7 @@ class TestUploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9701")
     @Test
     @DisplayName("another file with the same bytes that takes the place of the measured one during the first call is refused before a byte is sent")
     void refusesAFileReplacedDuringTheRoundTrip() throws Exception {

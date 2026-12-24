@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.TestCollection;
 import org.veridger.adapter.junit5.TestEntry;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.tests.JavaTestFinder.JavaTest;
 
@@ -49,6 +50,7 @@ class JavaTestFinderTest {
                 .toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7544")
     @Test
     @DisplayName("the framework comes from the test annotation: TestNG by import or by qualified name, else JUnit")
     void theFrameworkComesFromTheTestAnnotation() {
@@ -65,6 +67,7 @@ class JavaTestFinderTest {
         assertThat(named.tests()).extracting(TestEntry::framework).containsOnly("spock");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7545")
     @Test
     @DisplayName("a method that a run would not find is no test: private, static, without a body, of a private class or of an inner "
             + "class that is not @Nested")
@@ -86,6 +89,7 @@ class JavaTestFinderTest {
                 + "{ public void declared() {} }")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7546")
     @Test
     @DisplayName("a method with a test case number is a test whatever annotation makes the framework run it")
     void aNumberMakesATest() {
@@ -93,6 +97,7 @@ class JavaTestFinderTest {
                 .tests()).singleElement().satisfies(test -> assertThat(test.caseIds()).containsExactly("SHOP-TC-UNIT-0001"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7547")
     @Test
     @DisplayName("a test is disabled when every class that runs it is, by an annotation on the method, the class or a class around")
     void disabledTests() {
@@ -131,6 +136,7 @@ class JavaTestFinderTest {
                         "package demo; %s implements Base, Other {}", "demo.Base.t()"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7548")
     @ParameterizedTest(name = "{0}")
     @MethodSource("waysToNameASuperclass")
     @DisplayName("a superclass is found by the name that the source gives it, and its tests have the kind of the class that runs them")
@@ -139,6 +145,7 @@ class JavaTestFinderTest {
                 .contains(expected + " INT");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7549")
     @Test
     @DisplayName("of two classes with one name in two modules, a class extends the one of its own module")
     void theSuperclassOfTheSameModule() {
@@ -149,6 +156,7 @@ class JavaTestFinderTest {
                 .containsExactly("demo.Base.one() INT", "demo.Base.two() E2E");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7550")
     @Test
     @DisplayName("a method that a subclass overrides is not run by it; the subclass runs its own")
     void overriddenMethods() {
@@ -158,6 +166,7 @@ class JavaTestFinderTest {
                 """)).containsExactly("Base.kept() INT", "One.replaced() INT");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7654")
     @Test
     @DisplayName("the nested classes of a superclass are run by its subclasses, with their kind")
     void inheritedNestedClasses() {
@@ -172,6 +181,7 @@ class JavaTestFinderTest {
                 """).problems(true)).singleElement().asString().contains("Base$In.t()", "INT", "UNIT");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7655")
     @Test
     @DisplayName("a nested class that inherits another kind than the one of its outermost class is named")
     void aNestedClassThatInheritsAnotherKind() {
@@ -181,6 +191,7 @@ class JavaTestFinderTest {
                 """).problems(true)).anySatisfy(problem -> assertThat(problem).contains("A$In", "INT", "UNIT"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7656")
     @Test
     @DisplayName("an abstract class that no file extends counts with the kind that it states, and without one it is named")
     void abstractClassesThatNothingRuns() {
@@ -190,6 +201,7 @@ class JavaTestFinderTest {
                 .contains("Base", "no class that runs them is among the files");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7657")
     @Test
     @DisplayName("a class without a kind whose superclass is not among the files is told so")
     void aSuperclassThatIsNotAmongTheFiles() {
@@ -197,6 +209,7 @@ class JavaTestFinderTest {
                 .singleElement().asString().contains("A: ", "its superclass lib.Base is not among the files");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7658")
     @Test
     @DisplayName("classes that extend each other or themselves in a circle end the search")
     void circles() {
@@ -207,6 +220,7 @@ class JavaTestFinderTest {
                 """).problems(true)).isNotEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7659")
     @Test
     @DisplayName("every problem of all files is told at once")
     void everyProblemIsTold() {
@@ -233,6 +247,7 @@ class JavaTestFinderTest {
         assertThat(problems).hasSize(10);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7660")
     @Test
     @DisplayName("one number on two methods of one name in two modules is on two tests")
     void oneNumberOnEqualNames() {
@@ -242,6 +257,7 @@ class JavaTestFinderTest {
                 .contains("SHOP-TC-UNIT-0001", "demo.A.t()", "one/A.java", "two/A.java");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7661")
     @ParameterizedTest
     @ValueSource(strings = {"@DisplayName(\"Adds an item\")", "@org.junit.jupiter.api.DisplayName(NAME)",
             "@DisplayName(\"Adds \" + \"an item\")"})
@@ -253,6 +269,7 @@ class JavaTestFinderTest {
         assertThat(finder.tests()).extracting(JavaTest::displayName).containsExactly("Adds an item", null, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7662")
     @Test
     @DisplayName("more tests than the collection holds end the scan")
     void tooManyTests() {

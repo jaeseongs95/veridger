@@ -122,6 +122,7 @@ class McpSecurityBoundaryUnitTest {
         assertThat(resolved.get()).isInstanceOf(RequestTooLargeException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6912")
     @Test
     @DisplayName("McpHttpExceptionAdvice keeps Allow, Accept and Accept-Patch of a standard error and forwards no other header of it")
     void mcpHttpExceptionAdviceForwardsOnlyTheHeadersOfAProblem() throws Exception {

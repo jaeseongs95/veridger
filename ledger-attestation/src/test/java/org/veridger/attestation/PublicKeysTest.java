@@ -84,6 +84,7 @@ class PublicKeysTest {
         assertRefused(() -> PublicKeys.decode(text), Reason.KEY_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6796")
     @ParameterizedTest
     @NullSource
     @DisplayName("ATT-012 no key text (null) is KEY_INVALID")

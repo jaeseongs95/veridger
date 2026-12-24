@@ -685,6 +685,7 @@ class ResponsiveViewportMatrixScriptTest {
     @Autowired
     private Clock clock;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9774")
     @Test
     @DisplayName("the sign-in page passes the fourteen-viewport checks for a visitor who is not signed in")
     void theSignInPagePassesTheViewportMatrix(@TempDir Path work) throws Exception {
@@ -864,6 +865,7 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(failures).as("viewport matrix layout/touch/input/alignment audit of %s", path).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9775")
     @Test
     @DisplayName("the lists of a project with hundreds of records of mixed lengths and languages stay readable: full first pages "
             + "with a next page, no overflow and no text cut off, on a phone, a laptop, a wide screen and at a zoom of 200%, in "
@@ -956,6 +958,7 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(browser.evaluate("location.pathname").asString()).as("signed in").isNotEqualTo("/login");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9776")
     @Test
     @DisplayName("the owner writes a test case, copies its number, links and unlinks a specification, finds the case among those "
             + "without a test until a test carries its number, and makes the numbers of a project required")
@@ -1040,6 +1043,7 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(attributes.of(project.project()).testCaseIdRequired()).as("the setting is saved").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9777")
     @Test
     @DisplayName("Korean (ko-KR) locale renders key screens without overflow, touch/font issues, or contrast failures")
     void koreanLocaleRendersWithoutOverflowOrContrastDefects(@TempDir Path work) throws Exception {

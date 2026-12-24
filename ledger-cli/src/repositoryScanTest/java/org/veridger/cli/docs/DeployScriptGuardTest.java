@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -69,6 +70,7 @@ class DeployScriptGuardTest {
     private static final Pattern HOOK_CMD_VERSION = Pattern.compile(
             "(?m)^set \"VH_VER=(v[0-9]+\\.[0-9]+\\.[0-9]+)\"");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7140")
     @ParameterizedTest
     @ValueSource(strings = {
         "deploy/install.sh",
@@ -88,6 +90,7 @@ class DeployScriptGuardTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7141")
     @ParameterizedTest
     @ValueSource(strings = {
         "deploy/install.sh",
@@ -107,6 +110,7 @@ class DeployScriptGuardTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7142")
     @Test
     @DisplayName("each thin deploy script stays within its tight line-count bound")
     void scriptsStayThin() {
@@ -119,6 +123,7 @@ class DeployScriptGuardTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7143")
     @Test
     @DisplayName("each thin deploy script invokes its target Java command and keeps trust-boundary checks")
     void scriptsInvokeTargetCommandsAndKeepTrustBoundaryChecks() {
@@ -143,6 +148,7 @@ class DeployScriptGuardTest {
                         "\"%VH_CERTUTIL%\" -hashfile ", "\"%VH_ICACLS%\" ", "%%~aI");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7144")
     @ParameterizedTest
     @ValueSource(strings = {"deploy/install.cmd", "deploy/veridger-updater.cmd", "deploy/install-hook.cmd"})
     @DisplayName("no Windows script compares an exit code with \"errorlevel\", which takes a negative code for a success")
@@ -150,6 +156,7 @@ class DeployScriptGuardTest {
         assertThat(commandLines(script)).doesNotContainPattern("(?i)\\bif\\s+(?:not\\s+)?errorlevel\\b");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7145")
     @Test
     @DisplayName("all six deploy scripts agree with release-publish.yml on the pinned signing key and the version markers, and name the version of the build")
     void scriptsMatchReleasePublishWorkflow() {
@@ -194,6 +201,7 @@ class DeployScriptGuardTest {
         assertThat(hookCmdVer.group(1)).isEqualTo(tag);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7146")
     @Test
     @DisplayName("a comment is no command line, however a batch file or a shell script writes it")
     void commentsAreNoCommandLines() {
@@ -210,6 +218,7 @@ class DeployScriptGuardTest {
                 """)).isEqualTo("echo remark\n:label");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7147")
     @Test
     @DisplayName("the Windows checks say that their runner is thrown away, so the tests of the Windows scripts run with its administrator rights and cannot be skipped")
     void theWindowsChecksRunTheTestsOfTheScripts() {

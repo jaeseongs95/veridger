@@ -101,6 +101,7 @@ class TestIngestPipelineBoundaryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7735")
     @Test
     void testIngestStepsTransferGuardsAndDuplicateChunks() {
         WriteGate gate = mock(WriteGate.class);
@@ -151,6 +152,7 @@ class TestIngestPipelineBoundaryTest {
                 .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_STATE, "SEALED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7736")
     @Test
     void testIngestStepsStartAndManifestGuards() {
         WriteGate gate = mock(WriteGate.class);
@@ -198,6 +200,7 @@ class TestIngestPipelineBoundaryTest {
         verify(ingests, never()).markFailed(eq("ing-mp"), any(), any(), any(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7737")
     @Test
     void testIngestStepsResolveRejectsUnlinkedOrCrossProjectCases() {
         WriteGate gate = mock(WriteGate.class);
@@ -232,6 +235,7 @@ class TestIngestPipelineBoundaryTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7738")
     @Test
     void testIngestStepsShardsSealingFencingAndPurging() {
         WriteGate gate = mock(WriteGate.class);
@@ -517,6 +521,7 @@ class TestIngestPipelineBoundaryTest {
         verify(steps, never()).purge("ing-m");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7739")
     @Test
     void theRoomRefusesAnAuthorWithTooManyStagedFiles() {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
@@ -529,6 +534,7 @@ class TestIngestPipelineBoundaryTest {
                 .satisfies(failedWith(ConflictCode.ARTIFACT_LIMIT, "test_ingest_author"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7740")
     @Test
     void aSyncOfAStagedFileIsRefusedWithoutAStoreAndAnUploadIsNot() {
         TestSyncService publisher = mock(TestSyncService.class);
@@ -544,6 +550,7 @@ class TestIngestPipelineBoundaryTest {
                 .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_OFF));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7741")
     @Test
     void resultsOfAStagedFileAreRefusedWithoutAStoreAndAnUploadIsNot() {
         TestSyncService publisher = mock(TestSyncService.class);
@@ -560,6 +567,7 @@ class TestIngestPipelineBoundaryTest {
                 .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_OFF));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7742")
     @Test
     void theStoreReadsTheChunksOfAFileAsOneStream() throws Exception {
         AttachmentStore attachments = mock(AttachmentStore.class);

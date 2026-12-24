@@ -260,6 +260,7 @@ class MessagesTest {
         assertThat(missing).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9756")
     @Test
     @DisplayName("ADM-047: every key of the bundles is used: a template, a script or a class of the console names it, or "
             + "names a prefix that it builds the key from")

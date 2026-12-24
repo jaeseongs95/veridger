@@ -41,6 +41,7 @@ class CanonicalPayloadTest {
                 .isEqualTo(GOLDEN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7787")
     @Test
     @DisplayName("payloads that differ only in a lone half of a surrogate pair have different digests")
     void loneSurrogatesAreToldApart() {

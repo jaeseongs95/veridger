@@ -24,6 +24,7 @@ import javax.net.ssl.SSLSession;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
@@ -74,6 +75,7 @@ class HostUpdateHealthProbeTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7401")
     @Test
     @DisplayName("probe returns healthy on HTTP 200 containing status UP and targets loopback only")
     void healthyOnLoopbackUp() throws Exception {
@@ -93,6 +95,7 @@ class HostUpdateHealthProbeTest {
         assertThat(requestCaptor.getValue().uri()).isEqualTo(URI.create("http://127.0.0.1:8765/healthz"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7402")
     @Test
     @DisplayName("probe rejects non-200 status, DOWN body, and network errors")
     void rejectsNonUpResponsesAndErrors() throws Exception {
@@ -112,6 +115,7 @@ class HostUpdateHealthProbeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7403")
     @Test
     @DisplayName("probe truncates oversized bodies safely and rejects redirecting clients or invalid ports")
     void enforcesSafetyLimits() throws Exception {

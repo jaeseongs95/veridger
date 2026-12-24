@@ -15,6 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.AntigravityHost.Envelope;
 import tools.jackson.databind.JsonNode;
@@ -87,6 +88,7 @@ class SubagentAuthorTest {
                 Hosts.ARTIFACT_OPS.stream().filter(op -> !"artifact_read".equals(op))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9793")
     @ParameterizedTest
     @MethodSource("reads")
     @DisplayName("a call of a subagent that only reads is signed for the root conversation")
@@ -94,6 +96,7 @@ class SubagentAuthorTest {
         assertSignedFor(fixture, form, op, INPUT, Json.text(ROOT), ROOT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9794")
     @ParameterizedTest
     @MethodSource("ownCalls")
     @DisplayName("every other call of a subagent is signed for the subagent itself")
@@ -101,6 +104,7 @@ class SubagentAuthorTest {
         assertSignedFor(fixture, form, op, INPUT, Json.text(ROOT), CHILD);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9795")
     @ParameterizedTest
     @MethodSource("reads")
     @DisplayName("a read of a subagent of a subagent is signed for the root conversation and not for its direct parent")
@@ -113,6 +117,7 @@ class SubagentAuthorTest {
         fixture.stampCarrier(HOST.server(), HOST.author(ROOT), op, INPUT, form.carrier(run));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9796")
     @ParameterizedTest
     @EnumSource(Form.class)
     @DisplayName("without a valid root the read is signed for the conversation that makes the call")
@@ -124,6 +129,7 @@ class SubagentAuthorTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9797")
     @ParameterizedTest
     @EnumSource(Form.class)
     @DisplayName("in the root conversation the root is the conversation itself")
@@ -132,6 +138,7 @@ class SubagentAuthorTest {
         assertSignedFor(fixture, form, "issue_save", INPUT, Json.text(CHILD), CHILD);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9798")
     @ParameterizedTest
     @EnumSource(Form.class)
     @DisplayName("ids that the model puts into the arguments change nothing and are handed on as they are")
@@ -149,6 +156,7 @@ class SubagentAuthorTest {
         fixture.stampCarrier(HOST.server(), HOST.author(CHILD), "get", INPUT, HOST.echoed(run));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9799")
     @ParameterizedTest
     @EnumSource(Form.class)
     @DisplayName("a call without a valid conversationId is refused, a valid root notwithstanding")

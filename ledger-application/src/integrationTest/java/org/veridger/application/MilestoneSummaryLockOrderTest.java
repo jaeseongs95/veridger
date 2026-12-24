@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
@@ -91,6 +92,7 @@ class MilestoneSummaryLockOrderTest {
         return held.commitBeforeBoth(() -> batch(s, Scenario.AUTHOR, ofAuthor), () -> batch(s, other, ofOther));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9881")
     @Test
     @DisplayName("two batches that complete tasks of the same two milestones in opposite orders wait for each other's summaries in one order, and both commit")
     void twoBatchesOfCompletionsDoNotDeadlock(Scenario s) throws Exception {
@@ -108,6 +110,7 @@ class MilestoneSummaryLockOrderTest {
                 task -> assertThat(s.task(task).state().name()).isEqualTo("COMPLETED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9882")
     @Test
     @DisplayName("a batch that scopes tasks without naming their milestones, in the opposite order of a batch that completes tasks of these milestones, waits for the summaries in the same order, and both commit")
     void scopesWithoutAMilestoneAndCompletionsDoNotDeadlock(Scenario s) throws Exception {

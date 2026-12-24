@@ -600,6 +600,7 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("focusAfterDisabledClose").get("insideMain").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9747")
     @Test
     @DisplayName("The author preset of the grants page clears pre-checked test_review, verify, rule_publish, and rule_propose while keeping read and regular scopes checked")
     void authorPresetUnchecksTheScopesItDoesNotHave() throws Exception {
@@ -629,6 +630,7 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("taskUpdateChecked").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9748")
     @Test
     @DisplayName("the forms name the choice as it is made: the provided preset that is exactly the checked permissions, the"
             + " number of them after one more is checked, and that nothing is chosen; the consent page does it in each project")
@@ -662,6 +664,7 @@ class GrantsOAuthScriptTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9749")
     @Test
     @DisplayName("the permission editor says that a changed expiry or note is not saved yet, also when no permission changed, and"
             + " that nothing changed once it is typed back")
@@ -690,6 +693,7 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("undoHidden").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9750")
     @Test
     @DisplayName("saving the choice of a project of the consent page as a preset sends everything typed and chosen on the page along,"
             + " and Enter in the name sends that form, not the approval")

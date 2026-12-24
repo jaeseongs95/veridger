@@ -181,6 +181,7 @@ class BoundedTransportOAuthStreamTest {
         verify(session).releaseListeningStream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6890")
     @Test
     @DisplayName("OAP-10: with OAuth OFF at runtime no family is live: the stream of an OAuth family is released without asking the token service, the stream of the static token still receives")
     void oauthOffReleasesEveryFamilyStream() throws Exception {

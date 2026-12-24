@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.Client;
 import org.veridger.hook.install.HookInstallEnvironment.CommandStyle;
@@ -38,6 +39,7 @@ class HostHookCommandProcessTest {
     @TempDir
     Path temp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1469")
     @Test
     @DisplayName("PowerShell starts the jar of the path with the name of the host and passes its exit code on")
     void powerShell() throws Exception {
@@ -49,6 +51,7 @@ class HostHookCommandProcessTest {
         assertStarted(List.of(powerShell.toString(), "-NoProfile", "-NonInteractive", "-Command", command.command()), Client.CODEX);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1470")
     @Test
     @DisplayName("cmd.exe starts the jar of the path with the name of the host and passes its exit code on")
     void cmd() throws Exception {
@@ -62,6 +65,7 @@ class HostHookCommandProcessTest {
         assertStarted(List.of(cmd.toString(), "/d", "/c", batch.toString()), Client.ANTIGRAVITY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1471")
     @Test
     @DisplayName("sh starts the jar of the path with the name of the host and passes its exit code on")
     void posixShell() throws Exception {
@@ -73,6 +77,7 @@ class HostHookCommandProcessTest {
         assertStarted(List.of(shell.toString(), "-c", command.command()), Client.CODEX);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1472")
     @Test
     @DisplayName("the call without a shell starts the same jar")
     void withoutShell() throws Exception {

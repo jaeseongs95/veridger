@@ -15,6 +15,7 @@ import java.util.ResourceBundle;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.HeadRow;
@@ -32,6 +33,7 @@ class WorkRuleAckGateTest {
 
     private static final String SHA = "ab".repeat(32);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7722")
     @ParameterizedTest
     @ValueSource(strings = {"en", "ko"})
     @DisplayName("the refusal names the project, the revision, its digest and the oldest hook that can acknowledge it, and no "

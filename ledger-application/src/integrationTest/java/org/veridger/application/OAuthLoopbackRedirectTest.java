@@ -46,6 +46,7 @@ class OAuthLoopbackRedirectTest {
                 .startsWith(requested + (requested.contains("?") ? "&" : "?") + "error=access_denied");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9885")
     @ParameterizedTest
     @CsvSource({
         "http://127.0.0.1:43210/oauth/callback, http://127.0.0.1:50001/oauth/other, OAUTH_REDIRECT_URI_NOT_REGISTERED",

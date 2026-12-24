@@ -78,6 +78,7 @@ class HostDefaultsTest {
                         "optional:configtree:" + etc + "/secrets/mcp/");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9721")
     @Test
     @DisplayName("without --ledger.secrets.instance the tool works for the instance of the seed: the post-processor puts the instance name of install-defaults.properties into the environment before the import is resolved, and an option still wins")
     void theDefaultInstanceIsThatOfTheSeed() {
@@ -113,6 +114,7 @@ class HostDefaultsTest {
                 .containsEntry(HostDefaults.SETTINGS_SUFFIX, "/etc");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9722")
     @Test
     @DisplayName("ledger-cli install places a Windows instance under DeployLayout.WINDOWS_HOME_ROOT/<name> when --home is omitted")
     void theInstallerOfWindowsUsesTheHomeRootOfTheLayout(@TempDir Path tempDir) {

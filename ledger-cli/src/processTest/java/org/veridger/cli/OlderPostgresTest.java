@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.ChildJvm;
@@ -75,6 +76,7 @@ class OlderPostgresTest {
         return new Run(process.exitValue(), Files.readString(text, StandardCharsets.UTF_8));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1483")
     @ParameterizedTest
     @ValueSource(strings = {"migrate", "setup"})
     @DisplayName("migrate and setup on a PostgreSQL server older than 18 end with exit code 1, name both versions and what to do, show no stack trace, and ask the database for no statement")
@@ -87,6 +89,7 @@ class OlderPostgresTest {
                 .doesNotContain("\tat ").doesNotContain("a statement was asked for");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1484")
     @Test
     @DisplayName("the refusal of an older PostgreSQL server is in Korean when the language of the program is Korean")
     void theRefusalIsInKorean() throws Exception {

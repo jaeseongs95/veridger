@@ -191,6 +191,7 @@ class HttpOidcKeySourceTest {
         assertThat(jwksFetches.get()).isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7640")
     @Test
     @DisplayName("the host is looked up once per refresh and both requests go to the checked addresses: a DNS that answers a "
             + "public address first and a private one after (rebinding) never steers a request to the private one")

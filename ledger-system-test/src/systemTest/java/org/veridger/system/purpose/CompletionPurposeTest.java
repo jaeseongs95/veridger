@@ -19,6 +19,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 
@@ -45,6 +46,7 @@ class CompletionPurposeTest {
         ledger.withoutChecks(SKETCHES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0044")
     @ParameterizedTest
     @EnumSource
     @DisplayName("work with evidence and a passing check is reported as done, and the evidence can be opened")
@@ -64,6 +66,7 @@ class CompletionPurposeTest {
         assertThat(opened.path("fileName").asString()).isEqualTo("evidence.txt");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0045")
     @ParameterizedTest
     @EnumSource
     @DisplayName("work without evidence is not done, whichever tool reports it")
@@ -84,6 +87,7 @@ class CompletionPurposeTest {
         assertThat(agent.reads(unit, record).path("deliverables")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0046")
     @ParameterizedTest
     @EnumSource
     @DisplayName("a file that was never sent to its end is no evidence, and neither is the file of another session")
@@ -103,6 +107,7 @@ class CompletionPurposeTest {
         assertThat(agent.state(record)).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0047")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
     @DisplayName("an issue or a task whose work nobody checked is not done")
@@ -113,6 +118,7 @@ class CompletionPurposeTest {
         assertNotDone(agent, unit, record);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0048")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
     @DisplayName("a failed check keeps the work open, also when an earlier check passed")
@@ -127,6 +133,7 @@ class CompletionPurposeTest {
         assertNotDone(agent, unit, record);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0049")
     @Test
     @DisplayName("a check with a failed item cannot be recorded as passed")
     void aFailedItemIsNoPass() {
@@ -139,6 +146,7 @@ class CompletionPurposeTest {
         assertNotDone(agent, Unit.TASK, task);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0050")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
     @DisplayName("a check that was taken back no longer counts")
@@ -152,6 +160,7 @@ class CompletionPurposeTest {
         assertNotDone(agent, unit, record);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0051")
     @Test
     @DisplayName("a check that is taken back in the same batch as the report does not count")
     void aCheckRetractedInTheBatchDoesNotCount() {
@@ -167,6 +176,7 @@ class CompletionPurposeTest {
         assertNotReported(agent, Unit.TASK, task);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0052")
     @Test
     @DisplayName("the check of other work does not count")
     void theCheckOfOtherWorkDoesNotCount() {
@@ -178,6 +188,7 @@ class CompletionPurposeTest {
         assertNotDone(agent, Unit.TASK, unchecked);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0053")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
     @DisplayName("work that a reviewer sent back needs a new check")
@@ -195,6 +206,7 @@ class CompletionPurposeTest {
         agent.finishes(unit, record);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0054")
     @Test
     @DisplayName("work reported without a check says so, with the reason that was given")
     void aWaivedCheckStaysVisible() {
@@ -210,6 +222,7 @@ class CompletionPurposeTest {
         assertThat(waiver.path("waived_by").asString()).isEqualTo(agent.author());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0055")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
     @DisplayName("a batch with one refused report does none of its operations")
@@ -228,6 +241,7 @@ class CompletionPurposeTest {
         assertNotReported(agent, unit, unchecked);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0056")
     @Test
     @DisplayName("a detour through a project that asks for no check does not make work done")
     void aDetourThroughAnotherProjectIsNoWayAround() {

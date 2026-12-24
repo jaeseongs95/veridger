@@ -298,6 +298,7 @@ class UpdatePageScriptTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1573")
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "400 | {} | Not read (HTTP 400).",

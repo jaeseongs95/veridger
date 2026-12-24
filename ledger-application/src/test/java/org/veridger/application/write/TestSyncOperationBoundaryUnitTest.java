@@ -36,6 +36,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.ci.CiCaller;
@@ -198,6 +199,7 @@ class TestSyncOperationBoundaryUnitTest {
         verifyNoInteractions(history, waivers);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7791")
     @Test
     @DisplayName("a sync replaces the tests of its suite; the answer names the tests without a number and the cases that lost their test, and no case is written or taken out of a milestone")
     void aSyncReplacesTheTestsOfItsSuite() {
@@ -223,6 +225,7 @@ class TestSyncOperationBoundaryUnitTest {
         verify(caseRepo, never()).unlinkCases(anyString(), anyString(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7792")
     @Test
     @DisplayName("the same suite sent again writes nothing and answers no change")
     void theSameSuiteAgainChangesNothing() {
@@ -237,6 +240,7 @@ class TestSyncOperationBoundaryUnitTest {
         nothingIsWritten();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7793")
     @Test
     @DisplayName("only the first tests and cases are named in the answer, and all of them are counted")
     void theAnswerNamesTheFirstAndCountsAll() {
@@ -253,6 +257,7 @@ class TestSyncOperationBoundaryUnitTest {
         assertThat(result.casesWithoutTest()).hasSize(SuiteTests.SHOWN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7794")
     @Test
     @DisplayName("a call that names no suite or a wrong one, no tests or too many, or a suite beside a file is refused before anything is read")
     void aWrongCallIsRefused() {
@@ -272,6 +277,7 @@ class TestSyncOperationBoundaryUnitTest {
                 ValidationReason.MUST_BE_EXACTLY_ONE_OF, "tests, upload", "ingest_id");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7795")
     @Test
     @DisplayName("a test is refused at its place: no name, no kind or a wrong one, a name given twice, a number of a wrong form, one twice, of another kind, and more than a test may have")
     void aWrongTestIsRefusedAtItsPlace() {
@@ -292,6 +298,7 @@ class TestSyncOperationBoundaryUnitTest {
                 ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(TestNdjsonReader.MAX_CASE_IDS));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7796")
     @Test
     @DisplayName("a number on two tests of the suite, or on the test of another suite, is refused with both tests; the same test in another suite has moved and is taken")
     void aNumberStandsOnOneTest() {
@@ -312,6 +319,7 @@ class TestSyncOperationBoundaryUnitTest {
         verifyNoInteractions(history);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7797")
     @Test
     @DisplayName("numbers that the project does not have, and those of retired cases, are refused with their tests; the first are named and the others counted")
     void numbersOfNoActiveCaseAreRefused() {
@@ -329,6 +337,7 @@ class TestSyncOperationBoundaryUnitTest {
         refused(inline(null, test("two", C2)), "tests", ValidationReason.TEST_CASES_RETIRED, C2 + " (two)", "0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7798")
     @Test
     @DisplayName("a test without a number is refused only where the project requires one")
     void aRequiredNumberIsAskedFor() {
@@ -339,6 +348,7 @@ class TestSyncOperationBoundaryUnitTest {
         assertThat(sync(inline(null, test("one", C1), test("two"))).unnumbered()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7799")
     @Test
     @DisplayName("the cases of the tests are linked to the milestone as their test is: a new link, one that is turned on again, and one that is turned off, whose waiver ends")
     void theMilestoneFollowsTheTests() {
@@ -357,6 +367,7 @@ class TestSyncOperationBoundaryUnitTest {
         verify(standings).refreshSummary("p1", "ms1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7800")
     @Test
     @DisplayName("turning off a test that a gated milestone has not met, or that open work still needs, is refused for authors and for CI; the console may do it")
     void aNeededTestStaysOn() {
@@ -381,6 +392,7 @@ class TestSyncOperationBoundaryUnitTest {
         assertThat(console.milestoneDisabled()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7801")
     @Test
     @DisplayName("the scope of open work is judged on the cases as they are after the sync: without the one turned off, with those linked or turned on")
     void theScopeIsJudgedOnTheCasesAfterTheSync() {
@@ -397,6 +409,7 @@ class TestSyncOperationBoundaryUnitTest {
                 .containsExactlyElementsOf(TestCases.candidates(unseen, TestCases.active(C2, "p1")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7802")
     @Test
     @DisplayName("a CI caller syncs only the milestone it was given, whether it stages a file or sends the tests")
     void ciSyncsItsMilestoneOnly() {
@@ -411,6 +424,7 @@ class TestSyncOperationBoundaryUnitTest {
         verify(ingests, never()).insert(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7803")
     @Test
     @DisplayName("targets of 4000 encoded characters are kept with a staged manifest; one more is refused before any row is written, naming the argument that lists them")
     void targetsThatCannotBeKeptAreRefused() {
@@ -439,6 +453,7 @@ class TestSyncOperationBoundaryUnitTest {
         return Objects.requireNonNull(kept.getValue().targetMilestones());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7804")
     @Test
     @DisplayName("a manifest is staged only where the server keeps files, and synced only after it was read")
     void aFileNeedsAStoreAndIsReadFirst() {
@@ -449,6 +464,7 @@ class TestSyncOperationBoundaryUnitTest {
                 .hasMessage("the tests of a manifest file are read before sync");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7805")
     @Test
     @DisplayName("a manifest file is synced only while its author can read it: unknown, purged and due files are refused")
     void aFileThatCannotBeReadIsRefused() {
@@ -465,6 +481,7 @@ class TestSyncOperationBoundaryUnitTest {
         nothingIsWritten();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7806")
     @Test
     @DisplayName("a file goes to the milestones of the call, else to those it was staged for; it is marked read once")
     void theTargetsOfAFile() {
@@ -489,6 +506,7 @@ class TestSyncOperationBoundaryUnitTest {
         verify(ingests, never()).markParsed(eq("many"), anyString(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7807")
     @Test
     @DisplayName("the encoded targets keep commas, colons, semicolons and line ends, and a malformed text is refused with what is wrong")
     void encodedListsAreLossless() {
@@ -512,6 +530,7 @@ class TestSyncOperationBoundaryUnitTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7808")
     @Test
     @DisplayName("a text of the call that the database cannot store is refused by name, and its length is counted in characters")
     void limitedRefusesWhatCannotBeStored() {
@@ -528,6 +547,7 @@ class TestSyncOperationBoundaryUnitTest {
                 .satisfies(refusal("source_ref", ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(0xD800)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7809")
     @Test
     @DisplayName("the digest of a suite does not depend on the order of its tests or of their numbers, and every field of it counts")
     void theDigestOfASuite() {
@@ -547,6 +567,7 @@ class TestSyncOperationBoundaryUnitTest {
         return SuiteTests.of(suite, List.of(tests), TestSyncOperation.MAX_TESTS).digest();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7810")
     @Test
     @DisplayName("a suite, a milestone, a source or a kind of a control character is refused for that character, not taken for one that was left out")
     void aControlCharacterIsNoMissingField() {

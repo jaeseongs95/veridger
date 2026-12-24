@@ -23,6 +23,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -55,6 +56,7 @@ class TestCasePurposeTest {
         tester().batch(List.of(operation("milestone", Map.of("project_id", SHOP, "name", MILESTONE, "create", true)))).data();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0096")
     @Test
     @DisplayName("the results of a real JUnit run reach the cases whose numbers the tests carry, and only work whose cases all passed is done")
     void aRealRunMeetsItsCases(@TempDir Path folder) throws Exception {
@@ -103,6 +105,7 @@ class TestCasePurposeTest {
         assertUnmet(agent, Unit.TASK, taskWithScope(agent, cases.get("passes"), cases.get("fails")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0097")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
     @DisplayName("work that names no test case is not done")
@@ -112,6 +115,7 @@ class TestCasePurposeTest {
         assertUnmet(agent, unit, workOfMilestone(agent, unit));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0098")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
     @DisplayName("a new failure takes back an older pass, and a new pass meets the case again")
@@ -129,6 +133,7 @@ class TestCasePurposeTest {
         assertThat(agent.state(record)).isEqualTo(unit.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0099")
     @Test
     @DisplayName("one failed value of a case that several values were tried for fails the case")
     void aFailedPartCannotHideInAPass() {
@@ -142,6 +147,7 @@ class TestCasePurposeTest {
         assertUnmet(agent, Unit.TASK, task);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0100")
     @Test
     @DisplayName("results that a reviewer has already seen do not meet the case of work that was sent back")
     void oldResultsDoNotCountAfterAReturn() {
@@ -163,6 +169,7 @@ class TestCasePurposeTest {
         assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0101")
     @Test
     @DisplayName("a number that the server did not give takes no result and no test")
     void anUnknownNumberIsRefused() {
@@ -180,6 +187,7 @@ class TestCasePurposeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0102")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
     @DisplayName("an unmet case cannot be taken out of the way of open work")
@@ -202,6 +210,7 @@ class TestCasePurposeTest {
         assertUnmet(agent, unit, record);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0103")
     @Test
     @DisplayName("work cannot leave its unmet cases behind by leaving their milestone")
     void leavingTheMilestoneIsNoWayAround() {
@@ -225,6 +234,7 @@ class TestCasePurposeTest {
         assertUnmet(agent, Unit.TASK, task);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0104")
     @Test
     @DisplayName("a detour through a project without test cases does not make work done")
     void aDetourThroughAnotherProjectIsNoWayAround() {
@@ -239,6 +249,7 @@ class TestCasePurposeTest {
         assertThat(agent.reportsTaskIn(elsewhere, task)).isNotEqualTo(List.of(SHOP, Unit.TASK.reported()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0105")
     @Test
     @DisplayName("a case is waived only when another session approves it")
     void aWaiverNeedsAnotherSession() {
@@ -260,6 +271,7 @@ class TestCasePurposeTest {
         assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0106")
     @Test
     @DisplayName("work reported with unmet cases says so, with the reason that was given")
     void unmetCasesStayVisible() {

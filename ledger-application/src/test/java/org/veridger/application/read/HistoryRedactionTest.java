@@ -16,6 +16,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.read.HistoryRedaction.Shown;
@@ -40,6 +41,7 @@ class HistoryRedactionTest {
     private final EntityLookupRepository lookup = mock(EntityLookupRepository.class);
     private final HistoryRedaction redaction = new HistoryRedaction(lookup, new LedgerJson(JsonMapper.builder().build()));
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7650")
     @Test
     @DisplayName("the records that a page names are looked up at once, and each row is judged by its own record")
     void oneLookupForAPage() {
@@ -57,6 +59,7 @@ class HistoryRedactionTest {
         verify(lookup, times(1)).findAny(Set.of("H-T-0001", "O-T-0001", "O-I-0001"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7651")
     @Test
     @DisplayName("a text that holds the hidden id stays as it was written, in the changes and in before_data")
     void textsStay() {
@@ -71,6 +74,7 @@ class HistoryRedactionTest {
         assertThat(shown.before()).isEqualTo(new JsonDocument("{\"title\":\"O-I-0001\",\"merged_into\":\"(hidden)\"}"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7652")
     @Test
     @DisplayName("a criterion that came from a hidden project hides that project and its milestone there, and keeps every other field")
     void theProjectAndTheMilestoneThatACriterionCameFrom() {
@@ -83,6 +87,7 @@ class HistoryRedactionTest {
                 + "\"version\":3,\"milestone_id\":\"(hidden)\"}"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7653")
     @Test
     @DisplayName("a link whose key can be read in two ways, or whose far end is gone, is hidden rather than guessed")
     void whatCannotBeJudgedIsHidden() {

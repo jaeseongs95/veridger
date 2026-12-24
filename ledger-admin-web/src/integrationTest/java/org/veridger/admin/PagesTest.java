@@ -132,6 +132,7 @@ class PagesTest {
         assertThat(page(browser, "/history?project=nosuchproject")).contains("No rows.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9763")
     @Test
     @DisplayName("the target column of the history links each change to the record it changed, by the id of that record "
             + "(an issue, a spec, a task, a criterion, an ADR), and shows the number of the change apart from it")

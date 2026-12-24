@@ -10,6 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.Client;
 import org.veridger.hook.install.HookInstallEnvironment.CommandStyle;
@@ -19,6 +20,7 @@ class HostHookCommandTest {
 
     private static final String FLAGS = "-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6953")
     @Test
     @DisplayName("Claude Code gets a program and its arguments with the paths as they are, whatever the shells of the host")
     void claudeStartsWithoutShell() {
@@ -32,6 +34,7 @@ class HostHookCommandTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6954")
     @Test
     @DisplayName("a POSIX shell gets plain words as they are and every other path in single quotes")
     void posixLine() {
@@ -41,6 +44,7 @@ class HostHookCommandTest {
         assertThat(HostHookCommand.posixWord("")).isEqualTo("''");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6955")
     @Test
     @DisplayName("PowerShell gets both paths as literals, with each character doubled that ends a literal")
     void powerShellLine() {
@@ -50,6 +54,7 @@ class HostHookCommandTest {
                         + " -jar 'C:/it''s ‘‘a’’ ‚‚b‛‛ $x/h.jar' codex; exit $LASTEXITCODE", List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6956")
     @Test
     @DisplayName("cmd.exe gets both paths in double quotes")
     void cmdLine() {
@@ -59,6 +64,7 @@ class HostHookCommandTest {
                         "\"C:/Program Files (x86)/java.exe\" " + FLAGS + " -jar \"C:/a & b/h.jar\" antigravity", List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6957")
     @ParameterizedTest
     @ValueSource(strings = {"C:\\100%\\x", "C:\\%PATH%\\x", "C:\\a\"b\\x"})
     @DisplayName("a path that cmd.exe would read as more than a path is refused, for Java and for the jar")
@@ -69,6 +75,7 @@ class HostHookCommandTest {
                 .isInstanceOf(HookInstallException.class).hasMessageContaining(path);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6958")
     @ParameterizedTest
     @ValueSource(strings = {"/a\nb", "/a\rb", "/a\0b"})
     @DisplayName("a path with a line break is refused in every form")

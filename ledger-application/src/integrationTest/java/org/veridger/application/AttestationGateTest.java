@@ -178,6 +178,7 @@ class AttestationGateTest {
         assertBatchKeyRefused(s, "k".repeat(129));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9572")
     @Test
     @DisplayName("OPK-023: a batch operationKey with a control character is refused VALIDATION_FAILED, which names the character")
     void controlCharacterInBatchKeyRefused(Scenario s) {

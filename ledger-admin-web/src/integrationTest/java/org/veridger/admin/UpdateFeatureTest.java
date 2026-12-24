@@ -672,6 +672,7 @@ class UpdateFeatureTest {
         return response.getContentAsString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9787")
     @Test
     @DisplayName("ADM-UPD: every failed state of the host updater tells the operator what to do next; RECOVERY_REQUIRED names "
             + "the marker file, the backup logs, the log of the updater on Linux and on Windows, and when the marker may go")

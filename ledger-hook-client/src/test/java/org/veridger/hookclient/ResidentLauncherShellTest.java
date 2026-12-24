@@ -10,12 +10,14 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** {@link ResidentLauncher#hasPosixShell}: only an absolute path of this file system is the shell of the host. */
 @VeridgerKind("UNIT")
 class ResidentLauncherShellTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7284")
     @Test
     @DisplayName("an executable file named by a path that is not absolute is no POSIX shell of the host; the same file by its absolute path is one")
     void onlyAnAbsolutePathIsTheShellOfTheHost() throws IOException {

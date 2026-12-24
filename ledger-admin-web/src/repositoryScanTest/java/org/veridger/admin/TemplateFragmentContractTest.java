@@ -14,6 +14,7 @@ import java.util.StringJoiner;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -25,6 +26,7 @@ class TemplateFragmentContractTest {
 
     private static final Path TEMPLATES = Path.of("src", "main", "resources", "templates");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7058")
     @Test
     @DisplayName("every call of a fragment without a parameter list passes, as named arguments, exactly the values its opening hints declare")
     void callsPassTheDeclaredValues() throws IOException {
@@ -34,6 +36,7 @@ class TemplateFragmentContractTest {
         assertThat(result.violations()).as("calls that do not pass the declared values").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7059")
     @Test
     @DisplayName("no element outside a called fragment has the name of the fragment as its tag: Thymeleaf would put it out with "
             + "every call")

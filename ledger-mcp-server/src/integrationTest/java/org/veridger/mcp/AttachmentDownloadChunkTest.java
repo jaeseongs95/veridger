@@ -262,6 +262,7 @@ class AttachmentDownloadChunkTest {
         assertThat(Base64.getDecoder().decode(foreign.data())).isEqualTo(Arrays.copyOf(theirs.body(), 16));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9630")
     @Test
     @DisplayName("ATA-053 a ticket is good for five minutes: pages come until then, VALIDATION_FAILED after, even with a longer expiry written into it")
     void anExpiredTicketIsRefused(McpSession session, Scenario scenario,

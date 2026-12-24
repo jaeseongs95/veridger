@@ -188,6 +188,7 @@ class AttachmentsDownloadCommandTest {
         assertThat(target).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9685")
     @Test
     @DisplayName("a plan or an output folder reached through a link or a junction is refused before any transfer, and nothing "
             + "is written behind the link")
@@ -248,6 +249,7 @@ class AttachmentsDownloadCommandTest {
         assertThat(target).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9686")
     @Test
     void rejectsPlanWithInvalidUtf8Bytes(Cli cli) throws Exception {
         Path target = directory.resolve("original.txt");

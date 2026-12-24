@@ -160,6 +160,7 @@ class SchemaMigratorBoundaryTest {
                 .hasMessageContaining("permission denied");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7590")
     @Test
     @DisplayName("when the second placement fails too although the schema exists, its failure is thrown with the first one attached, and no file is applied")
     void aPlacementThatFailsTwiceKeepsBothFailures(@TempDir Path dir) throws IOException {

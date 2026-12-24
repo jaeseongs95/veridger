@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.CliCommand;
 
@@ -99,6 +100,7 @@ class HostUpdateCallsTest {
         return result;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7154")
     @ParameterizedTest
     @ValueSource(strings = {"deploy/veridger-updater.sh", "deploy/veridger-updater.cmd"})
     @DisplayName("every host-update call of the thin updaters invokes apply with all required named options, only known optional options, and no positional value")
@@ -133,6 +135,7 @@ class HostUpdateCallsTest {
         assertThat(calls).as("host-update calls of %s", script).isNotEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7155")
     @ParameterizedTest
     @ValueSource(strings = {"deploy/install.sh", "deploy/install.cmd"})
     @DisplayName("the thin installers delegate directly to ledger-cli.jar install and make no direct host-update calls")
@@ -148,6 +151,7 @@ class HostUpdateCallsTest {
         assertThat(code).anyMatch(line -> line.contains("ledger-cli.jar\" install") || line.contains("install --jars="));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7156")
     @Test
     @DisplayName("the Linux updater hands off via exec to ledger-cli.jar host-update apply with a health-ceiling option")
     void theLinuxUpdaterDelegatesViaExec() {

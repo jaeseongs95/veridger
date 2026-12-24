@@ -74,6 +74,7 @@ class SignedTicketsEdgeTest {
         assertThat(tickets.open(wrongShape, SampleClaims.class, SampleClaims::expires)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6918")
     @Test
     @DisplayName("open takes a ticket only in the canonical base64url text that seal writes: a padded part or a last "
             + "character with other stray bits names the same bytes and is still refused")

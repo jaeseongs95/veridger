@@ -52,6 +52,7 @@ import org.veridger.testing.TestOwners;
 @McpServerTest
 class ReadScopeSecurityTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9663")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
     @DisplayName("Every read tool refuses unsigned calls (HOST_ATTESTATION_REQUIRED), zero-grant calls, and write-only calls without Scope.READ (SESSION_NOT_GRANTED)")
@@ -81,6 +82,7 @@ class ReadScopeSecurityTest {
         assertThat(who.grants()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9664")
     @Test
     @DisplayName("Project-taking read tools return identical SESSION_NOT_GRANTED for an existing ungranted project and a nonexistent project (zero existence oracle)")
     void projectScopedReadsHaveNoExistenceOracle(McpSession session, Scenario projA, SharedSeed ungranted) {

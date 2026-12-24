@@ -101,6 +101,7 @@ class ProductVersionTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6795")
     @ParameterizedTest
     @NullSource
     @DisplayName("CMP-03 a build that wrote no version resource at all (null) stops at once")

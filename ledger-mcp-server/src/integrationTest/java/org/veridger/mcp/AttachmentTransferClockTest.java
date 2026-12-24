@@ -20,6 +20,7 @@ import org.veridger.mcp.support.TransferHttp.Chunk;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -37,6 +38,7 @@ class AttachmentTransferClockTest {
         clock.reset();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9643")
     @Test
     @DisplayName("an upload session that went idle is 409 ARTIFACT_EXPIRED while its ticket is still valid; past the ticket expiry it is 403")
     void aSessionThatWentIdleIsExpiredAndATicketPastItsExpiryIsForbidden(McpSession session, Scenario scenario,
@@ -58,6 +60,7 @@ class AttachmentTransferClockTest {
         assertThat(past.body()).doesNotContain(other.ticket());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9644")
     @Test
     @DisplayName("a download ticket is good for five minutes: 200 before, 403 after")
     void aDownloadTicketExpiresAfterFiveMinutes(McpSession session, Scenario scenario,

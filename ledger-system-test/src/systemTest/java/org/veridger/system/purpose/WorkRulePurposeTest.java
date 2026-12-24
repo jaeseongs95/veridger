@@ -20,6 +20,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
@@ -39,6 +40,7 @@ class WorkRulePurposeTest {
         ledger = Ledger.install(work);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0107")
     @Test
     @DisplayName("an agent reads the rules, confirms them and does the work")
     void theRulesAreReadAndConfirmed() {
@@ -52,6 +54,7 @@ class WorkRulePurposeTest {
         agent.finishes(Unit.TASK, agent.creates(Unit.TASK));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0108")
     @Test
     @DisplayName("a session that did not confirm the rules neither starts, nor goes on, nor reports, nor reviews")
     void unconfirmedRulesStopTheWork() {
@@ -80,6 +83,7 @@ class WorkRulePurposeTest {
         assertThat(colleague.state(finished)).isEqualTo(Unit.TASK.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0109")
     @Test
     @DisplayName("rules that change have to be read again before the work goes on")
     void changedRulesAreReadAgain() {
@@ -103,6 +107,7 @@ class WorkRulePurposeTest {
         agent.finishes(Unit.TASK, task);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0110")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
     @DisplayName("where the owner asks for it, work is done only when its check covers the current text of each rule")
@@ -126,6 +131,7 @@ class WorkRulePurposeTest {
         assertThat(agent.state(record)).isEqualTo(unit.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0111")
     @Test
     @DisplayName("a detour through a project without rules does not make work done")
     void aDetourThroughAnotherProjectIsNoWayAround() {
@@ -142,6 +148,7 @@ class WorkRulePurposeTest {
         assertThat(agent.reportsTaskIn(elsewhere, task)).isNotEqualTo(List.of(project, Unit.TASK.reported()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0112")
     @Test
     @DisplayName("work reported without the check of a rule says so, with the reason that was given")
     void aWaivedRuleStaysVisible() {
@@ -160,6 +167,7 @@ class WorkRulePurposeTest {
         assertThat(reported.path("author_id").asString()).isEqualTo(agent.author());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0113")
     @Test
     @DisplayName("where the owner enforces nothing the work goes on, and each answer tells that the rules are unread")
     void withoutEnforcementTheWorkGoesOn() {
@@ -172,6 +180,7 @@ class WorkRulePurposeTest {
         agent.finishes(Unit.TASK, saved.path("id").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0114")
     @Test
     @DisplayName("a rule that an agent proposes holds only after another session accepted and published it")
     void nobodyMakesTheirOwnRules() {

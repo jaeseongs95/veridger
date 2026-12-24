@@ -53,6 +53,7 @@ class OperationKeyIndexTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9551")
     @Test
     @DisplayName("OPK-013: no index of the history or of the receipts is named or built on request_id, and the history has none on the operation key")
     void opk013_noIndexHasTheOldName() {

@@ -113,6 +113,7 @@ class SchemaDocumentUnitTest {
                         Map.of("type", "object", "properties", Map.of("id", Map.of("type", "string", "description", "key.id"))))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6887")
     @Test
     @DisplayName("a path that names a variant of a union edits that variant only, whether the generator merged the type key "
             + "into the variant, put it beside a $ref, or left it in an allOf; the same key of another variant is left as it is")

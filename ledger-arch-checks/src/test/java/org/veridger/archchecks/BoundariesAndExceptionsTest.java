@@ -151,6 +151,7 @@ class BoundariesAndExceptionsTest {
         assertThat(report).contains("setOwner", "setPosixFilePermissions");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7000")
     @Test
     @DisplayName("No production class makes a platform thread or a pool of them: work runs on virtual threads or on an executor of Spring")
     void noPlatformThreadsAreMade() {

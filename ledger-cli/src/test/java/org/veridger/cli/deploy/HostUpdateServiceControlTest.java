@@ -12,11 +12,13 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
 class HostUpdateServiceControlTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7412")
     @Test
     @DisplayName("selects WinSW wrappers when both plain executables exist and skips stopping already-stopped service")
     void usesWinswWrappersWhenPresent(@TempDir Path lib) throws Exception {
@@ -53,6 +55,7 @@ class HostUpdateServiceControlTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7413")
     @Test
     @DisplayName("parses WinSW 2.x and 3.x status outputs")
     void parsesWinswStatuses() {
@@ -72,6 +75,7 @@ class HostUpdateServiceControlTest {
                 .isEqualTo(HostUpdateServiceControl.Phase.UNKNOWN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7414")
     @Test
     @DisplayName("parses systemd ActiveState, SubState, and NRestarts fields")
     void parsesSystemdStatuses() {
@@ -94,6 +98,7 @@ class HostUpdateServiceControlTest {
                 .isEqualTo(HostUpdateServiceControl.Phase.INACTIVE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7415")
     @Test
     @DisplayName("rejects invalid service names and reports unsupported host when neither manager exists")
     void rejectsInvalidNamesAndMissingManager(@TempDir Path lib) {

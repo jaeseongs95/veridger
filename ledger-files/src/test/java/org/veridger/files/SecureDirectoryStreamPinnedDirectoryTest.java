@@ -39,6 +39,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.testing.files.InMemoryFileSystem;
@@ -121,6 +122,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         return files;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7237")
     @Test
     @DisplayName("a write that stops with an Error or an I/O failure is told as it is, and the failure to delete the temporary file is "
             + "kept as suppressed")
@@ -140,6 +142,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7238")
     @Test
     @DisplayName("a stream that is not the expected folder is closed, and the refusal keeps the failure to close it as suppressed")
     void aRefusedStreamIsClosed() throws IOException {
@@ -304,6 +307,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7239")
     @Test
     @DisplayName("a new file gets the name only while its entry is the file that was opened, and the exact mode only where it is asked "
             + "for; one that was swapped is refused, before the rename without a change of the old file")
@@ -338,6 +342,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7240")
     @Test
     @DisplayName("a file that is swapped while it is moved is told as changed")
     void aFileSwappedWhileItIsMovedIsTold(@TempDir Path temp) throws IOException {
@@ -356,6 +361,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7241")
     @Test
     @DisplayName("a new file gets its owner, its group and then its mode before it has the name, and only what differs is changed; a "
             + "file system without them is refused and the old file stays")
@@ -385,6 +391,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7242")
     @Test
     @DisplayName("a file that is swapped while its protection is settled gets no byte of the content")
     void aFileSwappedWhileItIsSettledGetsNoContent(@TempDir Path temp) throws IOException {
@@ -435,6 +442,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         return null;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7243")
     @Test
     @DisplayName("copyTo hands the file of the open directory over in small pieces, refuses one larger than the limit by its size or "
             + "by what is read, and one that was swapped while it was opened")

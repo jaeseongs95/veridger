@@ -44,6 +44,7 @@ class WorkRuleSchemaTest {
         return ((SQLException) NestedExceptionUtils.getMostSpecificCause(e)).getSQLState();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9832")
     @Test
     @DisplayName("A draft that changes a rule of another set is refused by the foreign key")
     void aDraftOfARuleOfAnotherSetIsRefused(LedgerTestContext ctx) {

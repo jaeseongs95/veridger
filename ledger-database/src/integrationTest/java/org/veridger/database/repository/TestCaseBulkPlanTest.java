@@ -17,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
@@ -48,6 +49,7 @@ class TestCaseBulkPlanTest {
     private static final Duration READ_BUDGET = Duration.ofSeconds(60);
     private static final Pattern BUFFERS = Pattern.compile("Buffers: shared hit=(\\d+)(?: read=(\\d+))?");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9961")
     @Test
     @DisplayName("TCM-BULK-01: after the first sync of 100,000 cases, each chunk of the read of the enabled cases of the milestone in the same transaction reads its own rows and not the project's")
     void theReadAfterALargeFirstSyncReadsOnlyItsOwnRows() {
@@ -107,6 +109,7 @@ class TestCaseBulkPlanTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9962")
     @Test
     @DisplayName("an update of a case reads that case and not its project, also in the transaction that inserted the cases in writes too small to refresh the statistics")
     void anUpdateReadsOnlyItsCase() {
@@ -130,6 +133,7 @@ class TestCaseBulkPlanTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9963")
     @Test
     @DisplayName("the scope candidates of a milestone are found by one read of the cases of the project, also when the statistics know the other projects and not the new one")
     void scopeCandidatesReadTheCasesOfTheProjectOnce() {
@@ -157,6 +161,7 @@ class TestCaseBulkPlanTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9964")
     @Test
     @DisplayName("the scope candidates of a tag are found by the cases that carry it and not by those of the project, in the transaction that inserted the cases, their links and their tags in writes too small to refresh the statistics")
     void scopeCandidatesOfATagReadTheCasesOfTheTag() {
@@ -189,6 +194,7 @@ class TestCaseBulkPlanTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9965")
     @Test
     @DisplayName("the scope candidate of one case is found by that case and not by those of the project, in the transaction that inserted the cases and their links in writes too small to refresh the statistics")
     void theScopeCandidateOfOneCaseReadsThatCase() {

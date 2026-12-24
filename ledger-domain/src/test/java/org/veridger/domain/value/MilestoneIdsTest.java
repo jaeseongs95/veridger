@@ -58,6 +58,7 @@ class MilestoneIdsTest {
         assertThat(CriterionFields.of(none, none, Patch.set("m-1"), none, none, none).milestoneMentioned()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7816")
     @Test
     @DisplayName("a milestone id follows the one rule of human-entered text: a bidirectional or zero-width character and a lone control character are CONTAINS_CONTROL_CHAR, Hangul fillers only are REQUIRED")
     void aMilestoneIdHoldsNoInvisibleOrFormatCharacter() {

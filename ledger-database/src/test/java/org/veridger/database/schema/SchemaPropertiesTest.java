@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Configuration binding and validation tests for {@link SchemaProperties}. */
@@ -25,6 +26,7 @@ class SchemaPropertiesTest {
     static class PropertiesConfig {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7591")
     @Test
     void defaultsToLedgerWhenNameIsUnset() {
         runner.run(context -> {
@@ -33,6 +35,7 @@ class SchemaPropertiesTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7592")
     @ParameterizedTest
     @ValueSource(strings = {"ledger", "my_ledger", "a", "a1_b2"})
     void acceptsValidSchemaNames(String name) {
@@ -42,6 +45,7 @@ class SchemaPropertiesTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7593")
     @ParameterizedTest
     @ValueSource(strings = {"", "   ", "public", "pg_", "pg_catalog", "pg_ledger", "Ledger", "1ledger", "a-b",
             "a123456789012345678901234567890"})
@@ -49,6 +53,7 @@ class SchemaPropertiesTest {
         runner.withPropertyValues("ledger.schema.name=" + name).run(context -> assertThat(context).hasFailed());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7757")
     @Test
     void rejectsNullNameInConstructor() {
         assertThatThrownBy(() -> new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null))

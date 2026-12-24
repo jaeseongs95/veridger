@@ -189,6 +189,7 @@ class ResidentClientAndRuntimeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10039")
     @Test
     @DisplayName("HCL-RC-02 an answer whose standard output is at its limit and whose standard error is not empty is read whole over the loopback; an answer declared one byte over the limit of the answer body, or with a standard output one byte over its limit, is refused as too large, before its content is read")
     void residentClientAnswerLimits() throws IOException, ResidentException {

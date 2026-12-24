@@ -65,6 +65,7 @@ class RemovedFeaturesTest {
         assertThat(source).contains("\"http://127.0.0.1:\" + defaults.mcpPort() + DEFAULT_PATH");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7159")
     @Test
     @DisplayName("REM-1X-01 the tool that moved a 1.x installation is gone: no module folder, no module in the settings, no build file, release workflow, CI workflow or installer that names it")
     void rem1x01_theOneXToolIsGone() {

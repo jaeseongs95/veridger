@@ -93,6 +93,7 @@ class CriterionVersionLinksCommandTest {
         history(9_000_004, "p2", "P2-C-1", "LINK", "{\"project_version\":[null,\"1.0\"]}");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9689")
     @Test
     @DisplayName("CVL-20: list reads ledger history, shows every link with its milestone (matched by id after a rename and by name) and a summary, warns about 12.x history rows, and writes nothing")
     void listReadsHistoryAndWritesNothing(Cli cli) {
@@ -311,6 +312,7 @@ class CriterionVersionLinksCommandTest {
                 .doesNotContain("\u001b").doesNotContain("\u0007");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9690")
     @Test
     @DisplayName("CVL-27: a history row whose changes cannot be read ends discard with LEDGER_REFUSED INTEGRITY_VIOLATION (exit 1), the history row named in the failure, and records nothing: the 2.0 link that the damaged UNLINK row may have undone is not recorded as given up")
     void aDamagedHistoryRowEndsTheCommandAndWritesNothing(Cli cli) {

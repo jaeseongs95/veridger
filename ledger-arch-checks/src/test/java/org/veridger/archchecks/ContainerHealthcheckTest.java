@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
@@ -61,6 +62,7 @@ class ContainerHealthcheckTest {
         return new Outcome(output, process.waitFor());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7010")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("Without a setting the check asks the MCP server on its default port")
@@ -68,6 +70,7 @@ class ContainerHealthcheckTest {
         assertThat(check(0, Map.of())).isEqualTo(new Outcome("http://127.0.0.1:8765/healthz", 0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7011")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("The admin web is asked on its default port, and the check fails when it does not answer")
@@ -76,6 +79,7 @@ class ContainerHealthcheckTest {
                 .isEqualTo(new Outcome("http://127.0.0.1:8865/healthz", 4));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7012")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("SERVER_PORT names the port that the check asks")
@@ -84,6 +88,7 @@ class ContainerHealthcheckTest {
                 .isEqualTo(new Outcome("http://127.0.0.1:9000/healthz", 0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7013")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("The CLI is healthy, and no server is asked")
@@ -91,6 +96,7 @@ class ContainerHealthcheckTest {
         assertThat(check(4, Map.of("VERIDGER_COMPONENT", "cli"))).isEqualTo(new Outcome("", 0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7014")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("An unknown component is unhealthy, and no server is asked")
@@ -98,6 +104,7 @@ class ContainerHealthcheckTest {
         assertThat(check(0, Map.of("VERIDGER_COMPONENT", "other"))).isEqualTo(new Outcome("", 1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7015")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("The component that runs is checked when the argument of the entry point chose another one than the variable")
@@ -108,6 +115,7 @@ class ContainerHealthcheckTest {
                 .isEqualTo(new Outcome("http://127.0.0.1:8865/healthz", 0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7016")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("The CLI is healthy also when only the argument of the entry point chose it")

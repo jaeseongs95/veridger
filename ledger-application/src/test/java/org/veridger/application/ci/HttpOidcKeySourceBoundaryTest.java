@@ -415,6 +415,7 @@ class HttpOidcKeySourceBoundaryTest {
         assertThat(jwksFetches.get()).as("iss-256 was fetched within the cooldown").isEqualTo(beforeEvictedRefetch + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7632")
     @Test
     @DisplayName("calls that miss the keys of one issuer at once fetch them once: the others wait for that answer")
     void concurrentMissesOfOneIssuerFetchOnce() throws Exception {
@@ -551,6 +552,7 @@ class HttpOidcKeySourceBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7633")
     @Test
     @DisplayName("a fetch that fails leaves nothing behind: after 300 issuers whose fetch failed no lock and no keys are kept")
     void failedFetchesLeaveNoLock() {
@@ -568,6 +570,7 @@ class HttpOidcKeySourceBoundaryTest {
         assertThat(source.cachedIssuers()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7634")
     @Test
     @DisplayName("issuers fetched at once do not share the last free place: the cache never holds more than 256 issuers")
     void concurrentFetchesKeepTheCacheBound() throws Exception {
@@ -610,6 +613,7 @@ class HttpOidcKeySourceBoundaryTest {
         assertThat(source.fetchesInProgress()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7635")
     @Test
     @DisplayName("defaultTransport refuses a body that is not UTF-8 instead of replacing its bytes")
     void defaultTransportRefusesABodyThatIsNotUtf8() throws Exception {
@@ -632,6 +636,7 @@ class HttpOidcKeySourceBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7636")
     @Test
     @DisplayName("defaultTransport connects to the addresses it is given and never looks the host up again: a name that no DNS "
             + "answers reaches the server at the given address, with the name as its Host")
@@ -661,6 +666,7 @@ class HttpOidcKeySourceBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7637")
     @Test
     @DisplayName("the time limit of defaultTransport is the time of the exchange with the issuer: a client that takes longer than the limit to build still reads the answer")
     void theTimeLimitStartsOnceTheClientIsBuilt() throws Exception {
@@ -691,6 +697,7 @@ class HttpOidcKeySourceBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7638")
     @Test
     @DisplayName("the pinned resolver answers only the host of its request, with the checked addresses, and refuses every other name")
     void pinnedResolverAnswersOnlyItsHost() throws Exception {
@@ -715,6 +722,7 @@ class HttpOidcKeySourceBoundaryTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7639")
     @Test
     @DisplayName("the body is read whole while it ends before the deadline, and refused as soon as a read lands past it")
     void theBodyIsBoundedByTheDeadline() throws Exception {

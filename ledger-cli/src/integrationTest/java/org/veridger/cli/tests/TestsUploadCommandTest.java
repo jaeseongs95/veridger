@@ -203,6 +203,7 @@ class TestsUploadCommandTest {
                 .isEqualTo(ExitStatus.USAGE.code());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9932")
     @Test
     @DisplayName("tests-upload --ci --sync refuses directory and link/junction leaves via channel open before uploading")
     void rejectsNonRegularLeafOnCiSyncManifest(Cli cli) throws Exception {

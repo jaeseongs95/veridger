@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
@@ -67,6 +68,7 @@ class DeployScriptsSmokeTest {
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1509")
     @Test
     @DisplayName("deploy/install.sh --help exits 0 and prints usage mentioning --jars")
     void installShHelpExitsZero() throws Exception {
@@ -77,6 +79,7 @@ class DeployScriptsSmokeTest {
         assertThat(result.output()).containsIgnoringCase("usage").contains("--jars");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1510")
     @Test
     @DisplayName("deploy/install.sh hands off --jars to java -Duser.timezone=UTC -jar ledger-cli.jar install")
     void installShHandsOffToCliInstall() throws Exception {
@@ -95,6 +98,7 @@ class DeployScriptsSmokeTest {
         assertInstallHandoff(result.output());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1511")
     @Test
     @DisplayName("deploy/install.cmd --help exits 0 and prints usage mentioning --jars")
     void installCmdHelpExitsZero() throws Exception {
@@ -105,6 +109,7 @@ class DeployScriptsSmokeTest {
         assertThat(result.output()).containsIgnoringCase("usage").contains("--jars");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1512")
     @Test
     @DisplayName("deploy/install.cmd hands off --jars to java -Duser.timezone=UTC -jar ledger-cli.jar install")
     void installCmdHandsOffToCliInstall() throws Exception {
@@ -125,6 +130,7 @@ class DeployScriptsSmokeTest {
         assertInstallHandoff(result.output());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1513")
     @Test
     @DisplayName("deploy/veridger-updater.sh exits 2 when required arguments are missing")
     void updaterShMissingArgsExitsTwo() throws Exception {
@@ -134,6 +140,7 @@ class DeployScriptsSmokeTest {
         assertThat(result.exitCode()).as(result.output()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1514")
     @Test
     @DisplayName("deploy/veridger-updater.sh hands off to ledger-cli.jar host-update apply")
     void updaterShHandsOffToHostUpdateApply() throws Exception {
@@ -157,6 +164,7 @@ class DeployScriptsSmokeTest {
         assertHostUpdateApplyHandoff(result.output());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1515")
     @Test
     @DisplayName("deploy/veridger-updater.cmd exits 2 when required arguments are missing")
     void updaterCmdMissingArgsExitsTwo() throws Exception {
@@ -166,6 +174,7 @@ class DeployScriptsSmokeTest {
         assertThat(result.exitCode()).as(result.output()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1516")
     @Test
     @DisplayName("deploy/veridger-updater.cmd hands off to ledger-cli.jar host-update apply")
     void updaterCmdHandsOffToHostUpdateApply() throws Exception {

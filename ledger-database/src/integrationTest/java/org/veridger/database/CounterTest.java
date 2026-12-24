@@ -99,6 +99,7 @@ class CounterTest {
                 .param("code", project.code().value()).query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9530")
     @DisplayName("a held counter issues no number, and holding a counter without a row is refused as taking a number is")
     @Test
     void aHeldCounterIssuesNoNumber() {

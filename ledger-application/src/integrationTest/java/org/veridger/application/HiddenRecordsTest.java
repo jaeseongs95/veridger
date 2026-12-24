@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -254,6 +255,7 @@ class HiddenRecordsTest {
                         Scenario.REASON, true, null, new BatchOpInput.MilestoneItems(List.of(id), null, null), null)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9626")
     @ParameterizedTest
     @MethodSource("operations")
     @DisplayName("a batch operation on a record of a project without any permission answers as one on a record that is not there")
@@ -273,6 +275,7 @@ class HiddenRecordsTest {
         assertThat(text(hidden, attempt.hidden())).isEqualTo(text(refused(call, absent), absent));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9627")
     @ParameterizedTest
     @MethodSource("operations")
     @DisplayName("a single write to a record of a project without any permission answers as one to a record that is not there")
@@ -313,6 +316,7 @@ class HiddenRecordsTest {
     record Alone(String hidden, Function<String, Object> call) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9628")
     @ParameterizedTest
     @MethodSource("singles")
     @DisplayName("a review, a decision record and a rule answer for what is hidden as for what is not there")
@@ -358,6 +362,7 @@ class HiddenRecordsTest {
                 List.of(write.apply(p))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9629")
     @ParameterizedTest
     @MethodSource("inAProject")
     @DisplayName("a write into a project without any permission is refused alike whether the project exists or not")
@@ -371,6 +376,7 @@ class HiddenRecordsTest {
         assertThat(text(hidden, s.projectId())).isEqualTo(text(refused(call, "no-such-project"), "no-such-project"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9859")
     @Test
     @DisplayName("one permission on the project, whichever it is, is enough to be told the missing one")
     void anyPermissionTellsWhatIsMissing(Scenario s) {
@@ -385,6 +391,7 @@ class HiddenRecordsTest {
                 TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9860")
     @Test
     @DisplayName("of two records the first that is hidden or not there is named, so the answer for one does not depend on the other")
     void theFirstOfTwoIsNamed(Scenario s) {
@@ -400,6 +407,7 @@ class HiddenRecordsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9861")
     @Test
     @DisplayName("the call that was answered is refused as before when its session lost every permission, and answered while it has them")
     void aReplayAnswersAsBefore(Scenario s) {

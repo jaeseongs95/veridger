@@ -494,6 +494,7 @@ class GateTest {
         assertThat(service.recordDeliverable(editor, s.withEvidence(editor, update))).isEqualTo(amended);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9612")
     @Test
     void revokingOnePermissionLeavesTheOthersAsTheyAre(Scenario s) {
         String actor = s.actorWith("issue");

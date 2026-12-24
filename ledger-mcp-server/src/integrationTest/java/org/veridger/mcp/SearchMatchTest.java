@@ -43,6 +43,7 @@ class SearchMatchTest {
         assertThat(input.properties().get("match").allowed()).containsExactlyInAnyOrder("ANY", "ALL");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9665")
     @Test
     @DisplayName("MCC-PRN-04: match ANY (also the default) finds an item with one of the keywords, ALL only an item with all of them")
     void mccPrn04_anyAndAllMatchDifferently(McpSession session, SharedSeed shared) {
@@ -58,6 +59,7 @@ class SearchMatchTest {
         assertThat(byDefault).containsExactlyInAnyOrderElementsOf(any);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9666")
     @Test
     @DisplayName("MCC-PRN-04: any other match value is refused as VALIDATION_FAILED on match, naming ANY and ALL, and finds nothing")
     void mccPrn04_anotherValueIsRefused(McpSession session, SharedSeed shared) {

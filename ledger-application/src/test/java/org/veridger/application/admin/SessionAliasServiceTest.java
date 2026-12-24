@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.database.repository.LedgerSessionRepository;
@@ -22,6 +23,7 @@ import org.veridger.testing.TestOwners;
 @VeridgerKind("UNIT")
 class SessionAliasServiceTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7609")
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", "Session name"})

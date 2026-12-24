@@ -500,6 +500,7 @@ class ToolBindingEdgeTest {
                 .hasRootCauseMessage("accessor exploded");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6903")
     @Test
     @DisplayName("a key that several variants of a union hold is the place of a code or a choice only in the variant that "
             + "declares it: the slots name the variant, and a value of another variant is never checked against them")
@@ -530,6 +531,7 @@ class ToolBindingEdgeTest {
                                 List.of("RED", "GREEN", "BLUE"))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6904")
     @Test
     @DisplayName("a path names the variant of a union after it, and a malformed variant step is refused")
     void slotPathsNameTheVariant() {
@@ -543,6 +545,7 @@ class ToolBindingEdgeTest {
         assertThatThrownBy(() -> SlotPath.parse("ops[]{op=x.kind")).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6905")
     @Test
     @DisplayName("a slot is addressed by the key on the wire: the name of @JsonProperty, the component when it names none, and the "
             + "default type key of a union that names none; an issue names the same key")

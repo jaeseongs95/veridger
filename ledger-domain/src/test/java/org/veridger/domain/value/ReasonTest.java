@@ -65,6 +65,7 @@ class ReasonTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7818")
     @Test
     @DisplayName("a reason follows the one rule of human-entered text: control and bidirectional characters are CONTAINS_CONTROL_CHAR, invisible characters do not count, NFC and LF are stored")
     void reasonFollowsTheVisibleTextRule() {
@@ -91,6 +92,7 @@ class ReasonTest {
         assertThat(Reason.validated("line one\tand\nline two")).isEqualTo("line one\tand\nline two");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7819")
     @Test
     @DisplayName("invisible characters inside a reason and combining marks do not fill it up to its least length")
     void invisibleCharactersDoNotFillAReasonUp() {
@@ -105,6 +107,7 @@ class ReasonTest {
         Expect.assertFailsWith(ValidationCode.REASON_INVALID, () -> Reason.validated("x".repeat(990) + " ".repeat(20) + "y"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7820")
     @Test
     @DisplayName("a history entry stored before the rule on invisible characters can still be read")
     void aStoredReasonStaysReadable() {

@@ -232,6 +232,7 @@ class ReceiptAndJsonTest {
                 JsonDocument.EMPTY_OBJECT, null, "a reason of enough length", null, null, null, key, null, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9554")
     @Test
     @DisplayName("a stored operation key that holds a control or format character, which a request may not send any more, is still read from its receipt and its history row")
     void aStoredKeyWithACharacterThatIsRefusedNowIsStillRead() {

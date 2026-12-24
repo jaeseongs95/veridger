@@ -129,6 +129,7 @@ class ResidentServerLoopbackTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9802")
     @Test
     @DisplayName("HKS-SRV-02 ResidentServer stops listening when the address file cannot be removed and reports that failure")
     void residentServerStopsWhenTheAddressCannotBeRemoved(@TempDir Path home) throws Exception {

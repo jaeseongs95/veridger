@@ -158,6 +158,7 @@ class ReceiptTest {
         return contender;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9891")
     @Test
     @DisplayName("SVC-RCP-18 (OPK-003, TXF-001, principle 4.4): a reserve whose read missed the reservation of a call still in flight (the same key and the same request) waits at the unique key and, once that call commits, answers Replayed with its stored response, not DUPLICATE_KEY")
     void rcp18_aConcurrentRetryOfTheSameRequestIsReplayed(Scenario s) throws Exception {
@@ -172,6 +173,7 @@ class ReceiptTest {
         assertThat(receipts(s, first.id().toString())).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9892")
     @Test
     @DisplayName("SVC-RCP-19 (OPK-004, TXF-001): a reserve that waited for the reservation of a call in flight under the same key, with another payload, ends with OPERATION_CONFLICT once that call commits, and the receipt of that call stays as it was")
     void rcp19_aConcurrentRequestWithOtherArgumentsIsAConflict(Scenario s) throws Exception {
@@ -190,6 +192,7 @@ class ReceiptTest {
                         new ReceiptService.Reservation.Replayed<>(new Answer("first")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9893")
     @Test
     @DisplayName("SVC-RCP-20 (OPK-003, TXF-001): a reserve that waited for the reservation of a call in flight under the same key reserves the key itself when that call rolls back, and its own response is the one stored")
     void rcp20_aConcurrentRetryAfterARollbackWritesAsTheFirst(Scenario s) throws Exception {
@@ -208,6 +211,7 @@ class ReceiptTest {
                 .isEqualTo(new ReceiptService.Reservation.Replayed<>(new Answer("second")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9894")
     @Test
     @DisplayName("SVC-RCP-21 (OPK-003): a save sent again with the same operation key while the first save is still in flight waits for it and returns the same result once it commits; one issue, one receipt")
     void rcp21_aSaveRetriedWhileTheFirstIsInFlightIsReplayed(Scenario s) throws Exception {

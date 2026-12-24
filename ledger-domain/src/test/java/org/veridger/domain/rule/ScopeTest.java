@@ -61,6 +61,7 @@ class ScopeTest {
         assertThat(HistoryEntity.TEST_SCOPE.updateScope()).isEqualTo(Scope.TEST_SCOPE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7775")
     @Test
     @DisplayName("every scope is one permission that is granted by itself; the names that stood for several are no scopes")
     void everyScopeIsAssignable() {

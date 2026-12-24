@@ -64,6 +64,7 @@ class TestsSyncCommandTest {
                 + numbers + "],\"framework\":\"junit5\"}\n";
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9930")
     @Test
     @DisplayName("tests-sync and tests-upload read a file only through the shared path checks: a folder link above it, a device "
             + "name and a drive-relative path are refused as usage errors before the file is opened")
@@ -145,6 +146,7 @@ class TestsSyncCommandTest {
                 .isEqualTo(ExitStatus.USAGE.code());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9931")
     @Test
     @DisplayName("tests-sync plan and TestFileSet.readPlain size regular files from the opened channel and reject directory or link leaves")
     void readPlainUsesChannelSizeAndRejectsNonRegularLeaves(Cli cli) throws Exception {

@@ -10,6 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -60,6 +61,7 @@ class InstallHookMatchersTest {
         return value.toString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7157")
     @Test
     @DisplayName("HookConfigMerger writes for Claude and Codex the exact matcher of their hook files, and for Antigravity the exact matcher of its hook file")
     void theHookConfigMergerWritesTheMatchersOfTheHookFiles() {
@@ -70,6 +72,7 @@ class InstallHookMatchersTest {
                 .containsOnly(javaConstant("ANTIGRAVITY_MATCHER"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7158")
     @Test
     @DisplayName("All five hook matchers select every attested write, read, and attachment tool from write-tool-vectors.json including ledger_test_case_save")
     void allFiveMatchersCoverEveryContractTool() {

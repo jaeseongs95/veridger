@@ -10,6 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.support.ReportingDataSource;
@@ -28,6 +29,7 @@ class EncodingProbeQueryTest {
         return new SqlBuilder(ReportingDataSource.of(product).source());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9537")
     @DisplayName("RUN-023: the probe casts both placeholders to a character type and counts code points, and holds no value")
     @Test
     void run023_theProbeOfPostgreSql() throws SQLException {
@@ -38,6 +40,7 @@ class EncodingProbeQueryTest {
         assertThat(query).doesNotContain(SqlBuilder.ENCODING_PROBE_TEXT).doesNotContain("'");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9538")
     @DisplayName("RUN-023: a connection of another product gets no probe: it is refused (DATABASE_PRODUCT_UNSUPPORTED)")
     @ParameterizedTest
     @ValueSource(strings = {"MySQL", "MariaDB", "Oracle", "Microsoft SQL Server", "DB2/LINUXX8664", "H2"})

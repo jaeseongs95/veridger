@@ -72,6 +72,7 @@ class PrivateFilesSettleTest {
         assertThat(Files.getPosixFilePermissions(normal)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7099")
     @Test
     @DisplayName("a new file or folder that stays readable by another account is deleted again, so the next request cannot take it for "
             + "one that was there; a file that was there is opened as it is")

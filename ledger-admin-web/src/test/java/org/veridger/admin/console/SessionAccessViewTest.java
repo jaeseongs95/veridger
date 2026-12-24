@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.SessionAccessView.GroupCell;
 import org.veridger.admin.console.SessionAccessView.ProjectGrantRow;
@@ -29,6 +30,7 @@ class SessionAccessViewTest {
     private static final String PROJECT = "p1";
     private static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7312")
     @ParameterizedTest
     @EnumSource(Scope.class)
     @DisplayName("every permission shows in one column of the table: a session that holds only it is not shown as holding nothing")
@@ -40,6 +42,7 @@ class SessionAccessViewTest {
         assertThat(shown).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7313")
     @Test
     @DisplayName("a project row names the provided preset when the session holds exactly its permissions, and none when one is added")
     void theRowNamesThePresetOfItsGrants() {
@@ -51,6 +54,7 @@ class SessionAccessViewTest {
         assertThat(rowOf(more).preset()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7314")
     @Test
     @DisplayName("a session card answers the grants of a project it holds some on, and nothing for another project")
     void theCardAnswersTheRowOfAProject() {

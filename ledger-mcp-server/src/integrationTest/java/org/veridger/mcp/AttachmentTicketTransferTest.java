@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -67,6 +68,7 @@ class AttachmentTicketTransferTest {
                 AttachmentOutputs.Finished.class).attachmentId();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9635")
     @Test
     @DisplayName("ATA-045: a valid download ticket alone, with no bearer token, downloads the original")
     void aTicketWithoutABearerTokenDownloadsTheOriginal(McpSession session, Scenario scenario, TransferHttp http)
@@ -82,6 +84,7 @@ class AttachmentTicketTransferTest {
         assertThat(response.body()).isEqualTo(original);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9636")
     @Test
     @DisplayName("ATA-045: a missing, forged, upload or foreign-origin request to the download path is 403 and never echoes the ticket")
     void aDownloadWithoutAValidTicketIsRefused(McpSession session, Scenario scenario, TransferHttp http)
@@ -106,6 +109,7 @@ class AttachmentTicketTransferTest {
                 .statusCode()).isEqualTo(403);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9637")
     @Test
     @DisplayName("ATA-045: each download ticket is bound to its file, and the author's live grant is checked again at transfer")
     void aDownloadTicketIsBoundToItsFileAndRechecksTheGrant(McpSession session, Scenario scenario, TransferHttp http)
@@ -129,6 +133,7 @@ class AttachmentTicketTransferTest {
         assertThat(http.download(ticketOfFirst).statusCode()).isEqualTo(403);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9638")
     @Test
     @DisplayName("ATA-045: an upload ticket alone uploads every chunk of a file, the MCP finish seals it and the original comes back")
     void anUploadTicketWithoutABearerTokenTransfersChunksThatFinishSeals(McpSession session, Scenario scenario,
@@ -161,6 +166,7 @@ class AttachmentTicketTransferTest {
                 .isEqualTo(original);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9639")
     @Test
     @DisplayName("ATA-045: an upload without a valid ticket for that upload is 403: none, forged, a download ticket, another file's")
     void anUploadWithoutAValidTicketIsRefused(McpSession session, Scenario scenario, TransferHttp http)
@@ -192,6 +198,7 @@ class AttachmentTicketTransferTest {
         assertThat(http.post(first.ticket(), chunk).statusCode()).isEqualTo(200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9640")
     @Test
     @DisplayName("ATA-045: a chunk that fails the checks of the upload is refused: wrong chunk hash, wrong order, too many bytes, empty")
     void theUploadChecksSurviveTheTicketTransport(McpSession session, Scenario scenario, TransferHttp http)
@@ -216,6 +223,7 @@ class AttachmentTicketTransferTest {
         assertThat(http.post(ticket, chunk).body()).isEqualTo(accepted.body());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9641")
     @Test
     @DisplayName("ATA-045: the author's live grant is checked again at every chunk: a revoked author's ticket is refused")
     void aRevokedAuthorCannotUploadWithAnIssuedTicket(McpSession session, Scenario scenario, TransferHttp http)
@@ -231,6 +239,7 @@ class AttachmentTicketTransferTest {
         assertThat(response.statusCode()).isEqualTo(403);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9642")
     @Test
     @DisplayName("ATA-045: the MCP endpoint and every other path still need the bearer token")
     void theBearerChainIsUnchanged(McpSession session, Scenario scenario, TransferHttp http) throws Exception {

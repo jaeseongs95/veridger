@@ -401,6 +401,7 @@ class AdminReauthBoundaryTest {
         assertThat(interrupted.get()).as("the interrupt is restored").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7318")
     @Test
     @DisplayName("the sentence of a refused passkey assertion names the part that is missing or wrong, in both languages")
     void aRefusedAssertionNamesThePartThatIsWrong() {
@@ -517,6 +518,7 @@ class AdminReauthBoundaryTest {
                 .isEqualTo(new ReauthSession.PendingOidc("oidc:owner@example.com", "/rules"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7319")
     @Test
     @DisplayName("every step-up state is stored in the session while its mutex is held, so a request that takes it out sees all "
             + "of it or nothing")
@@ -582,6 +584,7 @@ class AdminReauthBoundaryTest {
         assertThat(verified.signInMethod()).isEqualTo(StepUpState.METHOD_TOKEN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7320")
     @Test
     @DisplayName("verifyPasskey consumes a single stored WebAuthn challenge exactly once across concurrent requests")
     void verifyPasskeyConsumesChallengeOnceConcurrently() throws Exception {

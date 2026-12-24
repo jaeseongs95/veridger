@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
@@ -51,6 +52,7 @@ class OAuthOffWritesNothingTest {
         return state;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9659")
     @Test
     @DisplayName("OCV-08: with OAuth off the server has no signing key, and requests to every OAuth path and to /mcp, with and without the bearer token, leave every OAuth table empty and the OAuth counters at 0")
     void oauthOffWritesNothing(RawHttp http, Scenario scenario) {

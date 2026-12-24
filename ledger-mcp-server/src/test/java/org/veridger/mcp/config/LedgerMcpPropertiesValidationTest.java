@@ -32,6 +32,7 @@ class LedgerMcpPropertiesValidationTest {
     private static final String TOKEN = "secret-bearer-token-0123456789";
     private static final Path KEYS = Path.of("keys");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6891")
     @Test
     @DisplayName("binding only the token gives the documented session defaults and OAuth off, and the test settings use the same defaults")
     void bindingGivesTheDefaults() {
@@ -47,6 +48,7 @@ class LedgerMcpPropertiesValidationTest {
         assertThat(bound.oauth()).isEqualTo(TestMcpProperties.oauthOff());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6892")
     @Test
     @DisplayName("the settings defensively copy lists and hide the token in toString")
     void defensiveCopyAndToStringRedaction() {

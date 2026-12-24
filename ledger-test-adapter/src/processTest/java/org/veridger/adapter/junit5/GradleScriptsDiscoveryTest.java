@@ -114,6 +114,7 @@ class GradleScriptsDiscoveryTest {
         abstract String output(String task, String file);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1593")
     @ParameterizedTest
     @EnumSource(Script.class)
     @DisplayName("veridgerDiscoverTests discovers the cases of every test task with the classes, class path and tags of that task")
@@ -126,6 +127,7 @@ class GradleScriptsDiscoveryTest {
                 .containsExactlyInAnyOrder("SHOP-TC-UNIT-0001", "SHOP-TC-INT-0001");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1594")
     @ParameterizedTest
     @EnumSource(Script.class)
     @DisplayName("every test task that runs carries the adapter and writes its own manifest and results")
@@ -142,6 +144,7 @@ class GradleScriptsDiscoveryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1595")
     @Test
     @DisplayName("the init script also takes a project that a lazily configured task of another project makes Gradle evaluate")
     void initScriptTakesAProjectEvaluatedFromALazyAction(@TempDir Path project) throws IOException, InterruptedException {
@@ -166,6 +169,7 @@ class GradleScriptsDiscoveryTest {
         assertThat(project.resolve("build/veridger/_lib-manifest.ndjson")).isRegularFile();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1596")
     @Test
     @DisplayName("the init script gives every project and task a file of its own, also where their names differ only in a "
             + "character that a file name cannot hold or in a task named like the discovery")
@@ -208,6 +212,7 @@ class GradleScriptsDiscoveryTest {
         assertThat(caseIds(out.resolve("_a~005Fb-discover-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1597")
     @ParameterizedTest
     @EnumSource(Script.class)
     @DisplayName("test tasks whose names differ only in the case of a letter, or hold a character that needs encoding, are "
@@ -241,6 +246,7 @@ class GradleScriptsDiscoveryTest {
                 .containsExactly("SHOP-TC-UNIT-0002");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1598")
     @Test
     @DisplayName("the init script gives projects whose paths differ only in the case of a letter a file each")
     void projectPathsThatDifferOnlyInCaseStayApart(@TempDir Path project) throws IOException, InterruptedException {
@@ -274,6 +280,7 @@ class GradleScriptsDiscoveryTest {
         assertThat(caseIds(out.resolve("_Lib~2-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0022");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1599")
     @ParameterizedTest
     @EnumSource(Script.class)
     @DisplayName("the suite and the variant stand in the files; with the configuration cache, a second build warns of files that the "
@@ -300,6 +307,7 @@ class GradleScriptsDiscoveryTest {
                 .contains("p.SmallTest: the kind of its tests is missing");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1600")
     @ParameterizedTest
     @EnumSource(Script.class)
     @DisplayName("a test task created after the projects are evaluated fails the build instead of running without the adapter")
@@ -321,6 +329,7 @@ class GradleScriptsDiscoveryTest {
         assertThat(result.log()).contains("lateTest was created after the projects were evaluated");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1601")
     @ParameterizedTest
     @EnumSource(Script.class)
     @DisplayName("an adapter jar path that names no file fails the build instead of running the tests without the adapter")

@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Change;
 import org.veridger.application.read.DetailService;
@@ -73,6 +74,7 @@ class TestCaseSpecLinkTest {
                 null, null, null, null, null, null, null, null, null, null, null, List.of(specIds), Scenario.REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9911")
     @Test
     @DisplayName("a case and a specification of one project are linked and taken apart with both scopes, each as one history row of the case; a repeated link changes nothing")
     void linkAndUnlink(Scenario s) {
@@ -100,6 +102,7 @@ class TestCaseSpecLinkTest {
         Expect.fails(() -> link(s, actor, caseId, specId, true), TransitionCode.NOTHING_CHANGES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9912")
     @Test
     @DisplayName("a specification of another project, one that does not exist and one given twice are refused, on a link and on a new case, and no case is written")
     void refusedSpecifications(Scenario s) {
@@ -128,6 +131,7 @@ class TestCaseSpecLinkTest {
         assertThat(casesOf(s, specId)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9913")
     @Test
     @DisplayName("a new case takes its specifications, also in one batch with a link of another case")
     void newCaseWithSpecifications(Scenario s) {
@@ -146,6 +150,7 @@ class TestCaseSpecLinkTest {
         assertThat(specsOf(s, saved.id())).containsExactly(second);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9914")
     @Test
     @DisplayName("a specification that moves to another project loses its cases, with a history row on each of them")
     void aMovedSpecificationLosesItsCases(Scenario s) {
@@ -172,6 +177,7 @@ class TestCaseSpecLinkTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9915")
     @Test
     @DisplayName("a specification shows its cases with where they stand in each milestone and whether a test is linked; a retired case counts in none; the owner links and unlinks in the console")
     void aSpecificationShowsItsCases(Scenario s) {

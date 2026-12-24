@@ -129,6 +129,7 @@ class TestScopesUnitTest {
         assertThat(service.unmetSinceReturn("p1", "ms1", Set.of(active.id()))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7790")
     @Test
     @DisplayName("a scope picks cases by number, by tag and by kind, and takes out those that an exclusion names")
     void aScopePicksByNumberTagAndKind() {

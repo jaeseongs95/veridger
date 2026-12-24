@@ -297,6 +297,7 @@ class ConsoleTestServiceTest {
         assertThat(waivers.find(w1.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.EXPIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9595")
     @Test
     @DisplayName("Console reactivation resets linked_seq, clears state, and expires standing waivers")
     void consoleReactivationAndWaiverExpiry(Scenario s) {
@@ -405,6 +406,7 @@ class ConsoleTestServiceTest {
         return task;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9596")
     @Test
     @DisplayName("a milestone that is reopened has the scopes that its rules select now: a case that was retired or lost its tag meanwhile is out, and the summary counts without the retired one")
     void aReopenedMilestoneSelectsItsScopesAgain(Scenario s) {

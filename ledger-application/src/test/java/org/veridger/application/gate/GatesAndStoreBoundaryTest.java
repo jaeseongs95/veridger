@@ -150,6 +150,7 @@ class GatesAndStoreBoundaryTest {
         assertThat(readGate.allowedProjectsOf(author)).containsExactly(p1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7644")
     @Test
     @DisplayName("WriteGate looks up nothing for a caller that cannot prove its author, even for a verification")
     void nothingIsLookedUpForAnUnprovenCaller() {
@@ -169,6 +170,7 @@ class GatesAndStoreBoundaryTest {
         verifyNoInteractions(grants);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7645")
     @Test
     @DisplayName("WriteGate reads all the grants of an author only when it refuses a record found by its id")
     void aWriteThatGoesOnCostsNoLookupOfTheGrants() {

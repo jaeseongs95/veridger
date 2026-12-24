@@ -11,6 +11,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.DateRange;
 import org.veridger.application.read.HistoryService;
@@ -65,6 +66,7 @@ class HistoryPeriodTest {
         return page.items().stream().map(HistoryView::id).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9871")
     @Test
     @DisplayName("without a start the list and the count hold the last seven days, also with a range of ids, and the page names the start; a given start is taken as it is")
     void aListWithoutAStartHasTheLastSevenDays(Scenario s) {
@@ -89,6 +91,7 @@ class HistoryPeriodTest {
         assertThat(all.period()).isEqualTo(new HistoryService.Period(from, null, false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9872")
     @Test
     @DisplayName("the rows of one record and the rows of a list of ids come without a period")
     void aRecordAndAListOfIdsHaveNoPeriod(Scenario s) {
@@ -102,6 +105,7 @@ class HistoryPeriodTest {
                 .containsExactly(rows.ids().getLast());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9873")
     @Test
     @DisplayName("a row that leaves the last seven days while the pages are read is still shown when no page showed it")
     void noRowIsLostBetweenThePages(Scenario s) {

@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.deploy.HostCommands.CommandResult;
 import org.veridger.cli.deploy.HostCommands.CommandSpec;
@@ -48,6 +49,7 @@ class SystemHostCommandsTest {
         return args;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7417")
     @Test
     @DisplayName("captures stdout, stderr and exit code for normal and failing child processes")
     void capturesStreamsAndExitCodes(@TempDir Path temp) throws IOException, InterruptedException {
@@ -66,6 +68,7 @@ class SystemHostCommandsTest {
         assertThat(fail.exitCode()).isEqualTo(7);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7418")
     @Test
     @DisplayName("truncates output strictly at maxOutputBytes while draining remaining bytes")
     void truncatesBoundedOutput(@TempDir Path temp) throws IOException, InterruptedException {
@@ -80,6 +83,7 @@ class SystemHostCommandsTest {
         assertThat(discarded.stdout()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7419")
     @Test
     @DisplayName("captures large concurrent stdout and stderr floods without corruption or race")
     void handlesConcurrentLargeStdoutAndStderrFlood(@TempDir Path temp) throws IOException, InterruptedException {
@@ -92,6 +96,7 @@ class SystemHostCommandsTest {
         assertThat(result.stderr()).hasSize(65_536).isEqualTo("E".repeat(65_536));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7420")
     @Test
     @DisplayName("drains concurrent 256 KB pipe floods deterministically without child JVM startup timing")
     void drainsConcurrentLargePipeFloodsDeterministically() throws IOException {
@@ -127,6 +132,7 @@ class SystemHostCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7421")
     @Test
     @DisplayName("cancels and closes stuck drainers after grace while preserving primary exception and isolating buffers")
     void cancelsAndClosesStuckStreamsAfterGraceWithoutRace() {
@@ -147,6 +153,7 @@ class SystemHostCommandsTest {
         assertThat(primary.getSuppressed()).hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7422")
     @Test
     @DisplayName("strips inherited environment prefixes case-insensitively and applies overrides")
     void sanitizesEnvironmentCaseInsensitively(@TempDir Path temp) throws IOException, InterruptedException {
@@ -164,6 +171,7 @@ class SystemHostCommandsTest {
         assertThat(result.stdout()).isEqualTo("pathCount=0;override=override-value");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7423")
     @Test
     @DisplayName("redirects merged output to logFile and reads standard input from stdinFile")
     void redirectsLogAndStdinFiles(@TempDir Path temp) throws IOException, InterruptedException {
@@ -178,6 +186,7 @@ class SystemHostCommandsTest {
         assertThat(Files.readString(logFile, StandardCharsets.UTF_8)).contains("secret-input").contains("stderr-stdin");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7424")
     @Test
     @DisplayName("terminates child and descendant processes when timeout expires")
     void terminatesProcessTreeOnTimeout(@TempDir Path temp) throws IOException, InterruptedException {
@@ -203,6 +212,7 @@ class SystemHostCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7425")
     @Test
     @DisplayName("CommandSpec rejects invalid arguments, environment names, timeout and maxOutputBytes")
     void validatesCommandSpec(@TempDir Path temp) {
@@ -223,6 +233,7 @@ class SystemHostCommandsTest {
                 .hasMessageStartingWith("environment variable is given twice in different case: ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7426")
     @Test
     @DisplayName("a standard input that cannot be closed fails the run with that failure, and the child is ended")
     void aStandardInputThatCannotBeClosedEndsTheChild(@TempDir Path temp) throws IOException {
@@ -237,6 +248,7 @@ class SystemHostCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7427")
     @Test
     @DisplayName("a failure of the wait that is no I/O failure ends the child as well and stays the failure")
     void anUncheckedFailureOfTheWaitEndsTheChild(@TempDir Path temp) throws IOException {
@@ -252,6 +264,7 @@ class SystemHostCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7428")
     @Test
     @DisplayName("when both streams of a child cannot be read, the failure of the standard output carries the one of the error output")
     void bothDrainFailuresAreReported() {

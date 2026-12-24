@@ -109,6 +109,7 @@ class DriverFreeJarsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0043")
     @Test
     @DisplayName("DRV-013 (changed by SET-041) the jar of the command line tool holds no JDBC driver, H2 included, and carries the seed as its two text files, no database file")
     void theCommandLineToolCarriesNoDriverAndTheSeedAsText() throws IOException {

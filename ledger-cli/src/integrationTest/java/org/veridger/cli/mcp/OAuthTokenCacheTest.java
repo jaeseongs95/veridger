@@ -255,6 +255,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9727")
     @Test
     @DisplayName("a sign-in waits for the lock only so long: past its limit the lock is refused as busy, naming the lock file, and the holder keeps it")
     void theWaitForTheLockHasALimit() throws Exception {

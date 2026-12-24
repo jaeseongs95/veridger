@@ -244,6 +244,7 @@ class TestManifestIngestTest {
         Expect.fails(() -> sync(s, author, resultsFile), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10003")
     @Test
     @DisplayName("a manifest of an earlier format version is refused as a version the server does not read, and syncs nothing")
     void anEarlierFormatVersionIsRefused(Scenario s) {
@@ -288,6 +289,7 @@ class TestManifestIngestTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10004")
     @Test
     @DisplayName("TCM-UPL-14: staging a manifest with multiple milestones preserves them through ingest_id sync")
     void multiMilestonePreservedThroughStagedIngest(Scenario s) {
@@ -338,6 +340,7 @@ class TestManifestIngestTest {
             {"format_version":3,"kind":"result","case_id":"CODE-TC-UNIT-0006","outcome":"PASS","duration_ms":0}
             """;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10005")
     @Test
     @DisplayName("The results of a run of a class are all taken after the manifest that the discovery made of the same class was synced, the runs of a parameterized or repeated test as one result of its case with its parts")
     void aRunOfTheDiscoveredClassIsTakenWhole(Scenario s) {
@@ -367,6 +370,7 @@ class TestManifestIngestTest {
                 .query(String.class).list()).contains("linux [2] 2 FAIL");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10006")
     @Test
     @DisplayName("TCM-UPL-15: file manifest ingest preserves every v3 field of a test (name, kind, numbers, framework, path, disabled)")
     void fileManifestPreservesEveryV3Field(Scenario s) {
@@ -404,6 +408,7 @@ class TestManifestIngestTest {
                 .param(stagedRes.runId()).query(String.class).single()).isEqualTo("FAILED_IMPORT");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10007")
     @Test
     @DisplayName("a refusal that is not about the file, too many milestones or one that is closed, leaves the manifest staged, and the same file is synced afterwards")
     void aRefusedArgumentLeavesTheManifestStaged(Scenario s) {

@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService.Change;
 import org.veridger.application.admin.MilestoneService.Outcome;
@@ -51,6 +52,7 @@ class MilestoneSummaryRowTest {
                 mock(ReopenedMilestones.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7605")
     @Test
     @DisplayName("adding a milestone on the console creates its test summary row under the new id, after the milestone row")
     void consoleAddCreatesTheSummaryRow() {
@@ -64,6 +66,7 @@ class MilestoneSummaryRowTest {
         order.verify(testRuns).ensureSummary("p1", id.getValue());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7606")
     @Test
     @DisplayName("creating a milestone through the author batch creates its test summary row under the id it answers")
     void batchCreateCreatesTheSummaryRow() {
@@ -78,6 +81,7 @@ class MilestoneSummaryRowTest {
         order.verify(testRuns).ensureSummary("p1", outcome.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7607")
     @Test
     @DisplayName("editing a milestone that exists creates no summary row")
     void batchEditCreatesNoSummaryRow() {

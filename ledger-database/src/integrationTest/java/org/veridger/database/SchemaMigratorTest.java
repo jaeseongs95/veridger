@@ -543,6 +543,7 @@ class SchemaMigratorTest {
         assertThat(tableExists("test_case")).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9559")
     @DisplayName("two runners that upgrade 17.0.2 at once both end: one drops the check of the history table, the other finds it gone")
     @Test
     void twoRunnersFromTheLastFileOf1702DropTheCheckOfTheHistoryOnce() {
@@ -847,6 +848,7 @@ class SchemaMigratorTest {
      * the statements, the builder reads the name): refused (DATABASE_PRODUCT_UNSUPPORTED) before the named schema, the history table
      * or a table of a file is made.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9560")
     @DisplayName("RUN-002: another product than PostgreSQL is refused before any ddl")
     @Test
     void run002_anotherProductIsRefusedBeforeAnyDdl() throws java.sql.SQLException {

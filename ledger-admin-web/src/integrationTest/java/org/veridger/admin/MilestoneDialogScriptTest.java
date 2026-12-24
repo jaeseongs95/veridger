@@ -260,6 +260,7 @@ class MilestoneDialogScriptTest {
         assertThat(texts(post.get("fields"))).contains("milestoneId=" + ready, "status=CLOSED", "force=false");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9757")
     @Test
     @DisplayName("in the browser, closing a ready milestone with items that were closed without verification asks first and tells"
             + " their number, without force; a selection tells the sum, and activating a milestone tells nothing")

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.PinnedDirectory;
 
@@ -37,6 +38,7 @@ class PinnedDirsTest {
         Files.writeString(dest.resolve(NAME), "old");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6959")
     @Test
     @DisplayName("the copy replaces the file of that name, is equal to a source as large as the limit, and leaves nothing else")
     void replacesTheFile() throws IOException {
@@ -54,6 +56,7 @@ class PinnedDirsTest {
         assertThat(dest.resolve(NAME)).hasBinaryContent(content);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6960")
     @Test
     @DisplayName("a file that is missing or over the limit is refused and the file in the folder stays")
     void refusedSourceChangesNothing() throws IOException {
@@ -68,6 +71,7 @@ class PinnedDirsTest {
         assertThat(dest.resolve(NAME)).hasContent("old");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6961")
     @Test
     @DisplayName("a folder in place of the file is refused and stays, and no part of the copy is left")
     void refusesAFolderInPlaceOfTheFile() throws IOException {

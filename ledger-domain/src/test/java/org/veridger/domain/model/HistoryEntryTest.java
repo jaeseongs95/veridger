@@ -161,6 +161,7 @@ class HistoryEntryTest {
                 reason, null, null, null, REQUEST, null, null, ownerKey, projectId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7764")
     @Test
     @DisplayName("a history row with a control or format character in a text can be read and not written, and the character is named")
     void aForbiddenCharacterIsRefusedWhereTheRowIsWritten() {
@@ -173,6 +174,7 @@ class HistoryEntryTest {
         assertThat(Expect.brokenRules(textEntry("a\nb", "S1", "p", REASON))).containsExactly(controlChar("entity_id", "U+000A"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7765")
     @Test
     @DisplayName("a history row that cannot be read for its text names the control or format character in it before any other reason")
     void anUnreadableTextNamesItsForbiddenCharacter() {

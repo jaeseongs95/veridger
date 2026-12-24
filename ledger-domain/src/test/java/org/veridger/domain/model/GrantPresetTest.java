@@ -83,6 +83,7 @@ class GrantPresetTest {
         assertThat(GrantPreset.normalizeNameKey("E\u0301clair")).isEqualTo(GrantPreset.normalizeNameKey("Éclair"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7761")
     @Test
     @DisplayName("the compatibility forms of a letter are one name; look-alike letters of different scripts are different names")
     void compatibilityFormsAreOneName() {
@@ -98,6 +99,7 @@ class GrantPresetTest {
                 () -> new GrantPreset("p", name, description, List.of(Scope.READ), 1, 1L, T0, T0)).issues().getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7762")
     @Test
     @DisplayName("a preset cannot be built with a name, a description or an expiry that a caller may not give")
     void thePresetChecksItsOwnValues() {
@@ -118,6 +120,7 @@ class GrantPresetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7763")
     @Test
     @DisplayName("a missing scope in the list is a refusal of the scopes, not a failure of the program")
     void aMissingScopeIsRefused() {

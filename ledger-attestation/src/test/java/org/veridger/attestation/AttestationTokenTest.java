@@ -180,6 +180,7 @@ class AttestationTokenTest {
         assertRefused(() -> AttestationToken.parse(text), Reason.MALFORMED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6787")
     @ParameterizedTest
     @NullSource
     @DisplayName("ATT-007 no text at all (null) is MALFORMED")

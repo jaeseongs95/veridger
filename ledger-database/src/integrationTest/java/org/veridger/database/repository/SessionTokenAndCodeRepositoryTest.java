@@ -166,6 +166,7 @@ class SessionTokenAndCodeRepositoryTest {
         assertThat(storedRevoked.lastUsedAt()).isEqualTo(usedAt);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9958")
     @Test
     @DisplayName("a session token that is revoked after the clock was set back is revoked, at the time it was issued")
     void aTokenIsRevokedAlthoughTheClockWentBack() {
@@ -365,6 +366,7 @@ class SessionTokenAndCodeRepositoryTest {
                 .isInstanceOf(IncorrectResultSizeDataAccessException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9959")
     @NullMarked
     @Test
     @DisplayName("receipt completion finishAll handles empty, single, a missing receipt, and short or partial batch counts")

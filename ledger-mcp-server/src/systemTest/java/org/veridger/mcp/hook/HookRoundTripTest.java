@@ -31,6 +31,7 @@ import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
@@ -104,6 +105,7 @@ class HookRoundTripTest {
         assertThat(error.details()).as(tool).containsEntry("author", List.of(author));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0040")
     @Test
     @DisplayName("a subagent of Antigravity reads the projects that its root conversation may read and no other, and its writes and reviews are refused as its own, whatever the root may do")
     void subagentReadsWithTheGrantsOfItsRoot(McpSession session, Scenario scenario, @Autowired JsonMapper mapper,
@@ -149,6 +151,7 @@ class HookRoundTripTest {
         assertThat(who.grants()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0041")
     @Test
     @DisplayName("MCW-040: host-key printed -> owner registers it and grants the session -> hook signs the call -> MCP write & whoami succeed; forged _hostAttestation is denied by the hook")
     void roundTrip(McpSession session, Scenario scenario, @Autowired JsonMapper mapper, @Autowired HostKeyService hostKeys,
@@ -213,6 +216,7 @@ class HookRoundTripTest {
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0042")
     @Test
     @DisplayName("MCW-046: the hook of a PC whose host key is not registered is ATTESTATION_SIGNATURE_INVALID, the same PC is accepted once the owner registers its key and refused again after it is revoked; the grants stay")
     void registrationAndRevocation(McpSession session, Scenario scenario, @Autowired JsonMapper mapper,

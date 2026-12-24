@@ -25,7 +25,7 @@ if str(ADAPTER_DIR) not in sys.path:
 import veridger_discover as vd
 import veridger_pytest as vp
 import veridger_sdk
-from veridger_sdk import veridger_kind
+from veridger_sdk import veridger_case, veridger_kind
 
 pytestmark = veridger_kind("UNIT")
 
@@ -168,6 +168,7 @@ def _finish(plugin: vp.VeridgerPytestPlugin) -> int:
     return int(session.exitstatus)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6859")
 def test_the_sdk_takes_the_numbers_and_the_kinds_of_the_contract_and_refuses_everything_else() -> None:
     assert veridger_sdk.SDK_VERSION == vp.DEFAULT_TOOL_VERSION == PACKAGE_VERSION
 
@@ -224,6 +225,7 @@ def test_the_sdk_takes_the_numbers_and_the_kinds_of_the_contract_and_refuses_eve
         on_function(marked)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6860")
 def test_names_paths_messages_suites_and_limits_follow_the_contract_vectors() -> None:
     for entry in VECTORS["names"]["cases"]:
         assert vp.display_name(_expand(entry["input"]) or "") == _expand(entry["expect"]), entry["name"]
@@ -272,6 +274,7 @@ def _result_line(runs: list[vp.Run]) -> dict[str, Any]:
     return json.loads(vp.format_result_line(_case(1), vp.result_of_runs(runs)))
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6861")
 def test_the_runs_of_one_test_become_one_result_as_the_contract_vectors_say() -> None:
     combinations = VECTORS["results"]["combinations"]
     assert len(combinations) == 15, "every set of outcomes"
@@ -293,6 +296,7 @@ def test_the_runs_of_one_test_become_one_result_as_the_contract_vectors_say() ->
     assert len(json.loads(text)["parts"][0]["message"]) == vp.MAX_PART_MESSAGE_CHARS
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6862")
 def test_an_attempt_without_an_outcome_of_the_files_is_refused_and_changes_nothing() -> None:
     fold: Any = vp.ResultFold()
     for _ in range(2):
@@ -303,6 +307,7 @@ def test_an_attempt_without_an_outcome_of_the_files_is_refused_and_changes_nothi
     assert (run.outcome, run.attempts) == (vp.Outcome.ERROR, 2)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6863")
 def test_the_numbers_of_all_tests_together_are_limited_as_on_the_server() -> None:
     def declare(groups: list[dict[str, int]]) -> None:
         declared, number = vp.DeclaredTests(), itertools.count(1)
@@ -319,6 +324,7 @@ def test_the_numbers_of_all_tests_together_are_limited_as_on_the_server() -> Non
             declare(entry["groups"])
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6864")
 def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for bad in [
         "",
@@ -373,6 +379,7 @@ def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path,
     assert vp.validate_output_path(str(tmp_path / "nested" / ".." / "plain.ndjson")) == tmp_path / "plain.ndjson"
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6865")
 def test_a_real_run_and_collect_only_write_the_tests_the_results_and_the_count_of_tests_without_a_number(tmp_path: Path) -> None:
     ran = tmp_path / "ran.txt"
     _write(tmp_path, "pkg/test_sample.py", f"""\
@@ -459,6 +466,7 @@ def test_without_a_number():
     assert "1 of 8 tests have no test case number, so no result is recorded for them" in run.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6866")
 def test_the_sources_of_the_contract_vectors_give_the_same_tests_in_a_run_and_in_the_static_discovery(tmp_path: Path) -> None:
     entries = VECTORS["sources"]["python"]
     assert entries
@@ -470,6 +478,7 @@ def test_the_sources_of_the_contract_vectors_give_the_same_tests_in_a_run_and_in
             assert [(row["name"], row["case_kind"], row["case_ids"]) for row in rows.values()] == expected, entry["name"]
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6867")
 def test_what_the_contract_refuses_is_refused_with_every_place_named_and_nothing_is_written(tmp_path: Path) -> None:
     refused = VECTORS["sources"]["refused"]
     at_import, both, static_only = refused["pythonAtImport"], refused["python"], refused["pythonStaticOnly"]
@@ -498,6 +507,7 @@ def test_what_the_contract_refuses_is_refused_with_every_place_named_and_nothing
             assert all(mention in run.stdout for mention in entry["mentions"]), (entry["why"], run.stdout)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6868")
 def test_a_test_belongs_to_the_module_and_the_class_that_declare_it_wherever_it_runs(tmp_path: Path) -> None:
     contracts = _write(tmp_path, "pkg/contracts.py", f"""{SDK_IMPORT}
 class StoreContract:
@@ -565,6 +575,7 @@ class TestStore(StoreContract):
     assert statics == {name: row for name, row in run.kept.items() if row["case_ids"]}
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6869")
 def test_a_run_of_unittest_nested_and_factory_made_classes(tmp_path: Path) -> None:
     suite = _write(tmp_path, "test_classes.py", f"""import unittest
 {SDK_IMPORT}
@@ -652,6 +663,7 @@ test_second = make()
     assert "two.test_two.test_first and two.test_two.test_second" in two.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6870")
 def test_a_kind_from_any_other_place_is_refused_and_does_not_touch_a_run_that_writes_results_alone(tmp_path: Path) -> None:
     body = '    @veridger_case("SHOP-TC-UNIT-0001")\n    def test_one(self):\n        pass\n'
     sources = {
@@ -687,6 +699,7 @@ def test_a_kind_from_any_other_place_is_refused_and_does_not_touch_a_run_that_wr
     assert "test_f.py: the kind of its test functions is missing" in run.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6871")
 def test_the_mark_of_the_sdk_is_known_to_pytest_also_in_a_run_that_writes_nothing(tmp_path: Path) -> None:
     _write(tmp_path, "test_strict.py", f"{UNIT_MODULE}def test_one():\n    pass\n")
     proc = _run_pytest(tmp_path, "--strict-markers", "-W", "error")
@@ -694,6 +707,7 @@ def test_the_mark_of_the_sdk_is_known_to_pytest_also_in_a_run_that_writes_nothin
     assert "veridger" not in proc.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6872")
 def test_a_module_that_cannot_be_collected_is_an_error_of_its_tests_and_one_that_skips_itself_a_skip(tmp_path: Path) -> None:
     _write(tmp_path, "test_broken.py", f"""{UNIT_MODULE}import pytest
 
@@ -760,6 +774,7 @@ def test_off_there():
     assert "reaches no test with a number" in run.stderr and "no_such_module_anywhere" in run.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6873")
 def test_a_doctest_is_not_listed_and_a_subtest_never_hides_what_its_test_did(tmp_path: Path) -> None:
     _write(tmp_path, "test_mixed.py", f'''{UNIT_MODULE}import unittest
 
@@ -798,6 +813,7 @@ class TestSub(unittest.TestCase):
     assert run.results is not None and "row one" in run.results[_case(1)]["message"]
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6971")
 def test_the_suite_and_the_variant_are_set_by_option_or_environment(tmp_path: Path) -> None:
     suite = _write(tmp_path, "test_s.py", f"{UNIT_MODULE}def test_one():\n    pass\n")
 
@@ -826,6 +842,7 @@ def test_the_suite_and_the_variant_are_set_by_option_or_environment(tmp_path: Pa
         vd.run([f"--out={out}", f"--root={tmp_path}", "--suite=a b", str(suite)])
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6972")
 def test_a_worker_hands_the_tests_over_and_the_controller_finds_what_only_two_workers_together_show(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -918,6 +935,7 @@ def helper():
     assert (worker.tests, worker.results, results_out.exists()) == ([], [], False)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6973")
 def test_a_worker_is_known_by_its_input_or_its_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def configured(**more: Any) -> vp.VeridgerPytestPlugin:
         registered: list[vp.VeridgerPytestPlugin] = []
@@ -955,6 +973,7 @@ def _outcomes_of_reports(
     return dict(zip(runs, results.values()))
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6974")
 def test_the_teardown_after_a_rerun_report_is_no_attempt_of_its_own(tmp_path: Path) -> None:
     """A plugin that runs a failed test again reports the attempt as "rerun" and, in newer versions, its teardown after
     that: a test that failed every time is never a flaky PASS."""
@@ -980,6 +999,7 @@ def test_the_teardown_after_a_rerun_report_is_no_attempt_of_its_own(tmp_path: Pa
         "duration_ms": 60, "message": "AssertionError: call"}
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6975")
 def test_a_failure_around_the_call_makes_the_test_an_error_whatever_the_call_did(tmp_path: Path) -> None:
     call, setup, teardown = "E   AssertionError: call", "E   OSError: setup ACME-I-0010", "E   RuntimeError: teardown"
     results = _outcomes_of_reports(tmp_path, {
@@ -999,6 +1019,7 @@ def test_a_failure_around_the_call_makes_the_test_an_error_whatever_the_call_did
         "test_only_a_setup": ("ERROR", "pytest did not report the call of the test")}
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6976")
 def test_a_skip_in_the_teardown_leaves_the_outcome_of_the_call(tmp_path: Path) -> None:
     source = f"""import pytest
 {UNIT_MODULE}@pytest.fixture
@@ -1022,6 +1043,7 @@ def test_fails(skips_at_the_end):
     assert run.results is not None and run.results[_case(2)]["message"].startswith("AssertionError: the call")
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6977")
 def test_a_report_of_no_known_test_is_said_and_the_number_of_tests_is_limited(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1044,6 +1066,7 @@ def test_a_report_of_no_known_test_is_said_and_the_number_of_tests_is_limited(
     assert not out.exists()
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6978")
 def test_an_output_that_cannot_be_written_after_the_tests_ends_the_run_with_a_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1062,6 +1085,7 @@ def test_an_output_that_cannot_be_written_after_the_tests_ends_the_run_with_a_fa
     assert failed.exitstatus == 1, "the status of failed tests stays"
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6979")
 def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1102,6 +1126,7 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
         leftover.unlink(missing_ok=True)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6980")
 def test_the_cached_path_of_a_file_is_the_one_of_the_uncached_check(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -1117,6 +1142,7 @@ def test_the_cached_path_of_a_file_is_the_one_of_the_uncached_check(tmp_path: Pa
     assert plugin._relative(parent_outside) == "test_c.py"
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6981")
 def test_static_discovery_refuses_what_it_cannot_read_as_python_reads_it(tmp_path: Path) -> None:
     test = "def test_x():\n    pass\n"
     number = f'@veridger_case("{_case(1)}")\n'
@@ -1182,6 +1208,7 @@ class TestTwo:
         "test_fine.test_one": [_case(1)], "test_fine.TestTwo.test_m": [_case(2)]}
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6982")
 def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     _write(outside, "test_secret.py", f"{UNIT_MODULE}def test_secret():\n    pass\n")
@@ -1210,6 +1237,7 @@ def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: 
     assert [row["name"] for row in _read_ndjson(out)[1:]] == ["test_own.test_own"]
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6983")
 def test_the_package_that_pip_installs_loads_the_plugin_once_whether_or_not_it_is_named(tmp_path: Path) -> None:
     """The wheel of the package in a virtual environment of its own: pytest loads the plugin by its entry point, naming it
     with -p does not register it a second time, and the package holds every module that a run needs."""
@@ -1268,6 +1296,7 @@ class NoNotes(OSError):
         return super().__getattribute__(name)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6984")
 def test_a_cleanup_failure_is_said_when_the_error_cannot_carry_a_note(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1296,6 +1325,7 @@ def test_a_cleanup_failure_is_said_when_the_error_cannot_carry_a_note(
     assert "failed to remove temporary file" in said and "unlink refused" in said, said
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6985")
 def test_static_discovery_reads_the_nul_ended_list_that_tests_scan_writes(tmp_path: Path) -> None:
     """ledger-cli tests-scan hands the files over as a list of paths each ended by a NUL byte (--files0-from), the same
     list for every discoverer: each entry is a path exactly as written, and an empty entry is skipped."""
@@ -1314,6 +1344,7 @@ def test_static_discovery_reads_the_nul_ended_list_that_tests_scan_writes(tmp_pa
     assert "not UTF-8" in refused.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6986")
 def test_static_discovery_sanitizes_tool_option(tmp_path: Path) -> None:
     suite = _write(tmp_path, "test_tool.py", f"{UNIT_MODULE}def test_one():\n    pass\n")
     out = tmp_path / "tool.ndjson"
@@ -1334,6 +1365,7 @@ def test_static_discovery_sanitizes_tool_option(tmp_path: Path) -> None:
         vd.run([f"--out={out}", f"--root={tmp_path}", "--variant=x", str(suite)])
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6987")
 def test_a_path_is_checked_as_it_is_given(tmp_path: Path) -> None:
     for given, expected in (
         (" out.ndjson", "white space"), ("out.ndjson ", "white space"), ("out.ndjson\n", "white space"),
@@ -1377,6 +1409,7 @@ def test_a_path_is_checked_as_it_is_given(tmp_path: Path) -> None:
         assert not ran.exists()
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6988")
 def test_a_folder_swapped_for_a_link_after_the_check_never_gives_a_file_from_outside(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1406,6 +1439,7 @@ def test_a_folder_swapped_for_a_link_after_the_check_never_gives_a_file_from_out
         assert swapped and not out.exists(), trigger
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6989")
 def test_a_file_is_read_only_as_the_one_that_was_looked_at_and_below_plain_folders(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1434,6 +1468,7 @@ def test_a_file_is_read_only_as_the_one_that_was_looked_at_and_below_plain_folde
                 vp.read_plain_file(file, 100)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6990")
 def test_the_reader_for_the_migration_takes_the_paths_as_the_discovery_does_and_says_what_is_wrong_in_one_line(tmp_path: Path) -> None:
     project, outside = tmp_path / "project", tmp_path / "outside"
     suite = _write(project, "test_old.py", "from veridger_sdk import veridger_case\n\n\n"
@@ -1470,6 +1505,7 @@ def test_the_reader_for_the_migration_takes_the_paths_as_the_discovery_does_and_
     assert sorted(p.name for p in project.iterdir()) == ["files.list", "linked", "out.json", "test_old.py"], "no temporary file is left"
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6991")
 def test_what_fails_afterwards_never_replaces_the_first_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     class BrokenStream(io.TextIOBase):
         def write(self, _text: str) -> int:
@@ -1518,6 +1554,7 @@ def test_what_fails_afterwards_never_replaces_the_first_error(tmp_path: Path, mo
             vp.read_plain_file(plain, 10)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6992")
 def test_a_name_that_is_long_or_holds_a_number_of_a_ledger_never_costs_the_output(tmp_path: Path) -> None:
     long_name = "test_" + "\u00e9" * 300
     suite = _write(tmp_path, "ACME-I-0001/test_ok.py", _numbered_functions(["test_ok", long_name, f"{long_name}_b"]))
@@ -1531,6 +1568,7 @@ def test_a_name_that_is_long_or_holds_a_number_of_a_ledger_never_costs_the_outpu
     assert _static_tests(tmp_path, suite) == run.tests
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6993")
 def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path) -> None:
     for nodeid, expected in {
         "pkg/route[v1]/test_api.py::test_get": ("pkg/route[v1]/test_api.py", "test_get"),
@@ -1578,6 +1616,7 @@ def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path)
     assert _static_tests(tmp_path, suite) == run.tests
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6994")
 def test_a_class_with_brackets_in_its_parameters_keeps_its_methods_apart(tmp_path: Path) -> None:
     body = "".join(f'    @veridger_case("{_case(i)}")\n    def {name}(self):\n        pass\n\n'
                    for i, name in enumerate(("test_m1", "test_foo"), 1))
@@ -1594,6 +1633,7 @@ def test_a_class_with_brackets_in_its_parameters_keeps_its_methods_apart(tmp_pat
             assert [case_id for case_id, _ in broken.results] == expected, (class_name, below)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6995")
 def test_a_folder_whose_conftest_cannot_be_loaded_is_an_error_of_every_test_below_it(tmp_path: Path) -> None:
     test = UNIT_MODULE + '@veridger_case("{}")\ndef test_{}():\n    pass\n'
     _write(tmp_path, "test_ok.py", test.format(_case(1), "ok"))
@@ -1640,6 +1680,7 @@ def pytest_collect_directory(path, parent):
     assert "not known: sub: ValueError: the list of tests is broken" in run.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6996")
 def test_a_worker_hands_over_the_files_of_a_folder_that_it_could_not_collect(tmp_path: Path) -> None:
     _write(tmp_path, "sub/test_inner.py", _numbered_functions(["test_inner"]))
 
@@ -1660,6 +1701,7 @@ def test_a_worker_hands_over_the_files_of_a_folder_that_it_could_not_collect(tmp
     assert [(case_id, result.joined.outcome, len(result.parts)) for case_id, result in controller.results] == [(_case(1), "ERROR", 1)]
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6997")
 def test_the_folder_of_the_nodeids_may_be_another_one_than_the_project_root(tmp_path: Path) -> None:
     broken = _write(tmp_path, "py/tests/test_b.py", f'{UNIT_MODULE}import no_such_module_anywhere\n\n\n@veridger_case("{_case(1)}")\n'
                     "def test_b():\n    pass\n")
@@ -1684,6 +1726,7 @@ _DISABLED = {
 }
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6998")
 def test_static_discovery_and_a_run_agree_on_what_a_literal_condition_disables(tmp_path: Path) -> None:
     functions = "".join(f"@{decorator}\ndef test_f{i}():\n    pass\n\n\n" for i, decorator in enumerate(_DISABLED))
     methods = "".join(f"@{decorator}\nclass TestC{i}(unittest.TestCase):\n    def test_m(self):\n        pass\n\n\n"
@@ -1732,6 +1775,7 @@ _MARKS_ONLY_A_RUN_TELLS = (
 )
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6999")
 def test_static_discovery_reads_pytestmark_as_pytest_does_or_says_that_it_cannot(tmp_path: Path) -> None:
     head = f"from pytest import mark\n{SDK_IMPORT}\n"
     test = '@veridger_kind("UNIT")\nclass TestOne:\n    def test_one(self):\n        pass\n'

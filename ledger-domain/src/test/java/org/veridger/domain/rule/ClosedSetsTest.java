@@ -131,6 +131,7 @@ class ClosedSetsTest {
                 .containsExactly("PASS", "NA", "WAIVED", "STALE_VER", "MISSING");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7769")
     @Test
     @DisplayName("a token of a closed set is read without its invisible edges, invisible characters alone are blank, and a control or format "
             + "character makes an unknown value")

@@ -64,6 +64,7 @@ class HelpEntryPointTest {
         return lines;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1480")
     @Test
     @DisplayName("CLH-01 ledger-cli --help with no installation prints the usage of every command to standard output, nothing to standard error and no report of a failed start, and ends with exit code 0")
     void helpPrintsTheUsageAndEndsWithZero() throws Exception {
@@ -74,6 +75,7 @@ class HelpEntryPointTest {
         assertThat(result.exit()).as(String.join("\n", result.out())).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1481")
     @Test
     @DisplayName("CLH-01 ledger-cli --help in a JVM whose language is Korean prints the Korean usage of every command and ends with exit code 0")
     void koreanHelp() throws Exception {
@@ -92,6 +94,7 @@ class HelpEntryPointTest {
                 .contains(bundle("messages.properties").getProperty("usage.header"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1482")
     @Test
     @DisplayName("host-update runs on the commands, messages and exit codes of the tool: a wrong command line is exit 2 with the localized reason and its usage line, a failed step is exit 1 with the report and creates no backup")
     void hostUpdateUsesTheExitCodesAndTheMessagesOfTheTool() throws Exception {

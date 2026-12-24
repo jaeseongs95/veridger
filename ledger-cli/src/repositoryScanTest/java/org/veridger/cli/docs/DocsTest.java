@@ -910,6 +910,7 @@ class DocsTest {
         assertThat(Repository.read("deploy/install.cmd")).contains("(common, admin, mcp)").doesNotContain("mcp, tool");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7153")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("LGN-014 the guides name token-generate, SecureRandom and ledger.admin.token, none tells to remove the admin token and make it again, and the security text ties the 256 bits to a token that token-generate made")

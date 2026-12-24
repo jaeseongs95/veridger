@@ -242,6 +242,7 @@ class McpTokenOptimizationTest {
         assertThat(begun.has("transferUrl")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6875")
     @Test
     @DisplayName("The server instructions map how the tools relate")
     void serverInstructionsMapToolRelationships() {

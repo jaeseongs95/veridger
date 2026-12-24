@@ -14,6 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
@@ -26,6 +27,7 @@ class HostUpdateApplyOptionsTest {
     private static final Path LIB = Path.of("lib");
     private static final Path ETC = Path.of("etc");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7179")
     @Test
     @DisplayName("valid options derive mcp and admin service names cleanly")
     void validOptionsDeriveServiceNames() {
@@ -38,6 +40,7 @@ class HostUpdateApplyOptionsTest {
         assertThat(options.healthCeiling()).isEqualTo(Duration.ofSeconds(600));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7180")
     @ParameterizedTest
     @ValueSource(strings = {"", "Veridger", "1app", "app-", "app-admin", "bad_name", "a01234567890123456789012"})
     @DisplayName("invalid instance names are rejected")
@@ -47,6 +50,7 @@ class HostUpdateApplyOptionsTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7181")
     @ParameterizedTest
     @ValueSource(ints = {-1, 0, 65536})
     @DisplayName("out-of-range ports are rejected")
@@ -59,6 +63,7 @@ class HostUpdateApplyOptionsTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7182")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_REPOSITORIES")
     @DisplayName("malformed repositories are rejected")
@@ -68,6 +73,7 @@ class HostUpdateApplyOptionsTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("invalid repository");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7183")
     @Test
     @DisplayName("every repository form that a release can come from is accepted")
     void acceptsValidRepositories() {
@@ -75,6 +81,7 @@ class HostUpdateApplyOptionsTest {
                 "veridger", LIB, ETC, 8765, 8865, repo, Duration.ofSeconds(60), null).repository()).isEqualTo(repo));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7184")
     @Test
     @DisplayName("health ceilings that are not positive or longer than an int of seconds are rejected")
     void rejectsNonPositiveHealthCeiling() {
@@ -89,6 +96,7 @@ class HostUpdateApplyOptionsTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("between 1 and 2147483647");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7185")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_HEALTH_CEILINGS")
     @DisplayName("the command refuses a health ceiling that is no whole number of seconds in range as a wrong command line")
@@ -96,6 +104,7 @@ class HostUpdateApplyOptionsTest {
         assertApplyRefuses("veridger", "8765", "8865", "owner/repo", ceiling);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7186")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_PORTS")
     @DisplayName("the command refuses a port that the updater scripts refuse as a wrong command line")
@@ -104,6 +113,7 @@ class HostUpdateApplyOptionsTest {
         assertApplyRefuses("veridger", "8765", port, "owner/repo", "60");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7187")
     @Test
     @DisplayName("the command refuses an instance name and a repository of another form as a wrong command line")
     void theCommandRefusesInvalidNames() {

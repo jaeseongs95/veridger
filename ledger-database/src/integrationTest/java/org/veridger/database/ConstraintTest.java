@@ -227,6 +227,7 @@ class ConstraintTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9529")
     @DisplayName("REPO-022: a child without its parent is refused with class23")
     @ParameterizedTest
     @EnumSource(OrphanRow.class)

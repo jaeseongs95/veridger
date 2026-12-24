@@ -83,6 +83,7 @@ class OAuthRepositoryTest {
         assertThat(signingKeys.findAllOrdered()).extracting(OAuthSigningKey::keyId).contains(kid);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9547")
     @Test
     @DisplayName("a client that is revoked before it was created contradicts itself; one that is revoked at that time does not")
     void aClientIsNotRevokedBeforeItWasCreated() {
@@ -180,6 +181,7 @@ class OAuthRepositoryTest {
         assertThat(prunedTokens.deletedTokens()).isGreaterThanOrEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9548")
     @Test
     @DisplayName("a signing key that is retired after the clock was set back is retired, at the time it was made")
     void aKeyIsRetiredAlthoughTheClockWentBack() {
@@ -196,6 +198,7 @@ class OAuthRepositoryTest {
         assertThat(signingKeys.findByKeyId(kid).orElseThrow().retiredAt()).isEqualTo(START);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9549")
     @Test
     @DisplayName("a client that is revoked after the clock was set back is revoked, at the time it was made")
     void aClientIsRevokedAlthoughTheClockWentBack() {
@@ -208,6 +211,7 @@ class OAuthRepositoryTest {
         assertThat(clients.findByClientId(clientId).orElseThrow().revokedAt()).isEqualTo(START);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9550")
     @Test
     @DisplayName("a token family that is revoked after the clock was set back is revoked, at the time it was made")
     void aFamilyIsRevokedAlthoughTheClockWentBack() {

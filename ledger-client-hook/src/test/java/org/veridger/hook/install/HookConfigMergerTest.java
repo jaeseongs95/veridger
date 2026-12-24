@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.Client;
 import org.veridger.testing.DirectoryLinks;
@@ -45,6 +46,7 @@ class HookConfigMergerTest {
     @TempDir
     Path temp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6807")
     @Test
     @DisplayName("creates new Claude and Codex config without backup and without UTF-8 BOM")
     void createsNewFlatConfig() throws IOException {
@@ -76,6 +78,7 @@ class HookConfigMergerTest {
                 .as("the entry of the first run is replaced, not doubled").isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6808")
     @Test
     @DisplayName("preserves unrelated keys, replaces plain and encoded prior entries, strips input BOM, and writes .bak")
     void mergesExistingAndDecodesEncodedCommands() throws IOException {
@@ -116,6 +119,7 @@ class HookConfigMergerTest {
         assertThat(MERGER.readStoredCommand(config, Client.CODEX)).contains(newCommand);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6809")
     @Test
     @DisplayName("merges Antigravity config and removes old section names")
     void mergesAntigravityConfig() throws IOException {
@@ -152,6 +156,7 @@ class HookConfigMergerTest {
         assertThat(MERGER.readStoredCommand(config, Client.ANTIGRAVITY)).contains(command);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6810")
     @ParameterizedTest
     @ValueSource(strings = {"[]", "\"text\"", "42", "true", "null"})
     @DisplayName("rejects non-object top-level JSON without modifying original or creating backup")
@@ -166,6 +171,7 @@ class HookConfigMergerTest {
         assertThat(config.resolveSibling("hooks.json.bak")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6811")
     @ParameterizedTest
     @ValueSource(strings = {"{broken", "{} {}", "{\"hooks\": []}", "{\"hooks\": {\"PreToolUse\": {}}}"})
     @DisplayName("rejects malformed JSON and invalid hooks shape without overwriting original")
@@ -179,6 +185,7 @@ class HookConfigMergerTest {
         assertThat(config.resolveSibling("hooks.json.bak")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6812")
     @Test
     @DisplayName("rejects invalid UTF-8 bytes without modifying original or creating backup")
     void rejectsInvalidUtf8() throws IOException {
@@ -193,6 +200,7 @@ class HookConfigMergerTest {
         assertThat(config.resolveSibling("hooks.json.bak")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6813")
     @Test
     @DisplayName("treats whitespace-only file as empty object and backs up original bytes")
     void handlesWhitespaceOnlyFile() throws IOException {
@@ -205,6 +213,7 @@ class HookConfigMergerTest {
         assertThat(JSON.readTree(Files.readAllBytes(config)).path("hooks").path("PreToolUse").size()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6923")
     @Test
     @DisplayName("validates _hostAttestation JSON tokens in smoke output")
     void validatesSmokeAttestation() {
@@ -222,6 +231,7 @@ class HookConfigMergerTest {
         assertThat(MERGER.containsValidAttestation("not-json", authorPart)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6924")
     @Test
     @DisplayName("refuses symlink or junction parent directory when merging host config")
     void refusesLinkedConfigDirectory() throws IOException {

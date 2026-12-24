@@ -92,6 +92,7 @@ class OAuthManualRequestTest {
         verifyNoInteractions(clients);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7648")
     @Test
     @DisplayName("the name of a manual client follows the rule of visible text on registration and edit: blank fillers are no name, a format character is refused")
     void clientNamesAreVisibleText() {

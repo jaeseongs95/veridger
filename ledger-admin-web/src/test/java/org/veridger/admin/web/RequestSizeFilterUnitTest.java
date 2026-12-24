@@ -131,6 +131,7 @@ class RequestSizeFilterUnitTest {
                 e -> assertThat(e.code()).isEqualTo(AdminCode.PAYLOAD_TOO_LARGE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7489")
     @Test
     @DisplayName("ADM-RSF-02 RequestSizeFilter hands a chunked form on with the CSRF token among its parameters, refuses a malformed "
             + "chunked form with 400 and passes an empty chunked body untouched")
@@ -160,6 +161,7 @@ class RequestSizeFilterUnitTest {
                 e -> assertThat(e.getStatusCode().value()).isEqualTo(400));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7490")
     @Test
     @DisplayName("ADM-RSF-03 RequestSizeFilter refuses a limit of 2 GiB or more when it is made instead of failing a chunked request")
     void refusesALimitItCannotEnforce() {

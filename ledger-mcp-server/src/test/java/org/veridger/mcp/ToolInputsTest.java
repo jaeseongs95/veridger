@@ -99,6 +99,7 @@ class ToolInputsTest {
         assertThat(BeginFileInput.command("key-3", List.of(), "x").files()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6883")
     @Test
     @DisplayName("every field of a test of ledger_test_sync reaches the application in its own place: no two fields of "
             + "the same type change places")
@@ -119,6 +120,7 @@ class ToolInputsTest {
         assertThat(SuiteTestInput.inputs(null)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6884")
     @Test
     @DisplayName("every field of a test_case_save operation of a batch reaches the application in its own place")
     void everyFieldOfABatchTestCaseSaveKeepsItsPlace() {
@@ -150,6 +152,7 @@ class ToolInputsTest {
         assertThat(input.reason()).isEqualTo("own reason");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6885")
     @Test
     @DisplayName("every field of a link of ledger_adr_save and of a file to send reaches the application in its own place; "
             + "a file of a manifest gets the format of a manifest, and a missing list or file stays missing")
@@ -167,6 +170,7 @@ class ToolInputsTest {
         assertThat(TestManifestUploadInput.input(null)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6886")
     @Test
     @DisplayName("every argument of ledger_test_case_save reaches the command in its own place, and every field of the answer "
             + "is the field of the result")

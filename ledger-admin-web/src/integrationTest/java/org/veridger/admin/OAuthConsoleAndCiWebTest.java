@@ -535,6 +535,7 @@ class OAuthConsoleAndCiWebTest {
                 .contains("TOKEN");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9758")
     @Test
     @DisplayName("a refused upload token, trust policy, runtime setting or key retirement comes back with the input to change "
             + "marked and told what is wrong with it")

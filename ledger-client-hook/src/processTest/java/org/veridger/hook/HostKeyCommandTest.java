@@ -105,6 +105,7 @@ class HostKeyCommandTest {
      * One host is enough: the key folder is a setting of the resident program, the same for every host, and that the stamping
      * run of each host makes its key in the folder of the variable is checked by {@code JarProcessTest.stampedChannelsAreClean}.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1460")
     @Test
     @DisplayName("HK-028 real jar: the first run of a Codex call creates the key file in the folder named by LEDGER_HOOK_KEY_DIR, and a run with another folder in the variable creates its key in that folder and none in the first")
     void processUsesTheFolderOfTheVariable(HookJar jar, TestWorkspace workspace) throws IOException {

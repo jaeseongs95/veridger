@@ -126,6 +126,7 @@ class CiUploadClientBoundaryTest {
                 .extracting(e -> ((FailureException) e).code()).isEqualTo(ErrorCode.CI_TOKEN_MISSING);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9694")
     @Test
     @DisplayName("an OIDC token file with a byte that is no UTF-8 is refused, and no changed token is sent")
     void refusesADamagedTokenFile() throws Exception {
@@ -144,6 +145,7 @@ class CiUploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9695")
     @Test
     @DisplayName("an OIDC token file behind a link, or reached by a step back over one, is refused and never sent")
     void refusesATokenFileBehindALink() throws Exception {
@@ -168,6 +170,7 @@ class CiUploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9696")
     @Test
     @DisplayName("an operation key that the server would refuse is refused before anything is sent, and the longest one is kept")
     void refusesAnOperationKeyThatTheServerWouldRefuse() {

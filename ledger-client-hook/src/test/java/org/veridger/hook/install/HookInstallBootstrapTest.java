@@ -10,6 +10,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the installer takes from the environment of the user. */
@@ -19,6 +20,7 @@ class HookInstallBootstrapTest {
     @TempDir
     Path temp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6925")
     @Test
     @DisplayName("an entry of PATH that is quoted, relative, empty or no path is left out, and the others keep their order")
     void leavesOutUnusableEntriesOfPath() {

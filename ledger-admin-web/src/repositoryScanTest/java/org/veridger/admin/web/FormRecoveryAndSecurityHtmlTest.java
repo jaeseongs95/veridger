@@ -133,6 +133,7 @@ class FormRecoveryAndSecurityHtmlTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7075")
     @Test
     @DisplayName("every catch block of the admin scripts takes the failure and logs it or throws it on: none is swallowed")
     void adminScriptsSwallowNoFailure() throws IOException {
@@ -154,6 +155,7 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(swallowed).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7076")
     @ParameterizedTest
     @ValueSource(strings = {
             "try { a(); } catch (e) {" + "}",
@@ -183,6 +185,7 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(new ScriptSource(script).silentCatches()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7077")
     @ParameterizedTest
     @ValueSource(strings = {
             "try { a(); } catch (e) { console.error('failed', e); }",
@@ -200,6 +203,7 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(new ScriptSource(script).silentCatches()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7078")
     @Test
     @DisplayName("every table of the pages is told by its name: its wrap is a region with a name that the keyboard can reach, "
             + "and the table has a caption")
@@ -226,6 +230,7 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(unnamed).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7079")
     @Test
     @DisplayName("no admin script holds a version of the product: the pages give it, so a release changes it in one place")
     void adminScriptsHoldNoProductVersion() throws IOException {
@@ -258,6 +263,7 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(unasked).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7080")
     @ParameterizedTest
     @ValueSource(strings = {
             "<form action='/keys/retire'><button>Go</button></form>",
@@ -277,6 +283,7 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(unasked(html)).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7081")
     @ParameterizedTest
     @ValueSource(strings = {
             "<form action='/keys'><button>Save</button></form>",
@@ -291,6 +298,7 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(unasked(html)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7082")
     @Test
     @DisplayName("one error is one alert: the sentence next to an input is described by the input and the note of a refused "
             + "limit by its preview, and neither is an alert beside the alert of the form")
@@ -377,6 +385,7 @@ class FormRecoveryAndSecurityHtmlTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7083")
     @Test
     @DisplayName("a dialog that would open with the focus on its submit (nothing to type into), or on a one-line input "
             + "that Enter submits while the submit is dangerous, opens on its cancel button: Enter pressed again never "

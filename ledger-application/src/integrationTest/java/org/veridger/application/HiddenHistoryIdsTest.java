@@ -14,6 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.HistoryService;
@@ -113,6 +114,7 @@ class HiddenHistoryIdsTest {
                 new Far("criterion_spec", "criterion_link", criterion, World::specThere));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9619")
     @ParameterizedTest
     @MethodSource("links")
     @DisplayName("the rows of a link, its end and its correction keep their own end and hide the one in a project that the reader may not read")
@@ -138,6 +140,7 @@ class HiddenHistoryIdsTest {
         assertThat(hidden.get(1).reason()).as("what a person wrote").isEqualTo("takes " + far + " away");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9620")
     @ParameterizedTest
     @MethodSource("links")
     @DisplayName("asking for the key of a link into a hidden project answers as asking for a key that nothing has")
@@ -155,6 +158,7 @@ class HiddenHistoryIdsTest {
         assertThat(w.page(w.outsider(), null, key, 1)).isEqualTo(w.page(w.outsider(), null, near + "|nothing" + link.suffix(), 1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9621")
     @Test
     @DisplayName("a merge into an issue of a hidden project hides that issue, and one into an issue of the own project does not")
     void theTargetOfAMerge(Scenario s) {
@@ -174,6 +178,7 @@ class HiddenHistoryIdsTest {
         assertThat(ids(w.rows(w.outsider(), "issue", local).getLast())).contains(here).doesNotContain("(hidden)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9622")
     @Test
     @DisplayName("a record that came from a hidden project does not say from which one")
     void theProjectThatARecordCameFrom(Scenario s) {
@@ -188,6 +193,7 @@ class HiddenHistoryIdsTest {
         assertThat(hidden).doesNotContain("\"" + w.other() + "\"").contains("\"" + s.projectId() + "\"").contains("\"(hidden)\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9623")
     @ParameterizedTest(name = "include_before = {0}")
     @NullSource
     @ValueSource(booleans = {false, true})
@@ -213,6 +219,7 @@ class HiddenHistoryIdsTest {
                 .contains("\"(hidden)\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9624")
     @ParameterizedTest(name = "include_before = {0}")
     @NullSource
     @ValueSource(booleans = {false, true})
@@ -235,6 +242,7 @@ class HiddenHistoryIdsTest {
         assertThat(hidden).doesNotContain(there).contains("\"" + here + "\"").contains("\"(hidden)\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9625")
     @Test
     @DisplayName("the owner sees every id, and a page without a hidden one is the same for a reader and the owner")
     void theOwnerSeesEverything(Scenario s) {

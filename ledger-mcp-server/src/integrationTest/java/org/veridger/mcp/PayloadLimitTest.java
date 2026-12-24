@@ -58,6 +58,7 @@ class PayloadLimitTest {
         assertNothingWrittenAndStillServing(session, scenario);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9660")
     @Test
     @DisplayName("MCW-022: a body above the limit on the CI API is HTTP 413 PAYLOAD_TOO_LARGE before the body is read, in "
             + "plain and chunked form; a body within it reaches the endpoint, which refuses the unknown credential")

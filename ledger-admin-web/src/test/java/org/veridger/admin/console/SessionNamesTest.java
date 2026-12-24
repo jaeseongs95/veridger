@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -49,6 +50,7 @@ class SessionNamesTest {
                 mock(OwnerAuditWriter.class)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7315")
     @Test
     @DisplayName("a page that carries no sessions reads the generations of only the authors its template asks for, each once, "
             + "and never the whole session table; the labels are those of the generations")
@@ -69,6 +71,7 @@ class SessionNamesTest {
         assertThat(lookups).containsExactly(List.of("claude:s1"), List.of("claude:unknown"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7316")
     @Test
     @DisplayName("a page that carries its sessions labels from them and reads nothing, also for an author it did not carry")
     void aPageWithSessionsReadsNothing() {

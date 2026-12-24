@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
@@ -313,6 +314,7 @@ class TestsMigrateCommandTest {
         return tests;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9734")
     @Test
     @DisplayName("sources with the markers of version 17 in three languages are planned without a change, applied, and then read by "
             + "tests-scan with every kind and number; a second apply and a second plan change nothing")
@@ -358,6 +360,7 @@ class TestsMigrateCommandTest {
         assertThat(sources()).isEqualTo(after);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9735")
     @Test
     @DisplayName("without the test cases of the server the kinds are written and the old markers stay; a later plan with them goes on from there")
     void kindsFirst(Cli cli) throws Exception {
@@ -380,6 +383,7 @@ class TestsMigrateCommandTest {
         assertThat(scan(cli)).hasSize(10).allMatch(test -> test.startsWith("SHOP-TC-"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9736")
     @Test
     @DisplayName("an apply that stopped half way goes on when it runs again; a file edited after the plan stops it before any change")
     void resumesAndRefusesEditedFiles(Cli cli) throws Exception {
@@ -409,6 +413,7 @@ class TestsMigrateCommandTest {
         return "\uFEFF" + text.replace("\n", "\r\n");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9737")
     @Test
     @DisplayName("a byte order mark, line breaks of Windows and text beyond ASCII stay as they are, also before the places that change")
     void keepsEncodingAndLineBreaks(Cli cli) throws Exception {
@@ -472,6 +477,7 @@ class TestsMigrateCommandTest {
                 "SHOP-TC-UNIT-0002 cart.test.js > 🛒 담기", "SHOP-TC-UNIT-0003 test_cart.test_adds");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9738")
     @Test
     @DisplayName("what is not certain stays as it is and is listed with its reason; numbers of another kind go into a list for the server")
     void listsWhatIsNotCertain(Cli cli) throws Exception {
@@ -548,6 +554,7 @@ class TestsMigrateCommandTest {
         write("repo/unit/bare.test.js", "test('bare', () => {});\n");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9739")
     @Test
     @DisplayName("tests that classes inherit, inner classes, subtests, tests with rows, a qualified name of the SDK and a list of marks get "
             + "their kinds and numbers where tests-scan reads them")
@@ -604,6 +611,7 @@ class TestsMigrateCommandTest {
                 "SHOP-TC-UNIT-0006 test_cart.test_function");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9740")
     @Test
     @DisplayName("a file that a link leads to is neither planned nor changed, and a plan cannot name a file outside the root")
     void followsNoLinks(Cli cli) throws Exception {
@@ -637,6 +645,7 @@ class TestsMigrateCommandTest {
         assertThat(beside).hasContent(source);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9741")
     @Test
     @DisplayName("a file of another step, a test case that is in the list twice and a rule without a kind are refused with the reason")
     void refusesFilesAndRulesThatSayNothing(Cli cli) throws Exception {

@@ -376,6 +376,7 @@ class DetailBatchTest {
         assertThat(forTwenty).as("statements for 20 ids").isEqualTo(perKind + 5 * digestsPerSet);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9610")
     @Test
     @DisplayName("the test cases of several specifications are read together: each more specification adds its history digest only, and each keeps its own cases")
     void theCasesOfSpecificationsAreReadTogether(Scenario s) {
