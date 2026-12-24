@@ -107,8 +107,8 @@ class HookRoundTripTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0040")
     @Test
-    @DisplayName("a subagent of Antigravity reads the projects that its root conversation may read and no other, and its writes and reviews are refused as its own, whatever the root may do")
-    void subagentReadsWithTheGrantsOfItsRoot(McpSession session, Scenario scenario, @Autowired JsonMapper mapper,
+    @DisplayName("a subagent of Antigravity has the grants of its root conversation and no others: it reads, writes and reviews where the root may, and the ledger names the root as the author")
+    void subagentHasTheGrantsOfItsRoot(McpSession session, Scenario scenario, @Autowired JsonMapper mapper,
             @Autowired HostKeyService hostKeys, @TempDir Path work) throws IOException {
         Path keys = work.resolve("keys");
         residentWork = work;
@@ -137,18 +137,20 @@ class HookRoundTripTest {
         assertNotGranted(session, "ledger_issues", hookedSubagent(mapper, work, keys, "ledger_issues", child, root,
                 Map.of("project", otherProject)), "gemini:" + root);
 
-        // what is no read is the subagent's own call, for which nobody granted it anything
-        int before = Ledger.history(session, project).size();
-        assertNotGranted(session, "ledger_issue_save", hookedSubagent(mapper, work, keys, "ledger_issue_save", child, root,
-                Calls.IssueSave.create(project, "written by a subagent", null)), "gemini:" + child);
-        // a session without any grant on the project of a record is told that the record is not there
+        // it writes and reviews with the grants of the root too, and the root is the author of what it wrote
+        WriteOutputs.Saved written = session.ok("ledger_issue_save", hookedSubagent(mapper, work, keys, "ledger_issue_save",
+                child, root, Calls.IssueSave.create(project, "written by a subagent", null)), WriteOutputs.Saved.class);
+        assertThat(Ledger.history(session, project)).filteredOn(entry -> written.id().equals(entry.entityId()))
+                .extracting(ReadOutputs.History::authorId).containsOnly("gemini:" + root);
         assertThat(session.failed("ledger_review", hookedSubagent(mapper, work, keys, "ledger_review", child, root,
-                Calls.Review.of("issue", issue.id(), issue.version(), "VERIFIED", null))).code()).isEqualTo("NOT_FOUND");
-        assertThat(Ledger.history(session, project)).hasSize(before);
+                Calls.Review.of("issue", issue.id(), issue.version(), "VERIFIED", null))).code())
+                .as("the grant is there, so the state of the issue is what refuses the verdict").isEqualTo("TRANSITION_INVALID");
+        assertNotGranted(session, "ledger_issue_save", hookedSubagent(mapper, work, keys, "ledger_issue_save", child, root,
+                Calls.IssueSave.create(otherProject, "written elsewhere", null)), "gemini:" + root);
         WriteOutputs.Whoami who = session.ok("ledger_whoami",
                 hookedSubagent(mapper, work, keys, "ledger_whoami", child, root, Map.of()), WriteOutputs.Whoami.class);
-        assertThat(who.author()).isEqualTo("gemini:" + child);
-        assertThat(who.grants()).isEmpty();
+        assertThat(who.author()).isEqualTo("gemini:" + root);
+        assertThat(who.grants()).isNotEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0041")

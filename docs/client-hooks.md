@@ -14,7 +14,7 @@ Run the installer on the host where the agent runs, with Java 25 available on it
 |---|---|
 | [Codex](../clients/codex/README.md) | Review and trust the installed hook in `/hooks`. Grants use `codex:<session_id>`. |
 | [Claude Code](../clients/claude/README.md) | Load the hook in Claude Code's `PreToolUse` configuration. Grants use `claude:<session_id>`. |
-| [Antigravity](../clients/antigravity/README.md) | Load the Antigravity hook. The installer uses `antigravity` and grants use `gemini:<conversationId>`. The reads of a subagent use the grants of its root conversation; its writes, reviews and uploads need a grant of its own (see [Subagents](../clients/antigravity/README.md#subagents)). This relies on `rootConversationId`, a field that Antigravity 2.42.0 has and that its hook reference does not describe. |
+| [Antigravity](../clients/antigravity/README.md) | Load the Antigravity hook. The installer uses `antigravity` and grants use `gemini:<conversationId>`. A subagent inherits all grants of its root conversation (see [Subagents](../clients/antigravity/README.md#subagents)). This relies on `rootConversationId`, a field that Antigravity 2.42.0 has and that its hook reference does not describe. |
 
 The vendor pages describe plugin and manual installation. Keep `ledger-client-hook.jar` and `ledger-hook-resident.jar` together when installing manually.
 

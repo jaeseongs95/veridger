@@ -13,21 +13,20 @@ This directory is an Antigravity plugin. It signs the host session author, with 
 
 A name without a server, such as `mcp:ledger_issue_save`, is not signed. `artifact_download_chunk` (authorized by its short-lived download ticket) and non-Veridger tools pass unchanged.
 
-For an attested call the hook adds the reserved argument `_hostAttestation`, a token that the host key of this PC signs for the author `gemini:<conversationId>`, the tool, the `operationKey` and the arguments of the call. The reads of a subagent have another author (see [Subagents](#subagents)). For a direct call the hook answers with `overwrite`, which Antigravity merges into the arguments of the tool; for a `call_mcp_tool` call it returns the corrected `Arguments` only. `Arguments` is an object or a string that holds a JSON object, and its type is kept. The other arguments are kept.
+For an attested call the hook adds the reserved argument `_hostAttestation`, a token that the host key of this PC signs for the author `gemini:<conversationId>`, the tool, the `operationKey` and the arguments of the call. The calls of a subagent are signed for its root conversation (see [Subagents](#subagents)). For a direct call the hook answers with `overwrite`, which Antigravity merges into the arguments of the tool; for a `call_mcp_tool` call it returns the corrected `Arguments` only. `Arguments` is an object or a string that holds a JSON object, and its type is kept. The other arguments are kept.
 
 The hook answers `allow` and never sets `auto_approve` or `permissionOverrides`, so the permission policy of Antigravity applies unchanged. The call is denied when the model supplies `_hostAttestation` itself or when the `conversationId` is not valid. Malformed JSON is also denied explicitly, with exit code 0.
 
 ## Subagents
 
-A subagent of Antigravity has a `conversationId` of its own. Antigravity also names the conversation that the user started, in the field `rootConversationId` of the hook input. The hook uses it as follows:
+A subagent of Antigravity has a `conversationId` of its own, a new one for every run. Antigravity also names the conversation that the user started, in the field `rootConversationId` of the hook input. The hook signs every call of a subagent, at any depth, for `gemini:<rootConversationId>`.
 
-- The twenty-one read tools and `artifact_read` are signed for `gemini:<rootConversationId>`. A subagent at any depth therefore reads the projects for which the root conversation has `read`, and no others. A grant of `read` to the subagent itself is not used for these calls.
-- Every other tool is signed for the `conversationId` of the subagent: the writes, the reviews, the rule tools, `ledger_whoami`, and the attachment tools `artifact_begin`, `artifact_chunk`, `artifact_finish` and `artifact_status`. A subagent needs a grant of its own for them. The ledger thus still shows who wrote and who reviewed, and a subagent cannot act as its root.
-- `artifact_read` returns an attachment that is linked to a record. A file that a subagent uploaded itself can be read by that subagent only after the attachment is linked.
+- A subagent inherits the grants of its root conversation. Once the root conversation has a grant, its subagents can read, write, review and upload with it. A grant to the subagent itself is not used.
+- The ledger names the root conversation as the author. What the root conversation or one of its subagents did can therefore not be reviewed by another subagent of the same root. Do an independent review in a conversation that was started on its own.
 
-The hook takes both ids only from the top level of the hook input and never from the arguments of the tool, which the model writes. If `rootConversationId` is missing or not valid, the hook signs the call for the `conversationId`, and the server refuses the read of a subagent without a grant with `SESSION_NOT_GRANTED`.
+The hook takes both ids only from the top level of the hook input and never from the arguments of the tool, which the model writes. If `rootConversationId` is missing or not valid, the hook signs the call for the `conversationId`, and the server refuses the call of a subagent without a grant with `SESSION_NOT_GRANTED`.
 
-Antigravity 2.42.0 has the field, but the hook reference of Antigravity does not describe it, so another version may not send it. After an update of Antigravity, let a subagent call `ledger_projects` to check that its reads still work.
+Antigravity 2.42.0 has the field, but the hook reference of Antigravity does not describe it, so another version may not send it. After an update of Antigravity, let a subagent call `ledger_whoami` to check that it gets the author and the grants of the root conversation.
 
 ## Requirements
 

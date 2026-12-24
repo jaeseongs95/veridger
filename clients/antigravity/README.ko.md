@@ -13,21 +13,20 @@
 
 `mcp:ledger_issue_save`처럼 서버 이름이 없는 이름에는 서명하지 않습니다. 단기 다운로드 티켓으로 인가되는 `artifact_download_chunk`와 Veridger가 아닌 도구는 변경 없이 통과합니다.
 
-서명 대상 호출에는 예약 인자 `_hostAttestation`을 추가하는데, 이 값은 이 PC의 호스트 키가 작성자 `gemini:<conversationId>`, 도구, `operationKey`, 호출의 인자에 대해 서명한 토큰입니다. 하위 에이전트의 읽기는 작성자가 다릅니다([하위 에이전트](#하위-에이전트) 참조). 직접 호출에는 `overwrite`로 응답하며 Antigravity가 이를 도구의 인자에 병합합니다. `call_mcp_tool` 호출에는 교정한 `Arguments`만 돌려줍니다. `Arguments`는 객체이거나 JSON 객체를 담은 문자열이며 원래의 타입을 유지합니다. 다른 인자는 그대로 둡니다.
+서명 대상 호출에는 예약 인자 `_hostAttestation`을 추가하는데, 이 값은 이 PC의 호스트 키가 작성자 `gemini:<conversationId>`, 도구, `operationKey`, 호출의 인자에 대해 서명한 토큰입니다. 하위 에이전트의 호출은 루트 대화를 작성자로 서명합니다([하위 에이전트](#하위-에이전트) 참조). 직접 호출에는 `overwrite`로 응답하며 Antigravity가 이를 도구의 인자에 병합합니다. `call_mcp_tool` 호출에는 교정한 `Arguments`만 돌려줍니다. `Arguments`는 객체이거나 JSON 객체를 담은 문자열이며 원래의 타입을 유지합니다. 다른 인자는 그대로 둡니다.
 
 훅은 `allow`로만 응답하고 `auto_approve`나 `permissionOverrides`는 설정하지 않으므로 Antigravity의 권한 정책이 그대로 적용됩니다. 모델이 `_hostAttestation`을 직접 넣거나 `conversationId`가 올바르지 않으면 호출을 거부합니다. 잘못된 JSON도 종료 코드 0과 함께 명시적으로 거부합니다.
 
 ## 하위 에이전트
 
-Antigravity의 하위 에이전트는 자기 `conversationId`를 따로 가집니다. Antigravity는 사용자가 시작한 대화도 훅 입력의 `rootConversationId` 필드로 알려 줍니다. 훅은 이 값을 다음과 같이 씁니다.
+Antigravity의 하위 에이전트는 자기 `conversationId`를 따로 가지며, 이 값은 실행할 때마다 새로 생깁니다. Antigravity는 사용자가 시작한 대화도 훅 입력의 `rootConversationId` 필드로 알려 줍니다. 훅은 하위 에이전트의 모든 호출을 깊이와 관계없이 `gemini:<rootConversationId>`로 서명합니다.
 
-- 읽기 도구 21종과 `artifact_read`는 `gemini:<rootConversationId>`로 서명합니다. 따라서 하위 에이전트는 깊이와 관계없이 루트 대화에 `read`가 있는 프로젝트만 읽습니다. 하위 에이전트 자신에게 부여한 `read`는 이 호출에 쓰이지 않습니다.
-- 그 밖의 도구는 모두 하위 에이전트의 `conversationId`로 서명합니다. 쓰기, 검수, 규칙 도구, `ledger_whoami`, 첨부 도구 `artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`가 여기에 속합니다. 이 도구를 쓰려면 하위 에이전트에 따로 권한을 부여해야 합니다. 그래서 누가 쓰고 누가 검수했는지가 장부에 그대로 남고, 하위 에이전트가 루트로 행세할 수 없습니다.
-- `artifact_read`는 기록에 연결된 첨부를 돌려줍니다. 하위 에이전트가 직접 올린 파일은 첨부가 연결된 뒤에만 그 하위 에이전트가 읽을 수 있습니다.
+- 하위 에이전트는 루트 대화의 권한을 그대로 물려받습니다. 루트 대화에 권한을 부여하면 읽기, 쓰기, 검수, 업로드 모두 하위 에이전트에서도 됩니다. 하위 에이전트에 따로 부여한 권한은 쓰이지 않습니다.
+- 장부에는 루트 대화가 작성자로 남습니다. 따라서 루트 대화나 그 하위 에이전트가 한 작업은 같은 루트의 다른 하위 에이전트도 검수할 수 없습니다. 독립 검수는 따로 시작한 대화에서 합니다.
 
-훅은 두 식별자를 훅 입력의 최상위에서만 읽고, 모델이 쓰는 도구 인자에서는 읽지 않습니다. `rootConversationId`가 없거나 올바르지 않으면 `conversationId`로 서명하며, 권한이 없는 하위 에이전트의 읽기는 서버가 `SESSION_NOT_GRANTED`로 거절합니다.
+훅은 두 식별자를 훅 입력의 최상위에서만 읽고, 모델이 쓰는 도구 인자에서는 읽지 않습니다. `rootConversationId`가 없거나 올바르지 않으면 `conversationId`로 서명하며, 권한이 없는 하위 에이전트의 호출은 서버가 `SESSION_NOT_GRANTED`로 거절합니다.
 
-Antigravity 2.42.0에는 이 필드가 있지만 Antigravity의 훅 문서에는 설명이 없으므로, 다른 버전은 보내지 않을 수 있습니다. Antigravity를 갱신한 뒤에는 하위 에이전트에서 `ledger_projects`를 호출해 읽기가 계속 되는지 확인합니다.
+Antigravity 2.42.0에는 이 필드가 있지만 Antigravity의 훅 문서에는 설명이 없으므로, 다른 버전은 보내지 않을 수 있습니다. Antigravity를 갱신한 뒤에는 하위 에이전트에서 `ledger_whoami`를 호출해 루트 대화의 작성자와 권한이 나오는지 확인합니다.
 
 ## 요구 사항
 
