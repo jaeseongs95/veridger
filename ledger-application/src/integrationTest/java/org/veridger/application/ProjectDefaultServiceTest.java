@@ -229,7 +229,7 @@ class ProjectDefaultServiceTest {
             assertThat(choice.selected()).isEqualTo(zeta);
             assertThat(choice.projects().getFirst().id()).isEqualTo(zeta);
 
-            var casesScreen = testScreens.cases(new TestScreens.CaseListRequest(null, null, null, null, null, false,
+            var casesScreen = testScreens.cases(new TestScreens.CaseListRequest(null, null, null, null, null, null, false,
                     null, 10, null));
             assertThat(casesScreen.choice().selected()).isEqualTo(zeta);
             assertThat(casesScreen.choice().projects().getFirst().id()).isEqualTo(zeta);
