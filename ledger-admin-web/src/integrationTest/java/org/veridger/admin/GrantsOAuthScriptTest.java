@@ -5,7 +5,6 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -17,8 +16,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
@@ -30,7 +31,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
-import org.veridger.admin.support.HeadlessBrowser;
+import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -49,7 +51,7 @@ import tools.jackson.databind.json.JsonMapper;
  * GRX-10 to GRX-13: the session grants page and the OAuth console as a browser lays them out and runs their scripts, at a
  * desktop width (1280 by 800) and at a phone width (390 by 844). The page is rendered by the application (MockMvc, an owner
  * session), saved with the scripts and styles of the application, and shown in a frame of that size inside a page that a
- * headless Chrome or Edge opens from the disk ({@link HeadlessBrowser}); a headless window is never narrower than 500 pixels,
+ * headless Chrome or Edge opens from the disk ({@link DevToolsBrowser}); a headless window is never narrower than 500 pixels,
  * the frame is. A scenario of the test runs in the frame after the scripts of the page and sends its results to the outer page,
  * which the browser prints ({@code --dump-dom}). Nothing is sent to a server: {@code fetch} answers only the pages the test
  * gave it, and a form the scripts let through is stopped and recorded.
@@ -57,10 +59,10 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class GrantsOAuthScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
-    private static final Pattern RESULTS = Pattern.compile("<pre id=\"awm-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
 
@@ -182,8 +184,17 @@ class GrantsOAuthScriptTest {
     @Autowired
     private OAuthAdminService oauthAdmin;
 
-    @TempDir
-    private Path work;
+    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    private final Path work;
+    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser browser;
+
+    GrantsOAuthScriptTest(@TempDir Path work) throws Exception {
+        this.work = work;
+        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
+        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7699")
     @Test
@@ -798,11 +809,9 @@ class GrantsOAuthScriptTest {
      * are the pages {@code fetch} answers, by path and query.
      */
     private JsonNode run(String html, int width, int height, Map<String, String> pages, String scenario) throws Exception {
-        Path dir = Files.createDirectories(work.resolve("run" + SEQUENCE.incrementAndGet()));
-        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
-        Files.writeString(dir.resolve("before.js"), BEFORE + "window.awm.pages = "
+        Files.writeString(work.resolve("before.js"), BEFORE + "window.awm.pages = "
                 + JSON.writeValueAsString(new LinkedHashMap<>(pages)) + ";\n");
-        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
+        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
                 })().catch((failure) => {
                   window.awm.done({ scenarioError: String((failure && failure.stack) || failure) });
                 });
@@ -811,20 +820,11 @@ class GrantsOAuthScriptTest {
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         assertThat(page).contains("type=\"module\" src=\"js/admin/main.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
-        Files.writeString(dir.resolve("page.html"), page);
-        Files.writeString(dir.resolve("outer.js"), OUTER_SCRIPT);
-        Path outer = dir.resolve("outer.html");
+        Files.writeString(work.resolve("page.html"), page);
+        Files.writeString(work.resolve("outer.js"), OUTER_SCRIPT);
+        Path outer = work.resolve("outer.html");
         Files.writeString(outer, OUTER.formatted(width, height));
-        JsonNode results = JSON.readTree(results(dir, outer));
-        assertThat(results.path("scenarioError").isMissingNode()).as("the scenario ran to its end: %s",
-                results.path("scenarioError")).isTrue();
-        assertThat(texts(results.get("pageErrors"))).as("errors of the scripts of the page").isEmpty();
-        return results;
-    }
-
-    private static String results(Path dir, Path page) throws IOException, InterruptedException {
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, page.toUri().toString(), "1400,1000", 5000);
-        return dump.results(RESULTS, "the scenario");
+        return ScenarioResults.of(browser, outer, "awm-results", "the scenario", 1400, 1000);
     }
 
     private static List<String> texts(JsonNode array) {

@@ -8,9 +8,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.admin.support.CaughtSessions;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.test.context.ContextConfiguration;
 import org.veridger.admin.support.RealHttp;
+import org.veridger.admin.support.RemoteAddressProbe;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
@@ -31,7 +33,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
             AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG,
             AdminTestSettings.NO_JMX})
 @TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import(AdminTestInfrastructure.class)
+@Import({AdminTestInfrastructure.class, RemoteAddressProbe.Configuration.class, CaughtSessions.Configuration.class})
 class ForwardedProtoTrustedTest {
 
     @LocalServerPort

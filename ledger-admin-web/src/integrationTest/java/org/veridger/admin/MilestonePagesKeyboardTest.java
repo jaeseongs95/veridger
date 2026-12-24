@@ -6,8 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -45,6 +47,7 @@ import tools.jackson.databind.JsonNode;
             AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX, "ledger.admin.sign-in=token"})
 @TypeExcludeFilters(TestDatabaseScanFilter.class)
 @Import({AdminTestInfrastructure.class, Seeds.class})
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class MilestonePagesKeyboardTest {
 
     /** The menu of the row, the dialog of its form and where the focus is. */
@@ -105,6 +108,14 @@ class MilestonePagesKeyboardTest {
     @Autowired
     private ProjectAttributeService attributes;
 
+    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser chrome;
+
+    MilestonePagesKeyboardTest(@TempDir Path work) throws Exception {
+        chrome = DevToolsBrowser.start(work, 1280, 800);
+    }
+
     private void open(DevToolsBrowser browser, String path) {
         open(browser, "en-US", path);
     }
@@ -129,10 +140,10 @@ class MilestonePagesKeyboardTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UI-0154")
     @Test
     @DisplayName("the menu of a milestone opens, moves and closes with the keyboard, and the focus comes back to its button, also from the dialog that the menu opened")
-    void theMenuOfARowIsUsedWithTheKeyboard(@TempDir Path work) throws Exception {
+    void theMenuOfARowIsUsedWithTheKeyboard() throws Exception {
         Seeded project = seeds.project();
         milestone(project);
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1280, 800)) {
+        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
             open(browser, "/milestones?project=" + project.project());
             assertThat(browser.evaluate(ROW).get("expanded").asString()).isEqualTo("false");
 
@@ -164,7 +175,7 @@ class MilestonePagesKeyboardTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UI-0155")
     @Test
     @DisplayName("the link dialog offers what a number or a title finds, not what is linked already, sends only a chosen one, and the tab then shows it")
-    void anExistingRecordIsFoundAndLinked(@TempDir Path work) throws Exception {
+    void anExistingRecordIsFoundAndLinked() throws Exception {
         Seeded project = seeds.project();
         String milestone = milestone(project);
         String linked = seeds.issue(project, "Slow search of records");
@@ -172,7 +183,7 @@ class MilestonePagesKeyboardTest {
         seeds.issue(project, "Another matter");
         seeds.issue(seeds.project(), "Slow in another project");
         milestones.changeItemLink(project.project(), milestone, HistoryEntity.ISSUE, linked, true);
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1280, 800)) {
+        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
             open(browser, "/milestones/workspace?kind=issue&milestoneId=" + milestone + "&project=" + project.project());
             browser.evaluate("document.querySelector('[data-modal-open=modal-milestone-link]').focus()");
             browser.press(Key.ENTER);
@@ -199,11 +210,11 @@ class MilestonePagesKeyboardTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UI-0156")
     @Test
     @DisplayName("the select of the views shows every Korean view to its end, with its count")
-    void aKoreanViewIsShownToItsEnd(@TempDir Path work) throws Exception {
+    void aKoreanViewIsShownToItsEnd() throws Exception {
         Seeded project = seeds.project();
         attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
         String milestone = milestone(project);
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1280, 800)) {
+        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
             open(browser, "ko-KR", "/milestones/workspace?kind=test_case&view=dropped&milestoneId=" + milestone + "&project="
                     + project.project());
             JsonNode views = browser.evaluate(VIEWS);

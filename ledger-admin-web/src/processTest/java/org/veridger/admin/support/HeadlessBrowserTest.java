@@ -27,6 +27,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.testing.DirectoryLinks;
@@ -39,6 +40,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The helper that finds and runs the headless browser of the script tests, without a browser. */
 @VeridgerKind("CLI")
+@Isolated("takes every process that the JVM starts meanwhile for one of the run under test")
 class HeadlessBrowserTest {
 
     private static final List<String> COMMON_REFUSED = List.of("", "chrome.exe", "chromium", "usr/bin/chromium",

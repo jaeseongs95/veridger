@@ -27,8 +27,9 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 /**
  * What the admin tests add to the application under test: the PostgreSQL of the test PC (the {@code DataSource} of
  * {@link ClonedDataSourceConfiguration}: a database of the context copied from the migrated template, whose schema the real
- * {@code db/V*.sql} files built and the {@link ClonedDatabaseInitializer} names), a clock that tests move, and the defect
- * categories of an installation that has been set up. The product ships no driver; the test class path has the PostgreSQL driver.
+ * {@code db/V*.sql} files built and the {@link ClonedDatabaseInitializer} names), a clock that tests move, releases that no
+ * network is needed for, and the defect categories of an installation that has been set up. The product ships no driver; the
+ * test class path has the PostgreSQL driver.
  *
  * <p>Its beans stand on the console ({@link ConsoleConfiguration}: the services, the verifier of attestations, the passkeys) and
  * on the JDBC transaction manager that Spring Boot makes for the data source ({@link DataSourceTransactionManagerAutoConfiguration}),
@@ -55,6 +56,13 @@ public class AdminTestInfrastructure {
     @ConditionalOnProperty(name = "admin.test.moving-ticker", havingValue = "true", matchIfMissing = true)
     java.util.function.LongSupplier testTicker(MutableClock clock) {
         return clock.ticker();
+    }
+
+    /** The releases of the update check: the tests do not ask GitHub. */
+    @Bean
+    @Primary
+    StandInReleases standInReleases() {
+        return new StandInReleases();
     }
 
     /** The host key pair of the test PC: the hook of the seeds, which write through the services as plain authors. */

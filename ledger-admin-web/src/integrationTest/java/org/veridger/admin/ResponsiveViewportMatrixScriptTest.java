@@ -20,9 +20,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.function.ThrowingConsumer;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -63,6 +74,7 @@ import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
+import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -110,7 +122,11 @@ import tools.jackson.databind.JsonNode;
             "ledger.admin.oauth.enabled=true", "ledger.admin.update.enabled=false"})
 @TypeExcludeFilters(TestDatabaseScanFilter.class)
 @Import({AdminTestInfrastructure.class, Seeds.class})
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ResponsiveViewportMatrixScriptTest {
+
+    /** The pages of the browser on which checks run at the same time ({@link #sideBySide}). */
+    private static final int PAGES_SIDE_BY_SIDE = 4;
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
@@ -680,11 +696,59 @@ class ResponsiveViewportMatrixScriptTest {
     @Autowired
     private Clock clock;
 
+    /** The one browser of the English pages; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser chrome;
+
+    /** The folder of the profiles of the browsers. */
+    private final Path work;
+
+    /** The one browser of the Korean pages, from the first of them on ({@link #koreanPage}). */
+    private @Nullable DevToolsBrowser korean;
+
+    /** The records of {@link #allScreens}, from the first test that opens them on. */
+    private @Nullable SeededData screenData;
+
+    ResponsiveViewportMatrixScriptTest(@TempDir Path work) throws Exception {
+        this.work = work;
+        chrome = DevToolsBrowser.start(work, 1440, 900);
+    }
+
+    @AfterAll
+    void closeTheKoreanBrowser() throws Exception {
+        if (korean != null) {
+            korean.close();
+        }
+    }
+
+    /**
+     * A page in Korean, in a browser that was started in Korean: the language of what the browser itself draws in a page (the
+     * parts of a date field) is the one it was started with, and the emulated locale of a page changes only its scripts.
+     */
+    private DevToolsBrowser koreanPage() throws Exception {
+        String locale = "ko-KR";
+        String acceptLanguage = "ko-KR,ko;q=0.9,en;q=0.5";
+        if (korean == null) {
+            korean = DevToolsBrowser.start(work.resolve("ko"), 1440, 900, locale, acceptLanguage);
+        }
+        DevToolsBrowser page = korean.page(1440, 900);
+        page.setLanguage(locale, acceptLanguage);
+        return page;
+    }
+
+    /** What the screens show, made once: the tests that open them find the records by their ids. */
+    private SeededData allScreens() throws Exception {
+        if (screenData == null) {
+            screenData = seedAllScreens();
+        }
+        return screenData;
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9774")
     @Test
     @DisplayName("the sign-in page passes the fourteen-viewport checks for a visitor who is not signed in")
-    void theSignInPagePassesTheViewportMatrix(@TempDir Path work) throws Exception {
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
+    void theSignInPagePassesTheViewportMatrix() throws Exception {
+        try (DevToolsBrowser browser = chrome.page(1440, 900)) {
             String base = "http://127.0.0.1:" + port;
             assertAll(step(browser, "/login", () -> auditScreen(browser, base, "/login", false, false)),
                     step(browser, "/login with its folds open", () -> verifyExpandedDetailsNoClipping(browser, base, List.of("/login"))));
@@ -694,18 +758,17 @@ class ResponsiveViewportMatrixScriptTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7863")
     @Test
     @DisplayName("all admin screens pass the fourteen-viewport responsive, CSP, accessibility, zoom, and Tabulator interaction checks")
-    void allScreensPassViewportMatrixCspAndInteractions(@TempDir Path work) throws Exception {
-        SeededData data = seedAllScreens();
+    void allScreensPassViewportMatrixCspAndInteractions() throws Exception {
+        SeededData data = allScreens();
         String base = "http://127.0.0.1:" + port;
         String project = data.project().project();
 
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
+        try (DevToolsBrowser browser = chrome.page(1440, 900)) {
             signInAsOwner(browser, base);
 
             // Every step opens its own pages, so one run tells what is wrong in all of them.
-            List<Executable> steps = new ArrayList<>();
-
-            // 1. Audit every authenticated screen across all viewports
+            // 1. Audit every authenticated screen across all viewports. These steps only read, so they run side by side.
+            List<ThrowingConsumer<DevToolsBrowser>> audits = new ArrayList<>();
             Map<String, String> screens = new LinkedHashMap<>();
             screens.put("overview", "/?project=" + data.project().project());
             screens.put("issues", "/issues?project=" + data.project().project());
@@ -763,12 +826,13 @@ class ResponsiveViewportMatrixScriptTest {
             screens.forEach((name, path) -> {
                 boolean isDetail = name.endsWith("-detail")
                         && !List.of("deliverable-detail", "verification-detail", "grants-detail").contains(name);
-                steps.add(step(browser, name, () -> auditScreen(browser, base, path, isDetail, "overview".equals(name))));
+                audits.add(page -> step(page, name, () -> auditScreen(page, base, path, isDetail, "overview".equals(name))).execute());
             });
 
             // 2. The 404 error page across all viewports (the log entry of its 404 answer is expected)
-            steps.add(refusedStep(browser, "error page",
-                    () -> auditScreen(browser, base, "/no-such-admin-page", false, false)));
+            audits.add(page -> refusedStep(page, "error page",
+                    () -> auditScreen(page, base, "/no-such-admin-page", false, false)).execute());
+            List<Executable> steps = new ArrayList<>(sideBySide(() -> chrome.page(1440, 900), base, audits));
 
             // 2b. Live DOM invariants on /oauth (Step-Up), /projects (EN attributes), and /codes (impact confirm)
             steps.add(step(browser, "live DOM controls", () -> verifyLiveDomControlsOnOAuthProjectsAndCodes(browser, base)));
@@ -784,9 +848,6 @@ class ResponsiveViewportMatrixScriptTest {
 
             // 6. Compact filter sheet + URL preservation + removable active filter chips + IME search Enter guard
             steps.add(step(browser, "compact filter sheet", () -> verifyCompactFilterSheetAndChips(browser, base, project)));
-
-            // 7. 200% text zoom (root font-size 32px) at 1280x800 and 390x844
-            steps.add(step(browser, "200% text zoom", () -> verify200PercentZoom(browser, base, data)));
 
             // 8. WCAG 2.4.11 focus not obscured by sticky topbar or bottom tab bar
             steps.add(step(browser, "focus not obscured", () -> verifyFocusNotObscured(browser, base, data.issueId())));
@@ -808,31 +869,35 @@ class ResponsiveViewportMatrixScriptTest {
             steps.add(step(browser, "Tabulator and inline attention",
                     () -> verifyTabulatorDefaultProjectAndInlineAttention(browser, base, data)));
 
-            // 12b. Rendered WCAG 2.2 AA contrast checks across light and dark themes (including badges, selected rows,
-            //      toggle tracks/thumbs, overview gradient, and enabled form control borders)
-            steps.add(step(browser, "rendered contrast", () -> verifyRenderedContrastLightAndDark(browser, base, data)));
-
-            // 12c. Additional regression depth: SPA active nav scroll visibility, expanded <details> clipping, the
-            //      linking of all cases to a milestone with the mouse, 80+ char unbroken title wrapping at 390px/200% zoom, and
+            // 12b. Additional regression depth: SPA active nav scroll visibility, the linking of all cases to a milestone with the mouse, 80+ char unbroken title wrapping at 390px/200% zoom, and
             //      a <select> changed with the keyboard, which keeps its value and the typed values without reloading
             steps.add(step(browser, "active link of the sidebar", () -> verifySpaActiveNavScrollVisibility(browser, base)));
-            steps.add(step(browser, "expanded details",
-                    () -> verifyExpandedDetailsNoClipping(browser, base, pagesWithDetails(data))));
             steps.add(step(browser, "cases of a milestone", () -> verifyCasesOfAMilestone(browser, base, data)));
-            steps.add(step(browser, "long unbroken title", () -> verifyLongUnbrokenTitleWrapping(browser, base, data)));
+            steps.add(step(browser, "long unbroken title", () -> verifyLongUnbrokenTitleWrapping(browser, base)));
             steps.add(step(browser, "select changed with the keyboard", () -> {
                 attributes.set(seeds.project().project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
                         TestOwners.OWNER);
                 verifyKeyboardSelectNoAutoReload(browser, base, data);
             }));
 
-            // 12d. A refused edit of a test case (the log entries of its 400 and 409 answers are expected)
+            // 12c. A refused edit of a test case (the log entries of its 400 and 409 answers are expected)
             steps.add(refusedStep(browser, "refused edit of a test case",
                     () -> verifyRefusedCaseEditKeepsTheTypedValues(browser, base, data)));
 
             // 13. Positive control: prove the preload CSP violation detector catches an intentionally blocked inline script
             steps.add(step(browser, "CSP violation detector",
                     () -> verifyCspViolationDetectorCatchesBlockedScript(browser, base)));
+
+            // 14. What only reads, with the records that the steps above have added, side by side: 200% text zoom (root font-size
+            //     32px) at 1280x800 and 390x844, rendered WCAG 2.2 AA contrast across light and dark themes (including badges,
+            //     selected rows, toggle tracks/thumbs, overview gradient, and enabled form control borders), and the clipping of
+            //     expanded <details>
+            List<ThrowingConsumer<DevToolsBrowser>> last = new ArrayList<>();
+            last.add(page -> step(page, "200% text zoom", () -> verify200PercentZoom(page, base, data)).execute());
+            last.add(page -> step(page, "rendered contrast", () -> verifyRenderedContrastLightAndDark(page, base, data)).execute());
+            pagesWithDetails(data).forEach(path -> last.add(page -> step(page, "expanded details of " + path,
+                    () -> verifyExpandedDetailsNoClipping(page, base, List.of(path))).execute()));
+            steps.add(() -> assertAll("side by side", sideBySide(() -> chrome.page(1440, 900), base, last)));
 
             assertAll("admin screens", steps);
         }
@@ -855,6 +920,39 @@ class ResponsiveViewportMatrixScriptTest {
                 browser::clearObservedErrors);
     }
 
+    /**
+     * Runs checks that change nothing on a few signed-in pages at the same time, each check on one page alone, and answers the
+     * result of every check. A check waits for its page most of the time, so the pages do not take the processors from each other.
+     */
+    private static List<Executable> sideBySide(Callable<DevToolsBrowser> opening, String base,
+            List<ThrowingConsumer<DevToolsBrowser>> checks) throws Exception {
+        List<DevToolsBrowser> pages = new ArrayList<>();
+        try {
+            // one after another: they are made over the one connection to the browser
+            for (int page = 0; page < Math.min(PAGES_SIDE_BY_SIDE, checks.size()); page++) {
+                pages.add(opening.call());
+                signInAsOwner(pages.getLast(), base);
+            }
+            BlockingQueue<DevToolsBrowser> free = new LinkedBlockingQueue<>(pages);
+            List<Callable<Boolean>> work = checks.stream().map(check -> (Callable<Boolean>) () -> {
+                DevToolsBrowser page = free.take();
+                try {
+                    assertAll(() -> check.accept(page));
+                    return true;
+                } finally {
+                    free.add(page);
+                }
+            }).toList();
+            try (ExecutorService workers = Executors.newFixedThreadPool(pages.size())) {
+                return workers.invokeAll(work).stream().map(done -> (Executable) done::get).toList();
+            }
+        } finally {
+            for (DevToolsBrowser page : pages) {
+                page.close();
+            }
+        }
+    }
+
     private void auditScreen(DevToolsBrowser browser, String base, String path, boolean isDetail, boolean isOverview) {
         List<String> failures = new ArrayList<>();
         auditPageAcrossViewports(browser, base, path, isDetail, isOverview, failures);
@@ -866,50 +964,48 @@ class ResponsiveViewportMatrixScriptTest {
     @DisplayName("the lists of a project with hundreds of records of mixed lengths and languages stay readable: full first pages "
             + "with a next page, no overflow and no text cut off, on a phone, a laptop, a wide screen and at a zoom of 200%, in "
             + "English and in Korean")
-    void listsOfAProjectOfRealisticSizeStayReadable(@TempDir Path work) throws Exception {
+    void listsOfAProjectOfRealisticSizeStayReadable() throws Exception {
         Seeded project = seedProjectOfRealisticSize();
         String base = "http://127.0.0.1:" + port;
         String query = "?project=" + project.project();
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
-            signInAsOwner(browser, base);
-            auditFullLists(browser, base, query, List.of(PHONE, LAPTOP, new Viewport("1920x930", 1920, 930, false),
-                    new Viewport("640x400 (200% zoom)", 640, 400, false)));
-        }
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work.resolve("ko"), 1440, 900, "ko-KR", "ko-KR,ko;q=0.9,en;q=0.5")) {
-            signInAsOwner(browser, base);
-            auditFullLists(browser, base, query, List.of(PHONE, LAPTOP));
-            assertThat(browser.evaluate("document.documentElement.lang").asString()).as("the language").isEqualTo("ko");
-        }
+        List<Executable> lists = new ArrayList<>(sideBySide(() -> chrome.page(1440, 900), base,
+                Stream.of(PHONE, LAPTOP, new Viewport("1920x930", 1920, 930, false),
+                        new Viewport("640x400 (200% zoom)", 640, 400, false)).<ThrowingConsumer<DevToolsBrowser>>map(
+                                viewport -> page -> auditFullLists(page, base, query, viewport)).toList()));
+        lists.addAll(sideBySide(this::koreanPage, base,
+                Stream.of(PHONE, LAPTOP).<ThrowingConsumer<DevToolsBrowser>>map(viewport -> page -> {
+                    auditFullLists(page, base, query, viewport);
+                    assertThat(page.evaluate("document.documentElement.lang").asString()).as("the language").isEqualTo("ko");
+                }).toList()));
+        assertAll("lists of a full project", lists);
     }
 
-    private static void auditFullLists(DevToolsBrowser browser, String base, String query, List<Viewport> viewports) {
+    private static void auditFullLists(DevToolsBrowser browser, String base, String query, Viewport vp) {
         List<String> failures = new ArrayList<>();
-        for (Viewport vp : viewports) {
-            browser.setViewport(vp.width(), vp.height(), vp.mobile());
-            for (String list : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/tests")) {
-                browser.open(base + list + query);
-                String label = list + " @ " + vp.name();
-                JsonNode size = browser.evaluate("""
-                        ({ rows: Math.max(document.querySelectorAll(".table-wrap tbody tr").length,
-                             document.querySelectorAll(".table-wrap .tabulator-table > .tabulator-row").length),
-                           next: Boolean(document.querySelector('.pager a[rel="next"]')) })""");
-                assertThat(size.path("rows").asInt()).as("%s: rows of the first page", label).isGreaterThanOrEqualTo(50);
-                assertThat(size.path("next").asBoolean()).as("%s: a next page", label).isTrue();
-                if ("/issues".equals(list) && vp.width() >= LAPTOP.width()) {
-                    List<Integer> widths = new ArrayList<>();
-                    browser.evaluate("[...document.querySelectorAll('.tabulator-col')].map((col) => col.offsetWidth)")
-                            .forEach(width -> widths.add(width.asInt()));
-                    assertThat(widths.getFirst()).as("%s: the title is the widest column of %s", label, widths)
-                            .isGreaterThan(Collections.max(widths.subList(1, widths.size())));
-                }
-                for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, false))) {
-                    failures.add(label + ": " + problem.asString());
-                }
+        browser.setViewport(vp.width(), vp.height(), vp.mobile());
+        for (String list : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/tests")) {
+            browser.open(base + list + query);
+            String label = list + " @ " + vp.name();
+            JsonNode size = browser.evaluate("""
+                    ({ rows: Math.max(document.querySelectorAll(".table-wrap tbody tr").length,
+                         document.querySelectorAll(".table-wrap .tabulator-table > .tabulator-row").length),
+                       next: Boolean(document.querySelector('.pager a[rel="next"]')) })""");
+            assertThat(size.path("rows").asInt()).as("%s: rows of the first page", label).isGreaterThanOrEqualTo(50);
+            assertThat(size.path("next").asBoolean()).as("%s: a next page", label).isTrue();
+            if ("/issues".equals(list) && vp.width() >= LAPTOP.width()) {
+                List<Integer> widths = new ArrayList<>();
+                browser.evaluate("[...document.querySelectorAll('.tabulator-col')].map((col) => col.offsetWidth)")
+                        .forEach(width -> widths.add(width.asInt()));
+                assertThat(widths.getFirst()).as("%s: the title is the widest column of %s", label, widths)
+                        .isGreaterThan(Collections.max(widths.subList(1, widths.size())));
             }
-            browser.open(base + "/" + query);
-            for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, true))) {
-                failures.add("/ @ " + vp.name() + ": " + problem.asString());
+            for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, false))) {
+                failures.add(label + ": " + problem.asString());
             }
+        }
+        browser.open(base + "/" + query);
+        for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, true))) {
+            failures.add("/ @ " + vp.name() + ": " + problem.asString());
         }
         assertThat(failures).as("layout of the lists of a full project").isEmpty();
         assertThat(browser.runtimeExceptions()).as("runtime exceptions").isEmpty();
@@ -928,16 +1024,18 @@ class ResponsiveViewportMatrixScriptTest {
                 "org.example.ledger.application.write.ConcurrentTransitionServiceIntegrationTest#keepsTheFirstFailure",
                 "릴리스 노트 링크 오류", "Rename the export column");
         seeds.milestone(project, "2026.12");
+        List<BatchOpInput> records = new ArrayList<>();
         for (int number = 1; number <= 120; number++) {
             String title = titles.get(number % titles.size()) + " " + number;
-            seeds.issue(project, title);
+            records.add(Seeds.newIssue(project, title));
             if (number <= 60) {
-                seeds.spec(project, title);
-                seeds.task(project, title);
-                seeds.criterion(project, "%04d".formatted(number), "2026.12", "GATE-%03d".formatted(number));
+                records.add(Seeds.newSpec(project, title));
+                records.add(Seeds.newTask(project, title));
+                records.add(Seeds.newCriterion(project, "%04d".formatted(number), "2026.12", "GATE-%03d".formatted(number)));
             }
-            seeds.testCase(project, "UNIT", title, "2026.12");
+            records.add(Seeds.newTestCase(project, "UNIT", title, "2026.12"));
         }
+        seeds.saveAll(records);
         return project;
     }
 
@@ -958,7 +1056,7 @@ class ResponsiveViewportMatrixScriptTest {
     @Test
     @DisplayName("the owner writes a test case, copies its number, links and unlinks a specification, finds the case among those "
             + "without a test until a test carries its number, and makes the numbers of a project required")
-    void aCaseGetsItsNumberItsSpecificationAndItsTest(@TempDir Path work) throws Exception {
+    void aCaseGetsItsNumberItsSpecificationAndItsTest() throws Exception {
         Seeded project = seeds.project();
         attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
                 TestOwners.OWNER);
@@ -967,7 +1065,7 @@ class ResponsiveViewportMatrixScriptTest {
         String base = "http://127.0.0.1:" + port;
         String withoutTest = base + "/tests?project=" + project.project() + "&withoutTest=true";
 
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
+        try (DevToolsBrowser browser = chrome.page(1440, 900)) {
             signInAsOwner(browser, base);
             browser.open(base + "/tests/new?project=" + project.project());
             waitForPage(browser, () -> browser.evaluate("""
@@ -1042,11 +1140,11 @@ class ResponsiveViewportMatrixScriptTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9777")
     @Test
     @DisplayName("Korean (ko-KR) locale renders key screens without overflow, touch/font issues, or contrast failures")
-    void koreanLocaleRendersWithoutOverflowOrContrastDefects(@TempDir Path work) throws Exception {
-        SeededData data = seedAllScreens();
+    void koreanLocaleRendersWithoutOverflowOrContrastDefects() throws Exception {
+        SeededData data = allScreens();
         String base = "http://127.0.0.1:" + port;
 
-        try (DevToolsBrowser koBrowser = DevToolsBrowser.start(work, 1440, 900, "ko-KR", "ko-KR,ko;q=0.9,en;q=0.5")) {
+        try (DevToolsBrowser koBrowser = koreanPage()) {
             koBrowser.setViewport(1440, 900, false);
             koBrowser.open(base + "/login");
             assertThat(koBrowser.evaluate("document.documentElement.lang").asString()).as("ko-KR login lang").isEqualTo("ko");
@@ -1075,8 +1173,7 @@ class ResponsiveViewportMatrixScriptTest {
                 boolean isOverview = path.startsWith("/?");
                 for (Viewport vp : List.of(new Viewport("390x844", 390, 844, true),
                         new Viewport("1280x800", 1280, 800, false))) {
-                    koBrowser.setViewport(vp.width(), vp.height(), vp.mobile());
-                    koBrowser.open(base + path);
+                    koBrowser.open(base + path, vp.width(), vp.height(), vp.mobile());
                     assertThat(koBrowser.evaluate("document.documentElement.lang").asString())
                             .as("ko lang on %s", path).isEqualTo("ko");
                     for (JsonNode problem : koBrowser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview))) {
@@ -1759,9 +1856,10 @@ class ResponsiveViewportMatrixScriptTest {
             boolean isOverview, List<String> failures) {
         for (int i = 0; i < VIEWPORTS.size(); i++) {
             Viewport vp = VIEWPORTS.get(i);
-            browser.setViewport(vp.width(), vp.height(), vp.mobile());
             if (i == 0 || vp.mobile() != VIEWPORTS.get(i - 1).mobile()) {
-                browser.open(base + path);
+                browser.open(base + path, vp.width(), vp.height(), vp.mobile());
+            } else {
+                browser.setViewport(vp.width(), vp.height(), vp.mobile());
             }
             JsonNode problems = browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview));
             for (JsonNode problem : problems) {
@@ -2017,8 +2115,7 @@ class ResponsiveViewportMatrixScriptTest {
         List<String> failures = new ArrayList<>();
         for (String path : paths) {
             for (Viewport vp : List.of(LAPTOP, PHONE)) {
-                browser.setViewport(vp.width(), vp.height(), vp.mobile());
-                browser.open(base + path);
+                browser.open(base + path, vp.width(), vp.height(), vp.mobile());
                 for (String size : List.of("100%", "200%")) {
                     browser.evaluate("document.documentElement.style.fontSize = " + quoted(size));
                     browser.settle();
@@ -2129,11 +2226,13 @@ class ResponsiveViewportMatrixScriptTest {
         browser.settle();
     }
 
-    private void verifyLongUnbrokenTitleWrapping(DevToolsBrowser browser, String base, SeededData data) {
+    /** The title is in a project of its own, so that it is not in the lists that other tests of the class open. */
+    private void verifyLongUnbrokenTitleWrapping(DevToolsBrowser browser, String base) {
+        Seeded project = seeds.project();
         String longTitle = "UnbrokenTitle" + "W".repeat(75);
-        String longIssueId = seeds.issue(data.project(), longTitle);
+        String longIssueId = seeds.issue(project, longTitle);
         List<String> failures = new ArrayList<>();
-        for (String path : List.of("/issues?project=" + data.project().project(), "/issues/" + encode(longIssueId))) {
+        for (String path : List.of("/issues?project=" + project.project(), "/issues/" + encode(longIssueId))) {
             browser.setViewport(390, 844, true);
             browser.open(base + path);
             for (String fontSize : List.of("", "32px")) {
