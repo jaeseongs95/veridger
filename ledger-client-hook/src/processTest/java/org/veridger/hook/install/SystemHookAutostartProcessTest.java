@@ -5,6 +5,7 @@ package org.veridger.hook.install;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -71,6 +72,15 @@ class SystemHookAutostartProcessTest {
     }
 
     @Test
+    @DisplayName("a message in the encoding of the system, as the tools of Windows write it, is readable in the warning of the installer")
+    void messageInTheEncodingOfTheSystem() throws Exception {
+        CommandOutput output = SystemHookAutostart.runCommand(child(RefusesInTheSystemEncoding.class), LONG, null);
+
+        assertThat(output.exitCode()).isEqualTo(1);
+        assertThat(output.output()).isEqualTo(RefusesInTheSystemEncoding.message());
+    }
+
+    @Test
     @DisplayName("a command that neither reads a large input nor ends is ended at its time limit")
     void unreadInputDoesNotDelayTheTimeLimit() throws Exception {
         CommandOutput output = SystemHookAutostart.runCommand(
@@ -128,6 +138,25 @@ class SystemHookAutostartProcessTest {
             System.in.close();
             System.err.println("no key folder");
             System.exit(3);
+        }
+    }
+
+    static final class RefusesInTheSystemEncoding {
+        static void main() {
+            byte[] message = message().getBytes(encoding());
+            System.err.write(message, 0, message.length);
+            System.err.flush();
+            System.exit(1);
+        }
+
+        private static Charset encoding() {
+            return Charset.forName(System.getProperty("native.encoding"));
+        }
+
+        /** The refusal of a Korean Windows where the encoding has these letters. */
+        static String message() {
+            String korean = "액세스가 거부되었습니다.";
+            return encoding().newEncoder().canEncode(korean) ? korean : "Access is denied.";
         }
     }
 

@@ -5,10 +5,6 @@ package org.veridger.hook.install;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,7 +24,8 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.veridger.files.PrivateTemp;
-import org.veridger.hookclient.WindowsCommandLine;
+import org.veridger.files.ProcessAccount;
+import org.veridger.files.ProgramOutput;
 
 /**
  * {@link HookAutostart} boundary that detects an available user scheduler executable ({@code schtasks.exe},
@@ -41,6 +38,7 @@ public final class SystemHookAutostart implements HookAutostart {
     private static final String SCHTASKS_EXECUTABLE = "schtasks.exe";
     private static final String SYSTEMCTL_EXECUTABLE = "systemctl";
     private static final String LAUNCHCTL_EXECUTABLE = "launchctl";
+    private static final char BYTE_ORDER_MARK = '\uFEFF';
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration GRACE = Duration.ofSeconds(5);
     private static final Duration POLL_INTERVAL = Duration.ofMillis(10);
@@ -77,10 +75,11 @@ public final class SystemHookAutostart implements HookAutostart {
         Objects.requireNonNull(entry, "entry");
         Active active = requireActive();
         Path exe = active.executable();
+        if (active.kind() == SchedulerKind.SCHTASKS) {
+            registerWindowsTask(exe, entry);
+            return;
+        }
         List<String> command = switch (active.kind()) {
-            case SCHTASKS -> List.of(
-                    exe.toString(), "/Create", "/F", "/TN", entry.name(),
-                    "/SC", "ONLOGON", "/TR", WindowsCommandLine.of(entry.command()));
             case SYSTEMD_USER -> {
                 CommandOutput reload = runner.run(
                         List.of(exe.toString(), "--user", "daemon-reload"), DEFAULT_TIMEOUT);
@@ -88,10 +87,27 @@ public final class SystemHookAutostart implements HookAutostart {
                 yield List.of(exe.toString(), "--user", "enable", "--now", serviceUnit(entry.name()));
             }
             case LAUNCHD -> List.of(exe.toString(), "load", "-w", launchdFile(entry).toString());
-            case NONE -> throw unsupported();
+            case SCHTASKS, NONE -> throw unsupported();
         };
         CommandOutput output = runner.run(command, DEFAULT_TIMEOUT);
         requireSucceeded(output, "autostart register");
+    }
+
+    /** Registers the task from a file: only there the logon can be that of one user, which a user may register without elevation. */
+    private void registerWindowsTask(Path exe, AutostartEntry entry) throws IOException, InterruptedException {
+        String user = ProcessAccount.name()
+                .orElseThrow(() -> new IOException("the account of this process is not known"));
+        Path folder = PrivateTemp.directory("veridger-hook-");
+        Path definition = folder.resolve("task.xml");
+        try {
+            Files.writeString(definition, BYTE_ORDER_MARK + HookAutostartFiles.renderWindowsTask(entry, user),
+                    StandardCharsets.UTF_16LE, StandardOpenOption.CREATE_NEW);
+            CommandOutput output = runner.run(List.of(exe.toString(), "/Create", "/F", "/TN", entry.name(),
+                    "/XML", definition.toString()), DEFAULT_TIMEOUT);
+            requireSucceeded(output, "autostart register");
+        } finally {
+            ProcessCommandRunner.delete(definition, folder);
+        }
     }
 
     @Override
@@ -429,20 +445,8 @@ public final class SystemHookAutostart implements HookAutostart {
         }
 
         String text() {
-            byte[] bytes;
             synchronized (lock) {
-                bytes = captured.toByteArray();
-            }
-            if (bytes.length == 0) {
-                return "";
-            }
-            try {
-                return StandardCharsets.UTF_8.newDecoder()
-                        .onMalformedInput(CodingErrorAction.REPLACE)
-                        .onUnmappableCharacter(CodingErrorAction.REPLACE)
-                        .decode(ByteBuffer.wrap(bytes)).toString();
-            } catch (CharacterCodingException impossible) {
-                throw new UncheckedIOException(impossible);
+                return ProgramOutput.text(captured.toByteArray());
             }
         }
     }
