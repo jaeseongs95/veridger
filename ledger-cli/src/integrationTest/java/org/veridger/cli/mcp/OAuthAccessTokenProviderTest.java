@@ -42,10 +42,15 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
@@ -59,6 +64,7 @@ import org.veridger.cli.FailureException;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.files.FileKind;
+import org.veridger.files.FileLocks;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
@@ -183,32 +189,38 @@ class OAuthAccessTokenProviderTest {
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 0));
             server.tokenResponse(200, token("access-two", "refresh-two", 3600));
-            server.tokenDelayMillis = 150;
             Client client = new Client("parallel");
             URI resource = server.endpoint("/mcp");
             assertThat(client.provider().login(resource))
                     .isEqualTo("access-one");
 
-            OAuthAccessTokenProvider first = client.provider();
-            OAuthAccessTokenProvider second = client.provider();
-            CountDownLatch start = new CountDownLatch(1);
-            try (var executor = Executors.newFixedThreadPool(2)) {
-                var firstResult = executor.submit(() -> {
-                    start.await();
-                    return first.login(resource);
-                });
-                var secondResult = executor.submit(() -> {
-                    start.await();
-                    return second.login(resource);
-                });
-                start.countDown();
-                assertThat(firstResult.get(10, TimeUnit.SECONDS)).isEqualTo("access-two");
-                assertThat(secondResult.get(10, TimeUnit.SECONDS)).isEqualTo("access-two");
+            CountDownLatch release = new CountDownLatch(1);
+            server.tokenGate = release;
+            FutureTask<String> first = new FutureTask<>(() -> client.provider().login(resource));
+            FutureTask<String> second = new FutureTask<>(() -> client.provider().login(resource));
+            Thread.ofPlatform().daemon().start(first);
+            try {
+                Waits.untilOrFail("the first sign-in asks for a new token", Duration.ofSeconds(10),
+                        () -> server.refreshRequests().size() == 1);
+                Thread waiting = Thread.ofPlatform().daemon().start(second);
+                Waits.untilOrFail("the second sign-in waits for the lock of the token file", Duration.ofSeconds(10),
+                        () -> waitsForAFileLock(waiting));
+            } finally {
+                release.countDown();
             }
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo("access-two");
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo("access-two");
 
             assertThat(server.refreshRequests()).hasSize(1);
             assertThat(client.browserCalls).hasValue(1);
         }
+    }
+
+    /** Whether the thread sleeps in {@link FileLocks} until another thread of this process gives its turn at the file back. */
+    private static boolean waitsForAFileLock(Thread thread) {
+        return thread.getState() == Thread.State.TIMED_WAITING && Stream.of(thread.getStackTrace())
+                .map(StackTraceElement::getClassName).collect(Collectors.toSet())
+                .containsAll(List.of(FileLocks.class.getName(), Semaphore.class.getName()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9236")
@@ -1427,13 +1439,16 @@ class OAuthAccessTokenProviderTest {
     private static final class StubOAuthServer implements AutoCloseable {
 
         private final HttpServer server;
+        /** A thread for each request, so a token request that is held keeps no other request waiting. */
+        private final ExecutorService requests = Executors.newVirtualThreadPerTaskExecutor();
         @Getter(AccessLevel.PACKAGE)
         private final List<String> registrationRequests = new CopyOnWriteArrayList<>();
         private final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
         private final ConcurrentLinkedQueue<TokenResponse> tokenResponses = new ConcurrentLinkedQueue<>();
         private final @Nullable List<String> scopesSupported;
         private volatile @Nullable String resourceOverride;
-        private volatile long tokenDelayMillis;
+        /** What a request of a token waits for before it is answered; open unless a test sets another one. */
+        private volatile CountDownLatch tokenGate = new CountDownLatch(0);
         private final AtomicInteger clientSequence = new AtomicInteger();
         private final Map<String, TokenResponse> overrides = new java.util.concurrent.ConcurrentHashMap<>();
         private final Map<String, Redirect> redirects = new java.util.concurrent.ConcurrentHashMap<>();
@@ -1447,6 +1462,7 @@ class OAuthAccessTokenProviderTest {
         private StubOAuthServer(@Nullable List<String> scopesSupported) throws IOException {
             this.scopesSupported = scopesSupported;
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.setExecutor(requests);
             server.createContext("/", this::handle);
             server.start();
         }
@@ -1519,13 +1535,13 @@ class OAuthAccessTokenProviderTest {
                 tokenRequests.add(form(StandardCharsets.UTF_8.decode(
                         ByteBuffer.wrap(exchange.getRequestBody().readAllBytes())).toString()));
                 TokenResponse response = tokenResponses.poll();
-                if (tokenDelayMillis > 0) {
-                    try {
-                        Waits.hang(Duration.ofMillis(tokenDelayMillis));
-                    } catch (InterruptedException interrupted) {
-                        Thread.currentThread().interrupt();
-                        throw new IOException("Token endpoint interrupted", interrupted);
+                try {
+                    if (!tokenGate.await(30, TimeUnit.SECONDS)) {
+                        throw new IOException("Token endpoint was not released");
                     }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Token endpoint interrupted", interrupted);
                 }
                 if (response == null) {
                     respond(exchange, 500, "{\"error\":\"server_error\"}");
@@ -1553,6 +1569,7 @@ class OAuthAccessTokenProviderTest {
         @Override
         public void close() {
             server.stop(0);
+            requests.shutdownNow();
         }
     }
 }

@@ -509,7 +509,7 @@ class TestCaseToolsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7504")
     @Test
-    @DisplayName("TCM-MCP-07: ledger_link(test_case_milestone) links/unlinks across milestones, unlinked cases fail TEST_MILESTONE_EMPTY / TEST_CASE_NOT_IN_MILESTONE, a case is unlinked and retired whether it is met or not, and new tags take a case out of open work")
+    @DisplayName("TCM-MCP-07: ledger_link(test_case_milestone) links/unlinks across milestones, results for a milestone without cases or for a case outside it are refused, a sync that leaves a case out keeps its milestones, and a case without a result that an open task counts by its tag takes other tags, leaves a milestone and is retired")
     void casesAreLinkedUnlinkedAndRetired(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
@@ -554,7 +554,7 @@ class TestCaseToolsTest {
                 List.of(TestCaseCalls.test("ag.GuardTest.b()", "UNIT", caseB))), WriteOutputs.TestSynced.class);
         assertThat(TestCaseCalls.read(session, project, caseA).milestoneIds()).containsExactlyInAnyOrder(m1Id, m2Id);
 
-        // An open task counts both cases by their tag: the tag stays on a case that has not passed
+        // An open task counts both cases by their tag, which keeps neither the tag nor the milestone nor the state of a case
         session.ok("ledger_link", call(Scenario.AUTHOR,
                 "kind", "test_case_milestone", "a", caseB, "b", m1Id), WriteOutputs.Linked.class);
         String task = session.ok("ledger_task_save", Args.from(session.mapper(),

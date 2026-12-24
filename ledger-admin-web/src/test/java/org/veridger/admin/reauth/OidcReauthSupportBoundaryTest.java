@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -391,31 +392,21 @@ class OidcReauthSupportBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7330")
     @Test
-    @DisplayName("a pending OIDC step-up is consumed by exactly one concurrent authorization request")
+    @DisplayName("a pending OIDC step-up is taken out under the lock of the session: an authorization request that comes while another one takes it waits and is a plain sign-in, only the first one carries the step-up")
     void pendingStepUpIsConsumedOnceConcurrently() throws Exception {
         OAuth2AuthorizationRequestResolver resolver = support.authorizationRequestResolver(registrations());
-        MockHttpSession session = pendingStepUp(ALICE, "/oauth");
-        java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(2);
-        java.util.concurrent.atomic.AtomicInteger stepUpRequests = new java.util.concurrent.atomic.AtomicInteger();
-        Runnable attempt = () -> {
+        HeldSession session = new HeldSession(ReauthSession.OIDC_PENDING_ATTR);
+        ReauthSession.requestOidc(session, OwnerIdentity.of(ALICE), "/oauth");
+        Callable<Boolean> carriesTheStepUp = () -> {
             MockHttpServletRequest req = new MockHttpServletRequest("GET", "/oauth2/authorization/corp");
             req.setSession(session);
-            try {
-                start.await();
-                OAuth2AuthorizationRequest resolved = resolver.resolve(req);
-                if (resolved != null && OidcReauthSupport.StepUp.readFrom(resolved.getAttributes()) != null) {
-                    stepUpRequests.incrementAndGet();
-                }
-            } catch (InterruptedException | java.util.concurrent.BrokenBarrierException ex) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeException(ex);
-            }
+            OAuth2AuthorizationRequest resolved = Objects.requireNonNull(resolver.resolve(req));
+            return OidcReauthSupport.StepUp.readFrom(resolved.getAttributes()) != null;
         };
-        Thread first = Thread.ofVirtual().start(attempt);
-        Thread second = Thread.ofVirtual().start(attempt);
-        first.join();
-        second.join();
-        assertThat(stepUpRequests.get()).isEqualTo(1);
+
+        List<Boolean> carried = session.inTurn(carriesTheStepUp, carriesTheStepUp);
+
+        assertThat(carried).containsExactly(true, false);
         assertThat(session.getAttribute(ReauthSession.OIDC_PENDING_ATTR)).isNull();
     }
 }

@@ -467,7 +467,7 @@ class WorkRulesWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7939")
     @Test
-    @DisplayName("AC7 & AC8: rules_enforce ACK/CHECK confirmation info + verification_required=N guard, and CHECK owner completion warns & audits without blocking")
+    @DisplayName("AC7 & AC8: rules_enforce=CHECK is refused while verification_required=N, and under CHECK the owner completes a task past an unchecked rule only with a reason: without one the task stays open, with one it completes with a warning and one audit record")
     void ac7And8_enforcementGuardAndOwnerCheckOverride() throws Exception {
         Seeded p = seeds.project();
         Browser owner = Browser.signedIn(mvc);
