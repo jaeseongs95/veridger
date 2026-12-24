@@ -678,7 +678,11 @@ public final class TestDatabases {
         }
     }
 
-    /** Drops the copies that are still there, then closes the pool: one hook, so the order is fixed. Done once. */
+    /**
+     * Drops the copies that are still there, then closes the pool: one hook, so the order is fixed. Done once. The hook of Spring
+     * closes the contexts at the same time, so a copy may still have sessions; nothing needs them any more, and a drop that does not
+     * end them waits five seconds for each copy before it is refused.
+     */
     void shutDown() {
         synchronized (lock) {
             if (closed) {
@@ -687,7 +691,7 @@ public final class TestDatabases {
             try (HikariDataSource _ = admin) {
                 for (String name : List.copyOf(open)) {
                     try {
-                        dropDatabase(name);
+                        dropDatabaseIfExists(name, true);
                     } catch (RuntimeException e) {
                         LOG.warn("the test database {} could not be dropped at the end of the test JVM; a later run sweeps it", name, e);
                     }
