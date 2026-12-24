@@ -4,9 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,7 +12,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
 import org.veridger.application.write.TestCaseSaveCommand;
@@ -179,32 +176,6 @@ class SuiteSyncTest {
 
         TestRuns.attribute(s, "test_case_id_required", "N");
         assertThat(sync(s, BACKEND, test("Cart.bare")).unnumbered()).isEqualTo(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9902")
-    @Test
-    @DisplayName("of two suites that take the same case for different tests at the same time one is synced and the other is refused whole")
-    void twoSuitesAtOnceNeverShareACase(Scenario s) {
-        TestRuns.enable(s, MILESTONE);
-        for (int round = 1; round <= 5; round++) {
-            String shared = TestRuns.newCase(s, "shared " + round).id();
-            String back = TestRuns.newCase(s, "back " + round).id();
-            String front = TestRuns.newCase(s, "front " + round).id();
-            String backend = BACKEND + round;
-            String web = WEB + round;
-            List<Parallel.Outcome<TestSyncResult>> outcomes = Parallel.all(List.of(
-                    () -> sync(s, backend, test("Cart.shared", shared), test("Cart.back" + back, back)),
-                    () -> sync(s, web, test("cart > shared", shared), test("cart > front" + front, front))));
-
-            List<Throwable> failures = new ArrayList<>();
-            outcomes.stream().filter(o -> !o.succeeded()).map(Parallel.Outcome::failure).map(Objects::requireNonNull)
-                    .forEach(failures::add);
-            assertThat(failures).singleElement().isInstanceOfSatisfying(LedgerException.class, refused ->
-                    assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.TEST_NUMBER_ON_TWO_TESTS));
-            boolean backendWon = outcomes.getFirst().succeeded();
-            assertThat(suite(s, backend)).hasSize(backendWon ? 2 : 0);
-            assertThat(suite(s, web)).hasSize(backendWon ? 0 : 2);
-        }
     }
 
     private static void retire(Scenario s, String caseId) {

@@ -38,7 +38,7 @@ import org.veridger.domain.rule.Channel;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 
-/** SVC-GRT-01 to SVC-GRT-05 and SVC-GRT-11 to SVC-GRT-15 (SVC-GRT-06 needs both databases and is in the race test). */
+/** SVC-GRT-01 to SVC-GRT-05 and SVC-GRT-11 to SVC-GRT-15. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class GrantProjectTest {

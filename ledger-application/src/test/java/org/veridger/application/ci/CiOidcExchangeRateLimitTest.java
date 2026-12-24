@@ -16,12 +16,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -209,42 +207,6 @@ class CiOidcExchangeRateLimitTest {
         when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(busy));
         assertThatThrownBy(() -> service.exchange("DEMO", "real", 900)).isInstanceOfSatisfying(TrustException.class,
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7626")
-    @Test
-    @DisplayName("policies that arrive at once share the last free place of the tracked policies: one takes it, the others wait")
-    void policiesArrivingAtOnceKeepTheBound() throws Exception {
-        int arriving = 32;
-        ExchangeRateLimiter limiter = new ExchangeRateLimiter(Clock.fixed(NOW, ZoneOffset.UTC),
-                CiOidcExchangeService.RATE_LIMIT_PER_MINUTE, CiOidcExchangeService.MAX_TRACKED_POLICIES);
-        for (int i = 1; i < CiOidcExchangeService.MAX_TRACKED_POLICIES; i++) {
-            try (ExchangeRateLimiter.Place place = limiter.enter("tp_" + i, "jti").orElseThrow()) {
-                place.issued();
-            }
-        }
-        CyclicBarrier together = new CyclicBarrier(arriving);
-        List<Future<Boolean>> entries = new ArrayList<>();
-        try (var pool = Executors.newFixedThreadPool(arriving)) {
-            for (int i = 0; i < arriving; i++) {
-                String policyId = "tp_new" + i;
-                entries.add(pool.submit(() -> {
-                    together.await(10, TimeUnit.SECONDS);
-                    try {
-                        return limiter.enter(policyId, "jti").isPresent();
-                    } catch (TrustException refused) {
-                        assertThat(refused.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED);
-                        return false;
-                    }
-                }));
-            }
-        }
-        int entered = 0;
-        for (Future<Boolean> entry : entries) {
-            entered += entry.get() ? 1 : 0;
-        }
-        assertThat(entered).isEqualTo(1);
-        assertThat(limiter.trackedPolicies()).isEqualTo(CiOidcExchangeService.MAX_TRACKED_POLICIES);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7627")

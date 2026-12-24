@@ -344,7 +344,7 @@ class TestSyncOperationBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7799")
     @Test
-    @DisplayName("the cases of the tests are linked to the milestone as their test is: a new link, one that is turned on again, and one that is turned off, whose waiver ends")
+    @DisplayName("the cases of the tests are linked to the milestone as their test is: a new link, one that is turned on again, and one that is turned off; the summary of the milestone is counted again")
     void theMilestoneFollowsTheTests() {
         Map<String, TestCaseRepository.MilestoneLink> links = TestCases.links("p1", "ms1", List.of(C2));
         links.put(C3, new TestCaseRepository.MilestoneLink("p1", C3, "ms1", true, 2L, AUTHOR, T0));

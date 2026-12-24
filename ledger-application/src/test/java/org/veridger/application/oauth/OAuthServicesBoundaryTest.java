@@ -103,7 +103,7 @@ class OAuthServicesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1013")
     @Test
-    @DisplayName("OAuthConsentService requires every collaborator, always applies the operational state, and refuses lock races and field binding mismatches")
+    @DisplayName("OAuthConsentService always applies the operational state, and refuses lock races and field binding mismatches")
     void oauthConsentServiceBoundaries() {
         OAuthClientRepository clients = mock(OAuthClientRepository.class);
         OAuthAuthCodeRepository authCodes = mock(OAuthAuthCodeRepository.class);

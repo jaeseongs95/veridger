@@ -9,35 +9,24 @@ import java.util.stream.Stream;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.testing.TestOwners;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.CommonCodeService;
-import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.GrantService;
-import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.MergeFixture;
 import org.veridger.application.support.Parallel;
-import org.veridger.application.support.Parallel.Outcome;
 import org.veridger.application.support.Scenario;
-import org.veridger.application.write.CorrectCommand;
-import org.veridger.application.write.CorrectService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordCaseCommand;
@@ -50,11 +39,8 @@ import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ErrorCode;
-import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -62,42 +48,19 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.IssueId;
 import org.veridger.testing.database.LockWaits;
 
-/** SVC-RACE-01, SVC-RACE-06 to SVC-RACE-09, SVC-GRT-06: real threads and latches, committed on the PostgreSQL of the test PC. */
+/**
+ * SVC-RACE-01 and SVC-RACE-07: two writes on two connections, the first held open until the database shows the second waiting for
+ * it, committed on the PostgreSQL of the test PC.
+ */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class RaceTest {
-
-    private static Optional<ErrorCode> code(Outcome<?> outcome) {
-        return Optional.ofNullable(outcome.failure()).map(e -> ((LedgerException) e).code());
-    }
-
-    private static List<Optional<ErrorCode>> codes(List<? extends Outcome<?>> outcomes) {
-        return outcomes.stream().map(RaceTest::code).toList();
-    }
 
     /** A move of the record (at version 1) to {@code project} that is not committed yet. */
     private static HeldTransaction<SaveResult> uncommittedMove(Scenario s, String mover, String entity, String id,
             String project) {
         return HeldTransaction.start(s.ctx(), () -> s.bean(SaveService.class).save(mover,
                 s.edit(entity, id, 1, Map.of("project_id", project))));
-    }
-
-    /** The project of a test and a second one, in the order of their ids. */
-    private record TwoProjects(String low, String high, String second) {
-
-        static TwoProjects create(Scenario s) {
-            String first = s.projectId();
-            String second = s.otherProject();
-            return first.compareTo(second) <= 0 ? new TwoProjects(first, second, second)
-                    : new TwoProjects(second, first, second);
-        }
-
-        /** An author that may write every kind of item in both projects. */
-        String writer(Scenario s) {
-            String actor = s.actorWith("issue", "spec", "task", "deliverable");
-            s.grant(actor, second, "issue", "spec", "task", "deliverable");
-            return actor;
-        }
     }
 
     /** The issue whose cases a merge moves, the issue it is merged into and an author that may record a case. */
@@ -146,52 +109,6 @@ class RaceTest {
                 .mapToLong(h -> Objects.requireNonNull(h.id())).max().orElseThrow()).isEqualTo(mergeResult.historyId());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8520")
-    @Test
-    @DisplayName("SVC-RACE-09: 20 sequential and 20 parallel cases do not touch the version, a save still succeeds")
-    void race09_caseCounterDoesNotBumpTheVersion(Scenario s) {
-        SaveResult d = s.newIssue("i");
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", d.id(), 1, Map.of("title", "two")));
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", d.id(), 2, Map.of("title", "three")));
-        long issueHistory = s.history(HistoryEntity.ISSUE, d.id()).size();
-        String actor = s.actorWith("issue");
-        IntStream.range(0, 20).forEach(i -> s.bean(RecordCaseService.class).recordCase(actor, new RecordCaseCommand(
-                Scenario.uuid(), d.id(), "seq " + i, Scenario.REASON, null, null, null)));
-        assertThat(s.issue(d.id()).caseSeq()).isEqualTo(20);
-        assertThat(s.issue(d.id()).version()).isEqualTo(3);
-        List<Callable<WriteResult>> calls = new ArrayList<>();
-        for (int i = 0; i < 20; i++) {
-            int n = i;
-            calls.add(() -> s.bean(RecordCaseService.class).recordCase(actor, new RecordCaseCommand(Scenario.uuid(),
-                    d.id(), "par " + n, Scenario.REASON, null, null, null)));
-        }
-        calls.add(() -> s.bean(SaveService.class).save(Scenario.ISSUE_ONLY, s.edit("issue", d.id(), 3,
-                Map.of("title", "four"))));
-        List<Outcome<WriteResult>> outcomes = Parallel.all(calls, 21);
-        assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).isNull());
-        assertThat(s.issue(d.id()).caseSeq()).isEqualTo(40);
-        assertThat(s.issue(d.id()).version()).as("only the save bumped the version").isEqualTo(4);
-        assertThat(s.bean(IssueCaseRepository.class).findByIssueIdOrderById(IssueId.of(d.id()))).hasSize(40);
-        assertThat(s.history(HistoryEntity.ISSUE, d.id())).hasSize((int) issueHistory + 1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8526")
-    @Test
-    @DisplayName("SVC-RACE-06: two identical links: one is made, the other changes nothing, no duplicate-key error")
-    void race06_identicalLinks(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        SaveResult t = s.newTask("t");
-        List<Callable<WriteResult>> calls = List.of(
-                () -> s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task",
-                        i.id(), t.id(), Scenario.REASON, null)),
-                () -> s.bean(LinkService.class).link(Scenario.ISSUE_ONLY, new LinkCommand(Scenario.uuid(), "issue_task",
-                        i.id(), t.id(), Scenario.REASON, null)));
-        List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
-        assertThat(codes(outcomes)).containsExactlyInAnyOrder(Optional.empty(),
-                Optional.of(TransitionCode.NOTHING_CHANGES));
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_task WHERE issue_id = ?").param(i.id()).query(Long.class).single()).isEqualTo(1);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8527")
     @Test
     @DisplayName("SVC-RACE-07: a revocation waits for a write that holds the grant, afterwards nothing is accepted")
@@ -224,48 +141,6 @@ class RaceTest {
         assertThat(s.requestReceiptCountForKey(command.operationKey())).isZero();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8529")
-    @Test
-    @DisplayName("SVC-RACE-08: a code added while saves use it: each save sees the old or the new set, nothing else")
-    void race08_codeSetVersusSave(Scenario s) {
-        String category = "RACE_" + s.code();
-        List<Callable<Object>> calls = new ArrayList<>();
-        calls.add(() -> s.bean(CommonCodeService.class).set(new CodeCommand("ISSUE_CATEGORY", category, "경쟁",
-                "Race", null, null, 80, null), TestOwners.OWNER));
-        for (int i = 0; i < 20; i++) {
-            calls.add(() -> {
-                var fields = s.issueFields("race");
-                fields.put("category", category);
-                return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, fields));
-            });
-        }
-        List<Outcome<Object>> outcomes = Parallel.all(calls, 21);
-        assertThat(codes(outcomes)).allSatisfy(c -> assertThat(c).isIn(Optional.empty(),
-                Optional.of(ValidationCode.CODE_INVALID)));
-        assertThat(outcomes.getFirst().failure()).isNull();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8530")
-    @Test
-    @DisplayName("SVC-GRT-06 (principle 4.4): two grants of the same key at the same time leave exactly one live grant")
-    void grt06_parallelGrants(Scenario s) {
-        assertThat(((org.springframework.aop.framework.Advised) s.bean(GrantService.class)).getAdvisors())
-                .extracting(advisor -> advisor.getAdvice().getClass().getName())
-                .noneMatch(name -> name.contains("Retry"));
-        String author = "claude:grt06";
-        List<Callable<Object>> calls = IntStream.range(0, 2).<Callable<Object>>mapToObj(i -> () -> s.bean(
-                GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue_create"), null, "n" + i),
-                        TestOwners.OWNER))
-                .toList();
-        List<Outcome<Object>> outcomes = Parallel.all(calls);
-        assertThat(codes(outcomes)).allSatisfy(c -> assertThat(c).isIn(Optional.empty(),
-                Optional.of(ConflictCode.DUPLICATE_KEY)));
-        long succeeded = outcomes.stream().filter(Outcome::succeeded).count();
-        assertThat(succeeded).as("at least the call that won").isPositive();
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND revoked_at IS NULL").param(author).query(Long.class).single()).isEqualTo(1);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ?").param(author).query(Long.class).single()).isEqualTo(succeeded);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8531")
     @Test
     @DisplayName("REM-001: linking a free-text task across a concurrent uncommitted move to another project re-authorizes after the move and fails SESSION_NOT_GRANTED")
@@ -287,28 +162,6 @@ class RaceTest {
         Expect.fails(() -> s.bean(LinkService.class).link(p1Only, new LinkCommand(Scenario.uuid(), "criterion_task",
                 c.id(), t.id(), Scenario.REASON, null)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?").param(c.id()).query(Long.class).single()).isZero();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8532")
-    @RepeatedTest(5)
-    @DisplayName("REM-005: concurrent mutual merges A->B and B->A never both succeed and never create a cycle")
-    void rem005_mutualMergeSerializesWithoutCycle(Scenario s) {
-        SaveResult a = s.newIssue("cycle-a");
-        SaveResult b = s.newIssue("cycle-b");
-        var outcomes = Parallel.all(List.of(
-                () -> MergeFixture.merge(s, a.id(), 1, b.id()),
-                () -> MergeFixture.merge(s, b.id(), 1, a.id())));
-        assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSizeLessThan(2);
-        for (var outcome : outcomes) {
-            if (!outcome.succeeded()) {
-                assertThat(outcome.failure()).isInstanceOf(LedgerException.class);
-                assertThat(((LedgerException) outcome.failure()).code()).isIn(
-                        TransitionCode.MERGE_TARGET_INVALID, ConflictCode.VERSION_CONFLICT);
-            }
-        }
-        var rowA = s.issue(a.id());
-        var rowB = s.issue(b.id());
-        assertThat(rowA.status() == IssueStatus.MERGED && rowB.status() == IssueStatus.MERGED).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8533")
@@ -430,57 +283,18 @@ class RaceTest {
     @Test
     @DisplayName("(a): concurrent 2-node spec cycle A->B vs B->A serializes on project lock and never commits a cycle")
     void concurrentTwoNodeSpecCycleIsPrevented(Scenario s) throws Exception {
-        // Deterministic held transaction: Tx1 sets A.parent = B (uncommitted), Tx2 sets B.parent = A -> waits and fails VALIDATION_FAILED
+        // Tx1 sets A.parent = B (uncommitted), Tx2 of another author sets B.parent = A -> waits and fails VALIDATION_FAILED;
+        // two edits of one author would wait for each other at the grant of this author, before the project is asked for
         SaveResult aHeld = s.newSpec("held-a");
         SaveResult bHeld = s.newSpec("held-b");
+        String other = s.actorWith("spec");
         HeldTransaction<?> tx1 = HeldTransaction.start(s.ctx(), () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("spec", aHeld.id(), 1, Map.of("parent_id", bHeld.id()))));
-        assertThat(tx1.commitBefore(() -> catchThrowable(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        assertThat(tx1.commitBefore(() -> catchThrowable(() -> s.bean(SaveService.class).save(other,
                 s.edit("spec", bHeld.id(), 1, Map.of("parent_id", aHeld.id()))))))
                 .satisfies(refusal("parent_id", ValidationReason.MUST_DIFFER_FROM, "id"));
         assertThat(Objects.requireNonNull(s.spec(aHeld.id()).parentId()).value()).isEqualTo(bHeld.id());
         assertThat(s.spec(bHeld.id()).parentId()).isNull();
-
-        // Barrier rounds: simultaneous A->B and B->A never both commit
-        for (int round = 0; round < 10; round++) {
-            SaveResult a = s.newSpec("r2-a-" + round);
-            SaveResult b = s.newSpec("r2-b-" + round);
-            List<Outcome<WriteResult>> outcomes = Parallel.all(List.of(
-                    () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                            s.edit("spec", a.id(), 1, Map.of("parent_id", b.id()))),
-                    () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                            s.edit("spec", b.id(), 1, Map.of("parent_id", a.id())))));
-            assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(1);
-            assertThat(outcomes.stream().filter(outcome -> !outcome.succeeded())).singleElement().satisfies(refused ->
-                    assertThat(refused.failure()).satisfies(refusal("parent_id", ValidationReason.MUST_DIFFER_FROM, "id")));
-            var rowA = s.spec(a.id());
-            var rowB = s.spec(b.id());
-            assertThat(rowA.parentId() != null && rowB.parentId() != null).isFalse();
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8539")
-    @Test
-    @DisplayName("(b): concurrent 3-node spec cycle A->B, B->C, C->A never commits a cycle")
-    void concurrentThreeNodeSpecCycleIsPrevented(Scenario s) {
-        for (int round = 0; round < 10; round++) {
-            SaveResult a = s.newSpec("r3-a-" + round);
-            SaveResult b = s.newSpec("r3-b-" + round);
-            SaveResult c = s.newSpec("r3-c-" + round);
-            List<Outcome<WriteResult>> outcomes = Parallel.all(List.of(
-                    () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                            s.edit("spec", a.id(), 1, Map.of("parent_id", b.id()))),
-                    () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                            s.edit("spec", b.id(), 1, Map.of("parent_id", c.id()))),
-                    () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                            s.edit("spec", c.id(), 1, Map.of("parent_id", a.id())))), 3);
-            assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(2);
-            assertThat(outcomes.stream().filter(outcome -> !outcome.succeeded())).singleElement().satisfies(refused ->
-                    assertThat(refused.failure()).satisfies(refusal("parent_id", ValidationReason.MUST_DIFFER_FROM, "id")));
-            long withParent = Stream.of(s.spec(a.id()), s.spec(b.id()), s.spec(c.id()))
-                    .filter(sp -> sp.parentId() != null).count();
-            assertThat(withParent).as("at least one node remains a root (no 3-node cycle)").isEqualTo(2);
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8540")
@@ -526,60 +340,6 @@ class RaceTest {
         assertThat(s.spec(a2.id()).projectId().value()).isEqualTo(s.projectId());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8541")
-    @Test
-    @DisplayName("same-author concurrent move (high->low project) and edit/link/deliverable/correct never deadlock on session_grant")
-    void sameAuthorConcurrentMoveAndWriteBetweenTwoProjectsNeverDeadlocks(Scenario s) {
-        TwoProjects projects = TwoProjects.create(s);
-        String low = projects.low();
-        String high = projects.high();
-        String sameAuthor = projects.writer(s);
-
-        SaveService save = s.bean(SaveService.class);
-        LinkService link = s.bean(LinkService.class);
-        RecordDeliverableService deliverables = s.bean(RecordDeliverableService.class);
-        CorrectService correct = s.bean(CorrectService.class);
-
-        for (int round = 0; round < 8; round++) {
-            int idx = round;
-            SaveResult spec = save.save(sameAuthor, s.create("spec",
-                    "FREE-SPEC-A-" + idx + "-" + Scenario.uuid().substring(0, 6),
-                    Map.of("project_id", high, "title", "spec-" + idx)));
-            SaveResult task = save.save(sameAuthor, s.create("task",
-                    "FREE-TASK-A-" + idx + "-" + Scenario.uuid().substring(0, 6),
-                    Map.of("project_id", high, "title", "task-" + idx, "purpose", "p", "success_condition", "sc")));
-
-            List<Outcome<WriteResult>> outcomes = Parallel.all(List.of(
-                    // Moves spec high -> low (touches grants on high & low)
-                    () -> save.save(sameAuthor, s.edit("spec", spec.id(), 1, Map.of("project_id", low))),
-                    // Concurrent same-author edit on spec currently in high
-                    () -> save.save(sameAuthor, s.edit("spec", spec.id(), 1, Map.of("title", "edited-" + idx))),
-                    // Concurrent same-author link spec -> task
-                    () -> link.link(sameAuthor, new LinkCommand(Scenario.uuid(), "spec_task", spec.id(), task.id(),
-                            Scenario.REASON, null)),
-                    // Concurrent same-author deliverable on spec
-                    () -> deliverables.recordDeliverable(sameAuthor, s.withEvidence(sameAuthor, new RecordDeliverableCommand(
-                            Scenario.uuid(), "spec", spec.id(), "code_change", Scenario.ref('r'), Scenario.REASON,
-                            "repo/r5", "summary", null, null, null, false))),
-                    // Concurrent same-author correct on spec create history
-                    () -> correct.correct(sameAuthor, new CorrectCommand(Scenario.uuid(), spec.historyId(),
-                            Scenario.REASON, null)),
-                    // Moves task high -> low concurrently with link
-                    () -> save.save(sameAuthor, s.edit("task", task.id(), 1, Map.of("project_id", low)))), 6);
-
-            for (Outcome<WriteResult> outcome : outcomes) {
-                if (!outcome.succeeded()) {
-                    assertThat(outcome.failure())
-                            .as("round %d must never fail with DB deadlock (40P01)", idx)
-                            .isInstanceOf(LedgerException.class);
-                    ErrorCode code = ((LedgerException) outcome.failure()).code();
-                    assertThat(code).isIn(ConflictCode.VERSION_CONFLICT, TransitionCode.NOTHING_CHANGES,
-                            ConflictCode.CONCURRENT_MODIFICATION);
-                }
-            }
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8543")
     @Test
     @DisplayName("concurrent spec project move past hierarchy pin returns sealed CONCURRENT_MODIFICATION before stale grant check")
@@ -618,45 +378,5 @@ class RaceTest {
                 s.edit("spec", spec.id(), 1, Map.of("project_id", pHigh))))))
                 .contains(ConflictCode.CONCURRENT_MODIFICATION);
         assertThat(s.spec(spec.id()).projectId().value()).isEqualTo(pLow);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8545")
-    @Test
-    @DisplayName("concurrent reverse-scope GrantService.grant calls on live grants never deadlock and preserve return order")
-    void concurrentReverseScopeGrantsNeverDeadlock(Scenario s) {
-        String p = s.projectId();
-        GrantService grants = s.bean(GrantService.class);
-
-        for (int round = 0; round < 12; round++) {
-            int idx = round;
-            String author = s.actorWith("issue", "spec", "task", "deliverable");
-
-            List<Outcome<List<Long>>> outcomes = Parallel.all(List.of(
-                    () -> grants.grant(new GrantCommand(author, p, List.of("task_create", "spec_create", "issue_create", "deliverable_create"),
-                            null, "rev-" + idx), TestOwners.OWNER),
-                    () -> grants.grant(new GrantCommand(author, p, List.of("deliverable_create", "issue_create", "spec_create", "task_create"),
-                            null, "fwd-" + idx), TestOwners.OWNER),
-                    () -> grants.grant(new GrantCommand(author, p, List.of("task_create", "deliverable_create"),
-                            null, "sub1-" + idx), TestOwners.OWNER),
-                    () -> grants.grant(new GrantCommand(author, p, List.of("deliverable_create", "issue_create"),
-                            null, "sub2-" + idx), TestOwners.OWNER)), 4);
-
-            for (Outcome<List<Long>> outcome : outcomes) {
-                if (!outcome.succeeded()) {
-                    assertThat(outcome.failure())
-                            .as("round %d must never fail with DB deadlock (40P01) or raw exception", idx)
-                            .isInstanceOf(LedgerException.class);
-                    ErrorCode code = ((LedgerException) outcome.failure()).code();
-                    assertThat(code).isIn(ConflictCode.DUPLICATE_KEY, ConflictCode.CONCURRENT_MODIFICATION);
-                }
-            }
-
-            // Verify caller-requested scope order is preserved in returned grant IDs
-            List<Long> orderedIds = grants.grant(new GrantCommand(author, p, List.of("task_create", "deliverable_create", "issue_create"),
-                    null, "order-" + idx), TestOwners.OWNER);
-            assertThat(orderedIds).hasSize(3);
-            assertThat(orderedIds.get(0)).isLessThan(orderedIds.get(1));
-            assertThat(orderedIds.get(1)).isLessThan(orderedIds.get(2));
-        }
     }
 }

@@ -295,7 +295,7 @@ class TestCaseV17Test {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7389")
     @Test
-    @DisplayName("V17-03: the author may turn off the test of a case that open work needs, retire a case or take it off the milestone, met or not, and the history keeps the reason")
+    @DisplayName("V17-03: the author may turn off the test of a case that open work needs and take that case off the milestone, and retire a case that was never run; the history keeps the reason of the unlink and of the retirement")
     void aCaseThatIsNoLongerNeededIsTakenOutOpenly(Scenario s) {
         enable(s);
         String ms1Id = milestoneId(s, MS1);
@@ -698,7 +698,7 @@ class TestCaseV17Test {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10058")
     @Test
-    @DisplayName("V17-09a: after a case is created, linked, unlinked, retired or reactivated and after a waiver is approved, the summary of each milestone holds what a count of all its cases gives")
+    @DisplayName("V17-09a: after a case is created, retired, reactivated, unlinked or linked again, the summary of each milestone holds what a count of all its cases gives")
     void theSummaryAfterAChangeOfOneCaseIsTheCountOfAllCases(Scenario s) {
         enable(s);
         s.ensureMilestone(MS2);

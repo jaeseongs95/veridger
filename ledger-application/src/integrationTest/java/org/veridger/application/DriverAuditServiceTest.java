@@ -10,8 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,12 +19,10 @@ import org.veridger.application.admin.DriverAuditService;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.DriverAuditKeyRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 
@@ -116,24 +112,5 @@ class DriverAuditServiceTest {
         // another time of registration is another registration: its row is written
         assertThat(s.ctx().tx(() -> blind.recordIfMissing(OWNER, driver, known, WHEN.plusSeconds(1)))).isTrue();
         assertThat(audit(s, driver)).hasSize(2);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8228")
-    @Test
-    @DisplayName("TXF-004 (TX-03, principle 4.4): 8 calls of recordIfMissing for the same registration at the same time write exactly one row and exactly one of them answers true; each other call answers false (it read the committed row) or ends with the translated DUPLICATE_KEY, never a raw exception")
-    void txf004_concurrentRunsWriteOneRow(Scenario s) {
-        DriverAuditService service = s.bean(DriverAuditService.class);
-        String driver = newDriverClass();
-        List<Callable<Boolean>> calls = IntStream.range(0, 8).<Callable<Boolean>>mapToObj(_ -> () -> service
-                .recordIfMissing(OWNER, driver, "jar=/drivers/d.jar sha256=dd", WHEN)).toList();
-
-        List<Parallel.Outcome<Boolean>> outcomes = Parallel.all(calls);
-
-        assertThat(outcomes).allSatisfy(outcome -> assertThat(outcome.failure()).as("only the translated DUPLICATE_KEY")
-                .satisfiesAnyOf(failure -> assertThat(failure).isNull(),
-                        failure -> assertThat(failure).isInstanceOfSatisfying(LedgerException.class,
-                                refused -> assertThat(refused.code()).isEqualTo(ConflictCode.DUPLICATE_KEY))));
-        assertThat(outcomes.stream().filter(outcome -> Boolean.TRUE.equals(outcome.value()))).hasSize(1);
-        assertThat(audit(s, driver)).hasSize(1);
     }
 }

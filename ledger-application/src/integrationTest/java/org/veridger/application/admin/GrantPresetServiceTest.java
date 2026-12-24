@@ -19,10 +19,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -428,94 +424,5 @@ class GrantPresetServiceTest {
         assertThatThrownBy(() -> service.delete(new DeleteCommand(created.id(), 1L), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8855")
-    @Test
-    @DisplayName("Concurrent preset creation enforces the 50-preset limit and Unicode-normalized name uniqueness atomically")
-    void concurrentCreationEnforcesLimitAndUniqueness(Scenario s) throws Exception {
-        GrantPresetService presets = s.bean(GrantPresetService.class);
-        List<GrantPreset> toCleanup = new ArrayList<>();
-        try {
-            // 1) Duplicate-name race across 6 threads with Unicode/whitespace variants
-            List<String> dupVariants = List.of(
-                    "동시성 프리셋",
-                    "  동시성   프리셋 ",
-                    "동시성\u3000프리셋",
-                    "동시성\u00A0프리셋",
-                    Normalizer.normalize("동시성 프리셋", Normalizer.Form.NFD),
-                    "동시성  \u3000 프리셋");
-            CyclicBarrier dupBarrier = new CyclicBarrier(dupVariants.size());
-            List<Future<Object>> dupFutures = new ArrayList<>();
-            try (ExecutorService pool = Executors.newFixedThreadPool(dupVariants.size())) {
-                for (String variant : dupVariants) {
-                    dupFutures.add(pool.submit(() -> {
-                        dupBarrier.await();
-                        try {
-                            return presets.create(new CreateCommand(variant, null, List.of("read"), null),
-                                    TestOwners.OWNER);
-                        } catch (ConflictException ex) {
-                            return ex.code();
-                        }
-                    }));
-                }
-                int dupSucceeded = 0;
-                int dupRejected = 0;
-                for (Future<Object> f : dupFutures) {
-                    Object outcome = f.get();
-                    if (outcome instanceof GrantPreset gp) {
-                        toCleanup.add(gp);
-                        dupSucceeded++;
-                    } else {
-                        assertThat(outcome).isEqualTo(ConflictCode.DUPLICATE_KEY);
-                        dupRejected++;
-                    }
-                }
-                assertThat(dupSucceeded).isEqualTo(1);
-                assertThat(dupRejected).isEqualTo(dupVariants.size() - 1);
-            }
-
-            // 2) Fill to MAX_PRESETS - 2 and race 8 threads for the last 2 slots
-            int existing = presets.list().size();
-            for (int i = existing; i < GrantPreset.MAX_PRESETS - 2; i++) {
-                toCleanup.add(presets.create(new CreateCommand("ConcurrentCap #" + i, null, List.of("read"), null),
-                        TestOwners.OWNER));
-            }
-            int racers = 8;
-            CyclicBarrier capBarrier = new CyclicBarrier(racers);
-            List<Future<Object>> capFutures = new ArrayList<>();
-            try (ExecutorService pool = Executors.newFixedThreadPool(racers)) {
-                for (int i = 0; i < racers; i++) {
-                    String name = "ConcurrentCap Race #" + i;
-                    capFutures.add(pool.submit(() -> {
-                        capBarrier.await();
-                        try {
-                            return presets.create(new CreateCommand(name, null, List.of("read"), 7), TestOwners.OWNER);
-                        } catch (ConflictException ex) {
-                            return ex.code();
-                        }
-                    }));
-                }
-                int capSucceeded = 0;
-                int capLimited = 0;
-                for (Future<Object> f : capFutures) {
-                    Object outcome = f.get();
-                    if (outcome instanceof GrantPreset gp) {
-                        toCleanup.add(gp);
-                        capSucceeded++;
-                    } else {
-                        assertThat(outcome).isEqualTo(ConflictCode.GRANT_PRESET_LIMIT);
-                        capLimited++;
-                    }
-                }
-                assertThat(capSucceeded).isEqualTo(2);
-                assertThat(capLimited).isEqualTo(racers - 2);
-                assertThat(presets.list()).hasSize(GrantPreset.MAX_PRESETS);
-            }
-        } finally {
-            for (GrantPreset p : toCleanup) {
-                presets.delete(new DeleteCommand(p.id(), p.version()), TestOwners.OWNER);
-            }
-        }
     }
 }

@@ -34,7 +34,6 @@ import org.veridger.application.workrule.WorkRuleModels.RuleItemView;
 import org.veridger.application.workrule.WorkRuleModels.RuleNotice;
 import org.veridger.application.workrule.WorkRuleModels.RuleViolationView;
 import org.veridger.application.workrule.WorkRuleModels.RulesSnapshot;
-import org.veridger.application.write.BatchService;
 import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
@@ -356,15 +355,14 @@ class WorkRuleReadBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8892")
     @Test
-    @DisplayName("ruleCheckTable covers PASS/NA/STALE_VER/WAIVED/MISSING/empty-required and WorkRuleCheckGate supports batch waivers")
-    void ruleCheckTableMatrixAndBatchWaiver(Scenario s) {
+    @DisplayName("ruleCheckTable covers PASS/NA/STALE_VER/WAIVED/MISSING/empty-required, and the owner's completion at the console waives the unchecked rules with a reason and is RULES_UNCHECKED without one")
+    void ruleCheckTableMatrixAndConsoleWaiver(Scenario s) {
         s.requireVerification();
         WorkRuleCheckGate checkGate = s.bean(WorkRuleCheckGate.class);
         ProjectAttributeService attrs = s.bean(ProjectAttributeService.class);
         SaveService saves = s.bean(SaveService.class);
         TransitionService transitions = s.bean(TransitionService.class);
         RecordVerificationService verifications = s.bean(RecordVerificationService.class);
-        BatchService batch = s.bean(BatchService.class);
 
         // Check gate status when enforce == NONE and when enforce == CHECK at rev 0
         assertThat(checkGate.status(HistoryEntity.TASK, "T-1", ProjectId.of(s.projectId())).enforced()).isFalse();

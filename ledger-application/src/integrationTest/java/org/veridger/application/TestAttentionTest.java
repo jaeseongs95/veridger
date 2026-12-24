@@ -106,7 +106,7 @@ class TestAttentionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8721")
     @Test
-    @DisplayName("TCM-APP-13: an issue or task that the owner completed without its cases met is in the queue until a reviewer verifies it or it moves again; one completed with its scope met is not, and failures known at the completion are not a failure after it")
+    @DisplayName("TCM-APP-13: an issue or task that the owner completed without its cases met is in the queue, and leaves it when a reviewer verifies it or sends it back; a task completed with its scope met is not in it, and failures known at the completion are not a failure after it")
     void waivedCompletions(Scenario s) {
         TestRuns.enable(s, MILESTONE);
         TestRuns.sync(s, MILESTONE, "a::one", "a::two");
@@ -135,6 +135,9 @@ class TestAttentionTest {
         verify(s, waivedTask);
         assertThat(queue(s, "DONE_TESTS_WAIVED")).isEmpty();
         assertThat(queue(s, "RESOLVED_TESTS_WAIVED")).containsExactly(waivedIssue);
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER,
+                s.move("issue", waivedIssue, s.issue(waivedIssue).version(), "OPEN", Scenario.EVIDENCE)));
+        assertThat(queue(s, "RESOLVED_TESTS_WAIVED")).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8722")
@@ -274,7 +277,7 @@ class TestAttentionTest {
         String legacyId = s.code() + "-TC-000777";
         s.ctx().jdbc().sql("UPDATE test_case SET prior_id = ? WHERE project_id = ? AND id = ?")
                 .params(legacyId, s.projectId(), caseA).update();
-        // the id comes from the counter, as every history id does: the ids of the shared database stay gapless (SVC-IDS-13)
+        // the id comes from the counter, as every history id does, so no other write gets the same one
         long nextHistId = s.bean(IdAllocator.class).next(Counter.HISTORY);
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, entity, entity_id, op, changes, reason, author_id, login, actor_assurance,

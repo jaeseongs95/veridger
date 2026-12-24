@@ -3,25 +3,23 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.application.support.LockRow.lockedWhileWaitingFor;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
@@ -34,6 +32,8 @@ import org.veridger.application.gate.WriteGate;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.LockRow;
+import org.veridger.application.support.MergeFixture;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
@@ -46,7 +46,6 @@ import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
@@ -55,9 +54,9 @@ import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * SVC-LOCK-01 to SVC-LOCK-03: the order of the locks around the session grants, made deterministic by the lock of the database
- * (a second connection holds one row, the statement under test is waited for, and the rows it holds are read from a third
- * connection) and not by the clock. No test mocks a lock order and none retries a deadlock.
+ * SVC-LOCK-01 and SVC-LOCK-02: the order of the locks of the writes and of the session grants, made deterministic by the lock of
+ * the database (a second connection holds one row, the statement under test is waited for, and the rows it holds are read from a
+ * third connection) and not by the clock. No test mocks a lock order and none retries a deadlock.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -91,34 +90,15 @@ class GrantLockOrderTest {
     }
 
     /** A new author with a live grant of every scope of {@link #SCOPES} on every project, and those rows in lock order. */
-    private record Grants(String author, List<String> projects, List<Row> rowsInLockOrder) {
+    private record Grants(String author, List<String> projects, List<LockRow> rowsInLockOrder) {
     }
 
-    /** A row by the table and the column that name it. */
-    private record Row(String table, String column, Object value) {
-
-        static Row of(String table, Object id) {
-            return new Row(table, "id", id);
-        }
-
-        /** The live grant of this scope that the author holds on the project. */
-        static Row grant(Scenario s, String author, String project, Scope scope) {
-            return of("session_grant", s.ctx().jdbc().sql("SELECT id FROM session_grant WHERE author_id = :author "
-                    + "AND project_id = :project AND grant_scope = :scope AND revoked_at IS NULL")
-                    .param("author", author).param("project", project).param("scope", scope.name())
-                    .query(Long.class).single());
-        }
-
-        int lock(Scenario s) {
-            return s.ctx().jdbc().sql("UPDATE " + table + " SET " + column + " = " + column + " WHERE " + column
-                    + " = :value").param("value", value).update();
-        }
-
-        /** Whether another connection holds the row. */
-        boolean locked(Scenario s) {
-            return s.ctx().jdbc().sql("SELECT 1 FROM " + table + " WHERE " + column + " = :value FOR UPDATE SKIP LOCKED")
-                    .param("value", value).query(Integer.class).list().isEmpty();
-        }
+    /** The live grant of this scope that the author holds on the project. */
+    private static LockRow liveGrant(Scenario s, String author, String project, Scope scope) {
+        return LockRow.of("session_grant", s.ctx().jdbc().sql("SELECT id FROM session_grant WHERE author_id = :author "
+                + "AND project_id = :project AND grant_scope = :scope AND revoked_at IS NULL")
+                .param("author", author).param("project", project).param("scope", scope.name())
+                .query(Long.class).single());
     }
 
     private static Grants granted(Scenario s, List<String> projects) {
@@ -131,28 +111,7 @@ class GrantLockOrderTest {
                     TestOwners.OWNER);
         }
         return new Grants(author, projects, projects.stream()
-                .flatMap(project -> SCOPES.stream().map(scope -> Row.grant(s, author, project, scope))).toList());
-    }
-
-    /**
-     * Starts {@code operation}, makes it wait for the row {@code rows.get(heldIndex)} that a second connection holds, and returns
-     * the rows that are locked at that moment (read from a third connection with SKIP LOCKED, which skips a row that is
-     * locked): the held row and the rows the operation locked before it came to the held one. The operation ends after the
-     * second connection commits.
-     */
-    private static List<Row> lockedWhileWaitingFor(Scenario s, List<Row> rows, int heldIndex, Runnable operation)
-            throws Exception {
-        HeldTransaction<Integer> holder = HeldTransaction.start(s.ctx(), () -> rows.get(heldIndex).lock(s));
-        int holderPid = holder.awaitHeld();
-        Future<?> running = Parallel.start(() -> {
-            operation.run();
-            return Boolean.TRUE;
-        });
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid);
-        List<Row> locked = Objects.requireNonNull(s.ctx().tx(() -> rows.stream().filter(row -> row.locked(s)).toList()));
-        assertThat(holder.release()).as("rows the second connection held").isOne();
-        running.get(60, TimeUnit.SECONDS);
-        return locked;
+                .flatMap(project -> SCOPES.stream().map(scope -> liveGrant(s, author, project, scope))).toList());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8271")
@@ -194,7 +153,7 @@ class GrantLockOrderTest {
     }
 
     /** The number row that every write to a record takes last. */
-    private static final Row HISTORY_NUMBER = new Row("id_counter", "name", Counter.HISTORY.name());
+    private static final LockRow HISTORY_NUMBER = new LockRow("id_counter", "name", Counter.HISTORY.name());
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10084")
     @Test
@@ -212,16 +171,16 @@ class GrantLockOrderTest {
         String spec = s.newSpec("spec").id();
         String criterion = s.newCriterion("1", "one", "criterion").id();
 
-        List<Row> rows = new ArrayList<>();
-        projects.forEach(id -> rows.add(Row.of("project", id)));
-        issues.forEach(id -> rows.add(Row.of("issue", id)));
-        rows.add(Row.of("spec", spec));
-        tasks.forEach(id -> rows.add(Row.of("task", id)));
-        rows.add(Row.of("milestone_criterion", criterion));
+        List<LockRow> rows = new ArrayList<>();
+        projects.forEach(id -> rows.add(LockRow.of("project", id)));
+        issues.forEach(id -> rows.add(LockRow.of("issue", id)));
+        rows.add(LockRow.of("spec", spec));
+        tasks.forEach(id -> rows.add(LockRow.of("task", id)));
+        rows.add(LockRow.of("milestone_criterion", criterion));
         for (String project : projects) {
             List<Scope> scopes = project.equals(other) ? List.of(Scope.ISSUE_UPDATE, Scope.TASK_UPDATE)
                     : List.of(Scope.CRITERION_UPDATE, Scope.ISSUE_UPDATE, Scope.SPEC_UPDATE, Scope.TASK_UPDATE);
-            scopes.forEach(scope -> rows.add(Row.grant(s, author, project, scope)));
+            scopes.forEach(scope -> rows.add(liveGrant(s, author, project, scope)));
         }
         rows.add(HISTORY_NUMBER);
 
@@ -298,14 +257,69 @@ class GrantLockOrderTest {
                 List.of(TestRuns.rule(s, "issue", issue, null, "TAG", "a")));
         s.deliverOpen(issue);
         String milestoneId = s.bean(MilestoneRepository.class).find(s.projectId(), milestone).orElseThrow().id();
-        List<Row> rows = List.of(Row.of("issue", issue), Row.grant(s, Scenario.AUTHOR, s.projectId(), write.scope),
-                new Row("test_ms_summary", "milestone_id", milestoneId), HISTORY_NUMBER);
+        List<LockRow> rows = List.of(LockRow.of("issue", issue), liveGrant(s, Scenario.AUTHOR, s.projectId(), write.scope),
+                new LockRow("test_ms_summary", "milestone_id", milestoneId), HISTORY_NUMBER);
 
         assertThat(lockedWhileWaitingFor(s, rows, 1, write.on(s, issue)))
                 .containsExactlyElementsOf(rows.subList(0, 2));
     }
 
-    private static final List<String> COUNTERS = List.of(Counter.OWNER_AUDIT.name(), Counter.SESSION_GRANT.name());
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8545")
+    @Test
+    @DisplayName("a grant of several scopes closes the live grants of these scopes in the order of the locks, and answers the numbers of the new ones in the order in which the scopes were asked for")
+    void aGrantClosesTheLiveGrantsInTheOrderOfTheLocks(Scenario s) throws Exception {
+        Grants live = granted(s, List.of(s.projectId()));
+        List<Scope> asked = SCOPES.reversed();
+        GrantCommand command = new GrantCommand(live.author(), s.projectId(), asked.stream().map(Scope::token).toList(),
+                null, null);
+        List<Long> issued = new ArrayList<>();
+
+        assertThat(lockedWhileWaitingFor(s, live.rowsInLockOrder(), 1,
+                () -> issued.addAll(s.bean(GrantService.class).grant(command, TestOwners.OWNER))))
+                .as("the grant waits for the second row of the lock order, so it holds the first one")
+                .containsExactlyElementsOf(live.rowsInLockOrder());
+        assertThat(asked.stream().map(scope -> liveGrant(s, live.author(), s.projectId(), scope).value()).toList())
+                .as("the live grant of each scope, in the order asked for").isEqualTo(issued);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10089")
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("a merge locks the issue whose number comes first before the other one, whichever of the two is merged into the other")
+    void aMergeLocksTheIssueOfTheFirstNumberFirst(boolean firstIsMerged, Scenario s) throws Exception {
+        String first = s.newIssue("first").id();
+        String second = s.newIssue("second").id();
+        List<LockRow> rows = List.of(LockRow.of("issue", first), LockRow.of("issue", second));
+
+        // a merge that took the second issue first would wait here with the first one still free
+        assertThat(lockedWhileWaitingFor(s, rows, 1, () -> MergeFixture.merge(s, firstIsMerged ? first : second, 1,
+                firstIsMerged ? second : first)))
+                .containsExactlyElementsOf(rows);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10090")
+    @ParameterizedTest
+    @ValueSource(strings = {"spec", "task"})
+    @DisplayName("an edit that moves a specification or a task to another project locks the two projects in the one order, whichever of them it leaves")
+    void aMoveLocksTheTwoProjectsInTheOneOrder(String entity, Scenario s) throws Exception {
+        String other = s.otherProject();
+        s.grant(Scenario.AUTHOR, other, "spec", "task");
+        List<String> projects = Stream.of(s.projectId(), other).sorted().toList();
+        List<LockRow> rows = projects.stream().map(id -> LockRow.of("project", id)).toList();
+        SaveService save = s.bean(SaveService.class);
+
+        for (List<String> move : List.of(projects, projects.reversed())) {
+            // only a record with an id of free text moves: an id that the server issued names its project
+            Map<String, String> fields = "spec".equals(entity) ? s.specFields("movable") : s.taskFields("movable");
+            fields.put("project_id", move.getFirst());
+            String id = save.save(Scenario.AUTHOR, s.create(entity, "movable-" + entity + "-" + suffix(), fields)).id();
+
+            // a move that took the second project first would wait here with the first one still free
+            assertThat(lockedWhileWaitingFor(s, rows, 1, () -> save.save(Scenario.AUTHOR,
+                    s.edit(entity, id, 1, Map.of("project_id", move.getLast())))))
+                    .as("from %s to %s", move.getFirst(), move.getLast()).containsExactlyElementsOf(rows);
+        }
+    }
 
     private static Runnable directGrant(Scenario s) {
         String author = "claude:wk" + suffix();
@@ -314,74 +328,16 @@ class GrantLockOrderTest {
         return () -> grants.grant(command, TestOwners.OWNER);
     }
 
-    /**
-     * The first step of every grant: the project row, pinned as {@code GrantService.issueAll} pins it, and held until the
-     * test lets go; then, like the same grant, it takes the number of the owner's audit row ({@code takesAuditNumber}).
-     */
-    private static Future<?> projectHolder(Scenario s, CountDownLatch pinned, AtomicInteger pid, CountDownLatch go,
-            boolean takesAuditNumber) {
-        return Parallel.start(() -> s.ctx().tx(() -> {
-            s.ctx().jdbc().sql("UPDATE project SET version = version WHERE id = :project")
-                    .param("project", s.projectId()).update();
-            pid.set(LockWaits.backendPid(s.ctx().jdbc()));
-            pinned.countDown();
-            try {
-                if (!go.await(60, TimeUnit.SECONDS)) {
-                    throw new IllegalStateException("the holder of the project was not released");
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("interrupted while the project was held", interrupted);
-            }
-            return takesAuditNumber ? s.bean(IdAllocator.class).next(Counter.OWNER_AUDIT) : 0L;
-        }));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8272")
     @Test
     @DisplayName("SVC-LOCK-02: a grant holds no counter row of the owner while it waits for the project row: project, then grant rows, then numbers")
     void lock02_grantHoldsNoNumberWhileItWaitsForTheProject(Scenario s) throws Exception {
-        Runnable grantCall = directGrant(s);
-        CountDownLatch pinned = new CountDownLatch(1);
-        CountDownLatch go = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<?> holder = projectHolder(s, pinned, holderPid, go, false);
-        assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
-        Future<?> running = Parallel.start(() -> {
-            grantCall.run();
-            return Boolean.TRUE;
-        });
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid.get());
+        List<LockRow> rows = List.of(LockRow.of("project", s.projectId()),
+                new LockRow("id_counter", "name", Counter.OWNER_AUDIT.name()),
+                new LockRow("id_counter", "name", Counter.SESSION_GRANT.name()));
 
-        List<@Nullable String> free = Objects.requireNonNull(s.ctx().tx(() -> s.ctx().jdbc()
-                .sql("SELECT name FROM id_counter WHERE name IN (:names) FOR UPDATE SKIP LOCKED")
-                .param("names", COUNTERS).query(String.class).list()));
-        go.countDown();
-        assertThat(free).as("a grant that waits for the project row holds no number row")
-                .containsExactlyInAnyOrderElementsOf(COUNTERS);
-        holder.get(60, TimeUnit.SECONDS);
-        running.get(60, TimeUnit.SECONDS);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8273")
-    @Test
-    @DisplayName("SVC-LOCK-03: two grants contending on project and owner audit counters never deadlock")
-    void lock03_concurrentGrantsNeverDeadlock(Scenario s) throws Exception {
-        Runnable grantCall = directGrant(s);
-        CountDownLatch pinned = new CountDownLatch(1);
-        CountDownLatch go = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<?> holder = projectHolder(s, pinned, holderPid, go, true);
-        assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
-        Future<?> running = Parallel.start(() -> {
-            grantCall.run();
-            return Boolean.TRUE;
-        });
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid.get());
-        go.countDown();
-        holder.get(60, TimeUnit.SECONDS);
-        running.get(60, TimeUnit.SECONDS);
-        assertThat(running.isDone() && holder.isDone()).isTrue();
+        assertThat(lockedWhileWaitingFor(s, rows, 0, directGrant(s)))
+                .as("a grant that waits for the project row holds no number row").containsExactly(rows.getFirst());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8274")

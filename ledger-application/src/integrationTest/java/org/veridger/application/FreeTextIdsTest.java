@@ -4,14 +4,13 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.veridger.apptest.Refusals.failedWith;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.Callable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,9 +27,8 @@ import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.ListService;
 import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.support.Expect;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Parallel;
-import org.veridger.application.support.Parallel.Outcome;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
@@ -122,50 +120,26 @@ class FreeTextIdsTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8232")
-    @Test
-    @DisplayName("two creates at the same moment that differ only in case (in two projects, so the write gate does not serialise them): exactly one succeeds, the other is DUPLICATE_KEY, one row stays, no raw exception reaches the caller")
-    void id05_race(Scenario s) {
+    @ParameterizedTest
+    @ValueSource(strings = {"task", "spec", "criterion"})
+    @DisplayName("a create whose id, in other letters, a create in another project has written and not committed waits for that one, and is then DUPLICATE_KEY with the id it gave")
+    void id05_aCreateWaitsForTheUncommittedOneOfItsId(String entity, Scenario s) throws Exception {
         String other = s.otherProject();
-        s.ensureMilestone("r");
         s.bean(MilestoneService.class).add(other, "r", null);
+        s.ensureMilestone("r");
         String second = "claude:reh3-" + Scenario.uuid().substring(0, 8);
-        s.grant(second, other, "task");
-        SaveService save = s.bean(SaveService.class);
-        for (int round = 0; round < 20; round++) {
-            int i = round;
-            String task = s.code() + ":R" + i;
-            String criterion = s.code() + ":RC" + i;
-            String exactTwice = s.code() + ":X" + i;
-            List<Callable<SaveResult>> calls = new ArrayList<>();
-            calls.add(() -> save.save(Scenario.AUTHOR, s.create("task", task, s.taskFields("one"))));
-            calls.add(() -> save.save(second, s.create("task", task.toLowerCase(Locale.ROOT),
-                    inProject(s.taskFields("two"), other))));
-            calls.add(() -> save.save(Scenario.AUTHOR, s.create("criterion", criterion,
-                    s.criterionFields("r", "a" + i))));
-            calls.add(() -> save.save(second, s.create("criterion", criterionLower(criterion),
-                    inProject(s.criterionFields("r", "b" + i), other))));
-            calls.add(() -> save.save(Scenario.AUTHOR, s.create("task", exactTwice, s.taskFields("x1"))));
-            calls.add(() -> save.save(second, s.create("task", exactTwice, inProject(s.taskFields("x2"), other))));
+        s.grant(second, other, "task", "spec");
+        Map<String, String> fields = Map.of("task", s.taskFields("t"), "spec", s.specFields("t"), "criterion",
+                s.criterionFields("r", "c")).get(entity);
+        String given = s.code() + ":mixedcase";
+        SaveService saves = s.bean(SaveService.class);
 
-            List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
-
-            for (int pair = 0; pair < 6; pair += 2) {
-                Outcome<SaveResult> a = outcomes.get(pair);
-                Outcome<SaveResult> b = outcomes.get(pair + 1);
-                assertThat(a.succeeded() ^ b.succeeded()).as("exactly one of pair %s of round %s", pair / 2, i).isTrue();
-                Throwable failure = a.succeeded() ? b.failure() : a.failure();
-                assertThat(failure).isInstanceOf(LedgerException.class);
-                assertThat(((LedgerException) failure).code()).isEqualTo(ConflictCode.DUPLICATE_KEY);
-            }
-            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id_key = ?").param(task.toUpperCase(Locale.ROOT)).query(Long.class).single()).isEqualTo(1);
-            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_criterion WHERE id_key = ?").param(criterion.toUpperCase(Locale.ROOT)).query(Long.class).single()).isEqualTo(1);
-            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id_key = ?").param(exactTwice.toUpperCase(Locale.ROOT)).query(Long.class).single())
-                    .isEqualTo(1);
-        }
-    }
-
-    private static String criterionLower(String value) {
-        return value.toLowerCase(Locale.ROOT);
+        // the second create reads no record of the id, so the unique key of the table decides
+        HeldTransaction<String> first = HeldTransaction.start(s.ctx(),
+                () -> create(s, entity, s.code() + ":MixedCase", fields));
+        assertThat(first.commitBefore(() -> catchThrowable(() -> saves.save(second,
+                s.create(entity, given, inProject(fields, other))))))
+                .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, entity + " " + given));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8233")
