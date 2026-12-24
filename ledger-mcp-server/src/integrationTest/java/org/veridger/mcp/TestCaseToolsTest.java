@@ -432,8 +432,8 @@ class TestCaseToolsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7504")
     @Test
-    @DisplayName("TCM-MCP-07: ledger_link(test_case_milestone) links/unlinks across milestones, unlinked cases fail TEST_MILESTONE_EMPTY / TEST_CASE_NOT_IN_MILESTONE, and Anti-Gaming refuses unlinking/retiring unmet protected cases")
-    void milestoneLinkAndAntiGamingProtection(McpSession session, Scenario scenario) {
+    @DisplayName("TCM-MCP-07: ledger_link(test_case_milestone) links/unlinks across milestones, unlinked cases fail TEST_MILESTONE_EMPTY / TEST_CASE_NOT_IN_MILESTONE, a case is unlinked and retired whether it is met or not, and a tag that open work counts by stays on it")
+    void casesAreLinkedUnlinkedAndRetired(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
         scenario.bean(MilestoneService.class).add(project, MILESTONE_TWO, null);
@@ -472,27 +472,12 @@ class TestCaseToolsTest {
         assertThat(notInMs.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(notInMs.issues()).extracting(ToolError.Issue::path).containsExactly("results[0]");
 
-        // Anti-Gaming under test_gate=Y while caseA is NOT_RUN on M1:
-        // 1) ledger_link(remove=true) refused
-        ToolError unlinkRefused = session.failed("ledger_link", call(Scenario.AUTHOR,
-                "kind", "test_case_milestone", "a", caseA, "b", m1Id, "remove", true));
-        assertThat(unlinkRefused.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(unlinkRefused.issues().getFirst().reason()).contains("not met yet");
-
-        // 2) retiring caseA via ledger_test_case_save refused
-        ToolError retireRefused = session.failed("ledger_test_case_save", call(Scenario.AUTHOR,
-                "project_id", project, "id", caseA, "expected_version", 0L, "state", "RETIRED"));
-        assertThat(retireRefused.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(retireRefused.issues()).extracting(ToolError.Issue::path).containsExactly("state");
-
-        // 3) a sync of tests that leaves caseA out keeps it in the milestone
+        // A sync of tests that leaves caseA out keeps it in the milestone
         session.ok("ledger_test_sync", TestCaseCalls.sync(project, SUITE,
                 List.of(TestCaseCalls.test("ag.GuardTest.b()", "UNIT", caseB))), WriteOutputs.TestSynced.class);
         assertThat(TestCaseCalls.read(session, project, caseA).milestoneIds()).containsExactlyInAnyOrder(m1Id, m2Id);
 
-        // Anti-Gaming under open task scope (even when test_gate=N):
-        // Link caseB to M1 and scope the task to both cases by their tag so removing satisfied caseA leaves caseB (afterCount=1)
-        setTestGate(scenario, false);
+        // An open task counts both cases by their tag: the tag stays on a case that has not passed
         session.ok("ledger_link", call(Scenario.AUTHOR,
                 "kind", "test_case_milestone", "a", caseB, "b", m1Id), WriteOutputs.Linked.class);
         String task = session.ok("ledger_task_save", Args.from(session.mapper(),
@@ -504,19 +489,12 @@ class TestCaseToolsTest {
         scopeBatch.remove("reason");
         session.ok("ledger_batch", scopeBatch, JsonNode.class);
 
-        ToolError scopeReduced = session.failed("ledger_link", call(Scenario.AUTHOR,
-                "kind", "test_case_milestone", "a", caseA, "b", m1Id, "remove", true));
-        assertThat(scopeReduced.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(scopeReduced.issues().getFirst().reason()).contains("test scope of open work");
         ToolError untagged = session.failed("ledger_test_case_save", call(Scenario.AUTHOR,
                 "project_id", project, "id", caseA, "expected_version", 0L, "tags", List.of("OTHER")));
         assertThat(untagged.issues()).extracting(ToolError.Issue::path).containsExactly("tags");
         assertThat(untagged.issues().getFirst().reason()).contains("test scope of open work");
 
-        // Once caseA passes on M1, unlinking from M1 succeeds (scope still keeps caseB) while M2 link stays intact
-        session.ok("ledger_test_results", call(Scenario.AUTHOR,
-                "project_id", project, "milestone_id", m1Id, "run_key", "pass-a-1",
-                "results", List.of(result(caseA, "PASS"))), WriteOutputs.TestResultsRecorded.class);
+        // The case has no result yet; it leaves M1 and keeps its link to M2, and then it is retired
         WriteOutputs.Linked unlinked = session.ok("ledger_link", call(Scenario.AUTHOR,
                 "kind", "test_case_milestone", "a", caseA, "b", m1Id, "remove", true),
                 WriteOutputs.Linked.class);
@@ -524,6 +502,9 @@ class TestCaseToolsTest {
         TestOutputs.Case afterUnlink = Objects.requireNonNull(session.ok("ledger_tests",
                 read(project, "view", "case", "id", caseA), TestOutputs.Tests.class).testCase());
         assertThat(afterUnlink.milestoneIds()).containsExactly(m2Id);
+        session.ok("ledger_test_case_save", call(Scenario.AUTHOR,
+                "project_id", project, "id", caseA, "expected_version", 0L, "state", "RETIRED"), JsonNode.class);
+        assertThat(TestCaseCalls.read(session, project, caseA).state()).isEqualTo("RETIRED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9677")

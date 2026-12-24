@@ -442,15 +442,6 @@
     color: var(--text-secondary);
   }
 
-  .version-project-filter .filter-grid {
-    align-items: flex-end;
-  }
-
-  .version-project-filter .filter-grid .filter-field {
-    flex: 1 1 12rem;
-    max-width: 24rem;
-  }
-
   .issues-filters .filter-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));

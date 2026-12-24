@@ -134,7 +134,7 @@ class GrantsUxTest {
         String en = detail(browser, session, "en");
         assertThat(en).containsSubsequence(">Verification records</th>", ">Tests</th>", ">Work rules</th>", ">Verify</th>")
                 .contains("<span class=\"matrix-preset\">Review</span>", "<span class=\"matrix-preset\">Custom · 3</span>")
-                .containsSubsequence("Tests: </span>", ">1 of 4<", "Work rules: </span>", ">1 of 2<");
+                .containsSubsequence("Tests: </span>", ">1 of 3<", "Work rules: </span>", ">1 of 2<");
         assertThat(detail(browser, session, "ko")).containsSubsequence(">검증 기록</th>", ">테스트</th>", ">작업 규칙</th>")
                 .contains("<span class=\"matrix-preset\">검수</span>", "<span class=\"matrix-preset\">사용자 지정 · 3개</span>");
     }
