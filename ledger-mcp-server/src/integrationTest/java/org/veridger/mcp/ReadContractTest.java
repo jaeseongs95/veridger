@@ -232,10 +232,12 @@ class ReadContractTest {
         String otherId = scenario.projectId() + "-spare";
         service.add(new ProjectCommand(otherId, code + "X", "Another project", "Sennard documentation"),
                 TestOwners.OWNER);
+        // an author of its own: a cursor holds for the projects its author may read, and other classes give the common author more
+        String reader = "claude:catalog-" + scenario.projectId();
         var grants = scenario.bean(GrantService.class);
-        grants.grant(new GrantCommand(Scenario.AUTHOR, id, List.of("read"), null, null), TestOwners.OWNER);
-        grants.grant(new GrantCommand(Scenario.AUTHOR, otherId, List.of("read"), null, null), TestOwners.OWNER);
-        var filter = Args.of().with("project", id).with("display_name", "sEnNaRd").with("include_milestones", true);
+        grants.grant(new GrantCommand(reader, id, List.of("read"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(reader, otherId, List.of("read"), null, null), TestOwners.OWNER);
+        var filter = Args.of().with("_hostAttestation", reader).with("project", id).with("display_name", "sEnNaRd").with("include_milestones", true);
         var response = session.call("ledger_projects", filter);
         assertThat(response.isError()).isFalse();
         assertThat(session.readItems(response, ReadOutputs.ProjectRow.class).items())
@@ -248,7 +250,7 @@ class ReadContractTest {
                 });
         assertThat(session.readItems(session.call("ledger_projects", filter.with("display_name", "Old name")),
                 ReadOutputs.ProjectRow.class).items()).isEmpty();
-        var paged = Args.of().with("display_name", "sennard").with("max_rows", 1);
+        var paged = Args.of().with("_hostAttestation", reader).with("display_name", "sennard").with("max_rows", 1);
         var first = session.readItems(session.call("ledger_projects", paged), ReadOutputs.ProjectRow.class);
         assertThat(first.items()).extracting(ReadOutputs.ProjectRow::id).containsExactly(id);
         assertThat(first.truncated()).isTrue();
