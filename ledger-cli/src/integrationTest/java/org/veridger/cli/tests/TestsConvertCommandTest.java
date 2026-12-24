@@ -37,6 +37,7 @@ import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.application.tests.ingest.XmlCaseMerger;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.SwappedFile;
 import org.veridger.testing.DirectoryLinks;
 
@@ -55,6 +56,11 @@ class TestsConvertCommandTest {
 
     private Outcome run(Cli cli, RecordingOutput output, String... args) {
         return cli.run(tmp.resolve("secrets"), null, output, args);
+    }
+
+    /** A further line, or one that is refused: it needs no start of the application of its own. */
+    private static Outcome run(OpenCli program, RecordingOutput output, String... args) {
+        return program.run(output, args);
     }
 
     private Path write(String name, String text) throws Exception {
@@ -136,7 +142,7 @@ class TestsConvertCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9730")
     @Test
     @DisplayName("TCM-CLI-02 the command writes results only, so --manifest, --framework and --default-kind are unknown; without --out nothing is written, and the first numbers and the count of tests without one are printed")
-    void resultsOnlyAndPreview(Cli cli) throws Exception {
+    void resultsOnlyAndPreview(OpenCli program) throws Exception {
         Path xml = write("junit.xml", """
                 <testsuites><testsuite name="Cart">
                   %s
@@ -145,7 +151,7 @@ class TestsConvertCommandTest {
                 """.formatted(numbered("classname=\"Cart\" name=\"totals\"", "SHOP-TC-UNIT-0001", "")));
         for (String removed : List.of("--manifest", "--framework=jest", "--default-kind=E2E")) {
             Path out = tmp.resolve("removed.ndjson");
-            assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), removed, "--out=" + out).exitCode())
+            assertThat(run(program, new RecordingOutput(), "tests-convert", xml.toString(), removed, "--out=" + out).exitCode())
                     .as(removed).isEqualTo(ExitStatus.USAGE.code());
             assertThat(out).doesNotExist();
         }
@@ -153,7 +159,7 @@ class TestsConvertCommandTest {
         RecordingOutput preview = new RecordingOutput();
         try (var before = Files.list(tmp)) {
             long files = before.count();
-            assertThat(run(cli, preview, "tests-convert", xml.toString()).exitCode()).isZero();
+            assertThat(run(program, preview, "tests-convert", xml.toString()).exitCode()).isZero();
             try (var after = Files.list(tmp)) {
                 assertThat(after.count()).isEqualTo(files);
             }
@@ -165,21 +171,21 @@ class TestsConvertCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9731")
     @Test
     @DisplayName("a report without a number is counted, but there is nothing to write; a wrong number, suite or variant is refused")
-    void reportsWithoutUsableNumbers(Cli cli) throws Exception {
+    void reportsWithoutUsableNumbers(OpenCli program) throws Exception {
         Path none = write("none.xml", "<testsuite><testcase name=\"t\"/></testsuite>");
         Path wrong = write("wrong.xml", "<testsuite>" + numbered("name=\"t\"", "SHOP-TC-1", "") + "</testsuite>");
         Path out = tmp.resolve("out.ndjson");
 
         RecordingOutput counted = new RecordingOutput();
-        assertThat(run(cli, counted, "tests-convert", none.toString()).exitCode()).isZero();
+        assertThat(run(program, counted, "tests-convert", none.toString()).exitCode()).isZero();
         assertThat(counted.info()).contains("\"tests\":1", "\"unnumbered\":1", "\"cases\":0");
-        Outcome nothing = run(cli, new RecordingOutput(), "tests-convert", none.toString(), "--out=" + out);
+        Outcome nothing = run(program, new RecordingOutput(), "tests-convert", none.toString(), "--out=" + out);
         assertThat(nothing.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(nothing.refusal().orElseThrow().arguments().get(1)).contains("veridger.case_id");
-        assertThat(run(cli, new RecordingOutput(), "tests-convert", wrong.toString()).refusal().orElseThrow().arguments().get(1))
+        assertThat(run(program, new RecordingOutput(), "tests-convert", wrong.toString()).refusal().orElseThrow().arguments().get(1))
                 .contains("test case number");
         for (String option : List.of("--suite=a b", "--variant=.x")) {
-            assertThat(run(cli, new RecordingOutput(), "tests-convert", none.toString(), option).code()).as(option)
+            assertThat(run(program, new RecordingOutput(), "tests-convert", none.toString(), option).code()).as(option)
                     .contains(ErrorCode.TESTS_SUITE_INVALID);
         }
         assertThat(out).doesNotExist();
@@ -188,14 +194,14 @@ class TestsConvertCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9318")
     @Test
     @DisplayName("TCM-CLI-03 a refused file names the problem and the line, never its text, and leaves no output; an existing output and no match are usage errors")
-    void refusals(Cli cli) throws Exception {
+    void refusals(OpenCli program) throws Exception {
         Path xxe = write("xxe.xml", """
                 <?xml version="1.0"?>
                 <!DOCTYPE testsuite [<!ENTITY x SYSTEM "file:///etc/passwd">]>
                 <testsuite><testcase name="%s &x;"/></testsuite>
                 """.formatted(SECRET));
         Path out = tmp.resolve("out.ndjson");
-        Outcome refused = run(cli, new RecordingOutput(), "tests-convert", xxe.toString(), "--out=" + out);
+        Outcome refused = run(program, new RecordingOutput(), "tests-convert", xxe.toString(), "--out=" + out);
         assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(refused.failure()).isInstanceOfSatisfying(CliException.class, e -> {
             assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);
@@ -209,17 +215,17 @@ class TestsConvertCommandTest {
         }
 
         Path manifest = write("m.ndjson", "{\"format_version\":3,\"kind\":\"header\",\"suite\":\"junit5\"}\n");
-        assertThat(run(cli, new RecordingOutput(), "tests-convert", manifest.toString()).failure())
+        assertThat(run(program, new RecordingOutput(), "tests-convert", manifest.toString()).failure())
                 .isInstanceOfSatisfying(CliException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID));
 
         Path good = write("good.xml", "<testsuite><testcase name=\"t\"/></testsuite>");
         Path existing = write("existing.ndjson", "keep");
-        assertThat(run(cli, new RecordingOutput(), "tests-convert", good.toString(), "--out=" + existing).failure())
+        assertThat(run(program, new RecordingOutput(), "tests-convert", good.toString(), "--out=" + existing).failure())
                 .isInstanceOfSatisfying(CliException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
         assertThat(Files.readString(existing)).isEqualTo("keep");
-        assertThat(run(cli, new RecordingOutput(), "tests-convert", tmp.resolve("none") + "/*.xml").failure())
+        assertThat(run(program, new RecordingOutput(), "tests-convert", tmp.resolve("none") + "/*.xml").failure())
                 .isInstanceOfSatisfying(CliException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
-        assertThat(run(cli, new RecordingOutput(), "tests-convert").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(program, new RecordingOutput(), "tests-convert").exitCode()).isEqualTo(ExitStatus.USAGE.code());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9319")
@@ -282,7 +288,7 @@ class TestsConvertCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7411")
     @Test
     @DisplayName("tests-convert and tests-upload --out reject ancestor links/junctions, reserved device names, drive-relative paths, and UNC/device prefixes")
-    void outRejectsUnsafeWindowsAndLinkPaths(Cli cli) throws Exception {
+    void outRejectsUnsafeWindowsAndLinkPaths(OpenCli program) throws Exception {
         Path xml = write("good.xml", "<testsuite><testcase name=\"t\"/></testsuite>");
         for (String unsafe : List.of(
                 tmp.resolve("NUL .ndjson").toString(),
@@ -291,10 +297,10 @@ class TestsConvertCommandTest {
                 "\\\\server\\share\\out.ndjson",
                 "\\/server/share/out.ndjson",
                 "\\\\?\\C:\\tmp\\out.ndjson")) {
-            assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), "--out=" + unsafe).failure())
+            assertThat(run(program, new RecordingOutput(), "tests-convert", xml.toString(), "--out=" + unsafe).failure())
                     .as("tests-convert --out=%s", unsafe)
                     .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
-            assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", xml.toString(), "--out=" + unsafe).failure())
+            assertThat(run(program, new RecordingOutput(), "tests-upload", "plan", xml.toString(), "--out=" + unsafe).failure())
                     .as("tests-upload plan --out=%s", unsafe)
                     .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
         }
@@ -306,12 +312,12 @@ class TestsConvertCommandTest {
         DirectoryLinks.createDirectoryLink(linkDir, outside);
 
         Path escapedConvert = linkDir.resolve("sub").resolve("escaped-convert.ndjson");
-        assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), "--out=" + escapedConvert).failure())
+        assertThat(run(program, new RecordingOutput(), "tests-convert", xml.toString(), "--out=" + escapedConvert).failure())
                 .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
         assertThat(outsideSub.resolve("escaped-convert.ndjson")).doesNotExist();
 
         Path escapedUpload = linkDir.resolve("sub").resolve("escaped-upload.ndjson");
-        assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", xml.toString(), "--out=" + escapedUpload).failure())
+        assertThat(run(program, new RecordingOutput(), "tests-upload", "plan", xml.toString(), "--out=" + escapedUpload).failure())
                 .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
         assertThat(outsideSub.resolve("escaped-upload.ndjson")).doesNotExist();
     }
@@ -319,7 +325,7 @@ class TestsConvertCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9732")
     @Test
     @DisplayName("a named file under a link or junction, a glob that starts under one, and a glob whose walk meets one find nothing outside; device names, streams and drive-relative operands are refused")
-    void operandsNeverReachThroughALinkOrJunction(Cli cli) throws Exception {
+    void operandsNeverReachThroughALinkOrJunction(OpenCli program) throws Exception {
         Path outside = Files.createDirectories(tmp.resolve("outside/reports"));
         Files.writeString(outside.resolve("TEST-outside.xml"), "<testsuite><testcase name=\"outside\"/></testsuite>");
         Path inside = Files.createDirectories(tmp.resolve("inside"));
@@ -344,7 +350,7 @@ class TestsConvertCommandTest {
                     .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.getCause())
                             .isInstanceOf(InvalidPathException.class));
         }
-        Outcome outcome = run(cli, new RecordingOutput(), "tests-convert", inside.resolve("linked/reports/TEST-outside.xml")
+        Outcome outcome = run(program, new RecordingOutput(), "tests-convert", inside.resolve("linked/reports/TEST-outside.xml")
                 .toString());
         assertThat(outcome.failure()).isInstanceOfSatisfying(UsageException.class,
                 e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));

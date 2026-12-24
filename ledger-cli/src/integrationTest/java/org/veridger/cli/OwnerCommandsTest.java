@@ -3,16 +3,19 @@
 package org.veridger.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.cli.support.CliExtension.folderNeverMade;
 
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.support.CliExtension;
@@ -20,11 +23,13 @@ import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
-import org.veridger.cli.support.TestLedgerDatabase;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.cli.support.CliExtension.OpenCli;
+import org.veridger.cli.support.SharedLedger;
+import org.veridger.cli.support.TestLedgerDatabase;
 
 /**
  * CLI-005 to CLI-009 and CLI-037: the owner commands {@code project-add}, {@code code-set}, {@code codes}, {@code grant},
@@ -35,6 +40,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class OwnerCommandsTest {
 
     private static final String USER = "alice";
@@ -51,15 +57,29 @@ class OwnerCommandsTest {
     @TempDir
     Path tmp;
 
-    private TestLedgerDatabase database;
+    /** One ledger for the tests, whose rows are put back after each. */
+    private final SharedLedger database;
+    /** The program for the lines beside the one that a test starts the application with. */
+    private final OpenCli program;
 
-    @BeforeEach
-    void migrate() {
-        database = TestLedgerDatabase.migrated();
+    OwnerCommandsTest(Cli cli) {
+        database = new SharedLedger(TestLedgerDatabase.migrated());
+        program = cli.withDatabase(database.dataSource()).asProcessUser(USER)
+                .open(folderNeverMade(), null, new RecordingOutput(), "grants");
     }
 
     @AfterEach
+    void putTheRowsBack() {
+        // the codes that the tests add stand in a table that is not empty at first; the new revision tells the open program
+        database.jdbc().sql("DELETE FROM common_code WHERE code_group = 'ISSUE_CATEGORY' OR code IN ('dir_cli', 'kind_cli')")
+                .update();
+        database.jdbc().sql("UPDATE code_revision SET revision = revision + 1").update();
+        database.reset();
+    }
+
+    @AfterAll
     void close() {
+        program.close();
         database.close();
     }
 
@@ -67,12 +87,12 @@ class OwnerCommandsTest {
         return cli.withDatabase(database.dataSource()).asProcessUser(USER).run(tmp.resolve("secrets"), null, output, args);
     }
 
-    private Outcome run(Cli cli, String... args) {
-        return run(cli, new RecordingOutput(), args);
+    private Outcome line(String... args) {
+        return program.run(new RecordingOutput(), args);
     }
 
-    private void addProject(Cli cli) {
-        assertThat(run(cli, "project-add", "e2e", "E2E", "End-to-end test project").exitCode()).isZero();
+    private void addProject() {
+        assertThat(line("project-add", "e2e", "E2E", "End-to-end test project").exitCode()).isZero();
     }
 
     private static String detailOfFirstRefusal(Outcome result) {
@@ -92,8 +112,8 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9692")
     @Test
     @DisplayName("code-set with a value that only a constraint of the record refuses (a relation kind with the name of a structural link) is LEDGER_REFUSED naming VALIDATION_FAILED (exit 1): the constraints run in the commands too; nothing is stored, no audit row")
-    void theConstraintsRunInTheCommands(Cli cli) {
-        Outcome result = run(cli, "code-set", "RELATION_KIND", "issue_rule", "ko-name");
+    void theConstraintsRunInTheCommands() {
+        Outcome result = line("code-set", "RELATION_KIND", "issue_rule", "ko-name");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ErrorCode.LEDGER_REFUSED);
@@ -133,15 +153,17 @@ class OwnerCommandsTest {
     @Test
     @DisplayName("CLI-005 an invalid id, an invalid code or a title of 201 characters is LEDGER_REFUSED naming VALIDATION_FAILED (exit 1); nothing is stored, no audit row")
     void refusesInvalidProjects(Cli cli, CapturedOutput captured) {
-        for (String[] line : List.of(new String[] { "bad id", "E2E", "title" }, new String[] { "e2e", "e2e-lower", "title" },
-                new String[] { "e2e", "E2E", "x".repeat(201) })) {
-            Outcome result = run(cli, "project-add", line[0], line[1], line[2]);
-
-            assertThat(result.exitCode()).as(String.join(" ", line)).isEqualTo(ExitStatus.FAILURE.code());
+        // the first is refused as the start of the application, whose report is what the owner reads
+        Map<String, Outcome> refused = new LinkedHashMap<>();
+        refused.put("invalid id", run(cli, new RecordingOutput(), "project-add", "bad id", "E2E", "title"));
+        assertThat(captured.getAll()).contains("VALIDATION_FAILED");
+        refused.put("invalid code", line("project-add", "e2e", "e2e-lower", "title"));
+        refused.put("long title", line("project-add", "e2e", "E2E", "x".repeat(201)));
+        refused.forEach((what, result) -> {
+            assertThat(result.exitCode()).as(what).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(result.code()).contains(ErrorCode.LEDGER_REFUSED);
             assertThat(detailOfFirstRefusal(result)).startsWith("VALIDATION_FAILED");
-        }
-        assertThat(captured.getAll()).contains("VALIDATION_FAILED");
+        });
         assertThat(database.jdbc().sql(PROJECTS).query().listOfRows()).isEmpty();
         assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
     }
@@ -149,11 +171,11 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9037")
     @Test
     @DisplayName("CLI-005 a duplicate id or a duplicate code is LEDGER_REFUSED naming DUPLICATE_KEY (exit 1) and leaves one project and one audit row")
-    void refusesDuplicateProjects(Cli cli) {
-        addProject(cli);
+    void refusesDuplicateProjects() {
+        addProject();
 
-        Outcome sameId = run(cli, "project-add", "e2e", "OTHER", "Another");
-        Outcome sameCode = run(cli, "project-add", "other", "E2E", "Another");
+        Outcome sameId = line("project-add", "e2e", "OTHER", "Another");
+        Outcome sameCode = line("project-add", "other", "E2E", "Another");
 
         for (Outcome result : List.of(sameId, sameCode)) {
             assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
@@ -189,7 +211,7 @@ class OwnerCommandsTest {
         assertThat(code.get("created_by")).isEqualTo(OWNER);
         assertThat(onlyAuditRow("CODE_SET", "ISSUE_CATEGORY/BUG")).isNotEmpty();
 
-        Outcome same = run(cli, "code-set", "ISSUE_CATEGORY", "BUG", "ko-name", "ko-desc", "--name-en=English name",
+        Outcome same = line("code-set", "ISSUE_CATEGORY", "BUG", "ko-name", "ko-desc", "--name-en=English name",
                 "--description-en=English description", "--sort=6", "--inactive");
 
         assertThat(same.exitCode()).isZero();
@@ -199,10 +221,10 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9039")
     @Test
     @DisplayName("CLI-006 code-set updates an existing code: without --inactive it is ACTIVE again, without --sort it keeps its position, the English texts fall back to the Korean ones; the audit trail says changed")
-    void updatesACode(Cli cli) {
-        assertThat(run(cli, "code-set", "ISSUE_CATEGORY", "BUG", "ko-name", "--sort=6", "--inactive").exitCode()).isZero();
+    void updatesACode() {
+        assertThat(line("code-set", "ISSUE_CATEGORY", "BUG", "ko-name", "--sort=6", "--inactive").exitCode()).isZero();
 
-        Outcome result = run(cli, "code-set", "ISSUE_CATEGORY", "BUG", "new-ko-name", "new-desc");
+        Outcome result = line("code-set", "ISSUE_CATEGORY", "BUG", "new-ko-name", "new-desc");
 
         assertThat(result.exitCode()).isZero();
         Map<String, @Nullable Object> code = database.jdbc().sql(CODES).query().singleRow();
@@ -217,11 +239,11 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9040")
     @Test
     @DisplayName("CLI-006 special characters (quotes, a line break, a backslash, text that looks like a placeholder or like @CODES:..@) are stored exactly as given")
-    void keepsSpecialCharacters(Cli cli) {
+    void keepsSpecialCharacters() {
         String name = "say \"hi\" it's a back\\slash ${x} @CODES:ISSUE_CATEGORY@";
         String description = "line 1\nline 2 with 'single' and \"double\" quotes and @CODES:RELATION_KIND@";
 
-        Outcome result = run(cli, "code-set", "ISSUE_CATEGORY", "QUOTE", name, description, "--name-en=" + name,
+        Outcome result = line("code-set", "ISSUE_CATEGORY", "QUOTE", name, description, "--name-en=" + name,
                 "--description-en=" + description);
 
         assertThat(result.exitCode()).isZero();
@@ -235,10 +257,10 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9041")
     @Test
     @DisplayName("CLI-006 an unknown group, an invalid code and a name of 201 characters are LEDGER_REFUSED naming VALIDATION_FAILED (exit 1); nothing is stored")
-    void refusesInvalidCodes(Cli cli) {
+    void refusesInvalidCodes() {
         for (String[] line : List.of(new String[] { "NO_SUCH_GROUP", "BUG", "n" }, new String[] { "ISSUE_CATEGORY", "1bad", "n" },
                 new String[] { "ISSUE_CATEGORY", "BUG", "x".repeat(201) })) {
-            Outcome result = run(cli, "code-set", line[0], line[1], line[2]);
+            Outcome result = line("code-set", line[0], line[1], line[2]);
 
             assertThat(result.exitCode()).as(String.join(" ", line)).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(detailOfFirstRefusal(result)).startsWith("VALIDATION_FAILED");
@@ -250,14 +272,14 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9042")
     @Test
     @DisplayName("CLI-007 codes [group] lists code, state, sort order and the names, for one group or for every group; an unknown group is refused")
-    void listsCodes(Cli cli) {
-        assertThat(run(cli, "code-set", "ISSUE_CATEGORY", "BUG", "ko-name", "--name-en=English name", "--sort=6", "--inactive")
+    void listsCodes() {
+        assertThat(line("code-set", "ISSUE_CATEGORY", "BUG", "ko-name", "--name-en=English name", "--sort=6", "--inactive")
                 .exitCode()).isZero();
         RecordingOutput one = new RecordingOutput();
         RecordingOutput every = new RecordingOutput();
 
-        Outcome group = run(cli, one, "codes", "ISSUE_CATEGORY");
-        Outcome all = run(cli, every, "codes");
+        Outcome group = program.run(one, "codes", "ISSUE_CATEGORY");
+        Outcome all = program.run(every, "codes");
 
         assertThat(group.exitCode()).isZero();
         assertThat(one.info()).isEqualTo("ISSUE_CATEGORY BUG INACTIVE 6 ko-name / English name");
@@ -265,7 +287,7 @@ class OwnerCommandsTest {
         long stored = database.jdbc().sql("SELECT COUNT(*) FROM common_code").query(Long.class).single();
         assertThat(every.info().lines().count()).isEqualTo(stored);
         assertThat(every.info()).contains("ISSUE_CATEGORY BUG INACTIVE 6 ko-name / English name");
-        Outcome unknown = run(cli, "codes", "NO_SUCH_GROUP");
+        Outcome unknown = line("codes", "NO_SUCH_GROUP");
         assertThat(unknown.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(detailOfFirstRefusal(unknown)).startsWith("VALIDATION_FAILED");
     }
@@ -275,25 +297,25 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9043")
     @Test
     @DisplayName("CLI-DIR-01 code-set --direction sets the direction of a relation kind (GIVEN or CANONICAL), an absent option keeps it, codes lists it for a relation kind; a value that is no direction and a direction on another group are refused (VALIDATION_FAILED, nothing stored)")
-    void setsTheDirectionOfARelationKind(Cli cli) {
-        assertThat(run(cli, "code-set", "RELATION_KIND", "dir_cli", "ko-name", "--direction=GIVEN").exitCode()).isZero();
+    void setsTheDirectionOfARelationKind() {
+        assertThat(line("code-set", "RELATION_KIND", "dir_cli", "ko-name", "--direction=GIVEN").exitCode()).isZero();
         assertThat(database.jdbc().sql(DIRECTION).query().singleRow().get("direction")).isEqualTo("GIVEN");
         // without the option the direction stays
-        assertThat(run(cli, "code-set", "RELATION_KIND", "dir_cli", "new-ko-name", "--sort=77").exitCode()).isZero();
+        assertThat(line("code-set", "RELATION_KIND", "dir_cli", "new-ko-name", "--sort=77").exitCode()).isZero();
         assertThat(database.jdbc().sql(DIRECTION).query().singleRow().get("direction")).isEqualTo("GIVEN");
         RecordingOutput listed = new RecordingOutput();
-        assertThat(run(cli, listed, "codes", "RELATION_KIND").exitCode()).isZero();
+        assertThat(program.run(listed, "codes", "RELATION_KIND").exitCode()).isZero();
         assertThat(listed.info()).contains("RELATION_KIND dir_cli ACTIVE 77 new-ko-name / new-ko-name direction GIVEN")
                 .contains("RELATION_KIND same_site ACTIVE 1 동일 위치 / Same location direction CANONICAL")
                 .contains("RELATION_KIND caused_by ACTIVE 2 원인 관계 / Caused by direction GIVEN");
-        assertThat(run(cli, "code-set", "RELATION_KIND", "dir_cli", "new-ko-name", "--direction=CANONICAL").exitCode())
+        assertThat(line("code-set", "RELATION_KIND", "dir_cli", "new-ko-name", "--direction=CANONICAL").exitCode())
                 .isZero();
         assertThat(database.jdbc().sql(DIRECTION).query().singleRow().get("direction")).isEqualTo("CANONICAL");
 
-        Outcome sideways = run(cli, "code-set", "RELATION_KIND", "dir_cli", "n", "--direction=SIDEWAYS");
+        Outcome sideways = line("code-set", "RELATION_KIND", "dir_cli", "n", "--direction=SIDEWAYS");
         assertThat(sideways.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(detailOfFirstRefusal(sideways)).startsWith("VALIDATION_FAILED");
-        Outcome category = run(cli, "code-set", "ISSUE_CATEGORY", "BUG", "n", "--direction=GIVEN");
+        Outcome category = line("code-set", "ISSUE_CATEGORY", "BUG", "n", "--direction=GIVEN");
         assertThat(category.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(detailOfFirstRefusal(category)).startsWith("VALIDATION_FAILED");
         assertThat(database.jdbc().sql(CODES).query().listOfRows()).isEmpty();
@@ -305,15 +327,15 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9044")
     @Test
     @DisplayName("CLI-PAT-01 project-add --attr stores the attributes of the new project (the first kind is main); project-attr-set replaces each named attribute, keeps the others, clears one given as name= and says when nothing changed; an unknown attribute is refused and a text without = is a usage error")
-    void setsTheAttributesOfAProject(Cli cli) {
-        assertThat(run(cli, "project-add", "e2e", "E2E", "End-to-end test project", "--attr=kind=data,software",
+    void setsTheAttributesOfAProject() {
+        assertThat(line("project-add", "e2e", "E2E", "End-to-end test project", "--attr=kind=data,software",
                 "--attr=test_cases=Y").exitCode()).isZero();
         assertThat(database.jdbc().sql(ATTRS).param("projectId", "e2e").query().listOfRows())
                 .extracting(row -> row.get("attr") + ":" + row.get("val") + ":" + row.get("main_flag"))
                 .containsExactly("kind:data:1", "kind:software:0", "test_cases:Y:0");
 
         RecordingOutput output = new RecordingOutput();
-        assertThat(run(cli, output, "project-attr-set", "e2e", "kind=research", "test_gate=N").exitCode()).isZero();
+        assertThat(program.run(output, "project-attr-set", "e2e", "kind=research", "test_gate=N").exitCode()).isZero();
         assertThat(output.info()).contains("Set the attributes of the project e2e.");
         assertThat(database.jdbc().sql(ATTRS).param("projectId", "e2e").query().listOfRows())
                 .extracting(row -> row.get("attr") + ":" + row.get("val"))
@@ -323,33 +345,33 @@ class OwnerCommandsTest {
                 .anySatisfy(line -> assertThat(line).startsWith("PROJECT_EDITED").contains("test_gate=N"));
 
         RecordingOutput same = new RecordingOutput();
-        assertThat(run(cli, same, "project-attr-set", "e2e", "test_gate=N").exitCode()).isZero();
+        assertThat(program.run(same, "project-attr-set", "e2e", "test_gate=N").exitCode()).isZero();
         assertThat(same.info()).contains("nothing changed");
-        assertThat(run(cli, "project-attr-set", "e2e", "test_gate=").exitCode()).isZero();
+        assertThat(line("project-attr-set", "e2e", "test_gate=").exitCode()).isZero();
         assertThat(database.jdbc().sql(ATTRS).param("projectId", "e2e").query().listOfRows())
                 .extracting(row -> row.get("attr")).doesNotContain("test_gate");
 
-        Outcome unknown = run(cli, "project-attr-set", "e2e", "no_such=1");
+        Outcome unknown = line("project-attr-set", "e2e", "no_such=1");
         assertThat(unknown.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(detailOfFirstRefusal(unknown)).startsWith("VALIDATION_FAILED");
-        assertThat(run(cli, "project-attr-set", "e2e", "test_gate").exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(run(cli, "project-attr-set", "e2e").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(line("project-attr-set", "e2e", "test_gate").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(line("project-attr-set", "e2e").exitCode()).isEqualTo(ExitStatus.USAGE.code());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9045")
     @Test
     @DisplayName("CLI-PAT-02 code-set --atrbNN sets an attribute column of a code, an absent option keeps it and --atrbNN= clears it; a value the group's slot does not accept (atrb01 of PROJECT_KIND is Y or N) is refused")
-    void setsTheAttributesOfACode(Cli cli) {
+    void setsTheAttributesOfACode() {
         String query = "SELECT atrb01, atrb02 FROM common_code WHERE code_group = 'PROJECT_KIND' AND code = 'kind_cli'";
-        assertThat(run(cli, "code-set", "PROJECT_KIND", "kind_cli", "ko-name", "--atrb01=Y", "--atrb02=note").exitCode())
+        assertThat(line("code-set", "PROJECT_KIND", "kind_cli", "ko-name", "--atrb01=Y", "--atrb02=note").exitCode())
                 .isZero();
         assertThat(database.jdbc().sql(query).query().singleRow()).containsEntry("atrb01", "Y").containsEntry("atrb02", "note");
-        assertThat(run(cli, "code-set", "PROJECT_KIND", "kind_cli", "new-ko-name", "--atrb02=").exitCode()).isZero();
+        assertThat(line("code-set", "PROJECT_KIND", "kind_cli", "new-ko-name", "--atrb02=").exitCode()).isZero();
         Map<String, @Nullable Object> row = database.jdbc().sql(query).query().singleRow();
         assertThat(row.get("atrb01")).isEqualTo("Y");
         assertThat(row.get("atrb02")).isNull();
 
-        Outcome maybe = run(cli, "code-set", "PROJECT_KIND", "kind_cli", "n", "--atrb01=maybe");
+        Outcome maybe = line("code-set", "PROJECT_KIND", "kind_cli", "n", "--atrb01=maybe");
         assertThat(maybe.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(detailOfFirstRefusal(maybe)).startsWith("VALIDATION_FAILED");
         assertThat(database.jdbc().sql(query).query().singleRow().get("atrb01")).isEqualTo("Y");
@@ -361,7 +383,7 @@ class OwnerCommandsTest {
     @Test
     @DisplayName("CLI-008 grant <author> <project> <scope>... --note --expires issues one live grant per scope (granted_by user:owner); an expiry with an offset is stored as UTC; the owner's audit trail records GRANT_ISSUED as cli:<user>")
     void issuesGrants(Cli cli) {
-        addProject(cli);
+        addProject();
         RecordingOutput output = new RecordingOutput();
 
         Outcome result = run(cli, output, "grant", AUTHOR, "e2e", "issue_create", "spec_create", "task_create", "deliverable_create", "verify", "--note=x",
@@ -392,11 +414,11 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9047")
     @Test
     @DisplayName("grant supports the read scope alone and alongside write scopes, lists it in grants, and revokes it cleanly")
-    void issuesListsAndRevokesReadScopeGrant(Cli cli) {
-        addProject(cli);
+    void issuesListsAndRevokesReadScopeGrant() {
+        addProject();
         RecordingOutput issuedOutput = new RecordingOutput();
 
-        Outcome issued = run(cli, issuedOutput, "grant", AUTHOR, "e2e", "read", "--note=read-only",
+        Outcome issued = program.run(issuedOutput, "grant", AUTHOR, "e2e", "read", "--note=read-only",
                 "--expires=2099-01-01T10:00:00+09:00");
 
         assertThat(issued.exitCode()).isZero();
@@ -410,34 +432,34 @@ class OwnerCommandsTest {
         assertThat(Objects.requireNonNull(database.jdbc().sql(AUDIT).query().listOfRows().getLast().get("detail")).toString()).contains("scopes=read");
 
         RecordingOutput listed = new RecordingOutput();
-        assertThat(run(cli, listed, "grants", AUTHOR).exitCode()).isZero();
+        assertThat(program.run(listed, "grants", AUTHOR).exitCode()).isZero();
         assertThat(listed.info()).isEqualTo(AUTHOR + " e2e read expires 2099-01-01T01:00:00Z read-only");
 
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "read", "issue_create").exitCode()).isZero();
+        assertThat(line("grant", AUTHOR, "e2e", "read", "issue_create").exitCode()).isZero();
         RecordingOutput revoked = new RecordingOutput();
-        assertThat(run(cli, revoked, "revoke", AUTHOR, "e2e", "read").exitCode()).isZero();
+        assertThat(program.run(revoked, "revoke", AUTHOR, "e2e", "read").exitCode()).isZero();
         assertThat(revoked.info()).isEqualTo("Revoked 1 live grant(s) of " + AUTHOR + ".");
 
         RecordingOutput remaining = new RecordingOutput();
-        assertThat(run(cli, remaining, "grants", AUTHOR).exitCode()).isZero();
+        assertThat(program.run(remaining, "grants", AUTHOR).exitCode()).isZero();
         assertThat(remaining.info()).isEqualTo(AUTHOR + " e2e issue_create expires never ");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9048")
     @Test
     @DisplayName("CLI-008/CLI-016 an expiry without a zone, or a date only, is refused (VALIDATION_FAILED, exit 1) and nothing is granted; the Z form is accepted")
-    void refusesAnExpiryWithoutAZone(Cli cli) {
-        addProject(cli);
+    void refusesAnExpiryWithoutAZone() {
+        addProject();
 
         for (String expires : List.of("2099-01-01T10:00:00", "2099-01-01")) {
-            Outcome result = run(cli, "grant", AUTHOR, "e2e", "issue_create", "--expires=" + expires);
+            Outcome result = line("grant", AUTHOR, "e2e", "issue_create", "--expires=" + expires);
 
             assertThat(result.exitCode()).as(expires).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(detailOfFirstRefusal(result)).startsWith("VALIDATION_FAILED");
         }
         assertThat(database.jdbc().sql(GRANTS).query().listOfRows()).isEmpty();
 
-        Outcome zulu = run(cli, "grant", AUTHOR, "e2e", "issue_create", "--expires=2099-01-01T10:00:00Z");
+        Outcome zulu = line("grant", AUTHOR, "e2e", "issue_create", "--expires=2099-01-01T10:00:00Z");
 
         assertThat(zulu.exitCode()).isZero();
         assertThat(String.valueOf(database.jdbc().sql(GRANTS).query().singleRow().get("expires_at")))
@@ -447,13 +469,13 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9049")
     @Test
     @DisplayName("CLI-008 granting again closes the earlier live grant of the same key (the row stays) and leaves exactly one live grant; an unknown project is NOT_FOUND and an unknown scope VALIDATION_FAILED")
-    void grantsAgainAndRefuses(Cli cli) {
-        addProject(cli);
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
+    void grantsAgainAndRefuses() {
+        addProject();
+        assertThat(line("grant", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
 
-        Outcome again = run(cli, "grant", AUTHOR, "e2e", "issue_create", "--note=second");
-        Outcome noProject = run(cli, "grant", AUTHOR, "nope", "issue_create");
-        Outcome noScope = run(cli, "grant", AUTHOR, "e2e", "bogus");
+        Outcome again = line("grant", AUTHOR, "e2e", "issue_create", "--note=second");
+        Outcome noProject = line("grant", AUTHOR, "nope", "issue_create");
+        Outcome noScope = line("grant", AUTHOR, "e2e", "bogus");
 
         assertThat(again.exitCode()).isZero();
         List<Map<String, @Nullable Object>> grants = database.jdbc().sql(GRANTS).query().listOfRows();
@@ -471,18 +493,18 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9050")
     @Test
     @DisplayName("CLI-008 grants [author] lists the live grants (author, project, scope, expiry in UTC with Z or never, note); another author has none")
-    void listsGrants(Cli cli) {
-        addProject(cli);
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue_create", "task_create", "--note=first", "--expires=2099-01-01T10:00:00+09:00")
+    void listsGrants() {
+        addProject();
+        assertThat(line("grant", AUTHOR, "e2e", "issue_create", "task_create", "--note=first", "--expires=2099-01-01T10:00:00+09:00")
                 .exitCode()).isZero();
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "deliverable_create").exitCode()).isZero();
+        assertThat(line("grant", AUTHOR, "e2e", "deliverable_create").exitCode()).isZero();
         RecordingOutput all = new RecordingOutput();
         RecordingOutput one = new RecordingOutput();
         RecordingOutput none = new RecordingOutput();
 
-        Outcome everyone = run(cli, all, "grants");
-        Outcome author = run(cli, one, "grants", AUTHOR);
-        Outcome other = run(cli, none, "grants", "claude:other-author");
+        Outcome everyone = program.run(all, "grants");
+        Outcome author = program.run(one, "grants", AUTHOR);
+        Outcome other = program.run(none, "grants", "claude:other-author");
 
         assertThat(everyone.exitCode()).isZero();
         assertThat(all.info().lines().toList()).containsExactlyInAnyOrder(
@@ -498,12 +520,12 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9693")
     @Test
     @DisplayName("grant and revoke refuse a scope that stood for several permissions, and change nothing")
-    void refusesTheRetiredScopes(Cli cli) {
-        addProject(cli);
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
+    void refusesTheRetiredScopes() {
+        addProject();
+        assertThat(line("grant", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
         for (String retired : List.of("issue", "spec", "task", "deliverable")) {
-            assertThat(run(cli, "grant", AUTHOR, "e2e", "read", retired).exitCode()).as(retired).isNotZero();
-            assertThat(run(cli, "revoke", AUTHOR, "e2e", retired).exitCode()).as(retired).isNotZero();
+            assertThat(line("grant", AUTHOR, "e2e", "read", retired).exitCode()).as(retired).isNotZero();
+            assertThat(line("revoke", AUTHOR, "e2e", retired).exitCode()).as(retired).isNotZero();
         }
         assertThat(database.jdbc().sql(GRANTS).query().listOfRows()).singleElement()
                 .satisfies(row -> assertThat(row.get("revoked_at")).isNull());
@@ -513,15 +535,15 @@ class OwnerCommandsTest {
     @Test
     @DisplayName("CLI-008 revoke <author> [project [scope]] revokes exactly the matching live grants and prints how many (rows stay, revoked_at is set); GRANT_REVOKED is recorded as cli:<user> each time")
     void revokesGrants(Cli cli) {
-        addProject(cli);
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue_create", "spec_create", "task_create", "deliverable_create", "verify").exitCode()).isZero();
+        addProject();
+        assertThat(line("grant", AUTHOR, "e2e", "issue_create", "spec_create", "task_create", "deliverable_create", "verify").exitCode()).isZero();
         RecordingOutput scope = new RecordingOutput();
         RecordingOutput project = new RecordingOutput();
         RecordingOutput all = new RecordingOutput();
 
         Outcome oneScope = run(cli, scope, "revoke", AUTHOR, "e2e", "task_create");
-        Outcome oneProject = run(cli, project, "revoke", AUTHOR, "e2e");
-        Outcome nothingLeft = run(cli, all, "revoke", AUTHOR);
+        Outcome oneProject = program.run(project, "revoke", AUTHOR, "e2e");
+        Outcome nothingLeft = program.run(all, "revoke", AUTHOR);
 
         assertThat(oneScope.exitCode()).isZero();
         assertThat(scope.info()).isEqualTo("Revoked 1 live grant(s) of " + AUTHOR + ".");
@@ -543,11 +565,11 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9052")
     @Test
     @DisplayName("CLI-009 changed by cli2 (the CLI also writes owner_audit): every row the commands create is stamped user:owner (project.created_by, common_code.created_by, session_grant.granted_by) and every owner operation has an owner_audit row whose actor is cli:<process user>")
-    void rowsAreOwnedByTheOwnerAndAuditedAsTheCli(Cli cli) {
-        addProject(cli);
-        assertThat(run(cli, "code-set", "ISSUE_CATEGORY", "BUG", "ko-name").exitCode()).isZero();
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
-        assertThat(run(cli, "revoke", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
+    void rowsAreOwnedByTheOwnerAndAuditedAsTheCli() {
+        addProject();
+        assertThat(line("code-set", "ISSUE_CATEGORY", "BUG", "ko-name").exitCode()).isZero();
+        assertThat(line("grant", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
+        assertThat(line("revoke", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
 
         assertThat(database.jdbc().sql(PROJECTS).query().listOfRows())
                 .allSatisfy(row -> assertThat(row.get("created_by")).isEqualTo(OWNER));
@@ -573,7 +595,7 @@ class OwnerCommandsTest {
         RecordingOutput second = new RecordingOutput();
 
         assertThat(run(cli, first, "passkey-code").exitCode()).isZero();
-        assertThat(run(cli, second, "passkey-code").exitCode()).isZero();
+        assertThat(program.run(second, "passkey-code").exitCode()).isZero();
 
         assertThat(first.info()).containsPattern("[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){4}");
         assertThat(second.info()).doesNotContain("closed");
@@ -604,7 +626,7 @@ class OwnerCommandsTest {
         assertThat(database.jdbc().sql("SELECT credential_id FROM owner_passkey_revocation").query().listOfRows()).isEmpty();
         assertThat(database.jdbc().sql(PASSKEY_CODES).query().listOfRows()).as("no code row").isEmpty();
         assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).as("no audit row").isEmpty();
-        assertThat(run(cli, removed, "passkey-code", "--remove-existing").exitCode()).isZero();
+        assertThat(program.run(removed, "passkey-code", "--remove-existing").exitCode()).isZero();
 
         assertThat(removed.info()).contains("Closed 1 live passkey").containsPattern("[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){4}");
         assertThat(database.jdbc().sql(PASSKEY_CODES).query().listOfRows()).hasSize(1);
@@ -614,7 +636,7 @@ class OwnerCommandsTest {
         assertThat(database.jdbc().sql("SELECT credential_id FROM owner_passkey").query().listOfRows()).hasSize(1);
         assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).extracting(row -> row.get("operation"))
                 .contains("PASSKEY_RESET");
-        assertThat(run(cli, "passkey-code", "extra").exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(run(cli, "passkey-code", "--unknown").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(line("passkey-code", "extra").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(line("passkey-code", "--unknown").exitCode()).isEqualTo(ExitStatus.USAGE.code());
     }
 }

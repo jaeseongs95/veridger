@@ -8,8 +8,11 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,14 +31,23 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.io.ClassPathResource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.cli.support.CliExtension.OpenCli;
 
 /**
  * CLI-001, CLI-002 and CLI-039: the command line itself. No database is involved: the usage and the refusals of the
  * arguments come before any database work.
+ *
+ * <p>A refused command line is started once and what it printed is kept: the tests that look at the same line look at that run.
  */
 @VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class })
 class UsageTest {
+
+    /** What a start of the application with a refused command line left; the outcome is kept without the closed application. */
+    private record RefusedStart(Outcome outcome, String printed) {
+    }
+
+    private static final Map<List<String>, RefusedStart> REFUSED_IN_ENGLISH = new ConcurrentHashMap<>();
 
     @TempDir
     Path tmp;
@@ -50,6 +62,19 @@ class UsageTest {
 
     private Outcome run(Cli cli, String... args) {
         return cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), args);
+    }
+
+    /** The start with this line in English: the first test that asks for the line makes it. */
+    private RefusedStart refusedInEnglish(Cli cli, CapturedOutput captured, String... line) {
+        return REFUSED_IN_ENGLISH.computeIfAbsent(List.of(line), _ -> {
+            LocaleContextHolder.setLocale(Locale.ENGLISH);
+            try {
+                Outcome outcome = run(cli, line);
+                return new RefusedStart(new Outcome(outcome.exitCode(), outcome.failure(), null), captured.getAll());
+            } finally {
+                LocaleContextHolder.resetLocaleContext();
+            }
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9092")
@@ -135,33 +160,29 @@ class UsageTest {
     @MethodSource("refusedKnownCommands")
     @DisplayName("FUP-USG-01 / FUP-USG-05 a usage error after the command is known prints the usage line of that command only, in English (FUP-USG-04: the deploy commands and the commands of the database too)")
     void aKnownCommandShowsItsOwnUsage(String[] line, ErrorCode expected, Cli cli, CapturedOutput captured) throws IOException {
-        LocaleContextHolder.setLocale(Locale.ENGLISH);
-        try {
-            Outcome result = run(cli, line);
+        RefusedStart refused = refusedInEnglish(cli, captured, line);
 
-            assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-            assertThat(result.code()).contains(expected);
-            assertUsageOfOnly(captured.getAll(), CliCommand.parse(line[0]).orElseThrow(), bundle("messages.properties"));
-            // FUP-USG-05: the refusal carries the command
-            assertThat(((UsageException) result.refusal().orElseThrow()).command()).contains(CliCommand.parse(line[0]).orElseThrow());
-        } finally {
-            LocaleContextHolder.resetLocaleContext();
-        }
+        assertThat(refused.outcome().exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(refused.outcome().code()).contains(expected);
+        assertUsageOfOnly(refused.printed(), CliCommand.parse(line[0]).orElseThrow(), bundle("messages.properties"));
+        // FUP-USG-05: the refusal carries the command
+        assertThat(((UsageException) refused.outcome().refusal().orElseThrow()).command())
+                .contains(CliCommand.parse(line[0]).orElseThrow());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9096")
     @ParameterizedTest(name = "{0} is {1}")
     @MethodSource("refusedKnownCommands")
     @DisplayName("FUP-USG-02 the same in Korean: the Korean header and the Korean usage line of that command only")
-    void aKnownCommandShowsItsOwnUsageInKorean(String[] line, ErrorCode expected, Cli cli, CapturedOutput captured)
+    void aKnownCommandShowsItsOwnUsageInKorean(String[] line, ErrorCode expected, OpenCli program)
             throws IOException {
         LocaleContextHolder.setLocale(Locale.KOREAN);
         try {
-            Outcome result = run(cli, line);
+            Outcome result = program.run(new RecordingOutput(), line);
 
             assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
             assertThat(result.code()).contains(expected);
-            assertUsageOfOnly(captured.getAll(), CliCommand.parse(line[0]).orElseThrow(), bundle("messages_ko.properties"));
+            assertUsageOfOnly(program.report(result), CliCommand.parse(line[0]).orElseThrow(), bundle("messages_ko.properties"));
         } finally {
             LocaleContextHolder.resetLocaleContext();
         }
@@ -325,10 +346,10 @@ class UsageTest {
     @MethodSource("refusedCommandLines")
     @DisplayName("CLI-039 a wrong command line of the new commands is a usage error (exit 2) before any database or network work")
     void wrongCommandLinesAreUsageErrors(String[] line, ErrorCode expected, Cli cli, CapturedOutput captured) {
-        Outcome result = run(cli, line);
+        RefusedStart refused = refusedInEnglish(cli, captured, line);
 
-        assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(result.code()).contains(expected);
-        assertThat(captured.getAll()).doesNotContain("password").doesNotContain("token=abc");
+        assertThat(refused.outcome().exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(refused.outcome().code()).contains(expected);
+        assertThat(refused.printed()).doesNotContain("password").doesNotContain("token=abc");
     }
 }

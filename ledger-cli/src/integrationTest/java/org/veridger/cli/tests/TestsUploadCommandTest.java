@@ -31,6 +31,7 @@ import org.veridger.cli.ExitStatus;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
@@ -64,6 +65,11 @@ class TestsUploadCommandTest {
 
     private Outcome run(Cli cli, RecordingOutput output, String... args) {
         return cli.run(tmp.resolve("secrets"), null, output, args);
+    }
+
+    /** A further line, or one that is refused: it needs no start of the application of its own. */
+    private static Outcome run(OpenCli program, RecordingOutput output, String... args) {
+        return program.run(output, args);
     }
 
     private static String result(String caseId, String outcome) {
@@ -131,7 +137,7 @@ class TestsUploadCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9324")
     @Test
     @DisplayName("TCM-CLI-05 plan reads a file as the server will and prints its size, SHA-256, format and results; JUnit XML files are merged into one file of results at --out; a manifest of tests, a file with no results and several files with no --out are refused before anything is sent")
-    void planChecksTheFileFirst(Cli cli) throws Exception {
+    void planChecksTheFileFirst(Cli cli, OpenCli program) throws Exception {
         byte[] bytes = (HEADER + result(ONE, "PASS") + result(TWO, "FAIL")).getBytes(StandardCharsets.UTF_8);
         Path file = Files.write(tmp.resolve("results.ndjson"), bytes);
         RecordingOutput planned = new RecordingOutput();
@@ -144,11 +150,11 @@ class TestsUploadCommandTest {
 
         Path one = Files.writeString(tmp.resolve("TEST-acme.CartTest.xml"), report(ONE, ""));
         Path two = Files.writeString(tmp.resolve("TEST-acme.PayTest.xml"), report(TWO, "<failure message=\"no\"/>"));
-        assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", one.toString(), two.toString()).code())
+        assertThat(run(program, new RecordingOutput(), "tests-upload", "plan", one.toString(), two.toString()).code())
                 .contains(ErrorCode.TESTS_OUT_INVALID);
         Path out = tmp.resolve("merged.ndjson");
         RecordingOutput merged = new RecordingOutput();
-        assertThat(run(cli, merged, "tests-upload", "plan", one.toString(), two.toString(), "--out=" + out).exitCode())
+        assertThat(run(program, merged, "tests-upload", "plan", one.toString(), two.toString(), "--out=" + out).exitCode())
                 .isZero();
         var mergedPlan = mapper.readTree(merged.info());
         assertThat(mergedPlan.path("format").asString()).isEqualTo("TEST_NDJSON");
@@ -157,18 +163,18 @@ class TestsUploadCommandTest {
 
         Path same = Files.writeString(tmp.resolve("TEST-acme.CartTest-2.xml"), report(ONE, "<failure message=\"no\"/>"));
         Path outOfSame = tmp.resolve("merged-same.ndjson");
-        assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", same.toString(), one.toString(), "--out=" + outOfSame)
+        assertThat(run(program, new RecordingOutput(), "tests-upload", "plan", same.toString(), one.toString(), "--out=" + outOfSame)
                 .exitCode()).isZero();
         assertThat(Files.readString(outOfSame)).as("a pass in one file hides no failure in another").contains("\"FAIL\"");
 
         Path cases = Files.writeString(tmp.resolve("cases.ndjson"), MANIFEST);
-        Outcome casesRefused = run(cli, new RecordingOutput(), "tests-upload", "plan", cases.toString());
+        Outcome casesRefused = run(program, new RecordingOutput(), "tests-upload", "plan", cases.toString());
         assertThat(casesRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(casesRefused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
                 ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.NOT_RESULTS));
         assertThat(casesRefused.refusal().orElseThrow().arguments()).containsExactly(cases.toString(),
                 "a line of a file of results is a test of a manifest, not a result", "2");
-        Outcome missingManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
+        Outcome missingManifest = run(program, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
                 "--operation-key=sync-run-1", tmp.resolve("missing-manifest.ndjson").toString());
         assertThat(missingManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(missingManifest.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
@@ -176,7 +182,7 @@ class TestsUploadCommandTest {
                 .first(STRING).endsWith("missing-manifest.ndjson");
         Path resultsAsManifest = Files.writeString(tmp.resolve("results-as-manifest.ndjson"),
                 HEADER + result(ONE, "PASS"));
-        Outcome wrongManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
+        Outcome wrongManifest = run(program, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
                 "--operation-key=sync-run-2", resultsAsManifest.toString());
         assertThat(wrongManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(wrongManifest.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
@@ -190,35 +196,35 @@ class TestsUploadCommandTest {
                     assertThat(e.getCause()).isInstanceOf(InvalidPathException.class);
                 });
         Path empty = Files.writeString(tmp.resolve("empty.ndjson"), HEADER);
-        Outcome emptyRefused = run(cli, new RecordingOutput(), "tests-upload", "plan", empty.toString());
+        Outcome emptyRefused = run(program, new RecordingOutput(), "tests-upload", "plan", empty.toString());
         assertThat(emptyRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(emptyRefused.refusal().orElseThrow().arguments()).hasSize(3).endsWith("0").element(1, STRING)
                 .startsWith("there is no result of a test case");
-        assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan").exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", file.toString(), "--staging=x").exitCode())
+        assertThat(run(program, new RecordingOutput(), "tests-upload", "plan").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(program, new RecordingOutput(), "tests-upload", "plan", file.toString(), "--staging=x").exitCode())
                 .isEqualTo(ExitStatus.USAGE.code());
-        assertThat(run(cli, new RecordingOutput(), "tests-upload", "upload", file.toString()).exitCode())
+        assertThat(run(program, new RecordingOutput(), "tests-upload", "upload", file.toString()).exitCode())
                 .isEqualTo(ExitStatus.USAGE.code());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9932")
     @Test
     @DisplayName("tests-upload --ci --sync refuses directory and link/junction leaves via channel open before uploading")
-    void rejectsNonRegularLeafOnCiSyncManifest(Cli cli) throws Exception {
+    void rejectsNonRegularLeafOnCiSyncManifest(OpenCli program) throws Exception {
         Path dir = Files.createDirectory(tmp.resolve("manifest-dir"));
         Path outside = Files.createDirectories(tmp.resolve("outside-manifest"));
         Files.writeString(outside.resolve("cases.ndjson"), MANIFEST, StandardCharsets.UTF_8);
         Path link = tmp.resolve("manifest-link");
         org.veridger.testing.DirectoryLinks.createDirectoryLink(link, outside);
 
-        Outcome dirRefused = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
+        Outcome dirRefused = run(program, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
                 "--operation-key=sync-dir-1", dir.toString());
         assertThat(dirRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(dirRefused.refusal().orElseThrow().arguments())
                 .containsExactly(dir.toString(), "the file cannot be read", "0");
         assertThat(dirRefused.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
 
-        Outcome linkRefused = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
+        Outcome linkRefused = run(program, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
                 "--operation-key=sync-link-1", link.toString());
         assertThat(linkRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(linkRefused.refusal().orElseThrow().arguments())
@@ -229,7 +235,7 @@ class TestsUploadCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9325")
     @Test
     @DisplayName("TCM-CLI-06 send resumes from the chunk the server holds and sends with the ticket of the saved answer alone; a file that is not the declared one, or a saved answer with no ticket, is refused before a byte is sent; tests-status reads where the transfer stands; no output holds the ticket")
-    void sendResumesWithTheTicketAlone(Cli cli) throws Exception {
+    void sendResumesWithTheTicketAlone(Cli cli, OpenCli program) throws Exception {
         byte[] bytes = (HEADER + result(ONE, "PASS") + result(TWO, "FAIL")).getBytes(StandardCharsets.UTF_8);
         Path file = Files.write(tmp.resolve("results.ndjson"), bytes);
         Staged staged = new Staged(bytes);
@@ -240,11 +246,11 @@ class TestsUploadCommandTest {
             String url = "--url=" + server.url();
 
             Files.write(file, Arrays.copyOf(bytes, bytes.length - 1));
-            assertThat(run(cli, new RecordingOutput(), "tests-upload", "send", file.toString(), "--staging=" + staging, url)
+            assertThat(run(program, new RecordingOutput(), "tests-upload", "send", file.toString(), "--staging=" + staging, url)
                     .code()).contains(ErrorCode.TESTS_UPLOAD_MISMATCH);
             assertThat(server.requests()).isEmpty();
             Files.write(file, bytes);
-            assertThat(run(cli, new RecordingOutput(), "tests-upload", "send", file.toString(),
+            assertThat(run(program, new RecordingOutput(), "tests-upload", "send", file.toString(),
                     "--staging=" + staging(staged, null), url).code()).contains(ErrorCode.TESTS_STAGING_INVALID);
             assertThat(server.requests()).isEmpty();
 
@@ -267,7 +273,7 @@ class TestsUploadCommandTest {
             assertThat(run(cli, status, "tests-status", "--staging=" + staging, url).exitCode()).isZero();
             assertThat(mapper.readTree(status.info()).path("received").asLong()).isEqualTo(bytes.length);
             assertThat(status.info()).doesNotContain(TICKET);
-            assertThat(run(cli, new RecordingOutput(), "tests-status", url).exitCode()).isEqualTo(ExitStatus.USAGE.code());
+            assertThat(run(program, new RecordingOutput(), "tests-status", url).exitCode()).isEqualTo(ExitStatus.USAGE.code());
         }
     }
 }

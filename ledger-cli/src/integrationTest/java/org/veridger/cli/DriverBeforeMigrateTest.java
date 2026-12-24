@@ -24,6 +24,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.PostgresDriverJar;
@@ -94,10 +95,13 @@ class DriverBeforeMigrateTest {
                 .run(root.resolve("secrets"), null, output, "driver-register", "--jar=" + jar, "--class=" + DRIVER);
     }
 
-    private Outcome run(Cli cli, String... command) {
+    private Cli onTheLedger(Cli cli) {
         return configured(cli, TestDatabaseSettings.fromSystemProperties().url()).withDatabase(database.dataSource())
-                .withApplicationAccount(database.applicationDataSource(true)).run(root.resolve("secrets"), null,
-                        new RecordingOutput(), command);
+                .withApplicationAccount(database.applicationDataSource(true));
+    }
+
+    private Outcome run(Cli cli, String... command) {
+        return onTheLedger(cli).run(root.resolve("secrets"), null, new RecordingOutput(), command);
     }
 
     private DriverRegistrationFile.Entry registered() {
@@ -138,8 +142,11 @@ class DriverBeforeMigrateTest {
                 .contains("registered_at=" + registered().registeredAt());
         assertThat(database.jdbc().sql("SELECT COUNT(*) AS n FROM owner_audit WHERE operation = 'CODE_SET'")
                 .query().singleRow().get("n")).isEqualTo(14L);
-        assertThat(run(cli, "setup", "--app-account=" + database.appAccount()).exitCode()).isZero();
-        assertThat(run(cli, "migrate").exitCode()).isZero();
+        // the second setup and the migrate after it
+        try (OpenCli program = onTheLedger(cli).open(root.resolve("secrets"), null, new RecordingOutput(),
+                "setup", "--app-account=" + database.appAccount())) {
+            assertThat(program.run(new RecordingOutput(), "migrate").exitCode()).isZero();
+        }
         assertThat(database.jdbc().sql(REGISTERED).query().listOfRows()).hasSize(1);
     }
 
@@ -160,7 +167,9 @@ class DriverBeforeMigrateTest {
     @Test
     @DisplayName("a registration whose audit row was written at once (a migrated schema) is not recorded a second time by setup")
     void drv03_noSecondRow(Cli cli) {
-        assertThat(run(cli, "migrate").exitCode()).isZero();
+        // the ledger was migrated before the driver was registered
+        database.close();
+        database = TestLedgerDatabase.migrated();
         registeredOnce(cli);
         RecordingOutput output = new RecordingOutput();
         assertThat(registerAgain(cli, output).exitCode()).isZero();

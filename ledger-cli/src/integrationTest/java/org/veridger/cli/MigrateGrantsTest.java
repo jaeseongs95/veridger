@@ -6,16 +6,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.sql.SQLException;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -45,9 +41,13 @@ class MigrateGrantsTest {
 
     private TestLedgerDatabase database;
 
+    /**
+     * The ledger has the newest schema file to apply, so {@code migrate} migrates and then grants; the migration of an empty schema is
+     * the subject of {@link MigrateCommandTest}. The templates of the test ledgers grant the application account nothing.
+     */
     @BeforeEach
-    void emptyDatabase() {
-        database = TestLedgerDatabase.empty();
+    void ledgerWithAFileToApply() {
+        database = TestLedgerDatabase.oneFileBehind();
     }
 
     @AfterEach
@@ -78,11 +78,9 @@ class MigrateGrantsTest {
         }
     }
 
-    /** Whether the schema history table exists in the test schema of this test (and only there). */
-    private boolean schemaExists() {
-        return !database.jdbc().sql(
-                "SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = 'schema_history'")
-                .param(database.schemaName()).query().listOfRows().isEmpty();
+    /** The newest schema file of the ledger, which a run of {@code migrate} that gets as far as migrating moves on. */
+    private int newestApplied() {
+        return database.jdbc().sql("SELECT MAX(version) FROM schema_history").query(Integer.class).single();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9018")
@@ -129,48 +127,16 @@ class MigrateGrantsTest {
         assertThat(outcomeOf(database.asAppAccount(), "SELECT COUNT(*) FROM issue")).isEqualTo(NOT_ALLOWED);
     }
 
-    static Stream<Arguments> usageRefusals() {
-        return Stream.of(
-                Arguments.of(new String[] { "migrate", "--app-account=a;b" }, ErrorCode.INVALID_OPTION_VALUE),
-                Arguments.of(new String[] { "migrate", "--app-account=a b" }, ErrorCode.INVALID_OPTION_VALUE),
-                Arguments.of(new String[] { "migrate", "--app-account=1abc" }, ErrorCode.INVALID_OPTION_VALUE),
-                Arguments.of(new String[] { "migrate", "--app-account" }, ErrorCode.MISSING_OPTION_VALUE),
-                Arguments.of(new String[] { "migrate", "--owner-account" }, ErrorCode.MISSING_OPTION_VALUE),
-                // SEC-025: --stdin gives the password of the owner account, so it needs the account and takes no value
-                Arguments.of(new String[] { "migrate", "--stdin" }, ErrorCode.INVALID_OPTION_VALUE),
-                Arguments.of(new String[] { "migrate", "--app-account=APP_X", "--stdin" }, ErrorCode.INVALID_OPTION_VALUE),
-                Arguments.of(new String[] { "migrate", "--mcp-account=a" }, ErrorCode.UNKNOWN_OPTION));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9021")
-    @ParameterizedTest
-    @MethodSource("usageRefusals")
-    @DisplayName("INS-011 a name that is not a plain account name or a blank option is refused (exit 2) before anything is changed")
-    void ins011_usageRefusals(String[] line, ErrorCode code, Cli cli) {
-        Outcome result = run(cli, new RecordingOutput(), line);
-
-        assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(result.code()).contains(code);
-        assertThat(schemaExists()).as("nothing was migrated").isFalse();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9022")
     @Test
     @DisplayName("INS-011 an account that does not exist is GRANT_FAILED (exit 1) with the schema already migrated, and the next run repeats the grants")
     void ins011_anUnknownAccountFailsTheGrants(Cli cli) {
+        int before = newestApplied();
+
         Outcome result = run(cli, new RecordingOutput(), "migrate", "--app-account=NO_SUCH_ACCOUNT");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ErrorCode.GRANT_FAILED);
-        assertThat(schemaExists()).isTrue();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9023")
-    @Test
-    @DisplayName("INS-011 a surplus operand is still refused")
-    void ins011_surplusOperand(Cli cli) {
-        Outcome result = run(cli, new RecordingOutput(), "migrate", "extra", "--app-account=APP_X");
-
-        assertThat(result.code()).contains(ErrorCode.TOO_MANY_ARGUMENTS);
+        assertThat(newestApplied()).as("the schema is migrated").isEqualTo(before + 1);
     }
 }

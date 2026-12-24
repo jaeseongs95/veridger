@@ -19,7 +19,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.CliExtension;
-import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
@@ -46,11 +46,11 @@ class HostPathGuardTest {
     @TempDir
     Path tmp;
 
-    private Outcome run(Cli cli, String command, String[] options, String... more) {
+    private static Outcome run(OpenCli program, String command, String[] options, String... more) {
         List<String> args = new ArrayList<>(List.of(command));
         args.addAll(List.of(options));
         args.addAll(List.of(more));
-        return cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), args.toArray(String[]::new));
+        return program.run(new RecordingOutput(), args.toArray(String[]::new));
     }
 
     /** Whether the paths of that platform are absolute paths of the host that runs this test. */
@@ -67,14 +67,14 @@ class HostPathGuardTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9169")
     @Test
     @DisplayName("CLI-PRN-03 render-deploy --check without a root refuses the platform whose paths are not paths of this host (naming platform, no value) and accepts the platform of the host; with a root both are accepted; nothing is written")
-    void renderDeployCheck(Cli cli) {
+    void renderDeployCheck(OpenCli program) {
         String[][] platforms = { LINUX, WINDOWS };
         DeployLayout[] layouts = { DeployLayout.linux(DeployTestBeans.defaults().instanceName()),
                 DeployLayout.windows(DeployTestBeans.defaults().instanceName(), "C:/ProgramData/veridger") };
         int refused = 0;
         for (int index = 0; index < platforms.length; index++) {
-            Outcome withoutRoot = run(cli, "render-deploy", platforms[index], "--check");
-            Outcome withRoot = run(cli, "render-deploy", platforms[index], "--check", "--root=" + tmp.resolve("root"));
+            Outcome withoutRoot = run(program, "render-deploy", platforms[index], "--check");
+            Outcome withRoot = run(program, "render-deploy", platforms[index], "--check", "--root=" + tmp.resolve("root"));
 
             if (ownsThisHost(layouts[index])) {
                 assertThat(withoutRoot.failure()).as(layouts[index].platform().name()).isNull();
@@ -92,7 +92,7 @@ class HostPathGuardTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9170")
     @Test
     @DisplayName("CLI-PRN-03 prepare-host without a root refuses the platform that is not the platform of the host before it reads or changes anything (the jars do not exist, so nothing could be written either)")
-    void prepareHost(Cli cli) {
+    void prepareHost(OpenCli program) {
         String[][] platforms = { LINUX, WINDOWS };
         DeployLayout[] layouts = { DeployLayout.linux(DeployTestBeans.defaults().instanceName()),
                 DeployLayout.windows(DeployTestBeans.defaults().instanceName(), "C:/ProgramData/veridger") };
@@ -100,7 +100,7 @@ class HostPathGuardTest {
             if (ownsThisHost(layouts[index])) {
                 continue;
             }
-            Outcome prepare = run(cli, "prepare-host", platforms[index], "--jars=" + tmp.resolve("no-jars"),
+            Outcome prepare = run(program, "prepare-host", platforms[index], "--jars=" + tmp.resolve("no-jars"),
                     "--driver-jar=" + tmp.resolve("no-driver.jar"), "--winsw=" + tmp.resolve("no-winsw.exe"));
 
             assertRefusedAsAPlatform(prepare);
@@ -111,12 +111,12 @@ class HostPathGuardTest {
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_PATHS")
     @DisplayName("render-deploy and prepare-host refuse a path that every other entry point refuses, for each option that takes one, and write nothing")
-    void refusesInvalidPaths(String path, Cli cli) {
+    void refusesInvalidPaths(String path, OpenCli program) {
         String root = "--root=" + tmp.resolve("root");
         String jars = "--jars=" + tmp.resolve("no-jars");
         String driver = "--driver-jar=" + tmp.resolve("no-driver.jar");
         for (String command : List.of("render-deploy", "prepare-host")) {
-            Outcome outcome = run(cli, command, WINDOWS, "prepare-host".equals(command)
+            Outcome outcome = run(program, command, WINDOWS, "prepare-host".equals(command)
                     ? new String[] { "--root=" + path, jars, driver, "--winsw=" + tmp.resolve("no-winsw.exe") }
                     : new String[] { "--root=" + path });
             assertThat(outcome.code()).as(command).contains(ErrorCode.INVALID_DEPLOY_VALUE);
@@ -126,7 +126,7 @@ class HostPathGuardTest {
                 { root, "--jars=" + path, driver, "--winsw=" + tmp.resolve("no-winsw.exe") },
                 { root, jars, "--driver-jar=" + path, "--winsw=" + tmp.resolve("no-winsw.exe") },
                 { root, jars, driver, "--winsw=" + path } }) {
-            Outcome outcome = run(cli, "prepare-host", WINDOWS, options);
+            Outcome outcome = run(program, "prepare-host", WINDOWS, options);
             assertThat(outcome.code()).as(String.join(" ", options)).contains(ErrorCode.INVALID_OPTION_VALUE);
             assertThat(outcome.refusal().orElseThrow().arguments()).containsExactly(path);
         }

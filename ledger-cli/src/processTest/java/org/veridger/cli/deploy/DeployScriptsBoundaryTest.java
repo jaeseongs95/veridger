@@ -28,6 +28,8 @@ import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -47,7 +49,9 @@ import org.veridger.testing.DirectoryLinks;
 
 /**
  * What the scripts in {@code deploy/} hand to Java and what they refuse, checked by running them in {@link DeployScriptSandbox}.
+ * Every test has a sandbox of its own and mostly waits for the script, so the tests run at the same time.
  */
+@Execution(ExecutionMode.CONCURRENT)
 @VeridgerKind("CLI")
 class DeployScriptsBoundaryTest {
 
@@ -571,11 +575,36 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    /** The values that the updater refuses, by the rule that refuses them. */
+    @RequiredArgsConstructor
+    enum RefusedUpdaterOption {
+        NAME(Stream.of("X", "x-", "x-admin", "a".repeat(24), "").map("--name="::concat)),
+        FORM(Stream.of("--lib=", "--java=", "--unknown=1")),
+        REPOSITORY(ReleaseOptionVectors.INVALID_REPOSITORIES.stream().map("--repo="::concat)),
+        MCP_PORT(ReleaseOptionVectors.INVALID_PORTS.stream().map("--mcp-port="::concat)),
+        ADMIN_PORT(ReleaseOptionVectors.INVALID_PORTS.stream().map("--admin-port="::concat)),
+        LIB(ReleaseOptionVectors.INVALID_PATHS.stream().map("--lib="::concat)),
+        ETC(ReleaseOptionVectors.INVALID_PATHS.stream().map("--etc="::concat)),
+        JAVA(ReleaseOptionVectors.INVALID_PATHS.stream().map("--java="::concat)),
+        HEALTH_CEILING(ReleaseOptionVectors.INVALID_HEALTH_CEILINGS.stream().map("--health-ceiling="::concat));
+
+        private final List<String> options;
+
+        RefusedUpdaterOption(Stream<String> options) {
+            this(options.toList());
+        }
+    }
+
+    static Stream<Arguments> refusedUpdaterOptions() {
+        return Arrays.stream(Shell.values())
+                .flatMap(shell -> Arrays.stream(RefusedUpdaterOption.values()).map(refused -> Arguments.of(shell, refused)));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1506")
     @ParameterizedTest
-    @EnumSource(Shell.class)
+    @MethodSource("refusedUpdaterOptions")
     @DisplayName("the updater hands its options to Java and refuses a value outside its rule")
-    void updaterOptions(Shell shell) throws Exception {
+    void updaterOptions(Shell shell, RefusedUpdaterOption refused) throws Exception {
         Path script = sandbox.copy(shell, "veridger-updater");
         List<String> base = updaterArguments();
 
@@ -583,16 +612,7 @@ class DeployScriptsBoundaryTest {
         assertThat(result.exitCode()).as(result.output()).isEqualTo(7);
         assertThat(result.arguments()).startsWith("host-update", "apply").containsAll(base);
 
-        List<String> refused = new ArrayList<>(List.of("--name=X", "--name=x-", "--name=x-admin", "--name=" + "a".repeat(24),
-                "--name=", "--lib=", "--java=", "--unknown=1"));
-        ReleaseOptionVectors.INVALID_REPOSITORIES.forEach(value -> refused.add("--repo=" + value));
-        ReleaseOptionVectors.INVALID_PORTS.forEach(value -> refused.addAll(List.of("--mcp-port=" + value, "--admin-port=" + value)));
-        ReleaseOptionVectors.INVALID_PATHS.forEach(
-                value -> refused.addAll(List.of("--lib=" + value, "--etc=" + value, "--java=" + value)));
-        for (String value : ReleaseOptionVectors.INVALID_HEALTH_CEILINGS) {
-            refused.add("--health-ceiling=" + value);
-        }
-        for (String option : refused) {
+        for (String option : refused.options) {
             assertRefused(sandbox.run(shell, script, with(base, option)));
         }
     }

@@ -4,6 +4,7 @@ package org.veridger.cli.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.veridger.cli.support.CliExtension.folderNeverMade;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,32 +20,39 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
+import org.veridger.cli.support.SharedLedger;
 import org.veridger.cli.support.TestLedgerDatabase;
 import org.veridger.files.FileKind;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * {@code tests-migrate export} and {@code tests-migrate renumber} on a ledger whose test cases still have the test names of
- * Veridger 17, with the steps on the sources between them, which run without the database.
+ * Veridger 17, with the steps on the sources between them, which run without the database. The requests that are refused share one
+ * ledger, which has to be as it was after each of them; a test that renumbers has a ledger of its own.
  */
 @VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class TestsMigrateDatabaseTest {
 
     private static final String ADDS = "org.shop.CartTest.adds()";
@@ -53,31 +61,57 @@ class TestsMigrateDatabaseTest {
     @TempDir
     Path tmp;
 
+    /** The ledger of the refused requests. */
+    private final SharedLedger ledger;
+    private final OpenCli refusing;
+
     private final JsonMapper mapper = JsonMapper.builder().build();
-    private TestLedgerDatabase database;
     private Path root;
 
-    /** A project with two unit cases, a case that never had a test name and a retired one, as an upgraded database holds them. */
+    TestsMigrateDatabaseTest(Cli cli) {
+        TestLedgerDatabase database = TestLedgerDatabase.migrated();
+        refusing = upgradedProject(cli, database);
+        ledger = new SharedLedger(database);
+    }
+
+    @AfterAll
+    void close() {
+        refusing.close();
+        ledger.close();
+    }
+
     @BeforeEach
-    void upgradedProject(Cli cli) throws IOException {
+    void folder() throws IOException {
         root = tmp.toRealPath();
-        database = TestLedgerDatabase.migrated();
-        assertThat(onLedger(cli, new RecordingOutput(), "project-add", "shop", "SHOP", "Shop", "--attr=test_cases=Y").exitCode())
-                .isZero();
-        storedCase(1, ADDS, "ACTIVE");
-        storedCase(2, PAYS, "ACTIVE");
-        storedCase(3, null, "ACTIVE");
-        storedCase(4, "org.shop.CartTest.gone()", "RETIRED");
-        database.jdbc().sql("INSERT INTO test_case_seq (project_id, kind_code, next_no) VALUES ('shop', 'UNIT', 4)").update();
-        database.jdbc().sql("UPDATE project SET next_tc_no = 4 WHERE id = 'shop'").update();
     }
 
     @AfterEach
-    void close() {
-        database.close();
+    void theLedgerIsAsItWas() {
+        ledger.reset();
     }
 
-    private void storedCase(int number, @Nullable String testRef, String state) {
+    private static Cli onLedger(Cli cli, TestLedgerDatabase database) {
+        return cli.withDatabase(database.dataSource()).asProcessUser("alice");
+    }
+
+    /**
+     * A project with two unit cases, a case that never had a test name and a retired one, as an upgraded database holds them.
+     *
+     * @return the open program on that ledger
+     */
+    private static OpenCli upgradedProject(Cli cli, TestLedgerDatabase database) {
+        OpenCli program = onLedger(cli, database).open(folderNeverMade(), null, new RecordingOutput(), "project-add",
+                "shop", "SHOP", "Shop", "--attr=test_cases=Y");
+        storedCase(database, 1, ADDS, "ACTIVE");
+        storedCase(database, 2, PAYS, "ACTIVE");
+        storedCase(database, 3, null, "ACTIVE");
+        storedCase(database, 4, "org.shop.CartTest.gone()", "RETIRED");
+        database.jdbc().sql("INSERT INTO test_case_seq (project_id, kind_code, next_no) VALUES ('shop', 'UNIT', 4)").update();
+        database.jdbc().sql("UPDATE project SET next_tc_no = 4 WHERE id = 'shop'").update();
+        return program;
+    }
+
+    private static void storedCase(TestLedgerDatabase database, int number, @Nullable String testRef, String state) {
         String id = "SHOP-TC-UNIT-000" + number;
         database.jdbc().sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, test_ref, "
                 + "test_ref_hash, test_ref_key, state, version, created_by, created_at, updated_by, updated_at) "
@@ -88,19 +122,9 @@ class TestsMigrateDatabaseTest {
                 .update();
     }
 
-    private Outcome onLedger(Cli cli, RecordingOutput output, String... args) {
-        return cli.withDatabase(database.dataSource()).asProcessUser("alice").run(root.resolve("secrets"), null, output, args);
-    }
-
-    private static Outcome migrate(Cli cli, Path root, RecordingOutput output, String... args) {
-        List<String> all = new ArrayList<>(List.of("tests-migrate"));
-        all.addAll(List.of(args));
-        return cli.run(root.resolve("secrets"), null, output, all.toArray(String[]::new));
-    }
-
-    private Path export(Cli cli, String file) {
+    private Path export(OpenCli program, String file) {
         Path out = root.resolve(file);
-        assertThat(onLedger(cli, new RecordingOutput(), "tests-migrate", "export", "--project=shop", "--out=" + out).exitCode())
+        assertThat(program.run(new RecordingOutput(), "tests-migrate", "export", "--project=shop", "--out=" + out).exitCode())
                 .isZero();
         return out;
     }
@@ -114,13 +138,13 @@ class TestsMigrateDatabaseTest {
                 + "\"project_id\":\"shop\",\"cases\":[" + String.join(",", cases) + "]}", StandardCharsets.UTF_8);
     }
 
-    private Outcome renumber(Cli cli, Path request, Path out) {
-        return onLedger(cli, new RecordingOutput(), "tests-migrate", "renumber", request.toString(), "--out=" + out);
+    private static Outcome renumber(OpenCli program, Path request, Path out) {
+        return program.run(new RecordingOutput(), "tests-migrate", "renumber", request.toString(), "--out=" + out);
     }
 
     /** Every case with its state, and how many rows the history has: what a refused request must leave as it is. */
-    private List<String> ledger() {
-        return database.jdbc().sql("SELECT id || ' ' || state FROM test_case UNION ALL "
+    private static List<String> ledger(JdbcClient jdbc) {
+        return jdbc.sql("SELECT id || ' ' || state FROM test_case UNION ALL "
                 + "SELECT 'history ' || COUNT(*) FROM history ORDER BY 1").query((row, _) -> row.getString(1)).list();
     }
 
@@ -134,7 +158,7 @@ class TestsMigrateDatabaseTest {
     @Test
     @DisplayName("the exported file goes into plan and the request of plan into renumber as they are; the sources end up with the numbers "
             + "of their kinds, and only export and renumber are given a database")
-    void theWholeMove(Cli cli) throws Exception {
+    void theWholeMove(Cli cli, OpenCli withoutADatabase) throws Exception {
         write("src/test/java/org/shop/CartTest.java", """
                 package org.shop;
 
@@ -159,54 +183,63 @@ class TestsMigrateDatabaseTest {
                     void pays() { }
                 }
                 """);
-        Path repo = root.resolve("repo");
-        RecordingOutput exported = new RecordingOutput();
-        Path cases = root.resolve("cases.json");
-        assertThat(onLedger(cli, exported, "tests-migrate", "export", "--project=shop", "--out=" + cases).exitCode()).isZero();
-        assertThat(mapper.readTree(exported.info())).isEqualTo(mapper.valueToTree(
-                Map.of("projectId", "shop", "cases", 2, "out", cases.toString())));
-        assertThat(mapper.readTree(Files.readString(cases))).isEqualTo(mapper.readTree("""
-                {"format":"veridger-migrate-cases","format_version":1,"project_id":"shop","cases":[
-                 {"case_id":"SHOP-TC-UNIT-0001","test_ref":"org.shop.CartTest.adds()"},
-                 {"case_id":"SHOP-TC-UNIT-0002","test_ref":"org.shop.CheckoutTest.pays()"}]}"""));
+        // each step is a start of its own: which of them gets a database is decided when the program starts
+        Path secrets = root.resolve("secrets");
+        try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
+            upgradedProject(cli, database).close();
+            Path repo = root.resolve("repo");
+            RecordingOutput exported = new RecordingOutput();
+            Path cases = root.resolve("cases.json");
+            assertThat(onLedger(cli, database).run(secrets, null, exported, "tests-migrate", "export", "--project=shop",
+                    "--out=" + cases).exitCode()).isZero();
+            assertThat(mapper.readTree(exported.info())).isEqualTo(mapper.valueToTree(
+                    Map.of("projectId", "shop", "cases", 2, "out", cases.toString())));
+            assertThat(mapper.readTree(Files.readString(cases))).isEqualTo(mapper.readTree("""
+                    {"format":"veridger-migrate-cases","format_version":1,"project_id":"shop","cases":[
+                     {"case_id":"SHOP-TC-UNIT-0001","test_ref":"org.shop.CartTest.adds()"},
+                     {"case_id":"SHOP-TC-UNIT-0002","test_ref":"org.shop.CheckoutTest.pays()"}]}"""));
 
-        plan(cli, repo, cases, "plan.json");
-        Path renumbered = root.resolve("cases-2.json");
-        assertThat(renumber(cli, root.resolve("plan-renumber.json"), renumbered).exitCode()).isZero();
-        plan(cli, repo, renumbered, "plan-2.json");
-        assertThat(root.resolve("plan-2-renumber.json")).as("every number has the kind of its class now").doesNotExist();
-        assertThat(migrate(cli, root, new RecordingOutput(), "apply", root.resolve("plan-2.json").toString(), "--root=" + repo)
-                .exitCode()).isZero();
+            assertThat(cli.run(secrets, null, new RecordingOutput(), plan(repo, cases, "plan.json")).exitCode()).isZero();
+            Path renumbered = root.resolve("cases-2.json");
+            assertThat(onLedger(cli, database).run(secrets, null, new RecordingOutput(), "tests-migrate", "renumber",
+                    root.resolve("plan-renumber.json").toString(), "--out=" + renumbered).exitCode()).isZero();
+            assertThat(withoutADatabase.run(new RecordingOutput(), plan(repo, renumbered, "plan-2.json")).exitCode()).isZero();
+            assertThat(root.resolve("plan-2-renumber.json")).as("every number has the kind of its class now").doesNotExist();
+            assertThat(cli.run(secrets, null, new RecordingOutput(), "tests-migrate", "apply",
+                    root.resolve("plan-2.json").toString(), "--root=" + repo).exitCode()).isZero();
 
-        assertThat(repo.resolve("src/test/java/org/shop/CartTest.java")).content()
-                .contains("@VeridgerKind(\"UNIT\")", "@VeridgerCase(\"SHOP-TC-UNIT-0001\")");
-        assertThat(repo.resolve("src/integrationTest/java/org/shop/CheckoutTest.java")).content()
-                .contains("@VeridgerKind(\"INT\")", "@VeridgerCase(\"SHOP-TC-INT-0001\")");
-        assertThat(database.jdbc().sql("SELECT DISTINCT evidence_uri FROM history WHERE entity = 'TEST_CASE'")
-                .query(String.class).list()).as("who renumbered").containsExactly("cli:alice");
+            assertThat(repo.resolve("src/test/java/org/shop/CartTest.java")).content()
+                    .contains("@VeridgerKind(\"UNIT\")", "@VeridgerCase(\"SHOP-TC-UNIT-0001\")");
+            assertThat(repo.resolve("src/integrationTest/java/org/shop/CheckoutTest.java")).content()
+                    .contains("@VeridgerKind(\"INT\")", "@VeridgerCase(\"SHOP-TC-INT-0001\")");
+            assertThat(database.jdbc().sql("SELECT DISTINCT evidence_uri FROM history WHERE entity = 'TEST_CASE'")
+                    .query(String.class).list()).as("who renumbered").containsExactly("cli:alice");
+        }
     }
 
-    private void plan(Cli cli, Path repo, Path cases, String out) {
-        assertThat(migrate(cli, root, new RecordingOutput(), "plan", repo.toString(), "--root=" + repo, "--cases=" + cases,
-                "--kind=src/test/**=UNIT", "--kind=src/integrationTest/**=INT", "--out=" + root.resolve(out)).exitCode()).isZero();
+    private String[] plan(Path repo, Path cases, String out) {
+        return new String[] { "tests-migrate", "plan", repo.toString(), "--root=" + repo, "--cases=" + cases,
+                "--kind=src/test/**=UNIT", "--kind=src/integrationTest/**=INT", "--out=" + root.resolve(out) };
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9743")
     @Test
     @DisplayName("a renumber whose result was lost is sent again: the case keeps the one new number, and the result is the same as an export")
     void aLostResult(Cli cli) throws Exception {
-        Path request = request("SHOP-TC-UNIT-0002", "INT");
-        Path lost = root.resolve("lost.json");
-        assertThat(renumber(cli, request, lost).exitCode()).isZero();
-        Files.delete(lost);
-        List<String> renumbered = ledger();
+        try (TestLedgerDatabase database = TestLedgerDatabase.migrated(); OpenCli program = upgradedProject(cli, database)) {
+            Path request = request("SHOP-TC-UNIT-0002", "INT");
+            Path lost = root.resolve("lost.json");
+            assertThat(renumber(program, request, lost).exitCode()).isZero();
+            Files.delete(lost);
+            List<String> renumbered = ledger(database.jdbc());
 
-        Path again = root.resolve("again.json");
-        assertThat(renumber(cli, request, again).exitCode()).isZero();
+            Path again = root.resolve("again.json");
+            assertThat(renumber(program, request, again).exitCode()).isZero();
 
-        assertThat(ledger()).isEqualTo(renumbered).contains("SHOP-TC-INT-0001 ACTIVE", "SHOP-TC-UNIT-0002 RETIRED")
-                .noneMatch(row -> row.startsWith("SHOP-TC-INT-0002"));
-        assertThat(again).hasSameTextualContentAs(export(cli, "exported.json"));
+            assertThat(ledger(database.jdbc())).isEqualTo(renumbered).contains("SHOP-TC-INT-0001 ACTIVE", "SHOP-TC-UNIT-0002 RETIRED")
+                    .noneMatch(row -> row.startsWith("SHOP-TC-INT-0002"));
+            assertThat(again).hasSameTextualContentAs(export(program, "exported.json"));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9744")
@@ -214,15 +247,15 @@ class TestsMigrateDatabaseTest {
     @ValueSource(strings = { "SHOP-TC-UNIT-0099 INT", "SHOP-TC-UNIT-0004 INT", "SHOP-TC-UNIT-0001 NOKIND", "SHOP-TC-UNIT-0002 E2E" })
     @DisplayName("when one case of a request is refused (unknown, retired, without a known kind, listed twice), no case is renumbered "
             + "and no file is written")
-    void aRefusedRequestChangesNothing(String refused, Cli cli) throws Exception {
-        List<String> before = ledger();
+    void aRefusedRequestChangesNothing(String refused) throws Exception {
+        List<String> before = ledger(ledger.jdbc());
         String[] caseAndKind = refused.split(" ", 2);
         Path request = request("SHOP-TC-UNIT-0002", "INT", caseAndKind[0], caseAndKind[1]);
         Path out = root.resolve("cases-2.json");
 
-        assertThat(renumber(cli, request, out).code()).contains(ErrorCode.LEDGER_REFUSED);
+        assertThat(renumber(refusing, request, out).code()).contains(ErrorCode.LEDGER_REFUSED);
 
-        assertThat(ledger()).isEqualTo(before);
+        assertThat(ledger(ledger.jdbc())).isEqualTo(before);
         assertThat(out).doesNotExist();
         try (Stream<Path> files = Files.list(root)) {
             assertThat(files.map(file -> file.getFileName().toString())).containsExactly("request.json");
@@ -232,21 +265,21 @@ class TestsMigrateDatabaseTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9919")
     @Test
     @DisplayName("a result file that exists or whose folder is missing, and a folder that takes no new file, stop renumber before a number changes")
-    void aResultThatCannotBeWritten(Cli cli) throws Exception {
-        List<String> before = ledger();
+    void aResultThatCannotBeWritten() throws Exception {
+        List<String> before = ledger(ledger.jdbc());
         Path request = request("SHOP-TC-UNIT-0002", "INT");
         Path existing = Files.writeString(root.resolve("cases-2.json"), "mine");
         Path closed = Files.createDirectory(root.resolve("closed"));
 
-        assertThat(renumber(cli, request, existing).code()).contains(ErrorCode.TESTS_OUT_INVALID);
-        assertThat(renumber(cli, request, root.resolve("missing/cases-2.json")).code()).contains(ErrorCode.TESTS_OUT_INVALID);
+        assertThat(renumber(refusing, request, existing).code()).contains(ErrorCode.TESTS_OUT_INVALID);
+        assertThat(renumber(refusing, request, root.resolve("missing/cases-2.json")).code()).contains(ErrorCode.TESTS_OUT_INVALID);
         assertThat(existing).hasContent("mine");
-        assertThat(ledger()).isEqualTo(before);
+        assertThat(ledger(ledger.jdbc())).isEqualTo(before);
 
         refuseNewFiles(closed);
         assumeFalse(Files.isWritable(closed), "this account writes into every folder");
-        assertThat(renumber(cli, request, closed.resolve("cases-2.json")).code()).contains(ErrorCode.TESTS_OUT_FAILED);
-        assertThat(ledger()).isEqualTo(before);
+        assertThat(renumber(refusing, request, closed.resolve("cases-2.json")).code()).contains(ErrorCode.TESTS_OUT_FAILED);
+        assertThat(ledger(ledger.jdbc())).isEqualTo(before);
     }
 
     /** Takes the right to add a file to the folder from the account of the test. */
@@ -265,11 +298,11 @@ class TestsMigrateDatabaseTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9920")
     @Test
     @DisplayName("a project that does not exist, and a file of another step given to renumber, are refused without a result file")
-    void refusedInput(Cli cli) {
+    void refusedInput() {
         Path out = root.resolve("out.json");
-        assertThat(onLedger(cli, new RecordingOutput(), "tests-migrate", "export", "--project=none", "--out=" + out).code())
+        assertThat(refusing.run(new RecordingOutput(), "tests-migrate", "export", "--project=none", "--out=" + out).code())
                 .contains(ErrorCode.LEDGER_REFUSED);
-        assertThat(renumber(cli, export(cli, "cases.json"), out).code()).contains(ErrorCode.TESTS_MIGRATE_FILE_INVALID);
+        assertThat(renumber(refusing, export(refusing, "cases.json"), out).code()).contains(ErrorCode.TESTS_MIGRATE_FILE_INVALID);
         assertThat(out).doesNotExist();
     }
 
@@ -278,7 +311,7 @@ class TestsMigrateDatabaseTest {
     @ValueSource(strings = { "export --project=shop --out=a.json --cases=b.json", "renumber a.json --out=b.json --project=shop",
             "plan . --out=a.json --project=shop", "apply a.json --out=b.json", "import a.json --out=b.json" })
     @DisplayName("an option of another step and a step that does not exist are refused")
-    void optionsOfAnotherStep(String line, Cli cli) {
-        assertThat(migrate(cli, tmp, new RecordingOutput(), line.split(" ")).code()).contains(ErrorCode.INVALID_OPTION_VALUE);
+    void optionsOfAnotherStep(String line, OpenCli program) {
+        assertThat(program.run(new RecordingOutput(), ("tests-migrate " + line).split(" ")).code()).contains(ErrorCode.INVALID_OPTION_VALUE);
     }
 }
