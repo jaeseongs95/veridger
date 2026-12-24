@@ -34,7 +34,7 @@ import org.veridger.domain.rule.OAuthKeyState;
  * OAP-16: the signing keys on disk and their reconciliation with the key table. A key directory is made (with its
  * parents) when missing; a key file without both lines, whose name is not the id of its key, or with an unreadable key
  * is refused; the key that signs can only be one that is loaded. At startup the active key on disk stays active, a
- * verify-only key on disk signs again when no active key is on disk, and an empty key list is refused.
+ * verify-only key on disk never signs again, and an empty key list is refused.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -142,7 +142,7 @@ class OAuthKeyFilesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8434")
     @Test
-    @DisplayName("OAP-16: at startup the active key on disk stays active, a verify-only key on disk signs again when no active key is on disk, and an empty key list is refused")
+    @DisplayName("OAP-16: at startup the active key on disk stays active, a new key signs when only a verify-only key is on disk, and an empty key list is refused")
     void reconciliation(Scenario s, @TempDir Path first, @TempDir Path second) {
         OAuthKeyBootstrapService bootstrap = s.bean(OAuthKeyBootstrapService.class);
         OAuthKeyStore store = s.bean(OAuthKeyStore.class);
@@ -154,9 +154,10 @@ class OAuthKeyFilesTest {
         OAuthSigningKey current = OAuthFlows.installKey(s, second);
         assertThat(rows.findByKeyId(old.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
 
-        OAuthSigningKey back = bootstrap.reconcileDatabase(store.prepareOnDisk(first));
-        assertThat(back.keyId()).isEqualTo(old.keyId());
-        assertThat(back.state()).isEqualTo(OAuthKeyState.ACTIVE);
+        OAuthSigningKey next = bootstrap.reconcileDatabase(store.prepareOnDisk(first, bootstrap.retiredKeyIds()));
+        assertThat(next.keyId()).as("the file of the key that signed is gone").isNotIn(old.keyId(), current.keyId());
+        assertThat(next.state()).isEqualTo(OAuthKeyState.ACTIVE);
+        assertThat(rows.findByKeyId(old.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
         assertThat(rows.findByKeyId(current.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
 
         Expect.refused(() -> bootstrap.reconcileDatabase(List.of()), "diskKeys", ValidationReason.REQUIRED);

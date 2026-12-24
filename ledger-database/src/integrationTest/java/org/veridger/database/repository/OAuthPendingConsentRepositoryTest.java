@@ -108,7 +108,7 @@ class OAuthPendingConsentRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7448")
     @Test
-    @DisplayName("a live consent is unconsumed and expires after the moment asked about: counted over every client and per client")
+    @DisplayName("a live consent is unconsumed and expires after the moment asked about: counted over every client")
     void liveConsentsAreCounted() {
         consent("c1", "client-a", T0, T0.plusSeconds(60), null);
         consent("c2", "client-a", T0, T0.plusSeconds(120), null);
@@ -117,8 +117,6 @@ class OAuthPendingConsentRepositoryTest {
 
         assertThat(consents().countLive(T0.plusSeconds(30))).isEqualTo(2);
         assertThat(consents().countLive(T0.plusSeconds(60))).as("a consent that expires at the moment is not live").isEqualTo(1);
-        assertThat(consents().countLiveByClient("client-a", T0.plusSeconds(30))).isEqualTo(2);
-        assertThat(consents().countLiveByClient("client-b", T0.plusSeconds(30))).isZero();
         assertThat(consents().countLive(T0.plusSeconds(120))).isZero();
     }
 

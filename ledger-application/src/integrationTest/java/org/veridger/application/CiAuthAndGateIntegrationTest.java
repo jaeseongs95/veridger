@@ -40,6 +40,7 @@ import org.veridger.application.ci.OidcTrustService;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
@@ -55,6 +56,7 @@ import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
+import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestRunRepository;
@@ -62,6 +64,7 @@ import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.CiExchangeToken;
 import org.veridger.domain.model.CiToken;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.OidcTrustPolicy;
@@ -74,6 +77,7 @@ import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.Sha256;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -187,6 +191,53 @@ class CiAuthAndGateIntegrationTest {
                 s.projectId(), ms1, null, "ci-run-after-revoke", "linux-runner",
                 List.of(TestRuns.result(s, "suite::case1", "PASS")),
                 Scenario.REASON)), TrustCode.CI_CREDENTIAL_INVALID);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10083")
+    @Test
+    @DisplayName("a CI write that meets the revocation of its upload token or of its trust policy writes nothing once the revocation "
+            + "is done")
+    void aCiWriteBehindTheRevocationOfItsCredentialWritesNothing(Scenario s) throws Exception {
+        s.bean(ProjectAttributeService.class).set(s.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
+                null, TestOwners.OWNER);
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_sync");
+        s.ensureMilestone("ci-race");
+        String milestone = s.bean(MilestoneRepository.class).readiness(s.projectId(), true).getFirst().id();
+        TestRuns.sync(s, "ci-race", "suite::case1");
+
+        CiTokenService tokens = s.bean(CiTokenService.class);
+        CiTokenService.IssuedToken issued = tokens.issue(
+                new CiTokenService.IssueCommand(s.projectId(), milestone, "runner", 30), TestOwners.OWNER);
+        CiCaller uploader = s.bean(CiAuthService.class).authenticateBearer(issued.rawToken()).orElseThrow();
+        refusedBehind(s, uploader, milestone, () -> tokens.revoke(issued.token().id(), TestOwners.OWNER));
+
+        OidcTrustService policies = s.bean(OidcTrustService.class);
+        OidcTrustPolicy policy = policies.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "pipeline",
+                "https://oidc-race.example.test", "veridger:race-test", "job:build-*", List.of(), false, false, null, null,
+                OidcTrustState.ACTIVE), TestOwners.OWNER);
+        Instant now = s.bean(Clock.class).instant();
+        CiExchangeToken exchanged = new CiExchangeToken("cx_" + Scenario.uuid(), policy.id(), s.projectId(),
+                Sha256.ofBytes(policy.id().getBytes(StandardCharsets.UTF_8)).hex(), CiExchangeToken.UPLOAD_ONLY, "job:build-1",
+                null, null, now, now.plusSeconds(900), null);
+        s.bean(CiExchangeTokenRepository.class).insert(exchanged);
+        CiCaller pipeline = new CiCaller(exchanged.authorId(), exchanged.id(), s.projectId(), null, false, "job:build-1", null,
+                null, true);
+        refusedBehind(s, pipeline, milestone,
+                () -> policies.setState(policy.id(), OidcTrustState.REVOKED, policy.version(), TestOwners.OWNER));
+    }
+
+    /** An upload of {@code caller} that starts while {@code revocation} is done and not committed yet leaves nothing behind. */
+    private static void refusedBehind(Scenario s, CiCaller caller, String milestone, Runnable revocation) throws Exception {
+        String key = Scenario.uuid();
+        HeldTransaction<Boolean> revoked = HeldTransaction.start(s.ctx(), () -> {
+            revocation.run();
+            return true;
+        });
+        assertThat(revoked.commitAgainst(() -> s.bean(TestSyncService.class).resultsAsCi(caller, new TestResultsCommand(key,
+                s.projectId(), milestone, null, key, "ci-env", List.of(TestRuns.result(s, "suite::case1", "PASS")),
+                Scenario.REASON)))).as(caller.authorId().value()).contains(TrustCode.CI_CREDENTIAL_INVALID);
+        assertThat(s.testRunCountInProject()).isZero();
+        assertThat(s.requestReceiptCountForKey(key)).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0027")

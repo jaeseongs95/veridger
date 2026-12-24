@@ -103,7 +103,7 @@ class OAuthServicesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1013")
     @Test
-    @DisplayName("OAuthConsentService requires every collaborator, always applies the operational state, and enforces pending consent caps, lock races and field binding mismatches")
+    @DisplayName("OAuthConsentService requires every collaborator, always applies the operational state, and refuses lock races and field binding mismatches")
     void oauthConsentServiceBoundaries() {
         OAuthClientRepository clients = mock(OAuthClientRepository.class);
         OAuthAuthCodeRepository authCodes = mock(OAuthAuthCodeRepository.class);
@@ -148,24 +148,8 @@ class OAuthServicesBoundaryTest {
                 .isInstanceOf(ConflictException.class)
                 .extracting(e -> ((ConflictException) e).code()).isEqualTo(ConflictCode.OAUTH_CONSENT_CHANGED);
 
-        // createPendingConsent: global cap before lock, global/per-client cap AFTER lock, lockLive=false race
-        when(pending.countLive(NOW)).thenReturn((long) OAuthConsentService.MAX_PENDING_CONSENTS_GLOBAL);
-        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR))
-                .satisfies(refusal("consent", ValidationReason.OAUTH_PAUSED));
-
-        when(pending.countLive(NOW)).thenReturn(0L, (long) OAuthConsentService.MAX_PENDING_CONSENTS_GLOBAL);
-        when(pending.countLiveByClient("oc_1", NOW)).thenReturn(0L);
+        // createPendingConsent: the client was revoked at the same moment
         when(ids.next(Counter.OAUTH_AUTH_CODE)).thenReturn(10L, 11L, 12L, 13L);
-        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR))
-                .satisfies(refusal("consent", ValidationReason.OAUTH_PAUSED));
-
-        when(pending.countLive(NOW)).thenReturn(0L);
-        when(pending.countLiveByClient("oc_1", NOW))
-                .thenReturn(0L, (long) OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT);
-        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR))
-                .satisfies(refusal("consent", ValidationReason.OAUTH_PAUSED));
-
-        when(pending.countLiveByClient("oc_1", NOW)).thenReturn(0L);
         when(clients.lockLive("oc_1")).thenReturn(false);
         assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "oauth_client", "oc_1"));
@@ -378,17 +362,21 @@ class OAuthServicesBoundaryTest {
 
         OAuthKeyBootstrapService bootstrap = new OAuthKeyBootstrapService(signingKeys, keyRequests, ids, FIXED_CLOCK);
 
-        // Forced rotation promoting an existing VERIFY_ONLY key to ACTIVE fulfils the queued requests with it
+        // a rotation makes the new key the one that signs and fulfils the queued requests with it
         OAuthSigningKey activeOld = new OAuthSigningKey("k_old", "pub1", OAuthKeyState.ACTIVE, NOW.minusSeconds(100), null);
-        OAuthSigningKey verifyCandidate = new OAuthSigningKey("k_v", "pub2", OAuthKeyState.VERIFY_ONLY, NOW.minusSeconds(50), null);
-        when(signingKeys.findAllOrdered()).thenReturn(List.of(activeOld, verifyCandidate));
-        OAuthSigningKey promoted = bootstrap.reconcileDatabase(
-                List.of(new LoadedKey("k_old", "pub1"), new LoadedKey("k_v", "pub2")), "k_v");
-        assertThat(promoted.keyId()).isEqualTo("k_v");
-        assertThat(promoted.state()).isEqualTo(OAuthKeyState.ACTIVE);
+        when(signingKeys.findAllOrdered()).thenReturn(List.of(activeOld));
+        OAuthSigningKey rotated = bootstrap.reconcileDatabase(
+                List.of(new LoadedKey("k_old", "pub1"), new LoadedKey("k_new", "pub2")), "k_new");
+        assertThat(rotated).isEqualTo(new OAuthSigningKey("k_new", "pub2", OAuthKeyState.ACTIVE, NOW, null));
+        verify(signingKeys).insert(rotated);
         verify(signingKeys).transitionState("k_old", OAuthKeyState.ACTIVE, OAuthKeyState.VERIFY_ONLY, null);
-        verify(signingKeys).transitionState("k_v", OAuthKeyState.VERIFY_ONLY, OAuthKeyState.ACTIVE, null);
-        verify(keyRequests).fulfillAllPending(NOW, "k_v");
+        verify(keyRequests).fulfillAllPending(NOW, "k_new");
+
+        // a verify-only key alone on disk never signs again, the start is refused
+        OAuthSigningKey verifyOnly = new OAuthSigningKey("k_v", "pub2", OAuthKeyState.VERIFY_ONLY, NOW.minusSeconds(50), null);
+        when(signingKeys.findAllOrdered()).thenReturn(List.of(verifyOnly));
+        assertThatThrownBy(() -> bootstrap.reconcileDatabase(List.of(new LoadedKey("k_v", "pub2"))))
+                .satisfies(failedWith(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "no oauth signing key on disk may sign"));
 
         // Forced rotation where forcedActiveKeyId is already ACTIVE or not on disk or RETIRED
         when(keyRequests.findPending()).thenReturn(List.of());
@@ -409,7 +397,7 @@ class OAuthServicesBoundaryTest {
         OAuthSigningKey retired = new OAuthSigningKey("k_ret", "pub3", OAuthKeyState.RETIRED, NOW.minusSeconds(500), NOW.minusSeconds(10));
         when(signingKeys.findAllOrdered()).thenReturn(List.of(retired));
         assertThatThrownBy(() -> bootstrap.reconcileDatabase(List.of(new LoadedKey("k_ret", "pub3")), "k_ret"))
-                .satisfies(failedWith(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "oauth signing keys on disk are all retired"));
+                .satisfies(failedWith(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "no oauth signing key on disk may sign"));
 
         // requestRotation note bounds
         OwnerAuditWriter audit = auditWriter(ids);

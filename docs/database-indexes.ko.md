@@ -43,7 +43,7 @@
 | `oauth_auth_code` | `ix_oauth_acode_client` | 클라이언트에 남은 코드가 있는지 | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_auth_code` | `ix_oauth_acode_code` | 클라이언트가 교환하는 코드 | `OAuthAuthCodeRepository.findByCodeHash` | `code_hash` | - |
 | `oauth_auth_code` | `ix_oauth_acode_exp` | 정리할 만료 코드 | `OAuthAuthCodeRepository.pruneExpired` | - | `expires_at` (범위, 순서) |
-| `oauth_pending_consent` | `ix_oauth_pend_client` | 한 클라이언트의 대기 요청 | `OAuthPendingConsentRepository.countLiveByClient`, `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
+| `oauth_pending_consent` | `ix_oauth_pend_client` | 한 클라이언트의 대기 요청 | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_pending_consent` | `ix_oauth_pend_exp` | 만료되지 않은 대기 요청과 만료된 요청 | `OAuthPendingConsentRepository.countLive`, `OAuthPendingConsentRepository.pruneExpiredOrConsumed` | - | `expires_at` (범위, 순서) |
 | `oauth_refresh_token` | `ix_oauth_rtok_family` | 한 로그인의 갱신 토큰 | `OAuthTokenRepository.hasUnrotatedRefreshToken` | `family_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_client` | 한 클라이언트의 로그인 | `OAuthTokenRepository.revokeLiveFamiliesForClient`, `OAuthTokenRepository.countLiveFamiliesByClient` | `client_id` | - |

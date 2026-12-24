@@ -61,7 +61,7 @@ import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * Integration tests for OAuth runtime settings ceiling narrowing, signing-key rotation requests, DCR redirect-host
- * allowlist, pending consent binding and capacity caps, 24h unused DCR pruning, bulk family revocation, and audit
+ * allowlist, pending consent binding, unused DCR pruning, bulk family revocation, and audit
  * paging.
  */
 @VeridgerKind("INT")
@@ -72,12 +72,6 @@ class OAuthAdminAndDcrHardeningTest {
     private static final OwnerIdentity OTHER_OWNER = OwnerIdentity.of("token:other");
     private static final YamlCeiling FULL_CEILING = new YamlCeiling(true, true, 50, Duration.ofDays(7));
     private static final YamlCeiling DISABLED_CEILING = new YamlCeiling(false, false, 100, Duration.ofDays(7));
-
-    /** The audit rows that name the client, as their subject or in their detail. */
-    private static long auditRowsNaming(Scenario s, String clientId) {
-        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = :client OR detail LIKE '%' || :client || '%'")
-                .param("client", clientId).query(Long.class).single();
-    }
 
     private static void resetSettings(OAuthSettingService settings) {
         settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
@@ -204,8 +198,8 @@ class OAuthAdminAndDcrHardeningTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8393")
     @Test
-    @DisplayName("Pending consent binding enforces consentId match, 409 OAUTH_CONSENT_CHANGED without consumption, per-client cap without audit flood, and clear")
-    void pendingConsentBindingAndCaps(Scenario s) {
+    @DisplayName("Pending consent binding enforces consentId match, 409 OAUTH_CONSENT_CHANGED without consumption, any number of waiting consents, and clear")
+    void pendingConsentBindingAndClear(Scenario s) {
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         OAuthSettingService settings = s.bean(OAuthSettingService.class);
         try {
@@ -249,21 +243,15 @@ class OAuthAdminAndDcrHardeningTest {
                     .isInstanceOfSatisfying(ConflictException.class,
                             e -> assertThat(e.code()).isEqualTo(ConflictCode.OAUTH_CONSENT_CHANGED));
 
-            // Per-client cap of 16 refuses the 17th without writing an owner_audit row
-            String cappedClient = OAuthFlows.dynamicPublicClient(s, callback);
-            AuthorizeQuery cappedQuery = OAuthFlows.query(cappedClient, callback, null);
-            for (int i = 0; i < OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT; i++) {
-                consent.createPendingConsent(cappedQuery, OWNER);
+            // the owner may open the consent page of a client again and again: the number of waiting consents has no limit
+            int opened = 17;
+            for (int i = 0; i < opened; i++) {
+                consent.createPendingConsent(queryB, OWNER);
             }
-            long auditBefore = auditRowsNaming(s, cappedClient);
-            assertThatThrownBy(() -> consent.createPendingConsent(cappedQuery, OWNER))
-                    .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
-                            .isEqualTo(ValidationReason.OAUTH_PAUSED));
-            assertThat(auditRowsNaming(s, cappedClient)).isEqualTo(auditBefore);
 
             // Clearing pending consents removes them and writes OAUTH_CONSENT_CLEAR audit
             assertThat(consent.clearPendingConsents(OWNER))
-                    .isGreaterThanOrEqualTo(OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT);
+                    .isGreaterThanOrEqualTo(opened);
             assertThat(consent.countLivePendingConsents()).isZero();
         } finally {
             resetSettings(settings);
@@ -331,7 +319,7 @@ class OAuthAdminAndDcrHardeningTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8395")
     @Test
-    @DisplayName("Unused DCR clients are pruned after 24h even with 7d retention, immediate prune works, and revoke-all/filters/audit work")
+    @DisplayName("Unused DCR clients are pruned when the retention has passed and not before, immediate prune works, and revoke-all/filters/audit work")
     void unusedDcrPruneBulkRevokeAndAudit(Scenario s, @TempDir Path keyDir) {
         OAuthAdminService admin = s.bean(OAuthAdminService.class);
         OAuthPruner pruner = s.bean(OAuthPruner.class);
@@ -341,7 +329,9 @@ class OAuthAdminAndDcrHardeningTest {
         OAuthFlows.installKey(s, keyDir);
         String unusedClient = OAuthFlows.dynamicPublicClient(s, "http://127.0.0.1:44222/cb");
         clock.set(clock.instant().plus(Duration.ofHours(25)));
-        // General retention is 7 days, yet never-used DCR client > 24h is pruned!
+        pruner.prune(Duration.ofDays(7), 200, 10);
+        assertThat(admin.findClient(unusedClient)).as("younger than the retention").isPresent();
+        clock.set(clock.instant().plus(Duration.ofDays(6)));
         pruner.prune(Duration.ofDays(7), 200, 10);
         assertThat(admin.findClient(unusedClient)).isEmpty();
 

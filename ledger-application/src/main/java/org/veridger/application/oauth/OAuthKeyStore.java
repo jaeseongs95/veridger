@@ -100,8 +100,8 @@ public class OAuthKeyStore {
     }
 
     /**
-     * As {@link #prepareOnDisk(Path)}, leaving out the key files of {@code retiredKeyIds}: a retired key never signs
-     * again, and when every key file is retired a new key is generated. The retired files stay on disk.
+     * As {@link #prepareOnDisk(Path)}, leaving out the key files of {@code retiredKeyIds}: a key that stopped signing
+     * never signs again, and when no other key file is there a new key is generated. The files left out stay on disk.
      */
     public List<LoadedKey> prepareOnDisk(Path keyDirectory, Set<String> retiredKeyIds) {
         return prepareOnDisk(keyDirectory, retiredKeyIds, false).keys();
@@ -187,7 +187,7 @@ public class OAuthKeyStore {
         return List.copyOf(keys);
     }
 
-    private static void ensurePrivateDirectory(Path directory) {
+    private void ensurePrivateDirectory(Path directory) {
         try {
             rejectLinksAndNonDirectoryTarget(directory);
             Path parent = directory.getParent();
@@ -236,7 +236,7 @@ public class OAuthKeyStore {
         }
     }
 
-    private static Map<String, SigningMaterial> loadExistingKeys(Path directory) {
+    private Map<String, SigningMaterial> loadExistingKeys(Path directory) {
         List<Path> keyFiles;
         try (Stream<Path> walk = Files.list(directory)) {
             keyFiles = walk.filter(p -> p.getFileName().toString().endsWith(KEY_SUFFIX))
@@ -254,7 +254,7 @@ public class OAuthKeyStore {
         return loaded;
     }
 
-    private static SigningMaterial readKeyFile(Path file) {
+    private SigningMaterial readKeyFile(Path file) {
         String fileName = file.getFileName().toString();
         String expectedKid = fileName.substring(0, fileName.length() - KEY_SUFFIX.length());
         List<String> lines;
@@ -306,7 +306,7 @@ public class OAuthKeyStore {
         }
     }
 
-    private static SigningMaterial generateAndWriteKey(Path directory) {
+    private SigningMaterial generateAndWriteKey(Path directory) {
         KeyPair pair = Ed25519Jws.generateKeyPair();
         String privB64 = Ed25519Jws.encodePrivateKey(pair.getPrivate());
         String pubB64 = PublicKeys.encode(pair.getPublic());

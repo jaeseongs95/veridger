@@ -102,6 +102,17 @@ public class OidcTrustRepository {
                 .update() == 1;
     }
 
+    /**
+     * True when the policy is active; it then stays so until the transaction ends, as a change of the policy waits for the row that
+     * this conditional UPDATE writes. False when the policy is not active, also when a change that it waited for ended it.
+     */
+    public boolean holdActive(String id) {
+        return jdbc.sql("UPDATE test_oidc_trust SET state = :active WHERE id = :id AND state = :active")
+                .param("active", OidcTrustState.ACTIVE.name())
+                .param("id", id)
+                .update() == 1;
+    }
+
     public Optional<PolicyRow> findById(String id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_oidc_trust WHERE id = :id")
                 .param("id", id)

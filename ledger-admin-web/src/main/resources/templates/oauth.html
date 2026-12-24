@@ -31,7 +31,6 @@
 <!--/*@thymesVar id="liveFamilyCount" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="livePendingConsents" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="manualClientForm" type="org.veridger.application.oauth.OAuthScreens.ManualClientInput"*/-->
-<!--/*@thymesVar id="maxPendingConsentsGlobal" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="mcpCheckCommand" type="java.lang.String"*/-->
 <!--/*@thymesVar id="mcpResourceUrl" type="java.lang.String"*/-->
 <!--/*@thymesVar id="milestoneNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
@@ -187,7 +186,7 @@
           <span class="muted" th:text="#{oauth.status.dcrCount(${liveDynamicClients}, ${effectiveOAuthSetting.dcrMaxClients()})}">(0 / 100)</span>
         </dd>
         <dt th:text="#{oauth.status.pendingConsents}">Pending consents</dt>
-        <dd th:text="#{oauth.status.pendingConsentsCount(${livePendingConsents}, ${maxPendingConsentsGlobal})}">0 / 256</dd>
+        <dd th:text="${livePendingConsents}">0</dd>
       <!--/*/ </th:block> /*/-->
       <dt th:text="#{oauth.resource.label}">Protected MCP resource</dt>
       <dd><code th:text="${mcpResourceUrl}">http://127.0.0.1:8765/mcp</code> <span class="muted">(<code th:text="${resourceSetting}">ledger.admin.oauth.mcp-resource-url</code>)</span></dd>

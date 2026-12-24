@@ -203,7 +203,7 @@ public enum ValidationReason {
     OAUTH_REDIRECT_HOST_INVALID("reason.OAUTH_REDIRECT_HOST_INVALID"),
     /** An OIDC issuer must be an absolute https URL without query or fragment. */
     CI_OIDC_ISSUER_HTTPS("reason.CI_OIDC_ISSUER_HTTPS"),
-    /** A wildcard-only subject pattern requires at least one other claim rule. */
+    /** A wildcard-only subject pattern requires at least one other claim rule that does not accept every value. */
     CI_OIDC_POLICY_TOO_BROAD("reason.CI_OIDC_POLICY_TOO_BROAD"),
     /** Enabling test_sync requires at least one exact-match protected claim condition. */
     CI_OIDC_SYNC_REQUIRES_PROTECTED("reason.CI_OIDC_SYNC_REQUIRES_PROTECTED"),
