@@ -46,6 +46,7 @@ import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
@@ -166,8 +167,8 @@ class TestScopeReviewTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7402")
     @Test
-    @DisplayName("TCM-APP-07: Anti-Gaming refuses taking an unmet case out of the milestone or emptying an open task scope; a suite that lost the test of a case keeps the case in both; taking out a met case updates the scope automatically, and removed test_plan review entity is rejected")
-    void antiGamingProtectsOpenScopeAndUpdatesOnMetUnlink(Scenario s) {
+    @DisplayName("TCM-APP-07: a suite that lost the test of a case keeps the case in the milestone and in the scope of open work; the author takes it off the milestone and the scope shrinks with it; a task whose scope became empty is not complete without a reason")
+    void aCaseWithoutATestIsTakenOutAndTheScopeFollows(Scenario s) {
         enable(s);
         sync(s, titles(3));
         String task = taskIn(s);
@@ -179,28 +180,17 @@ class TestScopeReviewTest {
         assertThat(view(s, "scope", task).gaps()).hasSize(3)
                 .filteredOn(TestReadService.GapRow::withoutTest).extracting(TestReadService.GapRow::title)
                 .containsExactly("suite::case3");
-        var blocked = Expect.failure(() -> TestRuns.unlink(s, "suite::case3", milestoneId),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blocked).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        assertThat(view(s, "scope", task).gaps()).hasSize(3);
-
-        // Even with test_gate=N, taking an unmet case from an open scope is refused with TEST_SCOPE_REDUCED
-        TestRuns.attribute(s, "test_gate", "N");
-        var scopeReduced = Expect.failure(() -> TestRuns.unlink(s, "suite::case3", milestoneId),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(scopeReduced).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
-        gate(s);
-
-        // Once every case passes, two of them may leave and the scope shrinks with them; the last one may not
-        pass(s, titles(3));
         TestRuns.unlink(s, "suite::case3", milestoneId);
         assertThat(view(s, "scope", task).gaps()).hasSize(2);
-        TestRuns.unlink(s, "suite::case2", milestoneId);
-        assertThat(view(s, "scope", task).gaps()).hasSize(1);
 
-        var emptyBlocked = Expect.failure(() -> TestRuns.unlink(s, "suite::case1", milestoneId),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(emptyBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+        // the gate still asks for a scope: a task cannot be completed by taking all its cases away
+        TestRuns.unlink(s, "suite::case2", milestoneId);
+        TestRuns.unlink(s, "suite::case1", milestoneId);
+        assertThat(view(s, "scope", task).gaps()).isEmpty();
+        assertThat(Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED", Scenario.REASON,
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null, null)),
+                TransitionCode.TESTS_INCOMPLETE).args()).anyMatch(arg -> String.valueOf(arg).contains("members=0"));
 
         // Removed test_plan entity is rejected on ledger_review
         var badEntity = Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.REVIEWER,
@@ -211,8 +201,8 @@ class TestScopeReviewTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7404")
     @Test
-    @DisplayName("TCM-APP-10: Anti-Gaming refuses turning off or unlinking an unmet case on a gated active milestone even outside any open scope; a met case or console override succeeds")
-    void turningOffOrDroppingAnUnmetCaseIsRefused(Scenario s) {
+    @DisplayName("TCM-APP-10: the test of an unmet case cannot be turned off on a gated active milestone even outside any open scope, while the author and the owner take a failed case off the milestone")
+    void anUnmetCaseIsTakenOffButNotTurnedOff(Scenario s) {
         enable(s);
         sync(s, titles(10));
         passAndFail(s, IntStream.rangeClosed(1, 8).mapToObj(i -> "suite::case" + i).toList(),
@@ -223,22 +213,16 @@ class TestScopeReviewTest {
         turningOffCase10IsRefused(s);
         assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(10);
 
-        // Unlinking unmet suite::case9 is refused too
         String milestoneId = Objects.requireNonNull(view(s, "catalog", null).milestoneId());
-        var blockedDrop = Expect.failure(() -> TestRuns.unlink(s, "suite::case9", milestoneId),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blockedDrop).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        assertThat(view(s, "gaps", null).gaps()).extracting(TestReadService.GapRow::title)
-                .containsExactlyInAnyOrder("suite::case9", "suite::case10");
-
         // Owner console can unlink unmet suite::case10 cleanly
         s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, TestRuns.caseId(s, "suite::case10"),
                 milestoneId, true, Scenario.uuid());
         assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(9);
 
-        // A met case (suite::case8) can be unlinked by the author
-        TestRuns.unlink(s, "suite::case8", milestoneId);
+        // The author takes the failed suite::case9 off, and nothing unmet is left
+        TestRuns.unlink(s, "suite::case9", milestoneId);
         assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(8);
+        assertThat(view(s, "gaps", null).gaps()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10009")
@@ -307,7 +291,7 @@ class TestScopeReviewTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7406")
     @Test
-    @DisplayName("After reviewer return, pre-return PASS results do not satisfy Anti-Gaming on EXCLUDE, tag mutation, or unlink")
+    @DisplayName("After reviewer return, pre-return PASS results do not let an EXCLUDE rule, new tags or a turned off test narrow the scope")
     void afterReturnPreReturnPassDoesNotSatisfyAntiGaming(Scenario s) {
         enable(s);
         gate(s);
@@ -326,19 +310,13 @@ class TestScopeReviewTest {
 
         // 2) ledger_test_case_save mutating tags of a::two out of scope must be refused (TEST_SCOPE_REDUCED)
         String caseTwoId = TestRuns.caseId(s, "a::two");
-        String milestoneId = Objects.requireNonNull(view(s, "catalog", null).milestoneId());
         var tagBlocked = Expect.failure(() -> s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR,
                 new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseTwoId, 0L, null, null, null, null, null,
                         null, null, null, null, null, List.of(TestRuns.tag(s, "other")), null, null, null, null, Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(tagBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
 
-        // 3) test_case_milestone unlink of a::two under test_gate=Y must be refused (TEST_CASE_UNMET_PROTECTED)
-        var unlinkBlocked = Expect.failure(() -> TestRuns.unlink(s, "a::two", milestoneId),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(unlinkBlocked).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-
-        // 4) a sync that turns the test of a::two off must be refused as the unlink is
+        // 3) a sync that turns the test of a::two off must be refused too
         var turnedOff = Expect.failure(() -> TestRuns.sync(s, MILESTONE, List.of(TestRuns.test(s, "a::one", false),
                 TestRuns.test(s, "a::two", true))), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(turnedOff).path()).isEqualTo("tests");

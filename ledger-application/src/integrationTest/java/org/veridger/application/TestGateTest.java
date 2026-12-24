@@ -255,8 +255,8 @@ class TestGateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10001")
     @Test
-    @DisplayName("after a return a case that passed before it cannot be taken out of its milestone or turned off, with the gate on or off, until it is run again")
-    void postReturnUnlinkIsBlockedUntilRerun(Scenario s) {
+    @DisplayName("after a return the test of a case that passed before it cannot be turned off, with the gate on or off, until the case is run again")
+    void aReturnedCaseCannotBeTurnedOffUntilItIsRunAgain(Scenario s) {
         enable(s);
         String msId = readiness(s).id();
         sync(s, "agret::one", "agret::two");
@@ -270,23 +270,17 @@ class TestGateTest {
         List<TestInput> oneOff = List.of(TestRuns.test(s, "agret::one", true), TestRuns.test(s, "agret::two", false));
         var offWhileGated = Expect.failure(() -> TestRuns.sync(s, MILESTONE, oneOff), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(offWhileGated).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        var unlinkWhileGated = Expect.failure(() -> TestRuns.unlink(s, "agret::one", msId),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(unlinkWhileGated).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
         // without the gate the scope of the open task still protects the case
         TestRuns.attribute(s, "test_gate", "N");
         var offWhileUngated = Expect.failure(() -> TestRuns.sync(s, MILESTONE, oneOff), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(offWhileUngated).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
-        var unlinkWhileUngated = Expect.failure(() -> TestRuns.unlink(s, "agret::one", msId),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(unlinkWhileUngated).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
 
-        // a run after the return meets the case, so the milestone may let it go
+        // a run after the return meets the case, so its test may be turned off
         TestRuns.attribute(s, "test_gate", "Y");
         later(s);
         publish(s, "PASS", "agret::one", "agret::two");
-        TestRuns.unlink(s, "agret::one", msId);
+        TestRuns.sync(s, MILESTONE, oneOff);
         assertThat(s.bean(TestStandings.class).of(s.projectId(), msId))
                 .containsOnlyKeys(TestRuns.caseId(s, "agret::two"));
     }

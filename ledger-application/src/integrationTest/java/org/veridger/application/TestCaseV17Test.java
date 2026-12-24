@@ -125,9 +125,9 @@ class TestCaseV17Test {
     }
 
     /** Changes the tags and the state of the case in the console and leaves its text. */
-    private static TestCaseSaveResult console(Scenario s, String id, List<String> tags, String state) {
+    private static void console(Scenario s, String id, List<String> tags, String state) {
         TestCaseRepository.Case c = stored(s, id);
-        return s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), id, c.version(),
+        s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), id, c.version(),
                 c.title(), c.purpose(), null, null, null, null, null, null, null, tags, state,
                 "Changed by the owner in the console", Scenario.uuid()));
     }
@@ -296,8 +296,8 @@ class TestCaseV17Test {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7389")
     @Test
-    @DisplayName("V17-03: Anti-Gaming hard refuses Channel.AUTHOR on unlink, disable and retire (TEST_CASE_UNMET_PROTECTED and TEST_SCOPE_REDUCED) while Channel.ADMIN console overrides succeed")
-    void antiGamingAuthorHardRefusalsAndAdminOverrides(Scenario s) {
+    @DisplayName("V17-03: the author may not turn off the test of a case that the milestone or open work needs, but may retire that case or take it off the milestone, met or not, and the history keeps the reason")
+    void aCaseThatIsNoLongerNeededIsTakenOutOpenly(Scenario s) {
         enable(s);
         String ms1Id = milestoneId(s, MS1);
         TestCaseSaveResult c1 = TestRuns.newCase(s, "ag::c1", MS1);
@@ -306,23 +306,23 @@ class TestCaseV17Test {
                 List.of(TestRuns.rule(s, "task", taskIn(s, MS1), "INCLUDE", "CASE", c1.id())));
         List<TestInput> firstOff = List.of(TestRuns.test(s, "ag::c1", true));
 
-        // 1. Unmet c1 on gated active milestone, then c1 met but the SOLE case in the scope of the open task
+        // turning a test off in the source is refused: first c1 is unmet, then it is met but the only case of the open task
         for (ValidationReason reason : List.of(ValidationReason.TEST_CASE_UNMET_PROTECTED,
                 ValidationReason.TEST_SCOPE_REDUCED)) {
-            var unlink = Expect.failure(() -> TestRuns.unlink(s, "ag::c1", ms1Id), ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(unlink).reason()).isEqualTo(reason);
             var disable = Expect.failure(() -> TestRuns.sync(s, MS1, firstOff), ValidationCode.VALIDATION_FAILED);
             assertThat(Expect.firstIssue(disable).reason()).isEqualTo(reason);
-            var retire = Expect.failure(() -> save(s, change(s, c1.id(), c1.version(), "RETIRED", null)),
-                    ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(retire).reason()).isEqualTo(reason);
             pass(s, "ag::c1");
         }
 
-        // 2. Channel.ADMIN (owner console) overrides succeed cleanly on unmet cases and open scopes
-        assertThat(console(s, c2.id(), List.of(), "RETIRED").state()).isEqualTo("RETIRED");
-        s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, c1.id(), ms1Id, true, Scenario.uuid());
+        // a case that was never run is retired, and the case that the open task still names leaves the milestone
+        assertThat(save(s, change(s, c2.id(), c2.version(), "RETIRED", null)).state()).isEqualTo("RETIRED");
+        TestRuns.unlink(s, "ag::c1", ms1Id);
         assertThat(s.bean(TestCaseRepository.class).findMilestoneLink(s.projectId(), c1.id(), ms1Id)).isEmpty();
+        assertThat(s.bean(TestStandings.class).of(s.projectId(), ms1Id)).isEmpty();
+        assertThat(s.ctx().jdbc().sql("SELECT op FROM history WHERE entity = 'TEST_CASE' AND entity_id IN (?, ?) "
+                + "AND op IN ('EDIT', 'UNLINK') AND reason = ? AND author_id = ?")
+                .params(c1.id(), c2.id(), Scenario.REASON, Scenario.AUTHOR).query(String.class).list())
+                .containsExactlyInAnyOrder("EDIT", "UNLINK");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7390")

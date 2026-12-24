@@ -71,7 +71,7 @@ class TestScopesUnitTest {
         when(lookup.findAny(List.of("P-I-0001"))).thenReturn(List.of(
                 new EntityLookupRepository.TypedFound(HistoryEntity.ISSUE,
                         new EntityLookupRepository.Found("P-I-0001", "p1", "VERIFIED", 1L, "t"))));
-        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, none, false, TestStanding.NOT_RUN).blocks())
+        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, none, TestStanding.NOT_RUN).blocks())
                 .isFalse();
 
         // checkSingleCaseReduction with mixed open/closed owners and kept case -> skipped
@@ -81,15 +81,10 @@ class TestScopesUnitTest {
                         new EntityLookupRepository.Found("P-I-0001", "p1", "VERIFIED", 1L, "t")),
                 new EntityLookupRepository.TypedFound(HistoryEntity.TASK,
                         new EntityLookupRepository.Found("P-T-0001", "p1", "ACTIVE", 1L, "t"))));
-        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, none, true, TestStanding.MET).blocks()).isFalse();
+        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, none, TestStanding.MET).blocks()).isFalse();
 
-        // checkSingleCaseReduction with returnedAt present turning MET standing into unmet
         when(testGate.returnedAt(HistoryEntity.TASK, "P-T-0001")).thenReturn(Optional.of(T0));
         when(standings.ofScope("p1", "ms1", List.of(active.id()), T0)).thenReturn(Map.of(active.id(), TestStanding.NOT_RUN));
-        when(scopes.memberCount(openTask)).thenReturn(2);
-        TestScopes.ScopeReduction reduced = service.checkSingleCaseReduction("p1", "ms1", active, none, false, TestStanding.MET);
-        assertThat(reduced.blocks()).isTrue();
-        assertThat(reduced.unmetLost()).isEqualTo(1);
 
         // checkMilestoneReduction with returnedAt present
         when(scopes.membersOfMilestone("ms1")).thenReturn(Map.of(openTask, Set.of(active.id())));
@@ -114,10 +109,9 @@ class TestScopesUnitTest {
         when(testGate.returnedAt(HistoryEntity.TASK, "P-T-0002")).thenReturn(Optional.of(T0));
         when(standings.ofScope("p1", "ms1", List.of(active.id()), T0))
                 .thenReturn(Map.of(active.id(), TestStanding.NOT_RUN));
-        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, Set.of("FAST"), true, TestStanding.MET).blocks()).isFalse();
-        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, none, true, TestStanding.MET).blocks())
-                .as("the tag of the rule is taken away").isTrue();
-        assertThat(service.hasUnmetReturnedOwner("p1", "ms1", active.id())).isTrue();
+        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, Set.of("FAST"), TestStanding.MET).blocks()).isFalse();
+        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, none, TestStanding.MET).unmetLost())
+                .as("the tag of the rule is taken away from a case that is owed since the return").isEqualTo(1);
         when(scopes.membersOfMilestone("ms1")).thenReturn(Map.of(tagTask, Set.of(active.id(), "P-TC-UNIT-0009")));
         assertThat(service.unmetSinceReturn("p1", "ms1", Set.of(active.id()))).containsExactly(active.id());
         assertThat(service.unmetSinceReturn("p1", "ms1", Set.of("P-TC-UNIT-0077"))).as("a case no scope holds").isEmpty();
@@ -125,7 +119,6 @@ class TestScopesUnitTest {
         // Once re-run after return yields MET, nothing is owed
         when(standings.ofScope("p1", "ms1", List.of(active.id()), T0))
                 .thenReturn(Map.of(active.id(), TestStanding.MET));
-        assertThat(service.hasUnmetReturnedOwner("p1", "ms1", active.id())).isFalse();
         assertThat(service.unmetSinceReturn("p1", "ms1", Set.of(active.id()))).isEmpty();
     }
 

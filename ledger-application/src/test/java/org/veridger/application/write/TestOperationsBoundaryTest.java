@@ -101,8 +101,8 @@ class TestOperationsBoundaryTest {
     private static final AuthorId AUTHOR = AuthorId.of("codex:author-a");
     private static final String SHA = Sha256.ofText("payload").hex();
 
-    private static WriteContext ctx(AuthorId author, Channel channel) {
-        return new WriteContext(new GateSession(author, channel), Reason.of("valid boundary test reason"),
+    private static WriteContext ctx() {
+        return new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR), Reason.of("valid boundary test reason"),
                 OperationKey.parse(UUID.randomUUID().toString()));
     }
 
@@ -196,7 +196,7 @@ class TestOperationsBoundaryTest {
 
         // Empty milestone -> TEST_MILESTONE_EMPTY.
         when(cases.milestoneLinks("P1", "M1")).thenReturn(Map.of());
-        assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx()))
                 .satisfies(refusal("milestone_id", ValidationReason.TEST_MILESTONE_EMPTY));
 
         // Non-empty milestone, but reported case not linked -> TEST_CASE_NOT_IN_MILESTONE.
@@ -204,7 +204,7 @@ class TestOperationsBoundaryTest {
                 new TestCaseRepository.MilestoneLink("P1", "ACME-TC-UNIT-0099", "M1", false, 0L, AUTHOR.value(), NOW)));
         when(cases.casesOfProject(eq("P1"), any())).thenReturn(Map.of());
         when(cases.milestoneLinksAmong(eq("P1"), eq("M1"), any())).thenReturn(Map.of());
-        assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx()))
                 .satisfies(refusal("results[0]", ValidationReason.TEST_CASE_NOT_IN_MILESTONE, "ACME-TC-UNIT-0001"));
 
         // execute() runKey reused across a different milestone -> TEST_RUN_KEY_REUSED.
@@ -212,7 +212,7 @@ class TestOperationsBoundaryTest {
                 "rk-1", "any", null, TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
                 AUTHOR.value(), NOW, NOW, 1L);
         when(runs.runByKey("P1", "rk-1")).thenReturn(Optional.of(otherMsRun));
-        assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx()))
                 .satisfies(refusal("run_key", ValidationReason.TEST_RUN_KEY_REUSED, "ACME-TR-0001"));
 
         // A published run of the same milestone whose stored digest is not the one of these results is a spent run key.
@@ -220,7 +220,7 @@ class TestOperationsBoundaryTest {
                 "rk-1", SHA, null, TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
                 AUTHOR.value(), NOW, NOW, 1L);
         when(runs.runByKey("P1", "rk-1")).thenReturn(Optional.of(otherDigest));
-        assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx()))
                 .satisfies(refusal("run_key", ValidationReason.TEST_RUN_KEY_REUSED, "ACME-TR-0003"));
 
         // begin() edge cases: store available, wrong milestone reuse, PURGED on PUBLISHED replay vs PURGED on OPEN refusal, reopen() race.
@@ -232,7 +232,7 @@ class TestOperationsBoundaryTest {
 
         // Reused runKey on different milestone -> TEST_RUN_KEY_REUSED.
         when(runs.runByKey("P1", "rk-up")).thenReturn(Optional.of(otherMsRun));
-        assertThatThrownBy(() -> prepBegin.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> prepBegin.execute().apply(ctx()))
                 .satisfies(refusal("run_key", ValidationReason.TEST_RUN_KEY_REUSED, "ACME-TR-0001"));
 
         // PUBLISHED run with PURGED ingest & sameFile -> replayed cleanly!
@@ -246,14 +246,14 @@ class TestOperationsBoundaryTest {
         when(standings.of("P1", "M1")).thenReturn(Map.of());
         when(room.answer(purgedFile)).thenReturn(new WriteResult.TestResultsResult.Upload("ing-p", 20L, SHA,
                 "TEST_NDJSON", 20L, "PURGED", null));
-        assertThat(prepBegin.execute().apply(ctx(AUTHOR, Channel.AUTHOR)).replayed()).isTrue();
+        assertThat(prepBegin.execute().apply(ctx()).replayed()).isTrue();
 
         // OPEN run with PURGED ingest -> refused as TEST_RUN_KEY_REUSED!
         TestRunRepository.Run openSame = new TestRunRepository.Run("ACME-TR-0002", "P1", "M1", 2,
                 "rk-up", upDigest, null, TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
                 AUTHOR.value(), NOW, null, 0L);
         when(runs.runByKey("P1", "rk-up")).thenReturn(Optional.of(openSame));
-        assertThatThrownBy(() -> prepBegin.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> prepBegin.execute().apply(ctx()))
                 .satisfies(refusal("run_key", ValidationReason.TEST_RUN_KEY_REUSED, "ACME-TR-0002"));
 
         // FAILED_IMPORT with 0 shards where runs.reopen returns false -> IllegalStateException.
@@ -263,7 +263,7 @@ class TestOperationsBoundaryTest {
         when(runs.runByKey("P1", "rk-up")).thenReturn(Optional.of(failedRun));
         when(runs.shards("ACME-TR-0002")).thenReturn(0);
         when(runs.reopen(failedRun, upDigest, null)).thenReturn(false);
-        assertThatThrownBy(() -> prepBegin.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> prepBegin.execute().apply(ctx()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("the run changed under its project lock: ACME-TR-0002");
 
@@ -273,7 +273,7 @@ class TestOperationsBoundaryTest {
                 SHA, 20L, TestIngestFormat.TEST_NDJSON, "2", TestIngestState.STAGED, null, null, AUTHOR.value(), NOW, NOW);
         when(ingests.find("ing-pub")).thenReturn(Optional.of(stagedPub));
         when(runs.run("ACME-TR-0002")).thenReturn(Optional.of(openSame));
-        assertThatThrownBy(() -> prepPub.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> prepPub.execute().apply(ctx()))
                 .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_STATE, "OPEN"));
 
         TestRunRepository.Run sealedRun = new TestRunRepository.Run("ACME-TR-0002", "P1", "M1", 2,
@@ -283,12 +283,12 @@ class TestOperationsBoundaryTest {
                 SHA, 20L, TestIngestFormat.TEST_NDJSON, "2", TestIngestState.FAILED, 1L, "BAD", AUTHOR.value(), NOW, NOW);
         when(runs.run("ACME-TR-0002")).thenReturn(Optional.of(sealedRun));
         when(ingests.find("ing-pub")).thenReturn(Optional.of(failedIng));
-        assertThatThrownBy(() -> prepPub.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> prepPub.execute().apply(ctx()))
                 .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_STATE, "FAILED"));
 
         when(ingests.find("ing-pub")).thenReturn(Optional.of(stagedPub));
         when(runs.shards("ACME-TR-0002")).thenReturn(1);
-        assertThatThrownBy(() -> prepPub.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> prepPub.execute().apply(ctx()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("a sealed run lacks shards: ACME-TR-0002");
     }
@@ -359,7 +359,7 @@ class TestOperationsBoundaryTest {
         when(rows.issue(IssueId.of("ACME-I-0001"))).thenReturn(otherProjIssue);
         var addCmd = op.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", "M1", null,
                 "   ", "CASE", " ACME-TC-UNIT-0001 ", null, null));
-        assertThatThrownBy(() -> addCmd.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> addCmd.execute().apply(ctx()))
                 .satisfies(refusal("id", ValidationReason.TARGET_IN_OTHER_PROJECT, "P1"));
 
         // Same project, milestone checks: named milestone not accepting work -> MILESTONE_NOT_ACTIVE;
@@ -372,7 +372,7 @@ class TestOperationsBoundaryTest {
         when(milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of(
                 new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.CLOSED, 1)));
         when(scopes.selectors(owner)).thenReturn(List.of());
-        assertThatThrownBy(() -> addCmd.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> addCmd.execute().apply(ctx()))
                 .satisfies(failedWith(TransitionCode.MILESTONE_NOT_ACTIVE, "1.0", "CLOSED"));
 
         // Existing selectors belong to M2 while command names M1 -> TEST_SCOPE_MILESTONE.
@@ -381,7 +381,7 @@ class TestOperationsBoundaryTest {
         when(milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of(
                 new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.ACTIVE, 1)));
         when(scopes.selectors(owner)).thenReturn(List.of(existingSel));
-        assertThatThrownBy(() -> addCmd.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> addCmd.execute().apply(ctx()))
                 .satisfies(refusal("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "1.0"));
 
         // A rule names a case of this project; a scope may have any number of rules.
@@ -390,12 +390,12 @@ class TestOperationsBoundaryTest {
                         TestPatternKind.CASE, "ACME-TC-UNIT-1%03d".formatted(no), AUTHOR.value(), NOW)).toList());
         when(scopes.nextSelectorNo(owner)).thenReturn(501);
         when(catalog.findCase("P1", "ACME-TC-UNIT-0001")).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> addCmd.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> addCmd.execute().apply(ctx()))
                 .isInstanceOfSatisfying(LookupException.class,
                         e -> assertThat(e.args()).containsExactly("test_case", "ACME-TC-UNIT-0001"));
         when(catalog.findCase("P1", "ACME-TC-UNIT-0001"))
                 .thenReturn(Optional.of(TestCases.active("ACME-TC-UNIT-0001", "P1")));
-        addCmd.execute().apply(ctx(AUTHOR, Channel.AUTHOR));
+        addCmd.execute().apply(ctx());
         verify(scopes).insertSelector(new TestScopeRepository.Selector("P1", "ISSUE", "ACME-I-0001", 501, "M1",
                 TestSelectorMode.INCLUDE, TestPatternKind.CASE, "ACME-TC-UNIT-0001", AUTHOR.value(), NOW));
 
@@ -403,7 +403,7 @@ class TestOperationsBoundaryTest {
         when(scopes.selectors(owner)).thenReturn(List.of());
         var rmMissing = op.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", "M1", null,
                 null, null, null, 99, null));
-        assertThatThrownBy(() -> rmMissing.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> rmMissing.execute().apply(ctx()))
                 .isInstanceOfSatisfying(LookupException.class, e -> {
                     assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND);
                     assertThat(e.args()).containsExactly("test_selector", "ACME-I-0001#99");
@@ -413,7 +413,7 @@ class TestOperationsBoundaryTest {
         when(milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of());
         var noMs = op.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null,
                 null, "KIND", "UNIT", null, null));
-        assertThatThrownBy(() -> noMs.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+        assertThatThrownBy(() -> noMs.execute().apply(ctx()))
                 .satisfies(refusal("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "-"));
 
         // TestScopes unit coverage: select empty, matchesSingle, checkMilestoneReduction, checkSingleCaseReduction, updateCaseInMilestone.
@@ -449,21 +449,25 @@ class TestOperationsBoundaryTest {
         // losing a satisfied (MET) case does not block when beforeCount >= 2, but blocks when beforeCount == 1.
         when(realScopes.ownersOfCaseInMilestone("P1", "M1", "ACME-TC-UNIT-0001")).thenReturn(List.of(emptyBeforeOwner));
         when(realScopes.memberCount(emptyBeforeOwner)).thenReturn(2);
-        TestScopes.ScopeReduction failFromTwo = ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), false, TestStanding.FAIL);
+        when(realScopes.selectorsOfMilestone("P1", "M1")).thenReturn(Map.of(emptyBeforeOwner,
+                List.of(new TestScopeRepository.Selector("P1", "TASK", "ACME-T-0001", 1, "M1", TestSelectorMode.INCLUDE,
+                        TestPatternKind.TAG, "FAST", "user:a", Instant.EPOCH))));
+        TestScopes.ScopeReduction failFromTwo = ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), TestStanding.FAIL);
         assertThat(failFromTwo.blocks()).isTrue();
         assertThat(failFromTwo.unmetLost()).isEqualTo(1);
         assertThat(failFromTwo.beforeSize()).isEqualTo(2);
         assertThat(failFromTwo.afterSize()).isEqualTo(1);
-        TestScopes.ScopeReduction notRunFromTwo = ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), false, TestStanding.NOT_RUN);
+        TestScopes.ScopeReduction notRunFromTwo = ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), TestStanding.NOT_RUN);
         assertThat(notRunFromTwo.blocks()).isTrue();
         assertThat(notRunFromTwo.unmetLost()).isEqualTo(1);
-        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), false, TestStanding.MET).blocks()).isFalse();
+        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), TestStanding.MET).blocks()).isFalse();
 
         when(realScopes.memberCount(emptyBeforeOwner)).thenReturn(1);
-        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), false, TestStanding.MET).blocks()).isTrue();
-        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), false, TestStanding.FAIL).blocks()).isTrue();
+        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), TestStanding.MET).blocks()).isTrue();
+        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), TestStanding.FAIL).blocks()).isTrue();
 
         // updateCaseInMilestone adds when active & enabled & matching, removes when disabled.
+        when(realScopes.selectorsOfMilestone("P1", "M1")).thenReturn(Map.of(emptyBeforeOwner, List.of(existingSel)));
         ts.updateCaseInMilestone("P1", "M1", activeC1, Set.of(), true);
         verify(realScopes).addMember(emptyBeforeOwner, "P1", "M1", "ACME-TC-UNIT-0001");
         ts.updateCaseInMilestone("P1", "M1", activeC1, Set.of(), false);
@@ -473,8 +477,6 @@ class TestOperationsBoundaryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7744")
     @Test
     void consoleCasesMilestonesAndGateCoverTheirBranches() {
-        WriteGate gate = mock(WriteGate.class);
-        ReceiptService receipts = mock(ReceiptService.class);
         Rows rows = mock(Rows.class);
         ProjectAttributeService attrSvc = mock(ProjectAttributeService.class);
         TestMilestones milestones = mock(TestMilestones.class);

@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.WriteGate;
@@ -106,7 +105,7 @@ class CriterionProjectPinRaceTest {
                 mock(HistoryRepository.class), mock(HistoryWriter.class),
                 mock(TestCaseRepository.class), mock(TestCaseSpecs.class), mock(TestRunRepository.class),
                 mock(TestMilestonePin.class), mock(TestMilestones.class), mock(TestScopes.class),
-                mock(TestTags.class), mock(TestStandings.class), mock(ProjectAttributeService.class),
+                mock(TestTags.class), mock(TestStandings.class),
                 Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));
 
         var specPrepared = op.prepare(new LinkCommand(

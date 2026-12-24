@@ -25,7 +25,6 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
-import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Resolution;
@@ -258,7 +257,7 @@ class WriteOpsBoundaryTest {
                 mock(HistoryWriter.class), mock(TestCaseRepository.class), mock(TestCaseSpecs.class),
                 mock(TestRunRepository.class),  mock(TestMilestonePin.class), mock(TestMilestones.class),
                 mock(TestScopes.class), mock(TestTags.class), mock(TestStandings.class),
-                mock(ProjectAttributeService.class), FIXED_CLOCK);
+                FIXED_CLOCK);
         WriteContext ctx = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR),
                 new Reason("linking issue to work rule"), new OperationKey("op-l"),
                 new BatchBuffer(Set.of(), Set.of(issueId), Set.of(), Set.of(), Set.of(),
