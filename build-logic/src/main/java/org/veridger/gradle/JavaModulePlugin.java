@@ -190,6 +190,9 @@ public class JavaModulePlugin implements Plugin<Project> {
         test.useJUnitPlatform();
         // All time is UTC: the JVM default zone is pinned for the tests as well.
         test.jvmArgs("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8");
+        // A test JVM ends before the second compiler pays for itself: it, and a collector with a thread per processor, cost more processor
+        // time than the tests of a Spring suite do. With the first compiler and the serial collector more test JVMs fit on the machine.
+        test.jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC");
         // Optional limits of the test JVMs for machines with few resources. Without a property nothing is limited (Gradle defaults).
         // Pass them on the command line, e.g.
         // -Pledger.test.forks=1 -Pledger.test.dbParallel=1 -Pledger.test.maxHeapSize=1g -Pledger.test.activeProcessorCount=1
@@ -213,14 +216,9 @@ public class JavaModulePlugin implements Plugin<Project> {
         // Every other suite has the source text as no input, so a comment does not run it again.
         boolean readsTheSources = test.getName().equals(TestSuites.REPOSITORY_SCAN) || test.getName().equals("test")
                 && !project.file("src/" + TestSuites.REPOSITORY_SCAN + "/java").isDirectory();
-        // Small tests of a module whose tests are split by size run their classes at the same time in one JVM (JUnit Jupiter parallel
-        // execution, one thread per processor); the methods of a class run one after the other. A test that changes state of the
-        // JVM (a system property, a security provider, the standard streams) says so with @Isolated or @ResourceLock.
-        if (test.getName().equals("test") && project.file("src/" + TestSuites.REPOSITORY_SCAN + "/java").isDirectory()) {
-            test.systemProperty("junit.jupiter.execution.parallel.enabled", "true");
-            test.systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread");
-            test.systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent");
-            test.systemProperty("junit.jupiter.execution.parallel.config.strategy", "dynamic");
+        // The small tests and the tests that read the repository compute and share nothing, so their classes run at the same time.
+        if (test.getName().equals("test") || test.getName().equals(TestSuites.REPOSITORY_SCAN)) {
+            ConcurrentClasses.perProcessor(test);
         }
         if (readsTheSources) {
             test.getInputs().files(project.fileTree(project.getLayout().getProjectDirectory(),

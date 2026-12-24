@@ -1,3 +1,5 @@
+import org.veridger.gradle.ConcurrentClasses
+
 plugins {
     // the tests use the test PostgreSQL instance
     id("veridger.database-tests")
@@ -105,6 +107,8 @@ tasks.named<Test>("integrationTest") {
     // The JDK HttpClient refuses to send a Host header unless the property allows it. The Host allow list test
     // must send a Host that differs from the address it connects to.
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
+    // Most classes share one server and its database, each with a project of its own. That database has four connections.
+    ConcurrentClasses.fixed(this, 4)
 }
 
 tasks.named<Test>("systemTest") {

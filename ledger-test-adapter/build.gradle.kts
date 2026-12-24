@@ -1,3 +1,5 @@
+import org.veridger.gradle.ConcurrentClasses
+
 // File-only JUnit 5 / JUnit Platform test client adapter: writes Veridger test manifest v3 (NDJSON) and result files
 // with zero network calls and zero runtime dependencies outside the user's test classpath.
 // It is built for Java 25, as every module of the repository is.
@@ -120,12 +122,7 @@ val layOutMavenRepository = tasks.register<Sync>("layOutMavenRepository") {
 // class holds most of that time, so its tests run at the same time (it says so itself), beside the other classes: three threads
 // of one test JVM take them from one queue. Each build is up to three JVMs, so more threads would crowd a small machine.
 tasks.named<Test>("processTest") {
-    maxParallelForks = 1
-    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
-    systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
-    systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
-    systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
-    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "3")
+    ConcurrentClasses.fixed(this, 3)
     useJUnitPlatform {
         excludeTags("veridger-fixture")
     }

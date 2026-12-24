@@ -1,3 +1,4 @@
+import org.veridger.gradle.ConcurrentClasses
 
 plugins {
     // the tests use the test PostgreSQL instance
@@ -162,16 +163,8 @@ tasks.named<Test>("integrationTest") {
     })
 }
 
-// The process tests spend their time waiting for the installers, updaters and child JVMs they start, and a few classes take minutes
-// while most take seconds. Gradle hands the classes to its test JVMs in turn when the task starts, so with several JVMs the long
-// classes can pile up in one of them while the others are idle. Instead, the classes run at the same time inside one test JVM, taken
-// from one queue by four threads; the methods of a class run one after the other. Each test works in a temporary folder of its own
-// and the classes share no state that changes.
+// The process tests spend their time waiting for the installers, updaters and child JVMs they start, each in a temporary folder of
+// its own; the classes share no state that changes.
 tasks.named<Test>("processTest") {
-    maxParallelForks = 1
-    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
-    systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
-    systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
-    systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
-    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "4")
+    ConcurrentClasses.fixed(this, 4)
 }
