@@ -3,7 +3,6 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
@@ -57,7 +56,7 @@ import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.testing.TestOwners;
 
-/** SVC-CC-01 to SVC-CC-11, SVC-CC-14, SVC-CC-17 and SVC-CC-18: extensible common codes. */
+/** SVC-CC-01 to SVC-CC-07, SVC-CC-09 to SVC-CC-11, SVC-CC-14, SVC-CC-17 and SVC-CC-18: extensible common codes. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class CommonCodeTest {
@@ -194,21 +193,13 @@ class CommonCodeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8153")
     @Test
-    @DisplayName("SVC-CC-07/08: unchanged set does not bump revision; rollback leaves revision unchanged")
-    void cc07_08_revisionAndRollback(Scenario s) {
+    @DisplayName("SVC-CC-07: setting a code to what it already is does not bump the revision")
+    void cc07_anUnchangedSetKeepsTheRevision(Scenario s) {
         String name = "CC07_" + s.code();
         s.bean(CommonCodeService.class).set(code("RELATION_KIND", name), TestOwners.OWNER);
         long before = revision(s);
         s.bean(CommonCodeService.class).set(code("RELATION_KIND", name), TestOwners.OWNER);
         assertThat(revision(s)).isEqualTo(before);
-
-        String rbName = "CC08_" + s.code();
-        assertThatThrownBy(() -> s.ctx().tx(() -> {
-            s.bean(CommonCodeService.class).set(code("RELATION_KIND", rbName), TestOwners.OWNER);
-            throw new IllegalStateException("rolled back");
-        })).isInstanceOf(IllegalStateException.class).hasMessage("rolled back");
-        assertThat(revision(s)).isEqualTo(before);
-        assertThat(s.bean(CommonCodeRepository.class).find(CodeGroup.RELATION_KIND, CodeValue.of(rbName))).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8154")

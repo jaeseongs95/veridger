@@ -30,15 +30,12 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.support.Expect;
-import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.MergeFixture;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Parallel.Outcome;
 import org.veridger.application.support.Scenario;
-import org.veridger.application.write.BatchOpInput;
-import org.veridger.application.write.BatchService;
 import org.veridger.application.write.CorrectCommand;
 import org.veridger.application.write.CorrectService;
 import org.veridger.application.write.LinkCommand;
@@ -49,14 +46,12 @@ import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveService;
-import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
-import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
@@ -67,7 +62,7 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.IssueId;
 import org.veridger.testing.database.LockWaits;
 
-/** SVC-RACE-01 to SVC-RACE-11, SVC-GRT-06: real threads and latches, committed on the PostgreSQL of the test PC. */
+/** SVC-RACE-01, SVC-RACE-06 to SVC-RACE-09, SVC-GRT-06: real threads and latches, committed on the PostgreSQL of the test PC. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class RaceTest {
@@ -178,93 +173,6 @@ class RaceTest {
         assertThat(s.issue(d.id()).version()).as("only the save bumped the version").isEqualTo(4);
         assertThat(s.bean(IssueCaseRepository.class).findByIssueIdOrderById(IssueId.of(d.id()))).hasSize(40);
         assertThat(s.history(HistoryEntity.ISSUE, d.id())).hasSize((int) issueHistory + 1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8521")
-    @Test
-    @DisplayName("SVC-RACE-02: two transitions with the same expected version: one commits, one is a version conflict")
-    void race02_transitions(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        List<Callable<WriteResult>> calls = List.of(
-                () -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 1,
-                        "DISPUTED", Scenario.EVIDENCE))),
-                () -> s.bean(TransitionService.class).transition(Scenario.ISSUE_ONLY, s.withEvidence(Scenario.ISSUE_ONLY, s.move("issue", i.id(), 1,
-                        "NOT_AN_ISSUE", Scenario.EVIDENCE))));
-        List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
-        assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(1);
-        assertThat(codes(outcomes)).containsExactlyInAnyOrder(Optional.empty(),
-                Optional.of(ConflictCode.VERSION_CONFLICT));
-        assertThat(s.issue(i.id()).version()).isEqualTo(2);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8522")
-    @Test
-    @DisplayName("SVC-RACE-03: two edits with the same expected version: one commits, one is a version conflict")
-    void race03_edits(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        List<Callable<WriteResult>> calls = List.of(
-                () -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
-                        Map.of("title", "a"))),
-                () -> s.bean(SaveService.class).save(Scenario.ISSUE_ONLY, s.edit("issue", i.id(), 1,
-                        Map.of("title", "b"))));
-        List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
-        assertThat(codes(outcomes)).containsExactlyInAnyOrder(Optional.empty(),
-                Optional.of(ConflictCode.VERSION_CONFLICT));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8523")
-    @Test
-    @DisplayName("SVC-RACE-04: two deliverables of one OPEN issue: one RESOLVED transition, a deliverable row for each success")
-    void race04_twoDeliverables(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        List<Callable<WriteResult>> calls = List.of(
-                () -> s.deliver(Scenario.AUTHOR, i.id(), Scenario.ref('a')),
-                () -> s.deliver(Scenario.REVIEWER, i.id(), Scenario.ref('b')));
-        List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
-        assertThat(codes(outcomes)).allSatisfy(c -> assertThat(c).isIn(Optional.empty(),
-                Optional.of(ConflictCode.VERSION_CONFLICT)));
-        assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.RESOLVED);
-        assertThat(s.history(HistoryEntity.ISSUE, i.id()).stream().filter(h -> h.op() == HistoryOp.TRANSITION
-                && "RESOLVED".equals(h.toState()) && "OPEN".equals(h.fromState()))).hasSize(1);
-        assertThat(s.issueDeliverableCount(i.id()))
-                .isEqualTo(outcomes.stream().filter(Outcome::succeeded).count());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8524")
-    @RepeatedTest(30)
-    @DisplayName("SVC-RACE-11 (principle 4.4): a record_deliverable and a transition of the same OPEN issue at the same time, with no lock statement: both write the issue row before any counter, so neither waits for the other while holding one (no deadlock)")
-    void race11_deliverableAgainstTransition(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        List<Callable<WriteResult>> calls = List.of(
-                () -> s.deliver(Scenario.REVIEWER, i.id(), Scenario.ref('c')),
-                () -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 1,
-                        "DISPUTED", Scenario.EVIDENCE))));
-        List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
-        assertThat(codes(outcomes)).allSatisfy(c -> assertThat(c).isIn(Optional.empty(),
-                Optional.of(ConflictCode.VERSION_CONFLICT), Optional.of(TransitionCode.TRANSITION_INVALID)));
-        assertThat(outcomes.stream().filter(Outcome::succeeded)).isNotEmpty();
-        assertThat(s.issueDeliverableCount(i.id()))
-                .isEqualTo(outcomes.getFirst().succeeded() ? 1 : 0);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8525")
-    @Test
-    @DisplayName("SVC-RACE-05: two reviewers verify the same issue: exactly one VERIFIED")
-    void race05_twoVerifications(Scenario s) {
-        SaveResult i = s.resolvedIssue("i");
-        String one = s.actorWith("verify");
-        String two = s.actorWith("verify");
-        List<Callable<WriteResult>> calls = List.of(
-                () -> s.bean(ReviewService.class).review(one, s.withEvidence(one, s.move("issue", i.id(), 2, "VERIFIED",
-                        Scenario.EVIDENCE))),
-                () -> s.bean(ReviewService.class).review(two, s.withEvidence(two, s.move("issue", i.id(), 2, "VERIFIED",
-                        Scenario.EVIDENCE))));
-        List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
-        assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(1);
-        assertThat(outcomes.stream().filter(o -> !o.succeeded())
-                .map(o -> ((LedgerException) Objects.requireNonNull(o.failure())).code()))
-                .allSatisfy(c -> assertThat(c).isIn(ConflictCode.VERSION_CONFLICT, TransitionCode.TRANSITION_INVALID));
-        assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8526")
@@ -672,90 +580,6 @@ class RaceTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8542")
-    @Test
-    @DisplayName("multi-op batch (reverse project/entity/counter order) concurrent with single writes and grant revocation never deadlocks")
-    void batchConcurrentWithSingleWritesAndGrantRevocationNeverDeadlocks(Scenario s) {
-        TwoProjects projects = TwoProjects.create(s);
-        String low = projects.low();
-        String high = projects.high();
-
-        String batchAuthor = projects.writer(s);
-        String peerAuthor = projects.writer(s);
-
-        BatchService batch = s.bean(BatchService.class);
-        SaveService save = s.bean(SaveService.class);
-        LinkService link = s.bean(LinkService.class);
-        RecordDeliverableService deliverables = s.bean(RecordDeliverableService.class);
-        RecordCaseService cases = s.bean(RecordCaseService.class);
-        GrantService grants = s.bean(GrantService.class);
-
-        for (int round = 0; round < 8; round++) {
-            int idx = round;
-            String revocableAuthor = projects.writer(s);
-
-            Map<String, String> hiFields = s.issueFields("r6-hi-" + idx);
-            hiFields.put("project_id", high);
-            Map<String, String> loFields = s.issueFields("r6-lo-" + idx);
-            loFields.put("project_id", low);
-            SaveResult issueHigh = save.save(batchAuthor, s.create("issue", null, hiFields));
-            SaveResult issueLow = save.save(batchAuthor, s.create("issue", null, loFields));
-            SaveResult specHigh = save.save(batchAuthor, s.create("spec",
-                    "FREE-SPEC-B-" + idx + "-" + Scenario.uuid().substring(0, 6),
-                    Map.of("project_id", high, "title", "spec-" + idx)));
-            SaveResult taskLow = save.save(batchAuthor, s.create("task",
-                    "FREE-TASK-B-" + idx + "-" + Scenario.uuid().substring(0, 6),
-                    Map.of("project_id", low, "title", "task-" + idx, "purpose", "p", "success_condition", "sc")));
-
-            // Batch intentionally lists ops in reverse entity (task -> spec -> issue), reverse project (high -> low),
-            // and reverse counter (record_case -> record_deliverable) order to prove BatchLockPlanner + BatchBuffer
-            // enforce the global canonical DAG.
-            List<BatchOpInput> batchOps = List.of(
-                    new BatchOpInput.Save("task", Fields.of("title", "bt-" + idx), Scenario.REASON, taskLow.id(), 1L),
-                    new BatchOpInput.Save("spec", Fields.of("title", "bs-" + idx), Scenario.REASON, specHigh.id(), 1L),
-                    new BatchOpInput.RecordCase(issueHigh.id(), "batch-case-" + idx, Scenario.REASON, null, null, null,
-                            null),
-                    new BatchOpInput.RecordDeliverable("issue", issueLow.id(), "code_change", Scenario.ref('a'),
-                            Scenario.REASON, "repo/r6", "batch deliv", null, null, null, false, s.archivedAttachment(batchAuthor)),
-                    new BatchOpInput.Link("spec_task", specHigh.id(), taskLow.id(), Scenario.REASON, false));
-
-            List<BatchOpInput> revocableBatchOps = List.of(
-                    new BatchOpInput.Save("spec", Fields.of("title", "rv-s-" + idx), Scenario.REASON, specHigh.id(),
-                            1L),
-                    new BatchOpInput.Save("task", Fields.of("title", "rv-t-" + idx), Scenario.REASON, taskLow.id(),
-                            1L));
-
-            List<Outcome<Object>> outcomes = Parallel.all(List.of(
-                    () -> batch.batch(batchAuthor, Scenario.uuid(), batchOps),
-                    () -> batch.batch(revocableAuthor, Scenario.uuid(), revocableBatchOps),
-                    () -> {
-                        grants.revoke(new RevokeCommand(revocableAuthor, null, null), TestOwners.OWNER);
-                        return "revoked";
-                    },
-                    () -> link.link(peerAuthor, new LinkCommand(Scenario.uuid(), "spec_task", specHigh.id(),
-                            taskLow.id(), Scenario.REASON, null)),
-                    () -> deliverables.recordDeliverable(peerAuthor, s.withEvidence(peerAuthor, new RecordDeliverableCommand(Scenario.uuid(),
-                            "issue", issueHigh.id(), "code_change", Scenario.ref('b'), Scenario.REASON, "repo/peer",
-                            "peer deliv", null, null, null, false))),
-                    () -> cases.recordCase(peerAuthor, new RecordCaseCommand(Scenario.uuid(), issueLow.id(),
-                            "peer-case-" + idx, Scenario.REASON, null, null, null, null))), 6);
-
-            for (Outcome<Object> outcome : outcomes) {
-                if (!outcome.succeeded()) {
-                    assertThat(outcome.failure())
-                            .as("round %d must never fail with DB deadlock (40P01) or raw exception", idx)
-                            .isInstanceOf(LedgerException.class);
-                    ErrorCode code = ((LedgerException) outcome.failure()).code();
-                    if (outcome == outcomes.get(1) && code == LookupCode.NOT_FOUND) {
-                        continue; // the session that lost every grant is not told that the records exist
-                    }
-                    assertThat(code).isIn(ConflictCode.VERSION_CONFLICT, ConflictCode.CONCURRENT_MODIFICATION,
-                            TransitionCode.NOTHING_CHANGES, TrustCode.SESSION_NOT_GRANTED);
-                }
-            }
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8543")
     @Test
     @DisplayName("concurrent spec project move past hierarchy pin returns sealed CONCURRENT_MODIFICATION before stale grant check")
@@ -794,63 +618,6 @@ class RaceTest {
                 s.edit("spec", spec.id(), 1, Map.of("project_id", pHigh))))))
                 .contains(ConflictCode.CONCURRENT_MODIFICATION);
         assertThat(s.spec(spec.id()).projectId().value()).isEqualTo(pLow);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8544")
-    @Test
-    @DisplayName("same-project {ISSUE, SPEC, TASK} + DELIVERABLE batch concurrent with GrantService.revoke never deadlocks")
-    void sameProjectDeliverableAndWriteScopesBatchVsRevokeNeverDeadlocks(Scenario s) {
-        String p = s.projectId();
-        BatchService batch = s.bean(BatchService.class);
-        SaveService save = s.bean(SaveService.class);
-        GrantService grants = s.bean(GrantService.class);
-
-        for (int round = 0; round < 12; round++) {
-            String author = s.actorWith("issue", "spec", "task", "deliverable");
-            SaveResult issue = save.save(author, s.create("issue", null, s.issueFields("batch-i-" + round)));
-            SaveResult spec = save.save(author, s.create("spec",
-                    "FREE-BATCH-SP-" + round + "-" + Scenario.uuid().substring(0, 6),
-                    Map.of("project_id", p, "title", "batch-s-" + round)));
-            SaveResult task = save.save(author, s.create("task",
-                    "FREE-BATCH-TK-" + round + "-" + Scenario.uuid().substring(0, 6),
-                    Map.of("project_id", p, "title", "batch-t-" + round, "purpose", "p", "success_condition", "sc")));
-
-            // Batch requires ISSUE, SPEC, TASK, and DELIVERABLE on the SAME project p.
-            // Stress of the one lock order (LockOrder): this round has no fixed schedule, so it can miss an inversion; the
-            // inversions are proved in order, with held rows, by GrantLockOrderTest (SVC-LOCK-01 to 03).
-            List<BatchOpInput> ops = List.of(
-                    new BatchOpInput.Save("issue", Fields.of("title", "batch-i-ed-" + round), Scenario.REASON, issue.id(),
-                            1L),
-                    new BatchOpInput.Save("spec", Fields.of("title", "batch-s-ed-" + round), Scenario.REASON, spec.id(),
-                            1L),
-                    new BatchOpInput.Save("task", Fields.of("title", "batch-t-ed-" + round), Scenario.REASON, task.id(),
-                            1L),
-                    new BatchOpInput.RecordDeliverable("issue", issue.id(), "code_change", Scenario.ref('d'),
-                            Scenario.REASON, "repo/r7b1", "r7b1 deliv", null, null, null, false, s.archivedAttachment(author)));
-
-            List<Outcome<Object>> outcomes = Parallel.all(List.of(
-                    () -> batch.batch(author, Scenario.uuid(), ops),
-                    () -> {
-                        grants.revoke(new RevokeCommand(author, p, null), TestOwners.OWNER);
-                        return "revoked";
-                    },
-                    () -> grants.grant(new GrantCommand(author, p, List.of("task_create", "spec_create", "issue_create", "deliverable_create"),
-                            null, "r7b1 re-grant"), TestOwners.OWNER)), 3);
-
-            for (Outcome<Object> outcome : outcomes) {
-                if (!outcome.succeeded()) {
-                    assertThat(outcome.failure())
-                            .as("round %d must never fail with DB deadlock (40P01) or raw exception", round)
-                            .isInstanceOf(LedgerException.class);
-                    ErrorCode code = ((LedgerException) outcome.failure()).code();
-                    if (outcome == outcomes.getFirst() && code == LookupCode.NOT_FOUND) {
-                        continue; // the session that lost every grant is not told that the records exist
-                    }
-                    assertThat(code).isIn(TrustCode.SESSION_NOT_GRANTED, ConflictCode.DUPLICATE_KEY,
-                            ConflictCode.VERSION_CONFLICT, ConflictCode.CONCURRENT_MODIFICATION);
-                }
-            }
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8545")

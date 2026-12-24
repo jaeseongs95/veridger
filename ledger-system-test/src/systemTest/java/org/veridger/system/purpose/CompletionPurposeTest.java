@@ -276,7 +276,12 @@ class CompletionPurposeTest {
         String task = agent.createsNamedTask("unchecked-total");
         assertNotDone(agent, Unit.TASK, task);
 
-        assertThat(agent.reportsTaskIn(SKETCHES, task)).isNotEqualTo(List.of(SHOP, Unit.TASK.reported()));
+        agent.takesTask(task, SKETCHES).data();
+        agent.delivers(Unit.TASK, task, Map.of("attachment_id", agent.evidence("The change of the total"))).data();
+        assertThat(agent.takesTask(task, SHOP).refusal()).isEqualTo("PROJECT_MOVE_FORBIDDEN");
+
+        assertThat(agent.projectOf(task)).isEqualTo(SKETCHES);
+        assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
     }
 
     /** Neither the deliverable nor the change of state reports the work as done, alone or in a batch, for want of a check. */

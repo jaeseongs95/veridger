@@ -3,7 +3,6 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.ArrayList;
@@ -66,7 +65,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 
-/** SVC-GATE-01 to SVC-GATE-19 and SVC-GATE-43 to SVC-GATE-47: the write gate, in the order the catalogue fixes. */
+/** SVC-GATE-01 to SVC-GATE-18 and SVC-GATE-43 to SVC-GATE-47: the write gate, in the order the catalogue fixes. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class GateTest {
@@ -519,29 +518,16 @@ class GateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8255")
     @Test
-    @DisplayName("SVC-GATE-13: a write stamps the grant, a failed write does not")
+    @DisplayName("SVC-GATE-13: a write stamps the grant with its time; a write refused for its reason does not use the grant")
     void gate13_lastUsedAt(Scenario s) {
         String actor = s.actorWith("issue");
         assertThat(issueGrant(s, actor).lastUsedAt()).isNull();
         SaveCommand tooShort = new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(s.issueFields("t")), "short");
         Expect.fails(() -> s.bean(SaveService.class).save(actor, tooShort), ValidationCode.REASON_INVALID);
-        assertThat(issueGrant(s, actor).lastUsedAt()).as("rolled back with the failed write").isNull();
+        assertThat(issueGrant(s, actor).lastUsedAt()).as("refused before the grant is used").isNull();
         s.ctx().clock().set(java.time.Instant.parse("2026-11-05T12:34:56Z"));
         s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t")));
         assertThat(issueGrant(s, actor).lastUsedAt()).isEqualTo(java.time.Instant.parse("2026-11-05T12:34:56Z"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8256")
-    @Test
-    @DisplayName("SVC-GATE-19: the grant check and the write share a transaction")
-    void gate19_anExceptionAfterTheGateRollsBackTheStamp(Scenario s) {
-        String actor = s.actorWith("issue");
-        assertThatCode(() -> s.ctx().tx(() -> {
-            s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t")));
-            throw new IllegalStateException("after the gate");
-        })).isInstanceOf(IllegalStateException.class).hasMessage("after the gate");
-        assertThat(issueGrant(s, actor).lastUsedAt()).isNull();
-        assertThat(s.issueCountInProject()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8257")

@@ -69,6 +69,31 @@ class IndependentReviewPurposeTest {
         assertThat(approval.path("to_state").asString()).isEqualTo(APPROVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0118")
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("a reviewer neither approves nor overwrites work that changed after the reviewer read it")
+    void whatNobodyReadIsNotApproved(Unit unit) {
+        Session worker = session();
+        Session reviewer = session();
+        String record = worker.creates(unit);
+        worker.finishes(unit, record);
+        String evidence = reviewer.evidence("Opened the cart: the total is 90");
+        long read = reviewer.version(record);
+        Map<String, Object> approval = with(reviewer.transition(unit, record, APPROVED), Map.of("attachment_id", evidence));
+        String title = "The total of every cart subtracts the discount";
+        worker.edits(unit, record, Map.of("title", title));
+
+        assertThat(reviewer.ask("ledger_review", approval).refusal()).isEqualTo("VERSION_CONFLICT");
+        assertThat(reviewer.ask(unit.saveTool(), Map.of("id", record, "expected_version", read, "title", "Another title",
+                "reason", Session.REASON)).refusal()).isEqualTo("VERSION_CONFLICT");
+        assertThat(worker.state(record)).isEqualTo(unit.reported());
+        assertThat(worker.reads(unit, record).path("title").asString()).isEqualTo(title);
+
+        reviewer.reviews(unit, record, APPROVED, evidence).data();
+        assertThat(worker.state(record)).isEqualTo(APPROVED);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0065")
     @ParameterizedTest
     @EnumSource

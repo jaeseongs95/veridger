@@ -60,6 +60,11 @@ record Session(InstalledProduct product, String vendor, String id, String projec
         return row(record).path("state").asString();
     }
 
+    /** The project that a record is in. */
+    String projectOf(String record) {
+        return row(record).path("project_id").asString();
+    }
+
     long version(String record) {
         return row(record).path("version").asLong();
     }
@@ -119,20 +124,10 @@ record Session(InstalledProduct product, String vendor, String id, String projec
                 .path("id").asString();
     }
 
-    /**
-     * Tries to take a task to another project, to report it there as done and to bring it back. Which step is refused is up to the
-     * product; the answer is where the task is in the end and its state.
-     */
-    List<String> reportsTaskIn(String elsewhere, String task) {
-        moveTask(task, elsewhere);
-        delivers(Unit.TASK, task, Map.of("attachment_id", evidence("The change of the total")));
-        moveTask(task, project);
-        JsonNode shown = row(task);
-        return List.of(shown.path("project_id").asString(), shown.path("state").asString());
-    }
-
-    private void moveTask(String task, String target) {
-        ask(Unit.TASK.saveTool(), Map.of("project_id", target, "id", task, "expected_version", version(task), "reason", REASON));
+    /** Asks for a task to go to another project. */
+    Answer takesTask(String task, String target) {
+        return ask(Unit.TASK.saveTool(), Map.of("project_id", target, "id", task, "expected_version", version(task),
+                "reason", REASON));
     }
 
     /** Asks for another state of a record as its reviewer. */

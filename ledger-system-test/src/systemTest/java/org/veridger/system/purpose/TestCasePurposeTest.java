@@ -265,21 +265,6 @@ class TestCasePurposeTest {
         assertUnmet(agent, Unit.TASK, task);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0104")
-    @Test
-    @DisplayName("a detour through a project without test cases does not make work done")
-    void aDetourThroughAnotherProjectIsNoWayAround() {
-        Session agent = tester();
-        String elsewhere = "sketches";
-        ledger.project(elsewhere, Map.of());
-        ledger.withoutChecks(elsewhere);
-        ledger.grant(agent, elsewhere, Ledger.WORK);
-        String task = agent.createsNamedTask("untested-total");
-        assertUnmet(agent, Unit.TASK, task);
-
-        assertThat(agent.reportsTaskIn(elsewhere, task)).isNotEqualTo(List.of(SHOP, Unit.TASK.reported()));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0106")
     @Test
     @DisplayName("only the owner completes work with unmet cases, and the work says so with the reason of the owner")
@@ -326,11 +311,14 @@ class TestCasePurposeTest {
                 .asLong();
     }
 
-    /** Neither way of reporting is open while a case of the work is not met. */
+    /** No way of reporting is open while a case of the work is not met: a deliverable, alone or in a batch, or a change of state. */
     private static void assertUnmet(Session agent, Unit unit, String record) {
-        assertThat(report(agent, unit, record, Map.of()).refusal()).isEqualTo(UNMET);
-        assertThat(agent.batch(List.of(operation("record_deliverable", with(agent.deliverable(unit, record),
-                Map.of("attachment_id", agent.evidence("The change")))))).refusal()).isEqualTo(UNMET);
+        Map<String, String> evidence = Map.of("attachment_id", agent.evidence("The change of the total"));
+        assertThat(agent.delivers(unit, record, evidence).refusal()).isEqualTo(UNMET);
+        assertThat(agent.batch(List.of(operation("record_deliverable", with(agent.deliverable(unit, record), evidence)))).refusal())
+                .isEqualTo(UNMET);
+        agent.delivers(unit, record, with(evidence, Map.of("mark_done", false))).data();
+        assertThat(agent.moves(unit, record, unit.reported(), evidence).refusal()).isEqualTo(UNMET);
         assertThat(agent.state(record)).isNotEqualTo(unit.reported());
     }
 

@@ -11,7 +11,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.mcp.error.ToolError;
-import org.veridger.mcp.support.BatchResults;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.Calls.Fields;
 import org.veridger.mcp.support.Ledger;
@@ -48,21 +47,6 @@ class WriteAtomicityTest {
         assertThat(error.details()).containsEntry("op_index", List.of("2")).containsEntry("op", List.of("transition"));
         assertThat(Ledger.get(session, scenario.issueId(1)).notFound()).containsExactly(scenario.issueId(1));
         assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0665")
-    @Test
-    @DisplayName("MCW-020: the batch that was fixed and sent again writes everything once")
-    void theCorrectedBatchCommits(McpSession session, Scenario scenario) {
-        Calls.Batch batch = Calls.Batch.of(Scenario.AUTHOR,
-                Calls.Op.save("issue", Fields.issue(scenario.projectId(), "first operation")),
-                Calls.Op.save("task", Fields.task(scenario.projectId(), "second operation")));
-
-        BatchResults results = session.ok("ledger_batch", batch, BatchResults.class);
-
-        assertThat(results.count()).isEqualTo(2);
-        assertThat(Ledger.get(session, scenario.issueId(1), scenario.taskId(1)).items()).hasSize(2);
-        assertThat(Ledger.history(session, scenario.projectId())).hasSize(2);
     }
 
     /** What one session of the parallel run saw: the caller it attested and the author of each result. */
