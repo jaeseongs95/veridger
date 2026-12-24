@@ -122,7 +122,7 @@ goto :done
 
 :parsed
 set "VI_VER=%VI_VERSION%"
-if "%VI_VER%"=="" set "VI_VER=v18.0.0"
+if "%VI_VER%"=="" set "VI_VER=v18.0.1"
 if not defined VI_JAVA (echo install.cmd: pass --java ^<path-to-java.exe^>; PATH is not searched& goto :done)
 call :check_java || goto :done
 set "VI_CHK=%VI_REPO%"

@@ -7,7 +7,7 @@
     Install ledger-test-adapter.jar into your local Maven repository:
       mvn install:install-file -Dfile=/path/to/ledger-test-adapter.jar \
         -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-        -Dversion=18.0.0 -Dpackaging=jar
+        -Dversion=18.0.1 -Dpackaging=jar
     Nothing else is needed: the run and the discovery both use the JUnit Platform launcher of the JUnit version of the project.
     Surefire brings it to the run, and the discovery asks Maven for it unless the project declares it itself.
 
@@ -38,7 +38,7 @@
 <profile>
   <id>veridger-tests</id>
   <properties>
-    <veridger.adapter.version>18.0.0</veridger.adapter.version>
+    <veridger.adapter.version>18.0.1</veridger.adapter.version>
     <veridger.surefire.version>3.5.2</veridger.surefire.version>
     <veridger.manifest.out>${project.build.directory}/veridger/manifest.ndjson</veridger.manifest.out>
     <veridger.results.out>${project.build.directory}/veridger/results.ndjson</veridger.results.out>
@@ -147,7 +147,7 @@
 <profile>
   <id>veridger-discover</id>
   <properties>
-    <veridger.adapter.version>18.0.0</veridger.adapter.version>
+    <veridger.adapter.version>18.0.1</veridger.adapter.version>
     <veridger.exec.plugin.version>3.6.4</veridger.exec.plugin.version>
     <veridger.manifest.out>${project.build.directory}/veridger/manifest.ndjson</veridger.manifest.out>
     <veridger.framework>junit5</veridger.framework>

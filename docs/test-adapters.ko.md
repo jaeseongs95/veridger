@@ -86,7 +86,7 @@ java -jar ledger-cli.jar tests-upload plan build/veridger/results.ndjson
 두 파일 모두 Veridger 테스트 매니페스트 v3입니다. UTF-8이고, 줄마다 JSON 객체 하나이며, 첫 줄은 헤더입니다. 형식은 [테스트 결과 파일](administration.ko.md#테스트-결과-파일)에 있습니다. 버전 2는 더 이상 받지 않습니다.
 
 ```
-{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.0.0","suite":"backend","variant":"ubuntu"}
+{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.0.1","suite":"backend","variant":"ubuntu"}
 {"format_version":3,"kind":"test","name":"org.shop.CartTest.adds(int)","case_kind":"UNIT","case_ids":["SHOP-TC-UNIT-0001"],"framework":"junit5","path":"src/test/java/org/shop/CartTest.java"}
 {"format_version":3,"kind":"result","case_id":"SHOP-TC-UNIT-0001","outcome":"FAIL","part_count":2,"parts":[{"name":"[2] qty=2","outcome":"FAIL","message":"expected 2 but was 1"},{"name":"[1] qty=1","outcome":"PASS"}]}
 ```
@@ -146,7 +146,7 @@ class CartTest {
 | `veridger.framework` | `VERIDGER_FRAMEWORK` | 시험 줄의 프레임워크(기본값 `junit5`) |
 | `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | 경로를 찾을 시험 소스 폴더. 쉼표로 구분하며 프로젝트 루트 기준 상대 경로 |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | 헤더의 `tool`(기본값 `veridger-junit5-adapter`) |
-| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version`(기본값 `18.0.0`) |
+| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version`(기본값 `18.0.1`) |
 
 종류가 없거나 번호가 잘못되면 어댑터는 모든 문제를 표준 오류로 출력하고 두 파일 모두 쓰지 않습니다. 시험의 결과는 그대로입니다. 이때 Gradle 스크립트는 파일이 없다고 경고하고(문제를 읽으려면 태스크를 `--info`로 실행), Maven 래퍼 스크립트는 실패합니다.
 
@@ -190,7 +190,7 @@ class CartTest {
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
   -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-  -Dversion=18.0.0 -Dpackaging=jar
+  -Dversion=18.0.1 -Dpackaging=jar
 
 mvn test -Pveridger-tests
 mvn test-compile exec:java@veridger-discover -Pveridger-discover

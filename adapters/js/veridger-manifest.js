@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const FORMAT_VERSION = 3;
-const DEFAULT_TOOL_VERSION = '18.0.0';
+const DEFAULT_TOOL_VERSION = '18.0.1';
 const MAX_NAME_BYTES = 512;
 const MAX_TOOL_CHARS = 100;
 const MAX_FRAMEWORK_CHARS = 32;
