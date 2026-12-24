@@ -178,7 +178,7 @@ Both put the adapter on the class path of the test tasks. The annotations must a
 | `-Pveridger.exclude.tags` | `excludeTags` | Comma-separated JUnit tags that the discovery leaves out, besides those of the task |
 
 - The project root is the folder of the root project.
-- `veridgerDiscoverTests` covers every test task, each with its own classes, class path, and tags (`veridgerDiscover<Task>Cases`), and joins them into one manifest.
+- `veridgerDiscoverTests` covers every test task, each with its own classes, class path, and tags (`veridgerDiscover<Task>Cases`), and joins them into one manifest. In a build that also runs the tests it writes last, so the complete list stays. A later run of `test` alone writes the list of its own tests to the same file, so make the list again before a sync.
 - Each test task writes files of its own. The task `test` writes the named files. Every other task writes beside them, `<project>-<task>-<name>` with the init script and `<task>-<name>` with `veridger-tests.gradle`.
 - A task with several test JVMs (`maxParallelForks`, `forkEvery`) still writes one file. Each JVM writes its own part to `build/veridger/parts/<task>`, and `veridgerJoin<Task>Files` joins the parts after the tests, also when a test failed. When a JVM did not finish writing, no file is made and the build warns.
 - In a build of several projects the init script names the files of `test` in the same way, and `veridgerDiscoverTests` writes `<project>-<name>`. `<project>` is `root` for the root project, and `:app:core` becomes `_app_core`.
