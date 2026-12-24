@@ -13,6 +13,7 @@ import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.SchemaView;
@@ -36,6 +37,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @McpServerTest
 @TestPropertySource(properties = "ledger.test.context=tool-registration-log")
 @Import(ToolRegistrationLogTest.Capture.class)
+@Isolated("reads every line that the SDK logs in the JVM")
 class ToolRegistrationLogTest {
 
     private static final Logger SDK = (Logger) LoggerFactory.getLogger("io.modelcontextprotocol");

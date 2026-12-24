@@ -887,23 +887,24 @@ function fitAroundResized(record, column) {
   }
 }
 
-// The grid's own width changed (the window, the sidebar, the zoom level, a hidden list shown): lay the columns out again.
+// The grid's own width changed (the window, the sidebar, the zoom level, a hidden list shown): lay the columns out again. The first
+// call tells the width at the first frame, which may already differ from the width that the grid was built for. The columns are laid
+// out in the next frame: that changes the height of the grid, which the browser reports as an error when an observer does it.
 function onGridResize(entries) {
-  entries.forEach((entry) => {
+  requestAnimationFrame(() => entries.forEach((entry) => {
     const record = instances.get(entry.target);
     if (!record || !record.built || record.destroyed) { return; }
     const width = Math.floor(entry.contentRect.width);
     if (width === record.observedWidth) { return; }
-    const first = record.observedWidth === -1;
     record.observedWidth = width;
     if (width === 0) {
       record.needsRedraw = true;
     } else if (record.needsRedraw) {
       redrawRecord(record);
-    } else if (!first) {
+    } else {
       applyColumnLayout(record);
     }
-  });
+  }));
 }
 
 // The pager of the list in wrap: it follows the list, before the next list of the page. A page may hold several lists, and

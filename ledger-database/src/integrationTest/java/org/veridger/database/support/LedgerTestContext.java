@@ -28,7 +28,7 @@ import org.veridger.testplatform.database.TestDatabases;
  * of the test platform, which the real {@code db/V*.sql} files built in the schema the product setting {@code ledger.schema.name}
  * names. {@link LedgerDatabaseExtension} shares one per test JVM and resets its clock and its statement recorder before every test
  * (tests use their own project codes and ids, so they do not collide); the factories build separate ones, whose database is dropped
- * when the context is closed. The schema of the caller of {@link #onMigrated} stays the caller's.
+ * when the context is closed.
  */
 public final class LedgerTestContext implements AutoCloseable {
 
@@ -42,8 +42,8 @@ public final class LedgerTestContext implements AutoCloseable {
     private final DataSource pool;
     private final String schema;
     private final @Nullable HikariDataSource owned;
-    /** The database this context made and drops at its end; null for a database of the caller. */
-    private final @Nullable ClonedDatabase database;
+    /** The database this context made and drops at its end. */
+    private final ClonedDatabase database;
     @Getter
     private final RecordingDataSource spy;
     @Getter
@@ -51,7 +51,7 @@ public final class LedgerTestContext implements AutoCloseable {
     private final ConfigurableApplicationContext context;
     private final TransactionTemplate transactions;
 
-    private LedgerTestContext(DataSource pool, @Nullable HikariDataSource owned, @Nullable ClonedDatabase database,
+    private LedgerTestContext(DataSource pool, @Nullable HikariDataSource owned, ClonedDatabase database,
             String schema, boolean migrate) {
         this.database = database;
         this.pool = pool;
@@ -93,26 +93,29 @@ public final class LedgerTestContext implements AutoCloseable {
                 throw e;
             }
         }
-        ClonedDatabase empty = TestDatabases.shared().newEmptyDatabase();
+        return inZone(TestDatabases.shared().newEmptyDatabase(), zone, true);
+    }
+
+    /**
+     * A context on a copy of the template whose sessions run in {@code zone}: for a test of what the application does in that zone,
+     * where the migration need not have run in it ({@link #create(String)}).
+     */
+    public static LedgerTestContext createOnCopy(String zone) {
+        return inZone(TestDatabases.shared().newDatabase(), zone, false);
+    }
+
+    private static LedgerTestContext inZone(ClonedDatabase database, String zone, boolean migrate) {
         HikariDataSource own = null;
         try {
-            own = empty.newOwnerPool(zone);
-            return new LedgerTestContext(new SchemaDataSource(own, SCHEMA), own, empty, SCHEMA, true);
+            own = database.newOwnerPool(zone);
+            return new LedgerTestContext(new SchemaDataSource(own, SCHEMA), own, database, SCHEMA, migrate);
         } catch (RuntimeException e) {
             if (own != null) {
                 own.close();
             }
-            empty.close();
+            database.close();
             throw e;
         }
-    }
-
-    /**
-     * A context on an already migrated schema, reached through {@code pool} (for example the restricted application
-     * account); {@code schema} is the name that {@code ledger.schema.name} gets.
-     */
-    public static LedgerTestContext onMigrated(DataSource pool, String schema) {
-        return new LedgerTestContext(pool, null, null, schema, false);
     }
 
     /**
@@ -182,8 +185,6 @@ public final class LedgerTestContext implements AutoCloseable {
         if (owned != null) {
             owned.close();
         }
-        if (database != null) {
-            database.close();
-        }
+        database.close();
     }
 }

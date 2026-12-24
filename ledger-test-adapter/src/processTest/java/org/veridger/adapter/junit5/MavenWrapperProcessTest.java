@@ -24,6 +24,8 @@ import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.testing.DirectoryLinks;
@@ -36,6 +38,7 @@ import org.veridger.testing.HostShells;
  * PowerShell ({@link MavenWrapper}). {@link MavenProfileProcessTest} runs them with a real Maven.
  */
 @VeridgerKind("CLI")
+@Execution(ExecutionMode.CONCURRENT)
 class MavenWrapperProcessTest {
 
     private static final String FRESH = "fresh";

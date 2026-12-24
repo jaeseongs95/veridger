@@ -18,8 +18,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -36,10 +38,11 @@ import tools.jackson.databind.json.JsonMapper;
  * The module scripts and the style sheets of the admin pages in a real browser engine, on small pages of the test (no server,
  * no database): the project attributes that cannot be read, the warning style of a sensitive preset, the state of a grid row,
  * and the widths of the grid columns, which are measured in the font of the page and follow the width of the grid. Each page
- * is opened from the disk by a headless Chrome or Edge ({@link HeadlessBrowser}); the test fails, it is not skipped, when there
- * is no browser.
+ * is opened from the disk in the one headless Chrome or Edge of the tests ({@link DevToolsBrowser}); the test fails, it is not
+ * skipped, when there is no browser.
  */
 @VeridgerKind("CLI")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AdminPageScriptsTest {
 
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"results\">(.*?)</pre>", Pattern.DOTALL);
@@ -65,8 +68,18 @@ class AdminPageScriptsTest {
             window.t.task = () => new Promise((done) => setTimeout(done, 0));
             """;
 
-    @TempDir
-    private Path work;
+    /** The assets of the console and the page of the test that runs, which each test writes anew. */
+    private final Path work;
+    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser browser;
+
+    AdminPageScriptsTest(@TempDir Path work) throws Exception {
+        this.work = work;
+        StaticAssets.copy(work, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
+        Files.writeString(work.resolve("before.js"), BEFORE, StandardCharsets.UTF_8);
+        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 900);
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1532")
     @Test
@@ -1427,7 +1440,8 @@ class AdminPageScriptsTest {
                   looks: [...document.querySelectorAll("#main [id]")].map((el) => [el.id, look(el)]) });
                 """;
         for (String windowSize : List.of("1280,900", "390,844")) {
-            JsonNode result = run(page(body, false), scenario, windowSize, List.of("--force-high-contrast"));
+            JsonNode result = runWithSwitches(page(body, false), scenario, windowSize,
+                    List.of("--force-high-contrast"));
 
             assertThat(result.get("forced").asBoolean()).as("the browser draws in forced colors").isTrue();
             assertThat(result.get("cards").asBoolean()).as("the rows are cards at %s", windowSize)
@@ -1545,8 +1559,8 @@ class AdminPageScriptsTest {
                 dir.toRealPath(), SimpleFileServer.OutputLevel.NONE);
         server.start();
         try {
-            HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, "http://localhost:" + server.getAddress().getPort()
-                    + "/page.html", "1280,900", 5000, List.of());
+            HeadlessBrowser.Dump dump = browser.dumpDom("http://localhost:" + server.getAddress().getPort()
+                    + "/page.html", 1280, 900, 5000);
             String raw = dump.results(RESULTS, "the page after the sign-in");
             assertThat(raw).as("no page was opened; log: %s", dump.log()).isNotBlank();
             return JSON.readTree(raw).asString();
@@ -1577,7 +1591,7 @@ class AdminPageScriptsTest {
                 range.open = true;
                 window.t.done({ over: note.scrollWidth - note.clientWidth, closed, open: marker() });
                 """;
-        JsonNode result = run(page(body, false), scenario, "1280,900", List.of());
+        JsonNode result = run(page(body, false), scenario, "1280,900");
 
         assertThat(result.get("over").asInt()).as("the room the note needs beyond its width").isLessThanOrEqualTo(1);
         assertThat(result.get("closed").get(0).asString()).as("the marker").isEqualTo("\"\"");
@@ -1605,7 +1619,7 @@ class AdminPageScriptsTest {
                   sizes: [...document.querySelectorAll("#main a, #main summary")].map((el) => { const box = el.getBoundingClientRect();
                     return [el.textContent, Math.min(box.width, box.height)]; }) });
                 """;
-        JsonNode touch = run(page(body, false), scenario, "1280,900",
+        JsonNode touch = runWithSwitches(page(body, false), scenario, "1280,900",
                 List.of("--touch-events=enabled", "--blink-settings=primaryPointerType=2,availablePointerTypes=2"));
         JsonNode desktop = run(page(body, false), scenario, "1280,900");
 
@@ -1798,49 +1812,50 @@ class AdminPageScriptsTest {
                 """.formatted(styles, UNREADABLE, body, grids ? "<script src=\"js/vendor/tabulator.min.js\" defer></script>\n" : "");
     }
 
+    /** Opens the page, plays the timers of the scenario ahead and answers what it wrote. */
     private JsonNode run(String html, String scenario, String windowSize) throws Exception {
-        return run(html, scenario, windowSize, List.of());
+        String[] size = windowSize.split(",");
+        return results(browser.dumpDom(write(html, scenario).toUri().toString(), Integer.parseInt(size[0]),
+                Integer.parseInt(size[1]), 5000));
     }
 
-    private JsonNode run(String html, String scenario, String windowSize, List<String> switches) throws Exception {
-        Path page = write(html, scenario);
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(page.getParent(), page.toUri().toString(), windowSize, 5000, switches);
+    /** The same in a browser of its own, for what only the switches of a browser that starts can set. */
+    private JsonNode runWithSwitches(String html, String scenario, String windowSize, List<String> switches)
+            throws Exception {
+        return results(HeadlessBrowser.dumpDom(Files.createTempDirectory(work, "own"), write(html, scenario).toUri().toString(),
+                windowSize, 5000, switches));
+    }
+
+    private static JsonNode results(HeadlessBrowser.Dump dump) {
         String raw = dump.results(RESULTS, "the scenario");
         assertThat(raw).as("the scenario wrote no results; log: %s", dump.log()).isNotBlank();
         return read(raw);
     }
 
     /**
-     * {@link #run(String, String, String)} for a page with grids, in a browser that keeps the time of the clock. A grid is laid
-     * out with rendering frames. The browser of {@code run} plays the timers ahead but draws the frames at the pace of the clock,
-     * so on a busy machine its time can be up before the frames that the scenario waits for are drawn.
+     * {@link #run(String, String, String)} for a page with grids, whose browser keeps the time of the clock. A grid is laid
+     * out with rendering frames. {@code run} plays the timers ahead but draws the frames at the pace of the clock, so on a busy
+     * machine its time can be up before the frames that the scenario waits for are drawn.
      */
     private JsonNode runInFrames(String html, String scenario, String windowSize) throws Exception {
-        Path page = write(html, scenario);
         String[] size = windowSize.split(",");
-        try (DevToolsBrowser browser = DevToolsBrowser.startForFiles(page.getParent(), Integer.parseInt(size[0]),
-                Integer.parseInt(size[1]))) {
-            browser.open(page.toUri().toString());
-            return read(browser.evaluate("window.t.finished.then(() => document.getElementById(\"results\").textContent)")
+        try (DevToolsBrowser page = browser.page(Integer.parseInt(size[0]), Integer.parseInt(size[1]))) {
+            page.open(write(html, scenario).toUri().toString());
+            return read(page.evaluate("window.t.finished.then(() => document.getElementById(\"results\").textContent)")
                     .asString());
         }
     }
 
-    /** Writes the page, the scenario and the assets of the console into a folder of their own; returns the page. */
+    /** Writes the page and the scenario next to the assets of the console; returns the page. */
     private Path write(String html, String scenario) throws IOException {
-        Path dir = Files.createTempDirectory(work, "page");
-        StaticAssets.copy(dir, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
-        Files.writeString(dir.resolve("before.js"), BEFORE, StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
+        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
                 + scenario + """
                 } catch (failure) {
                   window.t.done({ scenarioError: String((failure && failure.stack) || failure) });
                 }
                 });
                 """, StandardCharsets.UTF_8);
-        Path page = dir.resolve("page.html");
-        Files.writeString(page, html, StandardCharsets.UTF_8);
-        return page;
+        return Files.writeString(work.resolve("page.html"), html, StandardCharsets.UTF_8);
     }
 
     private static JsonNode read(String raw) {

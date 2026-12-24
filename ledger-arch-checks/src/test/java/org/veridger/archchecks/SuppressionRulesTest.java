@@ -7,14 +7,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -104,21 +106,85 @@ class SuppressionRulesTest {
         return fileName.endsWith(".md") ? CODE_SPAN.matcher(text).replaceAll(" ") : text;
     }
 
-    private static List<Path> textFiles() {
-        Path root = BuildScriptRulesTest.repoRoot();
-        assertThat(root.resolve(SELF_RELATIVE_PATH)).as("self exclusion path must stay valid").isRegularFile();
-        try (Stream<Path> walk = Files.walk(root)) {
-            return walk.filter(path -> {
-                for (Path part : root.relativize(path)) {
-                    if (SKIPPED_DIRECTORIES.contains(part.toString())) {
-                        return false;
-                    }
+    /**
+     * The text files of the repository and what the rules find in them, made once for the tests of this class: the repository is
+     * walked once, without going into the folders that the scan skips, and each file is read once.
+     */
+    private static final class Repository {
+
+        static final List<Path> TEXT_FILES = textFilesUnder(BuildScriptRulesTest.repoRoot());
+        static final Findings FINDINGS = read();
+
+        private static Findings read() {
+            Path root = BuildScriptRulesTest.repoRoot();
+            Findings found = new Findings(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
+                    new ArrayList<>());
+            for (Path file : TEXT_FILES) {
+                String name = file.getFileName().toString();
+                String path = relative(root, file);
+                String text = SuppressionRulesTest.read(file);
+                if (name.endsWith(".java") || name.endsWith(".kt") || name.endsWith(".kts")) {
+                    String code = code(text);
+                    suppressingAnnotationsIn(code)
+                            .forEach(annotation -> found.suppressingAnnotations().add(path + ": " + annotation));
+                    restrictedCallsIn(code).forEach(call -> found.restrictedCalls().add(path + ": " + call));
                 }
-                return Files.isRegularFile(path) && !isSelfPath(relative(root, path));
-            }).filter(path -> isRuleText(relative(root, path))).sorted().toList();
+                inlineMarkersIn(actingText(name, text)).forEach(marker -> found.inlineMarkers().add(path + ": " + marker));
+                if (!name.endsWith(".md")) {
+                    SONAR_SWITCHES.stream().filter(text::contains)
+                            .forEach(setting -> found.sonarSwitches().add(path + ": " + setting));
+                }
+                if (name.endsWith(".kts") || name.endsWith(".gradle") || name.endsWith(".properties")) {
+                    LINT_SWITCHES.stream().filter(text::contains).forEach(lint -> found.lintSwitches().add(path + ": " + lint));
+                }
+            }
+            return found;
+        }
+    }
+
+    /** What the rules find in the files, each as {@code <path>: <what>}. */
+    private record Findings(List<String> suppressingAnnotations, List<String> restrictedCalls, List<String> inlineMarkers,
+            List<String> sonarSwitches, List<String> lintSwitches) {
+    }
+
+    private static List<Path> textFiles() {
+        assertThat(BuildScriptRulesTest.repoRoot().resolve(SELF_RELATIVE_PATH)).as("self exclusion path must stay valid")
+                .isRegularFile();
+        return Repository.TEXT_FILES;
+    }
+
+    private static Findings findings() {
+        assertThat(textFiles()).as("the text files of the repository were found").isNotEmpty();
+        return Repository.FINDINGS;
+    }
+
+    private static List<Path> textFilesUnder(Path root) {
+        List<Path> found = new ArrayList<>();
+        try {
+            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
+                    return !directory.equals(root) && isSkipped(directory) ? FileVisitResult.SKIP_SUBTREE
+                            : FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                    String path = relative(root, file);
+                    if (!isSkipped(file) && isRuleText(path) && !isSelfPath(path) && Files.isRegularFile(file)) {
+                        found.add(file);
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+        return found.stream().sorted().toList();
+    }
+
+    private static boolean isSkipped(Path path) {
+        return SKIPPED_DIRECTORIES.contains(path.getFileName().toString());
     }
 
     private static String read(Path file) {
@@ -136,8 +202,12 @@ class SuppressionRulesTest {
 
     /** The suppressing annotations ({@code @SuppressWarnings}, {@code @SuppressFBWarnings}, {@code @Suppress}) in the code. */
     static List<String> suppressingAnnotations(String source) {
+        return suppressingAnnotationsIn(code(source));
+    }
+
+    private static List<String> suppressingAnnotationsIn(String code) {
         List<String> found = new ArrayList<>();
-        Matcher matcher = SUPPRESSING_ANNOTATION.matcher(code(source));
+        Matcher matcher = SUPPRESSING_ANNOTATION.matcher(code);
         while (matcher.find()) {
             found.add(matcher.group());
         }
@@ -149,8 +219,12 @@ class SuppressionRulesTest {
      * {@code reinterpret}, {@code System.load}, {@code System.loadLibrary}, {@code Runtime.getRuntime().load}).
      */
     static List<String> restrictedCalls(String source) {
+        return restrictedCallsIn(code(source));
+    }
+
+    private static List<String> restrictedCallsIn(String code) {
         List<String> found = new ArrayList<>();
-        Matcher call = RESTRICTED_CALL.matcher(code(source));
+        Matcher call = RESTRICTED_CALL.matcher(code);
         while (call.find()) {
             found.add(call.group().strip());
         }
@@ -161,32 +235,14 @@ class SuppressionRulesTest {
     @Test
     @DisplayName("No source in the repository has @SuppressWarnings or another suppressing annotation")
     void noSuppressingAnnotation() {
-        Path root = BuildScriptRulesTest.repoRoot();
-        List<String> problems = new ArrayList<>();
-        for (Path file : textFiles()) {
-            String name = file.getFileName().toString();
-            if (!name.endsWith(".java") && !name.endsWith(".kt") && !name.endsWith(".kts")) {
-                continue;
-            }
-            String path = relative(root, file);
-            suppressingAnnotations(read(file)).forEach(annotation -> problems.add(path + ": " + annotation));
-        }
-        assertThat(problems).as("a suppressing annotation hides a finding; repair the cause").isEmpty();
+        assertThat(findings().suppressingAnnotations()).as("a suppressing annotation hides a finding; repair the cause").isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1711")
     @Test
     @DisplayName("No file carries an inline marker that tells SonarQube or another tool to look away (NOSONAR, noinspection and the markers of other tools)")
     void noInlineMarker() {
-        Path root = BuildScriptRulesTest.repoRoot();
-        List<String> problems = new ArrayList<>();
-        for (Path file : textFiles()) {
-            String text = read(file);
-            for (String marker : inlineMarkersIn(actingText(file.getFileName().toString(), text))) {
-                problems.add(relative(root, file) + ": " + marker);
-            }
-        }
-        assertThat(problems).isEmpty();
+        assertThat(findings().inlineMarkers()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7028")
@@ -238,42 +294,15 @@ class SuppressionRulesTest {
     @Test
     @DisplayName("No SonarQube exclusion, ignore or skip setting in a build script, a property file, a workflow or a script, and no sonar-project.properties")
     void noSonarExclusion() {
-        Path root = BuildScriptRulesTest.repoRoot();
-        List<String> problems = new ArrayList<>();
-        for (Path file : textFiles()) {
-            if (file.getFileName().toString().endsWith(".md")) {
-                continue;
-            }
-            String text = read(file);
-            for (String setting : SONAR_SWITCHES) {
-                if (text.contains(setting)) {
-                    problems.add(relative(root, file) + ": " + setting);
-                }
-            }
-        }
-        assertThat(problems).isEmpty();
-        assertThat(root.resolve("sonar-project.properties")).doesNotExist();
+        assertThat(findings().sonarSwitches()).isEmpty();
+        assertThat(BuildScriptRulesTest.repoRoot().resolve("sonar-project.properties")).doesNotExist();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1716")
     @Test
     @DisplayName("No build script turns a javac lint category off or silences the compiler, not even -Xlint:-restricted")
     void noCompilerLintSwitchedOff() {
-        Path root = BuildScriptRulesTest.repoRoot();
-        List<String> problems = new ArrayList<>();
-        for (Path file : textFiles()) {
-            String name = file.getFileName().toString();
-            if (!name.endsWith(".kts") && !name.endsWith(".gradle") && !name.endsWith(".properties")) {
-                continue;
-            }
-            String text = read(file);
-            for (String lint : LINT_SWITCHES) {
-                if (text.contains(lint)) {
-                    problems.add(relative(root, file) + ": " + lint);
-                }
-            }
-        }
-        assertThat(problems).isEmpty();
+        assertThat(findings().lintSwitches()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1712")
@@ -332,17 +361,8 @@ class SuppressionRulesTest {
     @Test
     @DisplayName("No source of the repository calls a restricted method (libraryLookup, downcallHandle, upcallStub, reinterpret, System.load, System.loadLibrary, Runtime.getRuntime().load)")
     void noRestrictedMethodCalls() {
-        Path root = BuildScriptRulesTest.repoRoot();
-        List<String> problems = new ArrayList<>();
-        for (Path file : textFiles()) {
-            String name = file.getFileName().toString();
-            if (!name.endsWith(".java") && !name.endsWith(".kt") && !name.endsWith(".kts")) {
-                continue;
-            }
-            String path = relative(root, file);
-            restrictedCalls(read(file)).forEach(call -> problems.add(path + ": " + call));
-        }
-        assertThat(problems).as("restricted native calls require @SuppressWarnings(\"restricted\") or -Xlint:-restricted and are banned")
+        assertThat(findings().restrictedCalls())
+                .as("restricted native calls require @SuppressWarnings(\"restricted\") or -Xlint:-restricted and are banned")
                 .isEmpty();
     }
 

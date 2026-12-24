@@ -18,7 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
-import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
@@ -47,8 +47,8 @@ class AttachmentsTransferUrlTest {
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
-    private Outcome run(Cli cli, RecordingOutput output, String... args) {
-        return cli.run(tmp.resolve("secrets"), null, output, args);
+    private static Outcome run(OpenCli program, RecordingOutput output, String... args) {
+        return program.run(output, args);
     }
 
     // ------------------------------------------------------------------ the download plan of artifact_read
@@ -66,11 +66,11 @@ class AttachmentsTransferUrlTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8931")
     @Test
     @DisplayName("attachments-download without --url goes to the transferUrl of the plan, and with --url goes to that and never asks the transferUrl")
-    void downloadUsesTheAddressOfThePlan(Cli cli) throws Exception {
+    void downloadUsesTheAddressOfThePlan(OpenCli program) throws Exception {
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, BODY))) {
             // the plan names the server of the test (plain http, which a loopback address may use)
             Path target = tmp.resolve("by-plan.txt");
-            assertThat(run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(server.url()), "--out=" + target)
+            assertThat(run(program, new RecordingOutput(), "attachments-download", "--plan=" + plan(server.url()), "--out=" + target)
                     .exitCode()).isZero();
             assertThat(Files.readAllBytes(target)).isEqualTo(BODY);
             assertThat(server.requests()).hasSize(1).allSatisfy(request -> assertThat(request.headers())
@@ -78,7 +78,7 @@ class AttachmentsTransferUrlTest {
 
             // --url wins: the plan names a host that is never asked (it would fail to connect)
             Path chosen = tmp.resolve("by-option.txt");
-            assertThat(run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(UNREACHABLE), "--out=" + chosen,
+            assertThat(run(program, new RecordingOutput(), "attachments-download", "--plan=" + plan(UNREACHABLE), "--out=" + chosen,
                     "--url=" + server.url()).exitCode()).isZero();
             assertThat(Files.readAllBytes(chosen)).isEqualTo(BODY);
             assertThat(server.requests()).hasSize(2);
@@ -88,12 +88,12 @@ class AttachmentsTransferUrlTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8932")
     @Test
     @DisplayName("a transferUrl of the plan that --url would refuse (plain http of another host, user information, a query) is ATTACHMENTS_TRANSFER_URL_INVALID; nothing is sent and no file appears; --url still wins")
-    void downloadRefusesAForeignPlainAddress(Cli cli) throws Exception {
+    void downloadRefusesAForeignPlainAddress(OpenCli program) throws Exception {
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, BODY))) {
             for (String address : List.of("http://example.test", "http://10.0.0.5:8765", "https://user:secret@example.test",
                     "https://example.test?a=b", "ftp://example.test")) {
                 Path target = tmp.resolve("refused.txt");
-                Outcome refused = run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(address),
+                Outcome refused = run(program, new RecordingOutput(), "attachments-download", "--plan=" + plan(address),
                         "--out=" + target);
                 assertThat(refused.code()).as(address).contains(ErrorCode.ATTACHMENTS_TRANSFER_URL_INVALID);
                 assertThat(refused.exitCode()).isEqualTo(ExitStatus.USAGE.code());
@@ -102,7 +102,7 @@ class AttachmentsTransferUrlTest {
             assertThat(server.requests()).as("no ticket left the machine").isEmpty();
 
             Path chosen = tmp.resolve("chosen.txt");
-            assertThat(run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan("http://example.test"),
+            assertThat(run(program, new RecordingOutput(), "attachments-download", "--plan=" + plan("http://example.test"),
                     "--out=" + chosen, "--url=" + server.url()).exitCode()).isZero();
             assertThat(server.requests()).hasSize(1);
         }
@@ -111,15 +111,15 @@ class AttachmentsTransferUrlTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8933")
     @Test
     @DisplayName("a plan without transferUrl (or with an empty one) is as before: the local server is the default and --url is taken")
-    void downloadWithoutAnAddressIsAsBefore(Cli cli) throws Exception {
+    void downloadWithoutAnAddressIsAsBefore(OpenCli program) throws Exception {
         Path target = tmp.resolve("local.txt");
-        Outcome local = run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(null), "--out=" + target);
+        Outcome local = run(program, new RecordingOutput(), "attachments-download", "--plan=" + plan(null), "--out=" + target);
         assertThat(local.refusal().orElseThrow().arguments()).anyMatch(argument -> argument.startsWith("http://127.0.0.1:"));
-        Outcome blank = run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(""), "--out=" + target);
+        Outcome blank = run(program, new RecordingOutput(), "attachments-download", "--plan=" + plan(""), "--out=" + target);
         assertThat(blank.refusal().orElseThrow().arguments()).anyMatch(argument -> argument.startsWith("http://127.0.0.1:"));
         assertThat(target).doesNotExist();
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, BODY))) {
-            assertThat(run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(null), "--out=" + target,
+            assertThat(run(program, new RecordingOutput(), "attachments-download", "--plan=" + plan(null), "--out=" + target,
                     "--url=" + server.url()).exitCode()).isZero();
         }
     }
@@ -167,12 +167,12 @@ class AttachmentsTransferUrlTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8934")
     @Test
     @DisplayName("attachments-upload send without --url goes to the transferUrl of the staging data, and with --url goes to that and never asks the transferUrl")
-    void uploadUsesTheAddressOfTheStagingData(Cli cli) throws Exception {
+    void uploadUsesTheAddressOfTheStagingData(OpenCli program) throws Exception {
         Path list = paths();
         OneFileServer fake = new OneFileServer();
         try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
             RecordingOutput sent = new RecordingOutput();
-            assertThat(run(cli, sent, "attachments-upload", "send", "--file-list=" + list,
+            assertThat(run(program, sent, "attachments-upload", "send", "--file-list=" + list,
                     "--staging=" + stagingFor(fake, server.url())).exitCode()).isZero();
             assertThat(fake.received).isEqualTo(BODY.length);
             assertThat(sent.info()).contains(fake.attachmentId).doesNotContain(UPLOAD_TICKET);
@@ -182,7 +182,7 @@ class AttachmentsTransferUrlTest {
 
             OneFileServer other = new OneFileServer();
             try (TransferTestServer chosen = TransferTestServer.start(other::handle)) {
-                assertThat(run(cli, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
+                assertThat(run(program, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
                         "--staging=" + stagingFor(other, UNREACHABLE), "--url=" + chosen.url()).exitCode()).isZero();
                 assertThat(other.received).isEqualTo(BODY.length);
             }
@@ -193,13 +193,13 @@ class AttachmentsTransferUrlTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8935")
     @Test
     @DisplayName("a transferUrl of the staging data that --url would refuse is ATTACHMENTS_TRANSFER_URL_INVALID and no request is made; --url still wins; without any address the local server is the default")
-    void uploadRefusesAForeignPlainAddress(Cli cli) throws Exception {
+    void uploadRefusesAForeignPlainAddress(OpenCli program) throws Exception {
         Path list = paths();
         OneFileServer fake = new OneFileServer();
         try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
             for (String address : List.of("http://example.test", "http://192.168.1.2:8765", "https://user:secret@example.test",
                     "https://example.test#fragment", "ftp://example.test")) {
-                Outcome refused = run(cli, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
+                Outcome refused = run(program, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
                         "--staging=" + stagingFor(fake, address));
                 assertThat(refused.code()).as(address).contains(ErrorCode.ATTACHMENTS_TRANSFER_URL_INVALID);
                 assertThat(refused.exitCode()).isEqualTo(ExitStatus.USAGE.code());
@@ -207,11 +207,11 @@ class AttachmentsTransferUrlTest {
             assertThat(server.requests()).as("no ticket left the machine").isEmpty();
             assertThat(fake.received).isZero();
 
-            assertThat(run(cli, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
+            assertThat(run(program, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
                     "--staging=" + stagingFor(fake, "http://example.test"), "--url=" + server.url()).exitCode()).isZero();
             assertThat(fake.received).isEqualTo(BODY.length);
         }
-        Outcome local = run(cli, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
+        Outcome local = run(program, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
                 "--staging=" + stagingFor(fake, null));
         assertThat(local.refusal().orElseThrow().arguments()).anyMatch(argument -> argument.startsWith("http://127.0.0.1:"));
     }

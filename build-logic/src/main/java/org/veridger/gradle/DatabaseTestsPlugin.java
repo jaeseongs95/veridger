@@ -23,7 +23,7 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
     static final Map<String, String> TEST_DATABASE = defaults();
 
     /** The test JVMs of an integration test task at the same time, unless -Pledger.test.forks says otherwise. */
-    static final int INTEGRATION_FORKS = 2;
+    static final int INTEGRATION_FORKS = 4;
 
     /** The password file properties and their default files, relative to the root of the repository. */
     static final Map<String, String> PASSWORD_FILES = Map.of("ledger.test.jdbc-password-file", "dev/test-db/owner.pw",
@@ -83,9 +83,9 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
             test.getOutputs().upToDateWhen(_ -> false);
             test.getOutputs().doNotCacheIf("the state of the test database is an input that Gradle cannot see", _ -> true);
             test.usesService(testDatabase);
-            // The integration tests run in two test JVMs at the same time, each with databases of its own copied from the template.
-            // Within each JVM, tests run one after the other (Spring and database tests never run concurrently in one JVM). Two keep
-            // the connections of a run within the budget of the test instance (max_connections 100) while another database task runs
+            // The integration tests run in several test JVMs at the same time, each with databases of its own copied from the template.
+            // Within each JVM, tests run one after the other, because they share a Spring context, its clock and its log. The number
+            // keeps the connections of a run within those of the test instance (max_connections 200) while another database task runs
             // beside them; -Pledger.test.forks=N sets another number for every test task.
             if (test.getName().equals(TestSuites.INTEGRATION) && BuildProperties.ledgerTestProperty(project, "ledger.test.forks").isEmpty()) {
                 test.setMaxParallelForks(INTEGRATION_FORKS);

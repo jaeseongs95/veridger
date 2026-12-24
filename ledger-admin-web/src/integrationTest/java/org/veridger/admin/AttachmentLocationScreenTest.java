@@ -10,8 +10,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.SecureRandom;
-import java.time.Duration;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -19,22 +17,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.AttachmentFolders;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
-import org.veridger.application.attachment.AttachmentKeys;
-import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
-import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.StreamUtils;
-import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -45,13 +38,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
-class AttachmentLocationScreenTest {
+class AttachmentLocationScreenTest extends AttachmentFolders {
 
-    private static final Path BASE = base();
-    private static final Path DIRECTORY = BASE.resolve("attachments");
-    private static final Path ALTERNATE = BASE.resolve("alternate");
-    private static final Path KEY_DIRECTORY = BASE.resolve("keys");
-    private static final String KEY_ID = newKey();
     private static final String NEW_UNAVAILABLE_EN = "The server cannot make a location of this name: a link, a file or a folder "
             + "it cannot read is in its place. Choose another name, or ask the server administrator to check the attachment "
             + "directory.";
@@ -61,29 +49,6 @@ class AttachmentLocationScreenTest {
             + "that the service account can write to it.";
     private static final String SELECT_UNAVAILABLE_KO = "서버가 이 저장 위치를 사용할 수 없습니다. 폴더가 있는지, 서비스 계정이 쓸 수 "
             + "있는지 확인하세요.";
-
-    @DynamicPropertySource
-    static void attachments(DynamicPropertyRegistry registry) {
-        registry.add("ledger.attachments.directory", DIRECTORY::toString);
-        registry.add("ledger.attachments.allowed-directories[0]", ALTERNATE::toString);
-        registry.add("ledger.attachments.key-directory", KEY_DIRECTORY::toString);
-        registry.add("ledger.attachments.active-key-id", () -> KEY_ID);
-    }
-
-    private static Path base() {
-        try {
-            return Files.createTempDirectory("ledger-admin-locations");
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        }
-    }
-
-    private static String newKey() {
-        AttachmentProperties properties = new AttachmentProperties(DIRECTORY, KEY_DIRECTORY, "placeholder",
-                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4, DataSize.ofMegabytes(64),
-                Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1));
-        return new AttachmentKeys(properties, new PrivateFiles(), new SecureRandom()).create();
-    }
 
     @Autowired
     private MockMvc mvc;

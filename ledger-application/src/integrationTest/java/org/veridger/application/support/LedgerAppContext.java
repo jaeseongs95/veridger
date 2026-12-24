@@ -5,6 +5,7 @@ package org.veridger.application.support;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
+import org.veridger.apptest.SigningAttestationVerifier;
 import org.veridger.apptest.TestKeyRing;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -47,6 +48,17 @@ public final class LedgerAppContext {
     /** Runs the work in a transaction of its own that the services join. */
     public <T> T tx(Supplier<T> work) {
         return bean(TransactionTemplate.class).execute(_ -> work.get());
+    }
+
+    /**
+     * The state that every test starts in: the clock at its start, and the host key that signs the plain authors registered. The
+     * key is registered here, outside any service call: registered on the first call instead, the first of several concurrent calls
+     * would ask for a second connection (the transaction of its own) while it held the connection of its call, and the others would
+     * wait for it holding theirs, so a small pool ran dry.
+     */
+    void ready() {
+        clock().set(TestClock.START);
+        bean(SigningAttestationVerifier.class).enroll();
     }
 
     /** Builds a fixture the first time it is asked for and returns the same one afterward (for a whole test class). */

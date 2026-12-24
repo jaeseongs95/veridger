@@ -541,15 +541,14 @@ class CiServicesAndScreensBoundaryTest {
                 .extracting(e -> ((TrustException) e).code())
                 .isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED);
 
-        // Tokens that 1025 other policies do not verify are refused without being counted
-        for (int i = 0; i < 1025; i++) {
-            OidcTrustPolicy p = new OidcTrustPolicy("tp_m_" + i, "DEMO", "M", "https://idp.example", "aud",
-                    "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 0L, ACTOR.value(), NOW, ACTOR.value(), NOW);
-            when(trustService.listActiveByProjectAndIssuer("DEMO", "https://idp.example")).thenReturn(List.of(p));
-            when(verifier.verifyAgainst(validParsed, p)).thenReturn(Optional.empty());
-            assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
-                    .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
-        }
+        // A token that another policy does not verify is refused without being counted: only the policy above is tracked
+        OidcTrustPolicy other = new OidcTrustPolicy("tp_m", "DEMO", "M", "https://idp.example", "aud",
+                "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 0L, ACTOR.value(), NOW, ACTOR.value(), NOW);
+        when(trustService.listActiveByProjectAndIssuer("DEMO", "https://idp.example")).thenReturn(List.of(other));
+        when(verifier.verifyAgainst(validParsed, other)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
+                .satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
+        assertThat(service.trackedPolicies()).isOne();
 
         // authenticate boundaries
         assertThat(service.authenticate(null)).isEmpty();

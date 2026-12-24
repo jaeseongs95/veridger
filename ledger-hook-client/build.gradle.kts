@@ -82,7 +82,7 @@ tasks.withType<Test>().configureEach {
 }
 
 tasks.named<Test>("processTest") {
-    // Subprocess budget and concurrent NTFS replacement tests need steady CPU scheduling without sibling fork contention.
+    // Concurrent NTFS replacement tests need steady CPU scheduling without sibling fork contention.
     maxParallelForks = 1
 }
 

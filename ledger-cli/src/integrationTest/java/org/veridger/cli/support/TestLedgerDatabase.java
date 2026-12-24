@@ -9,19 +9,24 @@ import java.util.Objects;
 import javax.sql.DataSource;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
+import org.veridger.database.schema.MigrationFile;
+import org.veridger.database.schema.SchemaProperties;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
 import org.veridger.testplatform.database.TestDatabases;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * Local PostgreSQL instance used as the ledger database for a CLI test, in one of two forms:
+ * Local PostgreSQL instance used as the ledger database for a CLI test, in one of three forms:
  * <ul>
  * <li>{@link #migrated()}: a database of its own copied from the migrated template of the test platform (the real schema files
  * built the template, so nothing is migrated per test), the tables in its schema {@value TestDatabases#SCHEMA};</li>
+ * <li>{@link #oneFileBehind()}: the same without the newest schema file, for the tests of a command that has a file to apply but
+ * whose subject is not the migration of an empty schema;</li>
  * <li>{@link #empty()}: an empty schema of its own in the test database ({@link TestSchema}), for the tests of the migration and
  * of {@code setup} that build the tables themselves.</li>
  * </ul>
@@ -50,6 +55,12 @@ public final class TestLedgerDatabase implements AutoCloseable {
     /** A new database with the whole ledger schema, copied from the migrated template. */
     public static TestLedgerDatabase migrated() {
         return new TestLedgerDatabase(TestDatabases.shared().newDatabase(), null);
+    }
+
+    /** A new database with the ledger schema as it was before the newest schema file, copied from the template of that version. */
+    public static TestLedgerDatabase oneFileBehind() {
+        int newest = MigrationFile.latestVersion(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
+        return new TestLedgerDatabase(TestDatabases.shared().newDatabaseAt(newest - 1), null);
     }
 
     /** A new, empty schema (no table; the schema files are not migrated). */

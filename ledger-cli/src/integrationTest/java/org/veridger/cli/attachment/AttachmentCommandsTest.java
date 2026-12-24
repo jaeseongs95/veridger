@@ -36,6 +36,7 @@ import org.veridger.cli.support.AttachmentFixture;
 import org.veridger.cli.support.AttachmentFixture.Stored;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
@@ -79,11 +80,14 @@ class AttachmentCommandsTest {
 
     /** The command on the real wiring, with the settings of the attachments the installer would have rendered. */
     private Outcome run(Cli cli, RecordingOutput output, String activeKeyId, String... args) {
+        return configured(cli, activeKeyId).run(tmp.resolve("secrets"), null, output, args);
+    }
+
+    private Cli configured(Cli cli, String activeKeyId) {
         return cli.withDatabase(database.dataSource()).asProcessUser(USER)
                 .withArguments("--ledger.attachments.directory=" + fixture.directory(),
                         "--ledger.attachments.key-directory=" + fixture.keyDirectory(),
-                        "--ledger.attachments.active-key-id=" + activeKeyId)
-                .run(tmp.resolve("secrets"), null, output, args);
+                        "--ledger.attachments.active-key-id=" + activeKeyId);
     }
 
     /** Adds the rows of a finished upload (the attachment and its first file) and returns the attachment id. */
@@ -155,30 +159,33 @@ class AttachmentCommandsTest {
 
         // a restore: the row of a quarantined file exists again, so the check moves the file back
         addAttachment(oldOne, fixture.keyId());
-        RecordingOutput restoring = new RecordingOutput();
-        Outcome restored = run(cli, restoring, fixture.keyId(), "attachments-check");
+        try (OpenCli program = configured(cli, fixture.keyId()).open(tmp.resolve("secrets"), null, new RecordingOutput(), "grants")) {
+            RecordingOutput restoring = new RecordingOutput();
+            Outcome restored = program.run(restoring, "attachments-check");
 
-        assertThat(restored.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
-        assertThat(restoring.info()).contains("Files moved back because their row exists again: 1")
-                .contains("Files in the orphans folder now: 1.");
-        assertThat(fixture.fileOf(oldOne.key())).exists();
-        assertThat(fixture.quarantinedOf(oldOne.key())).doesNotExist();
-        assertThat(fixture.quarantinedOf(oldTwo.key())).exists();
+            assertThat(restored.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+            assertThat(restored.code()).contains(ErrorCode.ATTACHMENTS_NOT_CLEAN);
+            assertThat(restoring.info()).contains("Files moved back because their row exists again: 1")
+                    .contains("Files in the orphans folder now: 1.");
+            assertThat(fixture.fileOf(oldOne.key())).exists();
+            assertThat(fixture.quarantinedOf(oldOne.key())).doesNotExist();
+            assertThat(fixture.quarantinedOf(oldTwo.key())).exists();
 
-        // --purge-orphans empties the orphans folder, first, and the owner audit trail names the count (no storage key)
-        RecordingOutput purging = new RecordingOutput();
-        Outcome purged = run(cli, purging, fixture.keyId(), "attachments-check", "--purge-orphans");
+            // --purge-orphans empties the orphans folder, first, and the owner audit trail names the count (no storage key)
+            RecordingOutput purging = new RecordingOutput();
+            Outcome purged = program.run(purging, "attachments-check", "--purge-orphans");
 
-        assertThat(purged.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
-        assertThat(purging.info()).startsWith("Emptied the orphans folder: 1 file(s) deleted.")
-                .contains("Files in the orphans folder now: 0.");
-        assertThat(fixture.quarantinedOf(oldTwo.key())).doesNotExist();
-        assertThat(fixture.quarantined()).isZero();
-        List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).param("operation", "ORPHANS_PURGED").query().listOfRows();
-        assertThat(audit).hasSize(1);
-        assertThat(audit.getFirst().get("actor")).isEqualTo("cli:" + USER);
-        assertThat(audit.getFirst().get("detail")).isEqualTo("1 files");
-        assertThat(String.valueOf(audit.getFirst())).doesNotContainPattern("[0-9a-f]{32}");
+            assertThat(purged.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+            assertThat(purging.info()).startsWith("Emptied the orphans folder: 1 file(s) deleted.")
+                    .contains("Files in the orphans folder now: 0.");
+            assertThat(fixture.quarantinedOf(oldTwo.key())).doesNotExist();
+            assertThat(fixture.quarantined()).isZero();
+            List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).param("operation", "ORPHANS_PURGED").query().listOfRows();
+            assertThat(audit).hasSize(1);
+            assertThat(audit.getFirst().get("actor")).isEqualTo("cli:" + USER);
+            assertThat(audit.getFirst().get("detail")).isEqualTo("1 files");
+            assertThat(String.valueOf(audit.getFirst())).doesNotContainPattern("[0-9a-f]{32}");
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9102")
@@ -189,12 +196,11 @@ class AttachmentCommandsTest {
         String goodId = addAttachment(good, fixture.keyId());
 
         RecordingOutput output = new RecordingOutput();
-        Outcome result = run(cli, output, fixture.keyId(), "attachments-check");
-        Outcome again = run(cli, new RecordingOutput(), fixture.keyId(), "attachments-check");
+        // the start fails the test unless the first check exits 0
+        try (OpenCli program = configured(cli, fixture.keyId()).open(tmp.resolve("secrets"), null, output, "attachments-check")) {
+            assertThat(program.run(new RecordingOutput(), "attachments-check").exitCode()).isZero();
+        }
 
-        assertThat(result.failure()).isNull();
-        assertThat(result.exitCode()).isZero();
-        assertThat(again.exitCode()).isZero();
         assertThat(output.info()).contains("1 attachment(s) checked: 0 missing, 0 damaged, 1 pointed to by no history row")
                 .contains("Attachment that no history row points to (kept): " + goodId);
         assertThat(fixture.fileOf(good.key())).exists();
@@ -251,15 +257,15 @@ class AttachmentCommandsTest {
         byte[] first = fixture.keyBytes(fixture.keyId());
 
         RecordingOutput one = new RecordingOutput();
-        Outcome madeOne = run(cli, one, fixture.keyId(), "attachments-key-create");
-        Set<String> afterOne = fixture.keyFileNames();
         RecordingOutput two = new RecordingOutput();
-        Outcome madeTwo = run(cli, two, fixture.keyId(), "attachments-key-create");
+        Set<String> afterOne;
+        // the start fails the test unless the first command exits 0
+        try (OpenCli program = configured(cli, fixture.keyId()).open(tmp.resolve("secrets"), null, one, "attachments-key-create")) {
+            afterOne = fixture.keyFileNames();
+            assertThat(program.run(two, "attachments-key-create").exitCode()).isZero();
+        }
         Set<String> afterTwo = fixture.keyFileNames();
 
-        assertThat(madeOne.failure()).isNull();
-        assertThat(madeOne.exitCode()).isZero();
-        assertThat(madeTwo.exitCode()).isZero();
         List<String> newOne = fixture.newKeys(start);
         assertThat(newOne).hasSize(2);
         List<String> idOne = afterOne.stream().filter(name -> !start.contains(name)).toList();

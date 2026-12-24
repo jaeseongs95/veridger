@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -32,6 +33,7 @@ import org.veridger.mcp.support.ServletSessions;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@Isolated("counts every servlet session of the server that the test classes share")
 class McpSessionlessRequestTest {
 
     @Autowired

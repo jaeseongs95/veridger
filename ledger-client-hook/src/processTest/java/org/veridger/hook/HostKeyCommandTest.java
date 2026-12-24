@@ -18,6 +18,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -33,6 +35,7 @@ import tools.jackson.databind.JsonNode;
 /** HK-028 (where the key folder is) and HK-029 (the host-key command). */
 @VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
+@Execution(ExecutionMode.CONCURRENT)
 class HostKeyCommandTest {
 
     private static final String SERVER = "ledger";
@@ -240,10 +243,10 @@ class HostKeyCommandTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1358")
     @ParameterizedTest
+    @OneResident
     @MethodSource("invalidServers")
     @DisplayName("HK-029 an invalid server (empty, space, slash, newline, 101 characters ...) exits 2: nothing on stdout, one line on stderr, no key created")
     void refusesAnInvalidServer(String server, HookJar jar, HookFixture fixture) throws IOException {
-        jar.prepareResident();
         String[] args = {"host-key", server};
         Run process = jar.run(new byte[0], args);
         Run inProcess = fixture.run(args, new byte[0]);

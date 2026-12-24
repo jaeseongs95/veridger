@@ -8,6 +8,7 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -16,6 +17,7 @@ import org.veridger.application.admin.CommonCodeService;
 import org.veridger.mcp.support.CodeChanges;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
+import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.testing.TestOwners;
 
@@ -27,6 +29,7 @@ import org.veridger.testing.TestOwners;
 @VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = "ledger.test.context=tool-description-version")
+@ResourceLock(SharedResources.SERVER_START)
 class ToolDescriptionVersionServerTest {
 
     private static final String BUILD = System.getProperty("ledger.test.project-version");

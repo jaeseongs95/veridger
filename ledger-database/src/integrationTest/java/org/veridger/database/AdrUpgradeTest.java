@@ -30,7 +30,7 @@ import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.QueryRows;
 import org.veridger.database.support.SchemaFiles;
-import org.veridger.database.support.UpgradeSchema;
+import org.veridger.database.support.SchemaCopy;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchemaServices;
@@ -155,7 +155,7 @@ class AdrUpgradeTest {
     @Test
     @DisplayName("ADR-01: a V36 database with projects, an issue in a milestone, history rows of every earlier entity, grants of every earlier scope and receipts of every earlier operation migrates to V37 with every row unchanged and every project numbering records from 0; the four shared CHECK lists accept every earlier value and the new ones and refuse an unknown one")
     void earlierDataSurvivesAndTheSharedChecksTakeOldAndNewValues() {
-        try (UpgradeSchema schema = UpgradeSchema.at(36)) {
+        try (SchemaCopy schema = SchemaCopy.at(36)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
             seedBefore(jdbc);
@@ -208,7 +208,7 @@ class AdrUpgradeTest {
     @Test
     @DisplayName("ADR-02: the adr table keeps the rules of a record by itself: a proposed record has no decided date and a decided one has one, only a superseded record names its successor and never itself, the successor is a record of the same project, numbers are positive and unique per project, and an unknown status is refused")
     void theTableKeepsTheRulesOfARecord() {
-        try (UpgradeSchema schema = UpgradeSchema.at(37)) {
+        try (SchemaCopy schema = SchemaCopy.at(37)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
             seedBefore(jdbc);
@@ -244,7 +244,7 @@ class AdrUpgradeTest {
     @Test
     @DisplayName("ADR-03: a link row names exactly one issue, specification or task that exists, and the record it belongs to exists")
     void aLinkRowNamesExactlyOneExistingTarget() {
-        try (UpgradeSchema schema = UpgradeSchema.at(37)) {
+        try (SchemaCopy schema = SchemaCopy.at(37)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
             seedBefore(jdbc);
@@ -277,7 +277,7 @@ class AdrUpgradeTest {
     void theUpgradeGrantsLeastPrivilege() {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
-        try (UpgradeSchema schema = UpgradeSchema.at(36)) {
+        try (SchemaCopy schema = SchemaCopy.at(36)) {
             // the grants of a 15.0 installation before the decision records: the template's lines for the tables of V36
             Map<String, TreeSet<String>> before = QueryRows.grantAsInstalled(schema, account, _ -> true);
             assertThat(before).containsKey("issue").doesNotContainKeys("adr", "adr_link");

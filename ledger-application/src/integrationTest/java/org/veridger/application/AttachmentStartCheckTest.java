@@ -27,19 +27,16 @@ import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testing.TestOwners;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-014 (the start check): the start fails when a key file that a current row needs is missing, and the failure names the key id and never
  * the key; a key that only a replaced file needs does not stop the start (the check verifies the keys that the current rows and the open
- * uploads point to). The test deletes key files, so the context is a context of its own (the reaper interval below only makes the cache key
- * differ from the one of {@link AttachmentReaperTest}, which sets another value).
+ * uploads point to). The test deletes only the key file that it made itself, and when it ends no row needs that key.
  */
 @VeridgerKind("INT")
 @AttachmentContext
-@TestPropertySource(properties = "ledger.attachments.reaper-interval=2m")
 class AttachmentStartCheckTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8078")

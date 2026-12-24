@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import org.veridger.system.InstalledProduct;
 import tools.jackson.databind.JsonNode;
 
@@ -151,12 +152,24 @@ record Session(InstalledProduct product, String vendor, String id, String projec
         return does("ledger_history", Map.of("entity_id", record, "include_before", true)).path("items");
     }
 
-    /** A file of this session, uploaded to its end: the id to give as evidence. */
+    /**
+     * A file of this session, uploaded to its end: the id to give as evidence. The id of the upload, which only this session was told,
+     * is what lets its bytes in, so they are sent without a signature and without a start of the hook.
+     */
     String evidence(String text) {
+        return uploaded(text, (tool, input) -> new Answer(tool, product.send(tool, input)));
+    }
+
+    /** Like {@link #evidence}, with the bytes signed by the hook too, as a host sends them. */
+    String signedEvidence() {
+        return uploaded("The total of the cart is 90", this::ask);
+    }
+
+    private String uploaded(String text, BiFunction<String, Map<String, ?>, Answer> transfer) {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         JsonNode begun = begin(bytes);
-        does("artifact_chunk", Map.of("uploadId", begun.path("files").get(0).path("uploadId").asString(), "sequence", 0,
-                "data", Base64.getEncoder().encodeToString(bytes), "chunkSha256", sha256(bytes)));
+        transfer.apply("artifact_chunk", Map.of("uploadId", begun.path("files").get(0).path("uploadId").asString(), "sequence", 0,
+                "data", Base64.getEncoder().encodeToString(bytes), "chunkSha256", sha256(bytes))).data();
         String attachment = begun.path("attachmentId").asString();
         does("artifact_finish", Map.of("attachmentId", attachment));
         return attachment;

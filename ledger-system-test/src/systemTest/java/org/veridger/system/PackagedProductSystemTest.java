@@ -18,7 +18,6 @@ import java.io.Reader;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
-import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -111,7 +110,7 @@ class PackagedProductSystemTest {
     /** Only the names: the product makes the schemas, and the leftover sweep of TestDatabase cleans one that a killed run leaves. */
     private final String schema = TestDatabase.shared().reserveSchemaName();
     private final String otherSchema = TestDatabase.shared().reserveSchemaName();
-    private final int port = freePort();
+    private final int port = LoopbackPorts.next();
     private final StepFact<List<String>> serverArguments = new StepFact<>("SYS-001");
     /** The bearer token of the MCP server that is in force; SEC-009 rotates it. */
     private final StepFact<String> token = new StepFact<>("SYS-002");
@@ -1139,7 +1138,7 @@ class PackagedProductSystemTest {
         for (int i = 0; i < unit.size(); i++) {
             arguments.add(i > 0 && unit.get(i - 1).equals("-jar") ? adminJar.toString() : unit.get(i));
         }
-        int adminPort = freePort();
+        int adminPort = LoopbackPorts.next();
         arguments.add("--server.port=" + adminPort);
         arguments.add("--ledger.jdbc.pool-size=2");
         arguments.addAll(instance.attachmentArguments());
@@ -1299,9 +1298,7 @@ class PackagedProductSystemTest {
      * call; {@link #cleanUp} ends it.
      */
     private JavaProcess.Result hook(Path keyFolder, String stdin, String... arguments) throws IOException {
-        return JavaProcess.run(runs, List.of("-Duser.home=" + work.resolve("hook-home")),
-                Map.of("LEDGER_HOOK_KEY_DIR", keyFolder.toString()), stdin, 60,
-                hookJar, arguments);
+        return JavaProcess.runHook(runs, work.resolve("hook-home"), keyFolder, stdin, 60, hookJar, arguments);
     }
 
     /** The environment of a process that connects as the application account: its password, as the settings bind it. */
@@ -1585,11 +1582,5 @@ class PackagedProductSystemTest {
         Path path = Path.of(value);
         assertThat(path).as("the jar of %s", property).isRegularFile();
         return path;
-    }
-
-    private static int freePort() throws IOException {
-        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            return socket.getLocalPort();
-        }
     }
 }

@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -21,6 +22,7 @@ import org.veridger.mcp.support.BrowserHttp;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Reply;
+import org.veridger.mcp.support.SharedResources;
 
 /**
  * Turning OAuth on does not turn dynamic client registration on: without {@code ledger.mcp.oauth.dcr-enabled} the
@@ -34,6 +36,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
     "ledger.mcp.oauth.public-url=http://127.0.0.1:8765/mcp",
     "ledger.mcp.oauth.authorization-url=http://127.0.0.1:8766/oauth/authorize"
 })
+@ResourceLock(SharedResources.SERVER_START)
 class OAuthDcrDefaultOffTest {
 
     @TempDir

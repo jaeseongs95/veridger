@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.CodeChanges;
@@ -19,6 +20,7 @@ import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
+import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
@@ -38,6 +40,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = "ledger.test.context=catalog-changes")
+@ResourceLock(SharedResources.SERVER_START)
 class CatalogChangeTest {
 
     private static final Duration THREE_POLLS = Duration.ofMillis(1500);

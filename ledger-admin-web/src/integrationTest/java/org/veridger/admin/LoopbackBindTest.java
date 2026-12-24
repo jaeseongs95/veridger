@@ -48,14 +48,15 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * PCS-011, PCS-012: the admin web listens on loopback ({@code 127.0.0.1}) only, whatever {@code server.address} says. The application
  * of this class is started with {@code server.address=0.0.0.0} (the setting that would open it to the network) and still refuses every
  * connection to an address of this host that is not loopback; the customizer is last in order, so a setting that is applied at the
- * order of the Spring Boot customizers cannot win.
+ * order of the Spring Boot customizers cannot win. The trusted proxy is the setting of {@link ForwardedProtoUntrustedTest}: with
+ * the same settings in the same order both classes use one application.
  */
 @VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,
             AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG,
-            AdminTestSettings.NO_JMX, "server.address=0.0.0.0"})
+            AdminTestSettings.NO_JMX, "server.address=0.0.0.0", "server.tomcat.remoteip.internal-proxies=192\\.0\\.2\\.1"})
 @TypeExcludeFilters(TestDatabaseScanFilter.class)
 @Import(AdminTestInfrastructure.class)
 class LoopbackBindTest {

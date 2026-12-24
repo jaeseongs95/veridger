@@ -21,11 +21,13 @@ import java.util.List;
 import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.mockito.ArgumentCaptor;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.mcp.config.LoopbackOnly;
 import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.SharedResources;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.web.server.ConfigurableWebServerFactory;
@@ -46,6 +48,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = "server.address=0.0.0.0")
+@ResourceLock(SharedResources.SERVER_START)
 class LoopbackBindTest {
 
     @LocalServerPort

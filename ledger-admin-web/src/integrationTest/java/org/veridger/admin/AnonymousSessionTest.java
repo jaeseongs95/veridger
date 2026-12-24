@@ -16,8 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -41,15 +40,10 @@ import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
  */
 @VeridgerKind("INT")
 @AdminTest
+@TestPropertySource(properties = {"ledger.admin.sign-in=token", "ledger.admin.oauth.enabled=true"})
 class AnonymousSessionTest {
 
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
-
-    @DynamicPropertySource
-    static void token(DynamicPropertyRegistry registry) {
-        registry.add("ledger.admin.sign-in", () -> "token");
-        registry.add("ledger.admin.oauth.enabled", () -> "true");
-    }
 
     @Autowired
     private MockMvc mvc;

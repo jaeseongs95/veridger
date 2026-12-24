@@ -12,6 +12,8 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -28,6 +30,7 @@ import tools.jackson.databind.node.ObjectNode;
  */
 @VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
+@Execution(ExecutionMode.CONCURRENT)
 class SubagentAuthorTest {
 
     private static final AntigravityHost HOST = AntigravityHost.INSTANCE;

@@ -55,8 +55,8 @@ import org.veridger.testing.TestOwners;
  * {@code active-key-id} to another key" is the upload service built with the settings of the context and another active key
  * ({@link Uploads#serviceWithActiveKey}), and a key that is not the active one is a key made by {@link AttachmentKeys#create()}.
  *
- * <p>The start check of ATA-014 deletes a key file, so it has a context of its own ({@code AttachmentStartCheckTest}); this class shares the
- * context of the other service tests.
+ * <p>A start check that misses a key file is in {@code AttachmentStartCheckTest}; both classes share the context of the other service
+ * tests.
  */
 @VeridgerKind("INT")
 @AttachmentContext

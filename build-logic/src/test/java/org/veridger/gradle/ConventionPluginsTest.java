@@ -11,6 +11,7 @@ import java.util.Set;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.tasks.testing.Test;
+import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -50,7 +51,7 @@ class ConventionPluginsTest {
     }
 
     @org.junit.jupiter.api.Test
-    @DisplayName("the integration tests of a database module get the test database and two JVMs; the suites without a database get neither")
+    @DisplayName("the integration tests of a database module get the test database and several JVMs; the suites without a database get neither")
     void theIntegrationTestsGetTheTestDatabase() {
         project.getPluginManager().apply(DatabaseTestsPlugin.class);
 
@@ -74,13 +75,20 @@ class ConventionPluginsTest {
     }
 
     @org.junit.jupiter.api.Test
-    @DisplayName("timed process tests run after every other test task, and not after a process test task")
+    @DisplayName("the process tests with a time limit are a task of their own, which runs after every other test task, and check runs both")
     void timedProcessTestsRunLast() {
         project.getPluginManager().apply(JavaModulePlugin.class);
         project.getPluginManager().apply(TimedProcessTestsPlugin.class);
 
-        Test process = testTask(TestSuites.PROCESS);
-        Set<? extends Task> before = process.getMustRunAfter().getDependencies(process);
-        assertThat(before).extracting(Task::getName).contains("test", TestSuites.INTEGRATION).doesNotContain(TestSuites.PROCESS);
+        Test timed = testTask(TimedProcessTestsPlugin.TASK);
+        Set<? extends Task> before = timed.getMustRunAfter().getDependencies(timed);
+        assertThat(before).extracting(Task::getName).contains("test", TestSuites.INTEGRATION, TestSuites.PROCESS)
+                .doesNotContain(TimedProcessTestsPlugin.TASK);
+        assertThat(((JUnitPlatformOptions) timed.getOptions()).getIncludeTags()).containsExactly(TimedProcessTestsPlugin.TAG);
+        assertThat(((JUnitPlatformOptions) testTask(TestSuites.PROCESS).getOptions()).getExcludeTags())
+                .containsExactly(TimedProcessTestsPlugin.TAG);
+        Task check = project.getTasks().getByName("check");
+        assertThat(check.getTaskDependencies().getDependencies(check)).extracting(Task::getName)
+                .contains(TestSuites.PROCESS, TimedProcessTestsPlugin.TASK);
     }
 }

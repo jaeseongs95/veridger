@@ -13,9 +13,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Pattern;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -25,7 +26,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
-import org.veridger.admin.support.HeadlessBrowser;
+import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -41,7 +43,6 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * UIP-01 to UIP-05: real-browser layout, geometry, regression, and pointer-cursor checks for the four console screens
@@ -50,11 +51,10 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @AdminTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class FourPagesUiScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.GRIDS, StaticAssets.MODULES);
-    private static final Pattern RESULTS = Pattern.compile("<pre id=\"uip-results\">(.*?)</pre>", Pattern.DOTALL);
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
 
     private static final String BEFORE = """
@@ -107,8 +107,17 @@ class FourPagesUiScriptTest {
     @Autowired
     private SaveService saves;
 
-    @TempDir
-    private Path work;
+    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    private final Path work;
+    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser browser;
+
+    FourPagesUiScriptTest(@TempDir Path work) throws Exception {
+        this.work = work;
+        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
+        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7673")
     @Test
@@ -605,10 +614,8 @@ class FourPagesUiScriptTest {
     }
 
     private JsonNode run(String html, int width, int height, String scenario) throws Exception {
-        Path dir = Files.createDirectories(work.resolve("uip" + SEQUENCE.incrementAndGet()));
-        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
-        Files.writeString(dir.resolve("before.js"), BEFORE);
-        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
+        Files.writeString(work.resolve("before.js"), BEFORE);
+        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
                 + "if (document.documentElement.dataset.vgGridsReady === \"false\") {\n"
                 + "  await new Promise((done) => document.addEventListener(\"veridger:grids-ready\", done, { once: true }));\n"
                 + "}\n"
@@ -622,16 +629,11 @@ class FourPagesUiScriptTest {
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        Files.writeString(dir.resolve("page.html"), page);
-        Files.writeString(dir.resolve("outer.js"), OUTER_SCRIPT);
-        Path outer = dir.resolve("outer.html");
+        Files.writeString(work.resolve("page.html"), page);
+        Files.writeString(work.resolve("outer.js"), OUTER_SCRIPT);
+        Path outer = work.resolve("outer.html");
         Files.writeString(outer, OUTER.formatted(width, height));
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, outer.toUri().toString(), "1500,1000", 5000);
-        JsonNode results = JSON.readTree(dump.results(RESULTS, "the scenario"));
-        assertThat(results.path("scenarioError").isMissingNode()).as("scenario completed: %s",
-                results.path("scenarioError")).isTrue();
-        assertThat(texts(results.get("pageErrors"))).as("page script errors").isEmpty();
-        return results;
+        return ScenarioResults.of(browser, outer, "uip-results", "the scenario", 1500, 1000);
     }
 
 

@@ -8,9 +8,11 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.mcp.support.McpFreshInstallationTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.SchemaView;
+import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.support.ToolNames;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSource;
@@ -20,6 +22,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** MCC-013: a fresh installation starts with an empty ISSUE_CATEGORY group and instructs how to add codes. */
 @VeridgerKind("INT")
 @McpFreshInstallationTest
+@ResourceLock(SharedResources.SERVER_START)
 class CatalogFreshInstallationTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0864")

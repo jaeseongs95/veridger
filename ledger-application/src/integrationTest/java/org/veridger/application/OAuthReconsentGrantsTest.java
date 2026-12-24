@@ -38,7 +38,7 @@ class OAuthReconsentGrantsTest {
 
     private static ApprovalHandoff consent(Scenario s, String author, String... scopes) {
         return s.bean(OAuthConsentService.class).approve(new ApproveCommand(
-                OAuthFlows.query(OAuthFlows.publicClient(s, REDIRECT), REDIRECT, null), author,
+                OAuthFlows.query(OAuthFlows.publicClient(s.ctx(), REDIRECT), REDIRECT, null), author,
                 List.of(new ProjectGrantSelection(s.projectId(), List.of(scopes))), null), OAuthFlows.OWNER);
     }
 
@@ -51,7 +51,7 @@ class OAuthReconsentGrantsTest {
     @Test
     @DisplayName("a consent keeps the expiry of a live permission, chosen again or not, and adds only what is missing")
     void theLivePermissionsStay(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
+        OAuthFlows.installKey(s.ctx(), keys);
         String author = "oauth:reconsent-keep";
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("read", "issue_create"), EXPIRY,
                 "for the day"), TestOwners.OWNER);
@@ -70,7 +70,7 @@ class OAuthReconsentGrantsTest {
     @Test
     @DisplayName("an expired permission is missing: a consent gives it again")
     void anExpiredPermissionIsGivenAgain(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
+        OAuthFlows.installKey(s.ctx(), keys);
         String author = "oauth:reconsent-expired";
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("read"), EXPIRY, null),
                 TestOwners.OWNER);
@@ -86,7 +86,7 @@ class OAuthReconsentGrantsTest {
     @Test
     @DisplayName("a consent for a scope that stood for several permissions is refused and gives nothing")
     void aRetiredScopeIsRefused(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
+        OAuthFlows.installKey(s.ctx(), keys);
         for (String retired : List.of("issue", "spec", "task", "deliverable")) {
             Expect.refused(() -> consent(s, "oauth:reconsent-retired", "read", retired), "scopes",
                     ValidationReason.UNKNOWN_VALUE, retired);

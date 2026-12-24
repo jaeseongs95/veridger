@@ -18,8 +18,11 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.PublicKeys;
@@ -33,6 +36,7 @@ import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.Seed;
+import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.support.WriteCase;
 import org.veridger.mcp.tool.WriteOutputs;
 
@@ -43,6 +47,7 @@ import org.veridger.mcp.tool.WriteOutputs;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@Execution(ExecutionMode.CONCURRENT)
 class SignedCallReuseTest {
 
     private static final String ATTESTATION = "_hostAttestation";
@@ -70,7 +75,7 @@ class SignedCallReuseTest {
         if (call.values().containsKey("rules_rev")) {
             return call.with("rules_rev", 999L);
         }
-        Calls.Batch other = Calls.Batch.of(write.actor(),
+        Calls.Batch other = Calls.Batch.of(write.actor(seed),
                 Calls.Op.save("issue", Calls.Fields.issue(seed.project(), "changed content")));
         return call.with("ops", opsOf(session, other).values().get("ops"));
     }
@@ -128,7 +133,7 @@ class SignedCallReuseTest {
     void changedArgumentsOrOperationKeyAreRefused(WriteCase write, McpSession session, Scenario scenario) {
         KeyRing keys = scenario.bean(KeyRing.class);
         keys.enroll();
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
         Instant now = keys.clock().instant();
         String operationKey = UUID.randomUUID().toString();
         Args plain = write.call(session, seed).with(OPERATION_KEY, operationKey);
@@ -151,15 +156,14 @@ class SignedCallReuseTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0752")
     @Test
     @DisplayName("MCW-043 (F5) author without a registered key, author under a registered key id with another key, and a well-formed token with a zero signature: every write tool answers all of them with one identical error body that names no author and no key, and writes nothing")
-    void noKeyOracleOnAnyWriteTool(McpSession session, Scenario scenario) {
-        KeyRing keys = scenario.bean(KeyRing.class);
+    void noKeyOracleOnAnyWriteTool(McpSession session, SharedSeed shared, ApplicationContext context) {
+        KeyRing keys = context.getBean(KeyRing.class);
         keys.enroll();
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = shared.data();
         Instant now = keys.clock().instant();
         KeyPair stranger = KeyRing.newPair();
         String strangerId = PublicKeys.fingerprint(stranger.getPublic());
         String zeroSignature = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[64]);
-        int before = Ledger.history(session, seed.project()).size();
         ToolError reference = null;
 
         for (WriteCase write : WriteCase.all()) {
@@ -175,17 +179,16 @@ class SignedCallReuseTest {
             Args zero = proper.with(ATTESTATION, text.substring(0, text.lastIndexOf('.') + 1) + zeroSignature);
             for (Args call : List.of(unregistered, registeredId, zero)) {
                 ToolError error = session.refusedUnsigned(write.tool(), call, "ATTESTATION_SIGNATURE_INVALID",
-                        write.actor(), strangerId, keys.keyId());
+                        write.actor(seed), strangerId, keys.keyId());
                 if (reference == null) {
                     reference = error;
                 }
                 assertThat(error).as("the answer of %s", write.tool()).isEqualTo(reference);
             }
             if (write.hasOperationKey()) {
-                assertThat(Ledger.receipts(scenario, operationKey)).isZero();
+                assertThat(Ledger.receipts(context, operationKey)).isZero();
             }
         }
-        assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0750")

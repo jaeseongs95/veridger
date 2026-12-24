@@ -11,25 +11,21 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.schema.SchemaMigrator;
-import org.veridger.database.support.Databases;
-import org.veridger.database.support.LedgerDatabaseExtension;
+import org.veridger.database.support.SchemaCopy;
 import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.testing.database.TestSchema;
 
 /** The upgrade that ends the waivers of test cases ({@code V68__no_case_waivers.sql}). */
 @VeridgerKind("INT")
-@ExtendWith(LedgerDatabaseExtension.class)
 class CaseWaiverRemovalMigrationTest {
 
     private static final Instant NOW = Instant.parse("2026-12-24T09:00:00Z");
@@ -38,9 +34,10 @@ class CaseWaiverRemovalMigrationTest {
     @TempDir
     Path temp;
 
-    private SchemaMigrator migrator(TestSchema schema, int last) {
+    /** The migration of a release whose last file is V68. */
+    private SchemaMigrator migrator(SchemaCopy schema) {
         return SchemaFiles.migrator(schema.dataSource(), schema.name(),
-                SchemaFiles.shippedUpTo(temp.resolve("v" + last), last).toUri().toString(), NOW);
+                SchemaFiles.shippedUpTo(temp.resolve("v68"), 68).toUri().toString(), NOW);
     }
 
     /** An enabled case of the milestone with its latest result, or none, and whether a waiver of it was approved. */
@@ -77,40 +74,40 @@ class CaseWaiverRemovalMigrationTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10060")
     @Test
     @DisplayName("cases that an approved waiver let pass count by their results again, the scope that decided waivers is closed and the history stays")
-    void waivedCasesCountByTheirResults(Databases databases) {
-        TestSchema schema = databases.newSchema();
-        assertThat(migrator(schema, 67).migrate()).hasSize(67);
-        JdbcClient jdbc = JdbcClient.create(schema.dataSource());
-        jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('P1', 'P1', 'One', 1, 'user:owner')")
-                .update();
-        jdbc.sql("INSERT INTO milestone (id, project_id, name) VALUES ('M1', 'P1', 'Spring')").update();
-        jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, expected_shards, "
-                + "state, pass_count, fail_count, error_count, skip_count, flaky_count, created_by, created_at, version) VALUES "
-                + "('R1', 'P1', 'M1', 1, 'r1', :sha, 'LOCAL', 1, 'PUBLISHED', 2, 1, 0, 0, 0, 'claude:a', :at, 0)")
-                .param("sha", "a".repeat(64)).param("at", UtcTime.toDb(BEFORE)).update();
-        addCase(jdbc, 1, "PASS", false);
-        addCase(jdbc, 2, "PASS", true);
-        addCase(jdbc, 3, "FAIL", true);
-        addCase(jdbc, 4, null, true);
-        jdbc.sql("INSERT INTO test_ms_summary (project_id, milestone_id, member_count, pass_count, fail_count, not_run_count, "
-                + "waived_count, publish_seq, version) VALUES ('P1', 'M1', 4, 1, 0, 0, 3, 1, 7)").update();
-        jdbc.sql("INSERT INTO history (id, entity, entity_id, op, changes, reason, author_id, login, actor_assurance, "
-                + "operation_key, occurred_at, owner_key, project_id) VALUES (900, 'TEST_CASE', 'P1-TC-UNIT-0003', 'EDIT', '{}', "
-                + "'waived for now', 'claude:r', 'reviewer', 'DECLARED', 'op', :at, 'P1-TC-UNIT-0003', 'P1')")
-                .param("at", UtcTime.toDb(BEFORE)).update();
-        grant(jdbc, 1, "VERIFY");
-        grant(jdbc, 2, "TEST_REVIEW");
+    void waivedCasesCountByTheirResults() {
+        try (SchemaCopy schema = SchemaCopy.at(67)) {
+            JdbcClient jdbc = JdbcClient.create(schema.dataSource());
+            jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('P1', 'P1', 'One', 1, 'user:owner')")
+                    .update();
+            jdbc.sql("INSERT INTO milestone (id, project_id, name) VALUES ('M1', 'P1', 'Spring')").update();
+            jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, expected_shards, "
+                    + "state, pass_count, fail_count, error_count, skip_count, flaky_count, created_by, created_at, version) VALUES "
+                    + "('R1', 'P1', 'M1', 1, 'r1', :sha, 'LOCAL', 1, 'PUBLISHED', 2, 1, 0, 0, 0, 'claude:a', :at, 0)")
+                    .param("sha", "a".repeat(64)).param("at", UtcTime.toDb(BEFORE)).update();
+            addCase(jdbc, 1, "PASS", false);
+            addCase(jdbc, 2, "PASS", true);
+            addCase(jdbc, 3, "FAIL", true);
+            addCase(jdbc, 4, null, true);
+            jdbc.sql("INSERT INTO test_ms_summary (project_id, milestone_id, member_count, pass_count, fail_count, not_run_count, "
+                    + "waived_count, publish_seq, version) VALUES ('P1', 'M1', 4, 1, 0, 0, 3, 1, 7)").update();
+            jdbc.sql("INSERT INTO history (id, entity, entity_id, op, changes, reason, author_id, login, actor_assurance, "
+                    + "operation_key, occurred_at, owner_key, project_id) VALUES (900, 'TEST_CASE', 'P1-TC-UNIT-0003', 'EDIT', '{}', "
+                    + "'waived for now', 'claude:r', 'reviewer', 'DECLARED', 'op', :at, 'P1-TC-UNIT-0003', 'P1')")
+                    .param("at", UtcTime.toDb(BEFORE)).update();
+            grant(jdbc, 1, "VERIFY");
+            grant(jdbc, 2, "TEST_REVIEW");
 
-        assertThat(migrator(schema, 68).migrate()).containsExactly(68);
+            assertThat(migrator(schema).migrate()).containsExactly(68);
 
-        assertThat(jdbc.sql("SELECT member_count, pass_count, fail_count, not_run_count, publish_seq, version FROM test_ms_summary")
-                .query((rs, _) -> List.of(rs.getInt(1), rs.getInt(2), rs.getInt(3), rs.getInt(4), rs.getInt(5), rs.getInt(6)))
-                .single()).as("members, passed, failed, not run, sequence, version").containsExactly(4, 2, 1, 1, 1, 0);
-        assertThat(new GrantStateRepository(jdbc).findLive(AuthorId.of("claude:r"), NOW)).extracting(SessionGrant::scope)
-                .containsExactly(Scope.VERIFY);
-        assertThat(jdbc.sql("SELECT active_key FROM session_grant WHERE id = 2").query(String.class).single())
-                .isEqualTo(SessionGrant.revokedKey(2));
-        assertThat(jdbc.sql("SELECT reason FROM history WHERE id = 900").query(String.class).single())
-                .isEqualTo("waived for now");
+            assertThat(jdbc.sql("SELECT member_count, pass_count, fail_count, not_run_count, publish_seq, version FROM test_ms_summary")
+                    .query((rs, _) -> List.of(rs.getInt(1), rs.getInt(2), rs.getInt(3), rs.getInt(4), rs.getInt(5), rs.getInt(6)))
+                    .single()).as("members, passed, failed, not run, sequence, version").containsExactly(4, 2, 1, 1, 1, 0);
+            assertThat(new GrantStateRepository(jdbc).findLive(AuthorId.of("claude:r"), NOW)).extracting(SessionGrant::scope)
+                    .containsExactly(Scope.VERIFY);
+            assertThat(jdbc.sql("SELECT active_key FROM session_grant WHERE id = 2").query(String.class).single())
+                    .isEqualTo(SessionGrant.revokedKey(2));
+            assertThat(jdbc.sql("SELECT reason FROM history WHERE id = 900").query(String.class).single())
+                    .isEqualTo("waived for now");
+        }
     }
 }

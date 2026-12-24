@@ -24,11 +24,10 @@ import org.veridger.database.schema.WorkRuleFill;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.SchemaCopy;
 import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
-import org.veridger.testing.database.TestDatabase;
-import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
@@ -73,22 +72,15 @@ class WorkRuleSchemaTest {
     @TempDir
     Path temp;
 
-    private Path shippedFilesUpTo(int version) {
-        return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9496")
     @Test
     @DisplayName("Existing projects receive code_namespace, PROJECT set, and rev-0 head on V52 upgrade, and existing issue_rule RELATION_KIND fails V52 migration")
     void upgradeBackfillAndIssueRuleConflict() {
-        Path throughV51 = shippedFilesUpTo(51);
-        Path throughV52 = shippedFilesUpTo(52);
+        Path throughV52 = SchemaFiles.shippedUpTo(temp, 52);
 
         // 1. Upgrade path with an existing project before V52
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (SchemaCopy schema = SchemaCopy.at(51)) {
             DataSource ds = schema.dataSource();
-            TestSchemaServices.migrator(ds, new SchemaProperties(throughV51.toUri().toString(), true, schema.name()),
-                    Clock.systemUTC()).migrate();
             JdbcClient jdbc = JdbcClient.create(ds);
             jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, next_spec_no, next_task_no, "
                     + "version, created_by) VALUES ('legacy-1', 'LEGACY', 'Legacy', 'Legacy Project', 0, 0, 0, 0, 'user:owner')")
@@ -108,10 +100,8 @@ class WorkRuleSchemaTest {
         }
 
         // 2. Existing DB with RELATION_KIND/issue_rule must fail V52 migration
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (SchemaCopy schema = SchemaCopy.at(51)) {
             DataSource ds = schema.dataSource();
-            TestSchemaServices.migrator(ds, new SchemaProperties(throughV51.toUri().toString(), true, schema.name()),
-                    Clock.systemUTC()).migrate();
             JdbcClient jdbc = JdbcClient.create(ds);
             jdbc.sql("INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, created_by) "
                     + "VALUES ('RELATION_KIND', 'issue_rule', '기존 규칙', 'Existing', 99, 'ACTIVE', 'user:owner')")

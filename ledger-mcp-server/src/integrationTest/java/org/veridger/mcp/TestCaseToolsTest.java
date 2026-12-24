@@ -723,7 +723,7 @@ class TestCaseToolsTest {
         String project = scenario.projectId();
         enableTests(scenario);
         turnOnTestGate(scenario);
-        String attachment = Ledger.uploadEvidence(session, Scenario.AUTHOR);
+        String attachment = Ledger.attachmentOf(scenario, Scenario.AUTHOR);
         String issue = session.ok("ledger_issue_save", Calls.IssueSave.create(project, "unscoped issue", Scenario.AUTHOR),
                 WriteOutputs.Saved.class).id();
         String task = session.ok("ledger_task_save", Calls.TaskSave.create(project, "unscoped task", Scenario.AUTHOR),

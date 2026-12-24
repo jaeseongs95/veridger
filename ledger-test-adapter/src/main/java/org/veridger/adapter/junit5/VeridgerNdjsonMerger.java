@@ -2,6 +2,7 @@
 
 package org.veridger.adapter.junit5;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -162,7 +163,7 @@ public final class VeridgerNdjsonMerger {
             throw new IOException("input is not a regular file: " + input);
         }
         FileState state = new FileState();
-        try (InputStream in = Files.newInputStream(input, LinkOption.NOFOLLOW_LINKS)) {
+        try (InputStream in = new BufferedInputStream(Files.newInputStream(input, LinkOption.NOFOLLOW_LINKS))) {
             StrictNdjson.Lines lines = new StrictNdjson.Lines(in);
             for (String line = lines.next(); line != null; line = lines.next()) {
                 if (!line.isBlank()) {

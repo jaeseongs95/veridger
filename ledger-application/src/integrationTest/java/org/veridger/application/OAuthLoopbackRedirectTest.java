@@ -18,8 +18,8 @@ import org.veridger.application.oauth.OAuthConsentService;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Scenario;
 import org.veridger.domain.error.ValidationReason;
 
 /**
@@ -40,9 +40,9 @@ class OAuthLoopbackRedirectTest {
         "HTTP://127.0.0.1:43210/cb, http://127.0.0.1:50001/cb"
     })
     @DisplayName("OAP-02: a loopback IP literal redirect matches its registration with any port")
-    void loopbackIpLiteralMatchesAnyPort(String registered, String requested, Scenario s) {
-        String clientId = OAuthFlows.publicClient(s, registered);
-        assertThat(s.bean(OAuthConsentService.class).deny(OAuthFlows.query(clientId, requested, null)).locationUri())
+    void loopbackIpLiteralMatchesAnyPort(String registered, String requested, LedgerAppContext ctx) {
+        String clientId = OAuthFlows.publicClient(ctx, registered);
+        assertThat(ctx.bean(OAuthConsentService.class).deny(OAuthFlows.query(clientId, requested, null)).locationUri())
                 .startsWith(requested + (requested.contains("?") ? "&" : "?") + "error=access_denied");
     }
 
@@ -64,29 +64,29 @@ class OAuthLoopbackRedirectTest {
         "https://client.example.test/cb, https://client.example.test:443/cb, OAUTH_REDIRECT_URI_NOT_REGISTERED"
     })
     @DisplayName("OAP-02: any other difference from the registration is refused")
-    void otherDifferencesAreRefused(String registered, String requested, ValidationReason reason, Scenario s) {
-        String clientId = OAuthFlows.publicClient(s, registered);
-        assertThatThrownBy(() -> s.bean(OAuthConsentService.class).deny(OAuthFlows.query(clientId, requested, null)))
+    void otherDifferencesAreRefused(String registered, String requested, ValidationReason reason, LedgerAppContext ctx) {
+        String clientId = OAuthFlows.publicClient(ctx, registered);
+        assertThatThrownBy(() -> ctx.bean(OAuthConsentService.class).deny(OAuthFlows.query(clientId, requested, null)))
                 .satisfies(refusal("redirect_uri", reason));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8441")
     @Test
     @DisplayName("OAP-02: an authorization request on another loopback port is accepted, its code is bound to the URI of the request, and a denial goes to that URI")
-    void authorizationOnAnotherLoopbackPortCompletes(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
+    void authorizationOnAnotherLoopbackPortCompletes(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthFlows.installKey(ctx, keys);
         String registered = "http://127.0.0.1:43210/oauth/callback";
         String requested = "http://127.0.0.1:50001/oauth/callback";
-        String clientId = OAuthFlows.publicClient(s, registered);
-        OAuthConsentService consent = s.bean(OAuthConsentService.class);
+        String clientId = OAuthFlows.publicClient(ctx, registered);
+        OAuthConsentService consent = ctx.bean(OAuthConsentService.class);
 
         AuthorizeQuery query = OAuthFlows.query(clientId, requested, null);
-        String code = OAuthFlows.approvedCode(s, query);
+        String code = OAuthFlows.approvedCode(ctx, query);
 
-        TokenOutcome registeredUri = OAuthFlows.exchange(s, clientId, code, registered, OAuthFlows.VERIFIER, null);
+        TokenOutcome registeredUri = OAuthFlows.exchange(ctx, clientId, code, registered, OAuthFlows.VERIFIER, null);
         assertThat(registeredUri).as("the token request repeats the redirect URI of the authorization request")
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
-        assertThat(OAuthFlows.exchange(s, clientId, code, requested, OAuthFlows.VERIFIER, null))
+        assertThat(OAuthFlows.exchange(ctx, clientId, code, requested, OAuthFlows.VERIFIER, null))
                 .isInstanceOf(TokenOutcome.Issued.class);
 
         assertThat(consent.deny(query).locationUri())
@@ -101,9 +101,9 @@ class OAuthLoopbackRedirectTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8442")
     @Test
     @DisplayName("OAP-02: a localhost registration keeps the exact match")
-    void localhostKeepsTheExactMatch(Scenario s) {
-        String clientId = OAuthFlows.publicClient(s, "http://localhost:43210/cb");
-        OAuthConsentService consent = s.bean(OAuthConsentService.class);
+    void localhostKeepsTheExactMatch(LedgerAppContext ctx) {
+        String clientId = OAuthFlows.publicClient(ctx, "http://localhost:43210/cb");
+        OAuthConsentService consent = ctx.bean(OAuthConsentService.class);
         assertThat(consent.deny(OAuthFlows.query(clientId, "http://localhost:43210/cb", null)).locationUri())
                 .startsWith("http://localhost:43210/cb?error=access_denied");
         assertThatThrownBy(() -> consent.deny(OAuthFlows.query(clientId, "http://localhost:50001/cb", null)))

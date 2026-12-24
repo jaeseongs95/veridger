@@ -5,13 +5,8 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.SecureRandom;
-import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
@@ -20,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.AttachmentFolders;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.CopyButton;
@@ -27,10 +23,8 @@ import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.BundleFile;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.attachment.AttachmentKeys;
-import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
-import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.database.repository.AttachmentFileRepository;
@@ -39,10 +33,7 @@ import org.veridger.domain.value.Sha256;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -54,36 +45,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
-class AttachmentPagesTest {
+class AttachmentPagesTest extends AttachmentFolders {
 
-    private static final Path BASE = base();
-    private static final Path DIRECTORY = BASE.resolve("attachments");
-    private static final Path ALTERNATE = BASE.resolve("alternate");
-    private static final Path KEY_DIRECTORY = BASE.resolve("keys");
-    private static final String KEY_ID = newKey();
-
-    @DynamicPropertySource
-    static void attachments(DynamicPropertyRegistry registry) {
-        registry.add("ledger.attachments.directory", DIRECTORY::toString);
-        registry.add("ledger.attachments.allowed-directories[0]", ALTERNATE::toString);
-        registry.add("ledger.attachments.key-directory", KEY_DIRECTORY::toString);
-        registry.add("ledger.attachments.active-key-id", () -> KEY_ID);
-    }
-
-    private static Path base() {
-        try {
-            return Files.createTempDirectory("ledger-admin-attachments");
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        }
-    }
-
-    private static String newKey() {
-        AttachmentProperties properties = new AttachmentProperties(DIRECTORY, KEY_DIRECTORY, "placeholder",
-                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4, DataSize.ofMegabytes(64), Duration.ofMinutes(10),
-                Duration.ofHours(24), Duration.ofMinutes(1));
-        return new AttachmentKeys(properties, new PrivateFiles(), new SecureRandom()).create();
-    }
 
     @Autowired
     private MockMvc mvc;

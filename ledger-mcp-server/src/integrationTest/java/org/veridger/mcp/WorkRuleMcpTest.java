@@ -280,7 +280,7 @@ class WorkRuleMcpTest {
         assertThat(ruleLink.entity()).isEqualTo("issue_rule_link");
 
         // Record VER without rule_id -> completion fails RULES_UNCHECKED
-        String att = Ledger.uploadEvidence(session, Scenario.AUTHOR);
+        String att = Ledger.attachmentOf(scenario, Scenario.AUTHOR);
         session.ok("ledger_record_verification",
                 Calls.RecordVerification.of(p1, "issue", ackedSave.id(), Scenario.AUTHOR),
                 WriteOutputs.VerificationRecorded.class);

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
@@ -29,6 +30,7 @@ import org.veridger.mcp.support.MovableClock;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
+import org.veridger.mcp.support.SharedResources;
 
 /**
  * Verifies bounded Streamable HTTP session retention, capacity enforcement, automatic idle session eviction, and
@@ -43,6 +45,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
     "ledger.mcp.keep-alive-interval=100ms"
 })
 @Import(MovableClock.InTheContext.class)
+@ResourceLock(SharedResources.SERVER_START)
 class SessionEvictionTest {
 
     private static final Header BEARER = Header.bearer(McpTestSettings.TOKEN);

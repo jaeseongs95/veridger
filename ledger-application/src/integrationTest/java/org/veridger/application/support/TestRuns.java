@@ -3,15 +3,21 @@
 package org.veridger.application.support;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.TestCaseSaveCommand;
@@ -25,6 +31,7 @@ import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
+import org.veridger.domain.model.BatchOpKind;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.testing.TestOwners;
@@ -59,7 +66,7 @@ public final class TestRuns {
 
     /** The code of the tag of the project with this name, in upper case; the tag is made when the project has none yet. */
     public static String tag(Scenario s, String name) {
-        String code = name.toUpperCase(Locale.ROOT).replace('-', '_');
+        String code = tagCode(name);
         TestTagRepository tags = s.bean(TestTagRepository.class);
         if (tags.find(s.projectId(), code).isEmpty()) {
             tags.insert(new TestTagRepository.Tag(s.projectId(), code, name, TestTagState.ACTIVE, 0, "user:owner",
@@ -74,9 +81,37 @@ public final class TestRuns {
                 .stream().map(TestTagRepository.Tag::code).sorted().toList();
     }
 
+    /**
+     * Writes a new case for each of these titles, as {@link #newCase} does, in batches of as many as one batch takes; answers their
+     * numbers in the order of the titles.
+     */
+    public static List<String> newCases(Scenario s, List<String> titles) {
+        titles.stream().filter(title -> title.contains("::")).map(TestRuns::tagName).distinct().forEach(name -> tag(s, name));
+        List<BatchOpInput> cases = titles.stream().map(title -> (BatchOpInput) new BatchOpInput.TestCaseSave(s.projectId(), null,
+                null, "UNIT", title, "Verify " + title, null, null, null, null, null, null, null,
+                title.contains("::") ? List.of(tagCode(tagName(title))) : List.of(), null, null, List.of(), null,
+                Scenario.REASON)).toList();
+        List<String> ids = new ArrayList<>(titles.size());
+        for (int from = 0; from < cases.size(); from += BatchOpKind.MAX_OPS_PER_BATCH) {
+            s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+                    cases.subList(from, Math.min(from + BatchOpKind.MAX_OPS_PER_BATCH, cases.size()))).results()
+                    .forEach(result -> ids.add(((TestCaseSaveResult) result).id()));
+        }
+        return ids;
+    }
+
+    /** The name of the tag of a title such as {@code a::one}. */
+    private static String tagName(String title) {
+        return title.substring(0, title.indexOf("::"));
+    }
+
+    private static String tagCode(String name) {
+        return name.toUpperCase(Locale.ROOT).replace('-', '_');
+    }
+
     /** Writes a new case with this title into the milestones of these names. */
     public static TestCaseSaveResult newCase(Scenario s, String title, String... milestones) {
-        List<String> tags = title.contains("::") ? List.of(tag(s, title.substring(0, title.indexOf("::")))) : List.of();
+        List<String> tags = title.contains("::") ? List.of(tag(s, tagName(title))) : List.of();
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(),
                 s.projectId(), null, null, "UNIT", title, "Verify " + title, null, null, null, null, null, null, null, tags,
                 null, null, List.of(milestones), null, Scenario.REASON));
@@ -97,6 +132,13 @@ public final class TestRuns {
         return find(s, title).orElseThrow();
     }
 
+    /** The numbers of the cases with these titles by title, without the titles that no case has. */
+    private static Map<String, String> caseIds(Scenario s, String... titles) {
+        return s.ctx().jdbc().sql("SELECT id, title FROM test_case WHERE project_id = ? AND title = ANY (?)")
+                .params(s.projectId(), titles).query((rs, _) -> Map.entry(rs.getString("title"), rs.getString("id"))).list().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
+
     private static Optional<String> find(Scenario s, String title) {
         return s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND title = ?")
                 .params(s.projectId(), title).query(String.class).optional();
@@ -104,13 +146,22 @@ public final class TestRuns {
 
     /** The test of the case with this title, a case that is written now when there is none. */
     public static TestInput test(Scenario s, String title, boolean disabled) {
-        String caseId = find(s, title).orElseGet(() -> newCase(s, title).id());
+        return test(title, find(s, title).orElseGet(() -> newCase(s, title).id()), disabled);
+    }
+
+    private static TestInput test(String title, String caseId, boolean disabled) {
         return new TestInput(title, "UNIT", List.of(caseId), "junit5", null, disabled);
     }
 
     /** The tests of the cases with these titles, as {@link #test} makes them, all of them turned on. */
     public static List<TestInput> tests(Scenario s, String... titles) {
-        return Stream.of(titles).map(title -> test(s, title, false)).toList();
+        Map<String, String> ids = new HashMap<>(caseIds(s, titles));
+        List<String> missing = Stream.of(titles).distinct().filter(title -> !ids.containsKey(title)).toList();
+        List<String> written = newCases(s, missing);
+        for (int i = 0; i < missing.size(); i++) {
+            ids.put(missing.get(i), written.get(i));
+        }
+        return Stream.of(titles).map(title -> test(title, Objects.requireNonNull(ids.get(title)), false)).toList();
     }
 
     /** Syncs these tests as the whole suite and links their cases to the milestone. */
@@ -138,12 +189,18 @@ public final class TestRuns {
 
     /** One result of the case with this title. */
     public static ResultInput result(Scenario s, String title, String outcome) {
-        return new ResultInput(caseId(s, title), outcome, null, null, 5L, null, null);
+        return result(caseId(s, title), outcome);
+    }
+
+    private static ResultInput result(String caseId, String outcome) {
+        return new ResultInput(caseId, outcome, null, null, 5L, null, null);
     }
 
     /** Uploads one run of the project for {@code milestone} in which the case of every title has {@code outcome}. */
     public static void publish(Scenario s, String milestone, String outcome, String... titles) {
-        List<ResultInput> results = Stream.of(titles).map(title -> result(s, title, outcome)).toList();
+        Map<String, String> ids = caseIds(s, titles);
+        List<ResultInput> results = Stream.of(titles)
+                .map(title -> result(Objects.requireNonNull(ids.get(title), title), outcome)).toList();
         s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), null,
                 milestone, null, "linux", results, Scenario.REASON));
     }

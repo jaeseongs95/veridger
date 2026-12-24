@@ -1,3 +1,6 @@
+import java.util.concurrent.Callable
+import org.veridger.gradle.ConcurrentClasses
+
 // The system test of the packaged product: test code only (the suite of large tests, src/systemTest/java), no main
 // code, and no module depends on this one. The tests start the built jars of ledger-cli and ledger-mcp-server and the hook jar
 // as separate Java processes and reach the server with the MCP Java SDK client, against the local PostgreSQL instance.
@@ -39,11 +42,16 @@ val adapterJar = project(":ledger-test-adapter").tasks.named<Jar>("jar")
 
 tasks.named<Test>("systemTest") {
     dependsOn(cliJar, mcpJar, adminJar, hookRuntime, adapterJar)
-    // Each system test class starts its own installation (MCP server, admin web, CLI, resident hook) on a schema and
-    // free ports of its own, with pools of two connections: two classes run at a time, in two JVMs, and the child JVMs of both
-    // stay within the memory and the processors of a developer machine and of a CI runner, and within the connection limit of
-    // the accounts of the test database. Fixed, also when -Pledger.test.forks is passed.
-    maxParallelForks = 2
+    // The classes of the purposes share one installation (MCP server, admin web, CLI, resident hook); each other class has its own, on
+    // a schema and ports of its own, with pools of two connections. The child JVMs set how many classes run at the same time. Fixed,
+    // also when -Pledger.test.forks is passed.
+    ConcurrentClasses.fixed(this, 4)
+    // Those programs together take several gigabytes, so the suite does not run beside the other test tasks but when they are done.
+    mustRunAfter(Callable {
+        rootProject.allprojects.map { other ->
+            other.tasks.withType<Test>().matching { it.path != path && it.name != "timedProcessTest" }
+        }
+    })
     // The paths are passed in, never guessed. The jars are inputs, so a change of a product jar runs the test again
     // (the database is an input too, which is why the test is never up to date, see the root build).
     inputs.files(cliJar, mcpJar, adminJar, hookRuntime, adapterJar)

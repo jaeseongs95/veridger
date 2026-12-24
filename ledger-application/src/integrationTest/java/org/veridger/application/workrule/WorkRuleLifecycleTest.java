@@ -15,8 +15,8 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
-import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.WorkRuleContext;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
 import org.veridger.application.workrule.WorkRuleModels.PublishPreview;
@@ -44,7 +44,7 @@ import org.veridger.testing.TestOwners;
  * overrides, limits, ADR references, revert, and Markdown import.
  */
 @VeridgerKind("INT")
-@LedgerServiceTest
+@WorkRuleContext
 class WorkRuleLifecycleTest {
 
     private static final String PUBLISH_REASON = "publish work rules for integration test";

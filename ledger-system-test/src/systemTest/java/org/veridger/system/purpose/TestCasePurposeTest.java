@@ -20,11 +20,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -36,6 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("E2E")
 @ShowsPurpose(Purpose.TEST_CASES)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ExtendWith(SharedInstallation.class)
 class TestCasePurposeTest {
 
     private static final String SHOP = "shop";
@@ -46,8 +49,8 @@ class TestCasePurposeTest {
     @AutoClose
     private final Ledger ledger;
 
-    TestCasePurposeTest(@TempDir Path work) throws Exception {
-        ledger = Ledger.install(work);
+    TestCasePurposeTest(InstalledProduct product) {
+        ledger = Ledger.of(product);
     }
 
     @BeforeAll

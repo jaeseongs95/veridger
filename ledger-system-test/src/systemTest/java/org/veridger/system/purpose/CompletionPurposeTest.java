@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.veridger.system.purpose.Session.operation;
 import static org.veridger.system.purpose.Session.with;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -16,11 +15,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
 
@@ -28,16 +28,17 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("E2E")
 @ShowsPurpose(Purpose.COMPLETION)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ExtendWith(SharedInstallation.class)
 class CompletionPurposeTest {
 
-    private static final String SHOP = "shop";
+    private static final String SHOP = "completion_shop";
     /** A project whose owner asks for no check before work is reported as done. */
     private static final String SKETCHES = "sketches";
     @AutoClose
     private final Ledger ledger;
 
-    CompletionPurposeTest(@TempDir Path work) throws Exception {
-        ledger = Ledger.install(work);
+    CompletionPurposeTest(InstalledProduct product) {
+        ledger = Ledger.of(product);
     }
 
     @BeforeAll
@@ -54,7 +55,7 @@ class CompletionPurposeTest {
     void workWithEvidenceIsDone(Unit unit) {
         Session agent = agent();
         String record = agent.creates(unit);
-        String evidence = agent.evidence("The total of the cart is 90");
+        String evidence = agent.signedEvidence();
         agent.checks(unit, record, "PASS");
 
         agent.delivers(unit, record, Map.of("attachment_id", evidence)).data();

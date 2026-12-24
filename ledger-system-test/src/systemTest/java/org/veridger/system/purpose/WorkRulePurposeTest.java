@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.veridger.system.purpose.Session.operation;
 import static org.veridger.system.purpose.Session.with;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,11 +17,12 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
 
@@ -30,6 +30,7 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("E2E")
 @ShowsPurpose(Purpose.WORK_RULES)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ExtendWith(SharedInstallation.class)
 class WorkRulePurposeTest {
 
     private static final String UNCONFIRMED = "RULES_NOT_ACKNOWLEDGED";
@@ -37,8 +38,8 @@ class WorkRulePurposeTest {
     @AutoClose
     private final Ledger ledger;
 
-    WorkRulePurposeTest(@TempDir Path work) throws Exception {
-        ledger = Ledger.install(work);
+    WorkRulePurposeTest(InstalledProduct product) {
+        ledger = Ledger.of(product);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0107")

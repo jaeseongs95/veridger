@@ -7,8 +7,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -17,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -47,6 +50,7 @@ import tools.jackson.databind.JsonNode;
             AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX, "ledger.admin.sign-in=token"})
 @TypeExcludeFilters(TestDatabaseScanFilter.class)
 @Import({AdminTestInfrastructure.class, Seeds.class})
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class TestTagsScriptTest {
 
     private static final int MANY = 300;
@@ -79,6 +83,16 @@ class TestTagsScriptTest {
     private GrantService grants;
     @Autowired
     private TestTagRepository tags;
+    @Autowired
+    private JdbcClient jdbc;
+
+    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser chrome;
+
+    TestTagsScriptTest(@TempDir Path work) throws Exception {
+        chrome = DevToolsBrowser.start(work, 1280, 800);
+    }
 
     private Seeded testsProject() {
         Seeded project = seeds.project();
@@ -87,8 +101,9 @@ class TestTagsScriptTest {
         return project;
     }
 
-    private void tag(Seeded project, String code, String name) {
-        tags.insert(new TestTagRepository.Tag(project.project(), code, name, TestTagState.ACTIVE, 0, "user:owner",
+    /** A tag SLOW of the project, named "Slow test". */
+    private void slowTag(Seeded project) {
+        tags.insert(new TestTagRepository.Tag(project.project(), "SLOW", "Slow test", TestTagState.ACTIVE, 0, "user:owner",
                 Instant.parse("2026-12-23T00:00:00Z")));
     }
 
@@ -137,10 +152,10 @@ class TestTagsScriptTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9782")
     @Test
     @DisplayName("the owner adds, renames and retires a tag with the keyboard alone: a wrong code is not sent, a refused form puts the focus on the input that is wrong with the typed text kept, and a retired tag is told")
-    void theTagsAreKeptWithTheKeyboard(@TempDir Path work) throws Exception {
+    void theTagsAreKeptWithTheKeyboard() throws Exception {
         Seeded project = testsProject();
         String focused = "document.activeElement.id + '=' + document.activeElement.value";
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1280, 800)) {
+        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
             signIn(browser, "en-US");
             browser.open("http://127.0.0.1:" + port + "/tests?project=" + project.project());
 
@@ -158,7 +173,7 @@ class TestTagsScriptTest {
             assertThat(text(browser, "document.querySelector('.version-list li').innerText")).contains("Smoke test", "SMOKE", "Active");
             assertThat(text(browser, "document.querySelector('dialog[open] .alert-success').innerText")).isEqualTo("Tag SMOKE added.");
 
-            tag(project, "SLOW", "Slow test");
+            slowTag(project);
             browser.reload();
             assertThat(text(browser, "document.activeElement.id")).isEqualTo("tag-code");
             browser.type("OTHER");
@@ -198,17 +213,19 @@ class TestTagsScriptTest {
     @CsvSource({"en-US, 1280, false, '1 chosen, 300 of 300 shown', '2 chosen, 10 of 300 shown'",
         "ko-KR, 390, true, '1개 선택, 300개 중 300개 표시', '2개 선택, 300개 중 10개 표시'"})
     @DisplayName("among some hundred tags the owner finds one by name and chooses it with the keyboard: the search sends nothing and is no edit, a Korean syllable that is being composed narrows nothing yet, and the focus goes back to the button of the dialog")
-    void aTagIsFoundAmongHundreds(String language, int width, boolean mobile, String before, String after, @TempDir Path work)
+    void aTagIsFoundAmongHundreds(String language, int width, boolean mobile, String before, String after)
             throws Exception {
         Seeded project = testsProject();
-        for (int number = 0; number < MANY; number++) {
-            tag(project, "T%03d".formatted(number), "시험 묶음 %03d".formatted(number));
-        }
+        jdbc.sql("""
+                INSERT INTO test_tag (project_id, tag_code, name, state, version, created_by, created_at)
+                SELECT :project, 'T' || lpad(n::text, 3, '0'), '시험 묶음 ' || lpad(n::text, 3, '0'), 'ACTIVE', 0, 'user:owner',
+                       TIMESTAMP '2026-12-23 00:00:00'
+                FROM generate_series(0, :last) AS n""").param("project", project.project()).param("last", MANY - 1).update();
         grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync"), null, null), TestOwners.OWNER);
         seeds.milestone(project, "2026.12");
         String caseId = seeds.testCase(project, "MANUAL", "Case with a tag", "2026.12");
         tags.attach(List.of(new TestTagRepository.CaseTag(project.project(), caseId, "T250")));
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, width, 800)) {
+        try (DevToolsBrowser browser = chrome.page(width, 800)) {
             browser.setViewport(width, 800, mobile);
             signIn(browser, language);
             browser.open("http://127.0.0.1:" + port + "/tests/" + caseId);

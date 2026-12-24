@@ -30,24 +30,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * PSK-TOK-01 to PSK-TOK-04: {@code ledger.admin.sign-in=token}, the personal edition: the fixed admin token signs a browser in
- * through the application's own login page, and every change in that session still needs the approval of a passkey.
+ * through the application's own login page, and every change in that session still needs the approval of a passkey. The OAuth
+ * surface is on only because {@link AnonymousSessionTest} needs it: with the same settings both classes use one application.
  */
 @VeridgerKind("INT")
 @AdminTest
+@TestPropertySource(properties = {"ledger.admin.sign-in=token", "ledger.admin.oauth.enabled=true"})
 class TokenSignInTest {
-
-    @DynamicPropertySource
-    static void token(DynamicPropertyRegistry registry) {
-        registry.add("ledger.admin.sign-in", () -> "token");
-    }
 
     @Autowired
     private MockMvc mvc;

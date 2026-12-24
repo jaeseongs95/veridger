@@ -10,6 +10,7 @@ import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.RealHttp;
 import org.veridger.admin.support.RealHttp.Reply;
+import org.veridger.admin.support.Seeds;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
@@ -32,7 +33,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
             AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG,
             AdminTestSettings.NO_JMX, "ledger.admin.sign-in=token"})
 @TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import(AdminTestInfrastructure.class)
+@Import({AdminTestInfrastructure.class, Seeds.class})
 class TokenSignInRealServerTest {
 
     @LocalServerPort

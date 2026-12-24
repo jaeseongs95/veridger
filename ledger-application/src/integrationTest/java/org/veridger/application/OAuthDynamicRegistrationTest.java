@@ -20,9 +20,9 @@ import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthPruner;
 import org.veridger.application.support.HeldTransaction;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
-import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -78,10 +78,10 @@ class OAuthDynamicRegistrationTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8424")
     @Test
     @DisplayName("OAS-09: a dynamic registration is refused with temporarily_unavailable once the live dynamic clients reach the limit, leaves no row, audit row or audit number, and is accepted again after the owner revokes one; each accepted one has an owner audit row")
-    void registrationLimitAndAudit(Scenario s) {
-        OAuthAdminService admin = s.bean(OAuthAdminService.class);
-        OAuthClientRepository clients = s.bean(OAuthClientRepository.class);
-        JdbcClient jdbc = s.ctx().jdbc();
+    void registrationLimitAndAudit(LedgerAppContext ctx) {
+        OAuthAdminService admin = ctx.bean(OAuthAdminService.class);
+        OAuthClientRepository clients = ctx.bean(OAuthClientRepository.class);
+        JdbcClient jdbc = ctx.jdbc();
         int limit = Math.toIntExact(clients.countLiveDynamic() + 2);
         String name = "Limit Client " + UUID.randomUUID();
 
@@ -120,14 +120,14 @@ class OAuthDynamicRegistrationTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8425")
     @Test
     @DisplayName("OAS-10: two registrations that both pass the unlocked count at the last free place wait on the owner audit lock; exactly one is registered and the other is refused with CONCURRENT_MODIFICATION, its transaction and audit number rolled back")
-    void concurrentRegistrationsAtTheLimitRegisterOnlyOne(Scenario s) throws Exception {
-        OAuthAdminService admin = s.bean(OAuthAdminService.class);
-        OAuthClientRepository clients = s.bean(OAuthClientRepository.class);
-        JdbcClient jdbc = s.ctx().jdbc();
+    void concurrentRegistrationsAtTheLimitRegisterOnlyOne(LedgerAppContext ctx) throws Exception {
+        OAuthAdminService admin = ctx.bean(OAuthAdminService.class);
+        OAuthClientRepository clients = ctx.bean(OAuthClientRepository.class);
+        JdbcClient jdbc = ctx.jdbc();
         int limit = Math.toIntExact(clients.countLiveDynamic() + 1);
         String name = "Race Client " + UUID.randomUUID();
 
-        HeldTransaction<Integer> counterHold = HeldTransaction.start(s.ctx(), () -> jdbc
+        HeldTransaction<Integer> counterHold = HeldTransaction.start(ctx, () -> jdbc
                 .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
         int holder = counterHold.awaitHeld();
         long counterBefore = auditCounter(jdbc);
@@ -158,10 +158,10 @@ class OAuthDynamicRegistrationTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8426")
     @Test
     @DisplayName("OAS-11: the OAuth cleanup removes, in as many batches as it needs, the dynamic clients registered before the retention cutoff that have no code or family, and keeps a manual client and a recent dynamic one")
-    void cleanupRemovesUnusedDynamicClients(Scenario s) {
-        OAuthAdminService admin = s.bean(OAuthAdminService.class);
-        OAuthPruner pruner = s.bean(OAuthPruner.class);
-        TestClock clock = s.bean(TestClock.class);
+    void cleanupRemovesUnusedDynamicClients(LedgerAppContext ctx) {
+        OAuthAdminService admin = ctx.bean(OAuthAdminService.class);
+        OAuthPruner pruner = ctx.bean(OAuthPruner.class);
+        TestClock clock = ctx.bean(TestClock.class);
         String name = "Unused Client " + UUID.randomUUID();
 
         String unusedOne = registered(admin.registerDynamicClient(request(name), Integer.MAX_VALUE));

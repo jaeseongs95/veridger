@@ -140,7 +140,10 @@ class TestManifestIngestTest {
     void aLargeManifestComesAsAFile(Scenario s) {
         enable(s);
         String author = s.actorWith("test_sync");
-        List<String> lines = new ArrayList<>(IntStream.rangeClosed(1, 250).mapToObj(i -> linked(s, "acme::c" + i)).toList());
+        List<String> names = IntStream.rangeClosed(1, 250).mapToObj(i -> "acme::c" + i).toList();
+        List<String> cases = TestRuns.newCases(s, names);
+        List<String> lines = new ArrayList<>(IntStream.range(0, names.size())
+                .mapToObj(i -> testLine(names.get(i), cases.get(i))).toList());
         lines.add(testLine("acme::bare"));
         lines.add(linked(s, "acme::off").replace("\"framework\":\"junit\"}", "\"framework\":\"junit\",\"disabled\":true}"));
         byte[] bytes = manifest(lines);

@@ -12,9 +12,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
@@ -22,7 +23,8 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
-import org.veridger.admin.support.HeadlessBrowser;
+import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -43,7 +45,6 @@ import org.veridger.application.write.TestSyncService;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * the tables of the admin lists in a real browser engine. A word of a heading or of a cell (letters only,
@@ -55,11 +56,10 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @AdminTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class TableWordWrapScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.GRIDS, StaticAssets.MODULES);
-    private static final Pattern RESULTS = Pattern.compile("<pre id=\"wrap-results\">(.*?)</pre>", Pattern.DOTALL);
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String LONG_TOKEN = "https://example.org/" + "a1b2c3d4e5f6".repeat(12);
 
     private static final String BEFORE = """
@@ -143,8 +143,18 @@ class TableWordWrapScriptTest {
     @Autowired
     private TestSyncService testSync;
 
-    @TempDir
-    private Path work;
+    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    private final Path work;
+    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser browser;
+
+    TableWordWrapScriptTest(@TempDir Path work) throws Exception {
+        this.work = work;
+        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
+        Files.writeString(work.resolve("before.js"), BEFORE);
+        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
+    }
 
     /** A project with ordinary long words in each list and a long token in the texts that may hold one. */
     private Seeded project() {
@@ -201,11 +211,11 @@ class TableWordWrapScriptTest {
     @Test
     @DisplayName("at 1440 x 900 and 1024 x 768 no word of a heading or a cell of an admin list table is cut inside, no cell content reaches out of its cell, the tables stay inside the page and at 1440 no list table scrolls sideways")
     void wordsAreWholeOnDesktopAndTablet() throws Exception {
-        Seeded project = project();
+        Map<String, String> pages = rendered(pages(project()));
         List<String> failures = new ArrayList<>();
         for (int[] size : List.of(new int[] {1440, 900}, new int[] {1024, 768})) {
-            for (String page : pages(project)) {
-                JsonNode result = run(page, size[0], size[1]);
+            for (String page : pages.keySet()) {
+                JsonNode result = run(page, pages.get(page), size[0], size[1]);
                 String where = page + " at " + size[0];
                 assertThat(result.get("tables").asInt()).as("tables of %s", where).isPositive();
                 assertThat(result.get("tabulatorGrids").asInt()).as("Tabulator grids of %s", where).isPositive();
@@ -229,10 +239,11 @@ class TableWordWrapScriptTest {
     void tablesFitAPhoneAndAZoomedLaptop() throws Exception {
         Seeded project = project();
         List<String> failures = new ArrayList<>();
-        for (String page : List.of("/criteria?project=" + project.project(), "/history?project=" + project.project(),
-                "/issues?project=" + project.project())) {
+        Map<String, String> pages = rendered(List.of("/criteria?project=" + project.project(),
+                "/history?project=" + project.project(), "/issues?project=" + project.project()));
+        for (String page : pages.keySet()) {
             for (int[] size : List.of(new int[] {390, 844}, new int[] {640, 400})) {
-                JsonNode result = run(page, size[0], size[1]);
+                JsonNode result = run(page, pages.get(page), size[0], size[1]);
                 String where = page + " at " + size[0];
                 texts(result.get("split")).forEach(word -> failures.add(where + ": cut word '" + word + "'"));
                 if (result.get("pageWider").asBoolean() || result.get("framesWider").asInt() > 0) {
@@ -244,14 +255,20 @@ class TableWordWrapScriptTest {
         assertThat(failures).isEmpty();
     }
 
-    private JsonNode run(String uri, int width, int height) throws Exception {
+    /** The pages as the server answers them, by address; the answer is the same for every size of the window. */
+    private Map<String, String> rendered(List<String> uris) throws Exception {
         Browser owner = Browser.signedIn(mvc);
-        String html = owner.perform(owner.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        Path dir = Files.createTempDirectory(work, "page");
-        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
-        Files.writeString(dir.resolve("before.js"), BEFORE);
-        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
+        Map<String, String> pages = new LinkedHashMap<>();
+        for (String uri : uris) {
+            pages.put(uri, owner.perform(owner.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
+                    .getContentAsString());
+        }
+        return pages;
+    }
+
+    /** Opens the page {@code html} of {@code uri} anew in a frame of the given size and measures its tables. */
+    private JsonNode run(String uri, String html, int width, int height) throws Exception {
+        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
                 + "if (document.documentElement.dataset.vgGridsReady === \"false\") {\n"
                 + "  await new Promise((done) => document.addEventListener(\"veridger:grids-ready\", done, { once: true }));\n"
                 + "}\n"
@@ -265,15 +282,15 @@ class TableWordWrapScriptTest {
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        Files.writeString(dir.resolve("page.html"), page);
-        Path file = dir.resolve("host.html");
+        Files.writeString(work.resolve("page.html"), page);
+        Path file = work.resolve("host.html");
         Files.writeString(file, """
                 <!DOCTYPE html>
                 <html><head><meta charset="utf-8"><script src="host.js"></script></head><body style="margin:0">
                 <iframe src="page.html" style="display:block;border:0;width:%dpx;height:%dpx"></iframe>
                 </body></html>
                 """.formatted(width, height));
-        Files.writeString(dir.resolve("host.js"), """
+        Files.writeString(work.resolve("host.js"), """
                 "use strict";
                 window.addEventListener("message", (event) => {
                   const out = document.createElement("pre");
@@ -282,12 +299,7 @@ class TableWordWrapScriptTest {
                   document.body.appendChild(out);
                 });
                 """);
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, file.toUri().toString(), "1500,1000", 5000);
-        JsonNode results = JSON.readTree(dump.results(RESULTS, uri));
-        assertThat(results.path("scenarioError").isMissingNode()).as("the scenario of %s ran to its end: %s", uri,
-                results.path("scenarioError")).isTrue();
-        assertThat(texts(results.get("pageErrors"))).as("errors of the scripts of %s", uri).isEmpty();
-        return results;
+        return ScenarioResults.of(browser, file, "wrap-results", "the scenario of " + uri, 1500, 1000);
     }
 
     private static List<String> texts(JsonNode array) {

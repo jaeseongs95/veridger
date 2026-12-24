@@ -86,10 +86,10 @@ class OAuthConcurrencyTest {
     @Test
     @DisplayName("OAP-11: a client revocation that runs while a code exchange of the client is under way leaves no live family: the revocation waits for the exchange and revokes the family it made")
     void revocationDuringExchangeRevokesTheNewFamily(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.Approved approved = OAuthFlows.approved(s, keys, REDIRECT, null);
+        OAuthFlows.Approved approved = OAuthFlows.approved(s.ctx(), keys, REDIRECT, null);
 
-        HeldTransaction.Met<TokenOutcome, Integer> met = OAuthFlows.holdCode(s, approved.code()).commitBeforeBoth(
-                () -> approved.exchange(s, null),
+        HeldTransaction.Met<TokenOutcome, Integer> met = OAuthFlows.holdCode(s.ctx(), approved.code()).commitBeforeBoth(
+                () -> approved.exchange(s.ctx(), null),
                 () -> s.bean(OAuthAdminService.class).revokeClient(approved.clientId(), OAuthFlows.OWNER));
 
         TokenOutcome exchanged = met.first();
@@ -105,13 +105,13 @@ class OAuthConcurrencyTest {
     @Test
     @DisplayName("OAP-11: a code exchange that starts while a client revocation is under way waits for it and is refused as invalid_client; its code stays unused and no family is made")
     void exchangeDuringRevocationIsRefused(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.Connection existing = OAuthFlows.connected(s, keys, REDIRECT);
+        OAuthFlows.Connection existing = OAuthFlows.connected(s.ctx(), keys, REDIRECT);
         String clientId = existing.clientId();
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
+        String code = OAuthFlows.approvedCode(s.ctx(), OAuthFlows.query(clientId, REDIRECT, null));
 
-        HeldTransaction.Met<Integer, TokenOutcome> met = OAuthFlows.holdFamily(s, existing.familyId()).commitBeforeBoth(
+        HeldTransaction.Met<Integer, TokenOutcome> met = OAuthFlows.holdFamily(s.ctx(), existing.familyId()).commitBeforeBoth(
                 () -> s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER),
-                () -> OAuthFlows.exchange(s, clientId, code, REDIRECT, OAuthFlows.VERIFIER, null));
+                () -> OAuthFlows.exchange(s.ctx(), clientId, code, REDIRECT, OAuthFlows.VERIFIER, null));
 
         assertThat(met.first()).isEqualTo(1);
         assertThat(met.second()).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT));
@@ -125,15 +125,15 @@ class OAuthConcurrencyTest {
     @Test
     @DisplayName("OAP-12: the pruning and the revocation of every family of a client lock the shared family rows in one order and never deadlock, even when the database reads the rows of one by their ids and of the other by their expiry")
     void pruneAndClientRevocationNeverDeadlock(Scenario s) throws Exception {
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        String clientId = OAuthFlows.publicClient(s.ctx(), REDIRECT);
         OAuthTokenRepository families = s.bean(OAuthTokenRepository.class);
-        OAuthFlows.ExpiredFamilies expired = OAuthFlows.ExpiredFamilies.insert(s, clientId);
+        OAuthFlows.ExpiredFamilies expired = OAuthFlows.ExpiredFamilies.insert(s.ctx(), clientId);
 
         // index plans: the pruning reads the rows by their id (primary key), the revocation by their expiry
-        HeldTransaction.Met<OAuthTokenRepository.PruneResult, Integer> met = OAuthFlows.holdFamily(s, expired.middle())
+        HeldTransaction.Met<OAuthTokenRepository.PruneResult, Integer> met = OAuthFlows.holdFamily(s.ctx(), expired.middle())
                 .commitBeforeBoth(
-                        () -> OAuthFlows.withIndexPlans(s, () -> families.pruneExpiredAndRevoked(expired.cutoff(), 200)),
-                        () -> OAuthFlows.withIndexPlans(s, () -> s.bean(OAuthAdminService.class)
+                        () -> OAuthFlows.withIndexPlans(s.ctx(), () -> families.pruneExpiredAndRevoked(expired.cutoff(), 200)),
+                        () -> OAuthFlows.withIndexPlans(s.ctx(), () -> s.bean(OAuthAdminService.class)
                                 .revokeClient(clientId, OAuthFlows.OWNER)));
 
         assertThat(met.first().deletedFamilies()).isEqualTo(3);
@@ -145,7 +145,7 @@ class OAuthConcurrencyTest {
     @Test
     @DisplayName("OAP-18: pruning locks and re-verifies each oauth_token_family row before deleting child refresh tokens so a concurrent revocation entering the retention window preserves both family and refresh tokens")
     void pruneConcurrentWithRevocationPreservesFamilyAndRefreshTokens(Scenario s) throws Exception {
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        String clientId = OAuthFlows.publicClient(s.ctx(), REDIRECT);
         OAuthTokenRepository families = s.bean(OAuthTokenRepository.class);
         String familyId = "r" + UUID.randomUUID().toString().substring(1);
         Instant longAgo = Instant.parse("2000-06-01T00:00:00Z");
@@ -180,8 +180,8 @@ class OAuthConcurrencyTest {
     @Test
     @DisplayName("OAP-19: multi-project OAuth consent closes every expired session_grant that was never revoked across all projects before acquiring Counter.SESSION_GRANT so id_counter is never held while waiting for a later project's grant row")
     void consentApproveAcquiresAllSessionGrantLocksBeforeCounter(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        OAuthFlows.installKey(s.ctx(), keys);
+        String clientId = OAuthFlows.publicClient(s.ctx(), REDIRECT);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         String projectA = s.projectId();
         String projectB = s.otherProject();
@@ -222,7 +222,7 @@ class OAuthConcurrencyTest {
     @Test
     @DisplayName("refresh token exchange acquires the parent token family lock before rotating the child refresh token so concurrent pruning and refresh never invert locks or deadlock")
     void refreshAndPruneShareFamilyBeforeTokenLockOrder(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.Connection connection = OAuthFlows.connected(s, keys, REDIRECT);
+        OAuthFlows.Connection connection = OAuthFlows.connected(s.ctx(), keys, REDIRECT);
         String familyId = connection.familyId();
         String refreshToken = Objects.requireNonNull(connection.issued().refreshToken());
         String tokenHash = Sha256.ofText(refreshToken).hex();
@@ -230,9 +230,10 @@ class OAuthConcurrencyTest {
         Instant futureCutoff = s.bean(TestClock.class).instant().plus(Duration.ofDays(60));
 
         // Hold the family row while a refresh starts; refresh must wait on the family without holding the refresh token.
-        HeldTransaction<Integer> pruning = OAuthFlows.holdFamily(s, familyId);
+        HeldTransaction<Integer> pruning = OAuthFlows.holdFamily(s.ctx(), familyId);
         int holder = pruning.awaitHeld();
-        Future<TokenOutcome> refresh = Parallel.start(() -> OAuthFlows.refresh(s, connection.clientId(), refreshToken, null));
+        Future<TokenOutcome> refresh = Parallel.start(
+                () -> OAuthFlows.refresh(s.ctx(), connection.clientId(), refreshToken, null));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
 
         boolean tokenUnlockedWhileRefreshWaitsOnFamily = s.ctx().tx(() -> !s.ctx().jdbc()

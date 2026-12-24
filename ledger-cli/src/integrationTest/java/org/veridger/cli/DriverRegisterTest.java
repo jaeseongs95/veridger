@@ -43,6 +43,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.cli.support.CliExtension.OpenCli;
 
 /**
  * CLI-014 (the CLI part of DRV-001 to DRV-005, DRV-017, DRV-020, DRV-023) and CLI-043: {@code driver-register}. The checks are
@@ -96,6 +97,15 @@ class DriverRegisterTest {
                 "--class=" + className);
     }
 
+    private static Outcome register(OpenCli program, RecordingOutput output, String jarPath, String className) {
+        return program.run(output, "driver-register", "--jar=" + jarPath, "--class=" + className);
+    }
+
+    /** The program with the settings of the driver, for a test of more than one registration. */
+    private OpenCli open(Cli cli) {
+        return configured(cli, databaseUrl()).open(root.resolve("secrets"));
+    }
+
     private static String sha256(Path path) throws IOException, NoSuchAlgorithmException {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)));
     }
@@ -134,20 +144,22 @@ class DriverRegisterTest {
         Path outside = OwnerOnlyFiles.copy(PostgresDriverJar.path(), OwnerOnlyFiles.restrict(
                 Files.createDirectories(root.resolve("outside"))).resolve("postgresql.jar"));
         Files.createDirectories(drivers.resolve("sub"));
-        for (String path : List.of(drivers.resolve("missing.jar").toString(), drivers.toString(), "postgresql.jar",
-                outside.toString(), drivers.resolve("..").resolve("outside").resolve("postgresql.jar").toString())) {
-            Outcome result = register(cli, new RecordingOutput(), path, DRIVER);
+        try (OpenCli program = open(cli)) {
+            for (String path : List.of(drivers.resolve("missing.jar").toString(), drivers.toString(), "postgresql.jar",
+                    outside.toString(), drivers.resolve("..").resolve("outside").resolve("postgresql.jar").toString())) {
+                Outcome result = register(program, new RecordingOutput(), path, DRIVER);
 
-            assertThat(result.exitCode()).as(path).isEqualTo(ExitStatus.FAILURE.code());
-            assertThat(result.code()).as(path).contains(ErrorCode.DRIVER_INVALID);
-            assertThat(file).as(path).doesNotExist();
+                assertThat(result.exitCode()).as(path).isEqualTo(ExitStatus.FAILURE.code());
+                assertThat(result.code()).as(path).contains(ErrorCode.DRIVER_INVALID);
+                assertThat(file).as(path).doesNotExist();
+            }
+
+            Outcome inside = register(program, new RecordingOutput(),
+                    drivers.resolve("sub").resolve("..").resolve("postgresql.jar").toString(), DRIVER);
+
+            assertThat(inside.exitCode()).isZero();
+            assertThat(registered().orElseThrow().jar()).isEqualTo(jar.toString());
         }
-
-        Outcome inside = register(cli, new RecordingOutput(),
-                drivers.resolve("sub").resolve("..").resolve("postgresql.jar").toString(), DRIVER);
-
-        assertThat(inside.exitCode()).isZero();
-        assertThat(registered().orElseThrow().jar()).isEqualTo(jar.toString());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8965")
@@ -158,12 +170,14 @@ class DriverRegisterTest {
         Path text = OwnerOnlyFiles.write(drivers.resolve("text.jar"), "this is not a zip".getBytes(StandardCharsets.UTF_8));
         Path empty = OwnerOnlyFiles.write(drivers.resolve("empty.jar"), new byte[0]);
         Path truncated = OwnerOnlyFiles.write(drivers.resolve("truncated.jar"), Arrays.copyOf(whole, 1000));
-        for (Path bad : List.of(text, empty, truncated)) {
-            Outcome result = register(cli, new RecordingOutput(), bad.toString(), DRIVER);
+        try (OpenCli program = open(cli)) {
+            for (Path bad : List.of(text, empty, truncated)) {
+                Outcome result = register(program, new RecordingOutput(), bad.toString(), DRIVER);
 
-            assertThat(result.exitCode()).as(bad.toString()).isEqualTo(ExitStatus.FAILURE.code());
-            assertThat(result.code()).as(bad.toString()).contains(ErrorCode.DRIVER_INVALID);
-            assertThat(file).as(bad.toString()).doesNotExist();
+                assertThat(result.exitCode()).as(bad.toString()).isEqualTo(ExitStatus.FAILURE.code());
+                assertThat(result.code()).as(bad.toString()).contains(ErrorCode.DRIVER_INVALID);
+                assertThat(file).as(bad.toString()).doesNotExist();
+            }
         }
     }
 
@@ -213,13 +227,15 @@ class DriverRegisterTest {
     @Test
     @DisplayName("CLI-014/DRV-023 a refused registration leaves an existing valid registration byte-identical")
     void aRefusalLeavesTheFileAsItWas(Cli cli) throws Exception {
-        assertThat(register(cli, new RecordingOutput(), jar.toString(), DRIVER).exitCode()).isZero();
-        byte[] before = Files.readAllBytes(file);
+        try (OpenCli program = open(cli)) {
+            assertThat(register(program, new RecordingOutput(), jar.toString(), DRIVER).exitCode()).isZero();
+            byte[] before = Files.readAllBytes(file);
 
-        Outcome result = register(cli, new RecordingOutput(), jar.toString(), PostgresDriverJar.MISSING_CLASS);
+            Outcome result = register(program, new RecordingOutput(), jar.toString(), PostgresDriverJar.MISSING_CLASS);
 
-        assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
-        assertThat(Files.readAllBytes(file)).isEqualTo(before);
+            assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+            assertThat(Files.readAllBytes(file)).isEqualTo(before);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8969")
@@ -227,14 +243,16 @@ class DriverRegisterTest {
     @DisplayName("CLI-014/DRV-020 a second registration replaces the first (no temporary file is left in the directory of the registration)")
     void aSecondRegistrationReplacesTheFirst(Cli cli) throws Exception {
         Path other = OwnerOnlyFiles.copy(PostgresDriverJar.path(), drivers.resolve("postgresql-copy.jar")).toRealPath();
-        assertThat(register(cli, new RecordingOutput(), jar.toString(), DRIVER).exitCode()).isZero();
+        try (OpenCli program = open(cli)) {
+            assertThat(register(program, new RecordingOutput(), jar.toString(), DRIVER).exitCode()).isZero();
 
-        Outcome second = register(cli, new RecordingOutput(), other.toString(), DRIVER);
+            Outcome second = register(program, new RecordingOutput(), other.toString(), DRIVER);
 
-        assertThat(second.exitCode()).isZero();
-        assertThat(registered().orElseThrow().jar()).isEqualTo(other.toString());
-        try (var entries = Files.list(file.getParent())) {
-            assertThat(entries.toList()).containsExactly(file);
+            assertThat(second.exitCode()).isZero();
+            assertThat(registered().orElseThrow().jar()).isEqualTo(other.toString());
+            try (var entries = Files.list(file.getParent())) {
+                assertThat(entries.toList()).containsExactly(file);
+            }
         }
     }
 
