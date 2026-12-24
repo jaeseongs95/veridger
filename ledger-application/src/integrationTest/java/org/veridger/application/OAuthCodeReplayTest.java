@@ -15,8 +15,8 @@ import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthRevocationReason;
@@ -36,33 +36,33 @@ class OAuthCodeReplayTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8403")
     @Test
     @DisplayName("OAP-06: a replay of a used code by another client or without the verifier is refused and revokes nothing; the client's own replay with the verifier revokes the family")
-    void replayRevokesOnlyForTheAuthenticatedOwnerOfTheCode(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        OAuthTokenService tokenService = s.bean(OAuthTokenService.class);
-        OAuthTokenRepository families = s.bean(OAuthTokenRepository.class);
-        String owner = OAuthFlows.publicClient(s, REDIRECT);
-        String other = OAuthFlows.publicClient(s, REDIRECT);
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(owner, REDIRECT, null));
-        TokenOutcome.Issued issued = (TokenOutcome.Issued) OAuthFlows.exchange(s, owner, code, REDIRECT,
+    void replayRevokesOnlyForTheAuthenticatedOwnerOfTheCode(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthFlows.installKey(ctx, keys);
+        OAuthTokenService tokenService = ctx.bean(OAuthTokenService.class);
+        OAuthTokenRepository families = ctx.bean(OAuthTokenRepository.class);
+        String owner = OAuthFlows.publicClient(ctx, REDIRECT);
+        String other = OAuthFlows.publicClient(ctx, REDIRECT);
+        String code = OAuthFlows.approvedCode(ctx, OAuthFlows.query(owner, REDIRECT, null));
+        TokenOutcome.Issued issued = (TokenOutcome.Issued) OAuthFlows.exchange(ctx, owner, code, REDIRECT,
                 OAuthFlows.VERIFIER, null);
         AuthenticatedOAuthCaller caller = tokenService.authenticateAccessToken(issued.accessToken(),
                 OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI).orElseThrow();
 
         TokenOutcome.Rejected refused = new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
-        assertThat(OAuthFlows.exchange(s, other, code, REDIRECT, OAuthFlows.VERIFIER, null))
+        assertThat(OAuthFlows.exchange(ctx, other, code, REDIRECT, OAuthFlows.VERIFIER, null))
                 .as("another client with the right verifier").isEqualTo(refused);
-        assertThat(OAuthFlows.exchange(s, other, code, REDIRECT, OTHER_VERIFIER, null))
+        assertThat(OAuthFlows.exchange(ctx, other, code, REDIRECT, OTHER_VERIFIER, null))
                 .as("another client with another verifier").isEqualTo(refused);
-        assertThat(OAuthFlows.exchange(s, owner, code, REDIRECT, OTHER_VERIFIER, null))
+        assertThat(OAuthFlows.exchange(ctx, owner, code, REDIRECT, OTHER_VERIFIER, null))
                 .as("the client without its verifier").isEqualTo(refused);
         OAuthTokenFamily untouched = families.findFamily(caller.familyId()).orElseThrow();
         assertThat(untouched.revokedAt()).isNull();
         assertThat(tokenService.authenticateAccessToken(issued.accessToken(), OAuthFlows.ISSUER,
                 OAuthFlows.RESOURCE_URI)).isPresent();
-        assertThat(OAuthFlows.refresh(s, owner, Objects.requireNonNull(issued.refreshToken()), null))
+        assertThat(OAuthFlows.refresh(ctx, owner, Objects.requireNonNull(issued.refreshToken()), null))
                 .isInstanceOf(TokenOutcome.Issued.class);
 
-        assertThat(OAuthFlows.exchange(s, owner, code, REDIRECT, OAuthFlows.VERIFIER, null))
+        assertThat(OAuthFlows.exchange(ctx, owner, code, REDIRECT, OAuthFlows.VERIFIER, null))
                 .as("the client's own replay with its verifier").isEqualTo(refused);
         OAuthTokenFamily revoked = families.findFamily(caller.familyId()).orElseThrow();
         assertThat(revoked.revokedAt()).isNotNull();
@@ -74,17 +74,17 @@ class OAuthCodeReplayTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8404")
     @Test
     @DisplayName("OAP-06: a first exchange by another client, or with a wrong verifier, is refused and leaves the code usable by its client")
-    void refusedFirstExchangeLeavesTheCode(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        String owner = OAuthFlows.publicClient(s, REDIRECT);
-        String other = OAuthFlows.publicClient(s, REDIRECT);
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(owner, REDIRECT, null));
+    void refusedFirstExchangeLeavesTheCode(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthFlows.installKey(ctx, keys);
+        String owner = OAuthFlows.publicClient(ctx, REDIRECT);
+        String other = OAuthFlows.publicClient(ctx, REDIRECT);
+        String code = OAuthFlows.approvedCode(ctx, OAuthFlows.query(owner, REDIRECT, null));
         TokenOutcome.Rejected refused = new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
-        assertThat(OAuthFlows.exchange(s, other, code, REDIRECT, OAuthFlows.VERIFIER, null)).isEqualTo(refused);
-        assertThat(OAuthFlows.exchange(s, owner, code, REDIRECT, OTHER_VERIFIER, null)).isEqualTo(refused);
-        assertThat(OAuthFlows.exchange(s, owner, code, "https://client.example.test/other", OAuthFlows.VERIFIER,
+        assertThat(OAuthFlows.exchange(ctx, other, code, REDIRECT, OAuthFlows.VERIFIER, null)).isEqualTo(refused);
+        assertThat(OAuthFlows.exchange(ctx, owner, code, REDIRECT, OTHER_VERIFIER, null)).isEqualTo(refused);
+        assertThat(OAuthFlows.exchange(ctx, owner, code, "https://client.example.test/other", OAuthFlows.VERIFIER,
                 null)).isEqualTo(refused);
-        assertThat(OAuthFlows.exchange(s, owner, code, REDIRECT, OAuthFlows.VERIFIER, null))
+        assertThat(OAuthFlows.exchange(ctx, owner, code, REDIRECT, OAuthFlows.VERIFIER, null))
                 .isInstanceOf(TokenOutcome.Issued.class);
     }
 }

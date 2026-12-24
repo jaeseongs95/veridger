@@ -18,15 +18,9 @@ import org.veridger.application.attachment.AttachmentMaintenanceService.StoredPa
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.Scenario;
-import org.veridger.database.repository.AttachmentFileRepository;
-import org.veridger.database.repository.AttachmentRepository;
-import org.veridger.database.repository.AttachmentStorageRepository;
-import org.veridger.domain.model.Attachment;
-import org.veridger.domain.model.AttachmentFile;
-import org.veridger.domain.model.AttachmentStorage;
+import org.veridger.database.time.UtcTime;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
-import org.veridger.domain.value.StorageKey;
 import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -54,25 +48,23 @@ class AttachmentCheckPagingTest {
 
     /** Inserts the bundles once per context. Bundle i: no file row when i % 3 is 0, a file and no copy when 1, a file and a copy (the second one rekeyed) when 2. */
     private static void insertBundles(LedgerAppContext ctx) {
-        AttachmentRepository attachments = ctx.bean(AttachmentRepository.class);
-        AttachmentFileRepository files = ctx.bean(AttachmentFileRepository.class);
-        AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);
-        if (attachments.findById(id(0)).isPresent()) {
-            return;
-        }
-        ctx.tx(() -> {
-            for (int i = 0; i < BUNDLES; i++) {
-                attachments.insert(new Attachment(id(i), AUTHOR, T0.plusSeconds(BUNDLES - i)));
-                if (i % 3 != 0) {
-                    files.insert(new AttachmentFile(id(i), 0, "a.txt", "text/plain", 10L, SHA));
-                }
-                if (i % 3 == 2) {
-                    storages.insert(new AttachmentStorage(id(i), 0, 0, StorageKey.of(String.format("e%031x", i)), "k1", T0));
-                    storages.insert(new AttachmentStorage(id(i), 0, 1, StorageKey.of(String.format("f%031x", i)), "k2", T0));
-                }
-            }
-            return Boolean.TRUE;
-        });
+        ctx.once("paging-bundles", Integer.class, () -> ctx.tx(() -> {
+            String bundles = " FROM (SELECT i, 'eeeeeeee-0000-0000-0000-' || lpad(CAST(i AS TEXT), 12, '0') AS id "
+                    + "FROM generate_series(0, :last) AS i) AS b ";
+            write(ctx, "INSERT INTO attachment (id, created_by, created_at) SELECT id, :author, "
+                    + "CAST(:start AS TIMESTAMP) + make_interval(secs => :last + 1 - i)" + bundles);
+            write(ctx, "INSERT INTO attachment_file (attachment_id, seq, file_name, media_type, size_bytes, content_sha256) "
+                    + "SELECT id, 0, 'a.txt', 'text/plain', 10, :sha" + bundles + "WHERE i % 3 <> 0");
+            return write(ctx, "INSERT INTO attachment_storage (attachment_id, seq, rev, storage_key, key_id, created_at) "
+                    + "SELECT id, 0, rev, CASE rev WHEN 0 THEN 'e' ELSE 'f' END || lpad(to_hex(i), 31, '0'), "
+                    + "CASE rev WHEN 0 THEN 'k1' ELSE 'k2' END, CAST(:start AS TIMESTAMP)" + bundles
+                    + "CROSS JOIN generate_series(0, 1) AS rev WHERE i % 3 = 2");
+        }));
+    }
+
+    private static int write(LedgerAppContext ctx, String sql) {
+        return ctx.jdbc().sql(sql).param("last", BUNDLES - 1).param("author", AUTHOR.value()).param("sha", SHA.hex())
+                .param("start", UtcTime.toDb(T0)).update();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8011")

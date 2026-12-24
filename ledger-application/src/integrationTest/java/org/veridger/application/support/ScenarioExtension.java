@@ -3,6 +3,7 @@
 package org.veridger.application.support;
 
 import org.jspecify.annotations.NullMarked;
+import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolutionException;
@@ -13,10 +14,17 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /**
  * JUnit extension of {@link LedgerServiceTest}. It hands the {@link LedgerAppContext} of the Spring test context of
- * the class and a new {@link Scenario} (a project of its own) to a test method as parameters.
+ * the class and a new {@link Scenario} (a project of its own) to a test method as parameters. A test of what belongs to no
+ * project takes the context alone: before every test the clock is at its start and the host key is registered
+ * ({@link LedgerAppContext#ready}), with a scenario or without one.
  */
 @NullMarked
-public final class ScenarioExtension implements ParameterResolver {
+public final class ScenarioExtension implements BeforeEachCallback, ParameterResolver {
+
+    @Override
+    public void beforeEach(ExtensionContext context) {
+        new LedgerAppContext(SpringExtension.getApplicationContext(context)).ready();
+    }
 
     @Override
     public boolean supportsParameter(ParameterContext parameter, ExtensionContext context) {

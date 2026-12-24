@@ -23,9 +23,9 @@ import org.veridger.application.admin.AdminSessionService.IssuedSession;
 import org.veridger.application.admin.AdminSessionService.RestoreStatus;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
 import org.veridger.application.support.HeldTransaction;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
-import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
@@ -52,25 +52,27 @@ class SignInChangeSweepTest {
     private static final SignInBinding OIDC = new SignInBinding(AdminSignInMethod.OIDC, "sha256$" + "0d".repeat(32));
 
     @AfterEach
-    void revokeEverySession(Scenario s) {
-        s.bean(AdminSessionService.class).revokeAll(OWNER);
+    void revokeEverySession(LedgerAppContext ctx) {
+        // the sessions end at the start of the clock, wherever the test has put it
+        ctx.clock().set(TestClock.START);
+        ctx.bean(AdminSessionService.class).revokeAll(OWNER);
     }
 
-    private static AdminSessionService sessions(Scenario s) {
-        return s.bean(AdminSessionService.class);
+    private static AdminSessionService sessions(LedgerAppContext ctx) {
+        return ctx.bean(AdminSessionService.class);
     }
 
-    private static IssuedSession family(Scenario s, OwnerIdentity owner, SignInBinding signIn) {
-        return sessions(s).createSession(owner, "owner", signIn, CLIENT);
+    private static IssuedSession family(LedgerAppContext ctx, OwnerIdentity owner, SignInBinding signIn) {
+        return sessions(ctx).createSession(owner, "owner", signIn, CLIENT);
     }
 
-    private static FamilyRow row(Scenario s, String familyId) {
-        return s.bean(AdminSessionRepository.class).findFamily(familyId).orElseThrow();
+    private static FamilyRow row(LedgerAppContext ctx, String familyId) {
+        return ctx.bean(AdminSessionRepository.class).findFamily(familyId).orElseThrow();
     }
 
     /** The {@code SIGN_IN_CHANGED} audit rows written after {@code afterId}, as {@code actor|subject|detail}. */
-    private static List<String> auditAfter(Scenario s, long afterId) {
-        List<@Nullable String> rows = s.ctx().jdbc()
+    private static List<String> auditAfter(LedgerAppContext ctx, long afterId) {
+        List<@Nullable String> rows = ctx.jdbc()
                 .sql("SELECT actor || '|' || subject || '|' || COALESCE(detail, '') FROM owner_audit "
                 + "WHERE id > :after AND operation = :operation ORDER BY id").param("after", afterId)
                 .param("operation", "SIGN_IN_CHANGED").query(String.class).list();
@@ -81,72 +83,72 @@ class SignInChangeSweepTest {
         return out;
     }
 
-    private static long lastAuditId(Scenario s) {
-        return s.ctx().jdbc().sql("SELECT COALESCE(MAX(id), 0) FROM owner_audit").query(Long.class).single();
+    private static long lastAuditId(LedgerAppContext ctx) {
+        return ctx.jdbc().sql("SELECT COALESCE(MAX(id), 0) FROM owner_audit").query(Long.class).single();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8714")
     @Test
     @DisplayName("FUP-06: with the admin token sign-in configured, the families of an earlier token, of OpenID Connect, of a passkey and a token family without a binding are revoked as SIGN_IN_CHANGED by the server in one operation with one audit row, and leave the list of active sessions; the family of the current token, an expired family and a revoked one are left as they are; a second run revokes nothing and writes no row")
-    void fup06_familiesOfAnotherSignInAreRevokedOnceWithOneAuditRow(Scenario s) {
-        AdminSessionService service = sessions(s);
+    void fup06_familiesOfAnotherSignInAreRevokedOnceWithOneAuditRow(LedgerAppContext ctx) {
+        AdminSessionService service = sessions(ctx);
         service.revokeAll(OWNER);
         // the expired family is made at the time of the test, and the clock then moves past its end: a family made earlier
         // would be older than what the pruning test of the shared schema expects to find
-        TestClock clock = s.bean(TestClock.class);
-        String expired = family(s, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId();
+        TestClock clock = ctx.bean(TestClock.class);
+        String expired = family(ctx, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId();
         Instant now = clock.instant().plus(Duration.ofDays(1)).plus(Duration.ofMinutes(1));
         clock.set(now);
-        String alreadyRevoked = family(s, OWNER, SignInBinding.ofPasskey()).familyId();
+        String alreadyRevoked = family(ctx, OWNER, SignInBinding.ofPasskey()).familyId();
         service.revokeOnLogout(alreadyRevoked, null);
-        String current = family(s, OwnerIdentity.of("token:owner"), CURRENT_TOKEN).familyId();
+        String current = family(ctx, OwnerIdentity.of("token:owner"), CURRENT_TOKEN).familyId();
         List<String> other = List.of(
-                family(s, OwnerIdentity.of("token:owner"), EARLIER_TOKEN).familyId(),
-                family(s, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId(),
-                family(s, OWNER, SignInBinding.ofPasskey()).familyId(),
-                family(s, OwnerIdentity.of("token:owner"),
+                family(ctx, OwnerIdentity.of("token:owner"), EARLIER_TOKEN).familyId(),
+                family(ctx, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId(),
+                family(ctx, OWNER, SignInBinding.ofPasskey()).familyId(),
+                family(ctx, OwnerIdentity.of("token:owner"),
                         new SignInBinding(AdminSignInMethod.TOKEN, null)).familyId());
         assertThat(service.overview(null).activeSessions()).extracting(ActiveSessionView::familyId)
                 .containsExactlyInAnyOrder(current, other.get(0), other.get(1), other.get(2), other.get(3));
-        long before = lastAuditId(s);
+        long before = lastAuditId(ctx);
 
         assertThat(service.revokeFamiliesOfOtherSignIns(CURRENT_TOKEN)).isEqualTo(4);
 
         assertThat(other).allSatisfy(id -> {
-            FamilyRow family = row(s, id);
+            FamilyRow family = row(ctx, id);
             assertThat(family.revocationReason()).as(id).isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
             assertThat(family.revokedBy()).as(id).isEqualTo("system");
             assertThat(family.revokedAt()).as(id).isEqualTo(now);
         });
-        assertThat(row(s, current).revokedAt()).isNull();
-        assertThat(row(s, expired).revokedAt()).as("an expired family is not revoked").isNull();
-        assertThat(row(s, alreadyRevoked).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
+        assertThat(row(ctx, current).revokedAt()).isNull();
+        assertThat(row(ctx, expired).revokedAt()).as("an expired family is not revoked").isNull();
+        assertThat(row(ctx, alreadyRevoked).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
         assertThat(service.overview(null).activeSessions()).extracting(ActiveSessionView::familyId)
                 .containsExactly(current);
-        assertThat(auditAfter(s, before)).containsExactly("system|admin-session|revoked=4");
-        assertThat(lastAuditId(s)).as("no other audit row").isEqualTo(before + 1);
+        assertThat(auditAfter(ctx, before)).containsExactly("system|admin-session|revoked=4");
+        assertThat(lastAuditId(ctx)).as("no other audit row").isEqualTo(before + 1);
 
-        long afterFirst = lastAuditId(s);
+        long afterFirst = lastAuditId(ctx);
         assertThat(service.revokeFamiliesOfOtherSignIns(CURRENT_TOKEN)).isZero();
-        assertThat(lastAuditId(s)).as("a second run writes no row").isEqualTo(afterFirst);
-        assertThat(row(s, current).revokedAt()).isNull();
+        assertThat(lastAuditId(ctx)).as("a second run writes no row").isEqualTo(afterFirst);
+        assertThat(row(ctx, current).revokedAt()).isNull();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8715")
     @Test
     @DisplayName("FUP-07: the revocation of the families of another sign-in takes the audit counter first: while a second connection holds the counter it waits and holds no session family row; after the counter is let go it revokes them")
-    void fup07_theSweepTakesTheAuditCounterBeforeAnyFamilyRow(Scenario s) throws Exception {
-        sessions(s).revokeAll(OWNER);
+    void fup07_theSweepTakesTheAuditCounterBeforeAnyFamilyRow(LedgerAppContext ctx) throws Exception {
+        sessions(ctx).revokeAll(OWNER);
         List<String> families = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
-            families.add(family(s, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId());
+            families.add(family(ctx, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId());
         }
-        HeldTransaction<Integer> counter = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+        HeldTransaction<Integer> counter = HeldTransaction.start(ctx, () -> ctx.jdbc()
                 .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
         int holder = counter.awaitHeld();
-        Future<Integer> running = Parallel.start(() -> sessions(s).revokeFamiliesOfOtherSignIns(CURRENT_TOKEN));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-        List<@Nullable String> free = s.ctx().tx(() -> s.ctx().jdbc()
+        Future<Integer> running = Parallel.start(() -> sessions(ctx).revokeFamiliesOfOtherSignIns(CURRENT_TOKEN));
+        LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
+        List<@Nullable String> free = ctx.tx(() -> ctx.jdbc()
                 .sql("SELECT family_id FROM admin_session_family WHERE family_id IN (:ids) FOR UPDATE SKIP LOCKED")
                 .param("ids", families).query(String.class).list());
         counter.release();
@@ -154,65 +156,65 @@ class SignInChangeSweepTest {
         assertThat(free).as("no family row is held while the counter is waited for")
                 .containsExactlyInAnyOrderElementsOf(families);
         assertThat(running.get(60, TimeUnit.SECONDS)).isEqualTo(3);
-        assertThat(families).allSatisfy(id -> assertThat(row(s, id).revocationReason())
+        assertThat(families).allSatisfy(id -> assertThat(row(ctx, id).revocationReason())
                 .isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8716")
     @Test
     @DisplayName("FUP-13: a family that another transaction signs out while the server revokes it for a changed sign-in keeps the sign-out: the revocation at the start waits for its row and then neither revokes nor counts it (the audit row names only the one it revoked), and a restore that waits for it the same way is refused without an audit row")
-    void fup13_aFamilySignedOutMeanwhileIsNeitherRevokedNorRecorded(Scenario s) throws Exception {
-        AdminSessionService service = sessions(s);
+    void fup13_aFamilySignedOutMeanwhileIsNeitherRevokedNorRecorded(LedgerAppContext ctx) throws Exception {
+        AdminSessionService service = sessions(ctx);
         service.revokeAll(OWNER);
-        String signedOut = family(s, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId();
-        String other = family(s, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId();
-        long before = lastAuditId(s);
-        HeldTransaction<Boolean> signOut = HeldTransaction.start(s.ctx(), () -> s.bean(AdminSessionRepository.class)
-                .revokeFamily(signedOut, s.ctx().clock().instant(), "self", AdminSessionRevocationReason.LOGOUT));
+        String signedOut = family(ctx, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId();
+        String other = family(ctx, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId();
+        long before = lastAuditId(ctx);
+        HeldTransaction<Boolean> signOut = HeldTransaction.start(ctx, () -> ctx.bean(AdminSessionRepository.class)
+                .revokeFamily(signedOut, ctx.clock().instant(), "self", AdminSessionRevocationReason.LOGOUT));
         int holder = signOut.awaitHeld();
         Future<Integer> sweep = Parallel.start(() -> service.revokeFamiliesOfOtherSignIns(CURRENT_TOKEN));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
         assertThat(signOut.release()).isTrue();
 
         assertThat(sweep.get(60, TimeUnit.SECONDS)).isEqualTo(1);
-        assertThat(row(s, signedOut).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
-        assertThat(row(s, other).revocationReason()).isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
-        assertThat(auditAfter(s, before)).containsExactly("system|admin-session|revoked=1");
+        assertThat(row(ctx, signedOut).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
+        assertThat(row(ctx, other).revocationReason()).isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
+        assertThat(auditAfter(ctx, before)).containsExactly("system|admin-session|revoked=1");
 
-        IssuedSession earlier = family(s, OwnerIdentity.of("token:owner"), EARLIER_TOKEN);
-        long beforeRestore = lastAuditId(s);
-        HeldTransaction<Boolean> secondSignOut = HeldTransaction.start(s.ctx(), () -> s.bean(
-                AdminSessionRepository.class).revokeFamily(earlier.familyId(), s.ctx().clock().instant(), "self",
+        IssuedSession earlier = family(ctx, OwnerIdentity.of("token:owner"), EARLIER_TOKEN);
+        long beforeRestore = lastAuditId(ctx);
+        HeldTransaction<Boolean> secondSignOut = HeldTransaction.start(ctx, () -> ctx.bean(
+                AdminSessionRepository.class).revokeFamily(earlier.familyId(), ctx.clock().instant(), "self",
                         AdminSessionRevocationReason.LOGOUT));
         int secondHolder = secondSignOut.awaitHeld();
         Future<RestoreStatus> restore = Parallel.start(() -> service.restoreAndRotate(earlier.rawToken(), CLIENT,
                 CURRENT_TOKEN).status());
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), secondHolder);
+        LockWaits.awaitWaitingFor(ctx.jdbc(), secondHolder);
         assertThat(secondSignOut.release()).isTrue();
 
         assertThat(restore.get(60, TimeUnit.SECONDS)).isEqualTo(RestoreStatus.REJECTED);
-        assertThat(row(s, earlier.familyId()).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
-        assertThat(lastAuditId(s)).as("no audit row for a family the restore did not revoke").isEqualTo(beforeRestore);
+        assertThat(row(ctx, earlier.familyId()).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
+        assertThat(lastAuditId(ctx)).as("no audit row for a family the restore did not revoke").isEqualTo(beforeRestore);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8717")
     @Test
     @DisplayName("FUP-08: a family restored under a sign-in that no longer admits it is refused, revoked as SIGN_IN_CHANGED and recorded with one audit row of the server naming the family; a second restore of it writes no row")
-    void fup08_aRestoreThatRevokesForAChangedSignInIsAudited(Scenario s) {
-        AdminSessionService service = sessions(s);
-        IssuedSession earlier = family(s, OwnerIdentity.of("token:owner"), EARLIER_TOKEN);
-        long before = lastAuditId(s);
+    void fup08_aRestoreThatRevokesForAChangedSignInIsAudited(LedgerAppContext ctx) {
+        AdminSessionService service = sessions(ctx);
+        IssuedSession earlier = family(ctx, OwnerIdentity.of("token:owner"), EARLIER_TOKEN);
+        long before = lastAuditId(ctx);
 
         assertThat(service.restoreAndRotate(earlier.rawToken(), CLIENT, CURRENT_TOKEN).status())
                 .isEqualTo(RestoreStatus.REJECTED);
 
-        assertThat(row(s, earlier.familyId()).revocationReason())
+        assertThat(row(ctx, earlier.familyId()).revocationReason())
                 .isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
-        assertThat(auditAfter(s, before)).containsExactly(
+        assertThat(auditAfter(ctx, before)).containsExactly(
                 "system|" + earlier.familyId().substring(0, 8) + "|familyId=" + earlier.familyId());
-        long afterFirst = lastAuditId(s);
+        long afterFirst = lastAuditId(ctx);
         assertThat(service.restoreAndRotate(earlier.rawToken(), CLIENT, CURRENT_TOKEN).status())
                 .isEqualTo(RestoreStatus.REJECTED);
-        assertThat(lastAuditId(s)).isEqualTo(afterFirst);
+        assertThat(lastAuditId(ctx)).isEqualTo(afterFirst);
     }
 }

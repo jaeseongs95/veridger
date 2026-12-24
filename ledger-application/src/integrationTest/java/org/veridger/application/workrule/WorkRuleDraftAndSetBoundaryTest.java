@@ -17,8 +17,8 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
-import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.WorkRuleContext;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
@@ -60,7 +60,7 @@ import org.veridger.testing.TestOwners;
  * and delegated rule write operations.
  */
 @VeridgerKind("INT")
-@LedgerServiceTest
+@WorkRuleContext
 class WorkRuleDraftAndSetBoundaryTest {
 
     private static final String PUBLISH_REASON = "publish rules for draft and set boundary test";

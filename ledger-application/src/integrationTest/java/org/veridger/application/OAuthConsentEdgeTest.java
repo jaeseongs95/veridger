@@ -71,7 +71,7 @@ class OAuthConsentEdgeTest {
     @Test
     @DisplayName("OAP-17: a request without its parts, of another response type, with a malformed challenge, a long state, another resource or an unknown scope is refused")
     void malformedAuthorizationRequests(Scenario s) {
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        String clientId = OAuthFlows.publicClient(s.ctx(), REDIRECT);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         String challenge = OAuthFlows.challenge();
 
@@ -122,8 +122,8 @@ class OAuthConsentEdgeTest {
     @Test
     @DisplayName("OAP-17: the approval refuses no command, an author that is not a session author and a grant on an unknown project; it skips empty selections, opens a new session generation after a disabled one, and a blank handoff is refused")
     void approvalInputs(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        OAuthFlows.installKey(s.ctx(), keys);
+        String clientId = OAuthFlows.publicClient(s.ctx(), REDIRECT);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         AuthorizeQuery query = OAuthFlows.query(clientId, REDIRECT, null);
 
@@ -194,8 +194,8 @@ class OAuthConsentEdgeTest {
     @Test
     @DisplayName("OAuth authorize state supports payloads over 1000 chars up to 4096 chars end-to-end and rejects 4097 chars")
     void longStateRoundTripsUpTo4096CharsAndRejects4097(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        OAuthFlows.installKey(s.ctx(), keys);
+        String clientId = OAuthFlows.publicClient(s.ctx(), REDIRECT);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         String challenge = OAuthFlows.challenge();
 
@@ -233,7 +233,7 @@ class OAuthConsentEdgeTest {
     @Test
     @DisplayName("manual client with trailing path wildcard binds concrete callback URI on auth code, enforces exact URI on token exchange, and supports metadata edit while keeping secret and auditing OAUTH_CLIENT_EDITED")
     void manualWildcardFlowAndClientEdit(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
+        OAuthFlows.installKey(s.ctx(), keys);
         OAuthAdminService admin = s.bean(OAuthAdminService.class);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         OAuthTokenService tokenService = s.bean(OAuthTokenService.class);
@@ -304,7 +304,7 @@ class OAuthConsentEdgeTest {
                 .isInstanceOf(TokenOutcome.Issued.class);
 
         // DCR client cannot be edited, and revoked manual client cannot be edited
-        String dcrId = OAuthFlows.dynamicPublicClient(s, "http://127.0.0.1:43299/cb");
+        String dcrId = OAuthFlows.dynamicPublicClient(s.ctx(), "http://127.0.0.1:43299/cb");
         assertThat(Expect.firstIssue(Expect.failure(() -> admin.updateManualClient(
                 new UpdateManualClientCommand(dcrId, "Renamed", List.of("http://127.0.0.1:43299/cb")), OAuthFlows.OWNER),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED);

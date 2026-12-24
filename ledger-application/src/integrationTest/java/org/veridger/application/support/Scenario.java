@@ -2,6 +2,9 @@
 
 package org.veridger.application.support;
 
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,26 +33,34 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
-import org.veridger.apptest.SigningAttestationVerifier;
+import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.HistoryRepository;
+import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueRepository;
+import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
+import org.veridger.domain.model.LedgerSession;
+import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
+import org.veridger.domain.value.Tokens;
 import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.ArchivedAttachment;
@@ -67,6 +78,11 @@ public final class Scenario {
     public static final String REASON = "a reason that is long enough";
     public static final String EVIDENCE = "https://evidence.example/1";
 
+    private static final List<Permissions> PERMISSIONS = List.of(
+            Permissions.of(AUTHOR, "issue", "spec", "task", "deliverable", "verify"),
+            Permissions.of(REVIEWER, "deliverable", "issue_update", "verify"),
+            Permissions.of(ISSUE_ONLY, "issue"));
+
     @Getter
     private final LedgerAppContext ctx;
     @Getter
@@ -80,22 +96,66 @@ public final class Scenario {
         int number = ctx.nextProjectNumber();
         this.projectId = "p" + number;
         this.code = "E2E" + number;
-        ctx.clock().set(TestClock.START);
+        ctx.ready();
         ProjectService.ProjectCommand project = new ProjectCommand(projectId, code, "Project " + number);
         ctx.bean(ProjectService.class).add(project, TestOwners.OWNER);
         // the tests of the other rules complete issues and tasks without verification records: the rule of is on for
         // the projects of the tests that are about it ({@link #requireVerification})
         ctx.bean(VerificationRepository.class).setVerifyRequired(projectId, false);
-        // the host key that signs the plain authors is registered here, outside any service call: registered on the first
-        // call instead, the first of several concurrent calls would ask for a second connection (the transaction of its own)
-        // while it held the connection of its call, and the others would wait for it holding theirs, so a small pool ran dry
-        ctx.bean(SigningAttestationVerifier.class).enroll();
-        GrantService grants = ctx.bean(GrantService.class);
-        grants.grant(new GrantCommand(AUTHOR, projectId,
-                GrantSets.tokens("issue", "spec", "task", "deliverable", "verify"), null, null), TestOwners.OWNER);
-        grants.grant(new GrantCommand(REVIEWER, projectId, GrantSets.tokens("deliverable", "issue_update", "verify"), null, null),
-                TestOwners.OWNER);
-        grants.grant(new GrantCommand(ISSUE_ONLY, projectId, GrantSets.tokens("issue"), null, null), TestOwners.OWNER);
+        give(PERMISSIONS);
+    }
+
+    /** What the session of {@code author} may do on the project of a scenario. */
+    private record Permissions(String author, List<Scope> scopes) {
+
+        /** The scopes that {@code names} stand for ({@link GrantSets}). */
+        static Permissions of(String author, String... names) {
+            return new Permissions(author,
+                    GrantSets.tokens(names).stream().map(token -> Tokens.parse("scopes", token, Scope.values())).toList());
+        }
+    }
+
+    /**
+     * Gives permissions on the project of the scenario to sessions that have none there: the rows that {@link GrantService#grant}
+     * writes, sent together. The service takes several statements for each permission, and nearly every test would wait for them.
+     * The audit rows of the owner are left out; a test of granting calls the service.
+     */
+    private void give(List<Permissions> given) {
+        ProjectId project = ProjectId.of(projectId);
+        Instant now = ctx.clock().instant();
+        int count = given.stream().mapToInt(permissions -> permissions.scopes().size()).sum();
+        ctx.tx(() -> {
+            Map<String, Long> sessions = openSessions(given.stream().map(Permissions::author).toList());
+            long id = bean(IdAllocator.class).reserveRange(Counter.SESSION_GRANT, count);
+            List<SessionGrant> grants = new ArrayList<>(count);
+            for (Permissions permissions : given) {
+                long session = Objects.requireNonNull(sessions.get(permissions.author()));
+                for (Scope scope : permissions.scopes()) {
+                    grants.add(SessionGrant.issue(id++, AuthorId.of(permissions.author()), project, scope, AuthorId.OWNER, now, null,
+                            null, session));
+                }
+            }
+            bean(SessionGrantRepository.class).insertAll(grants);
+            return count;
+        });
+    }
+
+    /** The number of the session of each author, which is opened when the author has none yet. */
+    private Map<String, Long> openSessions(List<String> authors) {
+        LedgerSessionRepository sessions = bean(LedgerSessionRepository.class);
+        Map<String, Long> open = new HashMap<>();
+        for (LedgerSession session : sessions.findByAuthors(authors)) {
+            if (!session.enabled()) {
+                throw new IllegalStateException("a session of " + session.author() + " was closed: grant through the service");
+            }
+            open.put(session.author(), session.number());
+        }
+        for (String author : authors) {
+            if (open.putIfAbsent(author, 1L) == null) {
+                sessions.insert(AuthorId.of(author), 1, null, true, null);
+            }
+        }
+        return open;
     }
 
     /** Turns on the rule that a completion needs a passing verification record (the default of a real project). */
@@ -353,7 +413,7 @@ public final class Scenario {
 
     public String actorWith(String... scopes) {
         String actor = "claude:t" + UUID.randomUUID().toString().substring(0, 8);
-        grant(actor, projectId, scopes);
+        give(List.of(Permissions.of(actor, scopes)));
         return actor;
     }
 

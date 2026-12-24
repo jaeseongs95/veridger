@@ -21,8 +21,8 @@ import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
 import org.veridger.application.admin.WorkRuleScreens.DraftForm;
 import org.veridger.application.admin.WorkRuleScreens.RuleFilter;
 import org.veridger.application.admin.WorkRuleScreens.RuleGroup;
-import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.WorkRuleContext;
 import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
@@ -49,7 +49,7 @@ import org.veridger.testing.TestOwners;
  * override markers, revision diff clamping, failure-page recovery callbacks, and shared-set mutations.
  */
 @VeridgerKind("INT")
-@LedgerServiceTest
+@WorkRuleContext
 class WorkRuleScreensBoundaryTest {
 
     private static final String PUBLISH_REASON = "publish rules for screens boundary test";
