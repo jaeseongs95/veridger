@@ -112,7 +112,7 @@ class TestsConsoleTest {
                 new ProjectAttrInput("test_cases", List.of("Y"), null),
                 new ProjectAttrInput("test_gate", List.of(gateOn ? "Y" : "N"), null)), null, TestOwners.OWNER);
         grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(),
-                List.of("test_sync", "test_upload", "test_scope", "test_review"), null, null), TestOwners.OWNER);
+                List.of("test_sync", "test_upload", "test_scope"), null, null), TestOwners.OWNER);
         return project;
     }
 
@@ -474,7 +474,7 @@ class TestsConsoleTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(html).contains("No test scope attached.",
                 "<p id=\"tests-card-needed\" class=\"hint\">This item can be completed only when it has a test scope whose cases "
-                        + "are all met or waived, or with a test waiver reason.</p>",
+                        + "are all met, or with a test waiver reason.</p>",
                 "This item has no test scope, or its scope matches no active test cases", "id=\"status-tests-waiver-field\"")
                 .doesNotContain("The test gate is off for this project.");
 

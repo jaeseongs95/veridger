@@ -5,12 +5,12 @@ package org.veridger.domain.rule;
 import java.util.Collection;
 
 /**
- * The count of the cases of a scope by their standing. A scope is satisfied when it holds at least one case and every case is met
- * or waived; an empty scope is never satisfied.
+ * The count of the cases of a scope by their standing. A scope is satisfied when it holds at least one case and every case is met;
+ * an empty scope is never satisfied.
  */
-public record TestTally(int members, int met, int waived, int notRun, int failed, int errored, int skipped, int unstable) {
+public record TestTally(int members, int met, int notRun, int failed, int errored, int skipped, int unstable) {
 
-    public static final TestTally EMPTY = new TestTally(0, 0, 0, 0, 0, 0, 0, 0);
+    public static final TestTally EMPTY = new TestTally(0, 0, 0, 0, 0, 0, 0);
 
     /** The count of {@code standings}. */
     public static TestTally of(Collection<TestStanding> standings) {
@@ -18,17 +18,17 @@ public record TestTally(int members, int met, int waived, int notRun, int failed
         for (TestStanding standing : standings) {
             n[standing.ordinal()]++;
         }
-        return new TestTally(standings.size(), n[TestStanding.MET.ordinal()], n[TestStanding.WAIVED.ordinal()],
+        return new TestTally(standings.size(), n[TestStanding.MET.ordinal()],
                 n[TestStanding.NOT_RUN.ordinal()], n[TestStanding.FAIL.ordinal()], n[TestStanding.ERROR.ordinal()],
                 n[TestStanding.SKIP.ordinal()], n[TestStanding.UNSTABLE.ordinal()]);
     }
 
-    /** The cases that are neither met nor waived. */
+    /** The cases that are not met. */
     public int unmet() {
         return notRun + failed + errored + skipped + unstable;
     }
 
-    /** Whether the scope holds a case and every case is met or waived. */
+    /** Whether the scope holds a case and every case is met. */
     public boolean satisfied() {
         return members > 0 && unmet() == 0;
     }

@@ -53,7 +53,6 @@ import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.application.write.WriteResult.TestScopeResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
-import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.error.TransitionCode;
@@ -151,7 +150,6 @@ class WorkRuleNoticeBoundaryTest {
                         0, hid, author, "ledger_author", "COMPLETE", null),
                 new TestScopeResult(WriteStatus.COMMITTED, p1, "task", saved.id(), "M1", "ADD", 1, 1, 0, hid, author,
                         "ledger_author"),
-                new TestWaiverResult(WriteStatus.COMMITTED, p1, "M1", "W1", "C1", "ACTIVE", 1L, hid, author, "ledger_author"),
                 new MilestoneResult(p1, "M1", "v1", true, 1L, 0, 0, author, Scenario.REASON),
                 new RuleProposeResult(WriteStatus.COMMITTED, s.code() + "-P-0001", p1, s.code(), "ADD", hid, author,
                         "ledger_author"),

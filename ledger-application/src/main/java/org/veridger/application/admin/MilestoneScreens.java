@@ -43,7 +43,7 @@ public class MilestoneScreens {
 
     /** Test summary for a milestone workspace, bounded to O(1) summary row plus up to 10 unmet preview rows. */
     public record MilestoneTestsView(boolean enabled, boolean gateEnabled, boolean hasCases,
-            int members, int met, int failed, int notRun, int waived, int unmet,
+            int members, int met, int failed, int notRun, int unmet,
             List<UnmetCaseView> unmetPreview, boolean hasMoreUnmet) {
     }
 
@@ -231,17 +231,17 @@ public class MilestoneScreens {
     private MilestoneTestsView milestoneTests(String project, String milestoneId) {
         ProjectAttributes attrs = attributes.of(project);
         if (!attrs.testsEnabled()) {
-            return new MilestoneTestsView(false, false, false, 0, 0, 0, 0, 0, 0, List.of(), false);
+            return new MilestoneTestsView(false, false, false, 0, 0, 0, 0, 0, List.of(), false);
         }
         TestStandings.MilestoneCoverage cov = testStandings.milestoneCoverage(project, milestoneId, UNMET_PREVIEW_LIMIT);
         if (!cov.hasCases()) {
-            return new MilestoneTestsView(true, attrs.testGate(), false, 0, 0, 0, 0, 0, 0, List.of(), false);
+            return new MilestoneTestsView(true, attrs.testGate(), false, 0, 0, 0, 0, 0, List.of(), false);
         }
         List<UnmetCaseView> preview = cov.preview().stream()
                 .map(c -> new UnmetCaseView(c.caseId(), c.kindCode(), c.title(), c.standing().name()))
                 .toList();
         return new MilestoneTestsView(true, attrs.testGate(), true, cov.members(), cov.met(), cov.failed(),
-                cov.notRun(), cov.waived(), cov.unmet(), preview, cov.hasMore());
+                cov.notRun(), cov.unmet(), preview, cov.hasMore());
     }
 
     private static @Nullable Readiness findReadiness(List<Readiness> entries, String milestoneId) {

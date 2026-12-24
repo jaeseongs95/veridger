@@ -13,7 +13,6 @@ import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.rule.TestWaiverState;
 
 /**
  * What each kind of attention means in SQL, in one place: the condition on the row of the issue, spec, task, or
@@ -71,9 +70,6 @@ final class AttentionSql {
                 + "JOIN test_case_state ts ON ts.project_id = tm.project_id AND ts.milestone_id = tm.milestone_id "
                 + "AND ts.case_id = tm.case_id "
                 + "WHERE tm.owner_entity = " + entity + " AND tm.owner_id = " + table + ".id "
-                + "AND NOT EXISTS (SELECT 1 FROM test_case_waiver tcw WHERE tcw.project_id = tm.project_id "
-                + "AND tcw.milestone_id = tm.milestone_id AND tcw.case_id = tm.case_id AND tcw.state = "
-                + text(TestWaiverState.APPROVED) + ") "
                 + "AND ((" + ciGateOn + " AND ts.publish_seq > tcm.linked_seq "
                 + "AND ts.outcome IN (" + FAILED + ") AND ts.result_at > " + completedAt + ") "
                 + "OR (NOT " + ciGateOn + " AND ts.non_ci_publish_seq > tcm.linked_seq "

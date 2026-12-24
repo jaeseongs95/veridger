@@ -19,28 +19,22 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
 import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
 import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.ConsoleTransitionService;
-import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncService;
-import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
-import org.veridger.application.write.WriteResult.TestWaiverResult;
-import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
@@ -50,13 +44,12 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestStanding;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.testing.TestOwners;
 
 /**
  * Console mutations and scoped standings for the v17 "Tests" console: test case creation/editing,
  * individual & bulk milestone linking/carry-over, owner Anti-Gaming overrides and case waiver decisions (while
- * preserving MCP agent SAME_SESSION and TEST_REVIEW enforcement), and keyset unmet preview including flaky/unstable
+ * preserving MCP agent anti-gaming enforcement), and keyset unmet preview including flaky/unstable
  * detection.
  */
 @VeridgerKind("INT")
@@ -198,13 +191,12 @@ class ConsoleTestServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7383")
     @Test
-    @DisplayName("Console owner overrides Anti-Gaming unlinks/retires and decides case waivers while MCP agent rules stay enforced")
-    void consoleOwnerOverridesAndWaiverDecisions(Scenario s) {
+    @DisplayName("Console owner overrides Anti-Gaming unlinks/retires and keeps the scope membership while MCP agent rules stay enforced")
+    void consoleOwnerOverridesAntiGaming(Scenario s) {
         String milestoneId = enableWithMilestone(s);
         TestSyncService sync = s.bean(TestSyncService.class);
         ConsoleTestService console = s.bean(ConsoleTestService.class);
         TestCaseRepository caseRepo = s.bean(TestCaseRepository.class);
-        TestWaiverRepository waivers = s.bean(TestWaiverRepository.class);
         HistoryRepository history = s.bean(HistoryRepository.class);
 
         TestRuns.sync(s, MILESTONE, "s::a", "s::b", "s::c");
@@ -215,7 +207,7 @@ class ConsoleTestServiceTest {
         assertThat(Expect.firstIssue(antiGaming).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
         // Owner at the admin console can unlink unmet s::b cleanly:
-        // verifies test_case_state deletion, standing waiver expiration, scope membership removal, summary refresh,
+        // verifies test_case_state deletion, scope membership removal, summary refresh,
         // and stale-result NOT_RUN guard + scope membership restoration on console relink.
         String caseB = TestRuns.caseId(s, "s::b");
         var taskRes = s.bean(org.veridger.application.write.SaveService.class).save(Scenario.AUTHOR,
@@ -226,10 +218,6 @@ class ConsoleTestServiceTest {
                 List.of(TestRuns.rule(s, "task", taskRes.id(), "INCLUDE", "TAG", "s")));
         sync.results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), s.projectId(), milestoneId,
                 null, null, "linux", List.of(TestRuns.result(s, "s::b", "FAIL")), Scenario.REASON));
-        TestWaiverResult waiverB = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", milestoneId, null, caseB, "FAIL",
-                        null, null, "waive b before console unlink")))
-                .results().getFirst();
         var runRepo = s.bean(TestRunRepository.class);
         var scopeRepo = s.bean(org.veridger.database.repository.TestScopeRepository.class);
         var scopeOwner = new org.veridger.database.repository.TestScopeRepository.Owner("TASK", taskRes.id());
@@ -240,8 +228,6 @@ class ConsoleTestServiceTest {
         assertThat(caseRepo.findMilestoneLink(s.projectId(), caseB, milestoneId)).isEmpty();
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_state WHERE project_id = ? AND milestone_id = ? AND case_id = ?")
                 .params(s.projectId(), milestoneId, caseB).query(Long.class).single()).isZero();
-        assertThat(waivers.find(waiverB.waiverId()).orElseThrow().state())
-                .isEqualTo(org.veridger.domain.rule.TestWaiverState.EXPIRED);
         assertThat(scopeRepo.members(scopeOwner)).doesNotContain(caseB);
         assertThat(runRepo.summary(s.projectId(), milestoneId).orElseThrow().members()).isEqualTo(2);
         HistoryEntry unlinkHistory = history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, caseB).getLast();
@@ -252,60 +238,16 @@ class ConsoleTestServiceTest {
         assertThat(scopeRepo.members(scopeOwner)).contains(caseB);
         assertThat(s.bean(TestStandings.class).of(s.projectId(), milestoneId).get(caseB)).isEqualTo(TestStanding.NOT_RUN);
         assertThat(runRepo.summary(s.projectId(), milestoneId).orElseThrow().members()).isEqualTo(3);
-        // Unlink again so subsequent waiver assertions below match original state (s::a, s::c)
-        console.changeCaseMilestone(TestOwners.OWNER, caseB, milestoneId, true, Scenario.uuid());
-
-        // Request case waivers for s::a and s::c
-        TestWaiverResult w1 = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE,
-                        TestRuns.caseId(s, "s::a"), "NOT_RUN", null, null, "waive a for now")))
-                .results().getFirst();
-        TestWaiverResult w2 = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE,
-                        TestRuns.caseId(s, "s::c"), "FAIL", null, null, "waive c for now")))
-                .results().getFirst();
-
-        // Agent same-session waiver approval is still refused over MCP
-        s.grant(Scenario.AUTHOR, s.projectId(), "issue", "spec", "task", "deliverable", "verify",
-                "test_sync", "test_upload", "test_scope", "test_review");
-        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
-                new TransitionCommand(UUID.randomUUID().toString(), "test_waiver", w1.waiverId(), w1.version(),
-                        "APPROVED", Scenario.REASON, null, null, null)),
-                TransitionCode.SAME_SESSION);
-
-        // A stale version is refused
-        Expect.fails(() -> decide(s, w1.waiverId(), w1.version() + 99, "APPROVED"), ConflictCode.VERSION_CONFLICT);
-
-        // The reviewer approves w1 and rejects w2
-        TransitionResult approvedW1 = decide(s, w1.waiverId(), w1.version(), "APPROVED");
-        assertThat(approvedW1.to()).isEqualTo("APPROVED");
-        assertThat(approvedW1.login()).isEqualTo("ledger_reviewer");
-        assertThat(waivers.find(w1.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.APPROVED);
-
-        TransitionResult rejectedW2 = decide(s, w2.waiverId(), w2.version(), "REJECTED");
-        assertThat(rejectedW2.to()).isEqualTo("REJECTED");
-        assertThat(waivers.find(w2.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.REJECTED);
-
-        // Retiring the first case at the console expires its approved waiver
-        changeState(s, w1.caseId(), TestCaseState.RETIRED);
-        assertThat(waivers.find(w1.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.EXPIRED);
-    }
-
-    /** The verdict of the reviewer on a waiver. */
-    private static TransitionResult decide(Scenario s, String waiverId, long version, String verdict) {
-        return s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "test_waiver",
-                waiverId, version, verdict, Scenario.REASON, null, null, null));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9595")
     @Test
-    @DisplayName("Console reactivation resets linked_seq, clears state, and expires standing waivers")
-    void consoleReactivationAndWaiverExpiry(Scenario s) {
+    @DisplayName("Console reactivation resets linked_seq, and clears the state")
+    void consoleReactivationRunsTheCaseAgain(Scenario s) {
         String milestoneId = enableWithMilestone(s);
         TestSyncService sync = s.bean(TestSyncService.class);
         TestCaseRepository caseRepo = s.bean(TestCaseRepository.class);
         TestRunRepository runRepo = s.bean(TestRunRepository.class);
-        TestWaiverRepository waivers = s.bean(TestWaiverRepository.class);
         TestStandings standings = s.bean(TestStandings.class);
 
         TestRuns.sync(s, MILESTONE, "r::a");
@@ -324,20 +266,12 @@ class ConsoleTestServiceTest {
                 .isEqualTo(seq1);
         assertThat(standings.of(s.projectId(), milestoneId).get(caseId)).isEqualTo(TestStanding.NOT_RUN);
 
-        // (b) & (c) Reactivation resets linked_seq, deletes test_case_state, and expires a waiver that still stands
+        // (b) & (c) Reactivation resets linked_seq, and deletes test_case_state
         sync.results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), milestoneId,
                 null, "run-r2", "linux", List.of(TestRuns.result(s, "r::a", "PASS")), Scenario.REASON));
         long seq2 = runRepo.summary(s.projectId(), milestoneId).orElseThrow().publishSeq();
         assertThat(seq2).isGreaterThan(seq1);
         changeState(s, caseId, TestCaseState.RETIRED);
-        String legacyWaiverId = Scenario.uuid();
-        java.sql.Timestamp nowTs = java.sql.Timestamp.from(s.ctx().clock().instant());
-        s.ctx().jdbc().sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, case_id, waiver_kind, reason, "
-                + "state, requested_by, requested_at, decided_by, decided_at, decide_reason, version) "
-                + "VALUES (?, ?, ?, ?, 'FAIL', 'pre-existing waiver', 'APPROVED', ?, ?, ?, ?, 'approved', 1)")
-                .params(legacyWaiverId, s.projectId(), milestoneId, caseId, Scenario.AUTHOR, nowTs,
-                        TestOwners.OWNER.value(), nowTs)
-                .update();
         changeState(s, caseId, TestCaseState.ACTIVE);
         assertThat(caseRepo.findCase(s.projectId(), caseId).orElseThrow().state()).isEqualTo(TestCaseState.ACTIVE);
         assertThat(caseRepo.findMilestoneLink(s.projectId(), caseId, milestoneId).orElseThrow().linkedSeq())
@@ -345,28 +279,17 @@ class ConsoleTestServiceTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_state WHERE project_id = ? AND milestone_id = ? "
                 + "AND case_id = ?").params(s.projectId(), milestoneId, caseId).query(Long.class).single()).isZero();
         assertThat(standings.of(s.projectId(), milestoneId).get(caseId)).isEqualTo(TestStanding.NOT_RUN);
-        assertThat(waivers.find(legacyWaiverId).orElseThrow()).satisfies(w -> {
-            assertThat(w.state()).isEqualTo(TestWaiverState.EXPIRED);
-            assertThat(w.decideReason()).isEqualTo("test case reactivated");
-        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8172")
     @Test
-    @DisplayName("Keyset unmetPreview and scoped standings distinguish MET, WAIVED, FAIL, NOT_RUN, occasional flaky pass, and UNSTABLE")
+    @DisplayName("Keyset unmetPreview and scoped standings distinguish MET, FAIL, NOT_RUN, occasional flaky pass, and UNSTABLE")
     void unmetPreviewAndScopedStandings(Scenario s) {
         String milestoneId = enableWithMilestone(s);
         TestSyncService sync = s.bean(TestSyncService.class);
         TestStandings standings = s.bean(TestStandings.class);
 
-        TestRuns.sync(s, MILESTONE, "k::pass", "k::waived", "k::fail", "k::notrun", "k::flaky_ok", "k::unstable");
-
-        // Approve waiver for k::waived
-        TestWaiverResult waived = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE,
-                        TestRuns.caseId(s, "k::waived"), "NOT_RUN", null, null, "not applicable")))
-                .results().getFirst();
-        decide(s, waived.waiverId(), waived.version(), "APPROVED");
+        TestRuns.sync(s, MILESTONE, "k::pass", "k::fail", "k::notrun", "k::flaky_ok", "k::unstable");
 
         // 3 runs: k::unstable passes on retry 3 times (>= UNSTABLE_LIMIT), k::flaky_ok passes on retry only once
         for (int run = 1; run <= 3; run++) {

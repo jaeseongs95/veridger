@@ -33,8 +33,6 @@ import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
-import org.veridger.domain.rule.TestWaiverKind;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.Tokens;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -238,7 +236,6 @@ public class Labels {
             Map.entry("test_sync", "grants.scope.desc.test_sync"),
             Map.entry("test_upload", "grants.scope.desc.test_upload"),
             Map.entry("test_scope", "grants.scope.desc.test_scope"),
-            Map.entry("test_review", "grants.scope.desc.test_review"),
             Map.entry("rule_propose", "grants.scope.desc.rule_propose"),
             Map.entry("rule_publish", "grants.scope.desc.rule_publish"));
 
@@ -263,7 +260,6 @@ public class Labels {
             Map.entry("test_sync", "grants.scope.help.test_sync"),
             Map.entry("test_upload", "grants.scope.help.test_upload"),
             Map.entry("test_scope", "grants.scope.help.test_scope"),
-            Map.entry("test_review", "grants.scope.help.test_review"),
             Map.entry("rule_propose", "grants.scope.help.rule_propose"),
             Map.entry("rule_publish", "grants.scope.help.rule_publish"));
 
@@ -580,8 +576,7 @@ public class Labels {
             case ADR -> adrStatus(stateValue);
             case TEST_PLAN -> testPlanState(stateValue);
             case TEST_RUN -> testRunState(stateValue);
-            case TEST_CASE -> Tokens.find(stateValue, TestWaiverState.values()).isPresent()
-                    ? testWaiverState(stateValue) : testCaseState(stateValue);
+            case TEST_CASE -> testCaseState(stateValue);
             case TEST_TAG -> testTagState(stateValue);
             default -> stateValue;
         };
@@ -687,7 +682,6 @@ public class Labels {
             case TEST_SYNC -> "grants.scope.test_sync";
             case TEST_UPLOAD -> "grants.scope.test_upload";
             case TEST_SCOPE -> "grants.scope.test_scope";
-            case TEST_REVIEW -> "grants.scope.test_review";
             case RULE_PROPOSE -> "grants.scope.rule_propose";
             case RULE_PUBLISH -> "grants.scope.rule_publish";
         };
@@ -843,49 +837,11 @@ public class Labels {
         }
         String key = switch (parsed.orElseThrow()) {
             case MET -> "tests.standing.MET";
-            case WAIVED -> "tests.standing.WAIVED";
             case NOT_RUN -> "tests.standing.NOT_RUN";
             case FAIL -> "tests.standing.FAIL";
             case ERROR -> "tests.standing.ERROR";
             case SKIP -> "tests.standing.SKIP";
             case UNSTABLE -> "tests.standing.UNSTABLE";
-        };
-        return message(key, value);
-    }
-
-    /** Localized label for a {@link TestWaiverKind}. */
-    public String testWaiverKind(@Nullable String value) {
-        if (!StringUtils.hasText(value)) {
-            return "";
-        }
-        Optional<TestWaiverKind> parsed = Tokens.find(value, TestWaiverKind.values());
-        if (parsed.isEmpty()) {
-            return value;
-        }
-        String key = switch (parsed.orElseThrow()) {
-            case FAIL -> "tests.waiverKind.FAIL";
-            case SKIP -> "tests.waiverKind.SKIP";
-            case FLAKY -> "tests.waiverKind.FLAKY";
-            case NOT_RUN -> "tests.waiverKind.NOT_RUN";
-        };
-        return message(key, value);
-    }
-
-    /** Localized label for a {@link TestWaiverState}. */
-    public String testWaiverState(@Nullable String value) {
-        if (!StringUtils.hasText(value)) {
-            return "";
-        }
-        Optional<TestWaiverState> parsed = Tokens.find(value, TestWaiverState.values());
-        if (parsed.isEmpty()) {
-            return value;
-        }
-        String key = switch (parsed.orElseThrow()) {
-            case REQUESTED -> "tests.waiverState.REQUESTED";
-            case APPROVED -> "tests.waiverState.APPROVED";
-            case REJECTED -> "tests.waiverState.REJECTED";
-            case EXPIRED -> "tests.waiverState.EXPIRED";
-            case WITHDRAWN -> "tests.waiverState.WITHDRAWN";
         };
         return message(key, value);
     }

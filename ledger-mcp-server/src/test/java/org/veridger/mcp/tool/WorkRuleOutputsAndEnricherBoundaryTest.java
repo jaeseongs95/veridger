@@ -225,7 +225,6 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                         author, null, null),
                 new WriteOutputs.Batched(WriteStatus.COMMITTED, 3, author, null, List.of(
                         new WriteOutputs.MilestoneChanged("p1", "M1", "v1", true, 1L, 0, 0),
-                        new WriteOutputs.TestScopeChanged("p1", "task", "E-T-0001", "M1", "ADD", 1, 1, 0, 22L),
-                        new WriteOutputs.TestWaiverChanged("p1", "M1", "W1", "C1", "ACTIVE", 1L, 23L)), null));
+                        new WriteOutputs.TestScopeChanged("p1", "task", "E-T-0001", "M1", "ADD", 1, 1, 0, 22L)), null));
     }
 }

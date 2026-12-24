@@ -72,8 +72,6 @@ repository that reads several states at once is named without a method. A schema
 | `test_case_spec` | `ix_tcsp_spec` | Cases that check a specification | `TestCaseSpecRepository.casesOfSpec`, `TestCaseSpecRepository.casesOfSpecs` | `spec_id` | `case_id` (order) |
 | `test_case_tag` | `ix_tctg_tag` | Cases that carry a tag | `TestTagRepository.casesOfTags`, `TestCaseRepository.scopeCandidatesOfRule` | `project_id`, `tag_code` | `case_id` (order) |
 | `test_case_test` | `ix_tct_suite` | Tests of a suite | `LinkedTestRepository.ofSuite`, `LinkedTestRepository.replaceSuite` | `project_id`, `suite` | `case_id` (order) |
-| `test_case_waiver` | `ix_tcw_milestone` | Waivers of a case in a milestone | `TestWaiverRepository.standing`, `TestWaiverRepository.approvedCasesAmong`, `TestCaseRepository.unmetCandidatesPage` | `milestone_id`, `case_id`, `state` | - |
-| `test_case_waiver` | `ix_tcw_proj_case` | Waivers of a case | `TestWaiverRepository.ofCase`, `TestWaiverRepository.expireStandingOfCaseInProject` | `project_id`, `case_id` | - |
 | `test_ci_exchange` | `ix_test_ci_exchange_exp` | Expired CI tokens to clean up | `CiExchangeTokenRepository.pruneExpired` | - | `expires_at` (range, order) |
 | `test_ci_exchange` | `ix_test_ci_exchange_trust` | Live CI tokens of a trust policy | `CiExchangeTokenRepository.revokeByTrustId` | `trust_id`, `revoked_at` | - |
 | `test_ci_token` | `ix_test_ci_token_proj` | CI tokens of a project | `CiTokenRepository.listByProject` | `project_id` | `created_at` (order) |

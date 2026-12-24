@@ -26,8 +26,6 @@ import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
-import org.veridger.domain.rule.TestWaiverKind;
-import org.veridger.domain.rule.TestWaiverState;
 
 /**
  * Boundary tests for {@link Labels} test-domain localization helpers, {@link CodesController.CodeForm}, {@link Links},
@@ -51,8 +49,6 @@ class ConsoleLabelsAndFormsBoundaryTest {
         messages.addMessage("tests.runSource." + TestRunSource.LOCAL.name(), Locale.ENGLISH, "Local");
         messages.addMessage("tests.outcome." + TestOutcome.PASS.name(), Locale.ENGLISH, "Pass");
         messages.addMessage("tests.standing." + TestStanding.MET.name(), Locale.ENGLISH, "Met");
-        messages.addMessage("tests.waiverKind." + TestWaiverKind.SKIP.name(), Locale.ENGLISH, "Skip");
-        messages.addMessage("tests.waiverState." + TestWaiverState.REQUESTED.name(), Locale.ENGLISH, "Requested");
 
         ChoiceLists choices = mock(ChoiceLists.class);
         when(choices.allCodes()).thenReturn(List.of());
@@ -94,17 +90,8 @@ class ConsoleLabelsAndFormsBoundaryTest {
         assertThat(labels.testStanding(TestStanding.MET.name())).isEqualTo("Met");
         assertThat(labels.testStanding("UNKNOWN")).isEqualTo("UNKNOWN");
 
-        assertThat(labels.testWaiverKind(" ")).isEmpty();
-        assertThat(labels.testWaiverKind(TestWaiverKind.SKIP.name())).isEqualTo("Skip");
-        assertThat(labels.testWaiverKind("UNKNOWN")).isEqualTo("UNKNOWN");
-
-        assertThat(labels.testWaiverState(null)).isEmpty();
-        assertThat(labels.testWaiverState(TestWaiverState.REQUESTED.name())).isEqualTo("Requested");
-        assertThat(labels.testWaiverState("UNKNOWN")).isEqualTo("UNKNOWN");
-
-        // historyState disambiguation for test_run and test_case (waiver vs case state)
+        // historyState disambiguation for test_run and test_case
         assertThat(labels.historyState("test_run", TestRunState.PUBLISHED.name())).isEqualTo("Published Run");
-        assertThat(labels.historyState("test_case", TestWaiverState.REQUESTED.name())).isEqualTo("Requested");
         assertThat(labels.historyState("test_case", "ACTIVE")).isEqualTo("Active Case");
     }
 

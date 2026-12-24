@@ -109,7 +109,7 @@ class TestCaseToolsTest {
         assertThat(tests.properties()).containsKeys("view", "milestone_id", "milestone", "id", "kind", "state",
                 "priority", "spec_id", "without_test", "contains", "unmet_only", "_hostAttestation");
         assertThat(tests.at("view").orElseThrow().allowed())
-                .containsExactly("catalog", "case", "runs", "run", "gaps", "scope", "waivers", "tags");
+                .containsExactly("catalog", "case", "runs", "run", "gaps", "scope", "tags");
         assertThat(tests.at("state").orElseThrow().allowed()).containsExactly("ACTIVE", "RETIRED");
         assertThat(tests.at("priority").orElseThrow().allowed()).containsExactly("P1", "P2", "P3");
     }
@@ -211,11 +211,10 @@ class TestCaseToolsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0849")
     @Test
     @DisplayName("TCM-MCP-03: in one batch an agent gives a task of the milestone a test scope and asks for a waiver of a case; a reviewer approves the waiver with ledger_review, test_plan is rejected by ledger_review, and ledger_tests shows the waived case")
-    void aScopeAndAWaiver(McpSession session, Scenario scenario) {
+    void aScope(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
         enableTests(scenario);
-        scenario.grant(Scenario.REVIEWER, "test_review");
         String one = TestCaseCalls.create(session, project, "UNIT", "Case one", "milestones", List.of(MILESTONE));
         String two = TestCaseCalls.create(session, project, "UNIT", "Case two", "milestones", List.of(MILESTONE));
         TestCaseCalls.create(session, project, "E2E", "Case out of the scope", "milestones", List.of(MILESTONE));
@@ -225,27 +224,18 @@ class TestCaseToolsTest {
 
         Map<String, Object> ops = call(Scenario.AUTHOR, "ops", List.of(
                 Map.of("op", "test_scope", "project_id", project, "entity", "task", "id", task, "action", "add",
-                        "kind", "KIND", "pattern", "UNIT", "reason", Scenario.REASON),
-                Map.of("op", "test_waiver", "project_id", project, "action", "request", "milestone", MILESTONE,
-                        "case_id", two, "kind", "FAIL", "reason", "fails on the build machine")));
+                        "kind", "KIND", "pattern", "UNIT", "reason", Scenario.REASON)));
         ops.remove("reason");
         JsonNode batch = session.ok("ledger_batch", ops, JsonNode.class);
         JsonNode scoped = batch.path("results").get(0);
         assertThat(scoped.path("selector_no").asInt()).isEqualTo(1);
         assertThat(scoped.path("members").asInt()).isEqualTo(2);
-        JsonNode asked = batch.path("results").get(1);
-        assertThat(asked.path("state").asString()).isEqualTo("REQUESTED");
 
         // Removed test_plan entity is rejected by ledger_review
         ToolError badEntity = session.failed("ledger_review", call(Scenario.REVIEWER, "entity", "test_plan",
-                "id", asked.path("waiver_id").asString(), "expected_version", 0L, "to", "APPROVED"));
+                "id", project, "expected_version", 0L, "to", "VERIFIED"));
         assertThat(badEntity.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(badEntity.issues()).extracting(ToolError.Issue::path).containsExactly("entity");
-
-        WriteOutputs.Transitioned approved = session.ok("ledger_review", call(Scenario.REVIEWER, "entity", "test_waiver",
-                "id", asked.path("waiver_id").asString(), "expected_version", asked.path("version").asLong(), "to",
-                "APPROVED"), WriteOutputs.Transitioned.class);
-        assertThat(approved.to()).isEqualTo("APPROVED");
 
         TestOutputs.Tests scope = session.ok("ledger_tests", read(project, "view", "scope", "id", task),
                 TestOutputs.Tests.class);
@@ -253,11 +243,7 @@ class TestCaseToolsTest {
                 .containsExactly("UNIT");
         assertThat(scope.gaps()).extracting(TestOutputs.Gap::caseId, TestOutputs.Gap::standing).containsExactlyInAnyOrder(
                 Tuple.tuple(one, "NOT_RUN"),
-                Tuple.tuple(two, "WAIVED"));
-        TestOutputs.Tests waivers = session.ok("ledger_tests", read(project, "view", "waivers", "milestone", MILESTONE),
-                TestOutputs.Tests.class);
-        assertThat(waivers.waivers()).extracting(TestOutputs.Waiver::caseId, TestOutputs.Waiver::state)
-                .containsExactly(Tuple.tuple(two, "APPROVED"));
+                Tuple.tuple(two, "NOT_RUN"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7503")

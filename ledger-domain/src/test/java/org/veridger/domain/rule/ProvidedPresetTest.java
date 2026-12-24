@@ -41,8 +41,8 @@ class ProvidedPresetTest {
     void theThreePresets() {
         assertThat(ProvidedPreset.VIEW.scopes()).containsExactly(Scope.READ);
         assertThat(EnumSet.complementOf(EnumSet.copyOf(ProvidedPreset.AUTHOR.scopes()))).containsExactly(Scope.VERIFY,
-                Scope.TEST_REVIEW, Scope.RULE_PROPOSE, Scope.RULE_PUBLISH);
-        assertThat(ProvidedPreset.REVIEW.scopes()).containsExactlyInAnyOrder(Scope.READ, Scope.VERIFY, Scope.TEST_REVIEW,
+                Scope.RULE_PROPOSE, Scope.RULE_PUBLISH);
+        assertThat(ProvidedPreset.REVIEW.scopes()).containsExactlyInAnyOrder(Scope.READ, Scope.VERIFY,
                 Scope.ISSUE_CREATE, Scope.VERIFICATION_REC);
     }
 
@@ -68,7 +68,7 @@ class ProvidedPresetTest {
     @DisplayName("no permission at all is no preset, and the tokens of a preset are given in its order")
     void nothingIsNoPreset() {
         assertThat(ProvidedPreset.matching(List.of())).isEmpty();
-        assertThat(ProvidedPreset.REVIEW.scopeTokensCsv()).isEqualTo("read,issue_create,verification_record,verify,test_review");
+        assertThat(ProvidedPreset.REVIEW.scopeTokensCsv()).isEqualTo("read,issue_create,verification_record,verify");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7774")

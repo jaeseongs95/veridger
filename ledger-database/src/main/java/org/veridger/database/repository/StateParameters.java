@@ -21,7 +21,6 @@ import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.VerificationVerdict;
 
 /**
@@ -34,7 +33,7 @@ import org.veridger.domain.rule.VerificationVerdict;
 final class StateParameters {
 
     private static final List<Class<? extends Enum<?>>> TYPES = List.of(IssueStatus.class, SpecStatus.class,
-            TaskState.class, CriterionState.class, MilestoneStatus.class, TestCaseState.class, TestWaiverState.class,
+            TaskState.class, CriterionState.class, MilestoneStatus.class, TestCaseState.class,
             TestOutcome.class, DeliverableTarget.class, HistoryEntity.class, HistoryOp.class, CheckOutcome.class,
             VerificationVerdict.class);
 

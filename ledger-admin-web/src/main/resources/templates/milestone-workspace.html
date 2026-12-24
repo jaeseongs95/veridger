@@ -108,7 +108,6 @@
     <th:block th:if="${milestoneTests.hasCases()}">
       <div class="version-readiness-items">
         <span class="badge badge-PASS" th:text="#{tests.summary.met(${milestoneTests.met()})}">0 met</span>
-        <span th:if="${milestoneTests.waived() > 0}" class="badge badge-APPROVED" th:text="#{tests.summary.waived(${milestoneTests.waived()})}">0 waived</span>
         <span th:if="${milestoneTests.failed() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.failed(${milestoneTests.failed()})}">0 failed</span>
         <span th:if="${milestoneTests.notRun() > 0}" class="badge badge-PENDING" th:text="#{tests.summary.notRun(${milestoneTests.notRun()})}">0 not run</span>
         <span class="muted" th:text="#{tests.summary.total(${milestoneTests.members()})}">0 total</span>
@@ -124,10 +123,10 @@
           </li>
         </ul>
         <p th:if="${milestoneTests.hasMoreUnmet()}" class="hint">
-          <a th:href="@{/tests(project=${project}, milestoneId=${milestone.id()})}" th:text="#{milestones.tests.moreUnmet}">View all in coverage &amp; waivers</a>
+          <a th:href="@{/tests(project=${project}, milestoneId=${milestone.id()})}" th:text="#{milestones.tests.moreUnmet}">View all</a>
         </p>
       </th:block>
-      <p th:if="${milestoneTests.unmet() == 0 and milestoneTests.members() > 0}" class="hint" th:text="#{milestones.tests.allMet}">All linked test cases are met or waived.</p>
+      <p th:if="${milestoneTests.unmet() == 0 and milestoneTests.members() > 0}" class="hint" th:text="#{milestones.tests.allMet}">All linked test cases are met.</p>
     </th:block>
   </section>
 

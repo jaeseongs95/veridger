@@ -24,7 +24,6 @@ import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
 import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
 import org.veridger.application.write.ConsoleTestService;
@@ -38,7 +37,6 @@ import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -212,11 +210,6 @@ public class TestScreens {
             Instant runAt) {
     }
 
-    /** One case waiver row. */
-    public record WaiverItemView(String milestoneName, String kind, String state, String reason, Instant requestedAt,
-            @Nullable String decideReason) {
-    }
-
     /** Upload/parse failure details attached to a {@code FAILED_IMPORT} test run. */
     public record IngestErrorView(String ingestId, String format, String state, @Nullable Long errorLine,
             @Nullable String errorText) {
@@ -278,9 +271,7 @@ public class TestScreens {
     private final SpecRepository specs;
     private final TestRunRepository runs;
     private final TestScopeRepository scopes;
-    private final TestWaiverRepository waivers;
     private final TestIngestRepository ingests;
-    private final TestStandings standings;
     private final Cursors cursors;
     private final PageSessions pageSessions;
     private final ConsoleTestService consoleTests;
@@ -288,8 +279,8 @@ public class TestScreens {
     public TestScreens(ChoiceLists choices, MilestoneService milestones, MilestoneRepository milestoneRepo,
             ProjectAttributeService attributes, TestCaseRepository caseRepo, LinkedTestRepository linkedTests,
             TestCaseSpecRepository caseSpecs, TestTagRepository testTags, SpecRepository specs,
-            TestRunRepository runs, TestScopeRepository scopes, TestWaiverRepository waivers,
-            TestIngestRepository ingests, TestStandings standings, Cursors cursors,
+            TestRunRepository runs, TestScopeRepository scopes,
+            TestIngestRepository ingests, Cursors cursors,
             PageSessions pageSessions, ConsoleTestService consoleTests) {
         this.choices = choices;
         this.milestones = milestones;
@@ -302,9 +293,7 @@ public class TestScreens {
         this.specs = specs;
         this.runs = runs;
         this.scopes = scopes;
-        this.waivers = waivers;
         this.ingests = ingests;
-        this.standings = standings;
         this.cursors = cursors;
         this.pageSessions = pageSessions;
         this.consoleTests = consoleTests;
@@ -417,7 +406,6 @@ public class TestScreens {
                 .toList();
         List<TestCaseRepository.CaseMilestone> rawMilestones = caseRepo.caseMilestones(project, canonical);
         List<TestScopeRepository.Owner> rawOwners = scopes.ownersOfCase(project, canonical, DETAIL_LIST_LIMIT);
-        List<TestWaiverRepository.Waiver> rawWaivers = waivers.ofCase(project, canonical, DETAIL_LIST_LIMIT);
 
         FilterKey key = new FilterKey("case_results", canonical);
         long beforeRunNo = cursors.decode(cursor, PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
@@ -432,7 +420,6 @@ public class TestScreens {
 
         Set<String> milestoneIds = new LinkedHashSet<>();
         rawMilestones.forEach(m -> milestoneIds.add(m.milestoneId()));
-        rawWaivers.forEach(w -> milestoneIds.add(w.milestoneId()));
         resultSlice.forEach(e -> milestoneIds.add(e.getKey().milestoneId()));
         Map<String, String> milestoneNames = milestoneIds.isEmpty() ? Map.of() : milestoneRepo.names(milestoneIds);
 
@@ -448,8 +435,6 @@ public class TestScreens {
 
         List<CaseScopeOwnerView> ownerViews = rawOwners.stream()
                 .map(o -> new CaseScopeOwnerView(o.entity().toLowerCase(Locale.ROOT), o.id())).toList();
-        List<WaiverItemView> waiverViews = rawWaivers.stream()
-                .map(w -> waiverView(w, milestoneNames)).toList();
         List<CaseResultView> resultViews = resultSlice.stream().map(e -> {
             TestRunRepository.Run r = e.getKey();
             TestRunRepository.Result res = e.getValue();
@@ -492,13 +477,10 @@ public class TestScreens {
         model.put("caseStates", List.of(TestCaseState.values()));
         model.put("aliases", aliasViews);
         model.put("scopeOwners", ownerViews);
-        model.put("caseWaivers", waiverViews);
         model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
         putNavForProject(model, project);
 
-        Stream<@Nullable String> authors = Stream.of(Stream.of(found.createdBy(), found.updatedBy()),
-                rawWaivers.stream().map(TestWaiverRepository.Waiver::requestedBy),
-                rawWaivers.stream().map(TestWaiverRepository.Waiver::decidedBy)).flatMap(s -> s);
+        Stream<@Nullable String> authors = Stream.of(found.createdBy(), found.updatedBy());
         return new PageModel(model, pageSessions.of(authors));
     }
 
@@ -803,11 +785,6 @@ public class TestScreens {
         }
         return result.parts().stream().map(part -> new ResultPartView(part.variant(), part.name(),
                 part.outcome().name(), part.flaky(), part.durationMs(), part.message())).toList();
-    }
-
-    private static WaiverItemView waiverView(TestWaiverRepository.Waiver w, Map<String, String> milestoneNames) {
-        return new WaiverItemView(milestoneNames.getOrDefault(w.milestoneId(), w.milestoneId()), w.kind().name(),
-                w.state().name(), w.reason(), w.requestedAt(), w.decideReason());
     }
 
     private static RunItemView runView(TestRunRepository.Run r, Map<String, String> milestoneNames,

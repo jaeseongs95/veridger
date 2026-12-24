@@ -416,12 +416,12 @@ class TestRunRepositoryTest {
         ctx.txVoid(() -> {
             ctx.bean(JdbcClient.class).sql("DELETE FROM test_ms_summary WHERE project_id = :project AND milestone_id = :milestone")
                     .param("project", project).param("milestone", later).update();
-            runs.putSummary(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 0, 7, 0));
+            runs.putSummary(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 7, 0));
         });
-        assertThat(runs.summary(project, later)).contains(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 0, 7, 0));
+        assertThat(runs.summary(project, later)).contains(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 7, 0));
 
-        ctx.txVoid(() -> runs.putSummary(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 1, 8, 0)));
-        assertThat(runs.summary(project, later)).contains(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 1, 8, 1));
+        ctx.txVoid(() -> runs.putSummary(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 8, 0)));
+        assertThat(runs.summary(project, later)).contains(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 8, 1));
         assertThat(runs.summaries(project)).containsOnlyKeys(milestone, later);
     }
 }

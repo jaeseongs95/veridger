@@ -24,7 +24,7 @@ public enum HistoryEntity implements Token {
     VERIFICATION("verification"),
     /**
      * A test case of a project (the row's id is the case id): its first sight, its retirement, a rename, a link to a milestone
-     * or its removal (the milestone is the owner), and the waivers asked and decided for it (the waiver is the owner).
+     * or its removal (the milestone is the owner). Rows from before 18.0.1 also tell of waivers of the case (the waiver is the owner).
      */
     TEST_CASE("test_case"),
     /**

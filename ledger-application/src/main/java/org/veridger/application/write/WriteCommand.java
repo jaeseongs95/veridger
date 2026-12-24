@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 public sealed interface WriteCommand
         permits SaveCommand, TransitionCommand, RecordDeliverableCommand, RecordCaseCommand, LinkCommand, CorrectCommand,
         AdrSaveCommand, RecordVerificationCommand, TestCaseSaveCommand, TestSyncCommand, TestResultsCommand,
-        TestScopeCommand, TestWaiverCommand, TestTagCommand, RuleProposeCommand, RulesAckCommand,
+        TestScopeCommand, TestTagCommand, RuleProposeCommand, RulesAckCommand,
         RuleDecideCommand, RulesPublishCommand {
 
     /** The idempotency key as text; the server never makes one up, so an absent or empty key is refused (VALIDATION_FAILED, path {@code operationKey}). */

@@ -16,7 +16,7 @@ import org.veridger.mcp.tool.CommonCode;
 import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.mcp.tool.ToolAdapter;
 
-/** MCP read tool {@code ledger_tests}: project-owned test cases, runs, gaps, scopes, and waivers. */
+/** MCP read tool {@code ledger_tests}: project-owned test cases, runs, gaps, and scopes. */
 @Component
 public class LedgerTestsTool implements ToolAdapter {
 

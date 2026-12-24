@@ -302,7 +302,7 @@ class FlakyWindowQueryPlanTest {
                 .param("project", pid).param("runs", RUNS).param("dense", LAST_DENSE).param("old", LAST_OLD)
                 .param("oldRun", LAST_OLD_RUN).param("sparse", SPARSE).update();
         // the milestone published them all
-        ctx.bean(TestRunRepository.class).putSummary(new TestRunRepository.Summary(pid, "ms-" + pid, 0, 0, 0, 0, 0, RUNS, 0));
+        ctx.bean(TestRunRepository.class).putSummary(new TestRunRepository.Summary(pid, "ms-" + pid, 0, 0, 0, 0, RUNS, 0));
         return ids;
     }
 

@@ -105,7 +105,7 @@
               </div>
               <div class="scope-chip-grid oauth-scope-grid">
                 <div th:each="s : ${scopes}" class="scope-chip"
-                     th:data-sensitive="${s.token() == 'verify' or s.token() == 'test_review' or s.token() == 'rule_publish' or s.token() == 'rule_propose'} ? 'true'">
+                     th:data-sensitive="${s.token() == 'verify' or s.token() == 'rule_publish' or s.token() == 'rule_propose'} ? 'true'">
                   <label class="scope-chip-control">
                     <input type="checkbox" name="projectScopes"
                            th:value="${p.id() + ':' + s.token()}"

@@ -35,7 +35,6 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.domain.model.IssueRuleLink;
@@ -100,7 +99,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     private final TestCaseRepository testCases;
     private final TestCaseSpecs testCaseSpecs;
     private final TestRunRepository testRuns;
-    private final TestWaiverRepository testWaivers;
     private final TestMilestonePin milestonePin;
     private final TestMilestones testMilestones;
     private final TestScopes testScopes;
@@ -114,7 +112,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             LinkRepository links, MilestoneRepository milestones, WorkRuleReadRepository workRules,
             WorkRuleAckGate ackGate, HistoryRepository historyRows, HistoryWriter history,
             TestCaseRepository testCases, TestCaseSpecs testCaseSpecs, TestRunRepository testRuns,
-            TestWaiverRepository testWaivers,
             TestMilestonePin milestonePin, TestMilestones testMilestones, TestScopes testScopes, TestTags testTags,
             TestStandings testStandings, ProjectAttributeService attributes, Clock clock) {
         super(gate, receipts, ReceiptOperation.LINK, LinkResult.class);
@@ -130,7 +127,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         this.testCases = testCases;
         this.testCaseSpecs = testCaseSpecs;
         this.testRuns = testRuns;
-        this.testWaivers = testWaivers;
         this.milestonePin = milestonePin;
         this.testMilestones = testMilestones;
         this.testScopes = testScopes;
@@ -462,8 +458,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             }
             testCases.unlinkCases(project.value(), ms.id(), List.of(kase.id()));
             testRuns.deleteCaseStates(project.value(), ms.id(), List.of(kase.id()));
-            testWaivers.expireStandingOfCase(project.value(), ms.id(), kase.id(), ctx.author().value(), now,
-                    "unlinked from milestone");
             testScopes.removeCaseFromMilestone(project.value(), ms.id(), kase.id());
             testStandings.recountCase(project.value(), ms.id(), kase.id(), countedBefore);
         } else {

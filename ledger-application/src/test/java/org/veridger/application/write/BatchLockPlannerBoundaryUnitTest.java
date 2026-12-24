@@ -58,7 +58,7 @@ class BatchLockPlannerBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5830")
     @Test
-    @DisplayName("BatchLockPlanner pins milestones in canonical order across Deliverable, Link, TestCaseSave, TestScope, TestWaiver, and null-target Verification")
+    @DisplayName("BatchLockPlanner pins milestones in canonical order across Deliverable, Link, TestCaseSave, TestScope, and null-target Verification")
     void pinsMilestonesAcrossAllTestAndDeliverableBatchOps() {
         Rows rows = mock(Rows.class);
         ProjectRepository projects = mock(ProjectRepository.class);
@@ -128,12 +128,12 @@ class BatchLockPlannerBoundaryUnitTest {
                         null, "r"),
                 new BatchOpInput.TestScope("p1", "   ", "DEMO-I-0001", "add", null, null, "include", "tag", "e",
                         null, "r"),
-                new BatchOpInput.TestWaiver("p1", "request", "ms-8", null, "DEMO-TC-UNIT-0001", "deferred",
-                        null, null, "r"),
-                new BatchOpInput.TestWaiver("p1", "request", "   ", "6.0", "DEMO-TC-UNIT-0001", "deferred",
-                        null, null, "r"),
-                new BatchOpInput.TestWaiver("p1", "request", "   ", "   ", "DEMO-TC-UNIT-0001", "deferred",
-                        null, null, "r"),
+                new BatchOpInput.TestScope("p1", "task", "none", "add", "ms-8", null, "include", "tag", "a",
+                        null, "r"),
+                new BatchOpInput.TestScope("p1", "task", "none", "add", "   ", "6.0", "include", "tag", "a",
+                        null, "r"),
+                new BatchOpInput.TestScope("p1", "task", "none", "add", "   ", "   ", "include", "tag", "a",
+                        null, "r"),
                 new BatchOpInput.RecordVerification("p1", null, "summary", List.of(), "PASS", "r", null, null, null));
 
         planner.acquireLocks(AuthorId.of("claude:a"), ops);

@@ -41,7 +41,7 @@ class TestCasePurposeTest {
     private static final String MILESTONE = "Spring";
     private static final String UNMET = "TESTS_INCOMPLETE";
     private static final List<String> TESTER = Stream.concat(Ledger.WORK_AND_REVIEW.stream(),
-            Stream.of("test_sync", "test_upload", "test_scope", "test_review")).toList();
+            Stream.of("test_sync", "test_upload", "test_scope")).toList();
     @AutoClose
     private final Ledger ledger;
 
@@ -103,6 +103,27 @@ class TestCasePurposeTest {
             }
         });
         assertUnmet(agent, Unit.TASK, taskWithScope(agent, cases.get("passes"), cases.get("fails")));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0115")
+    @Test
+    @DisplayName("no waiver makes a case met that did not pass: asking for one and approving one are refused, and only a pass counts")
+    void noWaiverMeetsACase() {
+        Session agent = tester();
+        Session reviewer = tester();
+        String number = testCase(agent);
+        String task = taskWithScope(agent, number);
+        results(agent, number, "FAIL");
+
+        assertThat(agent.batch(List.of(operation("test_waiver", Map.of("project_id", SHOP, "action", "request", "milestone",
+                MILESTONE, "case_id", number, "kind", "FAIL")))).refusal()).isEqualTo("VALIDATION_FAILED");
+        assertThat(reviewer.ask("ledger_review", Map.of("entity", "test_waiver", "id", UUID.randomUUID().toString(),
+                "expected_version", 0, "to", "APPROVED", "reason", Session.REASON)).refusal()).isEqualTo("VALIDATION_FAILED");
+        assertUnmet(agent, Unit.TASK, task);
+
+        results(agent, number, "PASS");
+        report(agent, Unit.TASK, task, Map.of()).data();
+        assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0097")
@@ -247,28 +268,6 @@ class TestCasePurposeTest {
         assertUnmet(agent, Unit.TASK, task);
 
         assertThat(agent.reportsTaskIn(elsewhere, task)).isNotEqualTo(List.of(SHOP, Unit.TASK.reported()));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0105")
-    @Test
-    @DisplayName("a case is waived only when another session approves it")
-    void aWaiverNeedsAnotherSession() {
-        Session agent = tester();
-        Session reviewer = tester();
-        String number = testCase(agent);
-        String task = taskWithScope(agent, number);
-        JsonNode asked = agent.batch(List.of(operation("test_waiver", Map.of("project_id", SHOP, "action", "request",
-                "milestone", MILESTONE, "case_id", number, "kind", "NOT_RUN")))).data().path("results").get(0);
-        assertUnmet(agent, Unit.TASK, task);
-        Map<String, Object> approval = Map.of("entity", "test_waiver", "id", asked.path("waiver_id").asString(),
-                "expected_version", asked.path("version").asLong(), "to", "APPROVED", "reason", Session.REASON);
-
-        assertThat(agent.ask("ledger_review", approval).refusal()).isEqualTo("SAME_SESSION");
-        assertUnmet(agent, Unit.TASK, task);
-
-        reviewer.does("ledger_review", approval);
-        report(agent, Unit.TASK, task, Map.of()).data();
-        assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0106")

@@ -59,7 +59,6 @@ class ToolInputsTest {
         List<@Nullable BatchOp> ops = Arrays.asList(new BatchOp.Save("ISSUE", fields, null, "I-1", 3L, "1.0.0", "ms-1"), null,
                 new BatchOp.Link("issue_task", "a", "b", "own reason", true), new BatchOp.Correct(9L, null, "att"),
                 new BatchOp.Save("TASK", null, null, null, null, null, null),
-                new BatchOp.TestWaiver("p1", "request", null, "M1", "P1-TC-UNIT-0001", "FAIL", null, null, null),
                 new BatchOp.TestCaseSave("p1", null, null, "UNIT", "Title", "Purpose", null, null, null, null, null, null,
                         "P1", List.of("fast"), null, List.of("ms-1"), null, List.of("P1-S-0001"), null));
 
@@ -70,7 +69,6 @@ class ToolInputsTest {
                 new BatchOpInput.Link("issue_task", "a", "b", "own reason", true),
                 new BatchOpInput.Correct(9L, "default", "att"),
                 new BatchOpInput.Save("TASK", null, "default", null, null, null),
-                new BatchOpInput.TestWaiver("p1", "request", null, "M1", "P1-TC-UNIT-0001", "FAIL", null, null, "default"),
                 new BatchOpInput.TestCaseSave("p1", null, null, "UNIT", "Title", "Purpose", null, null, null, null, null,
                         null, "P1", List.of("fast"), null, List.of("ms-1"), null, List.of("P1-S-0001"), "default"));
         assertThat(Objects.requireNonNull(((BatchOpInput.Save) Objects.requireNonNull(inputs.getFirst())).fields())

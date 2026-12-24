@@ -52,7 +52,7 @@ class ClosedSetsTest {
                 "read", "issue_create", "issue_update", "spec_create", "spec_update", "task_create", "task_update",
                 "criterion_create", "criterion_update", "deliverable_create", "deliverable_update",
                 "milestone_create", "milestone_update", "adr_create", "adr_update", "verification_record", "verify",
-                "test_sync", "test_upload", "test_scope", "test_review", "rule_propose", "rule_publish");
+                "test_sync", "test_upload", "test_scope", "rule_propose", "rule_publish");
         assertThat(Scope.READ.isWriteScope()).isFalse();
         assertThat(Scope.ISSUE_CREATE.isWriteScope()).isTrue();
         assertThat(names(MilestoneStatus.class)).containsExactlyInAnyOrder("ACTIVE", "CLOSED", "ARCHIVED");
@@ -187,16 +187,13 @@ class ClosedSetsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5901")
     @Test
-    @DisplayName("the views of the tests, the states of runs, waivers and tags, the kinds of waivers and the ends of a relation have their tokens")
+    @DisplayName("the views of the tests, the states of runs and tags and the ends of a relation have their tokens")
     void theTokensOfTheTestSets() {
         assertThat(TestView.values()).extracting(TestView::token).containsExactly("catalog", "case", "runs", "run", "gaps", "scope",
-                "waivers", "tags");
+                "tags");
         assertThat(TestTagState.values()).extracting(TestTagState::token).containsExactly("ACTIVE", "RETIRED");
         assertThat(TestRunState.values()).extracting(TestRunState::token).containsExactly("OPEN", "SEALED", "PUBLISHED", "FAILED_IMPORT",
                 "ABANDONED");
-        assertThat(TestWaiverState.values()).extracting(TestWaiverState::token).containsExactly("REQUESTED", "APPROVED", "REJECTED",
-                "EXPIRED", "WITHDRAWN");
-        assertThat(TestWaiverKind.values()).extracting(TestWaiverKind::token).containsExactly("FAIL", "SKIP", "FLAKY", "NOT_RUN");
         assertThat(RelationEnd.values()).extracting(RelationEnd::token).containsExactly("a", "b");
     }
 }

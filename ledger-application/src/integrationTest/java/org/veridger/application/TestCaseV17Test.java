@@ -39,7 +39,6 @@ import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
-import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestCaseSaveCommand;
@@ -49,10 +48,8 @@ import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
-import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.WriteResult.LinkResult;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
-import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
@@ -146,20 +143,6 @@ class TestCaseV17Test {
     private static TestReadService.CaseRow caseRow(Scenario s, String id) {
         return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
                 "case", id, null, null, null, null)).testCase());
-    }
-
-    private static TestWaiverResult approvedWaiver(Scenario s, String milestoneId, String caseId) {
-        TestWaiverResult waiver = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", milestoneId, null, caseId, "NOT_RUN", null,
-                        null, Scenario.REASON))).results().getFirst();
-        s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "test_waiver",
-                waiver.waiverId(), waiver.version(), "APPROVED", Scenario.REASON, null, null, null));
-        return waiver;
-    }
-
-    private static String waiverState(Scenario s, TestWaiverResult waiver) {
-        return s.ctx().jdbc().sql("SELECT state FROM test_case_waiver WHERE id = ?").param(waiver.waiverId())
-                .query(String.class).single();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7387")
@@ -664,7 +647,7 @@ class TestCaseV17Test {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9997")
     @Test
-    @DisplayName("V17-07b: every way back into the count of a milestone runs the case again (a reactivation in the console or by a save) and ends an approved waiver; a change of tags or of the test that checks the case leaves its result")
+    @DisplayName("V17-07b: every way back into the count of a milestone runs the case again (a reactivation in the console or by a save); a change of tags or of the test that checks the case leaves its result")
     void reactivationPathsResetAndTagChangesKeepTheResult(Scenario s) {
         enable(s);
         String ms1Id = milestoneId(s, MS1);
@@ -684,9 +667,6 @@ class TestCaseV17Test {
         console(s, beta.id(), List.of("CORE"), "ACTIVE");
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.NOT_RUN);
 
-        // 3. an approved waiver ends when the case leaves and comes back, and neither the old result nor the waiver counts
-        TestWaiverResult waiver = approvedWaiver(s, ms1Id, beta.id());
-        assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.WAIVED);
         pass(s, "core::beta");
         TestCaseSaveResult retired = save(s, change(s, beta.id(), stored(s, beta.id()).version(), "RETIRED", null));
         TestCaseSaveResult back = save(s, change(s, beta.id(), retired.version(), "ACTIVE", null));
@@ -696,7 +676,6 @@ class TestCaseV17Test {
         assertThat(s.bean(TestCaseRepository.class).findMilestoneLink(s.projectId(), beta.id(), ms1Id).orElseThrow()
                 .linkedSeq()).isEqualTo(publishSeq);
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.NOT_RUN);
-        assertThat(waiverState(s, waiver)).isEqualTo("EXPIRED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9998")
@@ -741,7 +720,6 @@ class TestCaseV17Test {
         TestRuns.publish(s, MS1, "SKIP", "s::skip");
         TestRuns.publish(s, MS2, "PASS", "s::fail");
 
-        approvedWaiver(s, milestoneId(s, MS1), TestRuns.caseId(s, "s::open"));
         assertSummariesAreFullCounts(s);
 
         for (String title : List.of("s::pass", "s::fail", "s::skip", "s::open")) {
@@ -811,10 +789,10 @@ class TestCaseV17Test {
         for (String milestone : List.of(MS1, MS2)) {
             TestTally all = TestTally.of(s.bean(TestStandings.class).of(s.projectId(), milestoneId(s, milestone)).values());
             TestRunRepository.Summary stored = summary(s, milestone);
-            assertThat(List.of(stored.members(), stored.pass(), stored.fail(), stored.notRun(), stored.waived()))
-                    .as("members, met, failed, not run and waived of %s", milestone)
+            assertThat(List.of(stored.members(), stored.pass(), stored.fail(), stored.notRun()))
+                    .as("members, met, failed and not run of %s", milestone)
                     .containsExactly(all.members(), all.met(), all.failed() + all.errored() + all.unstable(),
-                            all.notRun() + all.skipped(), all.waived());
+                            all.notRun() + all.skipped());
         }
     }
 }

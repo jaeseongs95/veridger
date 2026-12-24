@@ -5,32 +5,27 @@ package org.veridger.application.tests;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
-import org.veridger.domain.rule.TestWaiverState;
 
 /**
  * Where each active enabled test case linked to a milestone stands: met, unmet or not run, from the states that count
  * after each link's {@code linked_seq} ({@link TestRunRepository#countedStates}). Disabled or retired cases are left
- * out of standings, and an approved waiver counts as waived unless the case is already met. Runs inside the caller's
- * transaction.
+ * out of standings. Runs inside the caller's transaction.
  */
 @Component
 public class TestStandings {
@@ -40,15 +35,13 @@ public class TestStandings {
 
     private final TestCaseRepository cases;
     private final TestRunRepository runs;
-    private final TestWaiverRepository waivers;
     private final ProjectAttrRepository projectAttrs;
     private final MilestoneRepository milestones;
 
-    public TestStandings(TestCaseRepository cases, TestRunRepository runs, TestWaiverRepository waivers,
+    public TestStandings(TestCaseRepository cases, TestRunRepository runs,
             ProjectAttrRepository projectAttrs, MilestoneRepository milestones) {
         this.cases = cases;
         this.runs = runs;
-        this.waivers = waivers;
         this.projectAttrs = projectAttrs;
         this.milestones = milestones;
     }
@@ -70,17 +63,13 @@ public class TestStandings {
         }
         boolean includeCi = includeCi(project);
         Map<String, TestRunRepository.CaseState> states = runs.countedStates(project, milestoneId, includeCi);
-        Set<String> waived = new HashSet<>();
-        waivers.ofMilestone(project, milestoneId, List.of(TestWaiverState.APPROVED))
-                .forEach(w -> waived.add(w.caseId()));
         return standings(project, milestoneId, enabled.stream().map(TestCaseRepository.ScopeCandidate::id).toList(), states,
-                waived, since, includeCi);
+                since, includeCi);
     }
 
     /** The standing of each of {@code enabled} by its counted state, leaving out the states of {@code since} or older. */
     private Map<String, TestStanding> standings(String project, String milestoneId, List<String> enabled,
-            Map<String, TestRunRepository.CaseState> states, Set<String> waived, @Nullable Instant since,
-            boolean includeCi) {
+            Map<String, TestRunRepository.CaseState> states, @Nullable Instant since, boolean includeCi) {
         if (since != null) {
             states.values().removeIf(s -> !s.resultAt().isAfter(since));
         }
@@ -91,9 +80,8 @@ public class TestStandings {
         Map<String, TestStanding> out = new LinkedHashMap<>(enabled.size());
         for (String caseId : enabled) {
             TestRunRepository.CaseState state = states.get(caseId);
-            boolean isWaived = waived.contains(caseId);
-            out.put(caseId, state == null ? TestStanding.of(null, false, 0, isWaived)
-                    : TestStanding.of(state.outcome(), state.flaky(), window.getOrDefault(caseId, 0), isWaived));
+            out.put(caseId, state == null ? TestStanding.of(null, false, 0)
+                    : TestStanding.of(state.outcome(), state.flaky(), window.getOrDefault(caseId, 0)));
         }
         return out;
     }
@@ -131,16 +119,15 @@ public class TestStandings {
         boolean includeCi = includeCi(project);
         Map<String, TestRunRepository.CaseState> states = runs.countedStatesAmong(project, milestoneId, enabled,
                 includeCi);
-        Set<String> waived = waivers.approvedCasesAmong(project, milestoneId, enabled);
-        return standings(project, milestoneId, enabled, states, waived, since, includeCi);
+        return standings(project, milestoneId, enabled, states, since, includeCi);
     }
 
     /**
      * Milestone coverage summary read from the O(1) {@code test_ms_summary} row plus up to {@code previewLimit} unmet
      * preview rows via keyset pagination. Shared by {@code TestScreens} and {@code MilestoneScreens}.
      */
-    public record MilestoneCoverage(boolean hasCases, int members, int met, int failed, int notRun, int waived,
-            int unmet, List<UnmetCase> preview, boolean hasMore) {
+    public record MilestoneCoverage(boolean hasCases, int members, int met, int failed, int notRun, int unmet,
+            List<UnmetCase> preview, boolean hasMore) {
     }
 
     /** Computes the O(1) milestone coverage summary and bounded unmet preview shared across admin console screens. */
@@ -148,17 +135,16 @@ public class TestStandings {
         Optional<TestRunRepository.Summary> summary = runs.summary(project, milestoneId);
         int members = summary.map(TestRunRepository.Summary::members).orElse(0);
         if (members == 0) {
-            return new MilestoneCoverage(false, 0, 0, 0, 0, 0, 0, List.of(), false);
+            return new MilestoneCoverage(false, 0, 0, 0, 0, 0, List.of(), false);
         }
         int met = summary.map(TestRunRepository.Summary::pass).orElse(0);
         int failed = summary.map(TestRunRepository.Summary::fail).orElse(0);
         int notRun = summary.map(TestRunRepository.Summary::notRun).orElse(0);
-        int waived = summary.map(TestRunRepository.Summary::waived).orElse(0);
-        int unmet = Math.max(0, members - met - waived);
+        int unmet = Math.max(0, members - met);
         List<UnmetCase> found = unmetPreview(project, milestoneId, previewLimit + 1);
         boolean more = found.size() > previewLimit;
         List<UnmetCase> preview = more ? List.copyOf(found.subList(0, previewLimit)) : found;
-        return new MilestoneCoverage(true, members, met, failed, notRun, waived, unmet, preview, more);
+        return new MilestoneCoverage(true, members, met, failed, notRun, unmet, preview, more);
     }
 
     /**
@@ -187,8 +173,7 @@ public class TestStandings {
             Map<String, Integer> window = flakyIds.isEmpty() ? Map.of()
                     : runs.flakyInWindow(project, milestoneId, flakyIds, TestStanding.UNSTABLE_WINDOW, includeCi);
             for (TestCaseRepository.UnmetCandidate c : candidates) {
-                TestStanding standing = TestStanding.of(c.outcome(), c.flaky(), window.getOrDefault(c.caseId(), 0),
-                        false);
+                TestStanding standing = TestStanding.of(c.outcome(), c.flaky(), window.getOrDefault(c.caseId(), 0));
                 if (!standing.satisfied()) {
                     out.add(new UnmetCase(c.caseId(), c.kindCode(), c.title(), standing));
                     if (out.size() == limit) {
@@ -214,7 +199,7 @@ public class TestStandings {
     public TestTally refreshSummary(String project, String milestoneId) {
         TestRunRepository.Summary current = runs.ensureSummary(project, milestoneId);
         TestTally tally = TestTally.of(of(project, milestoneId, null).values());
-        runs.putSummary(moved(new TestRunRepository.Summary(project, milestoneId, 0, 0, 0, 0, 0, current.publishSeq(),
+        runs.putSummary(moved(new TestRunRepository.Summary(project, milestoneId, 0, 0, 0, 0, current.publishSeq(),
                 current.version()), TestTally.EMPTY, tally));
         return tally;
     }
@@ -242,7 +227,7 @@ public class TestStandings {
     private static TestRunRepository.Summary moved(TestRunRepository.Summary s, TestTally out, TestTally in) {
         return new TestRunRepository.Summary(s.projectId(), s.milestoneId(), s.members() - out.members() + in.members(),
                 s.pass() - out.met() + in.met(), s.fail() - failing(out) + failing(in),
-                s.notRun() - withoutResult(out) + withoutResult(in), s.waived() - out.waived() + in.waived(), s.publishSeq(),
+                s.notRun() - withoutResult(out) + withoutResult(in), s.publishSeq(),
                 s.version());
     }
 

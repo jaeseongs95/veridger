@@ -27,7 +27,6 @@ import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTagState;
-import org.veridger.domain.rule.TestWaiverState;
 
 /**
  * Presentation model builders and badge-class mappings for the "Tests" screens. Calls no
@@ -60,7 +59,6 @@ public class TestPages {
         for (TestStanding v : TestStanding.values()) {
             put(out, v, switch (v) {
                 case MET -> "badge-PASS";
-                case WAIVED -> "badge-APPROVED";
                 case NOT_RUN, SKIP, UNSTABLE -> "badge-PENDING";
                 case FAIL, ERROR -> "badge-FAIL";
             });
@@ -88,13 +86,6 @@ public class TestPages {
             put(out, v, switch (v) {
                 case ACTIVE -> "badge-PASS";
                 case RETIRED -> "badge-CANCELLED";
-            });
-        }
-        for (TestWaiverState v : TestWaiverState.values()) {
-            put(out, v, switch (v) {
-                case APPROVED -> "badge-APPROVED";
-                case REQUESTED -> "badge-PENDING";
-                case REJECTED, EXPIRED, WITHDRAWN -> "badge-CANCELLED";
             });
         }
         return Map.copyOf(out);

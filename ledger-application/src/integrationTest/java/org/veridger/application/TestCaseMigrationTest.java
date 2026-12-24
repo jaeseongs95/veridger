@@ -21,7 +21,6 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
-import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -107,7 +106,7 @@ class TestCaseMigrationTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9905")
     @Test
-    @DisplayName("a new number takes the content, the test name, the specifications, the open milestones, the scopes and the standing waiver; the old number is retired, points to the new one and keeps the closed milestone")
+    @DisplayName("a new number takes the content, the test name, the specifications, the open milestones and the scopes; the old number is retired, points to the new one and keeps the closed milestone")
     void whatTheNewNumberTakesOver(Scenario s) {
         TestRuns.enable(s, MILESTONE);
         s.ensureMilestone(CLOSED);
@@ -122,9 +121,7 @@ class TestCaseMigrationTest {
         String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                TestRuns.rule(s, "task", task, null, "CASE", old), TestRuns.rule(s, "task", task, null, "CASE", other),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE, old, "NOT_RUN", null, null,
-                        "no machine for it yet")));
+                TestRuns.rule(s, "task", task, null, "CASE", old), TestRuns.rule(s, "task", task, null, "CASE", other)));
         s.ctx().jdbc().sql("UPDATE milestone SET status = 'CLOSED' WHERE project_id = ? AND name = ?")
                 .params(s.projectId(), CLOSED).update();
         CaseRow before = read(s, old);
@@ -150,10 +147,6 @@ class TestCaseMigrationTest {
                 .extracting(TestReadService.SelectorRow::pattern).containsExactly(renumbered, other);
         assertThat(view(s, "scope", task).gaps()).extracting(TestReadService.GapRow::caseId)
                 .containsExactlyInAnyOrder(renumbered, other);
-        assertThat(view(s, "waivers", null).waivers()).singleElement().satisfies(waiver -> {
-            assertThat(waiver.caseId()).isEqualTo(renumbered);
-            assertThat(waiver.state()).isEqualTo("REQUESTED");
-        });
         assertThat(history(s, HistoryEntity.TEST_CASE, old)).extracting(HistoryEntry::op)
                 .endsWith(HistoryOp.EDIT, HistoryOp.UNLINK, HistoryOp.UNLINK);
         assertThat(history(s, HistoryEntity.TEST_CASE, renumbered)).extracting(HistoryEntry::op)

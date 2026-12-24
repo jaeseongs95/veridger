@@ -134,13 +134,6 @@ class WriteAndReadOutputsBoundaryTest {
         assertThat(runBatch.login()).isEqualTo("author");
         assertThat(runBatch.results()).singleElement().isInstanceOf(WriteOutputs.TestResultsRecorded.class);
 
-        WriteResult.TestWaiverResult waiverRes = new WriteResult.TestWaiverResult(
-                WriteStatus.COMMITTED, "P1", "m-1", "w-1", "tc-1", "REQUESTED", 1L, 203L, "claude:waiver", "author");
-        WriteOutputs.Batched waiverBatch = WriteOutputs.of(new BatchResult(WriteStatus.COMMITTED, 1, List.of(waiverRes)));
-        assertThat(waiverBatch.author()).isEqualTo("claude:waiver");
-        assertThat(waiverBatch.login()).isEqualTo("author");
-        assertThat(waiverBatch.results()).singleElement().isInstanceOf(WriteOutputs.TestWaiverChanged.class);
-
         WriteResult.RuleProposeResult proposeRes = new WriteResult.RuleProposeResult(
                 WriteStatus.COMMITTED, "prop-1", "P1", "P1", "ADD", 204L, "claude:prop", "author");
         WriteOutputs.Batched proposeBatch = WriteOutputs.of(new BatchResult(WriteStatus.COMMITTED, 1, List.of(proposeRes)));

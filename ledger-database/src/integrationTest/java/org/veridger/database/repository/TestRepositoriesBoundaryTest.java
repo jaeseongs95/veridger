@@ -31,8 +31,6 @@ import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
-import org.veridger.domain.rule.TestWaiverKind;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.Sha256;
@@ -69,7 +67,6 @@ class TestRepositoriesBoundaryTest {
         TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
         TestScopeRepository scopes = ctx.bean(TestScopeRepository.class);
-        TestWaiverRepository waivers = ctx.bean(TestWaiverRepository.class);
         TestIngestRepository ingests = ctx.bean(TestIngestRepository.class);
         TestMilestonePin milestonePin = ctx.bean(TestMilestonePin.class);
 
@@ -122,7 +119,7 @@ class TestRepositoriesBoundaryTest {
 
         // Summary stale version guard & TestMilestonePin true/false:
         TestRunRepository.Summary currentSummary = runs.summary(pid, msId).orElseThrow();
-        TestRunRepository.Summary staleSummary = new TestRunRepository.Summary(pid, msId, 0, 0, 0, 0, 0,
+        TestRunRepository.Summary staleSummary = new TestRunRepository.Summary(pid, msId, 0, 0, 0, 0,
                 currentSummary.publishSeq(), currentSummary.version() + 99);
         assertThatThrownBy(() -> ctx.tx(() -> runs.nextPublishSeq(staleSummary))).isInstanceOf(IllegalStateException.class);
         ctx.txVoid(() -> milestonePin.pin(pid, msId));
@@ -173,7 +170,7 @@ class TestRepositoriesBoundaryTest {
                     TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
                     Seed.ALICE.value(), T0.plusSeconds(40), null, 0);
             runs.insertRun(r4);
-            runs.putSummary(new TestRunRepository.Summary(pid, msId, 3, 1, 1, 1, 0, seq2, 0));
+            runs.putSummary(new TestRunRepository.Summary(pid, msId, 3, 1, 1, 1, seq2, 0));
         });
 
         assertThat(runs.runs(pid, msId, 10)).hasSize(4);
@@ -221,18 +218,6 @@ class TestRepositoriesBoundaryTest {
         assertThat(ctx.tx(() -> scopes.deleteSelector(owner, 999))).isFalse();
         ctx.txVoid(() -> scopes.replaceMembers(owner, pid, msId, List.of()));
         assertThat(scopes.memberCount(owner)).isZero();
-
-        // TestWaiverRepository uncovered methods:
-        String w1 = UUID.randomUUID().toString();
-        String w2 = UUID.randomUUID().toString();
-        ctx.txVoid(() -> {
-            waivers.insert(new TestWaiverRepository.Waiver(w1, pid, msId, c1, TestWaiverKind.FLAKY, "r1",
-                    TestWaiverState.REQUESTED, Seed.ALICE.value(), T0, null, null, null, 0));
-            waivers.insert(new TestWaiverRepository.Waiver(w2, pid, msId, c2, TestWaiverKind.FLAKY, "r2",
-                    TestWaiverState.REQUESTED, Seed.ALICE.value(), T0.plusSeconds(10), null, null, null, 0));
-        });
-        assertThat(ctx.tx(() -> waivers.decide(w1, 99L, new TestWaiverRepository.Decision(TestWaiverState.APPROVED,
-                Seed.BOB.value(), T0, "stale")))).isFalse();
 
         // TestIngestRepository (including nullable milestone_id for project-only MANIFEST_NDJSON):
         String ingId = UUID.randomUUID().toString();
@@ -303,7 +288,6 @@ class TestRepositoriesBoundaryTest {
         String msId = "ms-scale-" + UUID.randomUUID().toString().substring(0, 8);
         TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
-        TestWaiverRepository waivers = ctx.bean(TestWaiverRepository.class);
         String sha = Sha256.ofText("scale").hex();
 
         // 1. Insert 1,050 cases in a single unanalyzed tx -> exercises bulk non-join enabledCasesOfMilestone path
@@ -386,20 +370,5 @@ class TestRepositoriesBoundaryTest {
         assertThat(cases.unmetCandidatesPage(pid, msId, "", 10, false))
                 .extracting(TestCaseRepository.UnmetCandidate::caseId, TestCaseRepository.UnmetCandidate::outcome)
                 .contains(org.assertj.core.groups.Tuple.tuple(c3, null));
-
-        // APPROVED waiver excludes c2 from unmetCandidatesPage while REQUESTED keeps c1
-        String wApproved = UUID.randomUUID().toString();
-        String wRequested = UUID.randomUUID().toString();
-        ctx.txVoid(() -> {
-            waivers.insert(new TestWaiverRepository.Waiver(wApproved, pid, msId, c2, TestWaiverKind.FAIL, "approved",
-                    TestWaiverState.REQUESTED, Seed.ALICE.value(), T0, null, null, null, 0));
-            assertThat(waivers.decide(wApproved, 0L, new TestWaiverRepository.Decision(TestWaiverState.APPROVED,
-                    Seed.BOB.value(), T0, "ok"))).isTrue();
-            waivers.insert(new TestWaiverRepository.Waiver(wRequested, pid, msId, c1, TestWaiverKind.NOT_RUN, "pending",
-                    TestWaiverState.REQUESTED, Seed.ALICE.value(), T0, null, null, null, 0));
-        });
-        List<String> unmetAfterWaiver = cases.unmetCandidatesPage(pid, msId, "", 10).stream()
-                .map(TestCaseRepository.UnmetCandidate::caseId).toList();
-        assertThat(unmetAfterWaiver).contains(c1).doesNotContain(c2);
     }
 }

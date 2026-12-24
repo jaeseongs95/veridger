@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -35,7 +34,6 @@ import org.veridger.application.admin.TestScreens.RunListRequest;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteStatus;
@@ -49,7 +47,6 @@ import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -81,8 +78,8 @@ class TestScreensBoundaryTest {
     private record Harness(TestScreens screens, ChoiceLists choices, MilestoneService milestones,
             MilestoneRepository milestoneRepo, ProjectAttributeService attributes, TestCaseRepository cases,
             LinkedTestRepository linkedTests, TestCaseSpecRepository caseSpecs, SpecRepository specs,
-            TestRunRepository runs, TestScopeRepository scopes, TestWaiverRepository waivers,
-            TestIngestRepository ingests, TestStandings standings, Cursors cursors, PageSessions pageSessions,
+            TestRunRepository runs, TestScopeRepository scopes,
+            TestIngestRepository ingests, Cursors cursors, PageSessions pageSessions,
             ConsoleTestService consoleTests) {
     }
 
@@ -97,9 +94,7 @@ class TestScreensBoundaryTest {
         SpecRepository specs = mock(SpecRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestScopeRepository scopes = mock(TestScopeRepository.class);
-        TestWaiverRepository waivers = mock(TestWaiverRepository.class);
         TestIngestRepository ingests = mock(TestIngestRepository.class);
-        TestStandings standings = mock(TestStandings.class);
         Cursors cursors = new Cursors();
         PageSessions pageSessions = mock(PageSessions.class);
         ConsoleTestService consoleTests = mock(ConsoleTestService.class);
@@ -117,10 +112,10 @@ class TestScreensBoundaryTest {
         when(attributes.of(anyString())).thenReturn(new ProjectAttributes("P1", List.of(testCasesDef, ciGateDef),
                 List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"))));
         TestScreens screens = new TestScreens(choices, milestones, milestoneRepo, attributes, cases, linkedTests,
-                caseSpecs, mock(TestTagRepository.class), specs, runs, scopes, waivers, ingests, standings, cursors,
+                caseSpecs, mock(TestTagRepository.class), specs, runs, scopes, ingests, cursors,
                 pageSessions, consoleTests);
         return new Harness(screens, choices, milestones, milestoneRepo, attributes, cases, linkedTests, caseSpecs, specs,
-                runs, scopes, waivers, ingests, standings, cursors, pageSessions, consoleTests);
+                runs, scopes, ingests, cursors, pageSessions, consoleTests);
     }
 
     private static ProjectView enabledProject() {
@@ -239,7 +234,6 @@ class TestScreensBoundaryTest {
                         true)));
         when(h.scopes.ownersOfCase("P1", "ACME-TC-UNIT-0002", 50))
                 .thenReturn(List.of(new TestScopeRepository.Owner("ISSUE", "ACME-I-0001")));
-        when(h.waivers.ofCase("P1", "ACME-TC-UNIT-0002", 50)).thenReturn(List.of());
         TestRunRepository.Run r1 = new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk1",
                 "sha", "env", TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
                 "author", NOW, null, 1L);
@@ -393,7 +387,6 @@ class TestScreensBoundaryTest {
         when(h.cases.caseMilestones("P_DIS", "ACME-TC-UNIT-0011")).thenReturn(List.of(
                 new TestCaseRepository.CaseMilestone("M1", false, 0L, "author", NOW)));
         when(h.scopes.ownersOfCase("P_DIS", "ACME-TC-UNIT-0011", 50)).thenReturn(List.of());
-        when(h.waivers.ofCase("P_DIS", "ACME-TC-UNIT-0011", 50)).thenReturn(List.of());
         when(h.runs.caseResultsPage("P_DIS", "ACME-TC-UNIT-0011", Long.MAX_VALUE, 11)).thenReturn(List.of());
         when(h.milestoneRepo.names(any())).thenReturn(Map.of("M1", "1.0"));
         PageModel disDetail = Objects.requireNonNull(h.screens.caseDetail("ACME-TC-UNIT-0011", 10, null).page());

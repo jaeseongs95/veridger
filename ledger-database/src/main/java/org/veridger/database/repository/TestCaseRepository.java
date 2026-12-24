@@ -570,7 +570,7 @@ public class TestCaseRepository {
     // ---- unmet candidates
 
     /**
-     * Keyset page of active, enabled milestone members that are not waived and either have no counted state since
+     * Keyset page of active, enabled milestone members that either have no counted state since
      * {@code linked_seq}, have a non-PASS outcome, or have {@code flaky_flag = 1}, ordered by {@code case_id}
      * after {@code afterCaseId}.
      */
@@ -587,7 +587,6 @@ public class TestCaseRepository {
         return jdbc.sql(sqlBuilder.applyLimit(unmetCandidatesSql(includeCi), ":row_count"))
                 .param("project", project).param("milestone", milestone)
                 .param("activeState", TestCaseState.ACTIVE.token())
-                .param("approvedState", org.veridger.domain.rule.TestWaiverState.APPROVED.token())
                 .param("passOutcome", TestOutcome.PASS.name())
                 .param("after", afterCaseId).param("row_count", limit)
                 .query((rs, _) -> {
@@ -612,8 +611,6 @@ public class TestCaseRepository {
                 + "AND s.case_id = tcm.case_id AND " + seqCol + " > tcm.linked_seq "
                 + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.disabled_flag = 0 "
                 + "AND c.state = :activeState AND tcm.case_id > :after "
-                + "AND NOT EXISTS (SELECT 1 FROM test_case_waiver w WHERE w.project_id = tcm.project_id "
-                + "AND w.milestone_id = tcm.milestone_id AND w.case_id = tcm.case_id AND w.state = :approvedState) "
                 + "AND (" + outCol + " IS NULL OR " + outCol + " <> :passOutcome OR " + flakyCol + " = 1) "
                 + "ORDER BY tcm.case_id";
     }

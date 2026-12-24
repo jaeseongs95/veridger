@@ -404,7 +404,7 @@
         <div class="scope-chip-grid" role="group" th:attr="aria-label=#{grants.scopes}">
           <div th:each="sc : ${scopes}"
                  class="scope-chip"
-                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'"
+                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'"
                  th:with="token=${sc.token()},selected=${syncForm != null and syncForm.scopes() != null and syncForm.scopes().contains(token)}"
                  th:attr="data-scope-chip=${sc.token()}">
             <label th:fragment="scopeChipControl(token, selected)" class="scope-chip-control">
@@ -579,7 +579,7 @@
           <div th:replace="~{::scopeGroupPicker}"></div>
           <div class="scope-chip-grid">
             <div th:each="sc : ${scopes}" class="scope-chip"
-                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'">
+                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'">
               <label th:replace="~{::scopeChipControl(${sc.token()}, ${authorGrantForm != null and authorGrantForm.scopes() != null and authorGrantForm.scopes().contains(sc.token())})}"></label>
               <details th:replace="~{::scopeChipHelp(${sc.token()})}"></details>
             </div>
@@ -891,7 +891,7 @@
           <div th:replace="~{::scopeGroupPicker}"></div>
           <div class="scope-chip-grid">
             <div th:each="sc : ${scopes}" class="scope-chip"
-                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'">
+                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'">
               <label th:replace="~{::scopeChipControl(${sc.token()}, ${presetForm != null and presetForm.scopes() != null and presetForm.scopes().contains(sc.token())})}"></label>
               <details th:replace="~{::scopeChipHelp(${sc.token()})}"></details>
             </div>

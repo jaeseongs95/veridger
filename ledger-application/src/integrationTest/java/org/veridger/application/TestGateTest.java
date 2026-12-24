@@ -38,7 +38,6 @@ import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
-import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
@@ -384,12 +383,7 @@ class TestGateTest {
         TestRuns.attribute(s, "test_gate", "Y");
         assertThat(readiness(s).testsUnmet()).isEqualTo(1);
 
-        TestWaiverResult asked = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE,
-                        TestRuns.caseId(s, "a::two"), "NOT_RUN", null, null, "the rig is offline"))).results().getFirst();
-        s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "test_waiver",
-                asked.waiverId(), asked.version(), "APPROVED", Scenario.REASON, null, null, null));
-
+        publish(s, "PASS", "a::two");
         assertThat(readiness(s).testsUnmet()).isZero();
         assertThat(readiness(s).readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
         assertThat(milestones.changeStatus(s.projectId(), blocked.id(), MilestoneStatus.CLOSED, false, TestOwners.OWNER))

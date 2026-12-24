@@ -96,7 +96,7 @@ class GrantPresetMigrationAndRepositoryTest {
         GrantPreset p1 = new GrantPreset("gp-1", "구현 에이전트", "표준 개발 권한",
                 List.of(Scope.READ, Scope.ISSUE_CREATE, Scope.TASK_UPDATE), 30, 1L, T0, T0);
         GrantPreset p2 = new GrantPreset("gp-2", "Audit Reviewer", null,
-                List.of(Scope.READ, Scope.VERIFY, Scope.TEST_REVIEW), null, 1L, T0, T0);
+                List.of(Scope.READ, Scope.VERIFY), null, 1L, T0, T0);
         repo.insert(p1, GrantPreset.normalizeNameKey(p1.name()));
         repo.insert(p2, GrantPreset.normalizeNameKey(p2.name()));
 
@@ -106,7 +106,7 @@ class GrantPresetMigrationAndRepositoryTest {
         assertThat(repo.existsByNameKey("audit reviewer", "gp-1")).isTrue();
         List<GrantPreset> listed = repo.findAll();
         assertThat(listed).extracting(GrantPreset::id).containsExactly("gp-2", "gp-1");
-        assertThat(listed.get(0).scopes()).containsExactly(Scope.READ, Scope.VERIFY, Scope.TEST_REVIEW);
+        assertThat(listed.get(0).scopes()).containsExactly(Scope.READ, Scope.VERIFY);
         assertThat(listed.get(1).scopes()).containsExactly(Scope.READ, Scope.ISSUE_CREATE, Scope.TASK_UPDATE);
         assertThat(repo.findById("gp-1")).get().satisfies(found -> {
             assertThat(found.name()).isEqualTo("구현 에이전트");

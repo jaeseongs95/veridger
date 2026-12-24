@@ -60,8 +60,6 @@ import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
-import org.veridger.domain.rule.TestWaiverKind;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.IssueId;
@@ -78,7 +76,7 @@ import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
 
 /**
- * Regression tests for database layer fixes: {@code AttentionSql} milestone-scoped waivers and non-CI failure preservation,
+ * Regression tests for database layer fixes: {@code AttentionSql} milestone-scoped links and non-CI failure preservation,
  * portable numeric reading in {@code OAuthSettingRepository}, batch work-rule/grant lookups, and affected-project code
  * counting.
  */
@@ -165,9 +163,8 @@ class DatabaseAuditRegressionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7428")
     @Test
-    @DisplayName("AttentionSql enforces linked_seq on relinked cases, honors waivers, and keeps local failures visible after CI runs when test_ci_gate=N")
-    void attentionSqlChecksLinkedSeqWaiversAndNonCiLatestOutcome() {
-        TestWaiverRepository waivers = ctx.bean(TestWaiverRepository.class);
+    @DisplayName("AttentionSql enforces linked_seq on relinked cases and keeps local failures visible after CI runs when test_ci_gate=N")
+    void attentionSqlChecksLinkedSeqAndNonCiLatestOutcome() {
         long[] seqs = new long[2];
 
         LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
@@ -208,7 +205,7 @@ class DatabaseAuditRegressionTest {
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
 
-        // Back to test_ci_gate='N' -> alert returns; adding APPROVED waiver hides it
+        // Back to test_ci_gate='N' -> alert returns
         ctx.txVoid(() -> attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
                 List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "N")), AuthorId.OWNER, T0.plusSeconds(36)));
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
@@ -224,17 +221,6 @@ class DatabaseAuditRegressionTest {
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .extracting(AttentionQueryRepository.Item::id)
                 .containsExactly(issue.id().value());
-
-        ctx.txVoid(() -> {
-            String currWaiverId = "w-curr-" + code;
-            waivers.insert(new TestWaiverRepository.Waiver(currWaiverId, pid, msId, caseId,
-                    TestWaiverKind.FAIL, "current waiver", TestWaiverState.REQUESTED, Seed.ALICE.value(),
-                    T0.plusSeconds(40), null, null, null, 0));
-            assertThat(waivers.decide(currWaiverId, 0L, new TestWaiverRepository.Decision(TestWaiverState.APPROVED,
-                    AuthorId.OWNER.value(), T0.plusSeconds(41), "approved"))).isTrue();
-        });
-        assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
-                .isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0262")

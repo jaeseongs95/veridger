@@ -19,7 +19,7 @@ public final class TestOutputs {
     /** Where the milestone stands: enabled linked cases and how many count, by kind. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Tally(@JsonProperty("members") int members, @JsonProperty("met") int met,
-            @JsonProperty("waived") int waived, @JsonProperty("not_run") int notRun, @JsonProperty("fail") int failed,
+            @JsonProperty("not_run") int notRun, @JsonProperty("fail") int failed,
             @JsonProperty("error") int errored, @JsonProperty("skip") int skipped, @JsonProperty("unstable") int unstable,
             @JsonProperty("satisfied") boolean satisfied) {
     }
@@ -82,8 +82,7 @@ public final class TestOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Gap(@JsonProperty("case_id") String caseId, @JsonProperty("kind") @Nullable String kind,
             @JsonProperty("title") @Nullable String title, @JsonProperty("without_test") boolean withoutTest,
-            @JsonProperty("standing") String standing, @JsonProperty("waiver_id") @Nullable String waiverId,
-            @JsonProperty("waiver_state") @Nullable String waiverState) {
+            @JsonProperty("standing") String standing) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -95,17 +94,6 @@ public final class TestOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Scope(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
             @JsonProperty("milestone_id") @Nullable String milestoneId, @JsonProperty("selectors") List<Selector> selectors) {
-    }
-
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Waiver(@JsonProperty("id") String id, @JsonProperty("case_id") String caseId,
-            @JsonProperty("title") @Nullable String title,
-            @JsonProperty("kind") String kind, @JsonProperty("state") String state,
-            @JsonProperty("reason") String reason, @JsonProperty("requested_by") String requestedBy,
-            @JsonProperty("requested_at") Instant requestedAt, @JsonProperty("decided_by") @Nullable String decidedBy,
-            @JsonProperty("decided_at") @Nullable Instant decidedAt,
-            @JsonProperty("decide_reason") @Nullable String decideReason,
-            @JsonProperty("version") long version) {
     }
 
     /** A tag of the project; {@code version} is the version that a change of it needs. */
@@ -120,7 +108,7 @@ public final class TestOutputs {
             @JsonProperty("test_case") @Nullable Case testCase, @JsonProperty("run") @Nullable Run run,
             @JsonProperty("cases") @Nullable List<Case> cases, @JsonProperty("runs") @Nullable List<Run> runs,
             @JsonProperty("results") @Nullable List<Result> results, @JsonProperty("gaps") @Nullable List<Gap> gaps,
-            @JsonProperty("scope") @Nullable Scope scope, @JsonProperty("waivers") @Nullable List<Waiver> waivers,
+            @JsonProperty("scope") @Nullable Scope scope,
             @JsonProperty("tags") @Nullable List<Tag> tags,
             @JsonProperty("truncated") boolean truncated, @JsonProperty("next_cursor") @Nullable String nextCursor) {
     }
@@ -132,20 +120,17 @@ public final class TestOutputs {
                 v.runs() == null ? null : v.runs().stream().map(TestOutputs::run).toList(),
                 v.results() == null ? null : v.results().stream().map(TestOutputs::result).toList(),
                 v.gaps() == null ? null : v.gaps().stream().map(g -> new Gap(g.caseId(), g.kind(), g.title(),
-                        g.withoutTest(), g.standing(), g.waiverId(), g.waiverState())).toList(),
+                        g.withoutTest(), g.standing())).toList(),
                 v.scope() == null ? null : new Scope(v.scope().entity(), v.scope().id(), v.scope().milestoneId(),
                         v.scope().selectors().stream().map(s -> new Selector(s.selectorNo(), s.mode(), s.kind(),
                                 s.pattern(), s.createdBy(), s.createdAt())).toList()),
-                v.waivers() == null ? null : v.waivers().stream().map(w -> new Waiver(w.id(), w.caseId(), w.title(),
-                        w.kind(), w.state(), w.reason(), w.requestedBy(), w.requestedAt(),
-                        w.decidedBy(), w.decidedAt(), w.decideReason(), w.version())).toList(),
                 v.tags() == null ? null : v.tags().stream().map(t -> new Tag(t.code(), t.name(), t.state(), t.version()))
                         .toList(),
                 v.truncated(), v.nextCursor());
     }
 
     private static @Nullable Tally tally(@Nullable TestTally t) {
-        return t == null ? null : new Tally(t.members(), t.met(), t.waived(), t.notRun(), t.failed(), t.errored(),
+        return t == null ? null : new Tally(t.members(), t.met(), t.notRun(), t.failed(), t.errored(),
                 t.skipped(), t.unstable(), t.satisfied());
     }
 

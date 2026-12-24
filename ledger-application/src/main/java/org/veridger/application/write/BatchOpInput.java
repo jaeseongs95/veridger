@@ -25,7 +25,6 @@ import org.veridger.domain.rule.HistoryEntity;
     @JsonSubTypes.Type(value = BatchOpInput.Milestone.class, name = "milestone"),
     @JsonSubTypes.Type(value = BatchOpInput.RecordVerification.class, name = "record_verification"),
     @JsonSubTypes.Type(value = BatchOpInput.TestScope.class, name = "test_scope"),
-    @JsonSubTypes.Type(value = BatchOpInput.TestWaiver.class, name = "test_waiver"),
     @JsonSubTypes.Type(value = BatchOpInput.TestTag.class, name = "test_tag"),
     @JsonSubTypes.Type(value = BatchOpInput.TestCaseSave.class, name = "test_case_save")
 })
@@ -162,13 +161,6 @@ public sealed interface BatchOpInput {
             @Nullable String milestoneId, @Nullable String milestone, @Nullable String mode, @Nullable String kind,
             @Nullable String pattern, @Nullable Integer selectorNo,
             @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
-    }
-
-    /** A waiver of a test case asked or taken back ({@link TestWaiverCommand}). */
-    record TestWaiver(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String action,
-            @Nullable String milestoneId, @Nullable String milestone, @Nullable String caseId,
-            @Nullable String kind, @Nullable String waiverId,
-            @Nullable Long expectedVersion, @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
     }
 
     /** A tag of the test cases of a project made or changed ({@link TestTagCommand}). */

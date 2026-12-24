@@ -167,7 +167,7 @@ public final class ReadOutputs {
             @JsonProperty("without_test") boolean withoutTest, @JsonProperty("standings") List<CaseStanding> standings) {
     }
 
-    /** Where a test case stands in one milestone: MET, WAIVED, or why it does not count yet. */
+    /** Where a test case stands in one milestone: MET, or why it does not count yet. */
     public record CaseStanding(@JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
             @JsonProperty("standing") String standing) {
     }

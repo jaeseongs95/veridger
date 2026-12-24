@@ -310,7 +310,7 @@ class AdminScreensAndServicesBoundaryTest {
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y")));
         when(attributes.of("P1")).thenReturn(enabled);
         when(testStandings.milestoneCoverage("P1", "m-1", 10)).thenReturn(
-                new TestStandings.MilestoneCoverage(false, 0, 0, 0, 0, 0, 0, List.of(), false));
+                new TestStandings.MilestoneCoverage(false, 0, 0, 0, 0, 0, List.of(), false));
         MilestoneScreens.MilestoneTestsView noCasesView = (MilestoneScreens.MilestoneTestsView) Objects.requireNonNull(
                 screens.workspace("P1", "m-1", HistoryEntity.TASK, null).attributes().get("milestoneTests"));
         assertThat(noCasesView.enabled()).isTrue();
@@ -322,17 +322,16 @@ class AdminScreensAndServicesBoundaryTest {
             ten.add(new TestStandings.UnmetCase("c" + i, "UNIT", "Case " + i, TestStanding.FAIL));
         }
         when(testStandings.milestoneCoverage("P1", "m-1", 10)).thenReturn(
-                new TestStandings.MilestoneCoverage(true, 15, 2, 11, 1, 1, 12, ten, true));
+                new TestStandings.MilestoneCoverage(true, 15, 3, 11, 1, 12, ten, true));
         PageModel overflowPage = screens.workspace("P1", "m-1", HistoryEntity.TASK, null);
         MilestoneScreens.MilestoneTestsView overflowView =
                 (MilestoneScreens.MilestoneTestsView) Objects.requireNonNull(
                         overflowPage.attributes().get("milestoneTests"));
         assertThat(overflowView.hasCases()).isTrue();
         assertThat(overflowView.members()).isEqualTo(15);
-        assertThat(overflowView.met()).isEqualTo(2);
+        assertThat(overflowView.met()).isEqualTo(3);
         assertThat(overflowView.failed()).isEqualTo(11);
         assertThat(overflowView.notRun()).isEqualTo(1);
-        assertThat(overflowView.waived()).isEqualTo(1);
         assertThat(overflowView.unmet()).isEqualTo(12);
         assertThat(overflowView.hasMoreUnmet()).isTrue();
         assertThat(overflowView.unmetPreview()).hasSize(10);

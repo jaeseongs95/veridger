@@ -72,8 +72,6 @@
 | `test_case_spec` | `ix_tcsp_spec` | 한 명세를 확인하는 케이스 | `TestCaseSpecRepository.casesOfSpec`, `TestCaseSpecRepository.casesOfSpecs` | `spec_id` | `case_id` (순서) |
 | `test_case_tag` | `ix_tctg_tag` | 한 태그가 붙은 케이스 | `TestTagRepository.casesOfTags`, `TestCaseRepository.scopeCandidatesOfRule` | `project_id`, `tag_code` | `case_id` (순서) |
 | `test_case_test` | `ix_tct_suite` | 한 스위트의 시험 | `LinkedTestRepository.ofSuite`, `LinkedTestRepository.replaceSuite` | `project_id`, `suite` | `case_id` (순서) |
-| `test_case_waiver` | `ix_tcw_milestone` | 마일스톤에서 한 케이스의 면제 | `TestWaiverRepository.standing`, `TestWaiverRepository.approvedCasesAmong`, `TestCaseRepository.unmetCandidatesPage` | `milestone_id`, `case_id`, `state` | - |
-| `test_case_waiver` | `ix_tcw_proj_case` | 한 케이스의 면제 | `TestWaiverRepository.ofCase`, `TestWaiverRepository.expireStandingOfCaseInProject` | `project_id`, `case_id` | - |
 | `test_ci_exchange` | `ix_test_ci_exchange_exp` | 정리할 만료 CI 토큰 | `CiExchangeTokenRepository.pruneExpired` | - | `expires_at` (범위, 순서) |
 | `test_ci_exchange` | `ix_test_ci_exchange_trust` | 한 신뢰 정책의 살아 있는 CI 토큰 | `CiExchangeTokenRepository.revokeByTrustId` | `trust_id`, `revoked_at` | - |
 | `test_ci_token` | `ix_test_ci_token_proj` | 프로젝트의 CI 토큰 | `CiTokenRepository.listByProject` | `project_id` | `created_at` (순서) |

@@ -192,6 +192,6 @@ class SqlBuilderKeyedWriteTest {
         TestRunRepository.Summary second = whileHeld(() -> runs.ensureSummary(project, milestone), true,
                 () -> runs.ensureSummary(project, milestone));
 
-        assertThat(second).isEqualTo(new TestRunRepository.Summary(project, milestone, 0, 0, 0, 0, 0, 0L, 0L));
+        assertThat(second).isEqualTo(new TestRunRepository.Summary(project, milestone, 0, 0, 0, 0, 0L, 0L));
     }
 }

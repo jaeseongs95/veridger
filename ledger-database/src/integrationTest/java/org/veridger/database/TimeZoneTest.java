@@ -350,8 +350,6 @@ class TimeZoneTest {
             expected.put("test_case_state.result_at", I.plusSeconds(61));
             expected.put("test_case_state.non_ci_result_at", I.plusSeconds(38));
             expected.put("test_selector.created_at", I.plusSeconds(39));
-            expected.put("test_case_waiver.requested_at", I.plusSeconds(40));
-            expected.put("test_case_waiver.decided_at", I.plusSeconds(41));
             expected.put("test_ingest.created_at", I.plusSeconds(42));
             expected.put("test_ingest.purge_after", I.plusSeconds(43));
             expected.put("test_ingest_file.created_at", I.plusSeconds(44));
@@ -421,12 +419,6 @@ class TimeZoneTest {
                     + "pattern_kind, pattern, created_by, created_at) VALUES (:p, 'TASK', 'T', 1, :m, 'INCLUDE', 'TAG', 'K', "
                     + "'claude:a', :at)").param("p", p).param("m", milestone)
                     .param("at", UtcTime.toDb(I.plusSeconds(39))).update();
-            jdbc.sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, case_id, waiver_kind, reason, "
-                    + "state, requested_by, requested_at, decided_by, decided_at, decide_reason, version) VALUES ("
-                    + "'00000000-0000-0000-0000-000000000001', :p, :m, :c, 'FAIL', 'r', 'APPROVED', 'claude:a', :at, "
-                    + "'user:owner', :decided, 'ok', 1)").param("p", p).param("m", milestone).param("c", caseId)
-                    .param("at", UtcTime.toDb(I.plusSeconds(40)))
-                    .param("decided", UtcTime.toDb(I.plusSeconds(41))).update();
             jdbc.sql("INSERT INTO test_ingest (id, project_id, milestone_id, run_id, file_format, parser_version, state, "
                     + "error_line, error_text, created_by, created_at, purge_after, file_sha256, byte_size) VALUES ("
                     + "'00000000-0000-0000-0000-000000000002', :p, :m, :run, 'JUNIT_XML', '1', 'PARSED', NULL, NULL, "

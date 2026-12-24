@@ -34,8 +34,6 @@ public enum Scope implements Token {
     TEST_UPLOAD("test_upload"),
     /** Setting the selectors that pick the test cases of an issue or a task. */
     TEST_SCOPE("test_scope"),
-    /** Deciding a held revision of a plan of test cases and the waivers of single cases. */
-    TEST_REVIEW("test_review"),
     /** Proposing additions, changes or retirements of work rules. */
     RULE_PROPOSE("rule_propose"),
     /** Delegated review and publication of a project's own PROJECT work rule set. */

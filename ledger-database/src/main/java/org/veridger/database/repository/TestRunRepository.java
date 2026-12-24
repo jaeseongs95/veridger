@@ -88,7 +88,7 @@ public class TestRunRepository {
 
     /** The eager 1:1 counts, publication sequence, and lock version of a milestone. */
     public record Summary(String projectId, String milestoneId, @PositiveOrZero int members, @PositiveOrZero int pass,
-            @PositiveOrZero int fail, @PositiveOrZero int notRun, @PositiveOrZero int waived, @PositiveOrZero long publishSeq,
+            @PositiveOrZero int fail, @PositiveOrZero int notRun, @PositiveOrZero long publishSeq,
             @PositiveOrZero long version) {
     }
 
@@ -153,14 +153,14 @@ public class TestRunRepository {
     private static final List<String> SHARD_KEY = List.of("run_id", "shard_no");
 
     private static final List<String> SUMMARY_COLUMNS = List.of("project_id", "milestone_id", "member_count", "pass_count",
-            "fail_count", "not_run_count", "waived_count", "publish_seq", "version");
+            "fail_count", "not_run_count", "publish_seq", "version");
 
     /** The primary key of {@code test_ms_summary}, its only unique key. */
     private static final List<String> SUMMARY_KEY = List.of("project_id", "milestone_id");
 
     /** Columns overwritten when {@link #putSummary} updates an existing summary ({@code version} bumps separately). */
     private static final List<String> SUMMARY_UPDATED = List.of("member_count", "pass_count", "fail_count",
-            "not_run_count", "waived_count", "publish_seq");
+            "not_run_count", "publish_seq");
 
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
@@ -816,7 +816,7 @@ public class TestRunRepository {
 
     public Optional<Summary> summary(String project, String milestone) {
         return jdbc.sql("SELECT project_id, milestone_id, member_count, pass_count, fail_count, not_run_count, "
-                + "waived_count, publish_seq, version FROM test_ms_summary "
+                + "publish_seq, version FROM test_ms_summary "
                 + "WHERE project_id = :project AND milestone_id = :milestone")
                 .param("project", project).param("milestone", milestone).query((rs, _) -> summaryRow(rs)).optional();
     }
@@ -840,7 +840,7 @@ public class TestRunRepository {
     static void insertEmptySummary(SqlBuilder sqlBuilder, JdbcClient jdbc, String project, String milestone) {
         sqlBuilder.generateInsertUnlessKey("test_ms_summary", SUMMARY_COLUMNS, SUMMARY_KEY).insert(jdbc, statement -> statement
                 .param("project_id", project).param("milestone_id", milestone).param("member_count", 0)
-                .param("pass_count", 0).param("fail_count", 0).param("not_run_count", 0).param("waived_count", 0)
+                .param("pass_count", 0).param("fail_count", 0).param("not_run_count", 0)
                 .param("publish_seq", 0L).param("version", 0L));
     }
 
@@ -861,7 +861,7 @@ public class TestRunRepository {
     public Map<String, Summary> summaries(String project) {
         Map<String, Summary> out = new HashMap<>();
         jdbc.sql("SELECT project_id, milestone_id, member_count, pass_count, fail_count, not_run_count, "
-                + "waived_count, publish_seq, version FROM test_ms_summary WHERE project_id = :project ORDER BY milestone_id")
+                + "publish_seq, version FROM test_ms_summary WHERE project_id = :project ORDER BY milestone_id")
                 .param("project", project).query((rs, _) -> summaryRow(rs)).list()
                 .forEach(s -> out.put(s.milestoneId(), s));
         return out;
@@ -873,7 +873,7 @@ public class TestRunRepository {
                 .param("project_id", s.projectId()).param("milestone_id", s.milestoneId())
                 .param("member_count", s.members()).param("pass_count", s.pass())
                 .param("fail_count", s.fail()).param("not_run_count", s.notRun())
-                .param("waived_count", s.waived()).param("publish_seq", s.publishSeq())
+                .param("publish_seq", s.publishSeq())
                 .param("version", 0L).update();
     }
 
@@ -939,6 +939,6 @@ public class TestRunRepository {
 
     private static Summary summaryRow(ResultSet rs) throws SQLException {
         return new Summary(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getInt(4), rs.getInt(5),
-                rs.getInt(6), rs.getInt(7), rs.getLong(8), rs.getLong(9));
+                rs.getInt(6), rs.getLong(7), rs.getLong(8));
     }
 }

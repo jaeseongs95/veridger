@@ -19,7 +19,6 @@ import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
-import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
@@ -30,7 +29,6 @@ import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
-import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.testing.TestOwners;
@@ -133,7 +131,7 @@ class TestAttentionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8722")
     @Test
-    @DisplayName("TCM-APP-14: a case of the scope that fails or errors in a result published after the completion puts the task in the queue, also once verified; a later pass or a waiver approved by a reviewer takes it out, and a task without the case is not listed")
+    @DisplayName("TCM-APP-14: a case of the scope that fails or errors in a result published after the completion puts the task in the queue, also once verified; a later pass takes it out")
     void failuresAfterCompletion(Scenario s) {
         TestRuns.enable(s, MILESTONE);
         TestRuns.sync(s, MILESTONE, "a::one", "b::one");
@@ -158,31 +156,23 @@ class TestAttentionTest {
 
         publish(s, "ERROR", "b::one");
         assertThat(queue(s, "DONE_THEN_FAILED")).containsExactly(other);
-        TestWaiverResult asked = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE,
-                        TestRuns.caseId(s, "b::one"), "FAIL", null, null, "the rig is offline"))).results().getFirst();
-        s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "test_waiver",
-                asked.waiverId(), asked.version(), "APPROVED", Scenario.REASON, null, null, null));
-        assertThat(queue(s, "DONE_THEN_FAILED")).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8723")
     @Test
-    @DisplayName("TCM-APP-15: the history of a milestone holds its linked test cases, its runs, its case waivers and the scope changes of its items, and not those of another milestone")
+    @DisplayName("TCM-APP-15: the history of a milestone holds its linked test cases, its runs and the scope changes of its items, and not those of another milestone")
     void milestoneHistory(Scenario s) {
         TestRuns.enable(s, MILESTONE);
         s.ensureMilestone(OTHER);
         TestRuns.sync(s, MILESTONE, "a::one");
         TestRuns.sync(s, OTHER, "z::one");
+        String manual = TestRuns.newCase(s, "Manual case", MILESTONE).id();
         String otherManual = TestRuns.newCase(s, "Other manual case", OTHER).id();
         publish(s, "PASS", "a::one");
         String task = itemIn(s, "task", MILESTONE);
         scope(s, "task", task, "a");
         String elsewhere = itemIn(s, "task", OTHER);
         scope(s, "task", elsewhere, "z");
-        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestWaiver(
-                s.projectId(), "request", null, MILESTONE, TestRuns.caseId(s, "a::one"), "NOT_RUN", null, null,
-                "the rig is offline")));
 
         List<HistoryService.HistoryView> rows = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null,
                 null, null, s.projectId(), null, null, null, null, null, 200, null, MILESTONE)).items();
@@ -191,7 +181,7 @@ class TestAttentionTest {
         assertThat(rows).filteredOn(r -> "test_scope".equals(r.entity()))
                 .extracting(HistoryService.HistoryView::entityId).containsOnly(task);
         assertThat(rows).filteredOn(r -> "test_case".equals(r.entity()))
-                .extracting(HistoryService.HistoryView::entityId).doesNotContain(otherManual);
+                .extracting(HistoryService.HistoryView::entityId).containsOnly(manual);
         List<HistoryService.HistoryView> other = s.bean(HistoryService.class).history(new HistoryQuery(null, null,
                 null, null, null, s.projectId(), null, null, null, null, null, 200, null, OTHER)).items();
         String otherId = s.ctx().jdbc().sql("SELECT id FROM milestone WHERE project_id = ? AND name = ?")
@@ -209,7 +199,7 @@ class TestAttentionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7384")
     @Test
-    @DisplayName("TCM-APP-16: milestone history isolates multi-milestone link/unlink/waiver/sync/bulk-link events and prior_id history lookup merges bidirectionally with exact count")
+    @DisplayName("TCM-APP-16: milestone history isolates multi-milestone link/unlink/sync/bulk-link events and prior_id history lookup merges bidirectionally with exact count")
     void milestoneHistoryIsolationAndBidirectionalPriorIdMerge(Scenario s) {
         TestRuns.enable(s, MILESTONE);
         s.ensureMilestone(OTHER);
@@ -226,8 +216,6 @@ class TestAttentionTest {
         String caseA = TestRuns.newCase(s, "Shared case A", MILESTONE).id();
         String caseB = TestRuns.newCase(s, "Unlinked case B", MILESTONE).id();
         console.changeCaseMilestone(TestOwners.OWNER, caseA, ms2Id, false, Scenario.uuid());
-        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestWaiver(
-                s.projectId(), "request", ms2Id, null, caseA, "NOT_RUN", null, null, "M2 only waiver")));
         console.changeCaseMilestone(TestOwners.OWNER, caseB, ms1Id, true, Scenario.uuid());
         // Bulk link active cases to M2 writes per-case LINK history (entity_id = caseId, not projectId)
         console.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), ms2Id, Scenario.uuid());
@@ -261,14 +249,12 @@ class TestAttentionTest {
             assertThat(r.op()).isEqualTo("EDIT");
         });
         assertThat(m1Rows).noneSatisfy(r -> assertThat(r.entityId()).isEqualTo(s.projectId()));
-        assertThat(m1Rows).noneSatisfy(r -> assertThat(r.reason()).contains("M2 only waiver"));
         List<HistoryService.HistoryView> m2Rows = history.history(new HistoryQuery(null, null, null, null, null,
                 s.projectId(), null, null, null, null, null, 200, null, OTHER)).items();
         assertThat(m2Rows).filteredOn(r -> "test_case".equals(r.entity()) && caseA.equals(r.entityId()))
                 .extracting(HistoryService.HistoryView::op).containsOnly("LINK", "EDIT")
-                .as("the M2 link, the M2 waiver (an EDIT of the case owned by the waiver) and the edit of the case, and no M1 row")
-                .hasSize(3);
-        assertThat(m2Rows).anySatisfy(r -> assertThat(r.reason()).contains("M2 only waiver"));
+                .as("the M2 link and the edit of the case, and no M1 row")
+                .hasSize(2);
         assertThat(m2Rows).noneSatisfy(r -> assertThat(r.entityId()).isEqualTo(ms1Id));
 
         // Bulk-linked caseB appears in caseB's own entity history (entity_id = caseB)

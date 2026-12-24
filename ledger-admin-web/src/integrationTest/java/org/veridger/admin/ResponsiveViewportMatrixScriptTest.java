@@ -63,8 +63,6 @@ import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
-import org.veridger.application.write.BatchOpInput;
-import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -675,9 +673,6 @@ class ResponsiveViewportMatrixScriptTest {
 
     @Autowired
     private LinkService links;
-
-    @Autowired
-    private BatchService batch;
 
     @Autowired
     private JdbcClient jdbc;
@@ -2548,7 +2543,7 @@ class ResponsiveViewportMatrixScriptTest {
                 new ProjectAttrInput("test_gate", List.of("Y"), null)), null, TestOwners.OWNER);
         grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(),
                 List.of("verification_record", "adr_create", "adr_update",
-                        "test_sync", "test_upload", "test_scope", "test_review"),
+                        "test_sync", "test_upload", "test_scope"),
                 null, null), TestOwners.OWNER);
         seeds.milestone(project, "1.0.0");
         String milestoneId = seeds.milestoneId(project, "1.0.0");
@@ -2599,10 +2594,6 @@ class ResponsiveViewportMatrixScriptTest {
                                         new PartInput("windows-2025", "[1] width=360", "FAIL", false, 48L,
                                                 "Simulated failure detail message for responsive table wrapping")))),
                 Seeds.REASON));
-        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                new BatchOpInput.TestWaiver(project.project(), "request", null, "1.0.0", tableCaseId,
-                        "FLAKY", null, null,
-                        "Waiver request seeded for responsive viewport matrix verification.")));
 
         // Seed 15.1.0 CI upload token + vendor-neutral OIDC trust policy (also populates /oauth?tab=ci and audit)
         ciTokens.issue(new IssueCommand(project.project(), milestoneId, "Nightly Matrix Runner Token", 30),

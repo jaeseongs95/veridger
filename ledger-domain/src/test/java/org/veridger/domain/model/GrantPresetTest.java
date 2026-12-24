@@ -42,23 +42,17 @@ class GrantPresetTest {
         assertThat(preset.hasVerify()).isTrue();
         assertThat(preset.hasRulePublish()).isTrue();
         assertThat(preset.hasRulePropose()).isFalse();
-        assertThat(preset.hasTestReview()).isFalse();
 
         GrantPreset safe = new GrantPreset("p2", "Read Only", null, List.of(Scope.READ, Scope.ISSUE_CREATE),
                 null, 1L, T0, T0);
         assertThat(safe.hasSensitiveScopes()).isFalse();
         assertThat(safe.hasVerify()).isFalse();
-        assertThat(safe.hasTestReview()).isFalse();
         assertThat(safe.hasRulePublish()).isFalse();
         assertThat(safe.hasRulePropose()).isFalse();
 
         GrantPreset proposeOnly = new GrantPreset("p3", "Proposer", null, List.of(Scope.RULE_PROPOSE), null, 1L, T0, T0);
         assertThat(proposeOnly.hasSensitiveScopes()).isTrue();
         assertThat(proposeOnly.hasRulePropose()).isTrue();
-
-        GrantPreset testRevOnly = new GrantPreset("p4", "Test Rev", null, List.of(Scope.TEST_REVIEW), null, 1L, T0, T0);
-        assertThat(testRevOnly.hasSensitiveScopes()).isTrue();
-        assertThat(testRevOnly.hasTestReview()).isTrue();
 
         GrantPreset empty = new GrantPreset("p5", "Empty", null, List.of(), null, 1L, T0, T0);
         assertThat(empty.scopes()).isEmpty();

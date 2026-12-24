@@ -3,7 +3,6 @@
 package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
 
 import java.util.List;
 import java.util.Map;
@@ -12,14 +11,12 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.TestsController.RunResultsFilter;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.admin.TestScreens;
 import org.veridger.application.read.Page;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
-import org.veridger.domain.rule.TestWaiverState;
 
 @VeridgerKind("UNIT")
 class TestPagesBoundaryTest {
@@ -36,7 +33,7 @@ class TestPagesBoundaryTest {
         assertThat(testPages.badgeClass("PASS")).isEqualTo("badge badge-PASS");
         // every constant of the test enums the screens show has a badge; a token no enum has is neutral
         for (Class<? extends Enum<?>> shown : List.of(TestOutcome.class, TestStanding.class, TestRunState.class,
-                TestRunSource.class, TestCaseState.class, TestWaiverState.class)) {
+                TestRunSource.class, TestCaseState.class)) {
             for (Enum<?> token : shown.getEnumConstants()) {
                 assertThat(testPages.badgeClass(token.name())).as(token.getDeclaringClass().getSimpleName() + "." + token)
                         .isNotEqualTo("badge badge-neutral");

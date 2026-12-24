@@ -244,7 +244,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             TestResultsResult.@Nullable Upload upload) {
         return new TestResultsResult(WriteStatus.COMMITTED, project.value(), milestone.id(), run.id(), run.runKey(),
                 replayed, run.pass(), run.fail(), run.error(), run.skip(), run.flaky(), tally.members(),
-                tally.met() + tally.waived(), tally.unmet(), historyId, ctx.author().value(), ctx.login(),
+                tally.met(), tally.unmet(), historyId, ctx.author().value(), ctx.login(),
                 run.state().name(), upload);
     }
 

@@ -31,7 +31,6 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.Criterion;
@@ -106,7 +105,6 @@ class CriterionProjectPinRaceTest {
                 mock(org.veridger.application.workrule.WorkRuleAckGate.class),
                 mock(HistoryRepository.class), mock(HistoryWriter.class),
                 mock(TestCaseRepository.class), mock(TestCaseSpecs.class), mock(TestRunRepository.class),
-                mock(TestWaiverRepository.class),
                 mock(TestMilestonePin.class), mock(TestMilestones.class), mock(TestScopes.class),
                 mock(TestTags.class), mock(TestStandings.class), mock(ProjectAttributeService.class),
                 Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));

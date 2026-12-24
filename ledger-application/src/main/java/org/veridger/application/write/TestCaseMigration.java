@@ -32,7 +32,6 @@ import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CodeCatalog;
@@ -42,7 +41,6 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.TestCaseState;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.Evidence;
@@ -90,7 +88,6 @@ public class TestCaseMigration {
     private final TestTagRepository tags;
     private final TestScopeRepository scopeRows;
     private final TestScopes scopes;
-    private final TestWaiverRepository waivers;
     private final TestRunRepository runs;
     private final TestMilestonePin milestonePin;
     private final TestStandings standings;
@@ -100,7 +97,7 @@ public class TestCaseMigration {
     TestCaseMigration(Rows rows, IdAllocator ids, CommonCodeRepository codes, TestMilestones testMilestones,
             MilestoneRepository milestones, TestCaseRepository cases, TestCaseSpecRepository specLinks,
             TestCaseSpecs specs, TestTagRepository tags, TestScopeRepository scopeRows, TestScopes scopes,
-            TestWaiverRepository waivers, TestRunRepository runs, TestMilestonePin milestonePin, TestStandings standings,
+            TestRunRepository runs, TestMilestonePin milestonePin, TestStandings standings,
             HistoryWriter history, Clock clock) {
         this.rows = rows;
         this.ids = ids;
@@ -113,7 +110,6 @@ public class TestCaseMigration {
         this.tags = tags;
         this.scopeRows = scopeRows;
         this.scopes = scopes;
-        this.waivers = waivers;
         this.runs = runs;
         this.milestonePin = milestonePin;
         this.standings = standings;
@@ -322,7 +318,7 @@ public class TestCaseMigration {
                 .with("purpose", null, r.after().purpose()), evidence));
     }
 
-    /** Puts the new cases in the place of the old ones in the open milestones, with their standing waivers. */
+    /** Puts the new cases in the place of the old ones in the open milestones. */
     private void moveMilestones(String project, List<Renumbered> renumbered,
             Map<String, List<TestCaseRepository.CaseMilestone>> linksOf, Set<String> open, Instant now) {
         List<TestCaseRepository.MilestoneLink> links = new ArrayList<>();
@@ -338,13 +334,6 @@ public class TestCaseMigration {
         }
         cases.linkCases(links);
         newIdsOf.forEach((milestone, newIds) -> {
-            for (TestWaiverRepository.Waiver waiver : waivers.ofMilestone(project, milestone,
-                    List.of(TestWaiverState.REQUESTED, TestWaiverState.APPROVED))) {
-                String newId = newIds.get(waiver.caseId());
-                if (newId != null) {
-                    waivers.moveStanding(project, milestone, waiver.caseId(), newId);
-                }
-            }
             runs.deleteCaseStates(project, milestone, newIds.keySet());
             cases.unlinkCases(project, milestone, newIds.keySet());
         });

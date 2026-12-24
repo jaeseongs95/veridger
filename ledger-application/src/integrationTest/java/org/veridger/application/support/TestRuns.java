@@ -42,7 +42,6 @@ public final class TestRuns {
         attribute(s, "test_cases", "Y");
         s.ensureMilestone(milestone);
         s.grant(Scenario.AUTHOR, s.projectId(), "test_sync", "test_upload", "test_scope");
-        s.grant(Scenario.REVIEWER, s.projectId(), "test_review");
     }
 
     /** Sets an attribute of the project as the owner. */

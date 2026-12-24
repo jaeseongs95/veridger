@@ -30,8 +30,6 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
-import org.veridger.application.write.BatchOpInput;
-import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.RecordVerificationCommand;
@@ -144,8 +142,6 @@ class TableWordWrapScriptTest {
     private ProjectAttributeService attributes;
     @Autowired
     private TestSyncService testSync;
-    @Autowired
-    private BatchService batch;
 
     @TempDir
     private Path work;
@@ -191,9 +187,6 @@ class TableWordWrapScriptTest {
         testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
                 "Field drill", "run-1", "linux", List.of(new ResultInput(testCase, "PASS", false, 1, 12L, null, null)),
                 Seeds.REASON));
-        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.TestWaiver(project.project(),
-                "request", null, "Field drill", testCase, "FLAKY", null, null,
-                "Communications acknowledgment waiver request for layout verification.")));
         return project;
     }
 
@@ -296,7 +289,6 @@ class TableWordWrapScriptTest {
         assertThat(texts(results.get("pageErrors"))).as("errors of the scripts of %s", uri).isEmpty();
         return results;
     }
-
 
     private static List<String> texts(JsonNode array) {
         List<String> values = new ArrayList<>();

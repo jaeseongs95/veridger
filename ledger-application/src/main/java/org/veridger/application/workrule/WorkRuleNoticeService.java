@@ -141,7 +141,6 @@ public class WorkRuleNoticeService {
             case WriteResult.TestSyncResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestResultsResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestScopeResult r -> addIfPresent(r.projectId(), out);
-            case WriteResult.TestWaiverResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestTagResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.MilestoneResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.RuleProposeResult r -> addIfPresent(r.projectId(), out);
@@ -179,7 +178,6 @@ public class WorkRuleNoticeService {
             case WriteResult.TestSyncResult r -> r.author();
             case WriteResult.TestResultsResult r -> r.author();
             case WriteResult.TestScopeResult r -> r.author();
-            case WriteResult.TestWaiverResult r -> r.author();
             case WriteResult.TestTagResult r -> r.author();
             case WriteResult.MilestoneResult r -> r.author();
             case WriteResult.RuleProposeResult r -> r.author();

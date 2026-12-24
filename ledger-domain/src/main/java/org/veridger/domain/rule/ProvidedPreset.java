@@ -24,7 +24,7 @@ public enum ProvidedPreset implements Token {
             Scope.DELIVERABLE_EDIT, Scope.MILESTONE_CREATE, Scope.MILESTONE_UPDATE, Scope.ADR_CREATE, Scope.ADR_UPDATE,
             Scope.VERIFICATION_REC, Scope.TEST_SYNC, Scope.TEST_UPLOAD, Scope.TEST_SCOPE),
     /** Judging the work of other sessions, and reporting what the review finds. */
-    REVIEW("review", Scope.ISSUE_CREATE, Scope.VERIFICATION_REC, Scope.VERIFY, Scope.TEST_REVIEW);
+    REVIEW("review", Scope.ISSUE_CREATE, Scope.VERIFICATION_REC, Scope.VERIFY);
 
     private final String token;
     private final List<Scope> scopes;

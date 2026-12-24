@@ -30,7 +30,6 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
@@ -57,7 +56,7 @@ import org.veridger.domain.value.VisibleText;
  * Creates or updates a single project-owned test case ({@code ledger_test_case_save},
  * {@code ledger_batch(op="test_case_save")}, and owner console edits). Enforces required QA fields
  * ({@code title}, {@code purpose}), active {@code TEST_CASE_KIND} codes, immutable {@code kind} on edit, optimistic
- * locking ({@code expected_version}), incremental scope updates, waiver expiry on retirement, and Anti-Gaming hard
+ * locking ({@code expected_version}), incremental scope updates, and Anti-Gaming hard
  * refusals for author/CI channels on gated active milestones.
  */
 @Component
@@ -74,7 +73,6 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     private final TestCaseSpecs specs;
     private final TestTags testTags;
     private final TestRunRepository runs;
-    private final TestWaiverRepository waivers;
     private final TestMilestonePin milestonePin;
     private final TestScopes scopes;
     private final TestStandings standings;
@@ -84,7 +82,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     TestCaseSaveOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
             CommonCodeRepository codes, ProjectAttributeService attributes, TestMilestones milestones,
             MilestoneRepository milestoneRepo, TestCaseRepository cases, TestCaseSpecs specs, TestTags testTags,
-            TestRunRepository runs, TestWaiverRepository waivers, TestMilestonePin milestonePin, TestScopes scopes,
+            TestRunRepository runs, TestMilestonePin milestonePin, TestScopes scopes,
             TestStandings standings, HistoryWriter history, Clock clock) {
         super(gate, receipts, ReceiptOperation.TEST_CASE_SAVE, TestCaseSaveResult.class);
         this.gate = gate;
@@ -98,7 +96,6 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         this.specs = specs;
         this.testTags = testTags;
         this.runs = runs;
-        this.waivers = waivers;
         this.milestonePin = milestonePin;
         this.scopes = scopes;
         this.standings = standings;
@@ -367,21 +364,17 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
         if (retiring) {
             for (TestCaseRepository.CaseMilestone lm : activeLinked) {
-                waivers.expireStandingOfCase(project.value(), lm.milestoneId(), caseId, ctx.author().value(), now,
-                        "test case retired");
                 scopes.removeCaseFromMilestone(project.value(), lm.milestoneId(), caseId);
             }
         } else {
             // a case that comes back into the count counts only results published from now on; new tags leave its results
-            // and waivers as they are (docs/mcp.md, test gates)
+            // as they are (docs/mcp.md, test gates)
             if (reactivating) {
                 for (TestCaseRepository.CaseMilestone lm : activeLinked) {
                     long seq = summaries.get(lm.milestoneId()).publishSeq();
                     cases.updateMilestoneLink(project.value(), caseId, lm.milestoneId(), lm.disabled(), seq,
                             ctx.author().value(), now);
                     runs.deleteCaseStates(project.value(), lm.milestoneId(), List.of(caseId));
-                    waivers.expireStandingOfCase(project.value(), lm.milestoneId(), caseId, ctx.author().value(), now,
-                            "test case reactivated");
                 }
             }
             if (selectorFieldsChanged) {

@@ -152,7 +152,6 @@ class LabelsAndPasskeyUnitTest {
         assertThat(labels.historyState("adr", "ACCEPTED")).isEqualTo("Accepted");
         assertThat(labels.historyState("test_plan", "ACTIVE")).isEqualTo("Active Plan");
         assertThat(labels.historyState("test_run", "PUBLISHED")).isEqualTo("Published Run");
-        assertThat(labels.historyState("test_case", "APPROVED")).isEqualTo("Approved Waiver");
         assertThat(labels.historyState("test_case", "ACTIVE")).isEqualTo("Active Case");
 
         assertThat(labels.codeGroup(null)).isEmpty();
@@ -463,7 +462,6 @@ class LabelsAndPasskeyUnitTest {
         messages.addMessage("adr.status.ACCEPTED", Locale.ENGLISH, "Accepted");
         messages.addMessage("tests.planState.ACTIVE", Locale.ENGLISH, "Active Plan");
         messages.addMessage("tests.runState.PUBLISHED", Locale.ENGLISH, "Published Run");
-        messages.addMessage("tests.waiverState.APPROVED", Locale.ENGLISH, "Approved Waiver");
         messages.addMessage("tests.caseState.ACTIVE", Locale.ENGLISH, "Active Case");
         messages.addMessage("entity.issue", Locale.ENGLISH, "Issue");
         messages.addMessage("history.op.CREATE", Locale.ENGLISH, "Created");

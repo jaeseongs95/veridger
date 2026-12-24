@@ -1347,14 +1347,14 @@
 
   /* Info badges */
   .badge-APPROVED, .badge-COMPLETED, .badge-PLANNED,
-  .badge:is([data-state="APPROVED"], [data-state="RESOLVED"], [data-state="COMPLETED"], [data-state="PLANNED"],
+  .badge:is([data-state="RESOLVED"], [data-state="COMPLETED"], [data-state="PLANNED"],
     [data-state="PROPOSED"]) {
     background: var(--info-bg);
     border-color: var(--info-border);
     color: var(--info-text);
   }
   .badge-APPROVED::before, .badge-COMPLETED::before, .badge-PLANNED::before,
-  .badge:is([data-state="APPROVED"], [data-state="RESOLVED"], [data-state="COMPLETED"], [data-state="PLANNED"],
+  .badge:is([data-state="RESOLVED"], [data-state="COMPLETED"], [data-state="PLANNED"],
     [data-state="PROPOSED"])::before {
     background: var(--info-dot);
   }

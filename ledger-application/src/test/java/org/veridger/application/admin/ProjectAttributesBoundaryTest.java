@@ -41,7 +41,6 @@ import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -58,7 +57,6 @@ import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
@@ -267,10 +265,9 @@ class ProjectAttributesBoundaryTest {
     void testStandingsCoversOfScopeGuardsSinceFilteringAndUnmetPreviewBothCiModesAndPagination() {
         TestCaseRepository cases = mock(TestCaseRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
-        TestWaiverRepository waivers = mock(TestWaiverRepository.class);
         ProjectAttrRepository projectAttrs = mock(ProjectAttrRepository.class);
         MilestoneRepository milestones = mock(MilestoneRepository.class);
-        TestStandings standings = new TestStandings(cases, runs, waivers, projectAttrs, milestones);
+        TestStandings standings = new TestStandings(cases, runs, projectAttrs, milestones);
 
         // 1. ofScope guards: null/empty caseIds, empty links, disabled link or retired/missing case.
         assertThat(standings.ofScope("P1", "M1", null, null)).isEmpty();
@@ -292,29 +289,28 @@ class ProjectAttributesBoundaryTest {
         assertThat(standings.ofScope("P1", "M1", List.of(c1.id(), c2.id()), null)).isEmpty();
 
         // refreshSummary updates eager test_ms_summary even when there are no enabled cases
-        when(runs.ensureSummary("P1", "M1")).thenReturn(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 0, 4L, 2L));
+        when(runs.ensureSummary("P1", "M1")).thenReturn(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 4L, 2L));
         assertThat(standings.refreshSummary("P1", "M1")).isEqualTo(TestTally.EMPTY);
-        verify(runs).putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 0, 4L, 2L));
+        verify(runs).putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 4L, 2L));
 
         // refreshAllForProject refreshes every milestone listed for project and persists summary
         when(milestones.list(List.of("P1"), true)).thenReturn(List.of(
                 new MilestoneRepository.Entry("P1", "M1", "1.0", null, MilestoneStatus.ACTIVE, 1L)));
         standings.refreshAllForProject("P1");
         verify(runs, org.mockito.Mockito.times(2))
-                .putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 0, 4L, 2L));
+                .putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 4L, 2L));
 
-        // milestoneCoverage subtracts both met and waived from members to compute exact unmet count
+        // milestoneCoverage subtracts met from members to compute exact unmet count
         when(runs.summary("P1", "M_COV")).thenReturn(Optional.of(
-                new TestRunRepository.Summary("P1", "M_COV", 5, 2, 1, 1, 1, 4L, 2L)));
+                new TestRunRepository.Summary("P1", "M_COV", 5, 2, 1, 2, 4L, 2L)));
         when(cases.unmetCandidatesPage("P1", "M_COV", "", 25, false)).thenReturn(List.of());
         TestStandings.MilestoneCoverage coverage = standings.milestoneCoverage("P1", "M_COV", 10);
         assertThat(coverage.hasCases()).isTrue();
         assertThat(coverage.members()).isEqualTo(5);
         assertThat(coverage.met()).isEqualTo(2);
         assertThat(coverage.failed()).isEqualTo(1);
-        assertThat(coverage.notRun()).isEqualTo(1);
-        assertThat(coverage.waived()).isEqualTo(1);
-        assertThat(coverage.unmet()).isEqualTo(2);
+        assertThat(coverage.notRun()).isEqualTo(2);
+        assertThat(coverage.unmet()).isEqualTo(3);
 
         // 2. of(project, milestone, since) filters out states at or before since.
         List<ProjectAttrDef> defs = List.of(flagDef(ProjectAttrDef.TEST_CASES, "Y"),
@@ -327,21 +323,8 @@ class ProjectAttributesBoundaryTest {
         mutableStates.put(c2.id(), new TestRunRepository.CaseState(c2.id(), TestOutcome.PASS, false, "R2", 3,
                 NOW.plusSeconds(10)));
         when(runs.countedStates("P1", "M1", false)).thenReturn(mutableStates);
-        when(waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.APPROVED))).thenReturn(List.of());
         Map<String, TestStanding> afterSince = standings.of("P1", "M1", NOW);
         assertThat(afterSince).containsEntry(c1.id(), TestStanding.NOT_RUN).containsEntry(c2.id(), TestStanding.MET);
-
-        // 2b. APPROVED waiver on milestone waives a failing case in TestStandings.of
-        Map<String, TestRunRepository.CaseState> failingStates = new LinkedHashMap<>();
-        failingStates.put(c1.id(), new TestRunRepository.CaseState(c1.id(), TestOutcome.FAIL, false, "R1", 2, NOW));
-        when(runs.countedStates("P1", "M1", false)).thenReturn(failingStates);
-        when(waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.APPROVED))).thenReturn(List.of(
-                new TestWaiverRepository.Waiver("w-ok", "P1", "M1", c1.id(),
-                        org.veridger.domain.rule.TestWaiverKind.FAIL, "waived", TestWaiverState.APPROVED,
-                        "claude:a", NOW, "claude:r", NOW, "approved", 1L)));
-        Map<String, TestStanding> withWaiver = standings.of("P1", "M1");
-        assertThat(withWaiver.get(c1.id())).isEqualTo(TestStanding.WAIVED);
-        when(waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.APPROVED))).thenReturn(List.of());
 
         // 3. unmetPreview guards: limit <= 0, includeCi=false keyset empty and non-empty.
         assertThat(standings.unmetPreview("P1", "M1", 0)).isEmpty();

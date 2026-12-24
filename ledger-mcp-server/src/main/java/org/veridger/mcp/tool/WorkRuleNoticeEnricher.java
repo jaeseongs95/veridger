@@ -114,10 +114,6 @@ public class WorkRuleNoticeEnricher {
                 addText(projects, r.projectId());
                 addHistory(historyIds, r.historyId());
             }
-            case WriteOutputs.TestWaiverChanged r -> {
-                addText(projects, r.projectId());
-                addHistory(historyIds, r.historyId());
-            }
             case WriteOutputs.Batched r -> {
                 for (WriteOutputs.Result item : r.results()) {
                     extractFromOutput(item, projects, historyIds, entities);

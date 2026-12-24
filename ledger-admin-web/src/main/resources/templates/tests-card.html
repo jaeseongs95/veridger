@@ -24,7 +24,6 @@
       </p>
       <div th:if="${tc.members() > 0}" class="version-readiness-items">
         <span class="badge badge-PASS" th:text="#{tests.summary.met(${tc.met()})}">0 met</span>
-        <span th:if="${tc.waived() > 0}" class="badge badge-APPROVED" th:text="#{tests.summary.waived(${tc.waived()})}">0 waived</span>
         <span th:if="${tc.unmet() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.unmet(${tc.unmet()})}">0 unmet</span>
       </div>
     </th:block>

@@ -59,8 +59,6 @@ import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTagState;
-import org.veridger.domain.rule.TestWaiverKind;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.VerificationGap;
 import org.veridger.domain.rule.VerificationShow;
 import org.veridger.domain.rule.VerificationVerdict;
@@ -237,12 +235,6 @@ class MessagesTest {
         }
         for (TestStanding standing : TestStanding.values()) {
             names.add("tests.standing." + standing);
-        }
-        for (TestWaiverKind kind : TestWaiverKind.values()) {
-            names.add("tests.waiverKind." + kind);
-        }
-        for (TestWaiverState state : TestWaiverState.values()) {
-            names.add("tests.waiverState." + state);
         }
         // the selectors of a test scope on the tests card of a record
         for (TestSelectorMode mode : TestSelectorMode.values()) {

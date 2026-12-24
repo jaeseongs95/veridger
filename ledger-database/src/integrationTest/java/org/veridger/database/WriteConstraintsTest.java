@@ -73,7 +73,6 @@ import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleAckRepository;
@@ -140,7 +139,6 @@ import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestSelectorMode;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AdrId;
@@ -544,9 +542,9 @@ class WriteConstraintsTest {
                 result("result: time", "duration_ms", 1, TestOutcome.PASS, false, 1, -1L),
                 result("result: only a pass is flaky", "flaky", 1, TestOutcome.FAIL, true, 1, null),
                 wrong("summary: count", "members", TestRunRepository.class,
-                        r -> r.putSummary(new TestRunRepository.Summary("p", "m", -1, 0, 0, 0, 0, 0, 0))),
+                        r -> r.putSummary(new TestRunRepository.Summary("p", "m", -1, 0, 0, 0, 0, 0))),
                 wrong("summary: sequence", "publish_seq", TestRunRepository.class,
-                        r -> r.putSummary(new TestRunRepository.Summary("p", "m", 0, 0, 0, 0, 0, -1, 0))),
+                        r -> r.putSummary(new TestRunRepository.Summary("p", "m", 0, 0, 0, 0, -1, 0))),
                 wrong("test file: size", "byte_size", TestIngestRepository.class,
                         r -> r.insert(ingest("m", -1, null))),
                 wrong("test file: line", "error_line", TestIngestRepository.class,
@@ -564,9 +562,7 @@ class WriteConstraintsTest {
                                 TestSelectorMode.INCLUDE, TestPatternKind.CASE, "c", "user:owner", T))),
                 wrong("completion waiver: count", "not_run", TestCompletionWaiverRepository.class,
                         r -> r.insert(new TestCompletionWaiverRepository.Waiver(1, "p", DeliverableTarget.ISSUE, ISSUE.value(), "RESOLVED",
-                                null, 0, -1, 0, 0, 0, 0, "x", "user:owner", T))),
-                wrong("waiver: a decision decides", "state", TestWaiverRepository.class, r -> r.decide("w", 0,
-                        new TestWaiverRepository.Decision(TestWaiverState.REQUESTED, "user:owner", T, "x"))));
+                                null, 0, -1, 0, 0, 0, 0, "x", "user:owner", T))));
     }
 
     /** Texts of a test case that show nothing: spaces that do not break, blank fillers, joiners and format characters. */

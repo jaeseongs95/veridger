@@ -101,7 +101,7 @@ public class MilestoneRepository {
                    COALESCE(ck.awaiting_n, 0) AS criteria_awaiting,
                    CASE WHEN COALESCE(atc.val_text, dtc.default_val) = %1$s AND COALESCE(atg.val_text, dtg.default_val) = %1$s
                         AND ts.milestone_id IS NOT NULL
-                        THEN ts.member_count - ts.pass_count - ts.waived_count ELSE 0 END AS tests_unmet,
+                        THEN ts.member_count - ts.pass_count ELSE 0 END AS tests_unmet,
                    COALESCE(ik.unverified_n, 0) + COALESCE(sk.unverified_n, 0) + COALESCE(tk.unverified_n, 0)
                        AS closed_unverified
             FROM milestone m
