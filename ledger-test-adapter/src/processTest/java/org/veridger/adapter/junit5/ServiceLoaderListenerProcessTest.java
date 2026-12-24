@@ -19,6 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.platform.engine.EngineDiscoveryRequest;
 import org.junit.platform.engine.ExecutionRequest;
 import org.junit.platform.engine.TestDescriptor;
@@ -40,6 +42,7 @@ import org.junit.platform.launcher.core.LauncherFactory;
  * behind; a run without a fault writes both files.
  */
 @VeridgerKind("CLI")
+@Execution(ExecutionMode.CONCURRENT)
 class ServiceLoaderListenerProcessTest {
 
     private static final long RUN_MINUTES = 5;

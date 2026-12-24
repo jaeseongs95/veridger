@@ -23,6 +23,8 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -36,6 +38,7 @@ import org.veridger.testing.HostShells;
  * repository that it writes to are in the folder of the test. Each run is one start of Maven, so a test checks all it can on it.
  */
 @VeridgerKind("CLI")
+@Execution(ExecutionMode.CONCURRENT)
 class MavenProfileProcessTest {
 
     /** The versions of JUnit of the fixture project; their files are in maven-test-repository.txt. */
