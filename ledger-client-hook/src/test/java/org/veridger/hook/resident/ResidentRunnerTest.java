@@ -17,6 +17,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,14 +39,21 @@ import org.veridger.testing.Waits;
 @VeridgerKind("UNIT")
 class ResidentRunnerTest {
 
+    private static final Duration HANGS = Duration.ofSeconds(30);
+
     private static ResidentServer newServer() {
         HookCli cli = HookBeans.cli();
         return new ResidentServer(new HookService(cli), new ResidentAccountProperties(""));
     }
 
-    private static ResidentAddress waitForAddress(AddressFile file) throws IOException, InterruptedException {
-        Waits.untilOrFail("the resident address file", Duration.ofSeconds(5), () -> file.read().isPresent());
-        return file.read().orElseThrow();
+    /**
+     * The address of a resident that starts in another thread. A start that fails ends the wait at once; the time only bounds a
+     * resident that hangs, so it is far above what a start takes on a busy machine.
+     */
+    private static ResidentAddress waitForAddress(AddressFile file, BooleanSupplier ended)
+            throws IOException, InterruptedException {
+        Waits.untilOrFail("the resident address file", HANGS, () -> ended.getAsBoolean() || file.read().isPresent());
+        return file.read().orElseThrow(() -> new AssertionError("the resident ended without an address"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1870")
@@ -95,7 +103,7 @@ class ResidentRunnerTest {
             Future<?> running = pool.submit(() -> runner.run(new DefaultApplicationArguments(
                     ResidentRunner.START, state.directory().toString(), "build-runner")));
             try {
-                ResidentAddress address = waitForAddress(new AddressFile(state.addressFile()));
+                ResidentAddress address = waitForAddress(new AddressFile(state.addressFile()), running::isDone);
                 assertThat(address.build()).isEqualTo("build-runner");
 
                 String auth = "Basic " + Base64.getEncoder()
@@ -113,7 +121,7 @@ class ResidentRunnerTest {
 
                 assertThat(state.addressFile()).exists();
                 new ResidentClient(new Wire(), 2000).stop(address);
-                running.get(5, TimeUnit.SECONDS);
+                running.get(HANGS.toSeconds(), TimeUnit.SECONDS);
                 assertThat(exitCode.getExitCode()).isZero();
                 assertThat(state.addressFile()).doesNotExist();
             } finally {
@@ -138,9 +146,9 @@ class ResidentRunnerTest {
         }, "resident-runner-interrupt-test");
         worker.start();
         try {
-            waitForAddress(new AddressFile(state.addressFile()));
+            waitForAddress(new AddressFile(state.addressFile()), () -> !worker.isAlive());
             worker.interrupt();
-            worker.join(5_000L);
+            worker.join(HANGS);
 
             assertThat(worker.isAlive()).isFalse();
             assertThat(interruptedAfterRun).isTrue();
