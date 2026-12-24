@@ -122,6 +122,7 @@ class AttachmentPropertiesTest {
                 .hasRootCauseInstanceOf(AttachmentSettingsException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7085")
     @Test
     @DisplayName("a directory that is not set stops the start with the name of its key")
     void aMissingDirectoryIsNamed() {

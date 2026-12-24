@@ -114,6 +114,7 @@ class InterruptedInstallTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9691")
     @Test
     @DisplayName("INS-039 the steps of tests-migrate on the sources run with a database that is down; the steps on the test cases need it")
     void ins039_migrationOfTheSourcesRunsWithoutTheDatabase(Cli cli) throws Exception {

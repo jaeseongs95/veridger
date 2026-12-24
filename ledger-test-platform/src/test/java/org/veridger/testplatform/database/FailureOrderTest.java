@@ -17,6 +17,7 @@ import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The reason of a failure in the database support is what the test sees; a cleanup that fails as well is added to it. */
@@ -38,6 +39,7 @@ class FailureOrderTest {
                 method.getDeclaringClass() == Object.class ? method.invoke(answer, arguments) : answer.to(method.getName())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7380")
     @Test
     @DisplayName("a schema that cannot be chosen is the failure, the connection is closed, and a failure to close it is suppressed in it")
     void aFailedSchemaChoiceIsNotHidden() {
@@ -52,6 +54,7 @@ class FailureOrderTest {
         assertThat(calls).containsExactly("setSchema", "close");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7381")
     @Test
     @DisplayName("a failed release of the lock is added to the failure of the work under it")
     void aFailedReleaseIsNotTheReason() {
@@ -70,6 +73,7 @@ class FailureOrderTest {
                 .isInstanceOf(SQLException.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7382")
     @Test
     @DisplayName("a query without the row it always has fails by name instead of reading a missing row")
     void aMissingRowIsAFailure() throws SQLException {
@@ -130,6 +134,7 @@ class FailureOrderTest {
         return new TestDatabases(new DatabaseSettings("jdbc:postgresql://127.0.0.1:1/none", "owner", "app", null, null), admin);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7383")
     @Test
     @DisplayName("closing a database closes every pool and asks for the drop when pools fail; the first failure is thrown, the later ones are suppressed in it")
     void aPoolThatFailsToCloseKeepsNothingOpen() {
@@ -149,6 +154,7 @@ class FailureOrderTest {
         assertThat(last.closes).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7384")
     @Test
     @DisplayName("the end of the JVM tries to drop every copy and closes the pool, whatever kind of failure a drop ends with")
     void theEndClosesThePoolAfterFailedDrops() {
@@ -164,6 +170,7 @@ class FailureOrderTest {
         assertThat(admin.closes).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7385")
     @Test
     @DisplayName("the fixture of the sweep tries to drop each of its databases when its own pool fails to close; that failure is thrown, the others are suppressed in it")
     void theSweepFixtureDropsEverythingAfterAFailedClose() {

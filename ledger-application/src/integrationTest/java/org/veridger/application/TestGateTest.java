@@ -160,6 +160,7 @@ class TestGateTest {
         assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.TASK, offUnscoped)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9999")
     @Test
     @DisplayName("With the gate on, work without a test scope, or whose scope selects no case, is refused on every path until a waiver reason is given, and the waiver is kept and listed for the reviewer")
     void workWithoutATestScopeNeedsAWaiverReason(Scenario s) {
@@ -212,6 +213,7 @@ class TestGateTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10000")
     @Test
     @DisplayName("The console refuses to complete work without a test scope until the owner gives a waiver reason, and keeps that reason")
     void theConsoleNeedsTheReasonToo(Scenario s) {
@@ -252,6 +254,7 @@ class TestGateTest {
         assertThat(complete(s, task).to()).isEqualTo("COMPLETED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10001")
     @Test
     @DisplayName("after a return a case that passed before it cannot be taken out of its milestone or turned off, with the gate on or off, until it is run again")
     void postReturnUnlinkIsBlockedUntilRerun(Scenario s) {

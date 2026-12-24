@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -55,6 +56,7 @@ class TransferDeadlineTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9702")
     @Test
     @DisplayName("a success whose body stops flowing is a failed transfer once the time of the call is over")
     void aStalledSuccessFailsInTime() throws IOException {
@@ -68,6 +70,7 @@ class TransferDeadlineTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9703")
     @Test
     @DisplayName("a refusal whose body stops flowing is still told as the refusal with its status")
     void aStalledRefusalIsToldInTime() throws IOException {
@@ -81,6 +84,7 @@ class TransferDeadlineTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9704")
     @Test
     @DisplayName("a health answer whose body stops flowing is not healthy, and the probe returns")
     void aStalledHealthAnswerIsNotHealthy() throws IOException {
@@ -93,6 +97,7 @@ class TransferDeadlineTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9705")
     @Test
     @DisplayName("a health answer whose Content-Length is no length is not healthy, not an unexpected failure")
     void anInvalidHealthAnswerIsNotHealthy() throws IOException {
@@ -105,6 +110,7 @@ class TransferDeadlineTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9706")
     @Test
     @DisplayName("an answer whose head does not arrive ends with the whole exchange, also when the request has no limit or a longer one")
     void aMissingHeadEndsWithTheWholeExchange() throws IOException {
@@ -123,6 +129,7 @@ class TransferDeadlineTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9707")
     @ParameterizedTest
     @ValueSource(strings = {"99999999999999999999", "-5", "abc"})
     @DisplayName("an answer whose Content-Length is no length is a failed transfer, not an unexpected failure")
@@ -147,6 +154,7 @@ class TransferDeadlineTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9708")
     @Test
     @DisplayName("a download may take the time of a call and a second more for every 16 KiB of its size")
     void theTimeOfADownloadGrowsWithItsSize() {

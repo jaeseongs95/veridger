@@ -130,6 +130,7 @@ class HookLoggingSystemUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6799")
     @Test
     @DisplayName("HKS-LOG-03 the level of the environment variable LOGGING_LEVEL_<LOGGER>, as the system environment source holds it, applies to that logger")
     void levelFromTheEnvironmentApplies() {
@@ -149,6 +150,7 @@ class HookLoggingSystemUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6800")
     @ParameterizedTest
     @ValueSource(strings = {"VERBOSE", "", "WARNING", "FATAL"})
     @DisplayName("HKS-LOG-04 a level setting whose value is not a log level stops the start with an error that names the setting, its value and the accepted levels, and changes no level, not even the valid settings of the same start")
@@ -173,6 +175,7 @@ class HookLoggingSystemUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6801")
     @Test
     @DisplayName("HKS-LOG-05 the console appender lays out a log line exactly by LOG_PATTERN of HookLoggingSystem, the one definition of the pattern")
     void lineLayoutComesFromThePatternConstant() {

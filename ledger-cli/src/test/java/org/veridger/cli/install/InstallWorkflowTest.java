@@ -23,6 +23,7 @@ import org.assertj.core.api.AbstractThrowableAssert;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -49,6 +50,7 @@ class InstallWorkflowTest {
         return assertThat(failure);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7516")
     @Test
     @DisplayName("fresh Linux install with automatic schema updates executes steps in exact order and emits tokens")
     void freshLinuxInstallExecutesExactOrder() throws IOException {
@@ -95,6 +97,7 @@ class InstallWorkflowTest {
                 .contains("install: done.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7517")
     @Test
     @DisplayName("fresh Windows install without pg-dump skips initAttachmentKey, provision, and schema marker")
     void freshWindowsInstallWithoutPgDump() throws IOException {
@@ -136,6 +139,7 @@ class InstallWorkflowTest {
                 "verifyHealth");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7518")
     @Test
     @DisplayName("failure during setup restores previous jars, config, metadata, and running services on upgrade")
     void upgradeFailureAtSetupRestoresPriorState() throws IOException {
@@ -210,6 +214,7 @@ class InstallWorkflowTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7519")
     @Test
     @DisplayName("failure at writeUpdaterMetadata removes newly registered updater and restores prior files")
     void failureAtUpdaterMetadataRemovesUpdaterAndRestores() throws IOException {
@@ -247,6 +252,7 @@ class InstallWorkflowTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7520")
     @Test
     @DisplayName("failure at prepareHost, service start, and health check all restore prior state")
     void failuresAtPrepareHostStartAndHealthRestoreState() throws IOException {
@@ -314,6 +320,7 @@ class InstallWorkflowTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7521")
     @Test
     @DisplayName("a failure of the stop replaces no file, restores the services that ran, and keeps the failure when the restore fails too")
     void aFailedStopReplacesNothing() throws IOException {
@@ -350,6 +357,7 @@ class InstallWorkflowTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7522")
     @Test
     @DisplayName("release JARs of another version than --version are refused before a file is replaced")
     void refusesJarsOfAnotherVersion() throws IOException {
@@ -365,6 +373,7 @@ class InstallWorkflowTest {
         assertThat(events).doesNotContain("prepareHost");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7523")
     @Test
     @DisplayName("a port that another program holds stops the installation before a file is replaced and restores the services that ran")
     void aHeldPortStopsBeforeFilesAreReplaced() throws IOException {
@@ -387,6 +396,7 @@ class InstallWorkflowTest {
                 "restoreServices:[veridger]");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7524")
     @Test
     @DisplayName("on Windows an installed JAR whose version cannot be read fails the installation instead of recording no version")
     void anUnreadableInstalledVersionFailsOnWindowsWithoutUpdater() throws IOException {
@@ -413,6 +423,7 @@ class InstallWorkflowTest {
                 .noneMatch(event -> event.startsWith("writeUpdaterMetadata"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7525")
     @Test
     @DisplayName("interruption during setup preserves interrupt flag, rolls back, and throws HOST_UPDATE_INTERRUPTED")
     void interruptionPreservesFlagAndRollsBack() throws IOException {
@@ -449,6 +460,7 @@ class InstallWorkflowTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7526")
     @Test
     @DisplayName("refuses automatic schema updates when host updater script is absent")
     void refusesPgDumpWithoutUpdaterScript() throws IOException {
@@ -518,6 +530,7 @@ class InstallWorkflowTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7527")
     @Test
     @DisplayName("a disk that is full, or a file that may not be replaced, at the second JAR puts the first one back, restores the "
             + "services and leaves no part of a file behind")
@@ -549,6 +562,7 @@ class InstallWorkflowTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7528")
     @Test
     @DisplayName("a disk that stays full while the files are put back keeps the first failure and tells each file that was not restored")
     void aDiskThatStaysFullKeepsTheFirstFailure() throws IOException {

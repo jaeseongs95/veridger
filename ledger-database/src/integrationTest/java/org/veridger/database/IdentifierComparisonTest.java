@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.schema.IdentifierComparison;
@@ -34,6 +35,7 @@ class IdentifierComparisonTest {
         jdbc = JdbcClient.create(ctx.pool());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9544")
     @Test
     @DisplayName("an exact (deterministic) collation passes; a case- or accent-insensitive collation of the columns is refused by the "
             + "check, by the verifier of the startup guard and by the migrator")

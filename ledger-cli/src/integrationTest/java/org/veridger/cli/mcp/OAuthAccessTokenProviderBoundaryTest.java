@@ -344,6 +344,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9724")
     @Test
     @DisplayName("an answer that is the JSON text null is no document: the metadata or the registration fails the sign in")
     void anAnswerThatIsNullFailsTheSignIn() throws IOException {
@@ -362,6 +363,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9725")
     @Test
     @DisplayName("an answer whose body never ends fails the sign in when the time of a request is over, at every step of it")
     void anAnswerThatNeverEndsFailsTheSignIn() throws IOException {
@@ -385,6 +387,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9726")
     @Test
     @DisplayName("the redirects of one document share the time of one request")
     void redirectsShareTheTimeOfOneRequest() throws IOException {

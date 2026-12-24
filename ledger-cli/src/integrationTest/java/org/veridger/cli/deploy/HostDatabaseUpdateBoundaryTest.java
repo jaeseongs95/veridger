@@ -378,6 +378,7 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(output.getErr()).contains("line breaks");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9715")
     @Test
     @DisplayName("init-attachment-key checks both folders as the settings write them: a step back over a link, or a key folder "
             + "inside the attachment folder that a link leads to, makes no key")

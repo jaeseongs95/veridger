@@ -157,6 +157,7 @@ class PathCharactersTest {
         assertThat(configuration).contains("<executable>C:\\a&amp;b &lt;c&gt;&quot;d&apos;\\java.exe</executable>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7416")
     @Test
     @DisplayName("a character that XML cannot hold never gets into the WinSW file")
     void winswRefusesWhatXmlCannotHold() {

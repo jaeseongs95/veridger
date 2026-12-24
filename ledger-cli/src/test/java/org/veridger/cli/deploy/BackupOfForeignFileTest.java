@@ -83,6 +83,7 @@ class BackupOfForeignFileTest {
         assertThat(Files.readString(backup, StandardCharsets.UTF_8)).isEqualTo(FOREIGN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7178")
     @Test
     @DisplayName("another file that takes the path of a rendered or a copied file before it gets the name is never put into place")
     void aSwappedFileIsNeverPutIntoPlace() throws IOException {

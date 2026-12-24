@@ -214,6 +214,7 @@ class MilestoneLockRaceTest {
 
     // ---- a batch edit of a specification that moves between two other projects ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9880")
     @Test
     @DisplayName("a batch that edits a specification while it moves between two projects answers a session without a grant there as for an id that no record has, and a session with the grants with CONCURRENT_MODIFICATION")
     void batchEditOfAMovingSpecTellsAStrangerNothing(Scenario s) throws Exception {

@@ -119,6 +119,7 @@ class CiAndOAuthWebUnitBoundaryTest {
                 eq("https://mcp.example/mcp"), eq(ACTOR), eq(VERIFIED), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7300")
     @Test
     @DisplayName("the page of a refused CI or OAuth action reads the step-up state when it is rendered: an action that spent the "
             + "proof and was refused after it shows the session as not verified, never the state the request started with")

@@ -24,6 +24,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.InstalledProduct;
 
@@ -43,6 +44,7 @@ class PurposePackageTest {
             + "|org/junit/jupiter/api/extension/\\w*Condition\\w*|org/opentest4j/(?:TestAborted|TestSkipped)\\w*"
             + "|org/assertj/core/api/\\w*Assumptions\\w*");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0094")
     @Test
     @DisplayName("the tests of the purposes use no class of the product but the marks of a test case, and no database")
     void theTestsStayOutsideTheProduct() throws IOException, URISyntaxException {
@@ -54,6 +56,7 @@ class PurposePackageTest {
                 .containsExactly(InstalledProduct.class.getName().replace('.', '/'));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0095")
     @Test
     @DisplayName("each purpose of the product is shown by tests, and none of them is turned off")
     void eachPurposeIsShown() throws IOException, URISyntaxException {

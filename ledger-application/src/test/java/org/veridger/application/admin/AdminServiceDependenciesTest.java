@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.workrule.WorkRuleReadService;
@@ -20,6 +21,7 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("UNIT")
 class AdminServiceDependenciesTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7595")
     @Test
     @DisplayName("the projects screen counts the sessions that did not acknowledge the rules of each project")
     void projectScreensUseTheWorkRuleReader() {

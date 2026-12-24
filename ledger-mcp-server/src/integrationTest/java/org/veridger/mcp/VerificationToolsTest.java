@@ -190,6 +190,7 @@ class VerificationToolsTest {
                 .satisfies(summary -> assertThat(summary.retracted()).isTrue());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9936")
     @Test
     @DisplayName("a check that was performed in the future is refused with VALIDATION_FAILED on performed_at, and no record is written: the constraint of the stored record is the only rule that refuses it")
     void aCheckInTheFutureIsRefused(McpSession session, Scenario scenario) {

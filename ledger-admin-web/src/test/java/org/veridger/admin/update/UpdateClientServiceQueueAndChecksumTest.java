@@ -226,6 +226,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(userInfoHtmlUrlClient.fetchLatest().htmlUrl()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7473")
     @Test
     @DisplayName("An asset of a release is read from the field names of the release API, and its other fields are left out")
     void anAssetIsReadFromTheFieldNamesOfTheReleaseApi() {
@@ -238,6 +239,7 @@ class UpdateClientServiceQueueAndChecksumTest {
                 .containsExactly("ledger-cli.jar", "http://127.0.0.1/ledger-cli.jar", 42L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7474")
     @Test
     @DisplayName("A release that lists a file name twice, also in another case, is refused instead of taking the last file")
     void aReleaseThatListsAFileTwiceIsRefused(@TempDir Path dir) {
@@ -292,6 +294,7 @@ class UpdateClientServiceQueueAndChecksumTest {
                 .hasMessageContaining("failed to download release asset");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7475")
     @Test
     @DisplayName("Update service takes the installed version from the build information, the configured one only when the build names none")
     void updateServiceInstalledVersionComesFromTheBuild(@TempDir Path dir) {
@@ -487,6 +490,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(written.getProperty("sha256.ledger-cli.jar")).isEqualTo("a".repeat(64));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7476")
     @Test
     @DisplayName("A damaged update state file is UNKNOWN, not an empty PENDING or IDLE, and no update starts from it")
     void damagedUpdateStateIsUnknownAndRefusesTheUpdate(@TempDir Path dir) throws IOException {
@@ -545,6 +549,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(service.inspect().canApply()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7477")
     @Test
     @DisplayName("The schema line of a signed manifest is its second line, # veridger-required-schema V<n>; any other form is no schema version")
     void checksumVerifierReadsTheRequiredSchemaLine() throws IOException {
@@ -569,6 +574,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7478")
     @Test
     @DisplayName("A signed manifest that needs a newer schema refuses the update on a host without schema updates, and stages it on one with them")
     void theSignedRequiredSchemaGatesTheUpdate(@TempDir Path dir) throws IOException {
@@ -599,6 +605,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7479")
     @Test
     @DisplayName("A signed manifest that does not name the schema version of the release refuses the update with its own message")
     void aSignedManifestWithoutTheSchemaVersionRefusesTheUpdate(@TempDir Path dir) throws IOException {
@@ -616,6 +623,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7480")
     @Test
     @DisplayName("The schema version in the text of the GitHub Release is ignored; only the signed manifest decides")
     void theTextOfTheReleaseDoesNotDecideTheSchema(@TempDir Path dir) {
@@ -647,6 +655,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(unknown.staged).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7481")
     @Test
     @DisplayName("A manifest whose schema line was changed after it was signed fails the signature and stages nothing")
     void aTamperedSchemaLineFailsTheSignature(@TempDir Path dir) {
@@ -667,6 +676,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7482")
     @Test
     @DisplayName("Each kind of failure of the update has its own message key and keeps the version of the release")
     void eachFailureKindHasItsOwnKey(@TempDir Path dir) {
@@ -738,6 +748,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7483")
     @Test
     @DisplayName("A failure of the background staging keeps the target version, and an unexpected error or a refused task is an internal error")
     void backgroundFailuresKeepTheTargetAndTheirKey(@TempDir Path dir) {
@@ -803,6 +814,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(feedFails.statusSnapshot().targetVersion()).isEqualTo("4.4.0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7484")
     @Test
     @DisplayName("An Error of the staging, or of the executor that should run it, goes on to its caller and leaves no staging active")
     void anErrorDoesNotLeaveTheStagingActive(@TempDir Path dir) {
@@ -838,6 +850,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(snapshot.targetVersion()).isEqualTo("4.4.0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7485")
     @Test
     @DisplayName("Local target write failures during download are reported as stagingFailed rather than downloadFailed")
     void targetWriteFailureMapsToStagingFailed(@TempDir Path dir) throws IOException {

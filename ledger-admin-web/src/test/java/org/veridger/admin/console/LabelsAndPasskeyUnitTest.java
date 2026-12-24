@@ -76,6 +76,7 @@ class LabelsAndPasskeyUnitTest {
         RequestContextHolder.resetRequestAttributes();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7310")
     @ParameterizedTest
     @ValueSource(strings = {"en", "ko"})
     @DisplayName("every provided preset, every permission and every group of the permission table has a name of its own in both languages")

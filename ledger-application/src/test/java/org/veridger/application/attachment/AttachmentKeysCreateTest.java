@@ -23,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -71,6 +72,7 @@ class AttachmentKeysCreateTest {
         assertThat(namesInTheKeyFolder()).as("nothing is left in the key folder").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7610")
     @Test
     @DisplayName("a key file that cannot be made, or whose protection cannot be looked at, is not left, and the failure names no key")
     void anUnwrittenKeyFileIsNotLeft() throws IOException {
@@ -82,6 +84,7 @@ class AttachmentKeysCreateTest {
         refusedWith(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR, "IOException");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7611")
     @Test
     @DisplayName("a new key file that stays readable by another account is refused before the key is written, and is not left")
     void anExposedKeyFileIsNotLeft() throws IOException {
@@ -90,6 +93,7 @@ class AttachmentKeysCreateTest {
         refusedWith(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE, "newly created path is exposed: ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7612")
     @Test
     @DisplayName("a file of another account that takes the path of the new key file never gets the key")
     void theKeyNeverGoesToAnotherFile() throws IOException {
@@ -119,6 +123,7 @@ class AttachmentKeysCreateTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7613")
     @Test
     @DisplayName("a key file that exists is never written over by a new key of the same id")
     void anExistingKeyIsKept() throws IOException {
@@ -145,6 +150,7 @@ class AttachmentKeysCreateTest {
         assertThat(namesInTheKeyFolder()).containsExactly(keyId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7614")
     @Test
     @DisplayName("a key folder that the owner set as a link gets the key in the folder it leads to")
     void aLinkedKeyFolderIsUsed() throws IOException {

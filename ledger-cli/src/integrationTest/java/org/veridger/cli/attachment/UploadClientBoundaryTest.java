@@ -194,6 +194,7 @@ class UploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9709")
     @Test
     @DisplayName("when the status cannot be read after a chunk fails, the stop names the position the server last acknowledged, not the start of the file")
     void aFailedStatusProbeKeepsTheAcknowledgedPosition() throws IOException {
@@ -302,6 +303,7 @@ class UploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9710")
     @Test
     @DisplayName("a file that is replaced after it was measured is refused although its bytes are the same, and no byte is sent")
     void refusesAFileReplacedDuringTheRoundTrip() throws Exception {

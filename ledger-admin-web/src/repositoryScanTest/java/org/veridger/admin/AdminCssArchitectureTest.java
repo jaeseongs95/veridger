@@ -275,6 +275,7 @@ class AdminCssArchitectureTest {
         assertThat(failures).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7031")
     @Test
     @DisplayName("every rule that sets both a text color and a background sets a pair of at least 4.5:1, light and dark")
     void everyRuleSetsAReadablePair() throws IOException {
@@ -298,6 +299,7 @@ class AdminCssArchitectureTest {
         assertThat(failures).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7032")
     @Test
     @DisplayName("only an element that cannot be used now is faded: an opacity would take the contrast of any other text away")
     void onlyUnusableElementsAreFaded() throws IOException {
@@ -320,6 +322,7 @@ class AdminCssArchitectureTest {
         assertThat(faded).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7033")
     @Test
     @DisplayName("on the dark page, where a dark shadow shows nothing, a column that stays in place has a light line at its edge")
     void darkStickyColumnsHaveALightEdge() throws IOException {
@@ -451,6 +454,7 @@ class AdminCssArchitectureTest {
 
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7034")
     @Test
     @DisplayName("every data attribute that a style selects, and every fixed value it names, is given by a template, a script "
             + "or the application: any other style never applies")
@@ -478,6 +482,7 @@ class AdminCssArchitectureTest {
         assertThat(neverGiven(css.toString(), given)).as("data attributes of styles that nothing gives").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7035")
     @Test
     @DisplayName("the check of data attributes tells an attribute that is given from one that is only read or compared, and "
             + "refuses a badge of a state that no record has")
@@ -571,6 +576,7 @@ class AdminCssArchitectureTest {
         return JS_STRING.matcher(JS_COMPARISON.matcher(expression).replaceAll("")).results().map(found -> found.group(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7036")
     @Test
     @DisplayName("every style sheet but the tokens takes its colors, shadows and scrims from the design tokens: no hex color "
             + "and no color function or color name of its own, so that the dark theme changes them too")
@@ -582,6 +588,7 @@ class AdminCssArchitectureTest {
         assertThat(hardcodedColors).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7037")
     @Test
     @DisplayName("the check for colors of their own finds every way to write one, and no property name, token or system color")
     void theColorCheckKnowsEveryNotation() {
@@ -625,6 +632,7 @@ class AdminCssArchitectureTest {
         return classes;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7038")
     @Test
     @DisplayName("a style for the current item of a class (aria-current, the forced-colors one included) names the value "
             + "the templates give that class: a style for \"page\" on items marked \"true\" never applies")

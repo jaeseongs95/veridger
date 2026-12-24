@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.AttachmentCalls.Finish;
 import org.veridger.mcp.support.AttachmentCalls.Read;
@@ -62,6 +63,7 @@ class AttachmentTransferEdgesTest {
         return session.mapper().readTree(progress.body()).path("received").asLong();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9645")
     @Test
     @DisplayName("any other method on the two paths is 403, a path with a trailing slash is not a transfer path (401 from the bearer chain)")
     void onlyTheTransferMethodsAndPathsAreOpen(McpSession session, Scenario scenario, TransferHttp http)
@@ -81,6 +83,7 @@ class AttachmentTransferEdgesTest {
         assertThat(withUploadTicket(http, "POST", upload + "/", ticket)).isEqualTo(401);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9646")
     @Test
     @DisplayName("ATA-045: a ticket header that is sent twice is 403, even when one of the two is the valid ticket; an outside Origin is 403 on the upload paths too")
     void exactlyOneTicketHeaderAndNoForeignOrigin(McpSession session, Scenario scenario, TransferHttp http)
@@ -112,6 +115,7 @@ class AttachmentTransferEdgesTest {
         assertThat(http.post(ticket, chunk).statusCode()).isEqualTo(200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9647")
     @Test
     @DisplayName("a multipart body over the 272 KiB limit is refused before the file is read, with a status and a code, and the upload stays where it was")
     void anOversizedMultipartBodyIsRefused(McpSession session, Scenario scenario, TransferHttp http)
@@ -128,6 +132,7 @@ class AttachmentTransferEdgesTest {
         assertThat(received(session, http.uploadProgress(staged.ticket(), staged.uploadId()))).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9648")
     @Test
     @DisplayName("the same chunk sent at the same time is applied once: the answers are the same acknowledgement or 409 ARTIFACT_BUSY")
     void theSameSequenceSentConcurrentlyIsAppliedOnce(McpSession session, Scenario scenario, TransferHttp http)
@@ -165,6 +170,7 @@ class AttachmentTransferEdgesTest {
                 AttachmentOutputs.Finished.class).files()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9649")
     @Test
     @DisplayName("begin with the same operationKey answers the same upload with a ticket that works; both tickets open the upload")
     void aRepeatedBeginAnswersTheSameUploadWithAWorkingTicket(McpSession session, Scenario scenario,
@@ -188,6 +194,7 @@ class AttachmentTransferEdgesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9650")
     @Test
     @DisplayName("a file of 0 bytes has no chunk: finish seals it, an empty chunk is 400, and the download is empty")
     void aFileOfZeroBytesNeedsNoChunk(McpSession session, Scenario scenario, TransferHttp http) throws Exception {

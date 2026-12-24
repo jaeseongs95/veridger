@@ -129,6 +129,7 @@ class ArchitectureTest {
         fields().that().areStatic().should().beFinal().check(classes);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7248")
     @Test
     @DisplayName("the limits of the standard input, the request and the answer of a hook call are declared in Wire and nowhere else")
     void limitsOnlyInWire() {

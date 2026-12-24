@@ -27,6 +27,7 @@ import org.junit.platform.launcher.core.LauncherFactory;
 import org.veridger.adapter.junit5.TestCollection;
 import org.veridger.adapter.junit5.TestEntry;
 import org.veridger.adapter.junit5.VeridgerJUnitDiscovery;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.adapter.junit5.VeridgerTestExecutionListener;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
@@ -182,6 +183,7 @@ class JavaScannerParityTest {
         return String.join(" | ", name, kind, caseIds.toString(), framework, path, disabled ? "disabled" : "enabled");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7535")
     @Test
     @DisplayName("the scan, the discovery and the run of the same Java tests give the same names, kinds, numbers, paths and disabled "
             + "state, and the results are those of the numbers")

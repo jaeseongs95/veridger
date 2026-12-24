@@ -24,6 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.HeadlessBrowser;
@@ -67,6 +68,7 @@ class AdminPageScriptsTest {
     @TempDir
     private Path work;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1532")
     @Test
     @DisplayName("project attributes whose stored JSON cannot be read keep the edit dialog from being saved, say so in the "
             + "sentence of the page for unreadable values, and are not replaced by the defaults; readable ones unlock it again")
@@ -136,6 +138,7 @@ class AdminPageScriptsTest {
         assertThat(result.at("/again/alert").asBoolean()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1533")
     @Test
     @DisplayName("a preset with sensitive scopes is drawn in the warning colors, not like the other secondary preset buttons")
     void sensitivePresetShowsTheWarningStyle() throws Exception {
@@ -162,6 +165,7 @@ class AdminPageScriptsTest {
         assertThat(result.at("/sensitive/background").asString()).isNotEqualTo(result.at("/plain/background").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1534")
     @Test
     @DisplayName("after the project of a write form is switched, a choice list gets back the choice made before even though "
             + "it has a value of its own, a typed field gets back its text, and a choice that the new page no longer offers is not forced")
@@ -195,6 +199,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("left").isNull()).as("the draft is used once").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1535")
     @Test
     @DisplayName("a code whose stored attributes cannot be read opens its editor with the alert shown and the save blocked; "
             + "a readable code opens it again with the alert gone")
@@ -246,6 +251,7 @@ class AdminPageScriptsTest {
         assertThat(result.at("/readable/disabled").asBoolean()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1536")
     @Test
     @DisplayName("the confirmation of a dangerous form asks again after the browser's own validation stopped the accepted "
             + "submit, shows the label of the form it asks about, and sends nothing once it was cancelled")
@@ -314,6 +320,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("sent"))).containsExactly("retire");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1537")
     @ParameterizedTest
     @ValueSource(strings = {"", "  "})
     @DisplayName("a dangerous form whose confirmation title is blank asks under the dialog's own title, also after another form "
@@ -361,6 +368,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("sent"))).containsExactly("retire");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1538")
     @Test
     @DisplayName("reopening the confirmation dialog synchronously after cancel keeps the new form when the queued close event arrives")
     void reopeningConfirmSynchronouslyAfterCancelStillSubmitsNewForm() throws Exception {
@@ -400,6 +408,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("sent"))).containsExactly("retire");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1539")
     @Test
     @DisplayName("in a grid, a failed check row and the selected session row keep the colors of their state on the Tabulator rows")
     void gridRowsKeepTheColorsOfTheirState() throws Exception {
@@ -440,6 +449,7 @@ class AdminPageScriptsTest {
                 .isNotEqualTo(result.get("other").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1540")
     @Test
     @DisplayName("the minimum width of a grid column is measured in the font its cells are drawn with: the same table in a larger font asks for wider columns")
     void columnWidthsFollowTheFontOfTheCells() throws Exception {
@@ -462,6 +472,7 @@ class AdminPageScriptsTest {
         assertThat(large.get(2)).isGreaterThan(normal.get(2) * 1.4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1541")
     @Test
     @DisplayName("on a desktop the columns of a grid are laid out again when the grid itself gets narrower (no window resize), and still fit it without cutting a word")
     void columnWidthsFollowTheWidthOfTheGrid() throws Exception {
@@ -510,6 +521,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("split"))).as("words cut inside, Korean included").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1542")
     @Test
     @DisplayName("on a desktop a row of buttons that does not wrap (the attachment actions) stays inside its column when the grid gets narrower")
     void aRowOfButtonsThatDoesNotWrapFitsItsColumn() throws Exception {
@@ -539,6 +551,7 @@ class AdminPageScriptsTest {
         return attachmentTable(false);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1543")
     @Test
     @DisplayName("on a desktop a row of buttons that does not wrap stays inside its column also when each button is the "
             + "only shown child of its own form (a write with its hidden fields)")
@@ -564,6 +577,7 @@ class AdminPageScriptsTest {
                 .allSatisfy(over -> assertThat(over).isLessThanOrEqualTo(0.5));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1544")
     @Test
     @DisplayName("a cell that is the header of its row (<th scope=\"row\"> with its own name) stays the header of its row "
             + "with that name once the table is a grid")
@@ -607,6 +621,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("stray"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1545")
     @Test
     @DisplayName("the project choice of a compact filter bar only takes the choice: moving through it sends nothing, its "
             + "own button sends the filter with the project chosen")
@@ -639,6 +654,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("type").asString()).isEqualTo("button");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1546")
     @Test
     @DisplayName("the lifecycle confirmation of milestones is sent once: while it is sent its buttons are disabled and "
             + "cancelling keeps it open; a failed write unlocks it and cancel closes it again")
@@ -693,6 +709,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("closed").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1547")
     @Test
     @DisplayName("a link, a form or the back button used while a write is being sent says that it waits for the write, "
             + "and the address stays the one shown")
@@ -724,6 +741,7 @@ class AdminPageScriptsTest {
         assertThat(result.at("/link/address").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1548")
     @Test
     @DisplayName("on a phone the body of a dialog keeps a focused field out from under its sticky footer: its scroll padding "
             + "is at least as tall as the footer, also when the buttons of the footer wrap onto more rows")
@@ -759,6 +777,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("padding").asDouble()).isGreaterThanOrEqualTo(result.get("footer").asDouble());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1549")
     @Test
     @DisplayName("on a 320px screen (a 640px window at 200%) a file name or a project attribute without a space wraps "
             + "inside its card: the page does not get wider than the window")
@@ -784,6 +803,7 @@ class AdminPageScriptsTest {
                 """.formatted(token);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1550")
     @Test
     @DisplayName("the current page of the sub-section tabs, of a view switch and of the version kinds looks the same")
     void theCurrentPageOfEveryRowOfPageLinksLooksTheSame() throws Exception {
@@ -805,6 +825,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("kind").asString()).isEqualTo(result.get("tab").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1551")
     @Test
     @DisplayName("the format and the code group of a system attribute cannot be changed in its editor, yet the form still "
             + "sends their values; the editor of another attribute leaves them free and sends them once")
@@ -850,6 +871,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.at("/plain/groups"))).containsExactly("");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1552")
     @Test
     @DisplayName("a dialog form sent while another write is still being sent is refused, not locked: its buttons work, its "
             + "edits count as unsaved again, it is sent once the first write is over, and a failure unlocks it too")
@@ -931,6 +953,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("logged"))).as("every failure is logged").hasSize(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1553")
     @Test
     @DisplayName("a page that cannot be loaded says so and logs why, also when the failure carries no reason")
     void aPageThatCannotBeLoadedIsLogged() throws Exception {
@@ -959,6 +982,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("logged")).getFirst()).contains("connection lost");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1554")
     @Test
     @DisplayName("a code editor that the page opens by itself keeps the alert of stored attributes that cannot be read, and "
             + "one opened from its button does not show the attributes of the code before")
@@ -1009,6 +1033,7 @@ class AdminPageScriptsTest {
         assertThat(clicked.at("/bad/alert").asString()).as("the late close event keeps the alert").isEqualTo(UNREADABLE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1555")
     @Test
     @DisplayName("the editor of a system attribute that opens again after a refused edit keeps its name, format and code "
             + "group fixed and still sends them; a refused new attribute stays free")
@@ -1061,6 +1086,7 @@ class AdminPageScriptsTest {
         assertThat(texts(added.get("types"))).containsExactly("CODE");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1556")
     @Test
     @DisplayName("the back button of the error page goes back only while the entry before is of this origin; otherwise, and "
             + "for a fallback of another site, it opens the start page")
@@ -1087,6 +1113,7 @@ class AdminPageScriptsTest {
         assertThat(result.at("/outside/hash").asString()).isEqualTo("#start");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1557")
     @Test
     @DisplayName("a search or a project changed in the filter sheet shows in the compact filter bar too")
     void theCompactBarFollowsTheFilterSheet() throws Exception {
@@ -1110,6 +1137,7 @@ class AdminPageScriptsTest {
         assertThat(project.get("bar").asString()).isEqualTo("p2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1558")
     @Test
     @DisplayName("only a table with its own page links says that sorting covers the current page; once the grid is taken down "
             + "nothing points at that sentence any more, and the cells of a column shown again have their roles")
@@ -1146,6 +1174,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("notes").asInt()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1559")
     @Test
     @DisplayName("a column that did not fit when the grid was built gets the room its header needs with the sort arrow once "
             + "the grid is wide enough for it")
@@ -1176,6 +1205,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("cut"))).as("headers that reach out of their column").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1560")
     @Test
     @DisplayName("a column the owner resized keeps its width when the grid is laid out again, and the title column gets the "
             + "free room before the short ones")
@@ -1204,6 +1234,7 @@ class AdminPageScriptsTest {
                 result.get("chosen").asDouble() + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1561")
     @Test
     @DisplayName("in a crowded grid the words of the cells are broken before a word of a header is cut off")
     void aCrowdedGridKeepsItsHeadersWhole() throws Exception {
@@ -1233,6 +1264,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("cut"))).as("headers that are cut off").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1562")
     @Test
     @DisplayName("a header that needs more lines in a narrower column is shown to its end")
     void aHeaderOfMoreLinesIsShownToItsEnd() throws Exception {
@@ -1257,6 +1289,7 @@ class AdminPageScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1563")
     @Test
     @DisplayName("a column the owner widens takes the room of the others also when each has only what its content asks for, and "
             + "the grid does not scroll")
@@ -1279,6 +1312,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("over").asInt()).as("what the columns are wider than the grid").isLessThanOrEqualTo(0);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1564")
     @Test
     @DisplayName("in a narrow column the id of a verified record goes below its badge and stays inside the column")
     void theTargetOfAVerificationStaysInANarrowColumn() throws Exception {
@@ -1298,6 +1332,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("text").asDouble()).isLessThanOrEqualTo(result.get("cell").asDouble() + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1565")
     @Test
     @DisplayName("the current item of a row of links and the selected row of a grid keep their look under the pointer")
     void theCurrentItemKeepsItsLookUnderThePointer() throws Exception {
@@ -1345,6 +1380,7 @@ class AdminPageScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1566")
     @Test
     @DisplayName("in the forced colors of a high contrast theme, where backgrounds and shadows are gone, every chosen, current, "
             + "failed, inactive or fixed item still looks different from the others, on a wide page and in the cards of a phone")
@@ -1408,6 +1444,7 @@ class AdminPageScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1567")
     @Test
     @DisplayName("a value of one long line (JSON, a key, an address) is broken to the width of its fold, row, path or legend and "
             + "shown to its end")
@@ -1442,6 +1479,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("clipped"))).as("boxes that hide what does not fit").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1568")
     @Test
     @DisplayName("the navigation of the pages fits a window of 930px without a scroll bar, with its groups 12px apart")
     void theNavigationFitsAWindowOf930Pixels() throws Exception {
@@ -1464,6 +1502,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("needed").asInt()).as("the height the links need").isLessThanOrEqualTo(result.get("shown").asInt());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1569")
     @Test
     @DisplayName("a passkey sign-in opens the page asked for before it when that is a page of this origin, with or without the "
             + "origin in its address, and the start page when it leads elsewhere")
@@ -1516,6 +1555,7 @@ class AdminPageScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1570")
     @Test
     @DisplayName("a long note in the grant matrix wraps inside its own width, and the date range of a filter shows a marker "
             + "that turns when it opens")
@@ -1545,6 +1585,7 @@ class AdminPageScriptsTest {
                 .isNotEqualTo(result.get("open").get(1).asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1571")
     @Test
     @DisplayName("the links that look like buttons, the ids that are links and the page links are at least 24px in both "
             + "directions, and 44px on a touch screen, however short their text is")
@@ -1578,6 +1619,7 @@ class AdminPageScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1572")
     @Test
     @DisplayName("the text of the real combinations of the pages (current links, badges, alerts, buttons, muted text on a "
             + "selected row, an inactive project, the steps of the setup, the sidebar, the head of the overview, a fixed field) has "

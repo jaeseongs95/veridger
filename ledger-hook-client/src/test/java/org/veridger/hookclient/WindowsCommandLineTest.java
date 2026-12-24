@@ -8,12 +8,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The quoting of the words of a command in the one command line text of Windows ({@link WindowsCommandLine}). */
 @VeridgerKind("UNIT")
 class WindowsCommandLineTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7288")
     @Test
     @DisplayName("Windows command line formatter quotes whitespace, empty strings, embedded quotes and trailing backslashes")
     void formatsCommandLineAccordingToWindowsRules() {
@@ -30,6 +32,7 @@ class WindowsCommandLineTest {
                         + "\"C:\\Program Files\\\\\" \"x\\\\\\\"y\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7289")
     @Test
     @DisplayName("a word without whitespace or quote is not quoted, even with a trailing backslash; a word that needs quotes gets its spaces, quotes and trailing backslashes escaped")
     void quotesOnlyTheWordsThatNeedIt() {
@@ -37,6 +40,7 @@ class WindowsCommandLineTest {
                 .isEqualTo("simple \"with space\" \"a\\\"b\" path\\ \"trail\\\\\\\"\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7290")
     @Test
     @DisplayName("Windows command line formatter refuses empty and NUL-bearing arguments")
     void refusesInvalidCommandArguments() {
@@ -46,6 +50,7 @@ class WindowsCommandLineTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("NUL");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7291")
     @Test
     @DisplayName("Command line formatter handles unquoted backslashes, consecutive backslashes before quotes, quote-only args, and whitespace boundaries")
     void formatsComplexWindowsQuotingEdges() {

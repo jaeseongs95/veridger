@@ -127,6 +127,7 @@ class ReadQueryRepositoryTest {
         assertThat(lookup.issues(ids).getFirst().projectId()).isEqualTo(one.project().id().value());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9553")
     @Test
     void issueListShowsAndFiltersByTheAssignedOwnerOnlyAndByAttentionKind() {
         Project project = seed.project();

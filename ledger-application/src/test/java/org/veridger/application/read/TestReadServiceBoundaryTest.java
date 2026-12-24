@@ -216,6 +216,7 @@ class TestReadServiceBoundaryTest {
                         e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7697")
     @Test
     void aCaseShowsItsTestAndItsSpecifications() {
         Harness h = harness();
@@ -238,6 +239,7 @@ class TestReadServiceBoundaryTest {
                 .containsExactly(List.of("ACME-S-0001", "ACME-S-0002"), List.of());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7698")
     @Test
     void aResultShowsTheGravestPartsThatDidNotPass() {
         Harness h = harness();
@@ -360,6 +362,7 @@ class TestReadServiceBoundaryTest {
         assertThat(wPage2.waivers()).singleElement().satisfies(w -> assertThat(w.id()).isEqualTo(w2.id()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7699")
     @Test
     @DisplayName("a filter with a control or format character is refused by name, whether it stands alone or in a text; a search text may hold line breaks")
     void aFilterRefusesControlCharacters() {

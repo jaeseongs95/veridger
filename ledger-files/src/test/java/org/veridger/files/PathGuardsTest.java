@@ -89,6 +89,7 @@ class PathGuardsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7207")
     @Test
     @DisplayName("userPath is the one check of a path a person gives: blank, NUL, UNC and device paths in any mix of separators, "
             + "drive-relative paths and device names in any segment are refused; other paths come back absolute and normalized")
@@ -124,6 +125,7 @@ class PathGuardsTest {
         assertThat(PathGuards.isReservedName("")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7208")
     @Test
     @DisplayName("a path that starts or ends with a control character, a white space or a byte order mark is refused and never cut, "
             + "and the same characters inside a path are left alone; a device name is refused with any text behind its dot")
@@ -151,6 +153,7 @@ class PathGuardsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7209")
     @Test
     @DisplayName("userPath refuses a .. that steps back over a link, a junction or a file, wherever it stands in the path and with any "
             + "separator, and drops one that steps back over a plain or a missing folder")
@@ -180,6 +183,7 @@ class PathGuardsTest {
         assertThat(PathGuards.userPath(root + ".." + separator + "x")).isEqualTo(root.resolve("x"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7210")
     @Test
     @DisplayName("requirePlainDirectories checks every segment from the root: a link, a reparse point or a file anywhere is refused, "
             + "and a missing segment is refused only when the folders have to exist")
@@ -208,6 +212,7 @@ class PathGuardsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7211")
     @Test
     @DisplayName("readPlainFile gives the bytes of a plain file up to the limit, and refuses a file over it, a folder, a missing "
             + "file, and a file reached through a link or a junction or a .. that steps back out of one")

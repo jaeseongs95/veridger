@@ -163,6 +163,7 @@ class TestDatabasesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10041")
     @Test
     @DisplayName("a database whose rights cannot be set is dropped again: nothing is left of it, and the failure names the reason")
     void aDatabaseThatCannotBeFinishedIsDropped() {

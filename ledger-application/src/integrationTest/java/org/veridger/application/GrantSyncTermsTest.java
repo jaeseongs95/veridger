@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -54,6 +55,7 @@ class GrantSyncTermsTest {
                 .collect(Collectors.toMap(grant -> grant.scope().token(), Function.identity()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9613")
     @ParameterizedTest(name = "{0} to {1}")
     @CsvSource({MIDDLE + "," + LATE, MIDDLE + "," + EARLY, MIDDLE + ",''", "''," + MIDDLE})
     @DisplayName("a new expiry alone is stored for every permission that stays: later, earlier, removed and set")
@@ -71,6 +73,7 @@ class GrantSyncTermsTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9614")
     @Test
     @DisplayName("a new note alone is stored, and the expiry stays")
     void theNoteAloneIsStored(Scenario s) {
@@ -85,6 +88,7 @@ class GrantSyncTermsTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9615")
     @Test
     @DisplayName("a form sent back as it was shown, or with nothing given, leaves every row as it is")
     void unchangedTermsKeepTheRows(Scenario s) {
@@ -98,6 +102,7 @@ class GrantSyncTermsTest {
         assertThat(live(s, author)).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9616")
     @Test
     @DisplayName("a permission added to grants of different expiries leaves those expiries alone while the owner keeps the shown one")
     void addingAScopeKeepsMixedExpiries(Scenario s) {
@@ -119,6 +124,7 @@ class GrantSyncTermsTest {
                 .allSatisfy(grant -> assertThat(grant.expiresAt()).isEqualTo(Instant.parse(MIDDLE)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9617")
     @Test
     @DisplayName("one save revokes, adds and gives the rest the new expiry; the closed rows stay as history")
     void changesOfScopesAndTermsGoTogether(Scenario s) {
@@ -134,6 +140,7 @@ class GrantSyncTermsTest {
                 .param(author).query(Long.class).single()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9618")
     @Test
     @DisplayName("an expiry in the past is refused and changes nothing")
     void aPastExpiryIsRefused(Scenario s) {

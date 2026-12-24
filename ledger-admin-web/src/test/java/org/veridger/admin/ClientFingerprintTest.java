@@ -158,6 +158,7 @@ class ClientFingerprintTest {
                 .doesNotContain("; Secure");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7298")
     @Test
     @DisplayName("a sign-in whose session family cannot be opened fails and leaves no signed-in session and no cookie")
     void aSignInWithoutAFamilyLeavesNoSignedInSession() {

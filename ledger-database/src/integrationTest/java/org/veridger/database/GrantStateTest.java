@@ -123,6 +123,7 @@ class GrantStateTest {
                 .extracting(SessionGrant::scope).containsExactly(Scope.ISSUE_CREATE, Scope.TASK_CREATE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9539")
     @Test
     @DisplayName("a scope is live on a project while any author holds a live grant of it there: not one of another scope or project, nor an expired or revoked one")
     void aScopeIsLiveOnAProjectWhileAnyAuthorHoldsIt() {
@@ -147,6 +148,7 @@ class GrantStateTest {
         assertThat(grants.hasLiveScopeOnProject(other.id(), Scope.VERIFY, NOW)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9540")
     @Test
     @DisplayName("a grant that is revoked after the clock was set back is revoked, at the time it was given, by its id and by its author")
     void aGrantIsRevokedAlthoughTheClockWentBack() {

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.adapter.junit5.TestCollection;
 import org.veridger.adapter.junit5.TestEntry;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
@@ -66,6 +67,7 @@ class ManifestContractVectorsTest {
         return collection;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7671")
     @Test
     @DisplayName("the Java sources of the vectors give the tests, the kinds and the numbers that the contract names")
     void theJavaSourcesGiveTheTestsOfTheVectors() throws IOException {
@@ -85,6 +87,7 @@ class ManifestContractVectorsTest {
         return describe(test.name(), Objects.requireNonNull(test.caseKind()), test.caseIds());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7672")
     @Test
     @DisplayName("the Java sources that the vectors refuse are refused, with every problem named")
     void theRefusedJavaSourcesNameTheirProblems() throws IOException {
@@ -96,6 +99,7 @@ class ManifestContractVectorsTest {
         assertThat(entries).isNotEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7673")
     @Test
     @DisplayName("a path that a person gives is refused or taken as the vectors say")
     void theGivenPathsFollowTheVectors() throws IOException {
@@ -108,6 +112,7 @@ class ManifestContractVectorsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7674")
     @Test
     @DisplayName("--suite takes the names that the vectors allow and no other")
     void theNameOfASuiteFollowsTheVectors() throws IOException {

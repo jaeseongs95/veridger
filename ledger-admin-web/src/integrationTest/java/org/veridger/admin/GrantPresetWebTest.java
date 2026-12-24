@@ -212,6 +212,7 @@ class GrantPresetWebTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9745")
     @Test
     @DisplayName("the consent page offers the provided presets, says in both languages that approval keeps the permissions the"
             + " session has and takes none away, and links to the page where they are taken away")
@@ -232,6 +233,7 @@ class GrantPresetWebTest {
                 .andReturn().getResponse().getContentAsString()).contains("회수되는 권한은 없습니다", "세션 권한 화면에서 회수하기 (새 탭)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9746")
     @Test
     @DisplayName("the permissions chosen for a project of the consent page are saved as a preset: the page comes back with what was"
             + " typed and chosen, nothing is approved, and the same consent can still be approved")

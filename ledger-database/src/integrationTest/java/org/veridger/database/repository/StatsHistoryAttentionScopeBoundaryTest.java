@@ -164,6 +164,7 @@ class StatsHistoryAttentionScopeBoundaryTest {
         assertThat(history.count(filter, DateQuery.NONE, null)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9960")
     @Test
     @DisplayName("HistoryQueryRepository covers empty scopes, multi-chunk positions sorting/truncation and counts, and a row without a project is in no allowed project")
     void historyQueryCoversMultiChunkAllowedProjects() {

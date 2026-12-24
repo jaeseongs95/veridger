@@ -8,12 +8,14 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.env.StandardEnvironment;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the installer reads from the environment of the user. */
 @VeridgerKind("UNIT")
 class HostValuesTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7296")
     @Test
     @DisplayName("the installer finds PATH and the Windows folder under the names that Windows gives them (Path, windir)")
     void windowsNamesOfVariables() {
@@ -23,6 +25,7 @@ class HostValuesTest {
                 .doesNotContainKey("SHELL");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7297")
     @Test
     @DisplayName("where two variables differ only in case, as Linux allows, the installer takes the one with the exact name")
     void exactNameFirst() {

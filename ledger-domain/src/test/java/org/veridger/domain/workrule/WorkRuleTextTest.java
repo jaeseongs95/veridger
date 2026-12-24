@@ -70,6 +70,7 @@ class WorkRuleTextTest {
                 .isInstanceOf(ValidationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7844")
     @Test
     @DisplayName("work rule texts follow the visible-text policy: a title and a set name are one visible line, no field holds "
             + "a control or bidirectional character")
@@ -92,6 +93,7 @@ class WorkRuleTextTest {
         assertThat(WorkRuleText.optionalSourceQuote(hangulFiller)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7845")
     @Test
     @DisplayName("a control character at an edge of a work rule text is refused, never stripped away")
     void controlCharactersAtEdgesAreRefused() {
@@ -112,6 +114,7 @@ class WorkRuleTextTest {
         assertThat(WorkRuleText.requiredTitle("Cafe\u0301")).isEqualTo("Café");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7846")
     @Test
     @DisplayName("the hook version that work rules require is the first release of the running major version, so a hook of the same "
             + "major version qualifies and one of an earlier major does not")

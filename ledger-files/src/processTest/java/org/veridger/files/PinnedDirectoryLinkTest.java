@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
 
@@ -62,6 +63,7 @@ class PinnedDirectoryLinkTest {
         return text.getBytes(StandardCharsets.UTF_8);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1576")
     @Test
     @DisplayName("a real hard link is refused as the source, the target and the file to read or delete, and the other name keeps its "
             + "content; once the other name is gone the file is plain again")
@@ -117,6 +119,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1577")
     @Test
     @DisplayName("a junction or a hard link that takes the name of the target right before the rename is refused: it stays, what it "
             + "names is unchanged, and no temporary file is left")
@@ -143,6 +146,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1578")
     @Test
     @DisplayName("a protected file that gets a hard link before its first byte is refused before the content is asked for; one that "
             + "gets it while it is written leaves nothing in the other name, and nobody can read it meanwhile")
@@ -182,6 +186,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1579")
     @Test
     @DisplayName("a target that is swapped for a junction or a hard link right before it is replaced is never followed: what the "
             + "link leads to is unchanged")
@@ -214,6 +219,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1580")
     @Test
     @DisplayName("a file that is moved cannot be deleted or renamed by anybody else until it has its new name")
     void aFileThatIsMovedIsHeld(@TempDir Path temp) throws IOException {
@@ -230,6 +236,7 @@ class PinnedDirectoryLinkTest {
         assertThat(temp.resolve("moved.txt")).hasContent("data");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1581")
     @Test
     @DisplayName("a file that a reader has open is replaced, and the reader keeps the content it opened")
     void anOpenTargetIsReplaced(@TempDir Path temp) throws IOException {
@@ -243,6 +250,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1582")
     @Test
     @DisplayName("every operation works in a folder whose path is longer than 260 characters, and a link above it is still refused")
     void longPathsWork(@TempDir Path temp) throws IOException {
@@ -276,6 +284,7 @@ class PinnedDirectoryLinkTest {
         }).isInstanceOf(FileSystemException.class).hasMessageContaining("link");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1583")
     @Test
     @DisplayName("on the real kernel, a handle that fails to close is told, and the pinned directory can be used further")
     void aFailureToCloseIsTold(@TempDir Path temp) throws IOException {
@@ -291,6 +300,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1584")
     @Test
     @DisplayName("open rejects a directory link and a directory beneath an ancestor link")
     void openRejectsLinksAndAncestorLinks(@TempDir Path temp) throws IOException {
@@ -312,6 +322,7 @@ class PinnedDirectoryLinkTest {
         assertThat(Files.isDirectory(nested)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1585")
     @Test
     @DisplayName("every child operation refuses a child directory link and leaves the target untouched")
     void childOperationsRefuseDirectoryLinks(@TempDir Path temp) throws IOException {

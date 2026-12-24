@@ -31,6 +31,7 @@ import org.springframework.aop.framework.Advised;
 import org.springframework.data.repository.Repository;
 import org.springframework.util.ClassUtils;
 import org.springframework.validation.beanvalidation.MethodValidationInterceptor;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdrRepository;
@@ -641,6 +642,7 @@ class WriteConstraintsTest {
                 "user:owner", T));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9833")
     @DisplayName("a wrong value is refused where it is written, with the path of the rule, before a statement runs")
     @ParameterizedTest
     @MethodSource("wrongWrites")
@@ -655,6 +657,7 @@ class WriteConstraintsTest {
         assertThat(ctx.spy().statements()).as("no statement ran").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9834")
     @DisplayName("a row that ends before it begins is refused with the reason that it must not be before its beginning")
     @ParameterizedTest
     @MethodSource("endsBeforeTheBeginning")
@@ -666,6 +669,7 @@ class WriteConstraintsTest {
                 List.of(wrong.beginning()), List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9835")
     @DisplayName("a text of a test case with a character that its field may not hold is refused with that character, also between "
             + "visible ones; a line break and a tab are refused in a field of one line and kept in the purpose")
     @Test
@@ -698,6 +702,7 @@ class WriteConstraintsTest {
         return refused;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9836")
     @DisplayName("every repository method that has a constraint is run by the method validation, and every record with a constraint is validated where it is passed")
     @Test
     void everyConstraintIsRun() {

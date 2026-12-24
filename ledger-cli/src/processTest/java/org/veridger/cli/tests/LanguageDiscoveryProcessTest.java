@@ -17,6 +17,7 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.cli.tests.LanguageDiscovery.Discovery;
@@ -69,6 +70,7 @@ class LanguageDiscoveryProcessTest {
         return Path.of(System.getProperty("java.home"), "bin", "java").toString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1586")
     @Test
     @DisplayName("of a run that prints far more than it may, only the first bytes of its output and of its errors are read")
     void onlyTheHeadOfTheOutputIsRead() throws IOException {
@@ -84,6 +86,7 @@ class LanguageDiscoveryProcessTest {
         assertThat(run.errorText()).as("a text that was cut says so").endsWith("[...]");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1587")
     @Test
     @DisplayName("a run that outlives its time is ended with the process it started, not only the process it is")
     void aRunThatHangsIsEndedWithItsChildren() throws Exception {
@@ -103,6 +106,7 @@ class LanguageDiscoveryProcessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1588")
     @Test
     @DisplayName("the list of files reaches the discoverer as written: each path ends with a NUL, so a line break or an edge space stays in the name")
     void theListOfFilesKeepsEveryCharacterOfAName() throws Exception {
@@ -132,6 +136,7 @@ class LanguageDiscoveryProcessTest {
         return discovery.discover(language, files, root, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1589")
     @Test
     @DisplayName("the JS and Python sources of the contract vectors give, through the discoverers tests-scan runs, the tests, kinds and "
             + "numbers the contract names, and the refused ones name their problems")

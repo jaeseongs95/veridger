@@ -157,6 +157,7 @@ class WriteSchemaTest {
         assertThat(error.issues()).containsExactly(new ToolError.Issue("to", "unknown value VERIFIED", allowed));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9937")
     @Test
     @DisplayName("MCW-016: the enumerations of entity, target_entity, deliverable kind, check_result and link kind")
     void enumerationsOfTheClosedSets(McpSession session, Scenario scenario) {
@@ -188,6 +189,7 @@ class WriteSchemaTest {
                 .containsExactly("ACTIVE", "RETIRED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9938")
     @Test
     @DisplayName("MCW-016: the kind of a batch operation is the kind of that operation: the active TEST_CASE_KIND codes "
             + "fill the kind of test_case_save only, link and record_deliverable have the kinds of their tools, and the kind of "
@@ -239,6 +241,7 @@ class WriteSchemaTest {
         return node.ref() == null ? node : root.defs().get(node.ref().substring("#/$defs/".length()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9939")
     @Test
     @DisplayName("MCW-DIR-01: ledger_link says which relation kinds are directed: its description, the descriptions of a and b, and the line of every relation kind in the list of kinds (GIVEN: a is the subject; otherwise no direction)")
     void linkStatesWhichKindsAreDirected(McpSession session, Scenario scenario) {
@@ -285,6 +288,7 @@ class WriteSchemaTest {
                         "ledger_transition");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9940")
     @Test
     @DisplayName("MCW-023: flat ledger_issue_save and batch SaveFields carry active ISSUE_CATEGORY and ISSUE_SEVERITY codes "
             + "as enumeration and description, and no write tool takes a raw query parameter")

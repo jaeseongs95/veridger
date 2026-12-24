@@ -371,6 +371,7 @@ class TestCaseToolsTest {
                 .containsExactly(Tuple.tuple(secId, "SEC", "P2"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9675")
     @Test
     @DisplayName("an empty priority clears the priority of a case in ledger_test_case_save and in ledger_batch; another text is "
             + "refused with the allowed values")
@@ -394,6 +395,7 @@ class TestCaseToolsTest {
         assertThat(unknown.issues()).extracting(ToolError.Issue::path).containsExactly("priority");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9676")
     @Test
     @DisplayName("an edit without tags keeps the tags of a case and an empty list of tags clears them, in ledger_test_case_save and in "
             + "ledger_batch")
@@ -538,6 +540,7 @@ class TestCaseToolsTest {
         assertThat(afterUnlink.milestoneIds()).containsExactly(m2Id);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9677")
     @Test
     @DisplayName("TCM-MCP-08: 51 milestones are refused, the view without a name follows the ID (TC- or TR-), and the milestones of a "
             + "sync are told apart when an operation key is used again")
@@ -625,6 +628,7 @@ class TestCaseToolsTest {
         assertThat(row.milestoneIds()).containsExactly(milestoneId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9678")
     @Test
     @DisplayName("TCM-MCP-09: every field keeps its own value through ledger_test_case_save and ledger_batch(op=test_case_save); "
             + "a batch with a failing operation leaves no case behind and uses up no number")
@@ -669,6 +673,7 @@ class TestCaseToolsTest {
                 TestOutputs.Tests.class).testCase()), "batch", "E2E", m1Id);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9679")
     @Test
     @DisplayName("TCM-MCP-12: with the test gate on, ledger_record_deliverable and ledger_transition refuse to complete an issue and "
             + "a task without a test scope as TESTS_INCOMPLETE and write nothing; tests_waived_reason completes them")
@@ -705,6 +710,7 @@ class TestCaseToolsTest {
                 WriteOutputs.Transitioned.class).to()).isEqualTo("COMPLETED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9680")
     @Test
     @DisplayName("TCM-MCP-10: ledger_test_sync links the union of milestone_id, milestone, milestone_ids and milestones; 50 "
             + "milestones in all are taken, 51 or 2000 copies of one name are refused on milestone_ids before any lookup")

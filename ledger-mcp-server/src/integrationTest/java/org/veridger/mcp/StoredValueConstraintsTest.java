@@ -10,6 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ValidationException;
@@ -24,6 +25,7 @@ class StoredValueConstraintsTest {
     @Autowired
     private TestRunRepository runs;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9667")
     @ParameterizedTest
     @ValueSource(ints = {0, -1})
     @DisplayName("a wrong value is refused at the repository of the server before a statement runs")

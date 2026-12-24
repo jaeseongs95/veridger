@@ -13,12 +13,14 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** SEC-SYS-09: light hook client enforces a bounded stdin cap and exits with code 2 before calling the resident. */
 @VeridgerKind("UNIT")
 class ClientCommandStdinLimitTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7249")
     @Test
     @DisplayName("SEC-SYS-09: oversized stdin exits with code 2 without invoking the resident hook")
     void oversizedStdinFailsClosedWithExit2(@TempDir Path dir) throws IOException {

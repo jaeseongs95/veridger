@@ -43,6 +43,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.release.ChecksumVerifier;
@@ -63,6 +64,7 @@ class HostUpdateApplyServiceTest {
     private static final byte[] VALID_SIG = "valid-sig".getBytes(StandardCharsets.UTF_8);
     private static final String MANIFEST_FLOOR_VERSION = "17.1.0";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7188")
     @Test
     @DisplayName("missing update directory or request.properties returns NO_REQUEST without writing status")
     void noRequestWhenMissing(@TempDir Path root) throws Exception {
@@ -75,6 +77,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.events).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7189")
     @Test
     @DisplayName("a staged JAR that is missing, or larger than a JAR may be, stops the update before a service is stopped, with its "
             + "name and the reason")
@@ -101,6 +104,7 @@ class HostUpdateApplyServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7190")
     @Test
     @DisplayName("an update takes much less memory than one JAR has bytes: the staged and the installed JAR are copied in pieces")
     void largeJarsAreNotHeldInMemory(@TempDir Path root) throws Exception {
@@ -121,6 +125,7 @@ class HostUpdateApplyServiceTest {
         assertThat(allocated).isLessThan(jarBytes / 2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7191")
     @Test
     @DisplayName("held updater lock returns ALREADY_LOCKED and leaves request.properties untouched")
     void alreadyLockedLeavesRequest(@TempDir Path root) throws Exception {
@@ -139,6 +144,7 @@ class HostUpdateApplyServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7192")
     @Test
     @DisplayName("malformed request.properties fails cleanly and removes the request")
     void malformedRequestFails(@TempDir Path root) throws Exception {
@@ -153,6 +159,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.events).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7193")
     @Test
     @DisplayName("existing recovery marker short-circuits to RECOVERY_REQUIRED without deleting marker")
     void existingRecoveryMarkerBlocksUpdate(@TempDir Path root) throws Exception {
@@ -170,6 +177,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.events).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7194")
     @Test
     @DisplayName("downgrade and equal version are refused against .installed-version and JAR manifest floor")
     void refusesDowngradeAndUnreadableFloor(@TempDir Path root) throws Exception {
@@ -192,6 +200,7 @@ class HostUpdateApplyServiceTest {
         assertThat(manifestFloor.events).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7195")
     @Test
     @DisplayName("directory link at etc or staged is refused before touching lib or stopping services")
     void refusesLinkedDirectories(@TempDir Path root) throws Exception {
@@ -219,6 +228,7 @@ class HostUpdateApplyServiceTest {
         assertThat(Files.readAllBytes(linkedStaged.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7386")
     @Test
     @DisplayName("invalid signature, wrong release binding line, duplicate manifest entry, and hash mismatch fail before stop")
     void rejectsUntrustedManifestAndJars(@TempDir Path root) throws Exception {
@@ -249,6 +259,7 @@ class HostUpdateApplyServiceTest {
         assertThat(Files.readAllBytes(badHash.lib.resolve(DeployLayout.MCP_JAR))).isEqualTo(OLD_MCP);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7387")
     @Test
     @DisplayName("schema preflight failure stops before backing up or touching services")
     void preflightFailureAbortsCleanly(@TempDir Path root) throws Exception {
@@ -276,6 +287,7 @@ class HostUpdateApplyServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7388")
     @Test
     @DisplayName("a JAR that changes between its check and the swap is not installed, and the update is rolled back")
     void aCheckedJarThatChangesIsNotInstalled(@TempDir Path root) throws Exception {
@@ -294,6 +306,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.lib).isDirectoryNotContaining("glob:**.tmp");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7389")
     @Test
     @DisplayName("a backup that is not what was backed up is not restored, and the result asks for a recovery by hand")
     void aChangedBackupIsNotRestored(@TempDir Path root) throws Exception {
@@ -312,6 +325,7 @@ class HostUpdateApplyServiceTest {
         assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.MCP_JAR))).isEqualTo(NEW_MCP);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7390")
     @Test
     @DisplayName("an updater that runs from a copy of ledger-cli.jar replaces the installed one while the copy stays open")
     void replacesTheInstalledJarWhileTheUpdaterRunsFromACopy(@TempDir Path root) throws Exception {
@@ -330,6 +344,7 @@ class HostUpdateApplyServiceTest {
         assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(NEW_CLI);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7391")
     @Test
     @DisplayName("an unexpected failure during the health wait rolls the jars back instead of leaving the new ones in place")
     void anUncheckedFailureRollsBack(@TempDir Path root) throws Exception {
@@ -346,6 +361,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.events).containsExactly("stop", "start", "stop", "start");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7392")
     @Test
     @DisplayName("JARS_ONLY happy path swaps jars, records version and SUCCEEDED status, and cleans staged queue")
     void jarsOnlyHappyPath(@TempDir Path root) throws Exception {
@@ -372,6 +388,7 @@ class HostUpdateApplyServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7393")
     @Test
     @DisplayName("MIGRATE happy path executes backup, marker, swap, migrate, start, health check, and clears marker")
     void migrateHappyPath(@TempDir Path root) throws Exception {
@@ -387,6 +404,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.readStatus().state()).isEqualTo(HostUpdateStatus.State.SUCCEEDED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7394")
     @Test
     @DisplayName("slow startup past 30 simulated seconds succeeds without waiting in real time")
     void slowStartupWaitsPastThirtySeconds(@TempDir Path root) throws Exception {
@@ -401,6 +419,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.readStatus().state()).isEqualTo(HostUpdateStatus.State.SUCCEEDED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7395")
     @Test
     @DisplayName("health failure after JARS_ONLY swap rolls back jars and verifies previous services healthy")
     void healthFailureRollsBackJars(@TempDir Path root) throws Exception {
@@ -423,6 +442,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.events).containsExactly("stop", "start", "stop", "start");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7396")
     @Test
     @DisplayName("health ceiling exhaustion rolls back jars and reports ceiling message")
     void healthCeilingTriggersRollback(@TempDir Path root) throws Exception {
@@ -439,6 +459,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.sleeps).isEqualTo(12);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7397")
     @Test
     @DisplayName("AUTO_RESTART and restart count growth abort health wait immediately and roll back")
     void crashLoopAbortsImmediately(@TempDir Path root) throws Exception {
@@ -463,6 +484,7 @@ class HostUpdateApplyServiceTest {
         assertThat(restartGrew.sleeps).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7398")
     @Test
     @DisplayName("failed recovery after rollback writes RECOVERY_REQUIRED")
     void rollbackRecoveryFailureMarksRecoveryRequired(@TempDir Path root) throws Exception {
@@ -480,6 +502,7 @@ class HostUpdateApplyServiceTest {
         assertThat(Files.exists(fixture.updDir.resolve("request.properties"))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7399")
     @Test
     @DisplayName("database backup failure restarts services and leaves old jars and FAILED status")
     void backupFailureRestartsWithoutSwap(@TempDir Path root) throws Exception {
@@ -497,6 +520,7 @@ class HostUpdateApplyServiceTest {
         assertThat(Files.exists(fixture.lib.resolve(HostUpdateApplyService.RECOVERY_MARKER_FILE))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7400")
     @Test
     @DisplayName("database migration failure stops services, keeps recovery marker, and records RECOVERY_REQUIRED")
     void migrationFailureMarksRecoveryRequired(@TempDir Path root) throws Exception {

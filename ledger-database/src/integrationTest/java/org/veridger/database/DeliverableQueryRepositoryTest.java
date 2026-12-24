@@ -176,6 +176,7 @@ class DeliverableQueryRepositoryTest {
         assertThat(queries.count(inMilestone)).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9532")
     @Test
     @DisplayName("the list of a project or of a milestone has the deliverables of its issues, specs and tasks alone, in one order over "
             + "the kinds and the pages, also when records of several kinds and projects have the same id")

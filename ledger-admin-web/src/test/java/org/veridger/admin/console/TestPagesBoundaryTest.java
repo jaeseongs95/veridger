@@ -137,6 +137,7 @@ class TestPagesBoundaryTest {
                 .isEqualTo("redirect:/tests/waivers#waivers-section");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7317")
     @Test
     @DisplayName("a decided waiver goes back to the waivers of its milestone, and a refused decision shows that page again")
     void aWaiverDecisionGoesBackToTheWaiversOfItsMilestone() {

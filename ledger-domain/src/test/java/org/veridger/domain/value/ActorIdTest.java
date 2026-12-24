@@ -39,6 +39,7 @@ class ActorIdTest {
         assertThat(new ImportedActorId("has space:x").sessionKey().vendor()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7785")
     @Test
     @DisplayName("an imported actor id needs a visible character; its other characters stay as they were stored")
     void anImportedActorIsVisible() {
@@ -49,6 +50,7 @@ class ActorIdTest {
         assertThat(new ImportedActorId("old\tname").value()).isEqualTo("old\tname");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7786")
     @Test
     @DisplayName("the length of an imported actor id counts characters: 200 outside the basic plane pass, 201 do not")
     void anImportedActorCountsCharacters() {

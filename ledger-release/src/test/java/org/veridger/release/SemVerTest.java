@@ -7,11 +7,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
 class SemVerTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7131")
     @Test
     @DisplayName("Parses strict MAJOR.MINOR.PATCH with optional v prefix and rejects pre-releases, malformed text, and overflow")
     void parsesStrictVersionsOnly() {
@@ -26,6 +28,7 @@ class SemVerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7132")
     @Test
     @DisplayName("Agrees with the shared tag vectors: a number has ASCII digits and no leading zero, and no part is empty")
     void agreesWithSharedTagVectors() {
@@ -34,6 +37,7 @@ class SemVerTest {
         assertThat(ReleaseOptionVectors.INVALID_TAGS).allSatisfy(tag -> assertThat(SemVer.parse(tag)).as(tag).isEmpty());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7133")
     @Test
     @DisplayName("Compares major, minor, and patch order and formats canonical text without v prefix")
     void comparesAndFormatsVersions() {

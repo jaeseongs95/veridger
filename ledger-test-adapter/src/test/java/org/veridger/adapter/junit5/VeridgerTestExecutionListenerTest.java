@@ -144,6 +144,7 @@ class VeridgerTestExecutionListenerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7369")
     @Test
     @DisplayName("Each number of a test gets its result, and a test without a number stands in the manifest alone")
     void outcomes() throws IOException {
@@ -195,6 +196,7 @@ class VeridgerTestExecutionListenerTest {
                 "second line");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7370")
     @Test
     @DisplayName("The tests that the vectors switch off have no line in the results, and those that are skipped while they run have one")
     void switchedOff() throws IOException {
@@ -256,6 +258,7 @@ class VeridgerTestExecutionListenerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7371")
     @Test
     @DisplayName("The rows, the repetitions and the dynamic tests of a method are the parts of its result; a row that passes hides none that fails")
     void parts() throws IOException {
@@ -314,6 +317,7 @@ class VeridgerTestExecutionListenerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7372")
     @Test
     @DisplayName("A method that two classes inherit is one test named by the class that declares it, and each class is a part of its result")
     void inheritedTests() throws IOException {
@@ -420,6 +424,7 @@ class VeridgerTestExecutionListenerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7373")
     @Test
     @DisplayName("A failure around the tests is an error of every test it reaches, also of one that never ran, but not of a disabled one")
     void failuresAroundTheTests() throws IOException {
@@ -510,6 +515,7 @@ class VeridgerTestExecutionListenerTest {
     static class SteadySetUpTestCase extends SharedTestCase {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7374")
     @Test
     @DisplayName("A set-up that succeeds in a later plan clears its failure only for the tests that ran in it and passed")
     void aLaterPlanClearsOnlyWhatRanAndPassed() throws IOException {
@@ -587,6 +593,7 @@ class VeridgerTestExecutionListenerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7375")
     @Test
     @DisplayName("Only a retry of the same run makes a pass flaky: in a later test plan, or as an invocation of a retry template")
     void retries() throws IOException {
@@ -619,6 +626,7 @@ class VeridgerTestExecutionListenerTest {
         assertThat(byCase.get("SHOP-TC-UNIT-0144").attempts()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7376")
     @Test
     @DisplayName("A listener without a fixed configuration reads its settings at each test plan, starts afresh for other files and is dormant without one")
     void settings() throws IOException {
@@ -663,6 +671,7 @@ class VeridgerTestExecutionListenerTest {
                 .containsOnlyKeys("SHOP-TC-UNIT-0134");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7377")
     @Test
     @DisplayName("The defaults stand in for blank settings, and an invalid name of a suite or a variant is refused")
     void configuration() {
@@ -685,6 +694,7 @@ class VeridgerTestExecutionListenerTest {
         assertThatIllegalArgumentException().isThrownBy(() -> new VeridgerTestExecutionListener(defaults, () -> 0L, 0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7378")
     @Test
     @DisplayName("The callbacks may come from several threads at once")
     void concurrentCallbacks() throws Exception {
@@ -716,6 +726,7 @@ class VeridgerTestExecutionListenerTest {
                 assertThat(result.outcome()).isEqualTo(TestOutcome.PASS));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7379")
     @Test
     @DisplayName("When a file cannot be written or there are too many tests, neither file is left, also not one of an earlier run")
     void failuresClearBothFiles() throws IOException {

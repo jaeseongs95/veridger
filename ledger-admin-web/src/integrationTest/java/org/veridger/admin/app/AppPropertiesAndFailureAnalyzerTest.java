@@ -199,6 +199,7 @@ class AppPropertiesAndFailureAnalyzerTest {
         assertThat(negativeTimeout.isTimeoutUsable()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9788")
     @Test
     @DisplayName("An empty max request size, update timeout, repository or API URL binds to the default, never to nothing")
     void emptyValuesBindToTheDefaults() {

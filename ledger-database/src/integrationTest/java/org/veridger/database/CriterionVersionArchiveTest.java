@@ -290,6 +290,7 @@ class CriterionVersionArchiveTest {
                 .param("changes", changes).param("key", "h-" + id).param("project", project).update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9531")
     @Test
     @DisplayName("V60: archive repository inserts HISTORY, HISTORY_KEEP, and existing BACKUP rows, queries archivedOf including empty input, reads CRITERION LINK/UNLINK history, and checks auditedSubjects")
     void v60HistoryLinksAndArchiveOperations(Databases databases) {

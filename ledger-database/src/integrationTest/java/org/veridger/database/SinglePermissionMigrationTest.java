@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
@@ -92,6 +93,7 @@ class SinglePermissionMigrationTest {
         return new GrantStateRepository(jdbc).findLive(AuthorId.of(author), NOW);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9806")
     @Test
     @DisplayName("each old grant becomes one grant per permission with its expiry, note, last use and session, and the ids go on after them")
     void validGrantsAreSplit(Databases databases) {
@@ -127,6 +129,7 @@ class SinglePermissionMigrationTest {
         assertThat(new IdAllocator(jdbc).next(Counter.SESSION_GRANT)).isEqualTo(largest + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9807")
     @Test
     @DisplayName("where a session held a permission by both, the later expiry stays")
     void theLaterExpiryStays(Databases databases) {
@@ -154,6 +157,7 @@ class SinglePermissionMigrationTest {
         assertThat(live(jdbc, "claude:c")).allMatch(grant -> grant.expiresAt() == null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9808")
     @Test
     @DisplayName("an old grant that expired is closed and gives nothing, and a revoked one stays as it was written")
     void expiredAndRevokedGrantsGiveNothing(Databases databases) {

@@ -94,6 +94,7 @@ class WireTest {
         assertThat(Wire.MAX_ANSWER_STREAM_BYTES).isGreaterThanOrEqualTo(Wire.MAX_STDIN_BYTES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7292")
     @Test
     @DisplayName("the limit of the answer body is what an answer whose standard output and standard error are both at their limit encodes to: the size of an encoded answer is the exit code, two lengths and the two outputs")
     void answerBodyLimitIsTheLargestAnswer() throws IOException {
@@ -106,6 +107,7 @@ class WireTest {
                         + Wire.MAX_ANSWER_STREAM_BYTES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7293")
     @Test
     @DisplayName("a call or an answer beyond a limit is refused when it is encoded, before a byte is sent: too many words, a word, the standard input, the standard output or the standard error over its limit")
     void refusesToSendWhatIsOutsideTheLimits() throws IOException {
@@ -143,6 +145,7 @@ class WireTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7294")
     @Test
     @DisplayName("an answer body declared at the limit is read, one byte over it is refused as too large before a byte is read; a body of unknown length is read")
     void answerBodyAtAndOverTheLimit() throws IOException {
@@ -156,6 +159,7 @@ class WireTest {
                 .hasMessageContaining(String.valueOf(Wire.MAX_ANSWER_BODY_BYTES));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7295")
     @Test
     @DisplayName("a standard output one byte over its limit, in a body whose declared length holds it, is refused as too large before its content is read; an output longer than the rest of the declared body is a malformed answer, not a large one")
     void answerOutputOverTheLimit() {

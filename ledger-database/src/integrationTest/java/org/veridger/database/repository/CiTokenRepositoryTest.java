@@ -90,6 +90,7 @@ class CiTokenRepositoryTest {
         assertThat(ctx.tx(() -> tokens.touchLastUsed(stored.id(), T0.plusSeconds(10)))).as("an ended token is not used").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9844")
     @Test
     @DisplayName("a token that is revoked after the clock was set back is revoked, at the time it was made")
     void aTokenIsRevokedAlthoughTheClockWentBack() {

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.ProcessAccount;
 import org.veridger.hook.install.HookAutostart.AutostartEntry;
@@ -31,6 +32,7 @@ class SystemHookAutostartTest {
         return name -> Optional.ofNullable(executables.get(name));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6962")
     @Test
     @DisplayName("on Windows the resident program is registered for the logon of this user alone, from a definition that is gone afterwards; the entry is queried and removed by its name")
     void schtasksArguments() throws IOException, InterruptedException {
@@ -76,6 +78,7 @@ class SystemHookAutostartTest {
         assertThat(definitions).singleElement().satisfies(file -> assertThat(file.getParent()).doesNotExist());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6963")
     @Test
     @DisplayName("detects systemctl capability and builds exact user unit arguments")
     void systemdUserArguments() throws IOException, InterruptedException {
@@ -103,6 +106,7 @@ class SystemHookAutostartTest {
                 List.of(systemctl.toString(), "--user", "disable", "--now", "veridger-hook.service"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6964")
     @Test
     @DisplayName("detects launchctl capability, requires definitionFile on register, and builds load/list/remove arguments")
     void launchdArguments() throws IOException, InterruptedException {
@@ -142,6 +146,7 @@ class SystemHookAutostartTest {
                 List.of(launchctl.toString(), "remove", "org.veridger.hook"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6965")
     @Test
     @DisplayName("returns NONE when no scheduler executable is found and reports failures and timeouts")
     void noneAndErrorHandling(@TempDir Path emptyDir) throws IOException, InterruptedException {
@@ -169,6 +174,7 @@ class SystemHookAutostartTest {
                 .hasMessageContaining("timed out");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6966")
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "-flag", "--help", "a/b", "a\\b", " a", "../x",
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})

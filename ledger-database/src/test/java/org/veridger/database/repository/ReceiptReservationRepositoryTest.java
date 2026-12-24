@@ -21,6 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.model.Receipt;
 import org.veridger.domain.model.ReceiptOperation;
@@ -62,6 +63,7 @@ class ReceiptReservationRepositoryTest {
         repository = new ReceiptReservationRepository(jdbc, new SqlBuilder(dataSource));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7577")
     @Test
     @DisplayName("the insert skips a taken key of the pair (author, operation key) and one affected row is a reservation, none is a key that another call holds; every column of the reservation is bound")
     void theAffectedRowsDecide() {

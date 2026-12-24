@@ -59,6 +59,7 @@ class ConsolePresentersTest {
         assertThat(FlashKeys.STORAGE_SELECT_FORM).isNotEqualTo(FlashKeys.STORAGE_CREATE_FORM);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7303")
     @ParameterizedTest(name = "saved {0}, typed {1}: shown again {2}")
     @CsvSource({"false, 10241, 10241", "false, , ", "true, 64, "})
     @DisplayName("ATD-09: a refused limit is shown again as it was typed, and none once it was saved")

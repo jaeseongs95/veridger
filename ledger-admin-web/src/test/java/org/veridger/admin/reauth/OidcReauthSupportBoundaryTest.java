@@ -180,6 +180,7 @@ class OidcReauthSupportBoundaryTest {
         return ReauthSession.resolve(callback, OwnerIdentity.of(ALICE), FIXED_CLOCK).verified();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7321")
     @Test
     @DisplayName("a pending step-up adds max_age=0 and prompt=login, moves into the authorization request with the auth_time of the current sign-in, and leaves the session; a plain sign-in carries none")
     void theStepUpRidesOnTheAuthorizationRequest() {
@@ -212,6 +213,7 @@ class OidcReauthSupportBoundaryTest {
                 .isNotNull().extracting(OidcReauthSupport.StepUp::returnTo).isEqualTo("/oauth");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7322")
     @Test
     @DisplayName("a sign-in without a step-up answers 200 with a page of this site that refreshes to the start page and links to it, never a redirect")
     void aSignInEndsOnAPageOfThisSite() throws Exception {
@@ -224,6 +226,7 @@ class OidcReauthSupportBoundaryTest {
                 .contains("<a href=\"/\">Continue</a>").contains("lang=\"en\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7323")
     @Test
     @DisplayName("the step-up of the same owner with an auth_time after its start and after the sign-in it re-authenticates is verified and continues to the page it came from, escaped")
     void aFreshStepUpIsVerified() throws Exception {
@@ -239,6 +242,7 @@ class OidcReauthSupportBoundaryTest {
         assertThat(response.getContentAsString()).doesNotContain("reauthError");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7324")
     @Test
     @DisplayName("an accepted step-up ends the session family it was started in when the callback got another one, and leaves the family alone when the callback came back to the same session")
     void anAcceptedStepUpReplacesTheFamilyItContinues() throws Exception {
@@ -256,6 +260,7 @@ class OidcReauthSupportBoundaryTest {
         verify(sessions).revokeOnLogout("family-1", null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7325")
     @Test
     @DisplayName("a provider that answers the step-up from its existing session repeats the auth_time of the sign-in, which is refused even inside the clock skew; so are a missing and a stale auth_time, and none of them makes a session or a cookie")
     void anAuthTimeThatIsNotANewAuthenticationIsRefused() throws Exception {
@@ -276,6 +281,7 @@ class OidcReauthSupportBoundaryTest {
         verifyNoInteractions(sessions);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7326")
     @Test
     @DisplayName("a step-up answered by another identity is refused, with a fresh auth_time or a stale one: the session the callback came with stays as it was, no cookie is written, and the browser returns to its page with the reason")
     void anotherIdentityChangesNothing() throws Exception {
@@ -296,6 +302,7 @@ class OidcReauthSupportBoundaryTest {
         verifyNoInteractions(sessions);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7327")
     @Test
     @DisplayName("a failed sign-in that is no refused step-up goes to the failure handler of the other sign-ins")
     void anyOtherFailureGoesToTheOtherHandler() throws Exception {
@@ -310,6 +317,7 @@ class OidcReauthSupportBoundaryTest {
         assertThat(response.getContentAsString()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7328")
     @Test
     @DisplayName("the parameter of a refused step-up names the sentence of its reason, and any other text names none")
     void theParameterNamesTheSentence() {
@@ -349,6 +357,7 @@ class OidcReauthSupportBoundaryTest {
         assertThat(OidcReauthSupport.hasFreshAuthTime(plain, noPrior, NOW)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7329")
     @Test
     @DisplayName("a step-up travels as text attributes and comes back equal, with and without the auth_time and the session "
             + "family of the prior sign-in; attributes that carry only a part of one, or a time that is not one, are no step-up")
@@ -380,6 +389,7 @@ class OidcReauthSupportBoundaryTest {
         assertThat(OidcReauthSupport.StepUp.readFrom(badTime)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7330")
     @Test
     @DisplayName("a pending OIDC step-up is consumed by exactly one concurrent authorization request")
     void pendingStepUpIsConsumedOnceConcurrently() throws Exception {

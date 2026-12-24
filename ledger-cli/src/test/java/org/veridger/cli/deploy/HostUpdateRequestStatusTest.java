@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
@@ -24,6 +25,7 @@ class HostUpdateRequestStatusTest {
     private static final String MCP_HASH = "B".repeat(64);
     private static final String ADMIN_HASH = "c".repeat(64);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7404")
     @Test
     @DisplayName("request parser accepts UTF-8 BOM, normalizes uppercase hex digests, and keeps optional metadata")
     void parsesValidRequestWithBom() {
@@ -47,6 +49,7 @@ class HostUpdateRequestStatusTest {
                 .containsEntry(DeployLayout.ADMIN_JAR, ADMIN_HASH);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7405")
     @Test
     @DisplayName("request parser accepts omitted tagName and derives vMAJOR.MINOR.PATCH")
     void derivesTagNameWhenAbsent() {
@@ -59,6 +62,7 @@ class HostUpdateRequestStatusTest {
         assertThat(parsed.tagName()).isEqualTo("v17.1.2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7406")
     @ParameterizedTest
     @ValueSource(strings = {"", "17.1", "v17.1.2", "17.1.2-rc1", "17.1.2.3"})
     @DisplayName("request parser rejects non-strict targetVersion values")
@@ -72,6 +76,7 @@ class HostUpdateRequestStatusTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7407")
     @Test
     @DisplayName("request parser rejects mismatched tagName, missing digest, invalid UTF-8, and oversized payload")
     void rejectsMalformedRequests() {
@@ -97,6 +102,7 @@ class HostUpdateRequestStatusTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7408")
     @Test
     @DisplayName("status.properties encodes UTF-8 without BOM, LF endings, escaped backslashes, and round-trips via Properties.load")
     void statusMatchesAdminWebReaderContract() throws Exception {
@@ -134,6 +140,7 @@ class HostUpdateRequestStatusTest {
                 .isEqualTo("Migration failed  backup: C:\\ProgramData\\veridger\\lib\\backup=1 info");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7409")
     @Test
     @DisplayName("status detail is truncated to 512 chars")
     void truncatesLongDetail() {
@@ -142,6 +149,7 @@ class HostUpdateRequestStatusTest {
         assertThat(status.detail()).hasSize(512);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7410")
     @ParameterizedTest
     @EnumSource(HostUpdateStatus.State.class)
     @DisplayName("State.parse round-trips every defined token")
@@ -149,6 +157,7 @@ class HostUpdateRequestStatusTest {
         assertThat(HostUpdateStatus.State.parse(state.name())).isEqualTo(state);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7411")
     @ParameterizedTest
     @ValueSource(strings = {"", "UPDATED", "BOGUS"})
     @DisplayName("State.parse maps unknown tokens to UNKNOWN")

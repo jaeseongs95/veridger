@@ -103,6 +103,7 @@ class AttachmentTransferControllersTest {
         assertThat(progress.state()).isEqualTo("STAGING");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6917")
     @Test
     void aDownloadWithoutTheTicketOfThisKindIsForbiddenAndTheApplicationRefusalsGoToTheAdviceBeforeAnyByte() {
         AttachmentDownloadTickets tickets = new AttachmentDownloadTickets(clock, json);

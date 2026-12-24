@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -49,6 +50,7 @@ class RefusedInputsTest {
     @Autowired
     private JdbcClient jdbc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9767")
     @Test
     @DisplayName("an edit of a test case with an emptied title or purpose is refused at that input and saves nothing; an optional "
             + "text that is emptied is cleared")
@@ -69,6 +71,7 @@ class RefusedInputsTest {
         assertThat(stored(id)).isEqualTo("Another title/Another purpose/-/1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9768")
     @Test
     @DisplayName("a specification that a test case cannot be linked to is refused on the page of the case: a text that is no id at "
             + "its input, an unknown id in the alert of the page with the id kept, and so is a link of a milestone")
@@ -91,6 +94,7 @@ class RefusedInputsTest {
                 .contains("<div class=\"alert-title\">Could not save the form</div>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9769")
     @Test
     @DisplayName("a refused edit of a milestone is told on the page of the milestones")
     void aRefusedEditOfAMilestoneIsTold() throws Exception {
@@ -104,6 +108,7 @@ class RefusedInputsTest {
                 status().isConflict())).contains("<div class=\"alert-title\">Could not save the form</div>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9770")
     @Test
     @DisplayName("a refused form is told once and in words: a code with an unknown state is marked at the state, the lifetimes of "
             + "the tokens raise one alert, and revoking without a selected connection asks for one")
@@ -122,6 +127,7 @@ class RefusedInputsTest {
                 status().isBadRequest())).contains("Select at least one connection to revoke.").doesNotContain("family_ids");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9771")
     @Test
     @DisplayName("the dialogs of the grants page mark the input to change: an alias of spaces, an expiry that is no time, a preset "
             + "without a name and one whose name is taken")
@@ -149,6 +155,7 @@ class RefusedInputsTest {
                         new RefusedInput("preset-editor-name", "grant_preset " + preset + " already exists."));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9772")
     @Test
     @DisplayName("the code editor marks a code that is not in the format and a Korean name of spaces")
     void theCodeEditorMarksItsInputs() throws Exception {
@@ -160,6 +167,7 @@ class RefusedInputsTest {
                 "nameKo", "  "), status().isBadRequest()))).containsExactly(new RefusedInput("nameKo", REQUIRED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9773")
     @Test
     @DisplayName("a change of state whose reason is too short is marked at the reason")
     void aShortReasonOfAChangeOfStateIsMarked() throws Exception {

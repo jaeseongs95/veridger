@@ -114,6 +114,7 @@ class GrantsUxTest {
                 .contains("data-scope-group=\"adr\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9751")
     @Test
     @DisplayName("the detail of a session shows the test and work rule permissions, and names the choice of each project: the"
             + " provided preset when it is exactly that, or else the number of permissions, in English and Korean")
@@ -138,6 +139,7 @@ class GrantsUxTest {
                 .contains("<span class=\"matrix-preset\">검수</span>", "<span class=\"matrix-preset\">사용자 지정 · 3개</span>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9752")
     @Test
     @DisplayName("a refused change of the permissions comes back with what was chosen and typed, against what the session still"
             + " holds, so the page can say what is not saved yet")
@@ -259,6 +261,7 @@ class GrantsUxTest {
         assertThat(grants.live(session)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9753")
     @Test
     @DisplayName("POST /grants/sync stores a new expiry alone for the permissions that stay, and says that it saved")
     void syncStoresTheExpiryAlone() throws Exception {
@@ -278,6 +281,7 @@ class GrantsUxTest {
                 .allSatisfy(grant -> assertThat(grant.expiresAt()).isEqualTo(Instant.parse("2099-06-30T00:00:00Z")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9754")
     @Test
     @DisplayName("POST /grants/sync with an emptied expiry removes the expiry and keeps the note, with an emptied note or one of "
             + "spaces removes the note and keeps the expiry, and says that it saved")
@@ -302,6 +306,7 @@ class GrantsUxTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9755")
     @Test
     void takingAwayOnePermissionKeepsTheOtherWithItsMetadata() throws Exception {
         Seeded project = seeds.project();

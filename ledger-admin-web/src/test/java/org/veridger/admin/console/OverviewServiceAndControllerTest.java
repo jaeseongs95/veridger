@@ -127,6 +127,7 @@ class OverviewServiceAndControllerTest {
                 new OverviewService.AttentionCount(AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED, 0, false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7311")
     @Test
     @DisplayName("OverviewService.page and OverviewController populate scoped PageSessions so SessionNames reads no session itself")
     void overviewControllerUsesScopedPageSessions() {

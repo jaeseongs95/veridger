@@ -13,6 +13,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.install.HookAutostart.AutostartEntry;
 import org.veridger.hook.install.HookAutostart.SchedulerKind;
@@ -23,6 +24,7 @@ class HookAutostartFilesTest {
     @TempDir
     Path temp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6802")
     @Test
     @DisplayName("neither the systemd unit nor the launchd property list is written with a control character or half a character")
     void refusesCharactersThatBreakTheFile() {
@@ -34,6 +36,7 @@ class HookAutostartFilesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6803")
     @Test
     @DisplayName("renders systemd user unit with escaped ExecStart and ExecStop lines")
     void rendersSystemdUnit() {
@@ -58,6 +61,7 @@ class HookAutostartFilesTest {
                 .contains("WantedBy=default.target");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6804")
     @Test
     @DisplayName("renders launchd plist with XML-escaped arguments and AbandonProcessGroup")
     void rendersLaunchdPlist() {
@@ -77,6 +81,7 @@ class HookAutostartFilesTest {
                 .contains("<key>AbandonProcessGroup</key><true/>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6805")
     @Test
     @DisplayName("writes and deletes definition files without creating absent parents on delete")
     void writesAndDeletesFiles() throws IOException {
@@ -103,6 +108,7 @@ class HookAutostartFilesTest {
         assertThat(missingDir).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6806")
     @Test
     @DisplayName("builds AutostartEntry with safe names and prefers sibling javaw.exe for SCHTASKS")
     void buildsEntriesAndPrefersJavaw() throws IOException {

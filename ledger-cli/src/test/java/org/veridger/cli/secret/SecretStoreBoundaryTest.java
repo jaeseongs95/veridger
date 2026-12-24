@@ -149,6 +149,7 @@ class SecretStoreBoundaryTest {
                         failure -> assertThat(failure.code()).isEqualTo(ErrorCode.INVALID_ENCODING));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7533")
     @Test
     @DisplayName("another file that takes the path of a new secret before it gets the name is never stored")
     void aSwappedSecretIsNeverStored() throws IOException {

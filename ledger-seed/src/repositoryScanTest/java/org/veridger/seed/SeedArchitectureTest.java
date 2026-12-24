@@ -62,6 +62,7 @@ class SeedArchitectureTest {
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7134")
     @Test
     @DisplayName("SET-101 the seed is read without a database and without a temporary file: no class uses JDBC, H2 or the file "
             + "protection of ledger-files, and none makes a temporary file or folder")
@@ -71,6 +72,7 @@ class SeedArchitectureTest {
         temporaryFiles().check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7135")
     @Test
     @DisplayName("negative control: the rule on temporary files finds a call of Files.createTempDirectory")
     void theTemporaryFileRuleFindsACall() {

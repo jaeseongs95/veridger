@@ -31,6 +31,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.deploy.DeployScriptSandbox.Result;
 import org.veridger.cli.deploy.DeployScriptSandbox.Shell;
@@ -169,6 +170,7 @@ class DeployScriptsBoundaryTest {
                 .map(fault -> Arguments.of(pair.get()[0], pair.get()[1], fault)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1485")
     @ParameterizedTest
     @MethodSource("installers")
     @DisplayName("a signed release is handed to Java with its version, and only as the version that was asked for")
@@ -192,6 +194,7 @@ class DeployScriptsBoundaryTest {
         assertThat(other.output()).contains("belongs to " + TAG);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1486")
     @ParameterizedTest
     @MethodSource("faults")
     @DisplayName("a release with one fault is refused before Java starts")
@@ -203,6 +206,7 @@ class DeployScriptsBoundaryTest {
         assertRefused(sandbox.run(shell, script, baseArguments(installer, release)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1487")
     @ParameterizedTest
     @MethodSource("installers")
     @DisplayName("an installer reads the lines of signed sums by the rule of the Java commands, with both line ends")
@@ -228,6 +232,7 @@ class DeployScriptsBoundaryTest {
         assertThat(otherCase.output()).contains("SHA256SUMS has no entry for");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1488")
     @ParameterizedTest
     @MethodSource("installers")
     @DisplayName("a release is downloaded over HTTPS only, from the address of its version or of the latest one, and checked like a local one")
@@ -262,6 +267,7 @@ class DeployScriptsBoundaryTest {
         assertThat(absent.output()).contains("failed to download " + installer.startedJar);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1489")
     @ParameterizedTest
     @EnumSource(Shell.class)
     @DisplayName("the server installer downloads the updater that the sums name, and refuses sums that name it twice")
@@ -280,6 +286,7 @@ class DeployScriptsBoundaryTest {
         assertRefused(sandbox.run(shell, script, downloadArguments(Installer.SERVER, "latest")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1490")
     @ParameterizedTest
     @MethodSource("installers")
     @DisplayName("a folder of JARs behind a link, or relative to the current directory of a drive, is refused")
@@ -300,6 +307,7 @@ class DeployScriptsBoundaryTest {
         assertRefused(sandbox.run(shell, script, baseArguments(installer, Path.of("C:rel"))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1491")
     @ParameterizedTest
     @MethodSource("installers")
     @DisplayName("the repository, the version and the paths follow the same rules as in every other entry point")
@@ -328,6 +336,7 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1492")
     @ParameterizedTest
     @MethodSource("installers")
     @DisplayName("an option takes its value after an equals sign or a space; an unknown option and a missing value are refused")
@@ -345,6 +354,7 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1493")
     @ParameterizedTest
     @EnumSource(Installer.class)
     @DisplayName("a Windows installer passes on a text with spaces, parentheses or a backslash at its end as it is")
@@ -358,6 +368,7 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1494")
     @ParameterizedTest
     @EnumSource(Installer.class)
     @DisplayName("a Windows installer refuses an argument that the command interpreter would not keep as text")
@@ -373,6 +384,7 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1495")
     @ParameterizedTest
     @EnumSource(WindowsScript.class)
     @DisplayName("a Windows script refuses a path with a percent sign, whatever letter comes after it")
@@ -386,6 +398,7 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1496")
     @ParameterizedTest
     @EnumSource(WindowsScript.class)
     @DisplayName("a Windows script leaves the target alone when the local data of the user is behind a junction")
@@ -408,6 +421,7 @@ class DeployScriptsBoundaryTest {
         assertThat(Files.getLastModifiedTime(target)).isEqualTo(untouched);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1497")
     @ParameterizedTest
     @EnumSource(WindowsScript.class)
     @DisplayName("a Windows script refuses local data of the user on a server, on a device, or with a special character")
@@ -431,6 +445,7 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1498")
     @ParameterizedTest
     @EnumSource(WindowsScript.class)
     @DisplayName("a Windows script runs for a user whose name has a comma")
@@ -441,6 +456,7 @@ class DeployScriptsBoundaryTest {
         assertPrivate(Shell.CMD, script, windows.arguments(this));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1499")
     @ParameterizedTest
     @EnumSource(WindowsScript.class)
     @DisplayName("a variable of the caller whose name starts like one of a Windows script changes nothing")
@@ -464,6 +480,7 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1500")
     @ParameterizedTest
     @EnumSource(WindowsScript.class)
     @DisplayName("a Windows script starts no Java that is given behind a junction")
@@ -480,6 +497,7 @@ class DeployScriptsBoundaryTest {
         assertThat(result.output()).contains("\"--java\" crosses a link or junction");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1501")
     @ParameterizedTest
     @MethodSource("installers")
     @DisplayName("the exit code of the Java command is the exit code of the installer")
@@ -490,6 +508,7 @@ class DeployScriptsBoundaryTest {
                 Map.of(DeployScriptSandbox.EXIT_CODE, "7")).exitCode()).isEqualTo(7);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1502")
     @ParameterizedTest
     @EnumSource(Shell.class)
     @DisplayName("the server installer hands on a JDBC driver under its own name with its digest, and refuses what is no JAR")
@@ -509,6 +528,7 @@ class DeployScriptsBoundaryTest {
         assertRefused(sandbox.run(shell, script, with(base, "--driver-jar=" + sandbox.root().resolve("absent.jar"))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1503")
     @ParameterizedTest
     @EnumSource(value = Shell.class, names = "CMD")
     @DisplayName("the Windows installer refuses a service wrapper that is not the pinned one")
@@ -522,6 +542,7 @@ class DeployScriptsBoundaryTest {
         assertThat(result.output()).contains("does not match WinSW");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1504")
     @ParameterizedTest
     @MethodSource("installers")
     @DisplayName("Java runs from a folder that other accounts cannot reach, also below a folder that is open to them")
@@ -530,6 +551,7 @@ class DeployScriptsBoundaryTest {
         assertPrivate(shell, script, baseArguments(installer, unsignedJars(installer)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1505")
     @ParameterizedTest
     @EnumSource(value = Shell.class, names = "CMD")
     @DisplayName("the Windows updater runs its copy of the JAR from a folder that other accounts cannot reach")
@@ -562,6 +584,7 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1506")
     @ParameterizedTest
     @EnumSource(Shell.class)
     @DisplayName("the updater hands its options to Java and refuses a value outside its rule")
@@ -587,6 +610,7 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1507")
     @ParameterizedTest
     @EnumSource(Shell.class)
     @DisplayName("the updater names a missing installation, and leaves the check of the request to Java")
@@ -600,6 +624,7 @@ class DeployScriptsBoundaryTest {
         assertThat(absent.output()).contains("ledger-cli.jar");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1508")
     @ParameterizedTest
     @EnumSource(value = Shell.class, names = "CMD")
     @DisplayName("the update can replace the installed JAR and the running Windows updater")

@@ -52,6 +52,7 @@ class WindowsIsolatedProcessEdgeTest {
         assertThat(handleListAttribute.longValue()).isEqualTo(0x00020002L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1590")
     @Test
     @DisplayName("Spawn rejects an empty command before native calls")
     void spawnRejectsAnEmptyCommand(@TempDir Path work) {
@@ -73,6 +74,7 @@ class WindowsIsolatedProcessEdgeTest {
                 .hasMessageContaining("kernel32");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1591")
     @Test
     @DisplayName("Only a missing kernel32 makes the native boundary unsupported; any other failure of the link is thrown")
     void onlyAMissingLibraryMakesTheBoundaryUnsupported() {

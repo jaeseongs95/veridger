@@ -102,6 +102,7 @@ class OAuthSettingsBoundsTest {
                 .hasMessage("batchSize and maxBatches must be at least 1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9889")
     @Test
     @DisplayName("a token policy outside its bounds, or whose refresh token does not outlive the access token, is refused with the form field and stores nothing")
     void tokenLifetimesHaveBounds(Scenario s) {
@@ -120,6 +121,7 @@ class OAuthSettingsBoundsTest {
         assertThat(policy.resetPolicy(OWNER).overridden()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9890")
     @Test
     @DisplayName("the retention of the cleanup has no upper limit but the one of local.yaml: more than a year is stored; a time that the column cannot hold is refused")
     void retentionMayBeLongerThanAYear(Scenario s) {

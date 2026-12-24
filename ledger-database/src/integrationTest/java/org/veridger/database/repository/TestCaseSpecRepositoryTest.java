@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestCaseSpecRepository.Link;
 import org.veridger.database.support.DatabaseTest;
@@ -52,6 +53,7 @@ class TestCaseSpecRepositoryTest {
         return new Link(project, cases.get(caseIndex), spec, "claude:a", T0);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9979")
     @Test
     @DisplayName("a link is made once, read from the case and from the specification, and taken away once")
     void aLinkIsReadFromBothSides() {
@@ -73,6 +75,7 @@ class TestCaseSpecRepositoryTest {
         assertThat(links.casesOfSpec(logout)).containsExactly(link(1, logout));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9980")
     @Test
     @DisplayName("a specification that leaves its project gives back the links it had, and the other specification keeps its own")
     void aSpecificationLeavesItsProject() {
@@ -87,6 +90,7 @@ class TestCaseSpecRepositoryTest {
         assertThat(ctx.tx(() -> links.unlinkSpec(login))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9981")
     @Test
     @DisplayName("a link to a case of another project or to an unknown specification is refused by the database")
     void aLinkToNothingIsRefused() {
@@ -99,6 +103,7 @@ class TestCaseSpecRepositoryTest {
                 .isThrownBy(() -> links.link(link(0, "none"))).withMessageContaining("fk_tcsp_spec");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9982")
     @Test
     @DisplayName("of several writers of one link at the same time exactly one makes it")
     void oneLinkFromSeveralWriters() {

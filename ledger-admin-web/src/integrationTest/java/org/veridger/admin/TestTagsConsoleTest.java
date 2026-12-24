@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -82,6 +83,7 @@ class TestTagsConsoleTest {
                 .map(found -> found.group(1) + (found.group(2) == null ? "" : "*")).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9778")
     @Test
     @DisplayName("an empty list opens the form to add a tag; a tag is added, renamed, retired and used again, and each result is told in the language of the page")
     void theOwnerKeepsTheTags() throws Exception {
@@ -114,6 +116,7 @@ class TestTagsConsoleTest {
         assertThat(tags.find(project, "SMOKE").orElseThrow().version()).isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9779")
     @Test
     @DisplayName("a refused form keeps what was typed and marks the input that is wrong: a code or a name that is taken, a code of another form, a missing name, and a tag that was changed meanwhile")
     void refusedForms() throws Exception {
@@ -152,6 +155,7 @@ class TestTagsConsoleTest {
         assertThat(tags.find(project, "SLOW").orElseThrow().name()).isEqualTo("slower");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9780")
     @Test
     @DisplayName("the tags are listed by code in pages, and a change made on a later page comes back to that page")
     void pages() throws Exception {
@@ -181,6 +185,7 @@ class TestTagsConsoleTest {
                 .andExpect(redirectedUrl(TAGS + "?project=" + project + "&limit=50"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9781")
     @Test
     @DisplayName("the form of a case offers the active tags of its project and the retired ones that the case has, the chosen ones first; a tag that was retired meanwhile is refused on the tags")
     void theTagsOfACaseAreChosen() throws Exception {

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
@@ -79,6 +80,7 @@ class CriterionIndependenceTest {
                 null, null, null, false)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9597")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the session that linked an item to the criterion cannot decide it, and a session apart from the work can")
@@ -92,6 +94,7 @@ class CriterionIndependenceTest {
         assertThat(decide(s, s.actorWith("verify"), criterion, "MET").to()).isEqualTo("MET");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9598")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the session that unlinked an item from the criterion cannot decide it, alone and in a batch")
@@ -112,6 +115,7 @@ class CriterionIndependenceTest {
         refused(s, batched, criterion);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9599")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("a session that recorded a deliverable of a linked item cannot decide the criterion, and can once the item is unlinked")
@@ -129,6 +133,7 @@ class CriterionIndependenceTest {
         assertThat(decide(s, worker, criterion, "MET").to()).isEqualTo("MET");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9600")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("a session that edited a linked item cannot decide the criterion")
@@ -142,6 +147,7 @@ class CriterionIndependenceTest {
         refused(s, editor, criterion);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9601")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("a session that only verified the linked item decides the criterion")
@@ -156,6 +162,7 @@ class CriterionIndependenceTest {
         assertThat(decide(s, reviewer, criterion, "MET").to()).isEqualTo("MET");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9602")
     @Test
     @DisplayName("a session that only opened a linked issue did no work on it and decides the criterion")
     void theReporterOfALinkedIssueDecides(Scenario s) {
@@ -167,6 +174,7 @@ class CriterionIndependenceTest {
         assertThat(decide(s, reporter, criterion, "MET").to()).isEqualTo("MET");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9603")
     @ParameterizedTest
     @ValueSource(strings = {"MET", "NOT_MET"})
     @DisplayName("the owner at the console decides a criterion whatever is linked to it")

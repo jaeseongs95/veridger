@@ -12,12 +12,14 @@ import java.sql.SQLException;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The sweep of the leftover test schemas fails closed: when it cannot tell which schemas are in use, it drops nothing. */
 @VeridgerKind("INT")
 class TestDatabaseSweepTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10056")
     @Test
     @DisplayName("TDB-004 a failure to read the sessions that use a schema is thrown with its cause, never taken as no schema in use")
     void aFailureToReadTheActiveSchemasIsThrown() throws SQLException {
@@ -29,6 +31,7 @@ class TestDatabaseSweepTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("nothing is swept").hasCause(lost);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10057")
     @Test
     @DisplayName("TDB-004 a query of the catalog that fails is thrown with its cause too")
     void aFailingCatalogQueryIsThrown() throws SQLException {

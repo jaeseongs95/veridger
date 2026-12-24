@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
 import org.veridger.hook.install.SystemHookAutostart.CommandOutput;
@@ -32,6 +33,7 @@ class SystemHookAutostartProcessTest {
     @TempDir
     Path temp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1473")
     @Test
     @DisplayName("a command that fails without reading its input is reported with its exit code and its error output")
     void failureIsNotHiddenByTheUnreadInput() throws Exception {
@@ -42,6 +44,7 @@ class SystemHookAutostartProcessTest {
         assertThat(result.stderr()).contains("no key folder");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1474")
     @Test
     @DisplayName("a command that ends without reading a large input leaves nothing behind that still waits to give it")
     void unreadInputIsNotWaitedFor() throws Exception {
@@ -52,6 +55,7 @@ class SystemHookAutostartProcessTest {
         assertThat(result.stdout()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1475")
     @Test
     @DisplayName("a command gets the whole input and then its end")
     void givesTheWholeInput() throws Exception {
@@ -61,6 +65,7 @@ class SystemHookAutostartProcessTest {
         assertThat(result.stdout()).isEqualTo("2097152");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1476")
     @Test
     @DisplayName("both outputs are read to the end and kept up to the limit")
     void largeOutputsAreBounded() throws Exception {
@@ -71,6 +76,7 @@ class SystemHookAutostartProcessTest {
         assertThat(result.stderr()).hasSize(64 * 1024);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1621")
     @Test
     @DisplayName("a message in the encoding of the system, as the tools of Windows write it, is readable in the warning of the installer")
     void messageInTheEncodingOfTheSystem() throws Exception {
@@ -80,6 +86,7 @@ class SystemHookAutostartProcessTest {
         assertThat(output.output()).isEqualTo(RefusesInTheSystemEncoding.message());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1477")
     @Test
     @DisplayName("a command that neither reads a large input nor ends is ended at its time limit")
     void unreadInputDoesNotDelayTheTimeLimit() throws Exception {
@@ -89,6 +96,7 @@ class SystemHookAutostartProcessTest {
         assertThat(output.timedOut()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1478")
     @Test
     @DisplayName("a command over its time limit is gone with its descendants when the call returns")
     void timeLimitEndsTheWholeTree() throws Exception {
@@ -102,6 +110,7 @@ class SystemHookAutostartProcessTest {
         assertThat(alive(pidFile)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1479")
     @Test
     @DisplayName("a descendant that keeps the output open does not hold the call, and the output read so far is returned")
     void openOutputDoesNotHoldTheCall() throws Exception {

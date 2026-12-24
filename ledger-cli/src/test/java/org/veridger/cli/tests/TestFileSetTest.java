@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
@@ -28,6 +29,7 @@ class TestFileSetTest {
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7680")
     @ParameterizedTest
     @ValueSource(strings = {"C:*.xml", "\\/*.xml", "//*.xml", "//server/share/*.xml", "\\\\?\\C:\\*.xml", "foo/*.xml:stream",
             "foo/CON:*.xml", "foo/NUL .*.xml", "foo/*/NUL"})
@@ -40,6 +42,7 @@ class TestFileSetTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7681")
     @Test
     @DisplayName("a link that a \"..\" follows is refused, for a glob and for a named file, though the path would leave it again")
     void refusesALinkBeforeAParentStep() throws IOException {
@@ -66,6 +69,7 @@ class TestFileSetTest {
         assertThat(TestFileSet.expand(List.of(work + "/../work/*.xml"))).containsExactly(work.resolve("sibling.xml"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7682")
     @Test
     @DisplayName("an output file behind a link and \"..\" is refused as an input is")
     void refusesAnOutputBehindALinkAndAParentStep() throws IOException {
@@ -77,6 +81,7 @@ class TestFileSetTest {
                         refused -> assertThat(refused.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7683")
     @Test
     @DisplayName("a glob whose folder is the root of the file system is searched there, not in the current folder")
     void aGlobAtTheRootSearchesTheRoot() {

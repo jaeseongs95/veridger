@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 
@@ -48,6 +49,7 @@ class IndependentReviewPurposeTest {
         session().batch(List.of(operation("milestone", Map.of("project_id", SHOP, "name", MILESTONE, "create", true)))).data();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0064")
     @ParameterizedTest
     @EnumSource
     @DisplayName("one session does the work and another approves it, with evidence of its own")
@@ -67,6 +69,7 @@ class IndependentReviewPurposeTest {
         assertThat(approval.path("to_state").asString()).isEqualTo(APPROVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0065")
     @ParameterizedTest
     @EnumSource
     @DisplayName("whoever had a part in the work neither approves it nor sends it back")
@@ -98,6 +101,7 @@ class IndependentReviewPurposeTest {
         assertThat(editor.state(record)).isEqualTo(unit.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0066")
     @Test
     @DisplayName("whoever only registered an issue may approve its solution")
     void theRegistrantOfAnIssueApproves() {
@@ -111,6 +115,7 @@ class IndependentReviewPurposeTest {
         assertThat(worker.state(issue)).isEqualTo(APPROVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0067")
     @ParameterizedTest
     @EnumSource
     @DisplayName("work on something else does not keep a session from approving")
@@ -129,6 +134,7 @@ class IndependentReviewPurposeTest {
         assertThat(worker.state(other)).isEqualTo(APPROVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0068")
     @ParameterizedTest
     @EnumSource
     @DisplayName("a reviewer who sent work back, or took that back, is still its reviewer")
@@ -147,6 +153,7 @@ class IndependentReviewPurposeTest {
         assertThat(worker.state(record)).isEqualTo(APPROVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0069")
     @ParameterizedTest
     @EnumSource
     @DisplayName("a reviewer who does the work that was sent back is a worker, also when the tool of the reviewer reports it")
@@ -166,6 +173,7 @@ class IndependentReviewPurposeTest {
         assertThat(reviewer.reviews(unit, record, APPROVED, evidence).refusal()).isEqualTo("SAME_SESSION");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0070")
     @ParameterizedTest
     @EnumSource
     @DisplayName("a worker cannot approve after a return, however the work is reported again")
@@ -181,6 +189,7 @@ class IndependentReviewPurposeTest {
         assertThat(worker.state(record)).isEqualTo(unit.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0071")
     @ParameterizedTest
     @EnumSource
     @DisplayName("the tools of the worker approve nothing, one by one or in a batch")
@@ -198,6 +207,7 @@ class IndependentReviewPurposeTest {
         assertThat(worker.state(record)).isEqualTo(unit.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0072")
     @ParameterizedTest
     @EnumSource
     @DisplayName("work that nobody reported as done cannot be approved")
@@ -211,6 +221,7 @@ class IndependentReviewPurposeTest {
         assertThat(worker.state(record)).isNotEqualTo(APPROVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0073")
     @Test
     @DisplayName("to merge an issue into another does not make its workers strangers to the other")
     void mergedWorkIsStillOnesOwn() {
@@ -226,6 +237,7 @@ class IndependentReviewPurposeTest {
         assertThat(worker.state(target)).isEqualTo(Unit.ISSUE.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0074")
     @ParameterizedTest
     @EnumSource
     @DisplayName("whoever wrote a release criterion, chose what it is judged by or did that work does not decide on it")
@@ -255,6 +267,7 @@ class IndependentReviewPurposeTest {
         assertThat(worker.state(criterion)).isEqualTo("UNKNOWN");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0075")
     @ParameterizedTest
     @ValueSource(strings = {"MET", "NOT_MET"})
     @DisplayName("a session without a part in a release criterion decides on it, also when it reviewed the work behind it")

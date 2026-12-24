@@ -31,6 +31,7 @@ class HookCliStdinLimitTest {
         assertThat(out.size()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6798")
     @Test
     @DisplayName("in-memory stdin enforces the same cap and answers valid input without re-reading through a stream")
     void byteArrayStdinEnforcesCapAndHandlesValidInput() {

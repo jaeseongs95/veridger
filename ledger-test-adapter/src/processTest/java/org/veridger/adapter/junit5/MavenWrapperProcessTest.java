@@ -63,6 +63,7 @@ class MavenWrapperProcessTest {
     private record Run(int exit, String output, boolean mavenRan) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1605")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("a Maven run that writes no file fails the wrapper and leaves no file of an earlier run")
@@ -78,6 +79,7 @@ class MavenWrapperProcessTest {
         assertThat(results).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1606")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("a Maven run that writes both files passes, with the files of this run in place of the earlier ones")
@@ -94,6 +96,7 @@ class MavenWrapperProcessTest {
                 .contains("test", "-Pveridger-tests", "-Dveridger.tool.name=veridger-maven-adapter");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1607")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("a failing Maven run ends the wrapper with the exit value of Maven")
@@ -103,6 +106,7 @@ class MavenWrapperProcessTest {
         assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1608")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("a folder in the place of an output is refused before Maven runs")
@@ -117,6 +121,7 @@ class MavenWrapperProcessTest {
         assertThat(folder).isDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1609")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("an output that is a link to a folder with files, or whose target is gone, is replaced itself; the folder keeps its files")
@@ -142,6 +147,7 @@ class MavenWrapperProcessTest {
         assertThat(results).hasContent(FRESH);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1610")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("an output below a link to a folder is refused before Maven runs, and the file behind the link stays")
@@ -167,6 +173,7 @@ class MavenWrapperProcessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1611")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("a relative output of a run inside a link to a folder is refused before Maven runs, and the file behind the link stays")
@@ -189,6 +196,7 @@ class MavenWrapperProcessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1612")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("a relative output of a run in a plain folder is written there")
@@ -202,6 +210,7 @@ class MavenWrapperProcessTest {
         assertThat(tmp.resolve("results.ndjson")).hasContent(FRESH);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1613")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("a UNC or device path and a path with white space at an edge are refused as they are given, and the other output stays")

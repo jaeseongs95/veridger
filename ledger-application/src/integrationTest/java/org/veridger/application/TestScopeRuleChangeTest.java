@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -120,6 +121,7 @@ class TestScopeRuleChangeTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10016")
     @ParameterizedTest
     @ValueSource(longs = {1, 2, 3, 4})
     @DisplayName("rules of every mode and kind added and removed in any order leave the scope that all the rules give over all the cases")
@@ -161,6 +163,7 @@ class TestScopeRuleChangeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10017")
     @Test
     @DisplayName("a case that two rules include stays until both are gone, and one that two rules exclude stays out until both are gone")
     void aCaseOfSeveralRules(Scenario s) {

@@ -106,6 +106,7 @@ class OAuthTokenCacheBoundaryTest {
         assertThat(cache.directory()).isEqualTo(expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7529")
     @Test
     @DisplayName("a cache folder whose path steps back over a link is refused before anything is created")
     void aStepBackOverALinkIsRefused() throws IOException {
@@ -172,6 +173,7 @@ class OAuthTokenCacheBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7530")
     @Test
     @DisplayName("write rejects blank redirect uri, empty token endpoint, and blank access token")
     void writeRejectsBlankAndEmptyEndpointOrTokenFields() throws IOException {
@@ -371,6 +373,7 @@ class OAuthTokenCacheBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7531")
     @Test
     @DisplayName("another file that takes the path of a new record before it gets the name is never read as a token")
     void aSwappedRecordIsNeverStored() {

@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.mock.env.MockEnvironment;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -62,6 +63,7 @@ class InstallPlatformAndMetadataTest {
     @TempDir
     Path tempDir;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7492")
     @Test
     @DisplayName("formats systemd updater service/path units with escaping and resolved ports")
     void formatsSystemdUpdaterUnits() throws IOException {
@@ -86,6 +88,7 @@ class InstallPlatformAndMetadataTest {
                 .contains("Unit=acme-updater.service");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7493")
     @Test
     @DisplayName("writes Windows updater metadata (.updater-java and .installed-version) and rejects bad versions")
     void writesWindowsUpdaterMetadataAndRejectsBadVersion() throws IOException {
@@ -117,6 +120,7 @@ class InstallPlatformAndMetadataTest {
                 .hasMessageContaining("failed to write updater metadata");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7494")
     @Test
     @DisplayName("registers Windows updater scheduled task with resolved instance, ports, and repo")
     void registersWindowsUpdaterTaskWithResolvedPorts() throws Exception {
@@ -184,6 +188,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(Files.exists(plan.lib().resolve("veridger-updater.cmd"))).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7495")
     @Test
     @DisplayName("a folder that the updater script would refuse at run time is refused before the task is registered")
     void refusesAFolderThatTheUpdaterScriptRefuses() throws IOException {
@@ -206,6 +211,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(calls).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7496")
     @Test
     @DisplayName("updater metadata that the file system refuses to write is a failure with its cause: a folder in the place of a file, a file in the place of the folder")
     void reportsMetadataThatCannotBeWritten() throws IOException {
@@ -232,6 +238,7 @@ class InstallPlatformAndMetadataTest {
                 .cause().isInstanceOf(IOException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7497")
     @Test
     @DisplayName("a service that ran before is registered again under its account and started; a step that fails or hangs is reported and nothing is started")
     void restoresWindowsServicesStepByStep() throws IOException, InterruptedException {
@@ -266,6 +273,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(started).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7498")
     @Test
     @DisplayName("a Linux restore that systemd refuses to reload is reported before a service is started")
     void reportsAFailedReloadOfARestore() throws IOException {
@@ -281,6 +289,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(steps).containsExactly("daemon-reload");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7499")
     @Test
     @DisplayName("a command of the installation that fails tells why with the end of its error output, and never with its standard output, which can hold a new token")
     void tellsWhyACommandFailed() throws IOException {
@@ -299,6 +308,7 @@ class InstallPlatformAndMetadataTest {
         return path.toString().replace('/', '\\');
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7500")
     @Test
     @DisplayName("escapes XML special characters in Windows updater task XML and removes temp XML on failure")
     void escapesXmlAndCleansUpTaskXmlOnFailure() throws Exception {
@@ -344,6 +354,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(elementText(doc, "WorkingDirectory")).isEqualTo(plan.lib().toString().replace('/', '\\'));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7501")
     @Test
     @DisplayName("queries Windows running services via sc.exe STATE 4 and builds mcp-check hints")
     void queriesWindowsRunningServicesAndFormatsHints() throws IOException, InterruptedException {
@@ -385,6 +396,7 @@ class InstallPlatformAndMetadataTest {
                 .contains("--ledger.secrets.instance=acme mcp-check --url=http://127.0.0.1:9123/mcp");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7502")
     @Test
     @DisplayName("the state of a Windows service is read in any language of the system, an absent service is not running, and an unreadable state is a failure")
     void readsTheStateOfAWindowsServiceInAnyLanguage() throws IOException, InterruptedException {
@@ -412,6 +424,7 @@ class InstallPlatformAndMetadataTest {
                 .isInstanceOf(IOException.class).hasMessage("sc.exe query acme names no state of the service");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7503")
     @Test
     @DisplayName("Windows services that run or are between states are stopped, a failure of the stop is reported, and one without its wrapper is not passed over")
     void stopsWindowsServicesAndReportsFailures() throws IOException, InterruptedException {
@@ -437,6 +450,7 @@ class InstallPlatformAndMetadataTest {
                 .isInstanceOf(IOException.class).hasMessageStartingWith("the service acme-admin runs, but its wrapper is missing: ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7504")
     @Test
     @DisplayName("a service in a pending or paused state does not count as running and is stopped, and a word that is no state is a failure")
     void takesPendingAndPausedServicesForNeitherRunningNorStopped() throws IOException, InterruptedException {
@@ -463,6 +477,7 @@ class InstallPlatformAndMetadataTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7505")
     @Test
     @DisplayName("each Linux service is stopped on its own: one that is not installed is passed over, any other failure is reported")
     void stopsLinuxServicesAndReportsFailures() throws IOException, InterruptedException {
@@ -484,6 +499,7 @@ class InstallPlatformAndMetadataTest {
                 .isInstanceOf(IOException.class).hasMessage("systemctl is-active acme timed out");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7506")
     @Test
     @DisplayName("the Windows tools are those below SystemRoot, which must be an absolute path; Linux reads no such setting")
     void takesTheWindowsToolsFromSystemRoot() throws IOException {
@@ -508,6 +524,7 @@ class InstallPlatformAndMetadataTest {
                         refused -> assertThat(refused.arguments().getFirst()).contains("SystemRoot"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7507")
     @Test
     @DisplayName("a value of the Linux check command is quoted for the shell only when a character of it needs it")
     void quotesTheLinuxCheckCommand() {
@@ -517,6 +534,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(SystemInstallPlatform.shellWord("")).isEqualTo("''");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7508")
     @Test
     @DisplayName("a file is never written below a linked folder, and no folder is made behind the link")
     void createsNoFolderBehindALink() throws IOException {
@@ -529,6 +547,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(outside).isEmptyDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7509")
     @Test
     @DisplayName("another file that takes the path of the new one before it gets the name is never installed")
     void aSwappedFileIsNeverInstalled() throws IOException {
@@ -540,6 +559,7 @@ class InstallPlatformAndMetadataTest {
                 NewFileMode.WORLD_READABLE), () -> assertThat(tempDir.resolve("copied")).hasContent("jar"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7510")
     @Test
     @DisplayName("the backup gives an installed file its owner, its group and its mode back together with its content")
     void restoresAFileWithItsOwnerAndMode() throws IOException {
@@ -610,6 +630,7 @@ class InstallPlatformAndMetadataTest {
         return new CommandResult(exitCode, "", "", false);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7511")
     @Test
     @DisplayName("reads strict X.Y.Z Implementation-Version from JAR manifest and rejects missing or malformed ones")
     void readsManifestVersionStrictly() throws IOException {
@@ -627,6 +648,7 @@ class InstallPlatformAndMetadataTest {
                 .hasMessageContaining("no Implementation-Version");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7512")
     @Test
     @DisplayName("step runner strips sensitive env prefixes, avoids secrets on CLI, and cleans up stdin temp files")
     void stepRunnerSanitizesEnvAndCleansSecretTempFiles() throws IOException, InterruptedException {
@@ -683,6 +705,7 @@ class InstallPlatformAndMetadataTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7513")
     @Test
     @DisplayName("step runner health check succeeds when endpoints report UP and fails on timeout")
     void stepRunnerHealthCheckBehavior() throws IOException, InterruptedException {
@@ -741,6 +764,7 @@ class InstallPlatformAndMetadataTest {
                         + "no answer (ConnectException)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7514")
     @Test
     @DisplayName("InstallCommand declares standalone metadata, options, and rejects extra operands and secrets")
     void installCommandRejectsExtraOperandsAndSecrets() {
@@ -829,6 +853,7 @@ class InstallPlatformAndMetadataTest {
         return doc.getElementsByTagNameNS("*", localName).item(0).getTextContent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7515")
     @Test
     @DisplayName("a port of the installation that another program listens on is refused by name, and free ports pass")
     void refusesAPortThatIsInUse() throws IOException {

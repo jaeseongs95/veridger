@@ -35,6 +35,7 @@ import org.springframework.security.oauth2.server.resource.authentication.Bearer
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.servlet.function.ServerRequest;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthTokenService;
@@ -57,6 +58,7 @@ import tools.jackson.databind.json.JsonMapper;
         BoundedStreamableServerTransportProvider.class}, level = Level.INFO)
 class McpRejectionLoggingTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6893")
     @Test
     @DisplayName("McpBearerAuthenticationProvider logs rejection reason codes without raw token values")
     void bearerAuthRejectionsLogReasonOnly(CapturedLog log) {
@@ -91,6 +93,7 @@ class McpRejectionLoggingTest {
         assertThat(messages).noneMatch(msg -> msg.contains(fakeJwt) || msg.contains(secretStatic));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6894")
     @Test
     @DisplayName("McpBearerAuthenticationProvider rejects CI tokens (vdc_/vdu_) immediately without invoking AgentTokenProvider or OAuth services and logs ci_token_forbidden_on_mcp")
     void bearerAuthBlocksCiTokensEarlyWithoutCallingAgentTokens(CapturedLog log) {
@@ -119,6 +122,7 @@ class McpRejectionLoggingTest {
                 .doesNotContain(uploadToken));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6895")
     @Test
     @DisplayName("OAuthBearerEntryPoint logs missing vs failed bearer challenge without Authorization header")
     void entryPointLogsChallengeReasonOnly(CapturedLog log) {
@@ -148,6 +152,7 @@ class McpRejectionLoggingTest {
         assertThat(messages).noneMatch(msg -> msg.contains("top-secret-raw-token-value"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6896")
     @Test
     @DisplayName("OAuthTokenController logs rejected token requests without secrets or tokens")
     void tokenControllerLogsRejectionWithoutSecrets(CapturedLog log) {
@@ -174,6 +179,7 @@ class McpRejectionLoggingTest {
                 || msg.contains("secret-client-credential-67890"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6897")
     @Test
     @DisplayName("BoundedStreamableServerTransportProvider logs 404 session rejection without raw session ID")
     void transportLogsSessionNotFoundWithoutSessionId(CapturedLog log) throws Exception {

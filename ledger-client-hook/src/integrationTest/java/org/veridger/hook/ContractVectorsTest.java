@@ -121,6 +121,7 @@ class ContractVectorsTest {
         assertThat(expected).hasSize(49);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9792")
     @Test
     @DisplayName("HK-043 the tool lists that the hook tests write out are the write, read, and attachment tool vectors, each as a set")
     void theWrittenOutToolListsAreTheVectors() {

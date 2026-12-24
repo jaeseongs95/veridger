@@ -27,6 +27,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
@@ -112,6 +113,7 @@ class AliasProjectKeysMigrationTest {
         assertThat(state()).as("nothing is changed and no attempt is recorded").isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9838")
     @Test
     @DisplayName("an alias whose old or new case is of another project stops the upgrade before the file, with the number of such aliases")
     void anAliasOfAnotherProjectStopsTheUpgrade() {
@@ -122,6 +124,7 @@ class AliasProjectKeysMigrationTest {
         assertRefused("test_case_alias.case_other_project=2", "2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9839")
     @ParameterizedTest
     @ValueSource(ints = {0x20, 0x09, 0x1F, 0xA0, 0x034F, 0x115F, 0x1160, 0x2007, 0x2800, 0x3000, 0x3164, 0xFFA0})
     @DisplayName("a kind, title or purpose of nothing but characters that show nothing stops the upgrade before the file, with the number of such cases")
@@ -135,6 +138,7 @@ class AliasProjectKeysMigrationTest {
         assertRefused("test_case.blank_text=3", "3");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9840")
     @Test
     @DisplayName("both kinds of rows are named together, with the sum of the rows")
     void bothChecksAreNamed() {
@@ -144,6 +148,7 @@ class AliasProjectKeysMigrationTest {
         assertRefused("test_case_alias.case_other_project=1, test_case.blank_text=1", "2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9841")
     @Test
     @DisplayName("a row that another transaction has written and not committed when the upgrade starts is waited for and refused by the check, not missed by it")
     void aRowWrittenWhileTheUpgradeStartsIsChecked() {
@@ -160,6 +165,7 @@ class AliasProjectKeysMigrationTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9842")
     @Test
     @DisplayName("a ledger without such rows is upgraded with its rows, and the database then refuses an alias to a case of another project and a blank text")
     void theUpgradedDatabaseRefusesTheRowsItself(@TempDir Path files) {
@@ -186,6 +192,7 @@ class AliasProjectKeysMigrationTest {
         testCase("b", 5, "UNIT", "\u00A0x", "a purpose");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9843")
     @Test
     @DisplayName("the pattern of the check is the one of the constraint, and it matches each character that the application strips from the edges of a text and no other")
     void theBlanksOfTheDatabaseAreThoseOfTheApplication() {

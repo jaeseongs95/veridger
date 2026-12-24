@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -52,6 +53,7 @@ class ReleaseSignatureVerifierTest {
         return new ReleaseSignatureVerifier(ascii(resource("signer.pub")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7117")
     @Test
     @DisplayName("SIG-01 a signature that ssh-keygen made with the pinned key, in the release namespace, verifies (SHA-512 and SHA-256)")
     void sig01_signaturesOfOpenSshVerify() throws IOException {
@@ -66,6 +68,7 @@ class ReleaseSignatureVerifierTest {
         assertThatCode(() -> verifier.verify(sums, crlf)).doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7118")
     @Test
     @DisplayName("SIG-02 a manifest that changed by one byte, or that lost its end of line, is refused")
     void sig02_changedManifestIsRefused() throws IOException {
@@ -82,6 +85,7 @@ class ReleaseSignatureVerifierTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7119")
     @Test
     @DisplayName("SIG-03 a signature of another key or of another namespace is refused, although it is a valid signature of the manifest")
     void sig03_anotherKeyOrNamespaceIsRefused() throws IOException {
@@ -103,6 +107,7 @@ class ReleaseSignatureVerifierTest {
         assertThatThrownBy(() -> release.verify(sums, validSignature)).isInstanceOf(IOException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7120")
     @Test
     @DisplayName("SIG-04 a missing, empty, oversized or unarmored signature file is refused")
     void sig04_missingOrMalformedFileIsRefused() throws IOException {
@@ -121,6 +126,7 @@ class ReleaseSignatureVerifierTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7121")
     @Test
     @DisplayName("SIG-05 a signature whose key, namespace or hash field is wrong, or that has data after it, is refused (made with a test key)")
     void sig05_wrongFieldsAreRefused() {
@@ -173,6 +179,7 @@ class ReleaseSignatureVerifierTest {
                 .hasMessage("release signature " + reason);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7122")
     @Test
     @DisplayName("SIG-06 the pinned key is the release key (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk) and only an ssh-ed25519 key is accepted as a key")
     void sig06_pinnedKeyAndKeyFormat() throws Exception {
@@ -197,6 +204,7 @@ class ReleaseSignatureVerifierTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7123")
     @Test
     @DisplayName("SIG-07 keys of both parities of x (the sign bit of the encoded point) verify")
     void sig07_bothPointParities() {
@@ -214,6 +222,7 @@ class ReleaseSignatureVerifierTest {
         assertThat(odd && even).as("keys of both parities were tried").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7124")
     @Test
     @DisplayName("SIG-08 an armor with blank lines and indented lines still verifies; a space inside a line, a length of 0x7FFFFFFF, and a key of 31 or 33 bytes are refused")
     void sig08_armorLengthAndKeyEdges() throws Exception {
@@ -250,6 +259,7 @@ class ReleaseSignatureVerifierTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7125")
     @Test
     @DisplayName("SIG-09 the first line of the signed manifest binds it to one release: the expected tag passes (also with CR LF), another tag, no line, a changed line and a missing manifest are refused")
     void sig09_manifestNamesItsRelease() {

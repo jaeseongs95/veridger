@@ -18,6 +18,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.WriteGate;
@@ -63,6 +64,7 @@ class UserTextInputTest {
         return new SaveCommand("op", "issue", id, 0L, null, REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7811")
     @Test
     @DisplayName("the id of a save is left out when it shows nothing, and an id with a control character is refused")
     void idOfASave() {
@@ -73,6 +75,7 @@ class UserTextInputTest {
         assertThatThrownBy(save("\t")::explicitId).satisfies(refusal("id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7812")
     @Test
     @DisplayName("the specifications of a new case are named by visible ids: a blank filler is a missing id, a control character is refused")
     void specificationsOfACase() {
@@ -83,6 +86,7 @@ class UserTextInputTest {
                 .satisfies(refusal("spec_ids[0]", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7813")
     @Test
     @DisplayName("the merge target of a transition and the time of a case are left out when they show nothing and refused with a control character")
     void optionalFieldsOfATransitionAndACase() {
@@ -108,6 +112,7 @@ class UserTextInputTest {
         return new RecordCaseCommand("op", "P-I-0001", "seen", REASON, null, null, observedAt);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7814")
     @Test
     @DisplayName("a control character at the edge of the rule id of a check item is refused and not trimmed away")
     void ruleIdOfACheckItem() {
@@ -121,6 +126,7 @@ class UserTextInputTest {
                 .satisfies(refusal("items[0].rule_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0007"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7815")
     @Test
     @DisplayName("the console hands the texts of a test case on as they were typed, so that the save refuses a control character at an edge; a reason that shows nothing is the reason of the console")
     void consoleKeepsTheTypedTexts() {

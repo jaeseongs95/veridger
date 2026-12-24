@@ -109,6 +109,7 @@ class TestCaseRepositoryTest {
                 .containsExactly(Map.entry(firstRefHash, first));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9971")
     @Test
     @DisplayName("the active cases of a project are listed in case order")
     void activeCases() {
@@ -137,6 +138,7 @@ class TestCaseRepositoryTest {
         assertThat(read.version()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9972")
     @Test
     @DisplayName("a case is not changed through another project, also with its own id and version")
     void aCaseIsChangedInItsProjectOnly() {
@@ -150,6 +152,7 @@ class TestCaseRepositoryTest {
         assertThat(catalog.findCase(stored.id())).contains(stored);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9973")
     @Test
     @DisplayName("a case is stored with its inputs, postconditions and environment")
     void aCaseIsStoredWhole() {
@@ -161,6 +164,7 @@ class TestCaseRepositoryTest {
         assertThat(catalog.findCase(id)).contains(stored);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9974")
     @Test
     @DisplayName("several cases are found by their numbers in one project: a case of another project is left out like an unknown number")
     void casesOfOneProject() {
@@ -174,6 +178,7 @@ class TestCaseRepositoryTest {
         assertThat(catalog.casesOfProject(project, List.of())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9975")
     @Test
     @DisplayName("the cases that no test checks are paged in case order, in the whole project or in one milestone")
     void casesWithoutATest() {
@@ -194,6 +199,7 @@ class TestCaseRepositoryTest {
         return new CaseFilter(milestoneId, null, TestCaseState.ACTIVE, null, null, true, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9976")
     @Test
     @DisplayName("the cases that check a specification are paged, and a text is looked for in the id, title and purpose only")
     void casesOfASpecificationAndByText() {
@@ -257,6 +263,7 @@ class TestCaseRepositoryTest {
         assertThat(byCase.get(stored.get(1).id())).extracting(CaseMilestone::milestoneId).containsExactly(milestone);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9977")
     @Test
     @DisplayName("a case is unlinked from a milestone once; the other cases and the other milestone keep their links")
     void aCaseIsUnlinked() {
@@ -270,6 +277,7 @@ class TestCaseRepositoryTest {
         assertThat(catalog.milestoneLinks(project, later)).containsOnlyKeys(stored.get(0).id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9978")
     @Test
     @DisplayName("a rename alias is recorded once per old case: an old case that has one keeps it, the count is of the new ones, and the aliases are one insert that skips a taken key with no read before it")
     void aliasesAreRecordedOnce() {

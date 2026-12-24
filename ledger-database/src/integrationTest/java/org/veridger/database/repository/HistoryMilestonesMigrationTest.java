@@ -21,6 +21,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
@@ -188,6 +189,7 @@ class HistoryMilestonesMigrationTest {
         return found;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9853")
     @Test
     @DisplayName("a row without an owner or a project gets the ones that it or the row it corrects recorded, and a key that two records could own stays without")
     void theOwnersAndProjects() {
@@ -221,6 +223,7 @@ class HistoryMilestonesMigrationTest {
         assertThat(ownerAndProject(bare)).isEqualTo("PA-I-1 a");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9854")
     @Test
     @DisplayName("a row has the milestones that its record was linked to at that time, by the names of that time, and so have the rows of its cases and links")
     void theMilestonesOfThatTime() {
@@ -247,6 +250,7 @@ class HistoryMilestonesMigrationTest {
                 last, List.of("two")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9855")
     @Test
     @DisplayName("the rows of the write that created a record in a milestone are of it from the first, and a name that the owner's audit alone changed is followed")
     void theOperationAndTheAuditedRename() {
@@ -265,6 +269,7 @@ class HistoryMilestonesMigrationTest {
         assertThat(milestones()).isEqualTo(Map.of(create, List.of("1.0"), link, List.of("1.0"), later, List.of("one")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9856")
     @Test
     @DisplayName("a link whose end or start the history does not tell is of the rows that name it alone, and a name that no milestone had is of none")
     void whatIsNotRecordedIsNotGuessed() {
@@ -284,6 +289,7 @@ class HistoryMilestonesMigrationTest {
         assertThat(milestones()).isEqualTo(Map.of(started, List.of("1.0"), ended, List.of("2.0")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9857")
     @Test
     @DisplayName("a row that another transaction has not committed when the upgrade starts is waited for and gets its milestones")
     void aRowWrittenWhileTheUpgradeStarts() throws Exception {
@@ -299,6 +305,7 @@ class HistoryMilestonesMigrationTest {
         assertThat(milestones()).isEqualTo(Map.of(lastId, List.of("1.0")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9858")
     @Test
     @DisplayName("the rows of a verification record have the milestones that its targets were linked to at that time, and one whose targets are not known has none")
     void theRowsOfVerifications() {
@@ -340,6 +347,7 @@ class HistoryMilestonesMigrationTest {
                 .param("key", verification + "|" + id).param("verification", verification).param("target", id).update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9941")
     @Test
     @DisplayName("a row of a run, of a waiver and of a case link is of that one milestone, another row of a case of all it is linked to")
     void theRowsOfTests() {

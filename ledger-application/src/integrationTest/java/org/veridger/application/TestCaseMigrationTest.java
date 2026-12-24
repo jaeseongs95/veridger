@@ -11,6 +11,7 @@ import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.read.TestReadService.CaseRow;
@@ -87,6 +88,7 @@ class TestCaseMigrationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9904")
     @Test
     @DisplayName("the cases to move are the active ones that have a test name of an earlier release")
     void theCasesToMove(Scenario s) {
@@ -103,6 +105,7 @@ class TestCaseMigrationTest {
         Expect.fails(() -> s.bean(TestCaseMigration.class).migrationCases("no-such-project"), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9905")
     @Test
     @DisplayName("a new number takes the content, the test name, the specifications, the open milestones, the scopes and the standing waiver; the old number is retired, points to the new one and keeps the closed milestone")
     void whatTheNewNumberTakesOver(Scenario s) {
@@ -161,6 +164,7 @@ class TestCaseMigrationTest {
         assertThat(retired.tags()).as("the old number keeps them").isEqualTo(before.tags());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9906")
     @Test
     @DisplayName("the new numbers follow the order of the request in each kind, and the history has the rows case by case: each row is of the milestones that its case had when it was changed")
     void theOrderOfTheNumbersAndTheHistory(Scenario s) {
@@ -204,6 +208,7 @@ class TestCaseMigrationTest {
         return s.ctx().spy().statements();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9907")
     @Test
     @DisplayName("the statements of a renumbering do not follow the number of its cases: the numbers of the cases and of the history are taken once")
     void statementsDoNotFollowTheCases(Scenario s) {
@@ -220,6 +225,7 @@ class TestCaseMigrationTest {
         assertThat(ofSix).hasSameSizeAs(ofTwo);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9908")
     @Test
     @DisplayName("the same request again, and a case that has the kind already, change nothing and answer with the cases as they are")
     void theSameRequestAgain(Scenario s) {
@@ -233,6 +239,7 @@ class TestCaseMigrationTest {
         assertThat(State.of(s)).isEqualTo(done);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9909")
     @Test
     @DisplayName("two requests at the same time give each case one new number")
     void twoRequestsAtOnce(Scenario s) {
@@ -250,6 +257,7 @@ class TestCaseMigrationTest {
         assertThat(s.testCaseCountInProject()).isEqualTo(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9910")
     @Test
     @DisplayName("one request that cannot be carried out refuses all of them: a case of another project, one that is retired or listed twice, a kind that is not active")
     void allOrNothing(Scenario s) {

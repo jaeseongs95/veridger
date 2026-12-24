@@ -181,6 +181,7 @@ class BatchLockPlannerEdgeTest {
         assertThat(buffer.isAuthorized(new Target(project, Scope.DELIVERABLE_EDIT))).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10026")
     @Test
     @DisplayName("Planner ends the batch as NOT_FOUND, before any op writes, when an op names a milestone id that the project does not have: a test summary that cannot be pinned is no pin")
     void plannerRefusesAMilestoneIdThatDoesNotExist(Scenario s) {
@@ -211,6 +212,7 @@ class BatchLockPlannerEdgeTest {
                         new BatchOpInput.MilestoneItems(null, null, List.of(s.taskId(1))), null, null, null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10027")
     @Test
     @DisplayName("An op without its grant is refused with the same answer whether the milestone it names exists or not, and the planner pins nothing for it")
     void anOpWithoutItsGrantDoesNotTellWhetherItsMilestoneExists(Scenario s) {
@@ -239,6 +241,7 @@ class BatchLockPlannerEdgeTest {
                 () -> s.bean(BatchService.class).batch(Scenario.NOGRANT, Scenario.uuid(), List.of(op)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10028")
     @Test
     @DisplayName("An op of a granted project next to an op of a project without a grant pins only the milestone of the granted project")
     void plannerPinsOnlyTheMilestonesOfGrantedProjects(Scenario s) {
@@ -259,6 +262,7 @@ class BatchLockPlannerEdgeTest {
         org.mockito.Mockito.verifyNoMoreInteractions(pin);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10029")
     @Test
     @DisplayName("A milestone that an op renames is pinned in canonical order with the others, although a later op names it by the new name that no milestone has yet")
     void plannerPinsARenamedMilestoneInCanonicalOrder(Scenario s) {
@@ -284,6 +288,7 @@ class BatchLockPlannerEdgeTest {
         order.verifyNoMoreInteractions();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10030")
     @Test
     @DisplayName("The milestone in which an op creates a task is pinned when a later op scopes a task without naming a milestone")
     void plannerPinsTheMilestoneOfACreatedTaskThatALaterOpScopes(Scenario s) {

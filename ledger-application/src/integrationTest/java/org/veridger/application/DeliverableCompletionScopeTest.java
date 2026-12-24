@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -89,6 +90,7 @@ class DeliverableCompletionScopeTest {
                 .isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9604")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("mark_done with the permission for deliverables alone is refused for the missing update permission, and writes nothing")
@@ -105,6 +107,7 @@ class DeliverableCompletionScopeTest {
                 .isEqualTo(completed(kind));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9605")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("a batch refuses the same completion for the same missing permission, and makes it with both permissions")
@@ -123,6 +126,7 @@ class DeliverableCompletionScopeTest {
         assertThat(s.stateOf(kind, id)).isEqualTo(completed(kind));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9606")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("without mark_done a deliverable is recorded with its own permission, alone and in a batch, and neither the state nor the owner changes")
@@ -152,6 +156,7 @@ class DeliverableCompletionScopeTest {
         return owner == null ? null : owner.value();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9607")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the stored answer of a completion is given again only while the session holds the update permission; that of a record alone does not need it")
@@ -171,6 +176,7 @@ class DeliverableCompletionScopeTest {
         assertThat(deliverables(s, id)).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9608")
     @Test
     @DisplayName("a second deliverable on a completed issue leaves its owner, who completed it")
     void theOwnerStaysAfterTheCompletion(Scenario s) {

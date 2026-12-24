@@ -27,6 +27,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.support.CliExtension;
@@ -129,6 +130,7 @@ class TestsMigrateDatabaseTest {
         Files.writeString(file, content, StandardCharsets.UTF_8);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9742")
     @Test
     @DisplayName("the exported file goes into plan and the request of plan into renumber as they are; the sources end up with the numbers "
             + "of their kinds, and only export and renumber are given a database")
@@ -189,6 +191,7 @@ class TestsMigrateDatabaseTest {
                 "--kind=src/test/**=UNIT", "--kind=src/integrationTest/**=INT", "--out=" + root.resolve(out)).exitCode()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9743")
     @Test
     @DisplayName("a renumber whose result was lost is sent again: the case keeps the one new number, and the result is the same as an export")
     void aLostResult(Cli cli) throws Exception {
@@ -206,6 +209,7 @@ class TestsMigrateDatabaseTest {
         assertThat(again).hasSameTextualContentAs(export(cli, "exported.json"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9744")
     @ParameterizedTest(name = "{0} {1}")
     @ValueSource(strings = { "SHOP-TC-UNIT-0099 INT", "SHOP-TC-UNIT-0004 INT", "SHOP-TC-UNIT-0001 NOKIND", "SHOP-TC-UNIT-0002 E2E" })
     @DisplayName("when one case of a request is refused (unknown, retired, without a known kind, listed twice), no case is renumbered "
@@ -225,6 +229,7 @@ class TestsMigrateDatabaseTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9919")
     @Test
     @DisplayName("a result file that exists or whose folder is missing, and a folder that takes no new file, stop renumber before a number changes")
     void aResultThatCannotBeWritten(Cli cli) throws Exception {
@@ -257,6 +262,7 @@ class TestsMigrateDatabaseTest {
         view.setAcl(acl);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9920")
     @Test
     @DisplayName("a project that does not exist, and a file of another step given to renumber, are refused without a result file")
     void refusedInput(Cli cli) {
@@ -267,6 +273,7 @@ class TestsMigrateDatabaseTest {
         assertThat(out).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9921")
     @ParameterizedTest
     @ValueSource(strings = { "export --project=shop --out=a.json --cases=b.json", "renumber a.json --out=b.json --project=shop",
             "plan . --out=a.json --project=shop", "apply a.json --out=b.json", "import a.json --out=b.json" })

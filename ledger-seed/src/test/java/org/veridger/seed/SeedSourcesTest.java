@@ -95,6 +95,7 @@ class SeedSourcesTest {
                 Arguments.of(HEADER + "\n" + GOOD + "\n\n" + GOOD, 4, "twice"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7138")
     @Test
     @DisplayName("the lengths of the seed count characters (code points): a name of 200 and a description of 500 characters "
             + "outside the basic plane are accepted, one more is refused")
@@ -109,6 +110,7 @@ class SeedSourcesTest {
         assertThat(defaults("instance-name=" + astral.repeat(200))).containsEntry("instance-name", astral.repeat(200));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7139")
     @Test
     @DisplayName("the texts of the seed are read in Unicode NFC, as the ledger stores its texts, and their lengths are counted after it")
     void textsAreReadInNfc() {

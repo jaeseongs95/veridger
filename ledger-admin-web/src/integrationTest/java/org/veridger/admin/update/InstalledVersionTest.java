@@ -51,6 +51,7 @@ class InstalledVersionTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9791")
     @Test
     void releaseNeedsAMigrationOnlyWhenItsSignedManifestRequiresMoreThanTheInstalledSchema() throws Exception {
         URI base = URI.create("https://example.test/dl/");

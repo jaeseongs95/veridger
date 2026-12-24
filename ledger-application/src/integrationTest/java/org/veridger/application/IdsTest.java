@@ -110,6 +110,7 @@ class IdsTest {
                 TransitionCode.PROJECT_MOVE_FORBIDDEN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9874")
     @ParameterizedTest
     @ValueSource(strings = {"task", "spec"})
     @DisplayName("SVC-IDS-16: a completed task or spec does not move to another project; after it is reopened it does")
@@ -394,6 +395,7 @@ class IdsTest {
                 s.create("task", s.code() + "-T|PIPE", s.taskFields("pipe"))).id()).isEqualTo(s.code() + "-T|PIPE");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9875")
     @Test
     @DisplayName("SVC-IDS-07: an issued task id that a task holds (the counter is behind its records) is INTEGRITY_VIOLATION: no number is skipped, nothing is written and the counter stays")
     void ids07_issuedTaskIdThatExistsIsAnIntegrityFailure(Scenario s) {
@@ -417,6 +419,7 @@ class IdsTest {
         assertThat(Expect.outcome(() -> s.newTask("again"))).contains(InfrastructureCode.INTEGRITY_VIOLATION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9876")
     @Test
     @DisplayName("SVC-IDS-15: a counter lowered below its records (a restore without the counters) refuses each issued issue, spec and task id that a record holds; nothing is written")
     void ids15_counterBehindItsRecords(Scenario s) {

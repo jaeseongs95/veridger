@@ -94,6 +94,7 @@ class GrantAndDeliverableEdgeTest {
         verify(grants, never()).deleteSession(anyString(), anyLong(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7601")
     @Test
     @DisplayName("FUP-27: a narrowing by permissions asks for the grants of these permissions, in the order of the "
             + "choices")

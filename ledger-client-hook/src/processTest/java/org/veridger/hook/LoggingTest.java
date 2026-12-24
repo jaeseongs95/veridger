@@ -63,6 +63,7 @@ class LoggingTest {
         assertThat(run.stderr()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1466")
     @Test
     @DisplayName("HK-052 a level variable whose value is not a log level (LOGGING_LEVEL_ORG_VERIDGER_HOOK=VERBOSE) stops the start of the resident program: the word start fails, and the log file of the state folder names the variable, its value and the accepted levels")
     void invalidLevelStopsTheStart(HookJar jar) throws IOException {

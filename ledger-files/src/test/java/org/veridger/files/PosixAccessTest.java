@@ -99,6 +99,7 @@ class PosixAccessTest {
         assertThat(node.ownerChanges + node.groupChanges + node.permissionChanges).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7236")
     @Test
     @DisplayName("give and restore on a file system without POSIX permissions fail with an IOException that says so, as the ACL access does")
     void aFileSystemWithoutPosixPermissionsIsRefused() {

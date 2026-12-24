@@ -16,6 +16,7 @@ import org.veridger.domain.rule.TestSelector.Candidate;
 @VeridgerKind("UNIT")
 class TestSelectorTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7784")
     @Test
     @DisplayName("a selector matches the whole number, tag or kind of a case, and its text form names the mode, the kind and the pattern")
     void aSelectorMatchesTheWholeText() {

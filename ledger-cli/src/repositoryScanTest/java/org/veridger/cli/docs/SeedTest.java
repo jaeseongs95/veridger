@@ -194,6 +194,7 @@ class SeedTest {
         return text.length() > 60 ? text.substring(0, 60) + "..." : text;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7160")
     @Test
     @DisplayName("SET-006 the seed is packed as its text files, never as a generated binary: no *.mv.db file is in the source tree outside a build directory, and the build of ledger-cli copies src/seed into the jar without a generating step or a database driver")
     void set006_theTextIsPackedAsItIs() throws IOException {
@@ -243,6 +244,7 @@ class SeedTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7161")
     @Test
     @DisplayName("SET-053 the instance name is written only in the seed: the application.properties of the tool, as source and as packed, holds no build token and no literal of it, and the post-processor supplies it")
     void set053_theInstanceNameIsWrittenOnlyInTheSeed() {

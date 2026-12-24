@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
 import org.veridger.hookclient.HookAnswer;
@@ -29,6 +30,7 @@ class CallHandlerMemoryTest {
 
     private static final long MIB = 1024L * 1024L;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9800")
     @Test
     @DisplayName("the declared length is read only as a plain decimal number: a sign, a blank inside or other text is no length")
     void theDeclaredLengthIsAPlainNumber() {
@@ -43,6 +45,7 @@ class CallHandlerMemoryTest {
         assertThat(CallHandler.declaredLength("9".repeat(30))).isEqualTo(Long.MAX_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9801")
     @Test
     @DisplayName("a call whose share is not free within the wait is answered as busy (exit 2, a message) without its body being read, and is answered when the share is free")
     void aCallBeyondTheBudgetIsAnsweredAsBusy() throws Exception {

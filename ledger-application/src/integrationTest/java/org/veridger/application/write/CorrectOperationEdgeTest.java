@@ -249,6 +249,7 @@ class CorrectOperationEdgeTest {
                 ValidationReason.ISSUE_ID_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10035")
     @Test
     @DisplayName("SPEC_TASK and CRITERION_LINK keys are read from owner_key or a single |, refused otherwise, never probed")
     void specTaskAndCriterionLinkKeysAreReadOrRefused(Scenario s) {

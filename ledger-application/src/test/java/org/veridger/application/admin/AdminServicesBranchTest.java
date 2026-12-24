@@ -92,6 +92,7 @@ class AdminServicesBranchTest {
     private static final ProjectId PROJECT = ProjectId.of("p1");
     private static final OwnerIdentity OWNER = TestOwners.OWNER;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7596")
     @Test
     @DisplayName("GrantService handles session creation races, grant duplicate races, new terms, and concurrent revocations")
     void grantServiceWriteBranches() {

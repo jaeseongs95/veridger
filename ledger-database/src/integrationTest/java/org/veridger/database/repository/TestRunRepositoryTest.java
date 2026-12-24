@@ -167,6 +167,7 @@ class TestRunRepositoryTest {
         return ctx.tx(() -> runs.addShard(run.id(), shard(number), List.of(results), "ci:1", T0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9983")
     @Test
     @DisplayName("a second file of a run is merged into its results: the graver outcome decides, the parts are joined and counted, "
             + "and a case of the first file alone stays")
@@ -192,6 +193,7 @@ class TestRunRepositoryTest {
                 .as("a method that gave one result needs no part").isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9984")
     @Test
     @DisplayName("a file that is sent again is not merged again, and the same part in two files counts once")
     void aResentFileIsNotMerged() {
@@ -208,6 +210,7 @@ class TestRunRepositoryTest {
         assertThat(runs.shards(run.id())).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9985")
     @Test
     @DisplayName("a merged result keeps the 200 gravest parts and the number of all of them, and a result of an earlier release is merged as one part")
     void theGravestPartsAreStored() {
@@ -227,6 +230,7 @@ class TestRunRepositoryTest {
         assertThat(stored.parts()).extracting(TestResultPart::outcome).as("the skipped one is cut first").doesNotContain(TestOutcome.SKIP);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9986")
     @Test
     @DisplayName("a run that is no longer open takes no file, and nothing of the file is stored")
     void aSealedRunTakesNoFile() {
@@ -239,6 +243,7 @@ class TestRunRepositoryTest {
         assertThat(runs.resultsAmong(run.id(), cases)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9987")
     @Test
     @DisplayName("files of one run that arrive at the same time give the result that they give one after the other")
     void filesAtTheSameTime() {
@@ -326,6 +331,7 @@ class TestRunRepositoryTest {
         return run;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9988")
     @ParameterizedTest
     @EnumSource(value = TestRunSource.class, names = {"LOCAL", "CI"})
     @DisplayName("a run replaces the states of its own cases and adds the missing ones; a result published before the state of a case, or together with it, does not replace it")
@@ -347,6 +353,7 @@ class TestRunRepositoryTest {
                 .containsEntry("publish_seq", 4L));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9989")
     @ParameterizedTest
     @EnumSource(value = TestRunSource.class, names = {"LOCAL", "CI"})
     @DisplayName("a case that is no longer linked to the milestone gets no state from a run that has a result of it, and one that is left over stays as it is")
@@ -365,6 +372,7 @@ class TestRunRepositoryTest {
         assertThat(stateOf(cases.get(2))).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9990")
     @Test
     @DisplayName("a run of CI moves the latest result of a case and leaves its latest result outside CI; a run outside CI moves both")
     void aCiRunLeavesTheResultOutsideCi() {
@@ -388,6 +396,7 @@ class TestRunRepositoryTest {
                 .containsEntry("non_ci_publish_seq", 3L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9991")
     @Test
     @DisplayName("the latest state of a case leaves a milestone; the other cases and the other milestone keep theirs")
     void aCaseStateIsDeleted() {

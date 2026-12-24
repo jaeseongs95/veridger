@@ -199,6 +199,7 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7094")
     @Test
     @DisplayName("a file of another account that takes the path of the new key file, before it is written or before it is moved, neither gets the key nor becomes the key file")
     void anotherFileIsNeverTheKeyFile() throws IOException {
@@ -304,6 +305,7 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7095")
     @Test
     @DisplayName("a key directory whose path steps back over a directory link is OAUTH_KEY_STORAGE_UNSAFE, and no key is made on either "
             + "side of the link")

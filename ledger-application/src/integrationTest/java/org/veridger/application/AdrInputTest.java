@@ -84,6 +84,7 @@ class AdrInputTest {
                 new Cmd(null, null, s.projectId(), ACCEPTED_TITLE, null, "ACCEPTED", null, null, null).command());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9570")
     @Test
     @DisplayName("an id of a decision record call that shows nothing is a missing one, and one with a control character is refused")
     void idsFollowTheRuleOfVisibleText(Scenario s) {
@@ -165,6 +166,7 @@ class AdrInputTest {
         assertThat(missing.code()).isEqualTo(LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9571")
     @Test
     @DisplayName("ADR-42: a number the counter of the project would issue again (a record written with it before) is INTEGRITY_VIOLATION: no number is skipped, nothing is written and the counter stays")
     void aTakenNumberIsAnIntegrityFailure(Scenario s) {

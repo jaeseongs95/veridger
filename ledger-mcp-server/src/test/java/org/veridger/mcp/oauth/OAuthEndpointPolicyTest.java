@@ -176,6 +176,7 @@ class OAuthEndpointPolicyTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("authorization-url");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6900")
     @Test
     @DisplayName("OAS-26: with OAuth on in the configuration but OFF in the runtime settings, the state is OFF and no registration endpoint is advertised, even with dynamic registration on")
     void runtimeOffClosesTheEndpoints() {

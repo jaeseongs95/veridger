@@ -313,6 +313,7 @@ class DatabaseAuditRegressionTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9845")
     @Test
     @DisplayName("for every kind of an issue, a task and a specification the filtered list, its pages, its count and the attention list have the same rows: those of the kind alone, in the milestone when one is given, and none where the project has none")
     void filteredListsCountsAndTheAttentionListAgreeForEveryKind() {
@@ -384,6 +385,7 @@ class DatabaseAuditRegressionTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9846")
     @Test
     @DisplayName("the list of issues, its pages and its count have the rows that match every given condition: with no condition, with each one, with each two and with all of them")
     void issueListsAndCountsMatchEveryCombinationOfConditions() {
@@ -445,6 +447,7 @@ class DatabaseAuditRegressionTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9847")
     @Test
     @DisplayName("the list of tasks, its pages and its count have the rows that match every given condition: with no condition, with each one, with each two and with all of them")
     void taskListsAndCountsMatchEveryCombinationOfConditions() {

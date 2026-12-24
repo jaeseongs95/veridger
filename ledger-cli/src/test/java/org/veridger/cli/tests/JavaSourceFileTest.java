@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.tests.JavaSourceFile.Annotation;
 import org.veridger.cli.tests.JavaSourceFile.Method;
@@ -42,6 +43,7 @@ class JavaSourceFileTest {
         return Objects.requireNonNull(method.annotation("A")).valuesOf("value");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7536")
     @Test
     @DisplayName("the places of an annotation and of a declaration are those of the text, also after a byte order mark and with CRLF")
     void placesAreThoseOfTheText() {
@@ -72,6 +74,7 @@ class JavaSourceFileTest {
         return source.substring(span.start(), span.end());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7537")
     @Test
     @DisplayName("types nest in classes, interfaces, enums, records and annotation types, and members of every form are told apart")
     void typesAndMembers() {
@@ -118,6 +121,7 @@ class JavaSourceFileTest {
                 .containsExactly("open()");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7538")
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
             java.util.List<String> items, int[] counts, String... rest | List, int[], String[]
@@ -134,6 +138,7 @@ class JavaSourceFileTest {
                 + ") {} } }")).containsExactly("C$In.m(" + expected + ")");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7539")
     @Test
     @DisplayName("a value is a literal, a constant of the file, or both joined; what only a compiler can tell has no text")
     void valuesOfAnnotations() {
@@ -160,6 +165,7 @@ class JavaSourceFileTest {
                 List.of("\"// no /* comment */\"", "// no /* comment */"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7540")
     @ParameterizedTest
     @MethodSource("literals")
     @DisplayName("the text of a literal is its value: escapes, Unicode escapes and the indentation of a text block are resolved")
@@ -167,12 +173,14 @@ class JavaSourceFileTest {
         assertThat(valuesOfA("@A(" + literal.getFirst() + ")", "")).extracting(Value::text).containsExactly(literal.get(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7541")
     @Test
     @DisplayName("a literal with an escape that Java does not have has no text")
     void wrongEscapesHaveNoText() {
         assertThat(valuesOfA("@A(\"\\q\")", "")).extracting(Value::text).containsOnlyNulls();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7542")
     @ParameterizedTest
     @ValueSource(strings = {"", "class", "class C", "class C extends", "class C<T {", "class Bad(int a; { }", "}}}", ")]}(",
             "class C { @", "class C { @Test(", "class C { @Test({\"a\") void m() {} }", "class C { void m(", "class C { void m() throws",
@@ -185,6 +193,7 @@ class JavaSourceFileTest {
                 .doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7543")
     @Test
     @DisplayName("types and brackets nest as deep as a file can hold them")
     void deepNesting() {

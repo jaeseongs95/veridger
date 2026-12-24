@@ -215,6 +215,7 @@ class HostKeyFileTest {
         assertThat(parseReason(new byte[] {(byte) 0xC3, (byte) 0x28, '\n', '\n', '\n'})).isEqualTo(Reason.CORRUPT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6967")
     @Test
     @DisplayName("HK-045 a private key in another encoding than the one this file writes is CORRUPT, though the JDK would read it: "
             + "the length of its sequence in the long form, or text around it")

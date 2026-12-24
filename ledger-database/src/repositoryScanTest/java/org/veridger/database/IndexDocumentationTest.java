@@ -20,6 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
@@ -63,6 +64,7 @@ class IndexDocumentationTest {
         return CODE.matcher(cell).results().map(name -> name.group(1)).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7552")
     @ParameterizedTest
     @ValueSource(strings = {"database-indexes.md", "database-indexes.ko.md"})
     @DisplayName("each ordinary index of the schema has one row in the documentation, with its table, a purpose, queries that exist and columns that the index has, and no other index has one")

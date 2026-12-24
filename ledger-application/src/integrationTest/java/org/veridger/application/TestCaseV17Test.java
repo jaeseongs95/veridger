@@ -379,6 +379,7 @@ class TestCaseV17Test {
         assertThat(created.id()).isEqualTo(s.code() + "-TC-" + customKind + "-0001");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9916")
     @Test
     @DisplayName("V17-06: Cross-milestone selector mutation protection, control-char guards, the bounds of a saved case, console link guards and the filter of active milestones")
     void selectorMutationAntiGamingAndEdgeHardening(Scenario s) {
@@ -528,6 +529,7 @@ class TestCaseV17Test {
         assertThat(standings.of(s.projectId(), ms2Id).get(closedCase.id())).isEqualTo(TestStanding.FAIL);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9917")
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = MilestoneStatus.class, names = {"CLOSED", "ARCHIVED"})
     @DisplayName("a closed or archived milestone refuses to let a case go, to have it retired and to take its results, alone, in a batch and from CI; its links and its summary stay")
@@ -566,6 +568,7 @@ class TestCaseV17Test {
         assertThat(summaryVersion(s, ms1Id)).isEqualTo(summary);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9918")
     @Test
     @DisplayName("results name only cases that are on in the milestone: a case that is switched off there, one without a link to it and one of another project are refused at their place, and no run is written")
     void resultsOfACaseThatIsNotOnInTheMilestoneAreRefused(Scenario s) {
@@ -597,6 +600,7 @@ class TestCaseV17Test {
                 List.of(new TestInput("cap::c1", "UNIT", null, null, null, null)), null, Scenario.REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9996")
     @Test
     @DisplayName("V17-08: test_sync caps target milestones at 50 and list receipts are canonicalized unambiguously; tags are kept, cleared or replaced, a disabled link may be taken out, and a missing summary row heals")
     void syncMilestoneCapAndReceiptCanonicalization(Scenario s) {
@@ -657,6 +661,7 @@ class TestCaseV17Test {
                 null, Scenario.REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9997")
     @Test
     @DisplayName("V17-07b: every way back into the count of a milestone runs the case again (a reactivation in the console or by a save) and ends an approved waiver; a change of tags or of the test that checks the case leaves its result")
     void reactivationPathsResetAndTagChangesKeepTheResult(Scenario s) {
@@ -693,6 +698,7 @@ class TestCaseV17Test {
         assertThat(waiverState(s, waiver)).isEqualTo("EXPIRED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9998")
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = MilestoneStatus.class, names = {"CLOSED", "ARCHIVED"})
     @DisplayName("V17-07c: a retired case that a closed or archived milestone holds disabled is not brought back by a save, alone or together with new tags, nor by a sync")

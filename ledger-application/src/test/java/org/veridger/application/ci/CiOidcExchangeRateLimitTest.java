@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.OidcJwtVerifier.OidcJwsAlgorithm;
 import org.veridger.application.ci.OidcJwtVerifier.ParsedJwt;
@@ -123,6 +124,7 @@ class CiOidcExchangeRateLimitTest {
                 e -> assertThat(e.code()).isEqualTo(code));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7623")
     @Test
     @DisplayName("forged tokens that no policy verifies do not use up the limit of the policy: the next real exchange is issued")
     void forgedTokensDoNotUseUpTheLimit() {
@@ -151,6 +153,7 @@ class CiOidcExchangeRateLimitTest {
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7624")
     @Test
     @DisplayName("the replays of a leaked token, whose jti is used already, do not use up the limit of the policy")
     void replaysOfAUsedJtiDoNotUseUpTheLimit() {
@@ -176,6 +179,7 @@ class CiOidcExchangeRateLimitTest {
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7625")
     @Test
     @DisplayName("the windows of at most MAX_TRACKED_POLICIES policies are kept: another policy waits for the next minute, and no live window is reset")
     void manyPoliciesDoNotResetALiveWindow() {
@@ -207,6 +211,7 @@ class CiOidcExchangeRateLimitTest {
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7626")
     @Test
     @DisplayName("policies that arrive at once share the last free place of the tracked policies: one takes it, the others wait")
     void policiesArrivingAtOnceKeepTheBound() throws Exception {
@@ -242,6 +247,7 @@ class CiOidcExchangeRateLimitTest {
         assertThat(limiter.trackedPolicies()).isEqualTo(CiOidcExchangeService.MAX_TRACKED_POLICIES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7627")
     @Test
     @DisplayName("an exchange that the database fails gives its place back: the whole limit is there once the database answers again")
     void failedExchangesDoNotUseUpTheLimit() {
@@ -269,6 +275,7 @@ class CiOidcExchangeRateLimitTest {
         assertRefused("real", TrustCode.CI_OIDC_RATE_LIMITED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7628")
     @Test
     @DisplayName("copies of one token presented while it is being exchanged hold one place together: another token is still issued")
     void copiesOfOneTokenHoldOnePlace() throws Exception {
@@ -299,6 +306,7 @@ class CiOidcExchangeRateLimitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7629")
     @Test
     @DisplayName("the time of an entry is read in its turn: a call that waits behind another one does not use a time read before it")
     void theTimeIsReadInTurn() throws Exception {
@@ -320,6 +328,7 @@ class CiOidcExchangeRateLimitTest {
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7630")
     @Test
     @DisplayName("a policy paused after the token was verified is passed over: the next policy that verified the token issues the exchange")
     void aPausedPolicyIsPassedOver() {
@@ -334,6 +343,7 @@ class CiOidcExchangeRateLimitTest {
         verify(jtis, never()).consume(eq("tp_paused"), any(), any(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7631")
     @Test
     @DisplayName("a token used under one policy is refused outright: another policy that verifies it does not exchange it again")
     void aUsedTokenIsNotExchangedByTheNextPolicy() {

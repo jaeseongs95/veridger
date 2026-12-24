@@ -265,6 +265,7 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(unknown.parameters().values()).allMatch(value -> value == null || value.isBlank());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9789")
     @Test
     @DisplayName("Session names resolve aliases by generation time and history offset, reading each asked author once when the page carries no sessions")
     void sessionNamesCoversLazyLoadingTimeAndHistory() {

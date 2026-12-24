@@ -63,6 +63,7 @@ class McpSessionlessRequestTest {
         assertThat(ServletSessions.created(context)).as("servlet sessions made by the refused requests").isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9658")
     @Test
     @DisplayName("RES-06: with OAuth off, an MCP session of the static bearer token (initialize, tools/list, and the SDK client with its listening SSE stream and a tool call) works with its Mcp-Session-Id and makes no servlet session and no cookie")
     void anAuthenticatedMcpSessionMakesNoServletSession(RawHttp http, Scenario scenario) {

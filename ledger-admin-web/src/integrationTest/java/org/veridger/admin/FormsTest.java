@@ -350,6 +350,7 @@ class FormsTest {
                 .andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9524")
     @Test
     @DisplayName("a browser refused by a filter before the dispatcher gets an HTML page with the status and the code and a "
             + "back button, never the raw problem; text/html with q=0 is not a browser and keeps the problem")

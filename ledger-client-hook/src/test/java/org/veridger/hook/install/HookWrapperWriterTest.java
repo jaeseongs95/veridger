@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.install.HookWrapperWriter.WrapperKind;
 
@@ -21,6 +22,7 @@ class HookWrapperWriterTest {
     @TempDir
     Path temp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6949")
     @Test
     @DisplayName("renders POSIX wrapper with single-quoted shell words for spaces, apostrophes, and dollar signs")
     void rendersPosixWrapper() {
@@ -36,6 +38,7 @@ class HookWrapperWriterTest {
                 .contains("exec '/opt/my java/bin/java' -jar '/home/alice/it'\\''s$dir/veridger-cli/18.0.0/ledger-cli.jar' \"$@\"\n");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6950")
     @Test
     @DisplayName("renders Windows cmd wrapper doubling percent signs with CRLF line endings")
     void rendersWindowsCmdWrapper() {
@@ -53,6 +56,7 @@ class HookWrapperWriterTest {
                 """.replace("\n", "\r\n"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6951")
     @Test
     @DisplayName("rejects double quotes in cmd wrapper paths and control breaks in both formats")
     void rejectsUnsafeWrapperArguments() {
@@ -67,6 +71,7 @@ class HookWrapperWriterTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6952")
     @Test
     @DisplayName("backs up unrecognized existing file and replaces managed wrapper without extra backup")
     void backupAndReplaceBehavior() throws IOException {

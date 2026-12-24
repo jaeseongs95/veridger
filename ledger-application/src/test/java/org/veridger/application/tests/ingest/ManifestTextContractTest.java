@@ -12,6 +12,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
@@ -87,6 +88,7 @@ class ManifestTextContractTest {
         return ids.get(0).stringValue().split("-")[2];
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7703")
     @Test
     @DisplayName("the case numbers of a test are read, or refused with the line and the field, as the contract vectors say")
     void caseNumbersFollowTheVectors() {
@@ -118,6 +120,7 @@ class ManifestTextContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7704")
     @Test
     @DisplayName("a test without a number is a line with no number: an empty list, null and no field read the same")
     void aTestWithoutANumber() {
@@ -128,6 +131,7 @@ class ManifestTextContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7705")
     @Test
     @DisplayName("the kind of a test is read exactly as written, or refused, as the contract vectors say")
     void kindsFollowTheVectors() {
@@ -139,6 +143,7 @@ class ManifestTextContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7706")
     @Test
     @DisplayName("a name is cleaned as the contract vectors say; a cleaned name is read as it is and one that is not clean is refused")
     void namesFollowTheVectors() {
@@ -155,6 +160,7 @@ class ManifestTextContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7707")
     @Test
     @DisplayName("a path and a message that a producer cleaned as the contract vectors say are read as they are")
     void pathsAndMessagesFollowTheVectors() {
@@ -171,6 +177,7 @@ class ManifestTextContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7708")
     @Test
     @DisplayName("the names of a suite and of a variant are read, or refused, as the contract vectors say; the suite is required")
     void suitesFollowTheVectors() {
@@ -193,6 +200,7 @@ class ManifestTextContractTest {
         assertThat(ManifestText.refusal(line("header").toString()).field()).contains("suite");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7709")
     @Test
     @DisplayName("the outcome of several parts is the one of the contract vectors, whatever the order in which they are joined")
     void outcomesCombineAsTheVectorsSay() {
@@ -214,6 +222,7 @@ class ManifestTextContractTest {
         return results.stream().reduce(TestCaseResult::mergedWith).orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7710")
     @Test
     @DisplayName("a result line that a producer writes as the contract vectors say is read with its outcome, attempts, time, message and parts")
     void resultLinesFollowTheVectors() {
@@ -235,6 +244,7 @@ class ManifestTextContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7711")
     @Test
     @DisplayName("the lines that several files of one run give for one case are joined as the contract vectors say, in either order of the files")
     void filesAreJoinedAsTheVectorsSay() {

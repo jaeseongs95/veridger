@@ -176,6 +176,7 @@ class CliCiUploadTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9728")
     @Test
     @DisplayName("tests-upload --ci run again after a failure sends the same operation keys, derived from --operation-key, so the server replays instead of staging the file twice")
     void aRetryOfTheRunSendsTheSameOperationKeys(Cli cli) throws Exception {

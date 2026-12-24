@@ -303,6 +303,7 @@ class OAuthScreensAndPolicyBoundaryTest {
                 .hasCauseInstanceOf(ArithmeticException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7649")
     @Test
     @DisplayName("every step-up action of the OAuth console spends the proof of one re-authentication: after any one of them, every other one on the same proof is refused with REAUTH_REQUIRED")
     void stepUpActionsSpendOneReauthentication() {

@@ -89,6 +89,7 @@ class OwnerCommandsTest {
         return audit.getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9692")
     @Test
     @DisplayName("code-set with a value that only a constraint of the record refuses (a relation kind with the name of a structural link) is LEDGER_REFUSED naming VALIDATION_FAILED (exit 1): the constraints run in the commands too; nothing is stored, no audit row")
     void theConstraintsRunInTheCommands(Cli cli) {
@@ -494,6 +495,7 @@ class OwnerCommandsTest {
         assertThat(none.info()).isEqualTo("There are no live grants.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9693")
     @Test
     @DisplayName("grant and revoke refuse a scope that stood for several permissions, and change nothing")
     void refusesTheRetiredScopes(Cli cli) {

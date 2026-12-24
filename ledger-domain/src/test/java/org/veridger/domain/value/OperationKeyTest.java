@@ -27,6 +27,7 @@ class OperationKeyTest {
         return issues.getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7817")
     @Test
     @DisplayName("a key of invisible characters is blank and a key with a control or format character is refused; the key of a stored row is read as it is")
     void keysFollowTheVisibleTextPolicy() {

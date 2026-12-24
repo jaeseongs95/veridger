@@ -99,6 +99,7 @@ class TestWaiverRepositoryTest {
         assertThat(waivers.ofMilestone(project, later, List.of(TestWaiverState.APPROVED))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10048")
     @Test
     @DisplayName("the standing waiver of a case in one milestone moves to another case; a decided one and that of another milestone stay")
     void aStandingWaiverMoves() {

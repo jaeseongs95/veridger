@@ -54,6 +54,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.release.ReleaseDownloadException.Reason;
 import org.veridger.testing.DirectoryLinks;
@@ -169,6 +170,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7105")
     @Test
     @DisplayName("A body that keeps arriving slowly is given up at the time limit of the whole download and leaves no file")
     void limitsTheTimeOfTheWholeBody(@TempDir Path dir) {
@@ -181,6 +183,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7106")
     @ParameterizedTest
     @ValueSource(strings = { "99999999999999999999", "9223372036854775808", "abc" })
     @DisplayName("A Content-Length that is no long is a refusal of the header and not an unchecked failure of the HTTP client")
@@ -209,6 +212,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7107")
     @Test
     @DisplayName("Refuses a target below a directory link, also when a parent step follows the link, and writes nothing behind it")
     void refusesTargetsReachedThroughALink(@TempDir Path dir) throws Exception {
@@ -232,6 +236,7 @@ class ReleaseDownloaderTest {
         assertThat(inside.resolve("a.jar")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7108")
     @ParameterizedTest
     @ValueSource(strings = { "NUL", "con.jar", "COM1.jar", "C:relative.jar", "..", "." })
     @DisplayName("Refuses a target that is a device name, a path relative to a drive, or no file name, before anything is requested")
@@ -245,6 +250,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7109")
     @Test
     @DisplayName("Downloads bytes and files atomically, including replacing an existing file and leaving no sibling temp files")
     void downloadsBytesAndFilesAtomically(@TempDir Path dir) throws Exception {
@@ -265,6 +271,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7110")
     @ParameterizedTest
     @ValueSource(strings = { "/redir-301", "/redir-302", "/redir-303", "/redir-307", "/redir-308", "/redir-abs" })
     @DisplayName("Follows allowed relative and absolute redirects across 301, 302, 303, 307, and 308")
@@ -274,6 +281,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7111")
     @Test
     @DisplayName("Enforces redirect hop limit and rejects missing, blank, duplicate, malformed, disallowed-host, and userinfo redirects")
     void enforcesRedirectRules() throws Exception {
@@ -319,6 +327,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7112")
     @Test
     @DisplayName("Default HTTPS-only policy rejects http, non-443 ports, userinfo, opaque/relative URLs, disallowed hosts, and HTTPS-to-HTTP redirect downgrades")
     void enforcesHttpsOnlyPolicyAndBlocksDowngradeRedirect() {
@@ -348,6 +357,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7113")
     @Test
     @DisplayName("Refuses non-200 HTTP statuses and malformed Content-Length headers")
     void refusesNon200AndMalformedContentLength() {
@@ -387,6 +397,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7114")
     @Test
     @DisplayName("Enforces byte caps on Content-Length and chunked streams and cleans up temporary files")
     void enforcesSizeCapsAndCleansUpTempFiles(@TempDir Path dir) throws Exception {
@@ -427,6 +438,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7115")
     @Test
     @DisplayName("Reports local destination failures as TargetWriteException distinct from ReleaseDownloadException")
     void reportsTargetWriteExceptionsDistinctly(@TempDir Path dir) throws Exception {
@@ -443,6 +455,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7116")
     @Test
     @DisplayName("Validates constructor and method arguments strictly")
     void validatesConfigurationArguments() {

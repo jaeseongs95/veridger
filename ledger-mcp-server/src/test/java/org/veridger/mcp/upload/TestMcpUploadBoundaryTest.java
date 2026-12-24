@@ -33,6 +33,7 @@ class TestMcpUploadBoundaryTest {
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
     private static final String SHA = Sha256.ofText("chunk").hex();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6919")
     @Test
     void testIngestTicketToStringRedactsToken() {
         TestIngestTickets tickets = new TestIngestTickets(CLOCK, JsonMapper.builder().build());

@@ -203,6 +203,7 @@ class AttachmentKeySetupTest {
         assertThat(nestedLocal).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7534")
     @Test
     @DisplayName("another file that takes the path of the new settings before they get the name never becomes the settings")
     void swappedSettingsAreNeverPutIntoPlace(@TempDir Path temp) {

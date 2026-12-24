@@ -156,6 +156,7 @@ class SchemaGrantProbeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7556")
     @Test
     @DisplayName("when the tables cannot be read together, they are read one by one up to the refused one, which is named; a connection lost while they are read together is SCHEMA_DATABASE_UNREACHABLE and no table is read after it")
     void aRefusedReadOfAllTablesIsFollowedByOneReadPerTable(@TempDir Path directory) {

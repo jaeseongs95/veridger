@@ -33,6 +33,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionManager;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
@@ -159,6 +160,7 @@ class SchemaPlacementTest {
                 + "VALUES ('legacy-p1', 'LEGP', 'Legacy project', 1, 'user:owner')").update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9561")
     @Test
     void nonOwnerAccountIsRefusedBeforeChangingAnything() {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
@@ -174,6 +176,7 @@ class SchemaPlacementTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9562")
     @Test
     @DisplayName("an account that is a member of the role that owns the database without inheriting its rights is refused before anything is changed: the database would refuse it the change of its default schema")
     void aMemberThatDoesNotInheritTheRightsOfTheOwnerIsRefused() {
@@ -193,6 +196,7 @@ class SchemaPlacementTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9563")
     @Test
     @DisplayName("a database in public that is not on the upgrade path is refused and keeps its tables in public, its rows and its default schema, so the earlier release that the refusal names still finds it")
     void aRefusedDatabaseInPublicIsNotMoved() {
@@ -216,6 +220,7 @@ class SchemaPlacementTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9564")
     @Test
     @DisplayName("a database of 17.0.2 in public whose test cases do not all have their number is refused before anything is changed: its tables stay in public with their constraints and rows, and no schema and no default schema are made")
     void aDatabaseInPublicWithAnUnfinishedNumberingIsNotMoved() {
@@ -256,6 +261,7 @@ class SchemaPlacementTest {
                 + "ORDER BY conname").query((rs, _) -> rs.getString(1)).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9565")
     @Test
     @ExtendWith(OutputCaptureExtension.class)
     @DisplayName("a ledger that stays in public is named in a warning, and its tables are left where they are")
@@ -273,6 +279,7 @@ class SchemaPlacementTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9566")
     @Test
     @ExtendWith(OutputCaptureExtension.class)
     @DisplayName("a default search_path of the database that the placement replaces is named in a warning with the new one; the same one again is not")
@@ -291,6 +298,7 @@ class SchemaPlacementTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9567")
     @Test
     void freshDatabasePlacesAllProductTablesInLedgerSchemaAndSetsDefaultSearchPath() {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
@@ -305,6 +313,7 @@ class SchemaPlacementTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9568")
     @Test
     void upgradingPublicV56InstallationMovesTablesDataAndGrantsToLedger() {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
@@ -339,6 +348,7 @@ class SchemaPlacementTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10042")
     @Test
     @DisplayName("an installation of 17.0.2 whose database and tables belong to a role that the migrating account only inherits is upgraded with its rows")
     void upgradesTablesOfARoleThatTheAccountInherits() {
@@ -370,6 +380,7 @@ class SchemaPlacementTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9569")
     @Test
     void failureWhileMovingTablesRollsEverythingBackToPublic() {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
@@ -394,6 +405,7 @@ class SchemaPlacementTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9803")
     @Test
     void concurrentMigrationsCreatingSchemaBothSucceed() {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
@@ -419,6 +431,7 @@ class SchemaPlacementTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9804")
     @Test
     void namedCustomSchemaDoesNotMovePublicInstallation() {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {

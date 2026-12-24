@@ -23,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.Waits;
 
@@ -79,6 +80,7 @@ class HostUpdateProcessTest {
         return List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp", dir.toString(), "Child", mode);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1519")
     @Test
     @DisplayName("a child that ends within its limit: success when it exits 0, a failure naming the log when it does not; its output is in the log")
     void aChildThatEnds() throws Exception {
@@ -91,6 +93,7 @@ class HostUpdateProcessTest {
                 Duration.ofMinutes(2))).isInstanceOf(IOException.class).hasMessage("Database migration failed (see " + failed + ")");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1520")
     @Test
     @DisplayName("a child that outlives its limit is ended and reported as a failure naming the limit and the log, long before it would have ended itself")
     void aChildThatHangsIsEnded() {
@@ -107,6 +110,7 @@ class HostUpdateProcessTest {
         assertThat(log).isRegularFile();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1521")
     @Test
     @DisplayName("a child that outlives its limit is ended with the child it started: no process of the tree is left running")
     void theChildOfAChildThatHangsIsEnded() throws Exception {
@@ -135,6 +139,7 @@ class HostUpdateProcessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1522")
     @Test
     @DisplayName("an interrupt while a child that was asked to end takes its grace does not hide the failure: the child is ended at once, the failure names the limit, and the interrupt is kept")
     void anInterruptDuringTheGraceKeepsTheFailure() throws Exception {

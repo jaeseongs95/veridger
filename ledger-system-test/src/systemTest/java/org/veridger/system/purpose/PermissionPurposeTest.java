@@ -34,6 +34,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
@@ -78,6 +79,7 @@ class PermissionPurposeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0076")
     @ParameterizedTest
     @EnumSource
     @DisplayName("each permission allows its own work on its project, and all the others together do not")
@@ -97,6 +99,7 @@ class PermissionPurposeTest {
         work.apply(inVault, evidence).data();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0077")
     @Test
     @DisplayName("the permissions of these tests are all that the owner can give")
     void theOwnerGivesNoOtherPermission() {
@@ -104,6 +107,7 @@ class PermissionPurposeTest {
                 .containsExactlyInAnyOrderElementsOf(Permission.ALL);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0078")
     @ParameterizedTest
     @EnumSource
     @DisplayName("whoever may only create does not change even what they created")
@@ -121,6 +125,7 @@ class PermissionPurposeTest {
         assertThat(creator.version(record)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0079")
     @ParameterizedTest
     @EnumSource
     @DisplayName("whoever may only hand in deliverables and checks does not report the work as done")
@@ -140,6 +145,7 @@ class PermissionPurposeTest {
         assertThat(helper.state(record)).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0080")
     @Test
     @DisplayName("a look into another project by the ID of something answers the same whether it is there or not")
     void whatIsHiddenLooksLikeNothing() {
@@ -156,6 +162,7 @@ class PermissionPurposeTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0081")
     @Test
     @DisplayName("lists, search, history and numbers over all projects leave out the projects that a session may not read")
     void overviewsLeaveOutOtherProjects() {
@@ -178,6 +185,7 @@ class PermissionPurposeTest {
         assertThat(outsider.does("ledger_stats", Map.of())).as("the numbers").isNotEqualTo(insider.does("ledger_stats", Map.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0082")
     @Test
     @DisplayName("a link into another project is not shown to a session that may not read it, and not made by it")
     void linksDoNotLeadIntoOtherProjects() {
@@ -195,6 +203,7 @@ class PermissionPurposeTest {
                 .doesNotContainIgnoringCase(VAULT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0083")
     @Test
     @DisplayName("the history of a project does not name what it was linked to in a project that a session may not read")
     void theHistoryDoesNotLeadIntoOtherProjects() {
@@ -220,6 +229,7 @@ class PermissionPurposeTest {
         return Map.of("kind", "issue_task", "a", issue, "b", task, "reason", REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0084")
     @ParameterizedTest
     @EnumSource
     @DisplayName("a change of something in another project answers the same whether it is there or not")
@@ -229,6 +239,7 @@ class PermissionPurposeTest {
         assertTellsNothing(changes(unit, outsider), colleague().creates(unit));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0085")
     @Test
     @DisplayName("a change of a criterion, a decision or an entry of the history of another project tells nothing either")
     void aRefusedChangeOfOtherRecordsTellsNothing() {
@@ -250,6 +261,7 @@ class PermissionPurposeTest {
                         Long.parseLong(id), "reason", REASON))), entry));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0086")
     @Test
     @DisplayName("work that names a project answers the same whether the project is there or not")
     void aRefusedProjectTellsNothing() {
@@ -339,6 +351,7 @@ class PermissionPurposeTest {
                 .isEqualTo(absent.envelope().toString().replace(ids.absent(), "ID"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0087")
     @Test
     @DisplayName("nothing is carried into another project, and a batch that tries does none of its operations")
     void nothingIsCarriedIntoAnotherProject() {
@@ -355,6 +368,7 @@ class PermissionPurposeTest {
         assertThat(outsider.version(task)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0088")
     @Test
     @DisplayName("a permission that the owner takes back is gone with the next call, also for work that had begun")
     void aRevokedPermissionIsGoneAtOnce() {
@@ -378,6 +392,7 @@ class PermissionPurposeTest {
         assertThat(session.does("ledger_whoami", Map.of()).path("grants")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0089")
     @Test
     @DisplayName("a permission ends at its time, as the owner last set it")
     void aPermissionEndsAtItsTime() {
@@ -399,6 +414,7 @@ class PermissionPurposeTest {
         extended.does("ledger_issues", Map.of("project", VAULT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0090")
     @Test
     @DisplayName("a program that signs in with OAuth may do what the owner consented to and no more")
     void anOAuthSessionHasWhatWasConsentedTo() throws Exception {
@@ -415,6 +431,7 @@ class PermissionPurposeTest {
         assertThat(program.ask("ledger_issues", Map.of("project", SHOP)).refusal()).isEqualTo(REFUSED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0091")
     @Test
     @DisplayName("a second consent adds what is new and does not prolong what the session had")
     void aSecondConsentProlongsNothing() throws Exception {
@@ -430,6 +447,7 @@ class PermissionPurposeTest {
         program.creates(Unit.ISSUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0092")
     @Test
     @DisplayName("the token of the agents opens nothing of the owner, who alone gives permissions")
     void agentsDoNotReachThePagesOfTheOwner() throws Exception {
@@ -445,6 +463,7 @@ class PermissionPurposeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0093")
     @Test
     @DisplayName("a session cannot call in the name of another one that may do more")
     void nobodyCallsInTheNameOfAnother() {

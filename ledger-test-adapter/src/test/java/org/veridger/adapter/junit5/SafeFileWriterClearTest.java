@@ -29,6 +29,7 @@ class SafeFileWriterClearTest {
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7276")
     @Test
     @DisplayName("A stale output is deleted")
     void aStaleOutputIsDeleted() throws IOException {
@@ -39,6 +40,7 @@ class SafeFileWriterClearTest {
         assertThat(stale).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7277")
     @Test
     @DisplayName("A stale output that cannot be deleted is emptied, which leaves a file the server refuses for its missing header")
     void anUndeletableStaleOutputIsEmptied() throws IOException {
@@ -53,6 +55,7 @@ class SafeFileWriterClearTest {
                 .isInstanceOf(IngestFormatException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7278")
     @Test
     @DisplayName("An output that can be neither deleted nor emptied fails with both reasons")
     void anOutputThatCannotBeClearedFails() throws IOException {
@@ -67,6 +70,7 @@ class SafeFileWriterClearTest {
                 .satisfies(failure -> assertThat(failure.getSuppressed()).isNotEmpty());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7279")
     @Test
     @DisplayName("A missing output and a directory in its place are left as they are")
     void nothingToClear() throws IOException {

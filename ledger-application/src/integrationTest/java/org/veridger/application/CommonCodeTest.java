@@ -390,6 +390,7 @@ class CommonCodeTest {
         assertThat(latestDetail).contains("attributes=atrb01").contains("affected_projects=2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9573")
     @Test
     @DisplayName("the token of a structural link cannot become a relation kind")
     void structuralLinkTokensAreReserved(Scenario s) {

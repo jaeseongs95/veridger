@@ -43,6 +43,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jspecify.annotations.Nullable;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.testing.files.FaultFileSystem;
@@ -56,6 +57,7 @@ class PinnedDirectoryTest {
     /** {@link #STAGED} as the kernel is asked for it, and as it names it. */
     private static final String STAGED_FINAL = "\\\\?\\C:\\staged";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7212")
     @Test
     @DisplayName("open, writeAtomic, readAllBytes, moveWithin, openDirectory, listNames, deleteIfExists and idempotent close work")
     void lifecycleWorks(@TempDir Path temp) throws IOException {
@@ -125,6 +127,7 @@ class PinnedDirectoryTest {
         assertThatThrownBy(closed::verifyUnchanged).isInstanceOf(ClosedDirectoryStreamException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7213")
     @Test
     @DisplayName("open rejects missing paths and regular files; readAllBytes enforces maxBytes; moveWithin rejects directories")
     void enforcesSizeAndTypeBoundaries(@TempDir Path temp) throws IOException {
@@ -168,6 +171,7 @@ class PinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7214")
     @ParameterizedTest
     @ValueSource(strings = {
             "", "   ", ".", "..", "a/b", "a\\b", "a:b", "a\0b", "../escape", "file.", "file ", "CON", "NUL.txt", "COM1",
@@ -190,6 +194,7 @@ class PinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7215")
     @Test
     @DisplayName("path swap is either blocked by the pinned handle or detected by verifyUnchanged and child operations")
     void detectsOrBlocksDirectorySwap(@TempDir Path temp) throws IOException {
@@ -218,6 +223,7 @@ class PinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7216")
     @Test
     @DisplayName("WindowsPinnedDirectory seam enforces share flags, reparse refusal, atomic write, disposition delete and swap detection")
     void windowsBoundarySeamChecksContract() throws IOException {
@@ -292,6 +298,7 @@ class PinnedDirectoryTest {
         })).isInstanceOf(IllegalStateException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7217")
     @Test
     @DisplayName("a file that has another name is refused by its open handle: read, moved, replaced, deleted and asked for as a file, "
             + "and nothing is renamed or deleted")
@@ -317,6 +324,7 @@ class PinnedDirectoryTest {
         assertThat(fake.handles).as("every handle is closed").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7218")
     @Test
     @DisplayName("an entry that takes the name of the target after it was looked at is looked at as well: a link or a second name is "
             + "refused and the temporary file is gone, a plain file is replaced, and a name that keeps coming and going is an error")
@@ -352,6 +360,7 @@ class PinnedDirectoryTest {
         assertThat(flapping.renames).hasSize(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7219")
     @Test
     @DisplayName("a volume without POSIX renames is asked for the plain rename; another error of the rename is told with its number "
             + "and leaves neither a temporary file nor an open handle")
@@ -380,6 +389,7 @@ class PinnedDirectoryTest {
         assertThat(denied.handles).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7220")
     @Test
     @DisplayName("a failure to close or to clean up is kept as a suppressed exception of what failed before, with its error number, "
             + "and is thrown itself when nothing else failed")
@@ -464,6 +474,7 @@ class PinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7221")
     @Test
     @DisplayName("copyTo hands a file over in small pieces, refuses one that is larger than the limit, is a directory or is missing, "
             + "passes a failure of the target on, and leaves the file free afterwards")
@@ -498,6 +509,7 @@ class PinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7222")
     @Test
     @DisplayName("a file that grows past the limit while it is copied is refused, whatever size its handle told first")
     void refusesAFileThatGrowsWhileItIsCopied() throws IOException {
@@ -524,6 +536,7 @@ class PinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7223")
     @Test
     @DisplayName("a content that is written in pieces replaces the file at once when it is complete; one that fails, is refused by "
             + "its writer or meets a folder in place of the file leaves the file as it was and no part of the new one")
@@ -565,6 +578,7 @@ class PinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7224")
     @Test
     @DisplayName("another file that takes the place of the new one while it is written never gets the name: the host refuses to "
             + "replace an open file, or the write is refused")
@@ -632,6 +646,7 @@ class PinnedDirectoryTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7225")
     @Test
     @DisplayName("a protected file is private to this account before its first byte and stays so under its name; a refused protection "
             + "leaves the old file, and the name of the new one starts with two dots")
@@ -664,6 +679,7 @@ class PinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7226")
     @Test
     @DisplayName("a protected file whose first channel cannot be closed is not left behind, and neither is the handle that holds it")
     void windowsBoundaryCleansUpWhenTheFirstChannelDoesNotClose(@TempDir Path temp) throws IOException {
@@ -680,6 +696,7 @@ class PinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7227")
     @Test
     @DisplayName("a protected file that is swapped between its creation and the handle that writes it is refused before a byte is "
             + "written to it")
@@ -708,6 +725,7 @@ class PinnedDirectoryTest {
         assertThat(file).hasContent("old");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7228")
     @Test
     @DisplayName("a new file that may replace nothing leaves what has the name, also when that comes in between; one that may replace "
             + "any file takes the place of a second name and leaves the file behind it")
@@ -750,6 +768,7 @@ class PinnedDirectoryTest {
         assertThat(fake.entries.keySet()).noneMatch(path -> path.contains(".pinned-"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7229")
     @Test
     @DisplayName("a new file that gets a second name while it is written is refused and deleted, and nothing is renamed")
     void refusesANewFileWithASecondName() throws IOException {
@@ -769,6 +788,7 @@ class PinnedDirectoryTest {
         assertThat(fake.entries.keySet()).noneMatch(path -> path.contains(".pinned-"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7230")
     @Test
     @DisplayName("a file with any number of names but one is refused by its open handle, and no byte of it is read")
     void windowsBoundaryAcceptsExactlyOneName() throws IOException {
@@ -790,6 +810,7 @@ class PinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7231")
     @Test
     @DisplayName("a new file that has a second name already gets no byte of the content, and one that gets it later is emptied "
             + "before it is deleted")
@@ -819,6 +840,7 @@ class PinnedDirectoryTest {
         assertThat(late.entries.keySet()).noneMatch(path -> path.contains(".pinned-"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7232")
     @Test
     @DisplayName("a folder that is asked for by a name with a tilde is accepted only when the file system tells that name as its short "
             + "name")
@@ -840,6 +862,7 @@ class PinnedDirectoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7233")
     @Test
     @DisplayName("a drive that leads to another place is refused, unless it is a substituted drive of exactly that folder")
     void windowsBoundaryChecksADrive() throws IOException {
@@ -869,6 +892,7 @@ class PinnedDirectoryTest {
                 .satisfies(close -> assertThat(close).hasMessageContaining("CloseHandle failed with error 6"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7234")
     @Test
     @DisplayName("a handle whose final path is not the entry the path names, or whose identity is not that of the path, is refused at "
             + "once and closed; a substituted drive, another case and a short name are the same place")
@@ -907,6 +931,7 @@ class PinnedDirectoryTest {
         assertThat(same.handles).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7235")
     @Test
     @DisplayName("the kernel is given every path in its extended-length form: a drive path, a path of a share and a path that is one already")
     void windowsBoundaryOpensExtendedLengthPaths() throws IOException {

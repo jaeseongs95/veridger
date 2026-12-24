@@ -74,6 +74,7 @@ class ReadContractTest {
                 .containsExactlyInAnyOrderElementsOf(ToolContract.READ);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9661")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
     @DisplayName("MCR-001: a read tool declares a closed input with _hostAttestation, an output schema that "
@@ -691,6 +692,7 @@ class ReadContractTest {
         assertThat(session.ok("ledger_get", new Calls.Ids(List.of(id)), ReadOutputs.Got.class).notFound()).containsExactly(id);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9662")
     @Test
     void mixedDetailSelectionAndPaginationAvoidLargeResponses(McpSession session, SharedSeed shared) {
         Seed seed = shared.data();

@@ -68,6 +68,7 @@ class RulesEnforceTest {
         assertThatThrownBy(invalidAttrs::rulesEnforce).isInstanceOf(ValidationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7837")
     @Test
     @DisplayName("a stored value of a control character is refused, not read as no enforcement; one of invisible characters is none")
     void aControlCharacterIsNoBlankValue() {

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.domain.model.CriterionLink;
@@ -25,6 +26,7 @@ class HistoryItemHrefTest {
 
     private final Links links = new Links();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7305")
     @Test
     @DisplayName("a link row of a spec or criterion whose id holds '|' links to that spec or criterion through its owner_key")
     void linkRowOfIdWithBarLinksToItsOwner() {
@@ -37,6 +39,7 @@ class HistoryItemHrefTest {
                 .isEqualTo("/criteria/detail?id=C%7C1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7306")
     @Test
     @DisplayName("a deliverable row of a spec or task whose id holds '@' links to that spec or task, with or without owner_key")
     void deliverableRowOfIdWithAtLinksToItsTarget() {
@@ -48,6 +51,7 @@ class HistoryItemHrefTest {
         assertThat(links.historyItemHref("deliverable", taskKey, null)).isEqualTo("/tasks/detail?id=T%40x");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7307")
     @Test
     @DisplayName("a composite row without owner_key whose key can be read more than one way gets no link")
     void ambiguousRowWithoutOwnerGetsNoLink() {
@@ -61,6 +65,7 @@ class HistoryItemHrefTest {
         assertThat(links.historyItemHref("spec_task", "S|1|T")).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7308")
     @Test
     @DisplayName("a row whose key does not start with its owner_key gets no link")
     void ownerThatTheKeyDoesNotStartWithGetsNoLink() {
@@ -68,6 +73,7 @@ class HistoryItemHrefTest {
         assertThat(links.historyItemHref("deliverable", "spec:S@pr:1@commit:abc", "X")).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7309")
     @Test
     @DisplayName("a link row of a decision record links to the record, from its owner_key or from the key of fixed syntax")
     void adrLinkRowLinksToTheRecord() {

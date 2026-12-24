@@ -197,6 +197,7 @@ class HttpErrorAndExceptionAdviceTest {
                 new ServletWebRequest(dispatcherRequest(MediaType.TEXT_HTML_VALUE), committed))).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7486")
     @Test
     @DisplayName("Exception advice keeps Allow on a 405 and Accept on a 415 and forwards no other header of the base response")
     void adviceForwardsOnlyTheHeadersAProblemCarries() throws Exception {
@@ -328,6 +329,7 @@ class HttpErrorAndExceptionAdviceTest {
         return request;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7487")
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "title | Title: Enter a value.",
@@ -371,6 +373,7 @@ class HttpErrorAndExceptionAdviceTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7488")
     @Test
     @DisplayName("a browser navigation that a filter refused before the dispatcher gets the HTML page with the status of every "
             + "refusal (a ledger failure, the missing driver, a standard 403 or 413), never the raw problem; a page script "

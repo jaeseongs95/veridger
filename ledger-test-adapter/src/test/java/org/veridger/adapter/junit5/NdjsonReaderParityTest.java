@@ -203,6 +203,7 @@ class NdjsonReaderParityTest {
         return samples.stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7275")
     @ParameterizedTest(name = "{0}")
     @MethodSource({ "tests", "headers", "results", "vectors" })
     @DisplayName("The merger and the server reader take and refuse the same files, and the server reads the same from a merged file")

@@ -15,6 +15,7 @@ import org.springframework.format.support.DefaultFormattingConversionService;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.bind.ServletRequestDataBinder;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.setup.DriverController.DriverForm;
 
@@ -125,6 +126,7 @@ class FormBindingTest {
                 new Sent("jar=j&className=cn", new DriverForm("j", "cn")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7304")
     @ParameterizedTest
     @MethodSource({"lists", "grantForms", "oauthForms", "itemForms"})
     @DisplayName("every parameter of a list or of a form of the console reaches the component of its record")

@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -39,6 +40,7 @@ class AdminScriptModulesTest {
     private static final Pattern SCRIPT_TAG = Pattern.compile("<script\\b[^>]*?(?<![\\w:-])(?:th:)?src=\"([^\"]+)\"[^>]*>");
     private static final Pattern ROOT_PATH_LITERAL = Pattern.compile("[\"'`]/(?:webauthn|reauth|login|logout|passkeys)\\b");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7039")
     @Test
     @DisplayName("each function of the admin scripts is defined in exactly one module (toast, scroll lock, safe links and the others are shared, not copied)")
     void everyHelperIsDefinedOnce() throws IOException {
@@ -64,6 +66,7 @@ class AdminScriptModulesTest {
         assertThat(definitions.get("isSafeInternalHref")).containsExactly("dom.js");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7040")
     @Test
     @DisplayName("the scripts of the admin pages are the theme script, the vendored grid library and the module tree; no other script file exists or is loaded")
     void pagesLoadTheModuleTree() throws IOException {
@@ -98,6 +101,7 @@ class AdminScriptModulesTest {
                         "/js/local-time.js");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7041")
     @Test
     @DisplayName("no admin script writes an address of the application from the root: they resolve it against the base path the page states")
     void scriptsResolveAddressesAgainstTheBasePath() throws IOException {
@@ -122,6 +126,7 @@ class AdminScriptModulesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7042")
     @Test
     @DisplayName("the stored JSON of a page is read in one place (dom.js parseJsonObject), and the end of a Korean IME "
             + "composition of a field is followed in one place (dom.js onSettledInput): no module keeps a copy of its own")

@@ -20,6 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
@@ -109,6 +110,7 @@ class PriorMigrationDigestsTest {
                 .toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7586")
     @ParameterizedTest
     @MethodSource("releasedDigests")
     @DisplayName("accepts the pre-18.0.0 released digest and current digest as INTACT and applied")
@@ -146,6 +148,7 @@ class PriorMigrationDigestsTest {
         assertThat(latestFailed.verdictOf(file)).isEqualTo(Verdict.LATEST_FAILED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7587")
     @ParameterizedTest
     @MethodSource("releasedDigests")
     @DisplayName("rejects tampered digests with DIGEST_CHANGED and throws SCHEMA_DIGEST_MISMATCH")
@@ -173,6 +176,7 @@ class PriorMigrationDigestsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7588")
     @ParameterizedTest
     @MethodSource("releasedDigests")
     @DisplayName("rejects a prior digest paired with a wrong version, wrong file name, or another released migration")
@@ -208,6 +212,7 @@ class PriorMigrationDigestsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7589")
     @Test
     @DisplayName("SchemaVerifier accepts a full history using all 11 pre-18.0.0 released digests")
     void verifierAcceptsAllElevenpriorDigests() {

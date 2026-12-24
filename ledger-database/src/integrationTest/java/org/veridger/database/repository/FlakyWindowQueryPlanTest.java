@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository.Result;
 import org.veridger.database.repository.TestRunRepository.Run;
@@ -51,6 +52,7 @@ class FlakyWindowQueryPlanTest {
     private static final String OWN_RESULTS = "u.id = r.run_id";
     private static final Pattern BUFFERS = Pattern.compile("Buffers: shared hit=(\\d+)(?: read=(\\d+))?");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9848")
     @Test
     @DisplayName("flakyInWindow uses partial publish_seq DESC indexes and bounded lookups of the results without Seq Scan or Sort across 200 mixed CI and non-CI runs, without statistics of the new rows")
     void flakyInWindowUsesIndexedLateralTopNWithoutSeqScanOrSort() {
@@ -155,6 +157,7 @@ class FlakyWindowQueryPlanTest {
         assertBoundedLateralPlan(nonCiPlan, "includeCi=false", "ix_trun_proj_ms_pub_nonci", caseCount, window);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9849")
     @Test
     @DisplayName("flakyInWindow finds the results that a case has only in runs older than the newest ones it looks into first, and counts none twice")
     void flakyInWindowReadsTheResultsBehindTheNewestRuns(LedgerTestContext ctx) {
@@ -196,6 +199,7 @@ class FlakyWindowQueryPlanTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9850")
     @Test
     @DisplayName("flakyInWindow does not walk all the runs of a milestone for a case whose long history is in another milestone or in runs that do not count, and reads no history at all while the milestone has only the newest runs")
     void aLongHistoryElsewhereDoesNotWalkTheRuns(LedgerTestContext ctx) {
@@ -256,6 +260,7 @@ class FlakyWindowQueryPlanTest {
         return no <= LAST_DENSE || (no <= LAST_OLD ? run <= LAST_OLD_RUN : (run + no) % SPARSE == 0);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9851")
     @Test
     @DisplayName("over 1,000 runs and 2,000 cases of two projects, flakyInWindow looks up each case once in each of the newest runs, reads cases with few results from those and cases with a long history from the runs backwards, reads no result of the other project, and counts right, without statistics of the new rows")
     void flakyInWindowStaysBoundedForCasesThatTakePartInFewRuns() {
@@ -401,6 +406,7 @@ class FlakyWindowQueryPlanTest {
         return added.stream().map(TestCaseRepository.Case::id).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9852")
     @Test
     @DisplayName("flakyInWindow honors exact window size, excludes older window+1 failures, separates CI vs non-CI, enforces linked_seq, and ignores unpublished runs and non-positive windows")
     void flakyInWindowBoundariesCiNonCiAndLinkedSeq(LedgerTestContext ctx) {

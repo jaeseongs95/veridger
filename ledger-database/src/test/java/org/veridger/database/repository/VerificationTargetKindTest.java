@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Arrays;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.DeliverableTarget;
 
@@ -14,6 +15,7 @@ import org.veridger.domain.rule.DeliverableTarget;
 @VeridgerKind("UNIT")
 class VerificationTargetKindTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7583")
     @Test
     @DisplayName("every DeliverableTarget maps to its fixed column")
     void everyTargetMapsToItsColumn() {

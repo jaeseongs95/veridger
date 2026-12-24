@@ -176,6 +176,7 @@ class AdrRepositoryTest {
         assertThat(LinkKind.TASK.token()).isEqualTo("task");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9837")
     @Test
     @DisplayName("ADR-08: of two transactions that add the same link at the same time one adds it; the other waits for it and answers that it was there, without a duplicate key")
     void theSameLinkAddedTwiceAtTheSameTimeIsAddedOnce() throws Exception {

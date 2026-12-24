@@ -10,6 +10,7 @@ import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Change;
 import org.veridger.application.read.TestReadService;
@@ -99,6 +100,7 @@ class TestTagTest {
         return (ValidationException) Expect.failure(() -> newCase(s, tags), ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10018")
     @Test
     @DisplayName("a tag is made, renamed, retired and brought back under its version, each change is one history row of the project, and the tags are listed by code in pages")
     void theLifeOfATag(Scenario s) {
@@ -129,6 +131,7 @@ class TestTagTest {
         assertThat(second.truncated()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10019")
     @Test
     @DisplayName("the owner makes, renames, retires and brings back a tag at the console without a grant, a sent form is one change, and the history names the owner")
     void theOwnerKeepsTheTagsAtTheConsole(Scenario s) {
@@ -150,6 +153,7 @@ class TestTagTest {
                 .extracting(row -> row.authorId().value()).containsOnly(AuthorId.OWNER.value());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10020")
     @Test
     @DisplayName("a tag is refused with a code or a name that another tag of the project has, under another version, without a change, without test_sync and when the project has no tests")
     void refusedChanges(Scenario s) {
@@ -184,6 +188,7 @@ class TestTagTest {
         assertThat(tags(s, 10, null).tags()).extracting(TestReadService.TagRow::version).containsExactly(0L, 0L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10021")
     @Test
     @DisplayName("a case is given only active tags of its project: the refusal names the codes that can be given, a retired tag stays on the cases that have it, and the history shows the names of that time")
     void theTagsOfACase(Scenario s) {
@@ -210,6 +215,7 @@ class TestTagTest {
         Expect.fails(() -> retag(s, cleared, List.of("SLOW")), ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10022")
     @Test
     @DisplayName("a refusal lists the first codes and how many there are when the project has many tags")
     void aLongListIsCut(Scenario s) {
@@ -223,6 +229,7 @@ class TestTagTest {
         assertThat(Expect.message(refused)).contains("T59, ... (60)").doesNotContain("T60");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10023")
     @Test
     @DisplayName("a scope rule names an active tag, and the rules that already name a tag go on selecting its cases after it is retired")
     void theTagOfAScopeRule(Scenario s) {

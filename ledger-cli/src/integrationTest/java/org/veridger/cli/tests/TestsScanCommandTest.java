@@ -132,6 +132,7 @@ class TestsScanCommandTest {
         return records(Files.readAllBytes(manifest)).stream().filter(TestLine.class::isInstance).map(TestLine.class::cast).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9922")
     @Test
     @DisplayName("TSCAN-01 the tests of Java, TypeScript and Python stand in one manifest v3 with their kinds, numbers, frameworks, "
             + "paths and disabled state")
@@ -165,6 +166,7 @@ class TestsScanCommandTest {
         assertThat(summary.path("out").asString()).isEqualTo(out.toString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9923")
     @Test
     @DisplayName("TSCAN-02 --unnumbered lists every test without a number with its display name, kind and path, and writes nothing")
     void unnumberedTests(Cli cli) throws Exception {
@@ -179,6 +181,7 @@ class TestsScanCommandTest {
                 + "{\"name\":\"web/cart.test.ts > Cart > removes an item\",\"kind\":\"INT\",\"path\":\"web/cart.test.ts\"}]}");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9924")
     @Test
     @DisplayName("TSCAN-03 the suite is the framework when there is one; several need --suite to write, but not to look")
     void theSuite(Cli cli) throws Exception {
@@ -207,6 +210,7 @@ class TestsScanCommandTest {
         assertThat(tests(named)).extracting(TestLine::framework).containsOnly("spock");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9925")
     @Test
     @DisplayName("TSCAN-04 the problems of all languages are told at once, and nothing is written")
     void everyProblemAtOnce(Cli cli) throws Exception {
@@ -226,6 +230,7 @@ class TestsScanCommandTest {
         assertThat(out).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9926")
     @Test
     @DisplayName("TSCAN-05 a number on a Java test and on a JS test is on two tests")
     void oneNumberInTwoLanguages(Cli cli) throws Exception {
@@ -239,6 +244,7 @@ class TestsScanCommandTest {
                 .contains("SHOP-TC-UNIT-0001", "ATest.a()", "b.test.js > b");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9927")
     @Test
     @DisplayName("TSCAN-06 a source that is no UTF-8, too deep a folder and no test at all are refused; a file over 2 MiB is counted "
             + "and left out; a file outside the root has its name alone")
@@ -273,6 +279,7 @@ class TestsScanCommandTest {
         assertThat(tests(out)).hasSize(2).extracting(TestLine::path).containsOnly("OrderTest.java");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9928")
     @Test
     @DisplayName("TSCAN-07 unknown options, unsafe paths and outputs that exist are usage errors")
     void usageErrors(Cli cli) throws Exception {
@@ -302,6 +309,7 @@ class TestsScanCommandTest {
         assertThat(run(cli, new RecordingOutput()).exitCode()).isEqualTo(ExitStatus.USAGE.code());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9929")
     @Test
     @DisplayName("TSCAN-08 a folder link is never followed: not in an operand, the root, the output or the token file, and a walk leaves it out")
     void folderLinksAreNotFollowed(Cli cli) throws Exception {

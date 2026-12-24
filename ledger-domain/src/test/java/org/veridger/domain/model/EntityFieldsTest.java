@@ -155,6 +155,7 @@ class EntityFieldsTest {
         assertThat(open.criterionText()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7760")
     @Test
     @DisplayName("an optional code or id of a control character is refused at its field, not taken for one that clears it")
     void aControlCharacterClearsNothing() {

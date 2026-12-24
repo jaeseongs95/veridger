@@ -70,6 +70,7 @@ class MarkdownSecurityTest {
         assertThat(html).doesNotContain("<h1", "<h2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7060")
     @Test
     @DisplayName("a text under a deeper section heading starts its own headings one level below it, never above it; "
             + "a level outside 2 to 5 is refused")
@@ -82,6 +83,7 @@ class MarkdownSecurityTest {
         assertThatThrownBy(() -> markdown.renderBelow("# H1", 1)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7061")
     @Test
     @DisplayName("GFM tables wrap in .md-table-wrap and give their alignment as data-align without inline style")
     void gfmTablesUseDataAlignWithoutInlineStyles() {
@@ -98,6 +100,7 @@ class MarkdownSecurityTest {
         assertThat(html).doesNotContain("style=", " align=", "class=\"md-align");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7062")
     @Test
     @DisplayName("data-align has only the values left, center and right, and nothing a writer types becomes an attribute of a cell")
     void theAlignmentOfACellNeverHoldsTypedText() {
@@ -143,6 +146,7 @@ class MarkdownSecurityTest {
         assertThat(koreanRanges).doesNotContain("<del>WS-6");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7063")
     @Test
     @DisplayName("the box of a task is named by the text of its own item: its lines joined by a space, a link and code "
             + "kept as text, and without the items of a list nested in it, which name their own boxes")
@@ -160,6 +164,7 @@ class MarkdownSecurityTest {
         assertThat(html).doesNotContain("First linesecond line", "Child itemDone child");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7064")
     @Test
     @DisplayName("the box of a task whose item has no text is named in the language of the page, English or Korean")
     void theBoxOfAnUnnamedTaskIsNamedInTheLanguageOfThePage() {
@@ -179,6 +184,7 @@ class MarkdownSecurityTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7065")
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "- [ ] ![](https://example.test/a.png \"Title only\") | Title only",
@@ -192,6 +198,7 @@ class MarkdownSecurityTest {
         assertThat(markdown.render(item)).contains("aria-label=\"" + name + "\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7066")
     @Test
     @DisplayName("the box of a task whose item holds only invisible characters is named as a task without text")
     void theBoxOfATaskWithoutAVisibleCharacterIsNamedAsUnnamed() {
@@ -205,6 +212,7 @@ class MarkdownSecurityTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7067")
     @ParameterizedTest
     @ValueSource(strings = {"&#x200B;", "&zwnj;", "&zwj;", "&lrm;", "&rlm;", "&shy;", "&#xFEFF;", "&#x2060;"})
     @DisplayName("an invisible character written as an entity is no name: the task is named as one without text, an image falls "
@@ -225,6 +233,7 @@ class MarkdownSecurityTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7068")
     @ParameterizedTest
     @ValueSource(strings = {"&#x202E;", "&#x2066;", "&#x200B;", "&zwj;", "&shy;", "&#xFEFF;", "&#7;", "&#xE000;"})
     @DisplayName("a character that no field may hold leaves no trace in the rendered text when an entity spells it, and an address "
@@ -238,6 +247,7 @@ class MarkdownSecurityTest {
         assertThat(markdown.render("`" + entity + "`")).contains("<code>" + entity.replace("&", "&amp;") + "</code>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7069")
     @Test
     @DisplayName("the alternative text of an image over two lines keeps the space between them")
     void theLinesOfAnAlternativeTextStayApart() {
@@ -364,6 +374,7 @@ class MarkdownSecurityTest {
         assertThat(violations).as("th:utext expressions bypassing markdown.render(...)").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7070")
     @Test
     @DisplayName("the pages of work rules show the body of a rule or of a proposal as rendered Markdown, never as its "
             + "source text (only the field that edits it holds the source)")
@@ -454,6 +465,7 @@ class MarkdownSecurityTest {
         assertThat(plain).startsWith("<p>a &amp; b &lt;c&gt; &quot;d&quot; &#39;e&#39;<br />");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7071")
     @Test
     @DisplayName("A delimiter-like line or a quoted one above a large table does not hide the table from the cell estimate")
     void aDelimiterLikeLineCannotHideALargerTableBelowIt() {
@@ -469,6 +481,7 @@ class MarkdownSecurityTest {
         assertThat(markdown.render(small)).contains("<table>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7072")
     @ParameterizedTest
     @ValueSource(ints = {0x3000, 0x2003, 0x2028, 0x1680})
     @DisplayName("only spaces and tabs make a blank line: a line of another white space is a row of the table above it, so it "
@@ -486,6 +499,7 @@ class MarkdownSecurityTest {
         assertThat(SafeMarkdown.exceedsTableCellBudget(ended)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7073")
     @Test
     @DisplayName("a quote mark behind four spaces or a tab is a row of the table above it, and one behind fewer ends the table")
     void anIndentedQuoteMarkDoesNotEndTheTable() {
@@ -496,6 +510,7 @@ class MarkdownSecurityTest {
         assertThat(SafeMarkdown.exceedsTableCellBudget(head + "   >\n" + rows)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7074")
     @Test
     @DisplayName("The plain-text fallback stays within the output ceiling for text that escapes to five or seven times its length, and never ends on half a character")
     void thePlainTextFallbackStaysWithinTheOutputCeiling() {

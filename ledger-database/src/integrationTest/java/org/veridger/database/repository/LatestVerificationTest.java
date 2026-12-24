@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.VerificationQueryRepository.Counts;
 import org.veridger.database.repository.VerificationQueryRepository.Filter;
@@ -204,6 +205,7 @@ class LatestVerificationTest {
         return out;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9946")
     @ParameterizedTest
     @ValueSource(longs = {1, 2, 3})
     @DisplayName("under any filters the list, its pages and the counts hold the records that match; those of the latest records only hold the ones that a completion of a target is decided on")
@@ -230,6 +232,7 @@ class LatestVerificationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9947")
     @Test
     @DisplayName("a record is not the latest when a later one exists outside the filter: after the end of the period, in another project, or by another author")
     void aLaterRecordOutsideTheFilterCounts() {
@@ -256,6 +259,7 @@ class LatestVerificationTest {
         assertThat(filters).allSatisfy(filter -> assertThat(queries.counts(filter)).isEqualTo(new Counts(1, 0, 0, 0)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9948")
     @Test
     @DisplayName("the record that was written last is the latest, also when its time is earlier than that of the one before it")
     void theOrderOfWritingDecides() {
@@ -271,6 +275,7 @@ class LatestVerificationTest {
                 .containsExactly(writtenLast.stored().id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9949")
     @Test
     @DisplayName("projects of more than one statement each narrow the list and the counts of the latest records")
     void manyAllowedProjects() {

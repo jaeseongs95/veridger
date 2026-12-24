@@ -57,6 +57,7 @@ class TestDeclarationsContractTest {
                 .map(node -> new Vector(node.required(title).asString(), node));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7349")
     @ParameterizedTest(name = "{0}")
     @MethodSource("accepted")
     @DisplayName("The discovery and the listener write the tests of the sources")
@@ -83,6 +84,7 @@ class TestDeclarationsContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7350")
     @ParameterizedTest(name = "{0}")
     @MethodSource("refused")
     @DisplayName("The discovery and the listener write nothing and name every problem")

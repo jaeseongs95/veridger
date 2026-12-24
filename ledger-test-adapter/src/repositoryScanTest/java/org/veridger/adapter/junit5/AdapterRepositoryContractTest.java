@@ -251,6 +251,7 @@ class AdapterRepositoryContractTest {
                 .contains("-Dversion=" + expected + " -Dpackaging=jar");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7254")
     @Test
     @DisplayName("Each Maven profile defines every property of its own that it uses, none adds a JUnit launcher, and only a property of the command line sets a tag filter")
     void mavenProfilesStandAlone() throws Exception {
@@ -299,6 +300,7 @@ class AdapterRepositoryContractTest {
         assertThat(result.output()).contains("JS ADAPTER TESTS PASSED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7255")
     @Test
     @DisplayName("pytest adapter regression suite (adapters/pytest/tests/test_veridger_pytest.py) executes under pytest and passes cleanly")
     void pytestAdapterRegressionSuitePasses() throws Exception {
@@ -326,6 +328,7 @@ class AdapterRepositoryContractTest {
     private record ProcessResult(int exitCode, String output) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7256")
     @Test
     @DisplayName("A Python is looked for folder by folder of the PATH, so the virtual environment in front wins over a python3 behind it")
     void theFirstFolderOfThePathGivesThePython(@TempDir Path tmp) throws IOException {

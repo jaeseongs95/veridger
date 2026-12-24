@@ -128,6 +128,7 @@ class SchemaMigrationFailureTest {
         return new CliMessages(source);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7532")
     @Test
     @DisplayName("an upgrade to the previous release that stopped part way ends migrate as UPGRADE_UNFINISHED, which names the cases that are left and the release that finishes them")
     void anUnfinishedUpgradeIsNamed() {

@@ -194,6 +194,7 @@ class AnsiRulesTest {
         assertThat(sql.findings(Group.VENDOR_SYNTAX, Group.UNUSED_STANDARD_SYNTAX)).as(sql.name()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7551")
     @Test
     @DisplayName("ANSI-001: MERGE and the other banned forms of the SQL standard are not called vendor syntax")
     void standardSyntaxIsNotCalledVendorSyntax() {

@@ -150,6 +150,7 @@ class ServiceLoaderListenerProcessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1614")
     @Test
     @DisplayName("a run without a fault writes the manifest and the results in place of the files of an earlier run")
     void aCleanRunWritesBothFiles() throws Exception {
@@ -163,6 +164,7 @@ class ServiceLoaderListenerProcessTest {
                 .contains("\"case_id\":\"SHOP-TC-CLI-0301\",\"outcome\":\"PASS\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1615")
     @Test
     @DisplayName("a test that a build runs again with a new launcher in the same JVM folds into one flaky pass")
     void aRetryWithANewLauncherIsFlaky() throws Exception {
@@ -174,6 +176,7 @@ class ServiceLoaderListenerProcessTest {
                 .contains("SHOP-TC-CLI-0302", "\"outcome\":\"PASS\"", "\"flaky\":true", "\"attempts\":2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1616")
     @Test
     @DisplayName("tests that a test launches in its own JVM never join the files of the run that holds it")
     void aLaunchInsideATestStaysOutOfTheRun() throws Exception {
@@ -186,6 +189,7 @@ class ServiceLoaderListenerProcessTest {
         assertThat(Files.readAllLines(outputs.manifest(), StandardCharsets.UTF_8)).hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1617")
     @Test
     @DisplayName("a test without a kind leaves neither file, and the output of the tests names it")
     void aMissingKindLeavesNoFile() throws Exception {
@@ -198,6 +202,7 @@ class ServiceLoaderListenerProcessTest {
         assertThat(log).contains("nothing was written, because of what the tests declare", "the kind of the test is missing");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1618")
     @Test
     @DisplayName("a suite name that is refused leaves neither file, and the output of the tests names it")
     void aBadSuiteLeavesNoFile() throws Exception {
@@ -211,6 +216,7 @@ class ServiceLoaderListenerProcessTest {
         assertThat(log).contains("invalid suite name \"back/end\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1619")
     @Test
     @DisplayName("an output that cannot be written leaves no results of an earlier run")
     void anUnwritableOutputLeavesNoFile() throws Exception {
@@ -223,6 +229,7 @@ class ServiceLoaderListenerProcessTest {
         assertThat(outputs.results()).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1620")
     @Test
     @DisplayName("more tests than a file may hold leave neither file")
     void tooManyTestsLeaveNoFile() throws Exception {

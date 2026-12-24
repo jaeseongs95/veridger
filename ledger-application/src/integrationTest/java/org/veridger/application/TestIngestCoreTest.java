@@ -517,6 +517,7 @@ class TestIngestCoreTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10002")
     @Test
     @DisplayName("TCM-UPL-11: result NDJSON with two results of the same case fails cleanly with KEY_TWICE and marks run FAILED_IMPORT and ingest FAILED")
     void twoResultsOfOneCaseFailCleanly(Scenario s) {

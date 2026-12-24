@@ -145,6 +145,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
         verify(policyService, times(2)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6898")
     @Test
     @DisplayName("OAuthEndpointPolicy.tokenPolicy() keeps the cached policy until just before the cache period ends and reads it again when it ends")
     void tokenPolicyIsReadAgainWhenTheCachePeriodEnds() {
@@ -229,6 +230,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
                 .doesNotContain("https://mcp.example.com/.well-known/oauth-protected-resource");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6899")
     @Test
     @DisplayName("OAuthBearerEntryPoint names no resource_metadata while OAuth is turned off at run time, and keeps the error of the challenge")
     void bearerEntryPointNamesNoMetadataWhileOAuthIsOff() {

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.value.JsonDocument;
@@ -21,6 +22,7 @@ class LedgerJsonTest {
 
     private final LedgerJson json = new LedgerJson(JsonMapper.builder().build());
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7646")
     @ParameterizedTest
     @ValueSource(strings = { "null", " null ", "{" })
     @DisplayName("The JSON text null is refused as a text that is not JSON is, so a read never answers null")
@@ -30,6 +32,7 @@ class LedgerJsonTest {
                 .satisfies(failedWith(InfrastructureCode.INTERNAL_ERROR));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7647")
     @Test
     @DisplayName("A document of the type is read")
     void aDocumentIsRead() {

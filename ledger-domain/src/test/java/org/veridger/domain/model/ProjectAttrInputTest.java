@@ -125,6 +125,7 @@ class ProjectAttrInputTest {
         return catchThrowableOfType(ValidationException.class, call).issues().getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7766")
     @Test
     @DisplayName("a value of invisible characters is no value, and one with a control or format character is refused as such on its attribute")
     void valuesFollowTheVisibleTextPolicy() {

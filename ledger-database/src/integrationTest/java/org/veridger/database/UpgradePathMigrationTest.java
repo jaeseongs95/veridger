@@ -139,6 +139,7 @@ class UpgradePathMigrationTest {
         assertRefusedBeforeTheLastRelease(schema, String.valueOf(last));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9828")
     @Test
     @DisplayName("CMP-13 a 17.x upgrade that stopped at V56 (its attempt FAILED, V55 the highest applied) is refused too: the operator finishes it with 17.0.2 first")
     void aStoppedUpgradeOf17IsRefused(Databases databases) {
@@ -196,6 +197,7 @@ class UpgradePathMigrationTest {
                 + "ORDER BY id").query((rs, _) -> rs.getString(1)).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9829")
     @Test
     @DisplayName("a database whose upgrade to 17.0.2 stopped before every test case had its number is refused with the number of those cases and the release that finishes it, and nothing is changed: no history row, no table, no constraint, the cases as they were")
     void anUnfinishedNumberingIsRefusedBeforeAnyChange(Databases databases) {
@@ -228,6 +230,7 @@ class UpgradePathMigrationTest {
                 + "ORDER BY table_name, constraint_name").param(schema.name()).query((rs, _) -> rs.getString(1)).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9830")
     @Test
     @DisplayName("a database whose test cases all have their number is upgraded, also when the texts of a case look like an id of before 17")
     void aFinishedNumberingIsUpgraded(Databases databases) {
@@ -242,6 +245,7 @@ class UpgradePathMigrationTest {
         assertThat(testCases(schema.dataSource())).isEqualTo(casesBefore);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9831")
     @Test
     @DisplayName("CMP-26 a database with ledger data at V35 even with the 14.2.2 release-line mark is refused by 18.x (below V56) before any change")
     void aV35DatabaseIsRefusedBy18x(Databases databases) {

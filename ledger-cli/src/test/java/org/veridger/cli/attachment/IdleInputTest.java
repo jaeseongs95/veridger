@@ -74,6 +74,7 @@ class IdleInputTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7167")
     @Test
     @DisplayName("an idle time below a millisecond is waited for in full, not cut to no time at all")
     void anIdleTimeBelowAMillisecondIsKept() throws Exception {
@@ -87,6 +88,7 @@ class IdleInputTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7168")
     @Test
     @DisplayName("a stream that also fails to close is told as idle, and the failure to close it is kept")
     void aFailureToCloseAnIdleStreamIsKept() {

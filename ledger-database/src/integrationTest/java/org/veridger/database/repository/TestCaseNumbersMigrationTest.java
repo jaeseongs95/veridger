@@ -18,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
@@ -93,6 +94,7 @@ class TestCaseNumbersMigrationTest {
         return jdbc.sql(sql).query((rs, _) -> rs.getString(1)).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9966")
     @Test
     @DisplayName("each kind of selector by name or path becomes the numbers of the cases in the scope, tags and kinds stay, an empty scope stays empty")
     void theScopesHoldTheSameCases() {
@@ -120,6 +122,7 @@ class TestCaseNumbersMigrationTest {
                 "by-tag 2 INCLUDE TAG SMOKE claude:a a|1.0", "by-tag 7 EXCLUDE KIND E2E claude:b a|1.0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9967")
     @Test
     @DisplayName("a result of an earlier run stays, without a number of parts, and the new attribute is off")
     void earlierResultsStay() {
@@ -139,6 +142,7 @@ class TestCaseNumbersMigrationTest {
                 + "WHERE attr_name = 'test_case_id_required'")).containsExactly("FLAG N test_cases 1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9968")
     @Test
     @DisplayName("the application account reads, adds and deletes selectors after the upgrade with the rights it had before, without a new grant")
     void theApplicationAccountKeepsItsRights() throws SQLException {
@@ -164,6 +168,7 @@ class TestCaseNumbersMigrationTest {
         assertThat(application.sql("DELETE FROM test_selector WHERE owner_id = 'by-name'").update()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9969")
     @Test
     @DisplayName("a ledger without test cases is upgraded")
     void anEmptyLedger() {
@@ -171,6 +176,7 @@ class TestCaseNumbersMigrationTest {
         assertThat(selectors()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9970")
     @Test
     @DisplayName("a selector and its members that another transaction has not committed when the upgrade starts are waited for and converted")
     void aScopeWrittenWhileTheUpgradeStarts() throws Exception {

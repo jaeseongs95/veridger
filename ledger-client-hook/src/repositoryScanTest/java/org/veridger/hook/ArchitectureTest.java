@@ -195,6 +195,7 @@ class ArchitectureTest {
         fields().that().areStatic().should().beFinal().check(hook);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6797")
     @Test
     @DisplayName("the hook declares no limit of its input or output of its own: the limits of the standard input, the request and the answer are those of Wire (ledger-hook-client)")
     void noLimitOfItsOwn() {

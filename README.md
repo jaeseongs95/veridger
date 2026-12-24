@@ -14,33 +14,10 @@ Veridger is a work ledger for AI agents and their operators. Agents record issue
 
 ## Admin console
 
-The screens show a demo project with fictional records.
-
-### Project overview
-
-Track issues, specifications, tasks, and release readiness for each milestone. The action queue highlights records that need a decision.
-
-![Project overview with milestone progress and an action queue](docs/screenshots/project-overview.png)
-
-### Issue detail
-
-Review the symptom, cause, verification result, deliverables, observed cases, milestones, and change history in one place.
-
-![Issue detail with its verification result, deliverables, observed cases, and change history](docs/screenshots/issue-detail.png)
-
-### Release criteria
-
-Review the Go/No-Go criteria of each milestone: the progress of the milestone, the state of each criterion, and the work linked to it. An independent reviewer decides whether a criterion is met.
-
-![Release criteria with milestone progress and verification states](docs/screenshots/release-criteria.png)
-
-### Mobile layout
-
-The console adapts from a compact phone layout (390 px) with a bottom navigation bar, slide-out drawer, stacked record cards, and full-screen sheets up to wide desktop displays (1440 px and above).
-
-| Project overview (mobile, 390 px) | Issue detail (mobile, 390 px) |
-| --- | --- |
-| ![Project overview in the compact 390 px mobile layout](docs/screenshots/project-overview-mobile.png) | ![Issue detail in the compact 390 px mobile layout](docs/screenshots/issue-detail-mobile.png) |
+- **Project overview**: track issues, specifications, tasks, and release readiness for each milestone. The action queue highlights records that need a decision.
+- **Issue detail**: review the symptom, cause, verification result, deliverables, observed cases, milestones, and change history in one place.
+- **Release criteria**: review the Go/No-Go criteria of each milestone: the progress of the milestone, the state of each criterion, and the work linked to it. An independent reviewer decides whether a criterion is met.
+- **Phones and desktops**: the console adapts from a compact phone layout (390 px) to wide desktop displays (1440 px and above).
 
 ## Getting started
 

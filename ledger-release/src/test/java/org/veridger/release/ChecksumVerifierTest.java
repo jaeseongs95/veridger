@@ -18,12 +18,14 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
 
 @VeridgerKind("UNIT")
 class ChecksumVerifierTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6920")
     @Test
     @DisplayName("Parses valid SHA256SUMS manifests, skips comments and blank lines, and rejects malformed lines")
     void parsesValidAndRejectsMalformedManifests() {
@@ -50,6 +52,7 @@ class ChecksumVerifierTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6921")
     @ParameterizedTest
     @ValueSource(strings = { "\n", "\r\n" })
     @DisplayName("Reads every line of the shared list that the installers read too, with both line ends")
@@ -60,6 +63,7 @@ class ChecksumVerifierTest {
                         "com10.jar");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6922")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_SUMS_LINES")
     @DisplayName("Refuses every line of the shared list that the installers refuse too")
@@ -69,6 +73,7 @@ class ChecksumVerifierTest {
                 .hasMessageContaining("in SHA256SUMS manifest");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7100")
     @Test
     @DisplayName("Reads the required schema version from the second line and rejects any other form")
     void readsRequiredSchemaLine() throws IOException {
@@ -94,6 +99,7 @@ class ChecksumVerifierTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7101")
     @Test
     @DisplayName("Computes SHA-256 and distinguishes mismatch from malformed digest or missing file")
     void verifiesFileDigests(@TempDir Path dir) throws IOException {
@@ -129,6 +135,7 @@ class ChecksumVerifierTest {
                 .isInstanceOf(IOException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7102")
     @ParameterizedTest
     @ValueSource(strings = { ".", "..", "NUL", "con.jar", "name." })
     @DisplayName("Refuses a manifest entry that names no plain file")
@@ -139,6 +146,7 @@ class ChecksumVerifierTest {
                 .hasMessage("malformed line in SHA256SUMS manifest");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7103")
     @ParameterizedTest
     @ValueSource(strings = { "ledger-cli.jar", "*ledger-cli.jar", "Ledger-CLI.jar" })
     @DisplayName("Refuses a manifest that names one file twice, with the same digest or with another one")
@@ -151,6 +159,7 @@ class ChecksumVerifierTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7104")
     @Test
     @DisplayName("Does not compute a digest through a link")
     void refusesLinks(@TempDir Path dir) throws IOException {

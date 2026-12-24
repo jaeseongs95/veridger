@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
@@ -37,6 +38,7 @@ class HistoryPurposeTest {
         ledger = Ledger.install(work);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0057")
     @Test
     @DisplayName("each change tells who made it, when and why, and what was there before and after")
     void eachChangeIsTold() {
@@ -65,6 +67,7 @@ class HistoryPurposeTest {
         assertThat(report.path("to_state").asString()).isEqualTo(Unit.TASK.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0058")
     @Test
     @DisplayName("a correction is an entry of its own and leaves the corrected one as it was")
     void aCorrectionReplacesNothing() {
@@ -83,6 +86,7 @@ class HistoryPurposeTest {
         assertThat(after.getLast().path("corrects_id").asLong()).isEqualTo(wrong);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0059")
     @Test
     @DisplayName("nothing that agents and the owner do afterwards changes an entry that is written")
     void writtenEntriesStay() {
@@ -109,6 +113,7 @@ class HistoryPurposeTest {
         assertThat(everything(agent)).startsWith(written.toArray(JsonNode[]::new)).hasSizeGreaterThan(written.size());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0060")
     @Test
     @DisplayName("no tool takes an entry of the history but the two that add a correction")
     void noToolChangesAnEntry() {
@@ -121,6 +126,7 @@ class HistoryPurposeTest {
                 .as("what the page of the history can send").contains("/logout").noneMatch(target -> target.contains("history"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0061")
     @Test
     @DisplayName("the history shows a milestone under the name that it had at that time")
     void aRenamedMilestoneKeepsItsOldName() {
@@ -142,6 +148,7 @@ class HistoryPurposeTest {
         assertThat(ledger.owner().page(shown + "EDIT")).contains("Summer");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0062")
     @Test
     @DisplayName("the same request sent twice is done and told once, and a refused one is not told")
     void aRepeatedRequestIsToldOnce() {
@@ -162,6 +169,7 @@ class HistoryPurposeTest {
                 .containsExactly(first.path("id").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0063")
     @Test
     @DisplayName("a list that does not show everything says so and leads to the rest")
     void aCutListSaysSo() {

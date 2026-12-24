@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.cli.ErrorCode;
@@ -38,6 +39,7 @@ class LanguageDiscoveryTest {
         return file;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7663")
     @Test
     @DisplayName("the JS and Python sources are read by the discoverers of their languages, which this program carries")
     void theDiscoverersOfTheLanguagesFindTheTests() throws Exception {
@@ -70,6 +72,7 @@ class LanguageDiscoveryTest {
                 new TestLine("test_cart.test_rows", "INT", List.of(), "pytest", "test_cart.py", false, 2));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7664")
     @Test
     @DisplayName("a missing runtime stops the scan with the commands tried")
     void aMissingRuntimeStopsTheScan() throws Exception {
@@ -84,6 +87,7 @@ class LanguageDiscoveryTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7665")
     @Test
     @DisplayName("Python 3.9 is too old to read the sources, and Python 3.10 is taken")
     void theOldestPythonIsTheOneOfTheAdapter() throws Exception {
@@ -103,6 +107,7 @@ class LanguageDiscoveryTest {
                 () -> discovery.discover(SourceScanLanguage.PYTHON, List.of(source), root, null)).code();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7666")
     @Test
     @DisplayName("what a discoverer refuses comes back whole: a source that cannot be parsed with its line, and every file without a kind")
     void aRefusalOfTheDiscovererComesBackWhole() throws Exception {
@@ -120,6 +125,7 @@ class LanguageDiscoveryTest {
         assertThat(ofJs.refusal()).contains("one.test.js", "two.test.js", "veridgerKind");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7667")
     @Test
     @DisplayName("a discoverer that outlives its time is ended and the scan of that language is refused")
     void aDiscovererThatOutlivesItsTimeIsEnded() throws Exception {
@@ -133,6 +139,7 @@ class LanguageDiscoveryTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7668")
     @Test
     @DisplayName("the variables that load other code into node or python are not passed to them")
     void theVariablesThatChangeTheRuntimeAreRemoved() {
@@ -141,6 +148,7 @@ class LanguageDiscoveryTest {
         assertThat(List.of("PATH", "HOME", "SYSTEMROOT", "TEMP", "LANG")).noneMatch(LanguageDiscovery::changesTheRuntime);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7669")
     @Test
     @DisplayName("a file of the work folder that cannot be deleted stays behind alone: the others are deleted all the same")
     void deletesTheRestOfTheWorkFolder() throws Exception {
@@ -160,6 +168,7 @@ class LanguageDiscoveryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7670")
     @Test
     @DisplayName("a work folder that cannot be listed is left as it is, without a failure")
     void leavesAWorkFolderThatCannotBeListed() throws Exception {

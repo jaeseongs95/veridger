@@ -287,6 +287,7 @@ class TestScopeReviewTest {
                 .containsExactly("APPROVED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10008")
     @Test
     @DisplayName("a request for a waiver is not taken back without a reason: the call is refused at the reason and the request stays")
     void aWaiverIsNotTakenBackWithoutAReason(Scenario s) {
@@ -387,6 +388,7 @@ class TestScopeReviewTest {
         assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(8);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10009")
     @Test
     @DisplayName("Turning off the test of a failing case in an open scope is refused (TEST_CASE_UNMET_PROTECTED), also under another name of the test, until the case passes")
     void disablingActiveFailingCaseIsBlocked(Scenario s) {
@@ -422,6 +424,7 @@ class TestScopeReviewTest {
         TestRuns.attribute(s, "test_gate", "Y");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10010")
     @Test
     @DisplayName("a scope holds as many rules as its cases need: 60 cases named one by one are all in the scope; a number of no case of the project is refused")
     void aScopeNamesManyCases(Scenario s) {
@@ -542,6 +545,7 @@ class TestScopeReviewTest {
         assertThat(afterVerify.members()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10011")
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = MilestoneStatus.class, names = {"CLOSED", "ARCHIVED"})
     @DisplayName("a waiver asked for in a milestone that is closed or archived now can be neither decided by a reviewer nor taken back by its author; the waiver and the summary of the milestone stay as they are, and the owner decides it in the console")
@@ -569,6 +573,7 @@ class TestScopeReviewTest {
                 "REJECTED", asked.version(), Scenario.REASON).to()).isEqualTo("REJECTED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10012")
     @ParameterizedTest(name = "in a batch: {0}")
     @ValueSource(booleans = {false, true})
     @DisplayName("an open task whose test scope holds cases does not move to another project, as its scope cannot be emptied; the task, its selectors and its members stay")
@@ -591,6 +596,7 @@ class TestScopeReviewTest {
         assertThat(scopes.members(owner)).hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10013")
     @ParameterizedTest(name = "in a batch: {0}")
     @ValueSource(booleans = {false, true})
     @DisplayName("a task whose selectors pick no case yet moves to another project without them: each selector ends with a history row in the project it left, and the task gets a scope in a milestone of the new project")
@@ -646,6 +652,7 @@ class TestScopeReviewTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10014")
     @Test
     @DisplayName("A returned task moved to CANCELLED keeps its scope protected, so cancelling, narrowing and reopening cannot drop a case that was not run again after the return")
     void aCancelledTaskCannotNarrowItsScopeOnTheWayBackToWork(Scenario s) {
@@ -670,6 +677,7 @@ class TestScopeReviewTest {
                 .containsExactlyInAnyOrder("r::one", "r::two");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10015")
     @Test
     @DisplayName("An issue set to NOT_AN_ISSUE or MERGED keeps its scope protected, because the author can reopen it")
     void anIssueClosedByItsAuthorKeepsItsScopeProtected(Scenario s) {

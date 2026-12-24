@@ -133,6 +133,7 @@ class TestsConvertCommandTest {
                 "\"fail\":2", "\"skip\":1", "\"flaky\":1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9730")
     @Test
     @DisplayName("TCM-CLI-02 the command writes results only, so --manifest, --framework and --default-kind are unknown; without --out nothing is written, and the first numbers and the count of tests without one are printed")
     void resultsOnlyAndPreview(Cli cli) throws Exception {
@@ -161,6 +162,7 @@ class TestsConvertCommandTest {
                 .doesNotContain("\"out\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9731")
     @Test
     @DisplayName("a report without a number is counted, but there is nothing to write; a wrong number, suite or variant is refused")
     void reportsWithoutUsableNumbers(Cli cli) throws Exception {
@@ -314,6 +316,7 @@ class TestsConvertCommandTest {
         assertThat(outsideSub.resolve("escaped-upload.ndjson")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9732")
     @Test
     @DisplayName("a named file under a link or junction, a glob that starts under one, and a glob whose walk meets one find nothing outside; device names, streams and drive-relative operands are refused")
     void operandsNeverReachThroughALinkOrJunction(Cli cli) throws Exception {
@@ -347,6 +350,7 @@ class TestsConvertCommandTest {
                 e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9733")
     @Test
     @DisplayName("another file that takes the path of the new output before it gets the name is never the output")
     void aSwappedOutputIsNeverPutIntoPlace() {

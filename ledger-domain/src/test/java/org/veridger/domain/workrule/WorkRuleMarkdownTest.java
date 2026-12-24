@@ -119,6 +119,7 @@ class WorkRuleMarkdownTest {
         return text.lines().filter(line -> !line.startsWith("> ")).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7838")
     @Test
     @DisplayName("a rule body cannot start a document, a set, a rule or a source quote of its own: every line of it is quoted "
             + "unchanged, and a title stored with a line break stays in its heading")
@@ -133,6 +134,7 @@ class WorkRuleMarkdownTest {
                 .noneMatch(line -> line.contains("OTHER-R-0009") || line.contains("SET") || line.contains("Source Quote"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7839")
     @Test
     @DisplayName("a rule body cannot make a line of the document a heading with a Setext underline: the underline stays in the quote")
     void aBodyCannotForgeASetextHeading() {
@@ -144,6 +146,7 @@ class WorkRuleMarkdownTest {
         assertThat(linesOutsideQuotes(text)).noneMatch(line -> line.matches(" {0,3}(=+|-+)[ \\t]*"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7840")
     @Test
     @DisplayName("a code fence or an HTML comment that a rule leaves open ends with its quote, and a code block is not changed")
     void anOpenBlockEndsWithTheQuote() {
@@ -165,6 +168,7 @@ class WorkRuleMarkdownTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7841")
     @Test
     @DisplayName("an export language with a control or format character is refused as such; invisible edges are trimmed")
     void theLanguageFollowsTheVisibleTextPolicy() {
@@ -175,6 +179,7 @@ class WorkRuleMarkdownTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7842")
     @Test
     @DisplayName("an unknown export language names the allowed languages")
     void anUnknownLanguageNamesTheAllowedOnes() {

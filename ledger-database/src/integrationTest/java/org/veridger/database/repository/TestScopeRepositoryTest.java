@@ -128,6 +128,7 @@ class TestScopeRepositoryTest {
         assertThat(scopes.memberPage(task, ids.get(4), 2)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9992")
     @Test
     @DisplayName("a member that stays is not written again, and the members move with their owner to another milestone")
     void onlyTheDifferenceIsWritten() {

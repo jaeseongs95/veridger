@@ -12,6 +12,7 @@ import org.junit.platform.commons.support.AnnotationSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The capture of a log sees the events of its classes from its level on, and it isolates the test class that asks for it. */
@@ -21,6 +22,7 @@ class CapturedLogTest {
 
     private static final Logger LOG = LoggerFactory.getLogger(CapturedLogTest.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6915")
     @Test
     @DisplayName("the events from the level on are captured in order, and the ones below it are not")
     void capturesFromTheLevelOn(CapturedLog log) {
@@ -31,6 +33,7 @@ class CapturedLogTest {
         assertThat(log.messages()).containsExactly("first 1", "second");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6916")
     @Test
     @DisplayName("a class with the annotation holds the global lock of JUnit, so no other test of the JVM runs beside it")
     void theClassIsIsolated() {

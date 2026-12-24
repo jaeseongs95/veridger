@@ -159,6 +159,7 @@ class TestsCliCommandsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9729")
     @Test
     @DisplayName("a glob with many wildcards that matches nothing is answered at once")
     void aGlobWithManyWildcardsIsAnsweredAtOnce() throws Exception {

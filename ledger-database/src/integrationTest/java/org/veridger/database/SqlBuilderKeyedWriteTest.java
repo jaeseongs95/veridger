@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SqlBuilder;
@@ -107,6 +108,7 @@ class SqlBuilderKeyedWriteTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9809")
     @Test
     @DisplayName("the insert unless the key is taken inserts a new key, skips a taken one without changing its row, and the transaction reads on after the skip")
     void theSkipInsertsThenSkips() {
@@ -123,6 +125,7 @@ class SqlBuilderKeyedWriteTest {
         assertThat(nextNos("SEC")).containsExactly(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9810")
     @Test
     @DisplayName("the upsert inserts a new key and sets the updated columns of a taken one; one row per key")
     void theUpsertInsertsThenUpdates() {
@@ -134,6 +137,7 @@ class SqlBuilderKeyedWriteTest {
         assertThat(nextNos("SEC")).as("another key is not touched").containsExactly(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9811")
     @Test
     @DisplayName("a skip of a key that a transaction in flight inserted waits for it: after its commit it skips and its transaction stays usable, after its rollback it inserts")
     void theSkipWaitsForTheKeyInFlight() throws Exception {
@@ -148,6 +152,7 @@ class SqlBuilderKeyedWriteTest {
         assertThat(nextNos("SEC")).containsExactly(9L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9812")
     @Test
     @DisplayName("an upsert of a key that a transaction in flight inserted waits for it and, after its commit, updates that row instead of failing: the later write is the row")
     void theUpsertWaitsForTheKeyInFlight() throws Exception {
@@ -157,6 +162,7 @@ class SqlBuilderKeyedWriteTest {
         assertThat(nextNos("UNIT")).containsExactly(7L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9813")
     @Test
     @DisplayName("two pins of a milestone without a summary row at once: the second waits for the row the first inserts and, once it commits, pins that row; its transaction stays usable")
     void twoPinsCreateTheSummaryRowOnce() throws Exception {
@@ -175,6 +181,7 @@ class SqlBuilderKeyedWriteTest {
                 .param("project", project).param("milestone", milestone).query(Long.class).single()).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9814")
     @Test
     @DisplayName("two ensures of a missing summary row at once: the second waits for the row the first inserts and returns it once that one commits, instead of failing at the key")
     void twoEnsuresOfASummaryReturnTheOneRow() throws Exception {

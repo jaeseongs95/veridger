@@ -183,6 +183,7 @@ class BatchLockPlannerBoundaryUnitTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7724")
     @Test
     @DisplayName("BatchLockPlanner pins the milestone whose items an earlier op of the batch links or unlinks, by id or by name, and not a milestone that an op creates or changes without items")
     void pinsTheMilestoneThatAMilestoneOpOfTheBatchChanges() {
@@ -217,6 +218,7 @@ class BatchLockPlannerBoundaryUnitTest {
         order.verifyNoMoreInteractions();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7725")
     @Test
     @DisplayName("a batch pins the project and then the specifications that a new case names or that a case is linked to, and asks for the grants of both")
     void pinsTheSpecificationsOfCases() {

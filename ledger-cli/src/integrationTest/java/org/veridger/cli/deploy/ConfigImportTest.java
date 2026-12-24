@@ -81,6 +81,7 @@ class ConfigImportTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9714")
     @Test
     @DisplayName("SPL-003 the command line tool imports common and mcp (the database password and the token that mcp-check presents); neither the admin folder, nor the secret directory")
     void spl003_theToolImportsWhatItNeeds() throws IOException {

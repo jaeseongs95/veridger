@@ -23,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.OlderPostgresDriver;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
@@ -60,6 +61,7 @@ class HostUpdateOlderPostgresTest {
         LocaleContextHolder.resetLocaleContext();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1517")
     @Test
     @DisplayName("an update that has to migrate a PostgreSQL server older than 18 is refused in the plan, with the text of migrate")
     void aMigrationIsRefusedInThePlan() throws IOException {
@@ -71,6 +73,7 @@ class HostUpdateOlderPostgresTest {
                         + "; the ledger needs PostgreSQL 18 or later.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1518")
     @Test
     @DisplayName("an update of the JARs alone does not ask the database server")
     void anUpdateWithoutMigrationIsPlanned() throws IOException {

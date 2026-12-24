@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.support.ReportingDataSource;
@@ -28,6 +29,7 @@ class LongTextDeclarationTest {
         return new SqlBuilder(ReportingDataSource.of(product).source());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9545")
     @DisplayName("RUN-001: the long text type of PostgreSQL is TEXT, never blank or a placeholder")
     @Test
     void run001_theDeclarationOfPostgreSql() {
@@ -35,6 +37,7 @@ class LongTextDeclarationTest {
         assertThat(SqlBuilder.LONG_TEXT_PLACEHOLDER).isEqualTo("${long_text}");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9546")
     @DisplayName("RUN-002: the check that the migrator asks for first refuses a connection of another product and accepts PostgreSQL")
     @ParameterizedTest
     @ValueSource(strings = {"Apache Derby", "MySQL", "MariaDB", "Oracle", "Microsoft SQL Server", "DB2/LINUXX8664", "H2"})

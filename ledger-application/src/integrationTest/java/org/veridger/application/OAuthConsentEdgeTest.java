@@ -173,6 +173,7 @@ class OAuthConsentEdgeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9883")
     @Test
     @DisplayName("every column that keeps a client state is as wide as the longest state the service accepts")
     void everyStateColumnHoldsTheLongestAcceptedState(Scenario s) throws Exception {

@@ -180,6 +180,7 @@ class ArgumentsDigestTest {
         assertThatThrownBy(() -> ArgumentsDigest.of(arguments)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6786")
     @ParameterizedTest
     @NullSource
     @DisplayName("ATT-034 no arguments object (null) is an IllegalArgumentException")

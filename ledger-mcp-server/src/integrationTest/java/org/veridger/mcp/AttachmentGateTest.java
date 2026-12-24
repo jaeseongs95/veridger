@@ -100,6 +100,7 @@ class AttachmentGateTest {
         assertThat(files(environment)).as("files after %s", tool).isEqualTo(filesBefore);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9631")
     @ParameterizedTest(name = "{0}")
     @MethodSource("hostRequiredTools")
     @DisplayName("ATA-018: without a host attestation the session-bound tools are HOST_ATTESTATION_REQUIRED; no row, no file")
@@ -108,6 +109,7 @@ class AttachmentGateTest {
         refused(session, dataSource, environment, tool, null, false, "HOST_ATTESTATION_REQUIRED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9632")
     @Test
     @DisplayName("ATA-018: without a host attestation, artifact_status by attachmentId is HOST_ATTESTATION_REQUIRED while uploadId capability tools refuse unknown ids")
     void uploadCapabilityWithoutAttestation(McpSession session, @Autowired DataSource dataSource,
@@ -131,6 +133,7 @@ class AttachmentGateTest {
         assertThat(files(environment)).isEqualTo(filesBefore);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9633")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ToolNames#attachment")
     @DisplayName("ATA-018: an author with no live grant gets SESSION_NOT_GRANTED; no row, no file")
@@ -194,6 +197,7 @@ class AttachmentGateTest {
         assertThat(files(environment)).isEqualTo(filesBefore);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9634")
     @Test
     @DisplayName("ATA-060: a ticket of an author with no live grant is SESSION_NOT_GRANTED on artifact_download_chunk; no row, no file")
     void downloadChunkOfAnAuthorWithoutAGrant(McpSession session, @Autowired DataSource dataSource,

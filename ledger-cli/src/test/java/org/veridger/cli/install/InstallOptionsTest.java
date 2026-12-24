@@ -18,6 +18,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -50,6 +51,7 @@ class InstallOptionsTest {
     @TempDir
     Path tempDir;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7429")
     @Test
     @DisplayName("parses Linux non-interactive options with seed defaults and exact render arguments")
     void parsesLinuxDefaultsAndRenderArguments() {
@@ -88,6 +90,7 @@ class InstallOptionsTest {
                 "--admin-port=8865");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7430")
     @Test
     @DisplayName("parses Windows options with spaces and parentheses in java path and custom home")
     void parsesWindowsOptionsWithSpacesInJavaPath() {
@@ -133,6 +136,7 @@ class InstallOptionsTest {
                 "--root=" + tempDir);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7431")
     @Test
     @DisplayName("prompts apply default driver class, owner account, and app account when terminal is interactive")
     void interactivePromptsApplyDefaults() {
@@ -160,6 +164,7 @@ class InstallOptionsTest {
         assertThat(plan.options().appAccount()).isEqualTo(InstallOptions.DEFAULT_APP_ACCOUNT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7432")
     @Test
     @DisplayName("refuses missing required options in non-interactive mode")
     void refusesMissingRequiredOptions() {
@@ -195,6 +200,7 @@ class InstallOptionsTest {
                 .isEqualTo(ErrorCode.MISSING_ARGUMENT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7433")
     @ParameterizedTest
     @ValueSource(strings = {
             "jdbc:postgresql://127.0.0.1:5432/veridger?password=super-secret-value",
@@ -222,6 +228,7 @@ class InstallOptionsTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7434")
     @ParameterizedTest
     @ValueSource(strings = {
             "\\\\server\\share\\jars",
@@ -250,6 +257,7 @@ class InstallOptionsTest {
                 .isEqualTo(ErrorCode.INVALID_OPTION_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7435")
     @Test
     @DisplayName("refuses invalid ports, duplicate ports, invalid instance name, and Linux --home/--winsw")
     void refusesInvalidPortsNameAndPlatformMismatches() {
@@ -319,6 +327,7 @@ class InstallOptionsTest {
                 .isEqualTo(ErrorCode.INVALID_OPTION_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7436")
     @Test
     @DisplayName("refuses invalid pg-dump combinations, repo, version, service account, and java metacharacters")
     void refusesInvalidPgDumpRepoVersionServiceAccountAndJava() {
@@ -400,6 +409,7 @@ class InstallOptionsTest {
                 .isEqualTo(ErrorCode.INVALID_DEPLOY_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7437")
     @Test
     @DisplayName("refuses duplicate mcp-host and admin-host values")
     void refusesDuplicateProxyHostNames() {
@@ -419,6 +429,7 @@ class InstallOptionsTest {
                 .isEqualTo(ErrorCode.INVALID_DEPLOY_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7438")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_REPOSITORIES")
     @DisplayName("refuses a --repo that names no repository of GitHub")
@@ -426,6 +437,7 @@ class InstallOptionsTest {
         assertRefused("--repo=" + repo, ErrorCode.INVALID_OPTION_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7439")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_TAGS")
     @DisplayName("refuses a --version that is neither latest nor a release tag")
@@ -433,6 +445,7 @@ class InstallOptionsTest {
         assertRefused("--version=" + version, ErrorCode.INVALID_OPTION_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7440")
     @ParameterizedTest
     @ValueSource(strings = {"Latest", "LATEST", " latest", "latest ", "%latest%", "18.0.0"})
     @DisplayName("takes the word latest only as it is written, and no version without its v")
@@ -440,6 +453,7 @@ class InstallOptionsTest {
         assertRefused("--version=" + version, ErrorCode.INVALID_OPTION_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7441")
     @Test
     @DisplayName("accepts latest, every release tag and every repository form of the shared vectors")
     void acceptsValidReleaseOptions() {
@@ -451,6 +465,7 @@ class InstallOptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7442")
     @ParameterizedTest
     @ValueSource(strings = {"--mcp-port=%PORT%", "--mcp-port=latest", "--mcp-port=0", "--mcp-port=-1",
             "--mcp-port=1023", "--mcp-port=65536", "--mcp-port=99999999999", "--mcp-port=8865", "--admin-port=8765",
@@ -460,6 +475,7 @@ class InstallOptionsTest {
         assertRefused(option, ErrorCode.INVALID_DEPLOY_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7443")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_PORTS")
     @DisplayName("refuses a port that the updater scripts refuse: a sign, a blank, a leading zero")
@@ -468,6 +484,7 @@ class InstallOptionsTest {
         assertRefused("--admin-port=" + port, ErrorCode.INVALID_DEPLOY_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7444")
     @ParameterizedTest
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_PATHS")
     @DisplayName("refuses a path that every entry point refuses")
@@ -475,6 +492,7 @@ class InstallOptionsTest {
         assertRefused("--updater=" + path, ErrorCode.INVALID_OPTION_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7445")
     @ParameterizedTest
     @ValueSource(strings = {"--mcp-port= ", "--admin-port=", "--version= ", "--version=", "--repo= ", "--name="})
     @DisplayName("refuses an option that is given without a value instead of taking the default")
@@ -482,6 +500,7 @@ class InstallOptionsTest {
         assertRefused(option, ErrorCode.MISSING_OPTION_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7491")
     @Test
     @DisplayName("refuses an updater script beside the JARs that is a link instead of installing without an updater")
     void refusesALinkedUpdaterBesideTheJars() throws IOException {

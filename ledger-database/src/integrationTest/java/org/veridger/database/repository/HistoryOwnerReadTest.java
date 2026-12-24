@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.HistoryQueryRepository.Filter;
 import org.veridger.database.repository.HistoryQueryRepository.PageMeta;
@@ -96,6 +97,7 @@ class HistoryOwnerReadTest {
                 MaxRows.DEFAULT).rows();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9944")
     @Test
     @DisplayName("a link row without owner whose key is also the key of a link of a longer id of another project is read by neither project")
     void aRowWithoutOwnerIsNotGivenToTheLongestPrefix(LedgerTestContext ctx) {
@@ -156,6 +158,7 @@ class HistoryOwnerReadTest {
         assertThat(history.attachmentInProjects(attachment, List.of(p1.id().value()))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9945")
     @Test
     @DisplayName("V28 stores the owner of a row that one spec can own, the reads then give it to that project, and a row that two specs can own stays without one")
     void theBackfillOwnsTheUniqueRowAndLeavesTheAmbiguousOne() {

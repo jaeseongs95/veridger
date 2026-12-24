@@ -36,6 +36,7 @@ import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.adapter.junit5.TestEntry;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.CliException;
 import org.veridger.cli.CliMessages;
@@ -80,6 +81,7 @@ class TestsScanCommandBoundaryUnitTest {
         assertThatThrownBy(call).isInstanceOfSatisfying(CliException.class, refused -> assertThat(refused.code()).isEqualTo(code));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7688")
     @Test
     @DisplayName("a token file and an output are refused where no plain file can be: a folder, an unsafe path, an existing name")
     void pathsOfTheTokenAndTheOutput() throws IOException {
@@ -101,6 +103,7 @@ class TestsScanCommandBoundaryUnitTest {
                 () -> TestsScanCommand.writeManifest(tmp.resolve("nonexistent/out.ndjson"), "junit5", tests));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7689")
     @Test
     @DisplayName("more files or more tests than the limits are refused, the files of all folders and operands counted together")
     void limits() throws IOException {
@@ -121,6 +124,7 @@ class TestsScanCommandBoundaryUnitTest {
         assertThat(json.readTree(output.info()).path("tests").asInt()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7690")
     @Test
     @DisplayName("--ci sends the manifest of the scan, with the token file whether it is there already or not, and leaves no file")
     void ciUpload() throws IOException {
@@ -143,6 +147,7 @@ class TestsScanCommandBoundaryUnitTest {
         }).extracting(CiUploadClient.Request::operationKey).containsExactly("scan-oidc.jwt", "scan-future.jwt");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7691")
     @ParameterizedTest
     @ValueSource(strings = {"--exclude=   ", "--lang=,,,", "--lang=rust", "--unnumbered --out=x.ndjson", "--unnumbered=yes",
             "--unnumbered --ci --project=P --operation-key=k", "--ci --project=P --milestone=1.0 --milestone-id=id --operation-key=k",
@@ -153,6 +158,7 @@ class TestsScanCommandBoundaryUnitTest {
                 new DefaultApplicationArguments(options.split("(?<=\\S) (?=--)"))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7692")
     @Test
     @DisplayName("--lang and --exclude filter the files of folders and named files alike; nothing left is an error")
     void filters() throws IOException {
@@ -174,6 +180,7 @@ class TestsScanCommandBoundaryUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7693")
     @Test
     @DisplayName("--lang takes the usual names of each language in any letter case")
     void languages() {
@@ -184,6 +191,7 @@ class TestsScanCommandBoundaryUnitTest {
         assertThat(List.of("rust", "", "  ")).allMatch(name -> SourceScanLanguage.parse(name) == null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7694")
     @Test
     @DisplayName("a walk holds one open folder at a time however deep the tree is: a folder's listing is closed before its subfolders are entered")
     void theWalkHoldsOneFolderOpenAtATime() throws IOException {
@@ -234,6 +242,7 @@ class TestsScanCommandBoundaryUnitTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7695")
     @Test
     @DisplayName("a temporary scan file that cannot be deleted is logged as a warning with the failure, not dropped")
     void aFileThatCannotBeDeletedIsLoggedWithItsFailure() throws IOException {
@@ -245,6 +254,7 @@ class TestsScanCommandBoundaryUnitTest {
         assertThat(logOf(TestsScanCommand.class, () -> TestsScanCommand.deleteQuietly(null))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7696")
     @Test
     @DisplayName("a discoverer work folder that cannot be deleted is logged as a warning with the failure, not swallowed")
     void aDiscovererWorkFolderThatCannotBeDeletedIsLoggedWithItsFailure() {

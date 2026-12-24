@@ -128,6 +128,7 @@ class HostKeyStateTest {
         assertThat(key.labelKey()).isEqualTo(key.label()).isNotEqualTo(HostKey.closedKey(key.id()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9543")
     @Test
     @DisplayName("REPO-HK-06 a key that is closed after the clock was set back is closed, at the time it was registered")
     void aKeyIsClosedAlthoughTheClockWentBack() {

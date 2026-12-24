@@ -131,6 +131,7 @@ class CatalogChangeTest {
         assertThat(deliverableKind.allowed()).contains("code_change", "document", "media", "AUDIO_CUT");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9651")
     @Test
     @DisplayName("MCC-013: a test case kind added by another process shows in every place that takes one (ledger_test_case_save, "
             + "the tests of ledger_test_sync, the filter of ledger_tests, the test_case_save operation of ledger_batch) and "

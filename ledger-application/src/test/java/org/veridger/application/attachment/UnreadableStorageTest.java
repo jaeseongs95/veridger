@@ -18,6 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.AttachmentSettings;
 import org.veridger.application.support.StoreFixture;
@@ -64,6 +65,7 @@ class UnreadableStorageTest {
                 failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7617")
     @Test
     @DisplayName("a file is not moved to a name that cannot be looked at: the file that stands there keeps its bytes")
     void anUnreadableNameIsNotFree() throws IOException {
@@ -82,6 +84,7 @@ class UnreadableStorageTest {
         assertThat(fixture.store().listQuarantined()).extracting(AttachmentStore.StoredFile::key).containsExactly(key);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7618")
     @Test
     @DisplayName("a folder or a file that cannot be looked at ends the list with a failure instead of being left out")
     void anUnreadableEntryIsNotLeftOut() {
@@ -103,6 +106,7 @@ class UnreadableStorageTest {
         assertStorageFails(() -> store.folder("results").list());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7619")
     @Test
     @DisplayName("a stored file that cannot be looked at is a failure of the storage: not damaged, not missing and not removed")
     void anUnreadableFileIsNotAMissingOne() {
@@ -120,6 +124,7 @@ class UnreadableStorageTest {
         assertThat(fixture.store().verify(key, keyId).sha256()).isEqualTo(Sha256.ofBytes(FIRST));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7620")
     @Test
     @DisplayName("a file where a folder of the storage belongs has nothing below it, on every system: the stored file is missing")
     void nothingIsBelowAFile() throws IOException {
@@ -134,6 +139,7 @@ class UnreadableStorageTest {
         assertThat(shard).hasContent("in the way");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7621")
     @Test
     @DisplayName("a channel whose check stops with an Error, a refusal or an I/O failure is closed, and the failure to close it is kept "
             + "as suppressed of what stopped the check")
@@ -167,6 +173,7 @@ class UnreadableStorageTest {
         return path.equals(file) && !faults.fileChannels().isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7622")
     @Test
     @DisplayName("a refused open is told as a link in the storage for every kind of reparse point, and stays the failure it is when "
             + "nothing more can be read of the file")

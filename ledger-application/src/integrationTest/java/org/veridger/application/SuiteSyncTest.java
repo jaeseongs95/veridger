@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
@@ -73,6 +74,7 @@ class SuiteSyncTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9898")
     @Test
     @DisplayName("a suite replaces its own tests and leaves those of another suite; a renamed test keeps its case, a test of the same name moves over from another suite, and the cases that lost their test are named")
     void aSuiteReplacesItsOwnTestsOnly(Scenario s) {
@@ -97,6 +99,7 @@ class SuiteSyncTest {
                 link(two, WEB, "cart > three"), link(three, WEB, "cart > three"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9899")
     @Test
     @DisplayName("every refusal of a sync tells the cause and changes nothing: neither the suite, nor another suite, nor the milestone, nor the history")
     void aRefusedSyncChangesNothing(Scenario s) {
@@ -143,6 +146,7 @@ class SuiteSyncTest {
         assertThat(State.of(s)).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9900")
     @Test
     @DisplayName("a number of another project is answered as one that does not exist; the refusal names 20 numbers with their tests and counts the others")
     void unknownNumbersAreNamedAndCounted(Scenario s) {
@@ -162,6 +166,7 @@ class SuiteSyncTest {
         assertThat(suite(s, BACKEND)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9901")
     @Test
     @DisplayName("tests without a number are reported and accepted, until the project requires a number: then the sync is refused with their names and changes nothing")
     void theSettingRefusesTestsWithoutANumber(Scenario s) {
@@ -183,6 +188,7 @@ class SuiteSyncTest {
         assertThat(sync(s, BACKEND, test("Cart.bare")).unnumbered()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9902")
     @Test
     @DisplayName("of two suites that take the same case for different tests at the same time one is synced and the other is refused whole")
     void twoSuitesAtOnceNeverShareACase(Scenario s) {

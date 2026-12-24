@@ -125,6 +125,7 @@ class QueryRepositoriesBoundaryTest {
                         entry.at())).toList()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9956")
     @Test
     @DisplayName("entity lookup repository covers findAny across all kinds, empty inputs, task summaries, and exact ids")
     void entityLookupCoversFindAnyEmptyInputsTaskSummariesAndExactIds() {
@@ -428,6 +429,7 @@ class QueryRepositoriesBoundaryTest {
                 .containsExactly(Map.entry(issue.id().value(), T0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9957")
     @Test
     @DisplayName("the page metadata is what the rows store: a project and milestones of the present are never given to a row without them")
     void historyPageMetaIsWhatTheRowsStore() {

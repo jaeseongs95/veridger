@@ -175,6 +175,7 @@ class ProjectAttributesBoundaryTest {
         verify(audit).record(eq(OWNER), any(), eq("cat"), anyString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7608")
     @Test
     @DisplayName("A definition without a version is an add and never changes the one of that name; one with a version is a change and never adds")
     void anAddIsNotAChange() {

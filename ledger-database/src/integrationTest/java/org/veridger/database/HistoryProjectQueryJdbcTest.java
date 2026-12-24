@@ -92,6 +92,7 @@ class HistoryProjectQueryJdbcTest {
                 new OperationKey(UUID.randomUUID().toString()), null, null, null, projectId));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9541")
     @Test
     @DisplayName("the history of a project is the rows that store it: a row without a project is of none, only a list of all projects has it")
     void aProjectHasTheRowsThatStoreIt() {
@@ -163,6 +164,7 @@ class HistoryProjectQueryJdbcTest {
                 .doesNotContain("FROM task");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9542")
     @Test
     @DisplayName("IssueQueryRepository owner filter compares the stored owner and reads no deliverable")
     void issueOwnerFilterComparesTheStoredOwner() {

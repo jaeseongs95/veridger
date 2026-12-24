@@ -67,6 +67,7 @@ class SessionGrantTest {
                 .isEqualTo(NOW.plusSeconds(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7768")
     @Test
     @DisplayName("a grant and a token are not revoked before they were given; at the same time is kept")
     void nothingIsRevokedBeforeItWasGiven() {

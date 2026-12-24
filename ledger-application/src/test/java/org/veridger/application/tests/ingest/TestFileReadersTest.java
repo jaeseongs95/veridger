@@ -151,6 +151,7 @@ class TestFileReadersTest {
                 TestCaseResult.single(null, TestOutcome.ERROR, false, 1, 3L, "failed on setup with \"KeyError\""));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7715")
     @Test
     @DisplayName("the same test in a second file is a second run and no retry: its pass there does not hide the failure here, in either order")
     void aSecondFileIsNoRetry() {
@@ -179,6 +180,7 @@ class TestFileReadersTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7716")
     @Test
     @DisplayName("a property of a case number that holds no number, a wrong one, one twice or more than a test may have is refused with its line")
     void aWrongCaseNumberOfAnXmlFileIsRefused() {
@@ -194,6 +196,7 @@ class TestFileReadersTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7717")
     @Test
     @DisplayName("only a property of the test itself names its cases: the one of a suite or of a deeper element does not")
     void onlyThePropertyOfTheTestCounts() throws IOException {

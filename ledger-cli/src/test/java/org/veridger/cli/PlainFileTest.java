@@ -18,6 +18,7 @@ import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
 
@@ -27,6 +28,7 @@ class PlainFileTest {
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7162")
     @Test
     @DisplayName("the file that was looked at is opened and gives its bytes")
     void opensTheFileThatWasLookedAt() throws IOException {
@@ -38,6 +40,7 @@ class PlainFileTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7163")
     @Test
     @DisplayName("another file of the same size that took the place of the one that was looked at is refused")
     void refusesAFileSwappedInBetween() throws IOException {
@@ -53,6 +56,7 @@ class PlainFileTest {
         Files.delete(file);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7164")
     @Test
     @DisplayName("another file with the size and all the times of the one that was looked at is refused")
     void refusesAFileWithTheSameSizeAndTimes() throws IOException {
@@ -71,6 +75,7 @@ class PlainFileTest {
                 .hasMessageContaining("changed since it was checked");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7165")
     @Test
     @DisplayName("a folder above the file that became a link is refused, though the file behind it is the same one")
     void refusesAnAncestorThatBecameALink() throws IOException {
@@ -88,6 +93,7 @@ class PlainFileTest {
         seen.open(file).close();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7166")
     @Test
     @DisplayName("a folder and a link are no plain file")
     void refusesFoldersAndLinks() throws IOException {

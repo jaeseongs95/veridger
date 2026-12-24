@@ -82,6 +82,7 @@ class SeedBundleTest {
                 .hasMessageContaining("no-such-default");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7136")
     @Test
     @DisplayName("SET-005 the defaults are given in the order of their names, as the H2 file gave them, and cannot be changed")
     void theDefaultsAreInTheOrderOfTheirNames() throws IOException {
@@ -92,6 +93,7 @@ class SeedBundleTest {
         assertThatThrownBy(() -> defaults.put("other", "1")).isInstanceOf(UnsupportedOperationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7137")
     @Test
     @DisplayName("SET-005 the seed is read once, on the first question, and then answers from memory")
     void theSeedIsReadOnce() throws IOException {

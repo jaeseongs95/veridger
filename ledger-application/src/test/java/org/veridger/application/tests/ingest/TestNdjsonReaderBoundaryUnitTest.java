@@ -8,11 +8,13 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
 class TestNdjsonReaderBoundaryUnitTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7719")
     @Test
     @DisplayName("a byte order mark on the first line is skipped, and so are fields of a later version, whatever their value")
     void bomAndForwardCompatibleValues() {
@@ -25,6 +27,7 @@ class TestNdjsonReaderBoundaryUnitTest {
                 new TestRecord.TestLine("pkg.A.t1", "UNIT", List.of(), null, null, false, 2));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7720")
     @Test
     @DisplayName("A control or format character in the path or the framework of a test is refused with its line and field, at an edge too; a clean one is trimmed, and its ledger ids are masked before its length counts")
     void pathAndFrameworkHoldOneCleanLine() {
@@ -55,6 +58,7 @@ class TestNdjsonReaderBoundaryUnitTest {
         return ",\"" + field + "\":\"" + json + "\"";
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7721")
     @Test
     @DisplayName("the tool of a manifest is one clean line of at most 100 characters: blank is none, ids are masked, a control or format character is refused")
     void theToolIsOneCleanLine() {

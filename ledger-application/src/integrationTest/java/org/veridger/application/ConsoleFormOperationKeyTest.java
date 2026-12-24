@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdrScreens;
 import org.veridger.application.admin.DetailScreens;
@@ -126,6 +127,7 @@ class ConsoleFormOperationKeyTest {
         return s.bean(AdrRepository.class).findById(AdrId.of(id)).orElseThrow().status();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9574")
     @ParameterizedTest(name = "key [{0}]")
     @NullSource
     @ValueSource(strings = {"", "   "})
@@ -145,6 +147,7 @@ class ConsoleFormOperationKeyTest {
         assertFreshKey(failure.read().attributes().get("statusOperationKey"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9575")
     @Test
     @DisplayName("a decision on a record sent twice with its key is written once and replayed the second time")
     void adrResubmissionReplays(Scenario s) {
@@ -169,6 +172,7 @@ class ConsoleFormOperationKeyTest {
                 Scenario.REASON, key);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9576")
     @ParameterizedTest(name = "key [{0}]")
     @NullSource
     @ValueSource(strings = {"", "   "})
@@ -188,6 +192,7 @@ class ConsoleFormOperationKeyTest {
         assertFreshKey(failure.read().attributes().get("statusOperationKey"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9577")
     @Test
     @DisplayName("a change of the state sent twice with its key is written once and replayed the second time")
     void stateResubmissionReplays(Scenario s) {
@@ -219,6 +224,7 @@ class ConsoleFormOperationKeyTest {
         return s.bean(VerificationReadService.class).detail(id).retraction();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9578")
     @ParameterizedTest(name = "key [{0}]")
     @NullSource
     @ValueSource(strings = {"", "   "})
@@ -236,6 +242,7 @@ class ConsoleFormOperationKeyTest {
         assertThat(failure.read().attributes().get("retractOperationKey")).isNotEqualTo(key);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9579")
     @Test
     @DisplayName("a refused retraction that sent a key shows its page with that key, so sending it again is still one operation")
     void refusedRetractionKeepsItsKey(Scenario s) {
@@ -256,6 +263,7 @@ class ConsoleFormOperationKeyTest {
                 .containsEntry("retractOperationKey", key);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9580")
     @Test
     @DisplayName("a retraction sent twice with its key retracts once and is replayed the second time")
     void retractionResubmissionReplays(Scenario s) {
@@ -303,6 +311,7 @@ class ConsoleFormOperationKeyTest {
                 .filter(m -> MILESTONE.equals(m.name())).findFirst().orElseThrow().id();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9581")
     @ParameterizedTest(name = "key [{0}]")
     @NullSource
     @ValueSource(strings = {"", "   "})
@@ -319,6 +328,7 @@ class ConsoleFormOperationKeyTest {
         assertFreshKey(shown.operationKey());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9582")
     @Test
     @DisplayName("a new test case sent twice with its key is created once and replayed the second time")
     void newCaseResubmissionReplays(Scenario s) {
@@ -333,6 +343,7 @@ class ConsoleFormOperationKeyTest {
         assertThat(cases(s)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9583")
     @ParameterizedTest(name = "key [{0}]")
     @NullSource
     @ValueSource(strings = {"", "   "})
@@ -353,6 +364,7 @@ class ConsoleFormOperationKeyTest {
                 .operationKey());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9584")
     @Test
     @DisplayName("an edit of a test case sent twice with its key is written once and replayed the second time")
     void caseEditResubmissionReplays(Scenario s) {
@@ -411,6 +423,7 @@ class ConsoleFormOperationKeyTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9585")
     @ParameterizedTest(name = "key [{0}]")
     @NullSource
     @ValueSource(strings = {"", "   "})
@@ -426,6 +439,7 @@ class ConsoleFormOperationKeyTest {
         assertFreshKey(failure.read().attributes().get("milestoneLinkOperationKey"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9586")
     @Test
     @DisplayName("a link of a test case to a milestone sent twice with its key is written once and replayed the second time")
     void caseLinkResubmissionReplays(Scenario s) {
@@ -442,6 +456,7 @@ class ConsoleFormOperationKeyTest {
         assertThat(s.history(HistoryEntity.TEST_CASE, caseId)).hasSize(link.rows() + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9587")
     @ParameterizedTest(name = "key [{0}]")
     @NullSource
     @ValueSource(strings = {"", "   "})
@@ -457,6 +472,7 @@ class ConsoleFormOperationKeyTest {
         assertFreshKey(failure.read().data().get("bulkLinkOperationKey"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9588")
     @Test
     @DisplayName("a bulk link records the client operation key and leaves no duplicate links or history when sent again")
     void bulkLinkRecordsClientOperationKey(Scenario s) {
@@ -472,6 +488,7 @@ class ConsoleFormOperationKeyTest {
         link.assertLinkedOnceUnder(s, key);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9589")
     @ParameterizedTest(name = "key [{0}]")
     @NullSource
     @ValueSource(strings = {"", "   "})
@@ -487,6 +504,7 @@ class ConsoleFormOperationKeyTest {
         assertFreshKey(failure.read().data().get("carryOverOperationKey"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9590")
     @Test
     @DisplayName("a carry-over records the client operation key and leaves no duplicate links or history when sent again")
     void carryOverRecordsClientOperationKey(Scenario s) {
@@ -523,6 +541,7 @@ class ConsoleFormOperationKeyTest {
         return s.bean(TestWaiverRepository.class).find(waiver.waiverId()).orElseThrow().state();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9591")
     @ParameterizedTest(name = "key [{0}]")
     @NullSource
     @ValueSource(strings = {"", "   "})
@@ -543,6 +562,7 @@ class ConsoleFormOperationKeyTest {
                 .singleElement().satisfies(item -> assertFreshKey(item.operationKey()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9592")
     @Test
     @DisplayName("a waiver decision sent twice with its key is written once and replayed the second time")
     void waiverDecisionResubmissionReplays(Scenario s) {
@@ -568,6 +588,7 @@ class ConsoleFormOperationKeyTest {
         return s.issueCountInProject();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9593")
     @ParameterizedTest(name = "key [{0}]")
     @NullSource
     @ValueSource(strings = {"", "   "})
@@ -585,6 +606,7 @@ class ConsoleFormOperationKeyTest {
         assertFreshKey(failure.read().attributes().get("operationKey"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9594")
     @Test
     @DisplayName("an item created in a milestone sent twice with its key is created once and replayed the second time")
     void milestoneItemResubmissionReplays(Scenario s) {

@@ -515,6 +515,7 @@ class TestsConsoleTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9784")
     @Test
     @DisplayName("the page of a task without a test scope tells what completion takes while the test gate is on: the tests "
             + "card, the note of the status panel and the refusal; with the gate off the card says so")
@@ -678,6 +679,7 @@ class TestsConsoleTest {
                 .andExpect(status().isForbidden());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9785")
     @Test
     @DisplayName("the page of a specification shows each case that checks it: whether a test is linked to it and where it stands in "
             + "each milestone")
@@ -707,6 +709,7 @@ class TestsConsoleTest {
         assertThat(rowOf(html, untested)).contains("Stored after a retry", ">None<", ">" + MILESTONE + "<", ">Not run<");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9786")
     @Test
     @DisplayName("the page of a run shows what a test gave for each environment and set of values, and a test that gave one result "
             + "has no such list")

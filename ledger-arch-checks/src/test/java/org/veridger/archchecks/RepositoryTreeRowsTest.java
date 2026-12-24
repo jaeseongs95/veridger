@@ -154,6 +154,7 @@ class RepositoryTreeRowsTest {
         assertThat(problems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7022")
     @Test
     @DisplayName("ARC-026: only the pinned JS adapter test lines in repository-checks.yml are allowed; npm, unpinned setup-node, other node calls, and other files are rejected")
     void retiredRuntimeScanAllowsOnlyPinnedJsAdapterCiLines() {

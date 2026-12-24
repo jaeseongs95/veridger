@@ -29,6 +29,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
@@ -74,6 +75,7 @@ class StepUpReauthPolicyTest {
     private final OwnerActorResolver owners = mock(OwnerActorResolver.class);
     private final WorkRuleScreens screens = mock(WorkRuleScreens.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7331")
     @Test
     @DisplayName("publishing an all-projects rule set spends the re-authentication: a step-up action of another kind (the OAuth and CI argument) in the same five minutes is refused with REAUTH_REQUIRED")
     void ruleSetPublishSpendsTheProofForEveryOtherSensitiveAction() {
@@ -112,6 +114,7 @@ class StepUpReauthPolicyTest {
         assertThat(localStepUps.resolve(request).verified()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7332")
     @Test
     @DisplayName("a step-up action (the OAuth and CI argument) spends the re-authentication: toggling all-projects right after it is refused with REAUTH_REQUIRED and never reaches the rule screens")
     void stepUpActionSpendsTheProofForTheRuleSetActions() {
@@ -130,6 +133,7 @@ class StepUpReauthPolicyTest {
         verify(screens, never()).toggleAllProjects(anyString(), anyBoolean(), any(), any(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7333")
     @Test
     @DisplayName("one proof is spent once: the same step-up state cannot authorize two actions, and two requests of one session that both saw the proof spend it only once")
     void oneProofIsSpentOnce() {
@@ -152,6 +156,7 @@ class StepUpReauthPolicyTest {
         assertThat(session.getAttribute(ReauthSession.PROOF_ATTR)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7334")
     @Test
     @DisplayName("the proof lasts REAUTH_TTL on the injected clock: one second before the end it is spent, at the end it is refused and kept out of the page")
     void theProofExpiresOnTheInjectedClock() {
@@ -190,6 +195,7 @@ class StepUpReauthPolicyTest {
         assertThat(inlineStepUps.resolve(request).verified()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7335")
     @Test
     @DisplayName("the admin token typed into a rule-set form is checked like /reauth/token and spent at once: a right token authorizes this one action only, a wrong one is UNAUTHORIZED (as on /reauth/token), and a passkey owner cannot use a token")
     void inlineTokenIsOneReauthenticationOfTheSameService() {

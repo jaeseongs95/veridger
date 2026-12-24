@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
@@ -58,6 +59,7 @@ class ConsoleLabelsAndFormsBoundaryTest {
         return new Labels(messages, choices);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7301")
     @Test
     @DisplayName("Labels localizes all test-management enums, blank inputs, unknown fallbacks, and test history states")
     void labelsCoversTestEnumsAndHistoryStates() {
@@ -106,6 +108,7 @@ class ConsoleLabelsAndFormsBoundaryTest {
         assertThat(labels.historyState("test_case", "ACTIVE")).isEqualTo("Active Case");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7302")
     @Test
     @DisplayName("CodesController.CodeForm without attribute columns keeps the attributes as they are, and FlashKeys handles null/empty/non-empty unchecked rules")
     void codeFormAndFlashKeysBoundaries() {

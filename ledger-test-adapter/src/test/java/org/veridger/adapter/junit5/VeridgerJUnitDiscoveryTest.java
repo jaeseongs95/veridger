@@ -90,6 +90,7 @@ class VeridgerJUnitDiscoveryTest {
         return "--select-class=" + type.getName();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7351")
     @Test
     @DisplayName("Active, disabled and parameterized tests are found without running any of them")
     void discoversTestsWithoutRunningThem() throws IOException {
@@ -120,6 +121,7 @@ class VeridgerJUnitDiscoveryTest {
         assertThat(tests.get(prefix + "parameterizedTemplate(String)").disabled()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7352")
     @ParameterizedTest
     @ValueSource(booleans = { true, false })
     @DisplayName("A test that one class runs and another switches off is not disabled in the discovery, the listener and the merger, whichever comes first")
@@ -151,6 +153,7 @@ class VeridgerJUnitDiscoveryTest {
                 .satisfies(test -> assertThat(test.disabled()).isTrue());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7353")
     @Test
     @DisplayName("Packages, class path roots and the class path itself select the tests of this module, whose fixtures share no number")
     void selectors() throws IOException, URISyntaxException {
@@ -167,6 +170,7 @@ class VeridgerJUnitDiscoveryTest {
         assertThat(inClasspath).isGreaterThanOrEqualTo(inRoot);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7354")
     @Test
     @DisplayName("Missing, blank and unknown options are refused")
     void refusesArguments() {
@@ -177,6 +181,7 @@ class VeridgerJUnitDiscoveryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7355")
     @Test
     @DisplayName("A project root or a class path root that steps back out of a link is refused, in the options and in the settings")
     void refusesARootBehindALink() throws IOException {
@@ -196,6 +201,7 @@ class VeridgerJUnitDiscoveryTest {
         assertThat(out).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7356")
     @Test
     @DisplayName("The tag filters of the build select the tests; a list that arrives empty filters nothing")
     void tags() throws IOException {
@@ -214,6 +220,7 @@ class VeridgerJUnitDiscoveryTest {
         assertThat(tags).containsExactly("(fast & !slow)", "ui", "(sec | mig)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7357")
     @Test
     @DisplayName("The files of the listener, the discovery and the merger pass the server reader and come back from its writer unchanged")
     void theServerTakesTheFiles() throws IOException {

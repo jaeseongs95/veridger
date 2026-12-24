@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -22,6 +23,7 @@ class VisibleTextTest {
                 .issues().getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7830")
     @Test
     @DisplayName("a field of one line refuses control, format, surrogate, private-use, unassigned and separator characters with their code point")
     void oneLineRefusesTheDisallowedCharacters() {
@@ -35,6 +37,7 @@ class VisibleTextTest {
         assertThat(refusal("\u202EAdmin", false).reasonArgs()).containsExactly("U+202E");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7831")
     @Test
     @DisplayName("the characters are checked before the edges are stripped: a control character alone or at an edge is refused, not trimmed into a blank or a clean value")
     void charactersAreCheckedBeforeStripping() {
@@ -49,6 +52,7 @@ class VisibleTextTest {
         assertThat(VisibleText.text("f", "\n\tabc\r\n", true, false)).isEqualTo("\n\tabc\n");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7832")
     @Test
     @DisplayName("white space, Hangul fillers, braille blanks, combining marks and variation selectors alone are blank; NFC and the length in code points apply")
     void blankNfcAndLength() {
@@ -70,6 +74,7 @@ class VisibleTextTest {
         assertThat(tooLong.reasonArgs()).containsExactly("10");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7833")
     @Test
     @DisplayName("a text is made to fit in the order: line breaks, dropped characters, NFC, edges, clip, edges; edges and dropped characters take no room")
     void clippedKeepsTheVisibleText() {
@@ -85,6 +90,7 @@ class VisibleTextTest {
         assertThat(VisibleText.clipped("\uD83D\uDE80".repeat(6), false, 5)).isEqualTo("\uD83D\uDE80".repeat(5));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7834")
     @Test
     @DisplayName("the visible length counts a run of invisible characters once and a combining mark not at all")
     void visibleLengthCountsWhatIsSeen() {
@@ -97,6 +103,7 @@ class VisibleTextTest {
         assertThat(VisibleText.visibleLength("\uD83D\uDE80\uD83D\uDE80")).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7835")
     @Test
     @DisplayName("a token is looked up without its invisible edges; a text with a character that is not allowed stays as it is")
     void tokenOfAClosedSet() {
@@ -108,6 +115,7 @@ class VisibleTextTest {
         assertThat(VisibleText.token("\u202EACTIVE")).isEqualTo("\u202EACTIVE");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7836")
     @Test
     @DisplayName("a value is left out when it is missing or shows nothing; a control or format character is refused at its field and never taken for a blank")
     void blankIsJudgedAfterTheCharacters() {

@@ -23,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.Client;
 import org.veridger.hook.install.HookAutostart.SchedulerKind;
@@ -44,6 +45,7 @@ class HookInstallWorkflowTest {
     @TempDir
     Path temp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6938")
     @Test
     @DisplayName("completes POSIX install end-to-end returning verified with jars, configs, wrapper, systemd unit, and smoke checks")
     void posixEndToEndVerified() throws Exception {
@@ -103,6 +105,7 @@ class HookInstallWorkflowTest {
         assertThat(output.stdout).anyMatch(line -> line.contains("/hooks"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6939")
     @Test
     @DisplayName("completes Windows-style install for Codex and Claude Code with % in data path, SCHTASKS, and cmd wrapper")
     void windowsStyleEndToEndWithPercentPath() throws Exception {
@@ -141,6 +144,7 @@ class HookInstallWorkflowTest {
         assertThat(claudeStored.arguments()).contains(result.hookJar().toString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6940")
     @Test
     @DisplayName("stops before it changes anything when cmd.exe cannot take the path of the hook")
     void refusesPathForCmdBeforeAnyChange() throws Exception {
@@ -162,6 +166,7 @@ class HookInstallWorkflowTest {
         assertThat(order).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6941")
     @Test
     @DisplayName("an installation takes much less memory than one JAR has bytes: every JAR is copied in pieces")
     void largeJarsAreNotHeldInMemory() throws Exception {
@@ -185,6 +190,7 @@ class HookInstallWorkflowTest {
         assertThat(allocated).isLessThan(jarBytes / 2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6942")
     @Test
     @DisplayName("a JAR over the size limit is refused; the installed one stays and no part of the new one is left")
     void oversizedJarKeepsTheInstalledOne() throws Exception {
@@ -203,6 +209,7 @@ class HookInstallWorkflowTest {
         assertThat(PinnedDirs.requireParent(installed.hookJar())).isDirectoryNotContaining("glob:**.tmp");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6943")
     @Test
     @DisplayName("runs nothing of a configuration that changed after the installation wrote it")
     void refusesChangedConfiguration() throws Exception {
@@ -234,6 +241,7 @@ class HookInstallWorkflowTest {
                 .isInstanceOf(HookInstallException.class).hasMessageContaining("holds another Veridger hook command");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6944")
     @Test
     @DisplayName("supports --no-autostart, --no-cli, --no-smoke, and LAUNCHD plist registration")
     void togglesAndLaunchd() throws Exception {
@@ -283,6 +291,7 @@ class HookInstallWorkflowTest {
         assertThat(launchd.registered.getFirst().definitionFile()).exists();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6945")
     @Test
     @DisplayName("warns without failing when autostart scheduler is absent or registration fails")
     void autostartWarningsDoNotFailInstall() throws Exception {
@@ -318,6 +327,7 @@ class HookInstallWorkflowTest {
         assertThat(failResult.warnings()).anyMatch(warning -> warning.contains("no user bus"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6946")
     @Test
     @DisplayName("warns without failing when a running resident program answers the stop with an error: the jars are placed and the new program is started")
     void residentThatCannotBeStoppedDoesNotFailInstall() throws Exception {
@@ -341,6 +351,7 @@ class HookInstallWorkflowTest {
         assertThat(result.hookJar()).isRegularFile();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6947")
     @Test
     @DisplayName("fails install on resident start error, smoke failure, missing jars, bad JSON, and linked dirs")
     void failurePaths() throws Exception {
@@ -389,6 +400,7 @@ class HookInstallWorkflowTest {
                 .isInstanceOf(FileSystemException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6948")
     @Test
     @DisplayName("HookInstallCommand maps help, usage errors, failures, and success to exit codes")
     void commandExitCodes() throws IOException {

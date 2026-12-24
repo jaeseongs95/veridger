@@ -190,6 +190,7 @@ class SchemaCatalogTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9555")
     @DisplayName("ANSI-004: the schema owns no triggers routines or sequences")
     @ParameterizedTest
     @EnumSource(SchemaObjectView.class)
@@ -206,6 +207,7 @@ class SchemaCatalogTest {
     }
 
     /** The application checks the values that it writes: the constraints of the records and of the parameters of the repositories. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9556")
     @DisplayName("the schema has no CHECK")
     @Test
     void theSchemaHasNoCheck() {
@@ -293,6 +295,7 @@ class SchemaCatalogTest {
     }
 
     /** RUN-010, RUN-016: the key is (version, attempt). */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9557")
     @DisplayName("SCH-012 / RUN-016: an attempt is recorded once")
     @Test
     void run016_anAttemptIsRecordedOnce() {
@@ -590,6 +593,7 @@ class SchemaCatalogTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9558")
     @Test
     @DisplayName("OAuth 2.1 tables allow the 6 OAuth audit actions")
     void theOwnerAuditTakesTheOAuthActions() {

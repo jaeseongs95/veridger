@@ -291,6 +291,7 @@ class HostDatabaseUpdateTest {
         assertThat(output.getAll().contains(secret)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9716")
     @Test
     void startsTheCandidateToMigrateFrom1702ToLatestAndPropagatesChildFailure(CapturedOutput output)
             throws IOException {
@@ -533,6 +534,7 @@ class HostDatabaseUpdateTest {
         assertThat(settings.resolve(LOCAL)).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9717")
     @Test
     void initAttachmentKeyRefusesBlankServiceAccountAndExistingKeyCollision() throws IOException {
         Path attDir = Files.createDirectory(temp.resolve("collision-attachments"));
@@ -599,6 +601,7 @@ class HostDatabaseUpdateTest {
         assertThat(settings.resolve(LOCAL)).content().contains("'" + keyId + "'");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9718")
     @Test
     @DisplayName("another file that takes the path of the new local.yaml before it gets the name never becomes the settings")
     void initAttachmentKeyNeverTakesASwappedLocalYaml() throws IOException {
@@ -773,6 +776,7 @@ class HostDatabaseUpdateTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9719")
     @Test
     @ExtendWith(EnglishMessages.class)
     @DisplayName("a wrong host-update command line is a usage error (exit 2) with the message of its reason and the usage line of host-update, before anything is read or written")
@@ -811,6 +815,7 @@ class HostDatabaseUpdateTest {
         assertThat(privateDirectory).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9720")
     @Test
     @DisplayName("the refusals of host-update are in the language of the machine: Korean for a usage error; a failed step names its reason once, after host-update:")
     void theRefusalsAreLocalized(CapturedOutput output) {

@@ -133,6 +133,7 @@ class ResidentRuntimeBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7285")
     @Test
     @DisplayName("install and pruneOtherBuilds do not go through a .veridger folder that is a link, and leave what is behind it alone; "
             + "a home that is a link is used")
@@ -157,6 +158,7 @@ class ResidentRuntimeBoundaryTest {
                 .isDirectoryNotContaining("glob:**build-b");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7286")
     @Test
     @DisplayName("a copy that another client makes right before the move is kept, and a failure to delete the partial file is kept as "
             + "suppressed of the failure that stopped the copy")

@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -90,6 +91,7 @@ class TestIngestTransferTest {
                 upload.ingestId()), WriteOutputs.TestSynced.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9681")
     @Test
     @DisplayName("TCM-MCP-04: upload stages a file and answers a signed ticket and the size of a chunk; the chunks go over HTTP with the ticket alone, the progress reads back, a missing or foreign ticket is 403, an out-of-order chunk is 409 with its code, and ingest_id publishes the run")
     void aFileTravelsWithItsTicketAndIsPublished(McpSession session, Scenario scenario,
@@ -153,6 +155,7 @@ class TestIngestTransferTest {
         assertThat(publishedUpload.ticket()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9682")
     @Test
     @DisplayName("TCM-MCP-05: ledger_test_sync with upload stages a manifest and answers a signed ticket; the file goes over HTTP with the ticket alone, and ingest_id syncs the plan from it and answers the file as parsed with no ticket")
     void aManifestTravelsWithItsTicketAndSyncsThePlan(McpSession session, Scenario scenario, TransferHttp http)
@@ -191,6 +194,7 @@ class TestIngestTransferTest {
         assertThat(syncedUpload.ticket()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9683")
     @Test
     @DisplayName("TCM-MCP-11: a manifest staged for the union of milestone, milestone_ids and milestones is synced by ingest_id alone into each of them once, and into no other milestone")
     void aStagedManifestKeepsEveryTargetMilestone(McpSession session, Scenario scenario, TransferHttp http)

@@ -80,6 +80,7 @@ class ProjectAttributesTest {
         assertThat(new ProjectAttributes("P1", List.of(), List.of()).testGate()).as("no definition is off").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7767")
     @Test
     @DisplayName("tests without a case number are refused only where the test cases and the refusal are both on")
     void theRefusalOfTestsWithoutANumber() {

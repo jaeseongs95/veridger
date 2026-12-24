@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The result of a test case in one run, and how the files of the run that hold the same case are merged. */
@@ -29,6 +30,7 @@ class TestCaseResultTest {
         return new TestCaseResult(outcome, false, 1, 10L, null, count, parts);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7776")
     @ParameterizedTest(name = "{0}/{1} and {2}/{3} give {4}/{5}")
     @CsvSource({
             "ERROR,false, FAIL,false,  ERROR,false",
@@ -60,6 +62,7 @@ class TestCaseResultTest {
         assertThat(result.parts()).containsExactly(new TestResultPart(null, null, merged, mergedFlaky, 30L, "a"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7777")
     @Test
     @DisplayName("the pass of one part does not hide the failure of another, and the failure does not become flaky")
     void aPassHidesNoFailure() {
@@ -79,6 +82,7 @@ class TestCaseResultTest {
                 .containsExactly("windows", "linux", "linux", "windows");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7778")
     @Test
     @DisplayName("three files give the same result in every order, parts that several of them name included")
     void theOrderOfTheFilesDoesNotMatter() {
@@ -100,6 +104,7 @@ class TestCaseResultTest {
                 .containsOnly(expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7779")
     @Test
     @DisplayName("at most 200 parts are kept, the failures before the passes, and the count is that of all parts")
     void theGravestPartsAreKept() {
@@ -117,6 +122,7 @@ class TestCaseResultTest {
         assertThat(merged.parts().subList(150, 200)).allMatch(part -> part.outcome() == TestOutcome.PASS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7780")
     @Test
     @DisplayName("a part in both files that is not kept counts twice, so the count of a cut result is the most there can be")
     void aPartThatIsNotKeptCountsTwice() {
@@ -125,6 +131,7 @@ class TestCaseResultTest {
         assertThat(cut.mergedWith(cut).partCount()).as("200 are known to be the same, 50 are not").isEqualTo(300);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7781")
     @Test
     @DisplayName("the key of a part tells its variant from its name, and a missing one from an empty one")
     void theKeyOfAPart() {
@@ -142,6 +149,7 @@ class TestCaseResultTest {
                 .isEqualTo(part("a", "b", TestOutcome.FAIL).key());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7782")
     @Test
     @DisplayName("a result that contradicts itself is refused")
     void aContradictionIsRefused() {
@@ -166,6 +174,7 @@ class TestCaseResultTest {
                 .isThrownBy(() -> new TestCaseResult(TestOutcome.PASS, false, 1, null, null, 1, failed));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7783")
     @Test
     @DisplayName("parts whose names differ only in a lone half of a surrogate pair have different keys")
     void theKeysOfPartsTellLoneSurrogatesApart() {

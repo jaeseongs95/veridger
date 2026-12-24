@@ -405,6 +405,7 @@ class TestOperationsBoundaryTest {
                 .satisfies(failedWith(ConflictCode.VERSION_CONFLICT, "test_waiver", validUuid, "0", "0"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7743")
     @Test
     void testScopeOperationAndTestScopesCoverAllValidationMilestoneAndReductionBranches() {
         WriteGate gate = mock(WriteGate.class);
@@ -581,6 +582,7 @@ class TestOperationsBoundaryTest {
         verify(realScopes).removeMember(emptyBeforeOwner, "ACME-TC-UNIT-0001");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7744")
     @Test
     void testReviewOperationCoversValidationConsoleAndGateBranches() {
         WriteGate gate = mock(WriteGate.class);
@@ -780,6 +782,7 @@ class TestOperationsBoundaryTest {
         assertThat(testGate.status(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1")).blocks()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7745")
     @Test
     @DisplayName("a value of a control character is refused for that character in every field of a waiver, a test scope, a milestone and a staged file, not taken for one that was left out")
     void aControlCharacterIsNoMissingValue() {
@@ -822,6 +825,7 @@ class TestOperationsBoundaryTest {
         assertThatThrownBy(call).as(path).satisfies(refusal(path, ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7746")
     @Test
     @DisplayName("uploadDigest separates upload fields and null vs empty environment losslessly")
     void uploadDigestPreventsDelimiterCollisions() {

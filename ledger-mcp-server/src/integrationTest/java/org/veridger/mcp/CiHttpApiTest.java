@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -99,6 +100,7 @@ class CiHttpApiTest {
         return URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port") + path);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9652")
     @Test
     @DisplayName("CI upload token stages file, uploads chunks via /tests/ingest-chunk, publishes via /api/ci/tests/results, fails mid-upload when revoked, and is rejected on /mcp and /api/ci/tests/sync")
     void ciTokenChunkUploadMidRevokeAndIsolation(McpSession session, Scenario scenario, RawHttp rawHttp,
@@ -194,6 +196,7 @@ class CiHttpApiTest {
         assertThat(publishAfterRevoke.body()).contains("CI_CREDENTIAL_INVALID");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9653")
     @Test
     @DisplayName("CI HTTP endpoints return 400 VALIDATION_FAILED on null elements in results, their parts and tests, and on unknown ingest kind")
     void ciEndpointsRejectNullArrayElementsAndUnknownIngestKind(McpSession session, Scenario scenario,
@@ -284,6 +287,7 @@ class CiHttpApiTest {
                 .isNotEqualTo(explicitIngestId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9654")
     @Test
     @DisplayName("CI ingest refuses a request without operation_key with 400 VALIDATION_FAILED, and a retry with the same key "
             + "replays the staged file instead of staging a second one")
@@ -319,6 +323,7 @@ class CiHttpApiTest {
                 .isEqualTo(mapper.readTree(first.body()).get("ingest_id").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9655")
     @Test
     @DisplayName("an OIDC credential allowed to sync posts to /api/ci/tests/sync: every field of a test is stored as sent, "
             + "the cases link to the union of milestone_id, milestone, milestone_ids and milestones, a disabled test counts "
@@ -451,6 +456,7 @@ class CiHttpApiTest {
         return http.send(req, HttpResponse.BodyHandlers.ofString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9656")
     @Test
     @DisplayName("a CI run sends the manifest v3 of its suite and then a results file v3: each case gets its test, and in a project "
             + "that counts the results of CI (test_ci_gate) one goes from NOT_RUN to met and the one with a failing part to FAIL; "

@@ -690,6 +690,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6876")
     @Test
     @DisplayName("MCC-029: the limits that the test case texts quote are the constants of the code in both languages: "
             + "framework, path, the number of tests, of their case numbers and of the parts of a result, the name of a "
@@ -734,6 +735,7 @@ class ToolDescriptionsTest {
                 "그 밖의 id는 case");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6877")
     @Test
     @DisplayName("MCC-029: the kind of ledger_link names every structural link kind with the scope its check asks for, in both languages")
     void linkKindNamesEveryStructuralKindAndItsScope() {
@@ -881,6 +883,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6878")
     @Test
     @DisplayName("an empty priority is described where it is accepted: it clears the priority on an edit")
     void theEmptyPriorityIsDescribedAndAccepted() {
@@ -897,6 +900,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6879")
     @Test
     @DisplayName("both languages say the same about a decision made on create, the milestone of a test scope, the case of a waiver "
             + "and the IDs a test view takes")
@@ -924,6 +928,7 @@ class ToolDescriptionsTest {
         assertThat(TestCaseId.isPreV17Format("APP-TC-00001")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6880")
     @Test
     @DisplayName("every text of the test gate says that a completion needs a met, non-empty test scope, and that a missing, empty or "
             + "unmet one needs tests_waived_reason")
@@ -938,6 +943,7 @@ class ToolDescriptionsTest {
         assertThat(ko("param.tests_waived_reason")).contains("테스트 범위가 없거나 비었거나 충족되지 않은 이슈·작업");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6881")
     @Test
     @DisplayName("an operation of a batch declares the same closed set or code group for an argument as the tool that does it alone")
     void aBatchOperationHasTheChoicesOfItsTool() {

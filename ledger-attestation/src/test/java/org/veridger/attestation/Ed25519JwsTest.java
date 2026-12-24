@@ -115,6 +115,7 @@ class Ed25519JwsTest {
                 Reason.KEY_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6788")
     @Test
     @DisplayName("OAUTH-ATT-01 a private key has one text: white space around or inside it and padding after it are KEY_INVALID")
     void aPrivateKeyHasOneText() {
@@ -217,6 +218,7 @@ class Ed25519JwsTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6789")
     @ParameterizedTest
     @NullSource
     @DisplayName("OAUTH-ATT-01 no private key text (null) is KEY_INVALID")
