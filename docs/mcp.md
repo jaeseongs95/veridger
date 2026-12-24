@@ -70,7 +70,7 @@ Read tools (authenticated caller identity via signed `_hostAttestation` or OAuth
 | `ledger_codes` | full bilingual common-code definitions (tool schemas list compact code labels and relation directions); retired codes included with `include_inactive`; a code carries the attribute columns that are set (`attributes`) and the names its group gives them (`attribute_labels`) |
 | `ledger_adr` | one architecture decision record with its text, status, `decided_at`, `supersedes`/`superseded_by`, the supersede `chain` (with `current`, the decision in force), links, milestones (`milestone_id` and `name`) and the last 5 changes |
 | `ledger_adrs` | the architecture decision records of a project, newest number first; `status` is `valid` (default: `PROPOSED` and `ACCEPTED`), `all` or one status, `query` matches the ID or title |
-| `ledger_verifications` | verification records and completions with a waiver reason of one project (or of all), newest first, with the count of each kind; filtered by target, target kind, `show` (`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), actor and recorded time; `latest_only` keeps the latest standing record of each target |
+| `ledger_verifications` | verification records and completions with a waiver reason of one project (or of all), newest first, with the count of each kind; filtered by target, target kind, `show` (`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), actor and recorded time; `latest_only` keeps the record of each target that decides a completion |
 | `ledger_verification` | one verification record with its targets, numbered check items, evidence and retraction |
 | `ledger_tests` | the test cases of a project (`project`, `view`): `catalog` (project cases with `kind`, `state`, `priority`, `milestone`, `spec_id`, `tag`, `without_test` and `contains` filters plus optional milestone `tally`), `case` (one case by `id` with all its texts, its milestones and specifications, and the test that checks it), `runs`, `run` (the results of one run, `unmet_only`), `gaps` (linked cases of a milestone that are not met), `scope` (the selectors of an issue or task and where each case of its scope stands) and `tags` (the tags of the project by code, each with its name, its state and the `version` that a change of it sends) |
 | `ledger_rules` | effective published work rules of a project (`project`, `format` `json` or `markdown`, `lang` `ko` or `en`, optional `since_rev`, `phase`, `role`, `include_text`); returns the current `rules_rev`, canonical `rules_sha256`, `rules_enforce` and ordered rules |
@@ -211,11 +211,12 @@ passing items. Its ID is `<PROJECT_CODE>-VER-NNNN`.
 ```
 
 A record is never changed. Check again with a new record. A record written in error is retracted with `ledger_correct` on its
-`CREATE` history row (`history_id` of the answer): it stays readable as retracted and no longer counts.
+`CREATE` history row (`history_id` of the answer): it stays readable as retracted. A retracted pass no longer counts. A
+retracted failure does not bring an earlier pass back: the work needs a new record that passes.
 
 When a project requires verification records (`verification_required` in `ledger_projects`, on by default), moving an issue
-to `RESOLVED` or a task to `COMPLETED` needs the latest record of that issue or task that is not retracted. That record must
-have passed and be newer than the last rework return by a reviewer. This holds for `ledger_transition`, `ledger_record_deliverable`
+to `RESOLVED` or a task to `COMPLETED` is decided on the latest record of that issue or task, without retracted passes. That
+record must have passed and be newer than the last rework return by a reviewer. This holds for `ledger_transition`, `ledger_record_deliverable`
 with `mark_done=true` (its default is `false`), both inside `ledger_batch`, and the owner in the admin web. Otherwise, the
 completion is refused with `VERIFICATION_REQUIRED`. Only the owner can complete without such a
 record, in the admin web and with a reason, which is recorded with the completion and listed in `ledger_verifications` (`show=WAIVED`) for the reviewer. A specification is not
@@ -353,7 +354,7 @@ A project's effective work rules merge its linked global (`all-projects`) sets, 
 | `OPERATION_CONFLICT` | Reuse the existing key only with the original request. Use a fresh key for a different write. |
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | Set, withdraw or correct a verification with `ledger_review` or `ledger_review_correct` from a session with a live `verify` grant on the project; `ledger_transition`, `ledger_correct` and `ledger_batch` cannot. |
 | `SAME_SESSION` | Assign a reviewer who meets the independence requirements for the record. |
-| `VERIFICATION_REQUIRED` | The project requires verification records and the issue or task has no latest record that passed. `error.details` names the gap: `NONE` (no record), `LATEST_FAILED` (the latest record failed) or `STALE_AFTER_RETURN` (the latest passing record is older than the last rework return). Check the work and record it with `ledger_record_verification` (`result` `PASS`), then complete again. Only the owner can complete without a check, in the admin web and with a reason. To record a deliverable without completing, leave out `mark_done`. |
+| `VERIFICATION_REQUIRED` | The project requires verification records and the issue or task has no latest record that passed. `error.details` names the gap: `NONE` (no record), `LATEST_FAILED` (the latest record failed, also if it was retracted) or `STALE_AFTER_RETURN` (the latest passing record is older than the last rework return). Check the work and record it with `ledger_record_verification` (`result` `PASS`), then complete again. Only the owner can complete without a check, in the admin web and with a reason. To record a deliverable without completing, leave out `mark_done`. |
 | `TESTS_INCOMPLETE` | The project's test gate is on and the issue or task has no test scope, or its scope has an active enabled linked case that is not met, or no matching case at all. `error.details` gives `target`, `milestone_id` (left out without a scope), `members`, `not_run`, `fail`, `error`, `skip`, and `unstable`. Set a test scope and publish results. Give `tests_waived_reason` when the work has no case. While a case is unmet, only the owner can complete the work, in the admin web and with a reason. |
 | `MILESTONE_NOT_ACTIVE` | Target an `ACTIVE` milestone, or ask the owner to restore a `CLOSED` or `ARCHIVED` milestone in the admin web before creating or linking records. |
 | `RULES_NOT_ACKNOWLEDGED` | Read the project's published rules with `ledger_rules` and call `ledger_rules_ack` with the current `rules_rev` and `rules_sha256` before writing. |

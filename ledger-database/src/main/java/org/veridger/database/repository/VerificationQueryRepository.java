@@ -117,7 +117,8 @@ public class VerificationQueryRepository {
             + "PARTITION BY t.issue_id, t.spec_id, t.task_id ORDER BY " + VerificationRepository.globalOrder("h.id")
             + ") AS recency FROM (%s) t JOIN verification v ON v.id = t.verification_id "
             + "LEFT JOIN history h ON h.entity_id = v.id AND h.entity = " + StateParameters.of(HistoryEntity.VERIFICATION)
-            + " AND h.op = " + StateParameters.of(HistoryOp.CREATE) + " WHERE NOT " + RETRACTED + ") x WHERE x.recency = 1)";
+            + " AND h.op = " + StateParameters.of(HistoryOp.CREATE) + VerificationRepository.WITH_RETRACTION + " WHERE "
+            + VerificationRepository.STANDING + ") x WHERE x.recency = 1)";
 
     private static final String WAIVER_COUNT_SCALARS =
             " (CAST(:target AS VARCHAR) IS NULL OR w.target_id = :target)"
@@ -135,7 +136,7 @@ public class VerificationQueryRepository {
 
     /**
      * The record is the latest standing record of one of its targets (of those the filter names, when it names a target or a
-     * kind): no non-retracted record of the same target (in any project, in global recording order) was created later. Only the
+     * kind): no standing record of the same target (in any project, in global recording order) was created later. Only the
      * targets of the records that meet {@code range} can have such a record in the list, so only their records are ranked.
      */
     private static String latestOfTarget(Filter filter, List<String> range) {

@@ -44,7 +44,8 @@
   was checked: the method, numbered check items, the result, the environment and evidence. It fits any field (code, a manuscript, a
   video) and is never edited; a mistaken one is retracted with `ledger_correct`. In a project that requires records (on by default,
   existing projects included), an issue reaches `RESOLVED` and a task `COMPLETED` only when its latest standing record passed and is
-  newer than the last rework return; otherwise the completion is refused with `VERIFICATION_REQUIRED`. Only the owner can
+  newer than the last rework return; otherwise the completion is refused with `VERIFICATION_REQUIRED`. After a failed record is
+  retracted, the work has to pass again. Only the owner can
   complete without one, in the admin web and with a reason, which is kept for the reviewer. A record is the worker's own check and does not replace the
   independent review. See [verification records](mcp.md#verification-records).
 - **Decisions are architecture decision records.** A record (`ledger_adr_save`, id `<CODE>-ADR-0001`) keeps one decision of a

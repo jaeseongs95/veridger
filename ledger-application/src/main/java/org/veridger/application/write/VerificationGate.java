@@ -28,10 +28,11 @@ import org.springframework.stereotype.Component;
  * The one rule of a completion that needs a verification record: an issue that moves to {@code RESOLVED} and a task
  * that moves to {@code COMPLETED}, in a project whose {@code verify_required} is on, needs a latest standing verification record
  * of that issue or task that passed and that is not older than the last return of the work by a reviewer; otherwise the
- * completion is refused with {@code VERIFICATION_REQUIRED}. Only the owner at the admin console can complete without such a
- * record, for a reason that is recorded with the completion; the reason of an agent changes nothing. Every completion path asks this class: {@link TransitionOperation} (the transition tool, the batch, the owner
- * at the admin console) and {@link RecordDeliverableOperation} (a deliverable recorded with {@code mark_done}, alone or in a
- * batch).
+ * completion is refused with {@code VERIFICATION_REQUIRED}. A retracted pass does not stand; a retracted failure does, until a
+ * newer record passes, so nobody completes work by taking back the check that failed. Only the owner at the admin console can
+ * complete without such a record, for a reason that is recorded with the completion; the reason of an agent changes nothing.
+ * Every completion path asks this class: {@link TransitionOperation} (the transition tool, the batch, the owner at the admin
+ * console) and {@link RecordDeliverableOperation} (a deliverable recorded with {@code mark_done}, alone or in a batch).
  *
  * <p>The caller asks after it holds the row of the issue or task (a verification record of it is written only while its writer
  * holds the same row), so a record that is being written either committed before the question (and is seen) or waits for the
