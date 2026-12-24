@@ -82,7 +82,7 @@ class GrantsOAuthFormsTest {
                 .containsPattern("id=\"session-alias-edit\"[^>]*data-form-result=\"true\" data-grants-focus=\"true\"")
                 .doesNotContainPattern("id=\"session-detail-title\"[^>]*data-grants-focus");
         owner.perform(owner.form("/grants/sync", Form.of("author", author, "project", project.project(), "scopes", "issue_create",
-                        "scopes", "verify", "returnTo", selected), csrf))
+                        "scopes", "verify", "shownGrants", seeds.shownGrants(author), "returnTo", selected), csrf))
                 .andExpect(redirectedUrl(selected))
                 .andExpect(flash().attribute("focusTarget", "edit-scopes-" + project.project()));
         owner.perform(owner.form("/grants/revoke", Form.of("author", author, "project", project.project(), "scope",
@@ -137,7 +137,8 @@ class GrantsOAuthFormsTest {
                 "task_create", "returnTo", selected), csrf)).andExpect(status().is3xxRedirection());
         assertThat(grants.live(author)).as("a named session keeps its name without the field").hasSize(2);
         owner.perform(owner.form("/grants/sync", Form.of("author", author, "project", project.project(), "scopes",
-                "issue_create", "returnTo", selected), csrf)).andExpect(status().is3xxRedirection());
+                "issue_create", "shownGrants", seeds.shownGrants(author), "returnTo", selected), csrf))
+                .andExpect(status().is3xxRedirection());
         assertThat(owner.perform(owner.get(selected)).andReturn().getResponse().getContentAsString())
                 .contains("Typed name");
         String elsewhere = owner.perform(owner.get("/grants?host=" + host + "&limit=1&session=" + author))

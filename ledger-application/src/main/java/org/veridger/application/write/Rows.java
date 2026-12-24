@@ -242,8 +242,12 @@ public class Rows {
 
     /** The refusal of a write whose conditional update found the row at another version ({@code current}, -1 when gone). */
     public static ConflictException versionConflict(String entity, String id, long expected, long current) {
-        return new ConflictException(ConflictCode.VERSION_CONFLICT,
-                List.of(entity, id, Long.toString(expected), Long.toString(current)));
+        return versionConflict(entity, id, Long.toString(expected), Long.toString(current));
+    }
+
+    /** The refusal of a write that was made from {@code expected}, where the version is the state itself and no number. */
+    public static ConflictException versionConflict(String entity, String id, String expected, String current) {
+        return new ConflictException(ConflictCode.VERSION_CONFLICT, List.of(entity, id, expected, current));
     }
 
     private static ConflictException versionConflict(String entity, String id, long expected, long current,

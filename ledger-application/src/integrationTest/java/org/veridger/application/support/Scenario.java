@@ -365,6 +365,12 @@ public final class Scenario {
         bean(GrantService.class).grant(new GrantCommand(actor, project, GrantSets.tokens(scopes), null, null), TestOwners.OWNER);
     }
 
+    /** What the edit form of the permissions of {@code actor} on the project names as shown when it is opened now. */
+    public String shownGrants(String actor) {
+        return ProjectGrantTerms.of(bean(GrantService.class).live(actor).stream()
+                .filter(grant -> projectId.equals(grant.projectId().value())).toList()).grantIds();
+    }
+
     public String otherProject() {
         int number = ctx.nextProjectNumber();
         bean(ProjectService.class).add(new ProjectCommand("p" + number, "E2E" + number, "Project " + number),

@@ -66,8 +66,8 @@ class FormBindingTest {
     static Stream<Sent> grantForms() {
         return Stream.of(
                 new Sent("author=a&project=p&scope=s&returnTo=r", new GrantsController.RevokeForm("a", "p", "s", "r")),
-                new Sent("author=a&project=p&scopes=read&scopes=issue&expiresAt=e&note=n&returnTo=r",
-                        new GrantsController.SyncForm("a", "p", List.of("read", "issue"), "e", "n", "r")),
+                new Sent("author=a&project=p&scopes=read&scopes=issue&expiresAt=e&note=n&shownGrants=1,2&returnTo=r",
+                        new GrantsController.SyncForm("a", "p", List.of("read", "issue"), "e", "n", "1,2", "r")),
                 new Sent("author=a&alias=al&returnTo=r", new GrantsController.AliasForm("a", "al", "r")),
                 new Sent("author=a&sessionNo=3&confirmName=cn&returnTo=r",
                         new GrantsController.DeleteSessionForm("a", 3L, "cn", "r")),

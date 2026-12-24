@@ -46,8 +46,8 @@ class GrantSyncTermsTest {
 
     private static GrantService.SyncResult sync(Scenario s, String author, List<String> scopes, @Nullable String expiresAt,
             @Nullable String note) {
-        return s.bean(GrantService.class).syncProjectScopes(new SyncCommand(author, s.projectId(), scopes, expiresAt, note),
-                TestOwners.OWNER);
+        return s.bean(GrantService.class).syncProjectScopes(new SyncCommand(author, s.projectId(), scopes, expiresAt, note,
+                s.shownGrants(author)), TestOwners.OWNER);
     }
 
     private static Map<String, SessionGrant> live(Scenario s, String author) {

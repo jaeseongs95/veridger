@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +20,7 @@ import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.ProvidedPreset;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.TestOwners;
 
 /**
  * Verifies the v4.0.0 session-centric /grants access console: direct 1-step session grants without keys/tokens,
@@ -39,6 +43,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class GrantsUxTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
+    private static final Pattern SHOWN_GRANTS = Pattern.compile("data-grants=\"([^\"]*)\"");
 
     @Autowired
     private MockMvc mvc;
@@ -161,6 +166,42 @@ class GrantsUxTest {
                 .containsPattern("<input type=\"checkbox\" name=\"scopes\" value=\"verify\" checked=\"checked\">");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10076")
+    @Test
+    @DisplayName("the permission editor that was opened before a permission was taken back does not grant it again: the save is"
+            + " refused, also when it is sent again, and the editor opened again saves")
+    void anEditorOpenedBeforeARevocationDoesNotGrantAgain() throws Exception {
+        Seeded project = seeds.project();
+        String session = author("stale-editor");
+        Browser browser = Browser.signedIn(mvc);
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+                project.project(), "scopes", "issue_create", "scopes", "task_create"), browser.csrfOf("/grants")))
+                .andExpect(status().is3xxRedirection());
+        String opened = shownOnThePage(browser, session);
+        grants.revoke(new RevokeCommand(session, project.project(), "task_create"), TestOwners.OWNER);
+
+        String refused = browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
+                "scopes", "issue_create", "scopes", "task_create", "scopes", "verify", "shownGrants", opened, "returnTo",
+                "/grants?q=" + session + "&session=" + session), browser.csrfOf("/grants"))
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isConflict()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(refused).contains("name=\"shownGrants\" id=\"edit-scopes-shown\" value=\"" + opened + "\"",
+                ">Load latest</a>");
+        assertThat(grants.live(session)).extracting(grant -> grant.scope().token()).containsExactly("issue_create");
+
+        browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(), "scopes",
+                "issue_create", "scopes", "verify", "shownGrants", shownOnThePage(browser, session)),
+                browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
+        assertThat(grants.live(session)).extracting(grant -> grant.scope().token())
+                .containsExactlyInAnyOrder("issue_create", "verify");
+    }
+
+    /** What the button of the only project of the session gives the permission editor as shown. */
+    private String shownOnThePage(Browser browser, String session) throws Exception {
+        Matcher shown = SHOWN_GRANTS.matcher(detail(browser, session, "en"));
+        return shown.find() ? shown.group(1) : "";
+    }
+
     private String detail(Browser browser, String session, String language) throws Exception {
         return browser.perform(browser.get("/grants").param("q", session).param("session", session)
                 .header(HttpHeaders.ACCEPT_LANGUAGE, language)).andExpect(status().isOk()).andReturn().getResponse()
@@ -212,7 +253,7 @@ class GrantsUxTest {
 
         MultiValueMap<String, String> syncForm = Form.of("author", session, "project", project.project(),
                 "scopes", "issue_create", "scopes", "task_create", "scopes", "deliverable_create", "scopes", "verify",
-                "note", "initial");
+                "note", "initial", "shownGrants", seeds.shownGrants(session));
         browser.perform(browser.form("/grants/sync", syncForm, browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("flashKey", "flash.grantSynced"));
@@ -246,7 +287,8 @@ class GrantsUxTest {
                 .param("sub", session + "|" + project.project()).query(Integer.class).single();
 
         browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
-                "scopes", "issue_create", "scopes", "task_create"), browser.csrfOf("/grants")))
+                "scopes", "issue_create", "scopes", "task_create", "shownGrants", seeds.shownGrants(session)),
+                browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("flashKey", "flash.grantUnchanged"));
 
@@ -254,8 +296,8 @@ class GrantsUxTest {
                 .param("sub", session + "|" + project.project()).query(Integer.class).single();
         assertThat(auditAfterNoOp).isEqualTo(auditBefore);
 
-        browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project()),
-                browser.csrfOf("/grants")))
+        browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
+                "shownGrants", seeds.shownGrants(session)), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("flashKey", "flash.grantSynced"));
         assertThat(grants.live(session)).isEmpty();
@@ -273,8 +315,8 @@ class GrantsUxTest {
                 browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
 
         browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
-                "scopes", "issue_create", "scopes", "read", "expiresAt", "2099-06-30T00:00:00Z", "note", ""),
-                browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection())
+                "scopes", "issue_create", "scopes", "read", "expiresAt", "2099-06-30T00:00:00Z", "note", "",
+                "shownGrants", seeds.shownGrants(session)), browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("flashKey", "flash.grantSynced"));
 
         assertThat(grants.live(session)).hasSize(2)
@@ -296,7 +338,8 @@ class GrantsUxTest {
                     browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
 
             browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
-                    "scopes", "issue_create", "expiresAt", sent[0], "note", sent[1]), browser.csrfOf("/grants")))
+                    "scopes", "issue_create", "expiresAt", sent[0], "note", sent[1], "shownGrants", seeds.shownGrants(session)),
+                    browser.csrfOf("/grants")))
                     .andExpect(status().is3xxRedirection()).andExpect(flash().attribute("flashKey", "flash.grantSynced"));
 
             assertThat(grants.live(session)).singleElement().satisfies(grant -> {
@@ -327,7 +370,8 @@ class GrantsUxTest {
                 .doesNotContain("data-scope-group=\"verify\"");
 
         browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
-                "scopes", "issue_create"), browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
+                "scopes", "issue_create", "shownGrants", seeds.shownGrants(session)), browser.csrfOf("/grants")))
+                .andExpect(status().is3xxRedirection());
         assertThat(grants.live(session)).singleElement().satisfies(grant -> {
             assertThat(grant.id()).isEqualTo(original.id());
             assertThat(grant.scope().token()).isEqualTo("issue_create");

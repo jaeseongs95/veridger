@@ -570,8 +570,8 @@ class ConsoleScreensTest {
         Expect.refused(() -> screens.rename(author, "  ", mine, TestOwners.OWNER, refused), "session_alias",
                 ValidationReason.REQUIRED);
         assertThat(refused.read().sessions()).extracting(LedgerSession::author).contains(author);
-        SyncResult result = screens.sync(new SyncCommand(author, s.projectId(), List.of("issue_create", "task_create"), null, null),
-                mine, TestOwners.OWNER, synced);
+        SyncResult result = screens.sync(new SyncCommand(author, s.projectId(), List.of("issue_create", "task_create"), null, null,
+                s.shownGrants(author)), mine, TestOwners.OWNER, synced);
         assertThat(result.added()).isPositive();
         assertThat(result.revoked()).isZero();
         assertThat(synced.read().sessions()).extracting(LedgerSession::author).contains(author);
