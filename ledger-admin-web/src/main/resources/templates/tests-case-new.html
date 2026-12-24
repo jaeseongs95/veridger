@@ -26,8 +26,6 @@
     </div>
   </div>
 
-  <th:block th:replace="~{fragments :: testsNav('cases')}"></th:block>
-
   <section th:if="${!testsEnabled}" id="tests-disabled-state" class="card empty-state">
     <h2 class="empty-state-title" th:text="#{tests.disabled.title}">Test cases are turned off for this project</h2>
     <p class="hint" th:text="#{tests.disabled.body}">Turn on the Test cases attribute in Projects to manage test cases, runs, and gates.</p>

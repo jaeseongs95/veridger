@@ -53,8 +53,8 @@ class FormBindingTest {
                         new TasksController.TaskFilter("p", "s", "o", "at", "m", 25, "c", "b")),
                 new Sent("project=p&state=s&milestone=m&limit=25&cursor=c&back=b&archived=true",
                         new TasksController.CriterionFilter("p", "s", "m", 25, "c", "b", true)),
-                new Sent("project=p&milestoneId=m&kind=k&state=s&priority=pr&withoutTest=true&q=text&limit=25&cursor=c&back=b",
-                        new TestsController.CasesFilter("p", "m", "k", "s", "pr", true, "text", 25, "c", "b")),
+                new Sent("project=p&milestoneId=m&kind=k&state=s&priority=pr&tag=t&withoutTest=true&q=text&limit=25&cursor=c&back=b&manageTags=true",
+                        new TestsController.CasesFilter("p", "m", "k", "s", "pr", "t", true, "text", 25, "c", "b", true)),
                 new Sent("project=p&milestoneId=m&kind=k&view=v&q=text&runState=s&runSource=so&cursor=c&back=b",
                         new MilestoneWorkspaceController.Shown("p", "m", "k", "v", "text", "s", "so", "c", "b")),
                 new Sent("project=p&show=sh&targetKind=tk&target=t&actor=a&period=pe&since=si&latest=true&limit=25"

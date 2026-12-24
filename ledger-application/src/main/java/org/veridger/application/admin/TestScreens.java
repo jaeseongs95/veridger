@@ -63,7 +63,7 @@ import org.veridger.domain.value.Tokens;
 
 /**
  * Screen application service for the "Tests" console tabs: project-owned test cases
- * ({@code /tests}, {@code /tests/{id}}, {@code /tests/new}), their tags ({@code /tests/tags}), and test runs
+ * ({@code /tests}, {@code /tests/{id}}, {@code /tests/new}), their tags (a dialog of {@code /tests}), and test runs
  * ({@code /tests/runs}, {@code /tests/runs/{id}}).
  */
 @Service
@@ -78,8 +78,8 @@ public class TestScreens {
 
     /** Request parameters for {@code GET /tests}. */
     public record CaseListRequest(@Nullable String project, @Nullable String milestoneId, @Nullable String kind,
-            @Nullable String state, @Nullable String priority, boolean withoutTest, @Nullable String q,
-            int limit, @Nullable String cursor) {
+            @Nullable String state, @Nullable String priority, @Nullable String tag, boolean withoutTest,
+            @Nullable String q, int limit, @Nullable String cursor) {
     }
 
     /** Which runs of a milestone a page shows; {@code cursor} is where it starts. */
@@ -90,10 +90,6 @@ public class TestScreens {
     /** Request parameters for {@code GET /tests/runs/{id}}. */
     public record RunDetailRequest(@Nullable String id, boolean unmetOnly, @Nullable String outcome,
             @Nullable String q, int limit, @Nullable String cursor) {
-    }
-
-    /** Request parameters for {@code GET /tests/tags}. */
-    public record TagListRequest(@Nullable String project, int limit, @Nullable String cursor) {
     }
 
     /** Submitted form values for {@code POST /tests}. */
@@ -281,7 +277,16 @@ public class TestScreens {
     /** Catalog list ({@code GET /tests}). */
     @Transactional(readOnly = true)
     public ListView<CaseItemView> cases(CaseListRequest req) {
-        return listPage(req.project(), head -> casesPage(req, head));
+        return casesView(req, null, null);
+    }
+
+    /** The list with its dialog of the tags, which shows a refused form again. */
+    private ListView<CaseItemView> casesView(CaseListRequest req, @Nullable NewTagForm failedNew,
+            @Nullable RenameTagForm failedRename) {
+        return listPage(req.project(), head -> {
+            putTags(head, failedNew, failedRename);
+            return casesPage(req, head);
+        });
     }
 
     private ListView<CaseItemView> casesPage(CaseListRequest req, ListHead head) {
@@ -295,7 +300,7 @@ public class TestScreens {
         String q = cleanQuery(req.q());
 
         TestCaseRepository.CaseFilter filter = new TestCaseRepository.CaseFilter(milestoneId, caseKind, state, priority,
-                null, req.withoutTest(), q);
+                null, cleanOptional(req.tag()), req.withoutTest(), q);
         FilterKey key = new FilterKey("cases", new CasesFilter(project, filter));
         long afterNo = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
                 .orElse(0L);
@@ -457,7 +462,7 @@ public class TestScreens {
         model.put("aliases", aliasViews);
         model.put("scopeOwners", ownerViews);
         model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
-        putNavForProject(model, project);
+        model.put("testsNavProject", project);
 
         Stream<@Nullable String> authors = Stream.of(found.createdBy(), found.updatedBy());
         return new PageModel(model, pageSessions.of(authors));
@@ -499,7 +504,7 @@ public class TestScreens {
                         FormOperationKey.fresh()));
         model.put("tagChoices", enabled && choice.selected() != null
                 ? tagChoices(choice.selected(), List.of(), submitted == null ? null : submitted.tags()) : List.of());
-        putNav(model, choice, enabled);
+        model.put("testsNavProject", choice.selected());
         return PageModel.of(model);
     }
 
@@ -519,56 +524,38 @@ public class TestScreens {
                 .sorted(Comparator.comparing(TagChoiceView::chosen).reversed()).toList();
     }
 
-    /** The tags of the project ({@code GET /tests/tags}), in the order of their code. */
-    @Transactional(readOnly = true)
-    public ListView<TagView> tags(TagListRequest req) {
-        return tagsView(req, null, null);
-    }
-
-    /** Makes a tag from {@code /tests/tags}; answers its code. */
-    public String createTag(OwnerIdentity owner, NewTagForm form, TagListRequest shown,
-            FailurePage<ListView<TagView>> failure) {
-        failure.show(() -> tagsView(shown, form, null));
+    /** Makes a tag from the dialog of the tags; answers its code. */
+    public String createTag(OwnerIdentity owner, NewTagForm form, CaseListRequest shown,
+            FailurePage<ListView<CaseItemView>> failure) {
+        failure.show(() -> casesView(shown, form, null));
         return consoleTests.createTag(owner, form.project(), form.code(), form.name(),
                 FormOperationKey.required(form.operationKey())).code();
     }
 
-    /** Renames a tag from {@code /tests/tags}; answers its code. */
-    public String renameTag(OwnerIdentity owner, RenameTagForm form, TagListRequest shown,
-            FailurePage<ListView<TagView>> failure) {
-        failure.show(() -> tagsView(shown, null, form));
+    /** Renames a tag from the dialog of the tags; answers its code. */
+    public String renameTag(OwnerIdentity owner, RenameTagForm form, CaseListRequest shown,
+            FailurePage<ListView<CaseItemView>> failure) {
+        failure.show(() -> casesView(shown, null, form));
         return consoleTests.renameTag(owner, form.project(), form.code(), form.name(), form.expectedVersion(),
                 FormOperationKey.required(form.operationKey())).code();
     }
 
-    /** Retires a tag, or brings it back, from {@code /tests/tags}; answers the state it has now. */
-    public TestTagState changeTagState(OwnerIdentity owner, TagStateForm form, TagListRequest shown,
-            FailurePage<ListView<TagView>> failure) {
-        failure.show(() -> tagsView(shown, null, null));
+    /** Retires a tag, or brings it back, from the dialog of the tags; answers the state it has now. */
+    public TestTagState changeTagState(OwnerIdentity owner, TagStateForm form, CaseListRequest shown,
+            FailurePage<ListView<CaseItemView>> failure) {
+        failure.show(() -> casesView(shown, null, null));
         TestTagState state = Tokens.parse("state", form.state(), TestTagState.values());
         consoleTests.changeTagState(owner, form.project(), form.code(), state, form.expectedVersion(),
                 FormOperationKey.required(form.operationKey()));
         return state;
     }
 
-    private ListView<TagView> tagsView(TagListRequest req, @Nullable NewTagForm failedNew,
-            @Nullable RenameTagForm failedRename) {
-        return listPage(req.project(), head -> tagsPage(req, head, failedNew, failedRename));
-    }
-
-    private ListView<TagView> tagsPage(TagListRequest req, ListHead head, @Nullable NewTagForm failedNew,
-            @Nullable RenameTagForm failedRename) {
+    /** The tags of the project in the order of their code, and what the forms of their dialog show. */
+    private void putTags(ListHead head, @Nullable NewTagForm failedNew, @Nullable RenameTagForm failedRename) {
         String project = head.project();
-        FilterKey key = new FilterKey("tags", project);
-        String after = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::id).orElse("");
-        List<TestTagRepository.Tag> found = testTags.page(project, after, req.limit() + 1);
-        boolean truncated = found.size() > req.limit();
-        List<TestTagRepository.Tag> slice = truncated ? found.subList(0, req.limit()) : found;
-        List<TagView> items = slice.stream().map(tag -> new TagView(tag.code(), tag.name(), tag.state().token(),
-                tag.version(), FormOperationKey.fresh(), FormOperationKey.fresh())).toList();
-        String next = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null, slice.getLast().code()) : null;
-
         Map<String, @Nullable Object> data = head.data();
+        data.put("tags", testTags.all(project).stream().map(tag -> new TagView(tag.code(), tag.name(),
+                tag.state().token(), tag.version(), FormOperationKey.fresh(), FormOperationKey.fresh())).toList());
         data.put("newTag", failedNew == null
                 ? new NewTagView(null, null, FormOperationKey.fresh(), false, false, false)
                 : new NewTagView(failedNew.code(), failedNew.name(), FormOperationKey.forForm(failedNew.operationKey()),
@@ -577,7 +564,6 @@ public class TestScreens {
                 : new RenameTagView(failedRename.code(), failedRename.name(),
                         FormOperationKey.forForm(failedRename.operationKey()),
                         hasTagOfName(project, failedRename.name(), failedRename.code())));
-        return new ListView<>(head.choice(), true, data, new Page<>(items, truncated, next), List.of());
     }
 
     private boolean hasTagOfCode(String project, @Nullable String code) {
@@ -684,7 +670,7 @@ public class TestScreens {
         ProjectChoice choice = selectProject(requested);
         boolean enabled = isTestsEnabled(choice);
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
-        putNav(data, choice, enabled);
+        data.put("testsNavProject", choice.selected());
         String project = enabled ? choice.selected() : null;
         if (project == null) {
             return new ListView<>(choice, false, data, new Page<>(List.of(), false, null), List.of());
@@ -715,17 +701,6 @@ public class TestScreens {
     private boolean isCiGateOff(String project) {
         ProjectAttributes attrs = attributes.of(project);
         return attrs.definition("test_ci_gate").isPresent() && !attrs.flag("test_ci_gate");
-    }
-
-    private void putNav(Map<String, @Nullable Object> model, ProjectChoice choice, boolean enabled) {
-        model.put("showTestTabs", enabled);
-        model.put("testsNavProject", choice.selected());
-    }
-
-    private void putNavForProject(Map<String, @Nullable Object> model, String project) {
-        boolean enabled = attributes.of(project).testsEnabled();
-        model.put("showTestTabs", enabled);
-        model.put("testsNavProject", project);
     }
 
     private static CaseItemView caseView(TestCaseRepository.Case c, List<TestCaseRepository.CaseMilestone> linked,

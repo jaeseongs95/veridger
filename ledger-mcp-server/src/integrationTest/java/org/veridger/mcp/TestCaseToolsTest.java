@@ -357,6 +357,40 @@ class TestCaseToolsTest {
                 .containsExactly(Tuple.tuple(secId, "SEC", "P2"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10063")
+    @Test
+    @DisplayName("the catalog of ledger_tests is narrowed to the cases that carry a tag, in its own project and together with the "
+            + "other filters; a code that the project does not have is refused")
+    void theCatalogIsNarrowedByATag(McpSession session, Scenario scenario) {
+        String project = scenario.projectId();
+        enableTests(scenario);
+        Scenario other = scenario.anotherProject();
+        enableTests(other);
+        TestCaseCalls.tags(session, project, "SMOKE", "SLOW");
+        TestCaseCalls.tags(session, other.projectId(), "SMOKE");
+        String smoke = taggedCase(session, project, "UNIT", "SMOKE", "SLOW");
+        taggedCase(session, project, "UNIT", "SLOW");
+        taggedCase(session, project, "UNIT");
+        String smokeByHand = taggedCase(session, project, "MANUAL", "SMOKE");
+        taggedCase(session, other.projectId(), "UNIT", "SMOKE");
+
+        TestOutputs.Tests first = session.ok("ledger_tests", read(project, "view", "catalog", "tag", "SMOKE", "max_rows", 1),
+                TestOutputs.Tests.class);
+        assertThat(first.cases()).extracting(TestOutputs.Case::id).containsExactly(smoke);
+        assertThat(session.ok("ledger_tests", read(project, "view", "catalog", "tag", "SMOKE", "max_rows", 1, "cursor",
+                Objects.requireNonNull(first.nextCursor())), TestOutputs.Tests.class).cases())
+                .extracting(TestOutputs.Case::id).containsExactly(smokeByHand);
+        assertThat(session.ok("ledger_tests", read(project, "view", "catalog", "tag", "SMOKE", "kind", "MANUAL"),
+                TestOutputs.Tests.class).cases()).extracting(TestOutputs.Case::id).containsExactly(smokeByHand);
+        assertThat(session.failed("ledger_tests", read(project, "view", "catalog", "tag", "smoke")).code())
+                .isEqualTo("NOT_FOUND");
+    }
+
+    private static String taggedCase(McpSession session, String project, String kind, String... tags) {
+        return session.ok("ledger_test_case_save", call(Scenario.AUTHOR, "project_id", project, "kind", kind, "title",
+                "Tagged case", "purpose", "Is found by its tags", "tags", List.of(tags)), WriteOutputs.TestCaseSaved.class).id();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9675")
     @Test
     @DisplayName("an empty priority clears the priority of a case in ledger_test_case_save and in ledger_batch; another text is "

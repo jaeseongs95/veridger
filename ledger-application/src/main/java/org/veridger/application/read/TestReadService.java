@@ -58,19 +58,20 @@ public class TestReadService {
     private static final int UNMET_PARTS_SHOWN = 5;
 
     /**
-     * Query parameters for {@code ledger_tests}. {@code specId} and {@code withoutTest} narrow the catalog: to the cases that check
-     * a specification, and to those that no test checks.
+     * Query parameters for {@code ledger_tests}. {@code specId}, {@code tag} and {@code withoutTest} narrow the catalog: to the
+     * cases that check a specification, to those that carry a tag, and to those that no test checks.
      */
     public record Query(@Nullable String project, @Nullable String milestoneId, @Nullable String milestone,
             @Nullable String view, @Nullable String id, @Nullable String kind, @Nullable String state,
-            @Nullable String priority, @Nullable String specId, @Nullable Boolean withoutTest, @Nullable String contains,
+            @Nullable String priority, @Nullable String specId, @Nullable String tag, @Nullable Boolean withoutTest,
+            @Nullable String contains,
             @Nullable Boolean unmetOnly, @Nullable Integer maxRows, @Nullable String cursor) {
 
         /** Convenience constructor without the filters of the catalog other than a text. */
         public Query(@Nullable String project, @Nullable String milestoneId, @Nullable String milestone,
                 @Nullable String view, @Nullable String id, @Nullable String contains, @Nullable Boolean unmetOnly,
                 @Nullable Integer maxRows, @Nullable String cursor) {
-            this(project, milestoneId, milestone, view, id, null, null, null, null, null, contains, unmetOnly, maxRows,
+            this(project, milestoneId, milestone, view, id, null, null, null, null, null, null, contains, unmetOnly, maxRows,
                     cursor);
         }
     }
@@ -193,8 +194,12 @@ public class TestReadService {
         TestCaseState state = VisibleText.isBlank("state", q.state()) ? null : TestCaseState.parse("state", q.state());
         TestCasePriority priority = TestCaseText.optionalPriority(q.priority(), "priority");
         String specId = VisibleText.text("spec_id", q.specId(), false, true);
+        String tag = VisibleText.text("tag", q.tag(), false, true);
+        if (tag != null && tags.find(project, tag).isEmpty()) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("test_tag", tag));
+        }
         TestCaseRepository.CaseFilter wanted = new TestCaseRepository.CaseFilter(milestoneId, kind, state, priority,
-                specId == null ? null : SpecId.of(specId).value(), Boolean.TRUE.equals(q.withoutTest()), contains);
+                specId == null ? null : SpecId.of(specId).value(), tag, Boolean.TRUE.equals(q.withoutTest()), contains);
         Filter filter = new Filter(project, milestoneId, "catalog", null, wanted, false);
         long after = cursors.decode(q.cursor(), PageCursor.Kind.TESTS, filter).map(Cursors.Position::number).orElse(0L);
         List<TestCaseRepository.Case> rows = caseRepo.casePage(project, wanted, after, limit + 1);

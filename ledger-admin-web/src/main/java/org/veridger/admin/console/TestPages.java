@@ -13,13 +13,11 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.console.TestsController.CasesFilter;
 import org.veridger.admin.console.TestsController.RunResultsFilter;
-import org.veridger.admin.console.TestsController.TagsFilter;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.TestScreens.CaseDetailResult;
 import org.veridger.application.admin.TestScreens.CaseItemView;
 import org.veridger.application.admin.TestScreens.ListView;
 import org.veridger.application.admin.TestScreens.RunItemView;
-import org.veridger.application.admin.TestScreens.TagView;
 import org.veridger.application.read.Page;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
@@ -36,8 +34,7 @@ import org.veridger.domain.rule.TestTagState;
 @RequiredArgsConstructor
 public class TestPages {
 
-    private static final String CASES = "/tests";
-    static final String TAGS_PATH = "/tests/tags";
+    static final String CASES = "/tests";
     private static final int PURPOSE_PREVIEW_MAX = 80;
 
     /**
@@ -136,20 +133,41 @@ public class TestPages {
         Map<String, @Nullable Object> model = listModel(filter, view);
         model.put("page", view.page());
         String selected = view.choice().selected();
-        boolean withoutTest = Boolean.TRUE.equals(filter.withoutTest());
-        model.put("hasFilters", withoutTest || ListPages.hasAny(filter.milestoneId(), filter.kind(), filter.state(),
-                filter.priority(), filter.q()));
+        model.put("hasFilters", Boolean.TRUE.equals(filter.withoutTest()) || ListPages.hasAny(filter.milestoneId(),
+                filter.kind(), filter.state(), filter.priority(), filter.tag(), filter.q()));
         model.put("resetHref", links.projectHref(CASES, selected));
-        Map<String, @Nullable String> filters = new LinkedHashMap<>();
-        filters.put("project", selected);
-        filters.put("milestoneId", filter.milestoneId());
-        filters.put("kind", filter.kind());
-        filters.put("state", filter.state());
-        filters.put("priority", filter.priority());
-        filters.put("withoutTest", withoutTest ? "true" : null);
-        filters.put("q", filter.q());
-        Paging.putLinks(model, CASES, filters, filter.limit(), filter.cursor(), filter.back(), view.page().nextCursor());
+        model.put("tagsOpen", Boolean.TRUE.equals(filter.manageTags()));
+        Paging.putLinks(model, CASES, casesParameters(filter, selected), filter.limit(), filter.cursor(), filter.back(),
+                view.page().nextCursor());
         return new PageModel(model, view.sessions());
+    }
+
+    /** The list after a form of the tags was refused: their dialog shows why. */
+    PageModel refusedTags(CasesFilter filter, ListView<CaseItemView> view) {
+        PageModel page = cases(filter, view);
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
+        model.put("dialogRefused", true);
+        return new PageModel(model, page.sessions());
+    }
+
+    /** The address of a page of the cases, with the dialog of the tags open when {@code filter} asks for it. */
+    String casesHref(CasesFilter filter) {
+        Map<String, @Nullable String> parameters = casesParameters(filter, filter.project());
+        parameters.put("manageTags", Boolean.TRUE.equals(filter.manageTags()) ? "true" : null);
+        return Paging.currentHref(CASES, parameters, filter.limit(), filter.cursor(), filter.back());
+    }
+
+    private static Map<String, @Nullable String> casesParameters(CasesFilter filter, @Nullable String project) {
+        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
+        parameters.put("project", project);
+        parameters.put("milestoneId", filter.milestoneId());
+        parameters.put("kind", filter.kind());
+        parameters.put("state", filter.state());
+        parameters.put("priority", filter.priority());
+        parameters.put("tag", filter.tag());
+        parameters.put("withoutTest", Boolean.TRUE.equals(filter.withoutTest()) ? "true" : null);
+        parameters.put("q", filter.q());
+        return parameters;
     }
 
     PageModel caseDetail(String id, PageModel page, @Nullable Integer limit, @Nullable String cursor, @Nullable String back,
@@ -172,25 +190,6 @@ public class TestPages {
         Map<String, @Nullable Object> model = new LinkedHashMap<>(detail.attributes());
         model.put("typedSpecId", remove ? null : specId);
         return new PageModel(model, detail.sessions());
-    }
-
-    PageModel tags(TagsFilter filter, ListView<TagView> view) {
-        Map<String, @Nullable Object> model = listModel(filter, view);
-        model.put("page", view.page());
-        Paging.putLinks(model, TAGS_PATH, tagsParameters(view.choice().selected()), filter.limit(), filter.cursor(), filter.back(),
-                view.page().nextCursor());
-        return new PageModel(model, view.sessions());
-    }
-
-    /** The address of a page of the tags. */
-    String tagsHref(TagsFilter filter) {
-        return Paging.currentHref(TAGS_PATH, tagsParameters(filter.project()), filter.limit(), filter.cursor(), filter.back());
-    }
-
-    private static Map<String, @Nullable String> tagsParameters(@Nullable String project) {
-        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
-        parameters.put("project", project);
-        return parameters;
     }
 
     String tagStateFlashKey(TestTagState state) {

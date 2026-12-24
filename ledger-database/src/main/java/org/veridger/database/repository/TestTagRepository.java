@@ -79,6 +79,12 @@ public class TestTagRepository {
                 .query((rs, _) -> tagRow(rs)).list();
     }
 
+    /** Every tag of a project, the retired ones too, in the order of their code. */
+    public List<Tag> all(String project) {
+        return jdbc.sql("SELECT " + TAG_COLUMNS + " FROM test_tag WHERE project_id = :project ORDER BY tag_code")
+                .param("project", project).query((rs, _) -> tagRow(rs)).list();
+    }
+
     /** The active tags of a project in the order of their code. */
     public List<Tag> active(String project) {
         return jdbc.sql("SELECT " + TAG_COLUMNS + " FROM test_tag WHERE project_id = :project AND state = :state "
