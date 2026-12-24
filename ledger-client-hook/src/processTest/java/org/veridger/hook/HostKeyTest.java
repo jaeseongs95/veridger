@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -32,6 +34,7 @@ import tools.jackson.databind.JsonNode;
  */
 @VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
+@Execution(ExecutionMode.CONCURRENT)
 class HostKeyTest {
 
     private static final JsonNode EMPTY = Json.of("{}");

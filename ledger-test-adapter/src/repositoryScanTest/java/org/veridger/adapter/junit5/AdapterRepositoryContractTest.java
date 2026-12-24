@@ -28,6 +28,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.ChildEnvironment;
 import org.w3c.dom.Document;
@@ -286,8 +288,10 @@ class AdapterRepositoryContractTest {
         assertThat(xpath.evaluate("count(/profiles/profile)", document)).isEqualTo("4");
     }
 
+    /** This run and the one of the pytest suite share nothing: each has its own child process and its own files. */
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5952")
     @Test
+    @Execution(ExecutionMode.CONCURRENT)
     @DisplayName("JS adapter regression suite (adapters/js/test_adapters.js) executes under Node.js and passes cleanly")
     void jsAdapterRegressionSuitePassesUnderNode() throws Exception {
         Path root = repoRoot();
@@ -312,6 +316,7 @@ class AdapterRepositoryContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7255")
     @Test
+    @Execution(ExecutionMode.CONCURRENT)
     @DisplayName("pytest adapter regression suite (adapters/pytest/tests/test_veridger_pytest.py) executes under pytest and passes cleanly")
     void pytestAdapterRegressionSuitePasses() throws Exception {
         Path root = repoRoot();

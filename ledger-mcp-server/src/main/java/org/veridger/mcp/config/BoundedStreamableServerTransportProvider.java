@@ -48,6 +48,8 @@ import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfi
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStdioDisabledCondition;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -85,12 +87,14 @@ import tools.jackson.databind.json.JsonMapper;
  * <li>A session whose listening stream is not open yet, or is gone, cannot receive a {@code list_changed} notification.
  * The notification is kept and sent when the session opens its next listening stream. The lists of the client therefore
  * never stay stale until a later change.</li>
+ * <li>A listening stream has no end of its own, so the graceful shutdown of the web server would wait for it until its
+ * time limit. The provider therefore stops first and ends the listening streams; calls that run already finish.</li>
  * </ul>
  */
 @Component
 @Conditional({McpServerStdioDisabledCondition.class, McpServerAutoConfiguration.EnabledStreamableServerCondition.class})
 @Slf4j
-public final class BoundedStreamableServerTransportProvider implements McpStreamableServerTransportProvider {
+public final class BoundedStreamableServerTransportProvider implements McpStreamableServerTransportProvider, SmartLifecycle {
 
     public static final String MESSAGE_EVENT_TYPE = "message";
 
@@ -132,6 +136,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private final Map<String, CompletableFuture<@Nullable SessionEntry>> inFlightRecoveries = new HashMap<>();
     private volatile McpStreamableServerSession.@Nullable Factory sessionFactory;
     private volatile boolean closing;
+    private volatile boolean running;
     private final @Nullable KeepAliveScheduler keepAliveScheduler;
     private final Disposable idleSweepSubscription;
 
@@ -304,6 +309,47 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 entry.missedChanges.put(change.getKey(), change.getValue());
             }
         }
+    }
+
+    @Override
+    public void start() {
+        closing = false;
+        running = true;
+    }
+
+    /** Refuses new requests and ends the listening streams. A call that runs keeps its session and its answer. */
+    @Override
+    public void stop() {
+        synchronized (admissionLock) {
+            closing = true;
+        }
+        for (SessionEntry entry : sessions.values()) {
+            entry.streamLock.lock();
+            try {
+                entry.listening = null;
+                entry.session.releaseListeningStream();
+            } finally {
+                entry.streamLock.unlock();
+            }
+        }
+        running = false;
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
+
+    /** Stops before the web server begins its graceful shutdown: the highest phase stops first. */
+    @Override
+    public int getPhase() {
+        return WebServerApplicationContext.GRACEFUL_SHUTDOWN_PHASE + 1;
+    }
+
+    /** Not paused with a context that is only unused for a while: its clients stay connected, as the web server does. */
+    @Override
+    public boolean isPauseable() {
+        return false;
     }
 
     @Override
@@ -768,6 +814,11 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             McpStreamableServerSession.McpStreamableServerSessionStream stream;
             entry.streamLock.lock();
             try {
+                if (closing) {
+                    // the streams were ended while this one was opening
+                    transport.close();
+                    return;
+                }
                 // the family of the stream is set with the stream, so every ping or notification checks the family of
                 // the stream it is sent to
                 entry.listening = new ListeningOpening(++entry.openings, principal.oauthFamily());

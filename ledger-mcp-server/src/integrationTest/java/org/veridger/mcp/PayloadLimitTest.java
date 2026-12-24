@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
@@ -16,6 +17,7 @@ import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
 import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -27,6 +29,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = "ledger.mcp.max-request-size=4KB")
+@ResourceLock(SharedResources.SERVER_START)
 class PayloadLimitTest {
 
     private static final int OVERSIZE = 10_000;

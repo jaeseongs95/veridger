@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.veridger.system.purpose.Session.operation;
 import static org.veridger.system.purpose.Session.with;
 
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -18,9 +17,10 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
 
@@ -28,14 +28,15 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("E2E")
 @ShowsPurpose(Purpose.HISTORY)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ExtendWith(SharedInstallation.class)
 class HistoryPurposeTest {
 
     private static final Pattern SENDING_FORM = Pattern.compile("<form method=\"post\" action=\"([^\"]+)\"");
     @AutoClose
     private final Ledger ledger;
 
-    HistoryPurposeTest(@TempDir Path work) throws Exception {
-        ledger = Ledger.install(work);
+    HistoryPurposeTest(InstalledProduct product) {
+        ledger = Ledger.of(product);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0057")

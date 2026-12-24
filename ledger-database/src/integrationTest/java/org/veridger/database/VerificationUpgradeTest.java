@@ -29,7 +29,7 @@ import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.QueryRows;
 import org.veridger.database.support.SchemaFiles;
-import org.veridger.database.support.UpgradeSchema;
+import org.veridger.database.support.SchemaCopy;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchemaServices;
 
@@ -103,7 +103,7 @@ class VerificationUpgradeTest {
     @DisplayName("VER-27: an earlier database migrates with every project requiring verification records, its rows unchanged, the restated CHECK lists open to old and new values, and SELECT and INSERT only on the new tables after the grant step")
     void upgrade() {
         int version = verificationVersion();
-        try (UpgradeSchema schema = UpgradeSchema.at(version - 1)) {
+        try (SchemaCopy schema = SchemaCopy.at(version - 1)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
             seed(jdbc);

@@ -24,10 +24,10 @@ import org.veridger.application.admin.AdminSessionService.RestoreStatus;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
 import org.veridger.application.admin.AdminSessionService.VerifyStatus;
 import org.veridger.application.support.HeldTransaction;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.OwnerAuditRows;
 import org.veridger.application.support.Parallel;
-import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
@@ -56,7 +56,7 @@ class SessionRevocationLockOrderTest {
     private static final String OTHER_CLIENT = "Firefox / Linux";
 
     /** A revocation the server makes itself: what it does to a family, and how the family and the audit trail show it. */
-    private record Revocation(String name, SignInBinding signIn, Function<Scenario, Function<IssuedSession, Object>> run,
+    private record Revocation(String name, SignInBinding signIn, Function<LedgerAppContext, Function<IssuedSession, Object>> run,
             Object answer, AdminSessionRevocationReason reason, String operation, String detail) {
 
         @Override
@@ -67,22 +67,22 @@ class SessionRevocationLockOrderTest {
 
     private static final List<Revocation> REVOCATIONS = List.of(
             new Revocation("a check of a session from another client", PASSKEY,
-                    s -> issued -> s.bean(AdminSessionService.class).verifyAndTouch(issued.familyId(), OTHER_CLIENT)
+                    ctx -> issued -> ctx.bean(AdminSessionService.class).verifyAndTouch(issued.familyId(), OTHER_CLIENT)
                             .status(),
                     VerifyStatus.COMPROMISED, AdminSessionRevocationReason.CLIENT_MISMATCH, "SESSION_COMPROMISE",
                     "reason=CLIENT_MISMATCH"),
             new Revocation("a restore from another client", PASSKEY,
-                    s -> issued -> s.bean(AdminSessionService.class).restoreAndRotate(issued.rawToken(), OTHER_CLIENT,
+                    ctx -> issued -> ctx.bean(AdminSessionService.class).restoreAndRotate(issued.rawToken(), OTHER_CLIENT,
                             PASSKEY).status(),
                     RestoreStatus.COMPROMISED, AdminSessionRevocationReason.CLIENT_MISMATCH, "SESSION_COMPROMISE",
                     "reason=CLIENT_MISMATCH"),
             new Revocation("a restore with a token used again after its rotation", PASSKEY,
-                    s -> issued -> s.bean(AdminSessionService.class).restoreAndRotate(issued.rawToken(), CLIENT, PASSKEY)
+                    ctx -> issued -> ctx.bean(AdminSessionService.class).restoreAndRotate(issued.rawToken(), CLIENT, PASSKEY)
                             .status(),
                     RestoreStatus.COMPROMISED, AdminSessionRevocationReason.REUSE_DETECTED, "SESSION_COMPROMISE",
                     "reason=REUSE_DETECTED"),
             new Revocation("a restore of a family of another sign-in", TOKEN,
-                    s -> issued -> s.bean(AdminSessionService.class).restoreAndRotate(issued.rawToken(), CLIENT, PASSKEY)
+                    ctx -> issued -> ctx.bean(AdminSessionService.class).restoreAndRotate(issued.rawToken(), CLIENT, PASSKEY)
                             .status(),
                     RestoreStatus.REJECTED, AdminSessionRevocationReason.SIGN_IN_CHANGED, "SIGN_IN_CHANGED",
                     "familyId="));
@@ -92,8 +92,10 @@ class SessionRevocationLockOrderTest {
     }
 
     @AfterEach
-    void resetPolicyAndSessions(Scenario s) {
-        AdminSessionService sessions = s.bean(AdminSessionService.class);
+    void resetPolicyAndSessions(LedgerAppContext ctx) {
+        // the sessions end at the start of the clock, wherever the test has put it
+        ctx.clock().set(TestClock.START);
+        AdminSessionService sessions = ctx.bean(AdminSessionService.class);
         sessions.revokeAll(OWNER);
         sessions.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", OWNER);
     }
@@ -102,9 +104,9 @@ class SessionRevocationLockOrderTest {
      * A live family of {@code revocation} created 20 minutes ago (under the 1-day policy, so a 15-minute limit lowers it); for a
      * token used again, its token is rotated and the clock is then past the grace of the rotation.
      */
-    private static IssuedSession familyFor(Scenario s, Revocation revocation) {
-        TestClock clock = s.bean(TestClock.class);
-        AdminSessionService sessions = s.bean(AdminSessionService.class);
+    private static IssuedSession familyFor(LedgerAppContext ctx, Revocation revocation) {
+        TestClock clock = ctx.bean(TestClock.class);
+        AdminSessionService sessions = ctx.bean(AdminSessionService.class);
         Instant now = clock.instant();
         clock.set(now.minus(Duration.ofMinutes(20)));
         IssuedSession issued = sessions.createSession(OWNER, "owner", revocation.signIn(), CLIENT);
@@ -117,13 +119,13 @@ class SessionRevocationLockOrderTest {
         return issued;
     }
 
-    private static long auditCounter(Scenario s) {
-        return s.ctx().jdbc().sql("SELECT issued_no FROM id_counter WHERE name = 'OWNER_AUDIT'").query(Long.class).single();
+    private static long auditCounter(LedgerAppContext ctx) {
+        return ctx.jdbc().sql("SELECT issued_no FROM id_counter WHERE name = 'OWNER_AUDIT'").query(Long.class).single();
     }
 
     /** Whether a third connection cannot lock the family row at this moment (SKIP LOCKED skips a locked row). */
-    private static boolean familyLocked(Scenario s, String familyId) {
-        return s.ctx().tx(() -> s.ctx().jdbc()
+    private static boolean familyLocked(LedgerAppContext ctx, String familyId) {
+        return ctx.tx(() -> ctx.jdbc()
                 .sql("SELECT family_id FROM admin_session_family WHERE family_id = :id FOR UPDATE SKIP LOCKED")
                 .param("id", familyId).query(String.class).list().isEmpty());
     }
@@ -137,11 +139,11 @@ class SessionRevocationLockOrderTest {
     }
 
     /** The family is revoked as the revocation says, and one audit row of it was added to {@code before}. */
-    private static void assertRevokedAndAudited(Scenario s, Revocation revocation, String familyId, int before) {
-        FamilyRow family = s.bean(AdminSessionRepository.class).findFamily(familyId).orElseThrow();
+    private static void assertRevokedAndAudited(LedgerAppContext ctx, Revocation revocation, String familyId, int before) {
+        FamilyRow family = ctx.bean(AdminSessionRepository.class).findFamily(familyId).orElseThrow();
         assertThat(family.revokedAt()).as("%s: the family is revoked", revocation.name()).isNotNull();
         assertThat(family.revocationReason()).as(revocation.name()).isEqualTo(revocation.reason());
-        List<String> rows = OwnerAuditRows.details(s, revocation.operation());
+        List<String> rows = OwnerAuditRows.details(ctx, revocation.operation());
         assertThat(rows).as("%s: one audit row", revocation.name()).hasSize(before + 1);
         assertThat(rows.getLast()).isEqualTo(detail(revocation, familyId));
     }
@@ -156,100 +158,100 @@ class SessionRevocationLockOrderTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("revocations")
     @DisplayName("LKO-01: a revocation that the server makes itself (another client on a check or a restore, a token used again, a family of another sign-in) waits for the audit counter holding no family row, and then revokes the family and writes its audit row")
-    void serverRevocationsTakeTheAuditCounterBeforeTheFamily(Revocation revocation, Scenario s) throws Exception {
-        IssuedSession issued = familyFor(s, revocation);
-        int before = OwnerAuditRows.details(s, revocation.operation()).size();
-        HeldTransaction<Integer> counter = OwnerAuditRows.holdCounter(s);
+    void serverRevocationsTakeTheAuditCounterBeforeTheFamily(Revocation revocation, LedgerAppContext ctx) throws Exception {
+        IssuedSession issued = familyFor(ctx, revocation);
+        int before = OwnerAuditRows.details(ctx, revocation.operation()).size();
+        HeldTransaction<Integer> counter = OwnerAuditRows.holdCounter(ctx);
         int holder = counter.awaitHeld();
-        Future<Object> running = Parallel.start(() -> revocation.run().apply(s).apply(issued));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-        boolean heldWhileWaiting = familyLocked(s, issued.familyId());
+        Future<Object> running = Parallel.start(() -> revocation.run().apply(ctx).apply(issued));
+        LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
+        boolean heldWhileWaiting = familyLocked(ctx, issued.familyId());
         counter.release();
         assertThat(outcome(running)).as(revocation.name()).isEqualTo(revocation.answer());
         assertThat(heldWhileWaiting).as("%s holds the family row while it waits for the audit counter",
                 revocation.name()).isFalse();
-        assertRevokedAndAudited(s, revocation, issued.familyId(), before);
+        assertRevokedAndAudited(ctx, revocation, issued.familyId(), before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8711")
     @ParameterizedTest(name = "{0}")
     @MethodSource("revocations")
     @DisplayName("LKO-02: a revocation that the server makes itself and a lowering of the lifetime that meet on the same family never deadlock: both end, the family is revoked with its audit row, and the lowering writes its own")
-    void serverRevocationAndPolicyLoweringNeverDeadlock(Revocation revocation, Scenario s) throws Exception {
-        AdminSessionService sessions = s.bean(AdminSessionService.class);
-        IssuedSession issued = familyFor(s, revocation);
-        int before = OwnerAuditRows.details(s, revocation.operation()).size();
-        int policyRows = OwnerAuditRows.details(s, "SESSION_POLICY_SET").size();
-        HeldTransaction<Integer> familyRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+    void serverRevocationAndPolicyLoweringNeverDeadlock(Revocation revocation, LedgerAppContext ctx) throws Exception {
+        AdminSessionService sessions = ctx.bean(AdminSessionService.class);
+        IssuedSession issued = familyFor(ctx, revocation);
+        int before = OwnerAuditRows.details(ctx, revocation.operation()).size();
+        int policyRows = OwnerAuditRows.details(ctx, "SESSION_POLICY_SET").size();
+        HeldTransaction<Integer> familyRow = HeldTransaction.start(ctx, () -> ctx.jdbc()
                 .sql("SELECT family_id FROM admin_session_family WHERE family_id = :id FOR UPDATE")
                 .param("id", issued.familyId()).query(String.class).list().size());
         // the lowering waits behind the revocation: for the counter it holds, or for the family row it is first to get
         HeldTransaction.Met<Object, AdminSessionService.SessionPolicy> met = familyRow.commitBeforeBoth(
-                () -> revocation.run().apply(s).apply(issued), () -> sessions.updatePolicy(15, "minutes", OWNER));
+                () -> revocation.run().apply(ctx).apply(issued), () -> sessions.updatePolicy(15, "minutes", OWNER));
 
         assertThat(met.first()).as(revocation.name()).isEqualTo(revocation.answer());
         assertThat(met.second()).as("%s: the lowering ends", revocation.name()).isNotNull();
-        assertRevokedAndAudited(s, revocation, issued.familyId(), before);
-        assertThat(OwnerAuditRows.details(s, "SESSION_POLICY_SET")).hasSize(policyRows + 1).last().isEqualTo("ttlMinutes=15");
+        assertRevokedAndAudited(ctx, revocation, issued.familyId(), before);
+        assertThat(OwnerAuditRows.details(ctx, "SESSION_POLICY_SET")).hasSize(policyRows + 1).last().isEqualTo("ttlMinutes=15");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8712")
     @ParameterizedTest(name = "{0}")
     @MethodSource("revocations")
     @DisplayName("LKO-07: a revocation that the server makes itself while a sign-out of the same family is open takes its audit number, waits for the family row and finds the family signed out: the family keeps LOGOUT and no audit row is written")
-    void serverRevocationBehindASignOutRecordsThatItRevokedNothing(Revocation revocation, Scenario s) throws Exception {
-        IssuedSession issued = familyFor(s, revocation);
-        int before = OwnerAuditRows.details(s, revocation.operation()).size();
-        long counter = auditCounter(s);
-        HeldTransaction<Boolean> signOut = HeldTransaction.start(s.ctx(), () -> {
-            s.bean(AdminSessionService.class).revokeOnLogout(issued.familyId(), null);
+    void serverRevocationBehindASignOutRecordsThatItRevokedNothing(Revocation revocation, LedgerAppContext ctx) throws Exception {
+        IssuedSession issued = familyFor(ctx, revocation);
+        int before = OwnerAuditRows.details(ctx, revocation.operation()).size();
+        long counter = auditCounter(ctx);
+        HeldTransaction<Boolean> signOut = HeldTransaction.start(ctx, () -> {
+            ctx.bean(AdminSessionService.class).revokeOnLogout(issued.familyId(), null);
             return Boolean.TRUE;
         });
-        Object ended = signOut.commitBefore(() -> revocation.run().apply(s).apply(issued));
+        Object ended = signOut.commitBefore(() -> revocation.run().apply(ctx).apply(issued));
 
         assertThat(ended).as(revocation.name()).isEqualTo(revocation.answer());
-        assertThat(s.bean(AdminSessionRepository.class).findFamily(issued.familyId()).orElseThrow().revocationReason())
+        assertThat(ctx.bean(AdminSessionRepository.class).findFamily(issued.familyId()).orElseThrow().revocationReason())
                 .isEqualTo(AdminSessionRevocationReason.LOGOUT);
-        assertThat(OwnerAuditRows.details(s, revocation.operation())).as(revocation.name()).hasSize(before);
-        assertThat(auditCounter(s)).as("%s: its audit number is left unused", revocation.name()).isEqualTo(counter + 1);
+        assertThat(OwnerAuditRows.details(ctx, revocation.operation())).as(revocation.name()).hasSize(before);
+        assertThat(auditCounter(ctx)).as("%s: its audit number is left unused", revocation.name()).isEqualTo(counter + 1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8713")
     @Test
     @DisplayName("LKO-03: a restore whose token another restore rotated while it waited, longer ago than the grace, revokes the family as REUSE_DETECTED: it waits for the audit counter holding no family row, then revokes the family and writes its SESSION_COMPROMISE row")
-    void reuseFoundAfterWaitingTakesTheAuditCounterBeforeTheFamily(Scenario s) throws Exception {
-        AdminSessionService sessions = s.bean(AdminSessionService.class);
-        TestClock clock = s.bean(TestClock.class);
+    void reuseFoundAfterWaitingTakesTheAuditCounterBeforeTheFamily(LedgerAppContext ctx) throws Exception {
+        AdminSessionService sessions = ctx.bean(AdminSessionService.class);
+        TestClock clock = ctx.bean(TestClock.class);
         IssuedSession issued = sessions.createSession(OWNER, "owner", PASSKEY, CLIENT);
-        int before = OwnerAuditRows.details(s, "SESSION_COMPROMISE").size();
+        int before = OwnerAuditRows.details(ctx, "SESSION_COMPROMISE").size();
         Instant rotatedLongAgo = clock.instant().minus(AdminSessionService.ROTATION_GRACE).minusSeconds(5);
 
-        HeldTransaction<Integer> counter = OwnerAuditRows.holdCounter(s);
+        HeldTransaction<Integer> counter = OwnerAuditRows.holdCounter(ctx);
         int counterHolder = counter.awaitHeld();
         // another restore that rotated the token and holds the family row, not yet committed
-        HeldTransaction<Integer> rotation = HeldTransaction.start(s.ctx(), () -> {
-            s.ctx().jdbc().sql("UPDATE admin_session_token SET rotated_at = :at WHERE token_hash = :hash")
+        HeldTransaction<Integer> rotation = HeldTransaction.start(ctx, () -> {
+            ctx.jdbc().sql("UPDATE admin_session_token SET rotated_at = :at WHERE token_hash = :hash")
                     .param("at", UtcTime.toDb(rotatedLongAgo))
                     .param("hash", Sha256.ofText(issued.rawToken()).hex()).update();
-            return s.ctx().jdbc()
+            return ctx.jdbc()
                     .sql("SELECT family_id FROM admin_session_family WHERE family_id = :id FOR UPDATE")
                     .param("id", issued.familyId()).query(String.class).list().size();
         });
         int rotationHolder = rotation.awaitHeld();
         Future<Object> restore = Parallel.start(() -> sessions.restoreAndRotate(issued.rawToken(), CLIENT, PASSKEY)
                 .status());
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), rotationHolder);
+        LockWaits.awaitWaitingFor(ctx.jdbc(), rotationHolder);
         rotation.release();
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), counterHolder);
-        boolean heldWhileWaiting = familyLocked(s, issued.familyId());
+        LockWaits.awaitWaitingFor(ctx.jdbc(), counterHolder);
+        boolean heldWhileWaiting = familyLocked(ctx, issued.familyId());
         counter.release();
 
         assertThat(outcome(restore)).isEqualTo(RestoreStatus.COMPROMISED);
         assertThat(heldWhileWaiting).as("the restore holds the family row while it waits for the audit counter")
                 .isFalse();
-        FamilyRow family = s.bean(AdminSessionRepository.class).findFamily(issued.familyId()).orElseThrow();
+        FamilyRow family = ctx.bean(AdminSessionRepository.class).findFamily(issued.familyId()).orElseThrow();
         assertThat(family.revocationReason()).isEqualTo(AdminSessionRevocationReason.REUSE_DETECTED);
-        assertThat(OwnerAuditRows.details(s, "SESSION_COMPROMISE")).hasSize(before + 1).last()
+        assertThat(OwnerAuditRows.details(ctx, "SESSION_COMPROMISE")).hasSize(before + 1).last()
                 .isEqualTo("reason=REUSE_DETECTED");
     }
 }

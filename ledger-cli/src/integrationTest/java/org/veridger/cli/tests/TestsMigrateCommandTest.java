@@ -24,7 +24,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.cli.ErrorCode;
-import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.EnglishMessages;
@@ -280,30 +280,30 @@ class TestsMigrateCommandTest {
         return sources;
     }
 
-    private Outcome run(Cli cli, RecordingOutput output, String... args) {
+    private static Outcome run(OpenCli program, RecordingOutput output, String... args) {
         List<String> all = new ArrayList<>(List.of("tests-migrate"));
         all.addAll(List.of(args));
-        return cli.run(tmp.resolve("secrets"), null, output, all.toArray(String[]::new));
+        return program.run(output, all.toArray(String[]::new));
     }
 
-    private JsonNode plan(Cli cli, Path out, String... options) {
+    private JsonNode plan(OpenCli program, Path out, String... options) {
         List<String> args = new ArrayList<>(List.of("plan", repo.toString(), "--root=" + repo, "--out=" + out));
         args.addAll(List.of(options));
         RecordingOutput output = new RecordingOutput();
-        assertThat(run(cli, output, args.toArray(String[]::new)).exitCode()).isZero();
+        assertThat(run(program, output, args.toArray(String[]::new)).exitCode()).isZero();
         return mapper.readTree(output.info());
     }
 
-    private JsonNode apply(Cli cli, Path plan) {
+    private JsonNode apply(OpenCli program, Path plan) {
         RecordingOutput output = new RecordingOutput();
-        assertThat(run(cli, output, "apply", plan.toString(), "--root=" + repo).exitCode()).isZero();
+        assertThat(run(program, output, "apply", plan.toString(), "--root=" + repo).exitCode()).isZero();
         return mapper.readTree(output.info());
     }
 
     /** What tests-scan reads in the sources now, as {@code <number> <name>}, or {@code <kind> <name>} for a test without one. */
-    private List<String> scan(Cli cli) throws IOException {
+    private List<String> scan(OpenCli program) throws IOException {
         Path out = Files.createTempDirectory(tmp, "scan").resolve("manifest.ndjson");
-        assertThat(cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), "tests-scan", repo.toString(), "--root=" + repo,
+        assertThat(program.run(new RecordingOutput(), "tests-scan", repo.toString(), "--root=" + repo,
                 "--suite=shop", "--out=" + out).exitCode()).isZero();
         List<String> tests = new ArrayList<>();
         TestNdjsonReader.read(new ByteArrayInputStream(Files.readAllBytes(out)), found -> {
@@ -318,13 +318,13 @@ class TestsMigrateCommandTest {
     @Test
     @DisplayName("sources with the markers of version 17 in three languages are planned without a change, applied, and then read by "
             + "tests-scan with every kind and number; a second apply and a second plan change nothing")
-    void movesThreeLanguages(Cli cli) throws Exception {
+    void movesThreeLanguages(OpenCli program) throws Exception {
         writeProject();
         Map<String, String> before = sources();
         Path cases = write("cases.json", CASES);
         Path plan = tmp.resolve("plan.json");
 
-        JsonNode planned = plan(cli, plan, "--cases=" + cases, "--js-sdk=" + repo.resolve("sdk/veridger-sdk.js"));
+        JsonNode planned = plan(program, plan, "--cases=" + cases, "--js-sdk=" + repo.resolve("sdk/veridger-sdk.js"));
 
         assertThat(sources()).as("a plan changes no source").isEqualTo(before);
         assertThat(planned.path("tests").asInt()).isEqualTo(10);
@@ -333,7 +333,7 @@ class TestsMigrateCommandTest {
         assertThat(planned.path("oldMarkersLeft").asInt()).isZero();
         assertThat(planned.has("renumber")).isFalse();
 
-        JsonNode applied = apply(cli, plan);
+        JsonNode applied = apply(program, plan);
 
         assertThat(applied.path("changed").asInt()).isEqualTo(5);
         assertThat(applied.path("obsoleteFile").asString()).isEqualTo(TestKindRules.FILE_NAME);
@@ -341,7 +341,7 @@ class TestsMigrateCommandTest {
         assertThat(after).containsEntry(JAVA_PATH, JAVA_MIGRATED).containsEntry(JS_PATH, JS_MIGRATED)
                 .containsEntry(TS_PATH, TS_MIGRATED).containsEntry(PYTHON_CLASS_PATH, PYTHON_CLASS_MIGRATED)
                 .containsEntry(PYTHON_MODULE_PATH, PYTHON_MODULE_MIGRATED);
-        assertThat(scan(cli)).containsExactlyInAnyOrder(
+        assertThat(scan(program)).containsExactlyInAnyOrder(
                 "SHOP-TC-UNIT-0001 org.shop.CartTest.adds()", "SHOP-TC-UNIT-0002 org.shop.CartTest.removes(List)",
                 "SHOP-TC-UNIT-0003 org.shop.CartTest$WhenEmpty.hasNoTotal()",
                 "SHOP-TC-UI-0001 front/cart.test.js > Cart > adds an item",
@@ -350,10 +350,10 @@ class TestsMigrateCommandTest {
                 "SHOP-TC-E2E-0002 tests.test_checkout.TestCheckout.test_ships",
                 "SHOP-TC-INT-0002 tests.test_prices.test_rounds", "SHOP-TC-INT-0003 tests.test_prices.TestVat.test_adds");
 
-        JsonNode again = apply(cli, plan);
+        JsonNode again = apply(program, plan);
         assertThat(again.path("changed").asInt()).isZero();
         assertThat(again.path("unchanged").asInt()).isEqualTo(5);
-        JsonNode replanned = plan(cli, tmp.resolve("plan-2.json"), "--cases=" + cases);
+        JsonNode replanned = plan(program, tmp.resolve("plan-2.json"), "--cases=" + cases);
         assertThat(replanned.path("filesToChange").asInt()).isZero();
         assertThat(replanned.path("numbered").asInt()).isEqualTo(10);
         assertThat(replanned.path("casesWithoutTest").asInt()).isZero();
@@ -363,49 +363,49 @@ class TestsMigrateCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9735")
     @Test
     @DisplayName("without the test cases of the server the kinds are written and the old markers stay; a later plan with them goes on from there")
-    void kindsFirst(Cli cli) throws Exception {
+    void kindsFirst(OpenCli program) throws Exception {
         writeProject();
         Path kindsOnly = tmp.resolve("kinds.json");
 
-        JsonNode planned = plan(cli, kindsOnly, "--js-sdk=" + repo.resolve("sdk/veridger-sdk.js"));
+        JsonNode planned = plan(program, kindsOnly, "--js-sdk=" + repo.resolve("sdk/veridger-sdk.js"));
 
         assertThat(planned.has("paired")).isFalse();
         assertThat(planned.path("undecidedKinds").asInt()).isZero();
-        apply(cli, kindsOnly);
+        apply(program, kindsOnly);
         assertThat(sources().get(JAVA_PATH)).contains("@VeridgerKind(\"UNIT\")\n@VeridgerCase(priority = \"P1\"", "testRef = REF");
 
         Path cases = write("cases.json", CASES);
         Path numbers = tmp.resolve("numbers.json");
-        plan(cli, numbers, "--cases=" + cases);
-        apply(cli, numbers);
+        plan(program, numbers, "--cases=" + cases);
+        apply(program, numbers);
         assertThat(sources()).containsEntry(JAVA_PATH, JAVA_MIGRATED).containsEntry(JS_PATH, JS_MIGRATED)
                 .containsEntry(TS_PATH, TS_MIGRATED.replace("{ veridgerCase, veridgerKind }", "{ veridgerKind, veridgerCase }"));
-        assertThat(scan(cli)).hasSize(10).allMatch(test -> test.startsWith("SHOP-TC-"));
+        assertThat(scan(program)).hasSize(10).allMatch(test -> test.startsWith("SHOP-TC-"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9736")
     @Test
     @DisplayName("an apply that stopped half way goes on when it runs again; a file edited after the plan stops it before any change")
-    void resumesAndRefusesEditedFiles(Cli cli) throws Exception {
+    void resumesAndRefusesEditedFiles(OpenCli program) throws Exception {
         writeProject();
         Path cases = write("cases.json", CASES);
         Path plan = tmp.resolve("plan.json");
-        plan(cli, plan, "--cases=" + cases, "--js-sdk=" + repo.resolve("sdk/veridger-sdk.js"));
+        plan(program, plan, "--cases=" + cases, "--js-sdk=" + repo.resolve("sdk/veridger-sdk.js"));
         write("repo/" + JAVA_PATH, JAVA_MIGRATED);
         write("repo/" + PYTHON_CLASS_PATH, PYTHON_CLASS + "# edited\n");
         Map<String, String> before = sources();
 
-        Outcome refused = run(cli, new RecordingOutput(), "apply", plan.toString(), "--root=" + repo);
+        Outcome refused = run(program, new RecordingOutput(), "apply", plan.toString(), "--root=" + repo);
 
         assertThat(refused.code()).contains(ErrorCode.TESTS_MIGRATE_CHANGED);
         assertThat(refused.refusal().orElseThrow().arguments()).containsExactly("- " + PYTHON_CLASS_PATH);
         assertThat(sources()).isEqualTo(before);
 
         write("repo/" + PYTHON_CLASS_PATH, PYTHON_CLASS);
-        JsonNode applied = apply(cli, plan);
+        JsonNode applied = apply(program, plan);
         assertThat(applied.path("changed").asInt()).isEqualTo(4);
         assertThat(applied.path("unchanged").asInt()).isEqualTo(1);
-        assertThat(scan(cli)).hasSize(10).allMatch(test -> test.startsWith("SHOP-TC-"));
+        assertThat(scan(program)).hasSize(10).allMatch(test -> test.startsWith("SHOP-TC-"));
     }
 
     /** The text as an editor of Windows saves it: with a byte order mark and its line breaks. */
@@ -416,7 +416,7 @@ class TestsMigrateCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9737")
     @Test
     @DisplayName("a byte order mark, line breaks of Windows and text beyond ASCII stay as they are, also before the places that change")
-    void keepsEncodingAndLineBreaks(Cli cli) throws Exception {
+    void keepsEncodingAndLineBreaks(OpenCli program) throws Exception {
         write("repo/" + TestKindRules.FILE_NAME, "** = UNIT\n");
         write("repo/CartTest.java", ofWindows("""
                 // 장바구니 🛒
@@ -440,8 +440,8 @@ class TestsMigrateCommandTest {
                 "SHOP-TC-UNIT-0003", "test_cart.test_adds"));
         Path plan = tmp.resolve("plan.json");
 
-        plan(cli, plan, "--cases=" + cases);
-        apply(cli, plan);
+        plan(program, plan, "--cases=" + cases);
+        apply(program, plan);
 
         Map<String, String> after = sources();
         assertThat(after.get("CartTest.java")).isEqualTo(ofWindows("""
@@ -473,21 +473,21 @@ class TestsMigrateCommandTest {
                 def test_adds():
                     assert "🛒"
                 """));
-        assertThat(scan(cli)).containsExactlyInAnyOrder("SHOP-TC-UNIT-0001 CartTest.adds()",
+        assertThat(scan(program)).containsExactlyInAnyOrder("SHOP-TC-UNIT-0001 CartTest.adds()",
                 "SHOP-TC-UNIT-0002 cart.test.js > 🛒 담기", "SHOP-TC-UNIT-0003 test_cart.test_adds");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9738")
     @Test
     @DisplayName("what is not certain stays as it is and is listed with its reason; numbers of another kind go into a list for the server")
-    void listsWhatIsNotCertain(Cli cli) throws Exception {
+    void listsWhatIsNotCertain(OpenCli program) throws Exception {
         writeUncertain();
         Path cases = write("cases.json", cases("SHOP-TC-UNIT-0001", "shared", "SHOP-TC-INT-0001", "wrong kind",
                 "SHOP-TC-INT-0002", "MixedTest.a()", "SHOP-TC-UNIT-0002", "unit.test_rows.test_rows[1]",
                 "SHOP-TC-UNIT-0003", "unit.test_rows.test_rows[2]", "SHOP-TC-UNIT-0004", "deleted long ago"));
         Path plan = tmp.resolve("plan.json");
 
-        JsonNode planned = plan(cli, plan, "--cases=" + cases, "--kind=unit/**=UNIT");
+        JsonNode planned = plan(program, plan, "--cases=" + cases, "--kind=unit/**=UNIT");
 
         JsonNode report = mapper.readTree(Files.readString(plan)).path("report");
         assertThat(report.path("undecided_kinds").valueStream().map(kind -> kind.path("name").asString() + ": "
@@ -510,7 +510,7 @@ class TestsMigrateCommandTest {
                 {"format":"veridger-migrate-renumber","format_version":1,"project_id":"shop",
                  "cases":[{"case_id":"SHOP-TC-INT-0001","kind":"UNIT"}]}"""));
 
-        apply(cli, plan);
+        apply(program, plan);
 
         Map<String, String> after = sources();
         assertThat(after.get("unit/CartTest.java")).startsWith("""
@@ -558,7 +558,7 @@ class TestsMigrateCommandTest {
     @Test
     @DisplayName("tests that classes inherit, inner classes, subtests, tests with rows, a qualified name of the SDK and a list of marks get "
             + "their kinds and numbers where tests-scan reads them")
-    void movesTheOtherShapesOfTests(Cli cli) throws Exception {
+    void movesTheOtherShapesOfTests(OpenCli program) throws Exception {
         write("repo/BaseTest.java", """
                 abstract class BaseTest {
                     @Test void shared() { }
@@ -602,10 +602,10 @@ class TestsMigrateCommandTest {
                 "SHOP-TC-UNIT-0005", "test_cart.TestOne.TestInner.test_inner", "SHOP-TC-UNIT-0006", "test_cart.test_function"));
         Path plan = tmp.resolve("plan.json");
 
-        assertThat(plan(cli, plan, "--cases=" + cases, "--kind=**=UNIT").path("paired").asInt()).isEqualTo(6);
-        apply(cli, plan);
+        assertThat(plan(program, plan, "--cases=" + cases, "--kind=**=UNIT").path("paired").asInt()).isEqualTo(6);
+        apply(program, plan);
 
-        assertThat(scan(cli)).containsExactlyInAnyOrder("SHOP-TC-UNIT-0001 BaseTest.shared()",
+        assertThat(scan(program)).containsExactlyInAnyOrder("SHOP-TC-UNIT-0001 BaseTest.shared()",
                 "SHOP-TC-UNIT-0002 cart.test.mjs > outer > inner", "SHOP-TC-UNIT-0003 cart.test.mjs > rows > adds %d",
                 "SHOP-TC-UNIT-0004 test_cart.Base.test_adds", "SHOP-TC-UNIT-0005 test_cart.TestOne.TestInner.test_inner",
                 "SHOP-TC-UNIT-0006 test_cart.test_function");
@@ -614,32 +614,32 @@ class TestsMigrateCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9740")
     @Test
     @DisplayName("a file that a link leads to is neither planned nor changed, and a plan cannot name a file outside the root")
-    void followsNoLinks(Cli cli) throws Exception {
+    void followsNoLinks(OpenCli program) throws Exception {
         Path outside = Files.createDirectories(tmp.resolve("outside"));
         String source = "class LinkedTest { @Test void a() { } }\n";
         write("repo/sub/LinkedTest.java", source);
         write("outside/LinkedTest.java", source);
         Path plan = tmp.resolve("plan.json");
-        plan(cli, plan, "--kind=**=UNIT");
+        plan(program, plan, "--kind=**=UNIT");
         Files.move(repo.resolve("sub"), tmp.resolve("moved"));
         DirectoryLinks.createDirectoryLink(repo.resolve("sub"), outside);
 
-        Outcome refused = run(cli, new RecordingOutput(), "apply", plan.toString(), "--root=" + repo);
+        Outcome refused = run(program, new RecordingOutput(), "apply", plan.toString(), "--root=" + repo);
 
         assertThat(refused.code()).contains(ErrorCode.TESTS_MIGRATE_CHANGED);
         assertThat(outside.resolve("LinkedTest.java")).hasContent(source);
-        assertThat(run(cli, new RecordingOutput(), "plan", repo.toString(), "--root=" + repo, "--kind=**=UNIT",
+        assertThat(run(program, new RecordingOutput(), "plan", repo.toString(), "--root=" + repo, "--kind=**=UNIT",
                 "--out=" + tmp.resolve("linked.json")).code()).contains(ErrorCode.TESTS_NO_FILES);
 
         Path leading = write("leading.json", Files.readString(plan).replace("sub/LinkedTest.java", "../outside/LinkedTest.java"));
-        assertThat(run(cli, new RecordingOutput(), "apply", leading.toString(), "--root=" + repo).code())
+        assertThat(run(program, new RecordingOutput(), "apply", leading.toString(), "--root=" + repo).code())
                 .contains(ErrorCode.TESTS_MIGRATE_OUTSIDE_ROOT);
         assertThat(outside.resolve("LinkedTest.java")).hasContent(source);
 
         // a step back over the link would lead to another file on a system that resolves the link first
         Path beside = write("repo/LinkedTest.java", source);
         Path back = write("back.json", Files.readString(plan).replace("sub/LinkedTest.java", "sub/../LinkedTest.java"));
-        Outcome overLink = run(cli, new RecordingOutput(), "apply", back.toString(), "--root=" + repo);
+        Outcome overLink = run(program, new RecordingOutput(), "apply", back.toString(), "--root=" + repo);
         assertThat(overLink.code()).contains(ErrorCode.TESTS_MIGRATE_OUTSIDE_ROOT);
         assertThat(overLink.refusal().orElseThrow().arguments()).containsExactly("sub/../LinkedTest.java", repo.toString());
         assertThat(beside).hasContent(source);
@@ -648,19 +648,19 @@ class TestsMigrateCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9741")
     @Test
     @DisplayName("a file of another step, a test case that is in the list twice and a rule without a kind are refused with the reason")
-    void refusesFilesAndRulesThatSayNothing(Cli cli) throws Exception {
+    void refusesFilesAndRulesThatSayNothing(OpenCli program) throws Exception {
         write("repo/ATest.java", "class ATest { @Test void a() { } }\n");
         Path cases = write("cases.json", CASES);
         Path twice = write("twice.json", cases("SHOP-TC-UNIT-0001", "a", "SHOP-TC-UNIT-0001", "b"));
         String[] plan = {"plan", repo.toString(), "--root=" + repo, "--out=" + tmp.resolve("plan.json"), ""};
 
-        Outcome otherStep = run(cli, new RecordingOutput(), "apply", cases.toString(), "--root=" + repo);
+        Outcome otherStep = run(program, new RecordingOutput(), "apply", cases.toString(), "--root=" + repo);
         assertThat(otherStep.code()).contains(ErrorCode.TESTS_MIGRATE_FILE_INVALID);
         assertThat(otherStep.refusal().orElseThrow().arguments().get(1)).contains("veridger-migrate-plan");
         plan[4] = "--cases=" + twice;
-        assertThat(run(cli, new RecordingOutput(), plan).code()).contains(ErrorCode.TESTS_MIGRATE_FILE_INVALID);
+        assertThat(run(program, new RecordingOutput(), plan).code()).contains(ErrorCode.TESTS_MIGRATE_FILE_INVALID);
         plan[4] = "--kind=src/**";
-        assertThat(run(cli, new RecordingOutput(), plan).code()).contains(ErrorCode.TESTS_MIGRATE_KIND_INVALID);
+        assertThat(run(program, new RecordingOutput(), plan).code()).contains(ErrorCode.TESTS_MIGRATE_KIND_INVALID);
         assertThat(tmp.resolve("plan.json")).doesNotExist();
     }
 }

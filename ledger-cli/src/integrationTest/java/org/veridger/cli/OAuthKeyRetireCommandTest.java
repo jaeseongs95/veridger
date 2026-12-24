@@ -17,6 +17,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TestLedgerDatabase;
@@ -50,17 +51,18 @@ class OAuthKeyRetireCommandTest {
     @Test
     @DisplayName("OAP-09: oauth-key-retire retires a key that no longer signs, answers a second call without a change, and refuses the active key and an unknown key")
     void retiresAVerifyOnlyKey(Cli cli) {
-        try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
+        try (TestLedgerDatabase database = TestLedgerDatabase.migrated();
+                OpenCli program = cli.withDatabase(database.dataSource()).asProcessUser("ops")
+                        .open(tmp.resolve("secrets"), null, new RecordingOutput(), "oauth-client-list")) {
             JdbcClient jdbc = JdbcClient.create(database.dataSource());
             jdbc.sql("""
                     INSERT INTO oauth_signing_key (key_id, public_key, key_state, created_at, retired_at) VALUES
                     (:active, 'MCowBQYDK2VwAyEAactive', 'ACTIVE', CURRENT_TIMESTAMP - INTERVAL '2' DAY, NULL),
                     (:old, 'MCowBQYDK2VwAyEAold', 'VERIFY_ONLY', CURRENT_TIMESTAMP - INTERVAL '9' DAY, NULL)
                     """).param("active", ACTIVE).param("old", OLD).update();
-            Cli runner = cli.withDatabase(database.dataSource()).asProcessUser("ops");
 
             RecordingOutput retiredOut = new RecordingOutput();
-            Outcome retired = runner.run(tmp.resolve("r1"), null, retiredOut, "oauth-key-retire", OLD);
+            Outcome retired = program.run(retiredOut, "oauth-key-retire", OLD);
             assertThat(retired.exitCode()).isZero();
             // the messages are checked by what both languages carry: the key id, the setting and the time
             assertThat(retiredOut.info()).contains(OLD, "ledger.mcp.oauth.access-token-ttl", "24h");
@@ -71,18 +73,18 @@ class OAuthKeyRetireCommandTest {
                     .param("kid", OLD).query(java.sql.Timestamp.class).single().toInstant().toString();
 
             RecordingOutput againOut = new RecordingOutput();
-            Outcome again = runner.run(tmp.resolve("r2"), null, againOut, "oauth-key-retire", " " + OLD + " ");
+            Outcome again = program.run(againOut, "oauth-key-retire", " " + OLD + " ");
             assertThat(again.exitCode()).isZero();
             assertThat(againOut.info()).contains(OLD, retiredAt).doesNotContain("access-token-ttl");
 
-            Outcome activeRefused = runner.run(tmp.resolve("r3"), null, new RecordingOutput(), "oauth-key-retire",
+            Outcome activeRefused = program.run(new RecordingOutput(), "oauth-key-retire",
                     ACTIVE);
             assertThat(activeRefused.exitCode()).isNotZero();
             assertThat(activeRefused.code()).contains(ErrorCode.LEDGER_REFUSED);
             assertThat(activeRefused.refusal().orElseThrow().arguments().getFirst()).contains("OAUTH_KEY_ACTIVE");
             assertThat(state(jdbc, ACTIVE)).isEqualTo("ACTIVE");
 
-            Outcome unknown = runner.run(tmp.resolve("r4"), null, new RecordingOutput(), "oauth-key-retire",
+            Outcome unknown = program.run(new RecordingOutput(), "oauth-key-retire",
                     "c0000000000000000000000000000003");
             assertThat(unknown.exitCode()).isNotZero();
             assertThat(unknown.code()).contains(ErrorCode.LEDGER_REFUSED);

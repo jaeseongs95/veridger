@@ -9,21 +9,17 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.database.schema.SchemaProperties;
-import org.veridger.database.support.LedgerDatabaseExtension;
-import org.veridger.testing.database.TestDatabase;
-import org.veridger.testing.database.TestSchema;
+import org.veridger.database.support.SchemaCopy;
 import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.TestDatabases;
 
 /**
  * ATA-016: what the application account of the tests may do with the attachment tables, in one case: it reads and inserts
@@ -32,7 +28,6 @@ import org.veridger.testing.database.TestSchemaServices;
  * statements one by one; this case adds the read of {@code upload_staging} and puts the whole row of the catalogue in one place.
  */
 @VeridgerKind("INT")
-@ExtendWith(LedgerDatabaseExtension.class)
 class UploadStagingGrantTest {
 
     /** PostgreSQL SQLState 42501: insufficient privilege. */
@@ -63,15 +58,9 @@ class UploadStagingGrantTest {
     @Test
     @DisplayName("ATA-016: the application account reads and inserts attachment, attachment_file and attachment_storage and is refused UPDATE, DELETE and TRUNCATE on them; it reads, inserts, changes and deletes upload_staging")
     void ata016_theAttachmentTablesAndTheStagingTable() throws Exception {
-        TestDatabase database = TestDatabase.shared();
-        try (TestSchema schema = database.newSchema()) {
-            String account = database.settings().appUser();
-            schema.allowUsage(account);
-            SchemaProperties properties = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name());
-            DataSource owner = schema.dataSource();
-            TestSchemaServices.migrator(owner, properties, Clock.systemUTC()).migrate();
-            TestSchemaServices.grants(owner).apply(account);
-            DataSource app = TestDatabase.scoped(database.appPool(), schema.name());
+        try (SchemaCopy schema = SchemaCopy.latest()) {
+            TestSchemaServices.grants(schema.dataSource()).apply(TestDatabases.shared().settings().appUser());
+            DataSource app = schema.app();
 
             run(app, "INSERT INTO attachment (id, created_by, created_at) VALUES ('" + BUNDLE
                     + "', 'claude:a', TIMESTAMP '2026-11-05 10:00:00')");

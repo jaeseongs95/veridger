@@ -144,9 +144,16 @@ enum MavenWrapper {
         return Path.of(System.getProperty("veridger.repo.root"), "adapters", "maven", name);
     }
 
+    /** The POSIX shell of the host, looked for once: the last place to look asks a git process. */
+    private static final class PosixShell {
+
+        static final List<Path> FOUND = HostShells.findPosixShell().or(() -> HostShells.findOnPath("sh"))
+                .or(MavenWrapper::gitShell).stream().toList();
+    }
+
     /** sh: /bin/sh, else the one on PATH, else the one of the Git installation that runs this build's repository. */
     private static Path posixShell() {
-        return HostShells.findPosixShell().or(() -> HostShells.findOnPath("sh")).or(MavenWrapper::gitShell)
+        return PosixShell.FOUND.stream().findFirst()
                 .orElseThrow(() -> new AssertionError("no POSIX sh on this host: the POSIX wrapper cannot be checked"));
     }
 

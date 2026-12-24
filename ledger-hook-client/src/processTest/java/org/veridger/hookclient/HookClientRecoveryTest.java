@@ -98,8 +98,13 @@ class HookClientRecoveryTest {
 
     /** Stops the client whose address file names this process as a program of {@code build}: the process ends, the file is gone. */
     private static void assertStopEnds(ClientSetup setup, SleepingProcess resident, int port, String build) throws Exception {
+        assertStopEnds(setup, HookClient.of(setup.environment()), resident, port, build);
+    }
+
+    private static void assertStopEnds(ClientSetup setup, HookClient client, SleepingProcess resident, int port, String build)
+            throws Exception {
         setup.publish(resident.address(port, build));
-        HookClient.of(setup.environment()).stop();
+        client.stop();
         resident.assertEnded();
         assertThat(setup.state().addressFile()).doesNotExist();
     }
@@ -126,11 +131,15 @@ class HookClientRecoveryTest {
         }
 
         // Cases 4 and 5: a live resident that acknowledges /stop with HTTP 200 without exiting, and one that answers it with
-        // HTTP 500, are forcibly destroyed and cleaned up
+        // HTTP 500, are forcibly destroyed and cleaned up. The first one is waited for before that, as long as in the product, on
+        // a clock that jumps over the wait
+        HookClient waiting = new HookClient(setup.jar(), setup.finder(), setup.client(),
+                setup.launcher(new SkippingTicker(ResidentLauncher.GONE_WAIT_MILLIS)), setup.processes());
         for (int status : new int[] {200, 500}) {
+            HookClient client = status == 200 ? waiting : HookClient.of(setup.environment());
             try (SleepingProcess stubborn = new SleepingProcess(SleepingProcess.UNTIL_ENDED);
                     StopServer server = new StopServer(status, () -> { })) {
-                assertStopEnds(setup, stubborn, server.port(), thisBuild);
+                assertStopEnds(setup, client, stubborn, server.port(), thisBuild);
                 assertThat(server.requests()).as("status " + status).isEqualTo(1);
             }
         }

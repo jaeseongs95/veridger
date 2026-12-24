@@ -17,13 +17,10 @@ import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -43,8 +40,8 @@ import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.database.schema.SchemaProperties;
-import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.SchemaCopy;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.Deliverable;
@@ -76,49 +73,29 @@ import org.veridger.domain.value.Sha256;
  */
 @VeridgerKind("INT")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@ExtendWith(LedgerDatabaseExtension.class)
 class DmlAccountTest {
 
     /** PostgreSQL SQLState 42501: insufficient privilege. */
     private static final String PERMISSION_DENIED = "42501";
 
-    private @Nullable Env shared;
+    /** The one database that every statement test runs its statement on. */
+    private final SchemaCopy shared = granted();
 
-    /**
-     * A schema of its own in the test database, owned by the owner account, with the application account of the tests
-     * ({@code ledger.test.app-user}) as the restricted account. The owner account cannot create roles, so the account is the
-     * login that the tests are configured with; what it may do exists only in this schema and goes with the drop of it.
-     * The schema name is the product's {@code ledger.schema.name}.
-     */
-    private record Env(TestSchema schema, DataSource app) implements AutoCloseable {
-        String name() {
-            return schema.name();
-        }
-
-        @Override
-        public void close() {
-            schema.close();
-        }
+    @AfterAll
+    void closeSharedCopy() {
+        shared.close();
     }
 
-    /** A new schema with the application account allowed to see it; the schema is applied and granted when asked. */
-    private Env environment(boolean migrate, boolean grant) {
-        TestDatabase database = TestDatabase.shared();
-        TestSchema schema = database.newSchema();
-        String account = database.settings().appUser();
-        schema.allowUsage(account);
-        SchemaProperties properties = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true,
-                schema.name());
-        // the owner's connections in the schema of the test: the one data source of the product names the schema itself
-        DataSource owner = schema.dataSource();
-        if (migrate) {
-            TestSchemaServices.migrator(owner, properties, Clock.systemUTC()).migrate();
-        }
-        if (grant) {
-            // the real path of the installer: the grant template applied by GrantApplier through the owner (DDL) account
-            TestSchemaServices.grants(owner).apply(account);
-        }
-        return new Env(schema, TestDatabase.scoped(database.appPool(), schema.name()));
+    /**
+     * A copy of the schema with the application account of the tests ({@code ledger.test.app-user}) as the restricted account. The
+     * owner account cannot create roles, so the account is the login that the tests are configured with; what it may do exists only
+     * in this database and goes with the drop of it.
+     */
+    private static SchemaCopy granted() {
+        SchemaCopy schema = SchemaCopy.latest();
+        // the real path of the installer: the grant template applied by GrantApplier through the owner (DDL) account
+        TestSchemaServices.grants(schema.dataSource()).apply(TestDatabase.shared().settings().appUser());
+        return schema;
     }
 
     private static void refused(DataSource app, String sql) {
@@ -355,7 +332,7 @@ class DmlAccountTest {
     @ParameterizedTest
     @MethodSource("statementsTheApplicationAccountMayRun")
     void repo023_theApplicationAccountMayAppendToTheHistoryAndReadTheSchemaHistory(String sql) {
-        assertThatCode(() -> allowed(sharedApp(), sql)).doesNotThrowAnyException();
+        assertThatCode(() -> allowed(shared.app(), sql)).doesNotThrowAnyException();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0440")
@@ -363,43 +340,15 @@ class DmlAccountTest {
     @ParameterizedTest
     @MethodSource("statementsTheApplicationAccountMustNotRun")
     void repo023_024_038_theApplicationAccountCannotChangeHistoryOrTheSchema(String sql) {
-        refused(sharedApp(), sql);
+        refused(shared.app(), sql);
         // the owner can run the DDL, which shows the refusal is about the right and not about the statement
-        assertThat(sharedSchemaName()).isNotNull();
-    }
-
-    /**
-     * The application account of the one environment of the statement tests. The environment is built on first use and
-     * owned by the field: {@link #closeSharedEnvironment()} closes it after the tests of the class.
-     */
-    private synchronized DataSource sharedApp() {
-        openShared();
-        return Objects.requireNonNull(shared, "shared").app();
-    }
-
-    /** The schema name of the one environment of the statement tests (owned by the field, see {@link #sharedApp()}). */
-    private synchronized String sharedSchemaName() {
-        openShared();
-        return Objects.requireNonNull(shared, "shared").name();
-    }
-
-    private void openShared() {
-        if (shared == null) {
-            shared = environment(true, true);
-        }
-    }
-
-    @AfterAll
-    void closeSharedEnvironment() {
-        if (shared != null) {
-            shared.close();
-        }
+        assertThat(shared.name()).isNotNull();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0439")
     @Test
     void theWholeWorkflowRunsOnTheRestrictedAccount() {
-        try (Env env = environment(true, true); LedgerTestContext ctx = LedgerTestContext.onMigrated(env.app(), env.name())) {
+        try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Seed seed = new Seed(ctx);
             Project project = seed.project();
             Issue issue = seed.issue(project, 1, "as the application account", LedgerTestContext.START);
@@ -449,15 +398,14 @@ class DmlAccountTest {
     @DisplayName("SCH-014: the migration is refused for the application account but it can read the history")
     @Test
     void sch014_theMigrationIsRefusedForTheApplicationAccountButItCanReadTheHistory() throws Exception {
-        try (Env fresh = environment(false, false)) {
-            assertThatThrownBy(() -> TestSchemaServices.migrator(fresh.app(),
-                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, fresh.schema().name()),
-                    Clock.systemUTC())
-                    .migrate())
+        TestDatabase database = TestDatabase.shared();
+        try (TestSchema fresh = database.newSchema()) {
+            fresh.allowUsage(database.settings().appUser());
+            DataSource app = TestDatabase.scoped(database.appPool(), fresh.name());
+            assertThatThrownBy(() -> TestSchemaServices.migrator(app,
+                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, fresh.name()), Clock.systemUTC()).migrate())
                     .isInstanceOf(InfrastructureException.class);
         }
-        try (Env migrated = environment(true, true)) {
-            allowed(migrated.app(), "SELECT version, outcome FROM schema_history");
-        }
+        allowed(shared.app(), "SELECT version, outcome FROM schema_history");
     }
 }

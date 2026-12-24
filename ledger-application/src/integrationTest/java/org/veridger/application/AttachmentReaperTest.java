@@ -45,15 +45,13 @@ import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-007 (the expiry is counted from the last chunk; the reaper removes the row and then the file) and ATA-011 (the reaper's conditional
- * DELETE against a chunk and against a finish, two connections of the test PostgreSQL). The context is a context of its
- * own (the setting below is the default, written out, only to make the cache key differ): the reaper removes every expired upload of the
- * context, and no other test may have one.
+ * DELETE against a chunk and against a finish, two connections of the test PostgreSQL). The reaper removes every
+ * expired upload of the context, so each test starts with none: what an earlier class left is removed first ({@link #drain}).
  *
  * <p>ATA-011 is made deterministic by the database: one side is a transaction on its own connection that does its statement and stays
  * open ({@link HeldTransaction}), the other side is started and the test waits until PostgreSQL shows its statement waiting for the lock
@@ -64,7 +62,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AttachmentContext
-@TestPropertySource(properties = "ledger.attachments.reaper-interval=1m")
 class AttachmentReaperTest {
 
     private static final Duration TTL = Duration.ofMinutes(10);

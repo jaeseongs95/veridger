@@ -26,6 +26,11 @@ public class McpTestDatabase {
         return new ProjectNumbers();
     }
 
+    @Bean
+    GrantTurns grantTurns() {
+        return new GrantTurns();
+    }
+
     /** The host key pair of the test PC (the hook and the owner of the tests, see {@link KeyRing}). */
     @Bean
     KeyRing keyRing(HostKeyService owner, Clock clock) {

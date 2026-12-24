@@ -36,6 +36,8 @@ class ListsBeyondOnePageTest {
 
     /** More rows than one page of the lists ({@link ChoiceLists#ALL}). */
     private static final int ROWS = ChoiceLists.ALL + 5;
+    /** The number of the last row, as the codes of the rows hold it. */
+    private static final String LAST = "%04d".formatted(ROWS);
 
     @Autowired
     private MockMvc mvc;
@@ -48,22 +50,19 @@ class ListsBeyondOnePageTest {
 
     private static boolean filled;
 
-    private static String number(int index) {
-        return String.format("%04d", index);
-    }
-
     /** The context is shared by the tests of this class; its schema is filled once. */
     private synchronized void fill() {
         if (filled) {
             return;
         }
-        for (int i = 1; i <= ROWS; i++) {
-            jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES (:id, :code, :title, 0, 'user:owner')")
-                    .param("id", "zl" + number(i)).param("code", "ZL" + number(i)).param("title", "Project " + i).update();
-            jdbc.sql("INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, created_by) "
-                    + "VALUES ('ISSUE_CATEGORY', :code, 'k', 'k', :sort, 'ACTIVE', 'user:owner')")
-                    .param("code", "K" + number(i)).param("sort", 1000 + i).update();
-        }
+        jdbc.sql("""
+                INSERT INTO project (id, code, title, version, created_by)
+                SELECT 'zl' || lpad(n::text, 4, '0'), 'ZL' || lpad(n::text, 4, '0'), 'Project ' || n, 0, 'user:owner'
+                FROM generate_series(1, :rows) AS n""").param("rows", ROWS).update();
+        jdbc.sql("""
+                INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, created_by)
+                SELECT 'ISSUE_CATEGORY', 'K' || lpad(n::text, 4, '0'), 'k', 'k', 1000 + n, 'ACTIVE', 'user:owner'
+                FROM generate_series(1, :rows) AS n""").param("rows", ROWS).update();
         filled = true;
     }
 
@@ -77,7 +76,7 @@ class ListsBeyondOnePageTest {
     @DisplayName("ADM-078: the project list of the console and the project choice of the filter forms hold every project, also the last one past the first page")
     void adm075_projectsAreAllListed() throws Exception {
         fill();
-        String last = "ZL" + number(ROWS);
+        String last = "ZL" + LAST;
 
         assertThat(choices.project(null).projects()).extracting(CatalogService.ProjectView::code).contains(last)
                 .hasSizeGreaterThanOrEqualTo(ROWS);
@@ -98,7 +97,7 @@ class ListsBeyondOnePageTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 
         List<String> codes = JsonPath.read(json, "$.projects[*].code");
-        assertThat(codes).contains("ZL" + number(ROWS)).hasSizeGreaterThanOrEqualTo(ROWS);
+        assertThat(codes).contains("ZL" + LAST).hasSizeGreaterThanOrEqualTo(ROWS);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7729")
@@ -106,7 +105,7 @@ class ListsBeyondOnePageTest {
     @DisplayName("ADM-078: the common code list of the console and the active codes of a group hold every code, also the last one past the first page")
     void adm075_codesAreAllListed() throws Exception {
         fill();
-        String last = "K" + number(ROWS);
+        String last = "K" + LAST;
 
         assertThat(choices.codes(CodeGroup.ISSUE_CATEGORY)).extracting(CatalogService.CodeView::code).contains(last)
                 .hasSizeGreaterThanOrEqualTo(ROWS);

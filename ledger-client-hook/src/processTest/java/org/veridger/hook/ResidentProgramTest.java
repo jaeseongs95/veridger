@@ -37,8 +37,11 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -60,6 +63,7 @@ import tools.jackson.databind.JsonNode;
  */
 @VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
+@Execution(ExecutionMode.CONCURRENT)
 class ResidentProgramTest {
 
     private static final JsonNode INPUT = Json.tree(Map.of("note", "한글 😀 é"));
@@ -572,6 +576,7 @@ class ResidentProgramTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1390")
+    @Tag("timed")
     @Test
     @DisplayName("a resident program file that cannot run (not a jar) makes the call fail when it sees the program end, not at its deadline (the message of an end, not of a deadline; changed in 15.0.0: the time at which it fails is HTD-10 on the clock of the test): exit 2, the message names the log of the state folder, nothing on stdout")
     void aProgramThatCannotRunIsAFailedCall(HookJar original, TestWorkspace workspace) throws Exception {

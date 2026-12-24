@@ -9,8 +9,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -23,10 +25,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The scripts of the forms and of the attention card in a real browser engine, on small pages of the test (no server, no
- * database): a request that fails leaves the card as it was, a form is sent only with something to send, and a dialog leaves
- * its form and the focus as it found them.
+ * database), one after another in one browser: a request that fails leaves the card as it was, a form is sent only with something
+ * to send, and a dialog leaves its form and the focus as it found them.
  */
 @VeridgerKind("CLI")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AdminFormScriptsTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -78,8 +81,18 @@ class AdminFormScriptsTest {
                 .map((el) => el.textContent.trim()).filter(Boolean) });
             """;
 
-    @TempDir
-    private Path work;
+    /** The assets of the console and the page of the test that runs, which each test writes anew. */
+    private final Path work;
+    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser browser;
+
+    AdminFormScriptsTest(@TempDir Path work) throws Exception {
+        this.work = work;
+        StaticAssets.copy(work, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
+        Files.writeString(work.resolve("before.js"), BEFORE, StandardCharsets.UTF_8);
+        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 900);
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1523")
     @ParameterizedTest
@@ -353,11 +366,7 @@ class AdminFormScriptsTest {
 
     /** Opens a page with {@code body} and answers what {@code scenario} returns, in a browser that keeps the time of the clock. */
     private JsonNode run(String body, String scenario) throws Exception {
-        Path dir = Files.createTempDirectory(work, "page");
-        StaticAssets.copy(dir, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
-        Files.writeString(dir.resolve("before.js"), BEFORE, StandardCharsets.UTF_8);
-        Path page = dir.resolve("page.html");
-        Files.writeString(page, """
+        Path file = Files.writeString(work.resolve("page.html"), """
                 <!DOCTYPE html>
                 <html lang="en"><head><meta charset="utf-8"><title>Test</title><script src="before.js"></script></head><body>
                 <div id="ui-toast" popover="manual"></div>
@@ -366,9 +375,9 @@ class AdminFormScriptsTest {
                 <script type="module" src="js/admin/main.js"></script>
                 </body></html>
                 """.formatted(body), StandardCharsets.UTF_8);
-        try (DevToolsBrowser browser = DevToolsBrowser.startForFiles(dir, 1280, 900)) {
-            browser.open(page.toUri().toString());
-            JsonNode result = JSON.readTree(browser.evaluate("(async () => {" + scenario + "})().then((shown) => JSON.stringify("
+        try (DevToolsBrowser page = browser.page(1280, 900)) {
+            page.open(file.toUri().toString());
+            JsonNode result = JSON.readTree(page.evaluate("(async () => {" + scenario + "})().then((shown) => JSON.stringify("
                     + "Object.assign({ errors: window.t.errors }, shown)))").asString());
             assertThat(texts(result.get("errors"))).as("errors of the scripts").isEmpty();
             return result;

@@ -40,7 +40,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * ATA-037: {@code setup} makes the first key of the attachments once. The installation of the test is a folder with the settings
  * folder {@code etc}, the folder of the keys and the attachment folder as {@code prepare-host} leaves them. The owner's settings
  * live in {@code local.yaml} of {@code etc}, and a missing key folder is made by the run. Every run is a new application context
- * that reads {@code local.yaml} back, as every process of the product does.
+ * that reads {@code local.yaml} back, as every process of the product does. The schema has one file to apply: the migration of an
+ * empty schema by {@code setup} is not the subject here.
  */
 @VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
@@ -55,8 +56,8 @@ class AttachmentSetupTest {
     private TestLedgerDatabase database;
 
     @BeforeEach
-    void emptyDatabase() throws IOException {
-        database = TestLedgerDatabase.empty();
+    void installation() throws IOException {
+        database = TestLedgerDatabase.oneFileBehind();
         Files.createDirectories(secrets());
     }
 

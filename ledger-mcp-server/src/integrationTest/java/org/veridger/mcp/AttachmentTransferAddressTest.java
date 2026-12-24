@@ -10,6 +10,7 @@ import java.util.Base64;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.UploadCommands;
 import org.veridger.mcp.error.ToolError;
@@ -22,6 +23,7 @@ import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -36,6 +38,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @McpServerTest
 @TestPropertySource(properties = {McpTestSettings.ATTACHMENTS_TRANSFER_URL + "=https://ledger.example.org",
     McpTestSettings.ATTACHMENTS_MCP_CHUNKS + "=false"})
+@ResourceLock(SharedResources.SERVER_START)
 class AttachmentTransferAddressTest {
 
     private static final String ADDRESS = "https://ledger.example.org";

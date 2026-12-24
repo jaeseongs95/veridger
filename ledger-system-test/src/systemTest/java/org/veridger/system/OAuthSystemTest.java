@@ -13,7 +13,6 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.io.IOException;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -75,8 +74,8 @@ class OAuthSystemTest {
     private final Path runs;
     private final Path cliJar = Path.of(System.getProperty("ledger.cli.jar"));
     private final String schema = TestDatabase.shared().reserveSchemaName();
-    private final int mcpPort = freePort();
-    private final int adminPort = freePort();
+    private final int mcpPort = LoopbackPorts.next();
+    private final int adminPort = LoopbackPorts.next();
     private final StepFact<String> adminToken = new StepFact<>("the preparation");
     /** The server processes in the order of their start. */
     private final List<Process> servers = new ArrayList<>();
@@ -338,6 +337,8 @@ class OAuthSystemTest {
                     "evidence_uri", "https://ci.example.test/self",
                     "reason", "Attempted self review"));
             assertThat(selfReview.isError()).isTrue();
+            assertThat(mapper.valueToTree(selfReview.structuredContent()).path("error").path("code").asString())
+                    .isEqualTo("SESSION_NOT_GRANTED");
 
             byte[] revPayload = "independent-reviewer-notes".getBytes(StandardCharsets.UTF_8);
             String revSha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(revPayload));
@@ -589,12 +590,6 @@ class OAuthSystemTest {
 
     private static void assertZero(JavaProcess.Result res) {
         assertThat(res.exit()).as(res::streams).isZero();
-    }
-
-    private static int freePort() throws IOException {
-        try (ServerSocket socket = new ServerSocket(0)) {
-            return socket.getLocalPort();
-        }
     }
 
     private static String extractPrintedToken(String out) {

@@ -22,6 +22,7 @@ import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.attestation.ArgumentsDigest;
@@ -52,6 +53,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@Isolated("compares every attachment row and every file of the server that the test classes share")
 class AttachmentGateTest {
 
     private static final String ID = "00000000-0000-0000-0000-000000000001";

@@ -13,16 +13,17 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,15 +39,17 @@ import org.veridger.testing.Waits;
  * {@code fixture} excluded), whose runtime does not inherit {@code testRuntimeOnly}. Each task is discovered with its own classes,
  * class path and tags, and each task that runs writes its own manifest and results with the adapter on its class path.
  *
- * <p>The build is a child process of the Gradle installation of this build, without a daemon and offline. Without a daemon the
- * launcher still starts a single-use build process (and that one the test JVMs of the fixture), which ends a moment after the
- * launcher; the test waits for every process that the build started, so nothing outlives the test and holds its files.
+ * <p>The build is a child process of the Gradle installation of this build, offline, and it runs in a daemon as the builds of a
+ * user do: the launcher finds an idle daemon of the Gradle user home below or starts one, so there are as many daemons as builds
+ * at the same time and not one for each build. A daemon goes back to its own folder after a build, so it holds none of the
+ * folders of a test. The daemons are stopped after the last test, which waits until each has ended; should the test JVM be ended
+ * before that, an idle daemon ends by itself.
  *
  * <p>The builds share one Gradle user home in the build folder of the module, apart from the one of the user. It is not in the
  * temporary folder of a test: Gradle loads native libraries from it, and Windows can refuse to delete a library for a moment
  * after the process that loaded it has ended.
  *
- * <p>The tests share nothing that changes, so they run at the same time; the build script of the module limits how many.
+ * <p>The tests share nothing else that changes, so they run at the same time; the build script of the module limits how many.
  */
 @Execution(ExecutionMode.CONCURRENT)
 @VeridgerKind("CLI")
@@ -63,6 +66,13 @@ class GradleScriptsDiscoveryTest {
     private static final long BUILD_MINUTES = 5;
     /** How often the processes that the build started are read while it runs. */
     private static final long WATCH_MILLIS = 100;
+    /** An idle daemon that nobody stopped ends after this time. */
+    private static final long DAEMON_IDLE_MILLIS = TimeUnit.MINUTES.toMillis(2);
+    /** The daemons that the launchers started. */
+    private static final Set<ProcessHandle> DAEMONS = ConcurrentHashMap.newKeySet();
+    /** The folder of the launchers and of their output: it outlives the daemons, as the folder of a test does not. */
+    @TempDir
+    private static Path launchers;
 
     /** How a script is applied, and where it writes for the task {@code test}, for another task and for the discovery. */
     @RequiredArgsConstructor
@@ -389,6 +399,21 @@ class GradleScriptsDiscoveryTest {
     private record Result(int exit, String log) {
     }
 
+    @AfterAll
+    static void stopTheDaemons() throws IOException, InterruptedException {
+        Result stopped = launch(List.of("--stop"));
+        List<ProcessHandle> left = new ArrayList<>();
+        // Not by onExit(): it waits for the number of the process, which Windows may have given to another one by now.
+        for (ProcessHandle daemon : DAEMONS) {
+            if (!Waits.until(Duration.ofMinutes(1), () -> !daemon.isAlive())) {
+                daemon.destroyForcibly();
+                left.add(daemon);
+            }
+        }
+        assertThat(stopped.exit()).as("exit of gradle --stop:%n%s", stopped.log()).isZero();
+        assertThat(left).as("the daemons that did not end when they were stopped:%n%s", stopped.log()).isEmpty();
+    }
+
     private static String adapterJar() {
         return slashes(Path.of(System.getProperty("veridger.adapter.jar")));
     }
@@ -401,39 +426,36 @@ class GradleScriptsDiscoveryTest {
 
     private static Result build(Path project, Script script, Path scriptFile, String adapterJar, String... tasks)
             throws IOException, InterruptedException {
+        List<String> arguments = new ArrayList<>(List.of("--daemon", "-Dorg.gradle.daemon.idletimeout=" + DAEMON_IDLE_MILLIS,
+                "--offline", "--no-watch-fs", "--stacktrace", "--project-dir", project.toString()));
+        arguments.addAll(List.of(tasks));
+        arguments.addAll(script.arguments(scriptFile));
+        arguments.add("-Pveridger.adapter.jar=" + adapterJar);
+        return launch(arguments);
+    }
+
+    /** Runs the launcher of Gradle on the Gradle user home of these tests. */
+    private static Result launch(List<String> arguments) throws IOException, InterruptedException {
         Path launcher;
         try (Stream<Path> libraries = Files.list(Path.of(System.getProperty("veridger.gradle.home"), "lib"))) {
             launcher = libraries.filter(file -> file.getFileName().toString().matches("gradle-gradle-cli-main-.+\\.jar"))
                     .findFirst().orElseThrow();
         }
-        List<String> arguments = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-jar", launcher.toString(), "--no-daemon", "--offline", "--no-watch-fs", "--stacktrace",
-                "--gradle-user-home", System.getProperty("veridger.gradle.user.home"),
-                "--project-dir", project.toString()));
-        arguments.addAll(List.of(tasks));
-        arguments.addAll(script.arguments(scriptFile));
-        arguments.add("-Pveridger.adapter.jar=" + adapterJar);
-        Path log = Files.createTempFile(project, "gradle", ".log");
-        Process build = new ProcessBuilder(arguments).directory(project.toFile()).redirectErrorStream(true)
+        List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-jar", launcher.toString(), "--gradle-user-home", System.getProperty("veridger.gradle.user.home")));
+        command.addAll(arguments);
+        Path log = Files.createTempFile(launchers, "gradle", ".log");
+        Process build = new ProcessBuilder(command).directory(launchers.toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile()).start();
-        // The processes of the build are read while the launcher runs: once it has ended, its children are no longer its descendants.
-        Set<ProcessHandle> started = new LinkedHashSet<>();
         long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(BUILD_MINUTES);
         while (!build.waitFor(WATCH_MILLIS, TimeUnit.MILLISECONDS)) {
-            build.descendants().forEach(started::add);
+            // The one child that a launcher starts is a daemon; once the launcher has ended, the daemon is no longer its child.
+            build.children().forEach(DAEMONS::add);
             if (System.nanoTime() - deadline > 0) {
-                started.forEach(ProcessHandle::destroyForcibly);
+                // A daemon ends the build whose launcher is gone; the daemons themselves are stopped after the last test.
                 build.destroyForcibly().waitFor();
                 throw new AssertionError("the fixture build did not end in " + BUILD_MINUTES + " minutes:\n"
                         + Files.readString(log, StandardCharsets.UTF_8));
-            }
-        }
-        // Not by onExit(): it waits for the number of the process, which Windows may have given to another one by now.
-        for (ProcessHandle process : started) {
-            if (!Waits.until(Duration.ofMinutes(BUILD_MINUTES), () -> !process.isAlive())) {
-                process.destroyForcibly();
-                throw new AssertionError("a process of the fixture build did not end after the build: pid " + process.pid()
-                        + " " + process.info());
             }
         }
         return new Result(build.exitValue(), Files.readString(log, StandardCharsets.UTF_8));

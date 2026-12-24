@@ -332,9 +332,11 @@
     min-width: 0;
   }
 
+  /* Chrome sizes a select by a narrower width of Korean text than it draws, unless both use the exact widths of the glyphs */
   select:not([multiple]):not([size]) {
     height: var(--control-h);
     padding-block: 0;
+    text-rendering: geometricPrecision;
   }
 
   textarea {

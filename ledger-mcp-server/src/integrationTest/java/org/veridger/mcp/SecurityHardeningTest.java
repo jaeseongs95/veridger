@@ -24,6 +24,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.TestPropertySource;
@@ -33,6 +34,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpTestSettings;
+import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.support.SseStream;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
@@ -54,6 +56,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
     "ledger.mcp.keep-alive-interval=100ms",
     "ledger.mcp.allowed-origins=https://allowed.example"
 })
+@ResourceLock(SharedResources.SERVER_START)
 class SecurityHardeningTest {
 
     private static final Header BEARER = Header.bearer(McpTestSettings.TOKEN);

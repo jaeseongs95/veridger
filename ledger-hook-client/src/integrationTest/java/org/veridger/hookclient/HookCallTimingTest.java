@@ -336,6 +336,7 @@ class HookCallTimingTest {
             try (FileChannel held = FileChannel.open(rig.state.startupLock(), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                     FileLock lock = held.lock()) {
                 assertThat(lock.isValid()).isTrue();
+                rig.ticker.holderNeverLetsGo();
 
                 Result result = hostCall(rig);
 

@@ -357,10 +357,9 @@ class GrantsPagingTest {
         String host = newHost();
         List<String> authors = IntStream.rangeClosed(1, 55).mapToObj(i -> host + ":p" + String.format("%03d", i))
                 .toList();
-        for (String author : authors) {
-            jdbc.sql("INSERT INTO ledger_session (author_id, session_no, alias, use_yn, del_yn, history_after_id) "
-                    + "VALUES (:author, 1, NULL, 'N', 'N', 0)").param("author", author).update();
-        }
+        jdbc.sql("INSERT INTO ledger_session (author_id, session_no, alias, use_yn, del_yn, history_after_id) "
+                + "SELECT CAST(:host AS text) || ':p' || lpad(n::text, 3, '0'), 1, NULL, 'N', 'N', 0 "
+                + "FROM generate_series(1, :sessions) AS n").param("host", host).param("sessions", authors.size()).update();
         Browser browser = Browser.signedIn(mvc);
 
         String page = list(browser, "host", host);

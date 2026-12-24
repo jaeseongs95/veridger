@@ -8,12 +8,14 @@ import io.modelcontextprotocol.server.McpSyncServer;
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
+import org.veridger.mcp.support.SharedResources;
 
 /**
  * MCC-030: a client opens its listening stream ({@code GET /mcp}) on its own after {@code initialize}, and the server
@@ -23,6 +25,7 @@ import org.veridger.mcp.support.McpSession;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@ResourceLock(SharedResources.TOOLS_CHANGED)
 class ListeningStreamReadinessTest {
 
     /** Far longer than the rest of an {@code initialize}, so the stream is surely not open when it returns. */

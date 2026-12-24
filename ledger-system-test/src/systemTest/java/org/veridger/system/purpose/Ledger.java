@@ -2,9 +2,6 @@
 
 package org.veridger.system.purpose;
 
-import static org.junit.jupiter.api.Assertions.assertAll;
-
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -16,7 +13,7 @@ import java.util.stream.Stream;
 import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
 
-/** The installation of one test class and its owner, who adds the projects and gives the sessions their grants. */
+/** The installation as one test class uses it, with its owner, who adds the projects and gives the sessions their grants. */
 record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
 
     /** What a session needs to work on issues, specifications, tasks and release criteria and to report the work done. */
@@ -30,8 +27,8 @@ record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
     /** Both, for a test in which only what a session did, and not what it may do, stands in its way. */
     static final List<String> WORK_AND_REVIEW = Stream.concat(WORK.stream(), Stream.of("verify")).toList();
 
-    static Ledger install(Path work) throws Exception {
-        InstalledProduct product = InstalledProduct.install(work);
+    /** The ledger of one test class: the owner signs in to the installation with a browser that no other class uses. */
+    static Ledger of(InstalledProduct product) {
         Ledger ledger = new Ledger(product, new Owner(product));
         try {
             ledger.owner().signIn(product.adminToken());
@@ -91,8 +88,9 @@ record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
         owner.send("/grants", "/grants/sync", inputs);
     }
 
+    /** Closes the browser of the owner; the installation goes on for the other test classes. */
     @Override
     public void close() {
-        assertAll("the end of the installation", owner::close, product::close);
+        owner.close();
     }
 }

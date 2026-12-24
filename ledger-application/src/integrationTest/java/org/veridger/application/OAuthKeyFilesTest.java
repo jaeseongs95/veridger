@@ -19,9 +19,9 @@ import org.veridger.application.oauth.OAuthKeyBootstrapService;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
 import org.veridger.application.support.Expect;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.OwnerOnly;
-import org.veridger.application.support.Scenario;
 import org.veridger.attestation.Ed25519Jws;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
 import org.veridger.domain.error.InfrastructureCode;
@@ -113,11 +113,11 @@ class OAuthKeyFilesTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8433")
     @Test
     @DisplayName("OAP-16: a new key file beside the active key is recorded as verify-only, and of two active keys on disk one stays active")
-    void newKeyBesideTheActiveOne(Scenario s, @TempDir Path keys, @TempDir Path other) throws Exception {
-        OAuthKeyBootstrapService bootstrap = s.bean(OAuthKeyBootstrapService.class);
-        OAuthKeyStore store = s.bean(OAuthKeyStore.class);
-        OAuthSigningKeyRepository rows = s.bean(OAuthSigningKeyRepository.class);
-        OAuthSigningKey active = OAuthFlows.installKey(s, keys);
+    void newKeyBesideTheActiveOne(LedgerAppContext ctx, @TempDir Path keys, @TempDir Path other) throws Exception {
+        OAuthKeyBootstrapService bootstrap = ctx.bean(OAuthKeyBootstrapService.class);
+        OAuthKeyStore store = ctx.bean(OAuthKeyStore.class);
+        OAuthSigningKeyRepository rows = ctx.bean(OAuthSigningKeyRepository.class);
+        OAuthSigningKey active = OAuthFlows.installKey(ctx, keys);
         LoadedKey extra = new OAuthKeyStore().prepareOnDisk(other).getFirst();
         Path copied = keys.resolve(extra.keyId() + ".ed25519");
         Files.copy(other.resolve(extra.keyId() + ".ed25519"), copied);
@@ -130,7 +130,7 @@ class OAuthKeyFilesTest {
         assertThat(bootstrap.reconcileDatabase(store.prepareOnDisk(keys)).keyId()).isEqualTo(active.keyId());
         assertThat(rows.findByKeyId(extra.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
 
-        s.ctx().jdbc().sql("UPDATE oauth_signing_key SET key_state = 'ACTIVE' WHERE key_id = :kid")
+        ctx.jdbc().sql("UPDATE oauth_signing_key SET key_state = 'ACTIVE' WHERE key_id = :kid")
                 .param("kid", extra.keyId()).update();
         OAuthSigningKey chosen = bootstrap.reconcileDatabase(store.prepareOnDisk(keys));
         String demoted = chosen.keyId().equals(active.keyId()) ? extra.keyId() : active.keyId();
@@ -143,15 +143,15 @@ class OAuthKeyFilesTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8434")
     @Test
     @DisplayName("OAP-16: at startup the active key on disk stays active, a new key signs when only a verify-only key is on disk, and an empty key list is refused")
-    void reconciliation(Scenario s, @TempDir Path first, @TempDir Path second) {
-        OAuthKeyBootstrapService bootstrap = s.bean(OAuthKeyBootstrapService.class);
-        OAuthKeyStore store = s.bean(OAuthKeyStore.class);
-        OAuthSigningKeyRepository rows = s.bean(OAuthSigningKeyRepository.class);
+    void reconciliation(LedgerAppContext ctx, @TempDir Path first, @TempDir Path second) {
+        OAuthKeyBootstrapService bootstrap = ctx.bean(OAuthKeyBootstrapService.class);
+        OAuthKeyStore store = ctx.bean(OAuthKeyStore.class);
+        OAuthSigningKeyRepository rows = ctx.bean(OAuthSigningKeyRepository.class);
 
-        OAuthSigningKey old = OAuthFlows.installKey(s, first);
+        OAuthSigningKey old = OAuthFlows.installKey(ctx, first);
         assertThat(bootstrap.reconcileDatabase(store.prepareOnDisk(first))).as("a restart with the same key")
                 .isEqualTo(old);
-        OAuthSigningKey current = OAuthFlows.installKey(s, second);
+        OAuthSigningKey current = OAuthFlows.installKey(ctx, second);
         assertThat(rows.findByKeyId(old.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
 
         OAuthSigningKey next = bootstrap.reconcileDatabase(store.prepareOnDisk(first, bootstrap.retiredKeyIds()));

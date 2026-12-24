@@ -10,6 +10,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -22,6 +24,7 @@ import tools.jackson.databind.JsonNode;
 /** HK-007, HK-011, HK-012, HK-013: which calls are stamped and which pass untouched. */
 @VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
+@Execution(ExecutionMode.CONCURRENT)
 class ToolSelectionTest {
 
     private static final AntigravityHost AGY = AntigravityHost.INSTANCE;

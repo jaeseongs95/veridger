@@ -15,6 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.admin.support.CaughtSessions;
 import org.veridger.admin.support.RemoteAddressProbe;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.test.context.ContextConfiguration;
@@ -44,7 +45,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
             AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER,
             AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX})
 @TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import({AdminTestInfrastructure.class, RemoteAddressProbe.Configuration.class})
+@Import({AdminTestInfrastructure.class, RemoteAddressProbe.Configuration.class, CaughtSessions.Configuration.class})
 class ProxyAndHostTest {
 
     private static final String WRONG = "wrong-wrong-wrong-wrong";

@@ -5,8 +5,11 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,13 +26,19 @@ import org.veridger.admin.support.DevToolsBrowser.Key;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import tools.jackson.databind.JsonNode;
 
-/** The milestone pages in a real browser, used with the keyboard: the menu of a row and the dialog that links a record. */
+/**
+ * The milestone pages in a real browser: the menu of a row and the dialog that links a record with the keyboard, and the
+ * choice of a view as it is drawn.
+ */
 @VeridgerKind("UI")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -38,6 +47,7 @@ import tools.jackson.databind.JsonNode;
             AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX, "ledger.admin.sign-in=token"})
 @TypeExcludeFilters(TestDatabaseScanFilter.class)
 @Import({AdminTestInfrastructure.class, Seeds.class})
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class MilestonePagesKeyboardTest {
 
     /** The menu of the row, the dialog of its form and where the focus is. */
@@ -62,15 +72,56 @@ class MilestonePagesKeyboardTest {
               canSend: !document.querySelector("[data-link-submit]").disabled
             }))()""";
 
+    /**
+     * Each view that the select offers, with the width of its text as it is drawn and the width that the select has for a
+     * text: its own width without that of a select whose only option is empty.
+     */
+    private static final String VIEWS = """
+            (() => {
+              const select = document.querySelector(".milestone-filter select[name=view]");
+              const empty = select.cloneNode(false);
+              empty.append(document.createElement("option"));
+              select.after(empty);
+              const room = select.getBoundingClientRect().width - empty.getBoundingClientRect().width;
+              empty.remove();
+              const style = getComputedStyle(select);
+              return [...select.options].map((option) => {
+                const drawn = document.createElement("span");
+                drawn.style.font = style.font;
+                drawn.style.textRendering = style.textRendering;
+                drawn.style.whiteSpace = "pre";
+                drawn.style.position = "absolute";
+                drawn.textContent = option.text;
+                document.body.append(drawn);
+                const width = drawn.getBoundingClientRect().width;
+                drawn.remove();
+                return { text: option.text, fits: width <= room + 0.5, width, room };
+              });
+            })()""";
+
     @LocalServerPort
     private int port;
     @Autowired
     private Seeds seeds;
     @Autowired
     private MilestoneService milestones;
+    @Autowired
+    private ProjectAttributeService attributes;
+
+    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser chrome;
+
+    MilestonePagesKeyboardTest(@TempDir Path work) throws Exception {
+        chrome = DevToolsBrowser.start(work, 1280, 800);
+    }
 
     private void open(DevToolsBrowser browser, String path) {
-        browser.setLanguage("en-US", "en-US");
+        open(browser, "en-US", path);
+    }
+
+    private void open(DevToolsBrowser browser, String language, String path) {
+        browser.setLanguage(language, language);
         browser.open("http://127.0.0.1:" + port + "/login");
         browser.submit("""
                 (() => {
@@ -89,10 +140,10 @@ class MilestonePagesKeyboardTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UI-0154")
     @Test
     @DisplayName("the menu of a milestone opens, moves and closes with the keyboard, and the focus comes back to its button, also from the dialog that the menu opened")
-    void theMenuOfARowIsUsedWithTheKeyboard(@TempDir Path work) throws Exception {
+    void theMenuOfARowIsUsedWithTheKeyboard() throws Exception {
         Seeded project = seeds.project();
         milestone(project);
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1280, 800)) {
+        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
             open(browser, "/milestones?project=" + project.project());
             assertThat(browser.evaluate(ROW).get("expanded").asString()).isEqualTo("false");
 
@@ -124,7 +175,7 @@ class MilestonePagesKeyboardTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UI-0155")
     @Test
     @DisplayName("the link dialog offers what a number or a title finds, not what is linked already, sends only a chosen one, and the tab then shows it")
-    void anExistingRecordIsFoundAndLinked(@TempDir Path work) throws Exception {
+    void anExistingRecordIsFoundAndLinked() throws Exception {
         Seeded project = seeds.project();
         String milestone = milestone(project);
         String linked = seeds.issue(project, "Slow search of records");
@@ -132,7 +183,7 @@ class MilestonePagesKeyboardTest {
         seeds.issue(project, "Another matter");
         seeds.issue(seeds.project(), "Slow in another project");
         milestones.changeItemLink(project.project(), milestone, HistoryEntity.ISSUE, linked, true);
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1280, 800)) {
+        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
             open(browser, "/milestones/workspace?kind=issue&milestoneId=" + milestone + "&project=" + project.project());
             browser.evaluate("document.querySelector('[data-modal-open=modal-milestone-link]').focus()");
             browser.press(Key.ENTER);
@@ -153,6 +204,22 @@ class MilestonePagesKeyboardTest {
             browser.settle();
             assertThat(browser.evaluate("document.querySelector('.milestone-table tbody').textContent").asString())
                     .contains(free, linked);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UI-0156")
+    @Test
+    @DisplayName("the select of the views shows every Korean view to its end, with its count")
+    void aKoreanViewIsShownToItsEnd() throws Exception {
+        Seeded project = seeds.project();
+        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        String milestone = milestone(project);
+        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
+            open(browser, "ko-KR", "/milestones/workspace?kind=test_case&view=dropped&milestoneId=" + milestone + "&project="
+                    + project.project());
+            JsonNode views = browser.evaluate(VIEWS);
+            assertThat(views.values()).extracting(view -> view.get("text").asString()).contains("충족 전에 빠짐 0");
+            assertThat(views.values()).allSatisfy(view -> assertThat(view.get("fits").asBoolean()).as(view.toString()).isTrue());
         }
     }
 

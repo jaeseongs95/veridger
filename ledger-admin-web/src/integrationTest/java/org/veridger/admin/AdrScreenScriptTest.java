@@ -10,10 +10,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
@@ -21,14 +22,14 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
-import org.veridger.admin.support.HeadlessBrowser;
+import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * ADR-34 to ADR-36: the decision record pages in a real browser engine, on the pages the application renders (MockMvc, an owner
@@ -39,11 +40,10 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @AdminTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AdrScreenScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
-    private static final Pattern RESULTS = Pattern.compile("<pre id=\"adr-results\">(.*?)</pre>", Pattern.DOTALL);
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static final String BEFORE = """
             "use strict";
@@ -92,8 +92,17 @@ class AdrScreenScriptTest {
     @Autowired
     private AdrService adrs;
 
-    @TempDir
-    private Path work;
+    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    private final Path work;
+    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser browser;
+
+    AdrScreenScriptTest(@TempDir Path work) throws Exception {
+        this.work = work;
+        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
+        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
+    }
 
     /** An accepted record that supersedes {@code supersedes} (none when null). */
     private String accepted(Seeded project, String title, @Nullable List<String> supersedes) {
@@ -194,7 +203,6 @@ class AdrScreenScriptTest {
         Browser owner = Browser.signedIn(mvc);
         String html = owner.perform(owner.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
-        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
         Files.writeString(work.resolve("before.js"), BEFORE);
         Files.writeString(work.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
                 } catch (failure) {
@@ -223,12 +231,7 @@ class AdrScreenScriptTest {
                   document.body.appendChild(out);
                 });
                 """);
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(work, file.toUri().toString(), "1400,1000", 5000);
-        JsonNode results = JSON.readTree(dump.results(RESULTS, "the scenario"));
-        assertThat(results.path("scenarioError").isMissingNode()).as("the scenario ran to its end: %s",
-                results.path("scenarioError")).isTrue();
-        assertThat(texts(results.get("pageErrors"))).as("errors of the scripts of the page").isEmpty();
-        return results;
+        return ScenarioResults.of(browser, file, "adr-results", "the scenario", 1400, 1000);
     }
 
 

@@ -24,6 +24,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -101,10 +102,13 @@ class CiOidcExchangeRateLimitTest {
         }
     }
 
+    private static PolicyRow row(String policyId, OidcTrustState state) {
+        return new PolicyRow(policyId, "DEMO", "P", ISSUER, "aud", "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, state,
+                0L, "passkey:owner", NOW, "passkey:owner", NOW);
+    }
+
     private void stored(OidcTrustPolicy policy, OidcTrustState state) {
-        when(trusts.findById(policy.id())).thenReturn(Optional.of(new PolicyRow(policy.id(), "DEMO", "P", ISSUER, "aud",
-                "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, state, 0L, "passkey:owner", NOW,
-                "passkey:owner", NOW)));
+        when(trusts.findById(policy.id())).thenReturn(Optional.of(row(policy.id(), state)));
     }
 
     /** The token {@code raw}, with the jti hash {@code raw}, is verified by every policy of {@code policies}. */
@@ -182,29 +186,28 @@ class CiOidcExchangeRateLimitTest {
     @DisplayName("the windows of at most MAX_TRACKED_POLICIES policies are kept: another policy waits for the next minute, and no live window is reset")
     void manyPoliciesDoNotResetALiveWindow() {
         OidcTrustPolicy busy = policy("tp_busy");
-        live(busy);
+        AtomicReference<OidcTrustPolicy> current = new AtomicReference<>(busy);
+        // one answer for all the policies of the test: every policy is live, and the current one is the policy of the issuer
+        when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenAnswer(_ -> List.of(current.get()));
+        when(trusts.findById(any())).thenAnswer(call -> Optional.of(row(call.getArgument(0), OidcTrustState.ACTIVE)));
+        when(jtis.consume(any(), any(), any(), any())).thenReturn(true);
         ParsedJwt real = token("real");
         when(verifier.parseStructure("real")).thenReturn(Optional.of(real));
         VerifiedToken verified = new VerifiedToken("repo:acme/a", null, null, "jti", NOW.plusSeconds(600));
         when(verifier.verifyAgainst(eq(real), any())).thenReturn(Optional.of(verified));
-        when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(busy));
         for (int i = 0; i < CiOidcExchangeService.RATE_LIMIT_PER_MINUTE; i++) {
             service.exchange("DEMO", "real", 900);
         }
         for (int i = 1; i < CiOidcExchangeService.MAX_TRACKED_POLICIES; i++) {
-            OidcTrustPolicy other = policy("tp_o" + i);
-            live(other);
-            when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(other));
+            current.set(policy("tp_o" + i));
             service.exchange("DEMO", "real", 900);
         }
         assertThat(service.trackedPolicies()).isEqualTo(CiOidcExchangeService.MAX_TRACKED_POLICIES);
-        OidcTrustPolicy late = policy("tp_late");
-        live(late);
-        when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(late));
+        current.set(policy("tp_late"));
         assertThatThrownBy(() -> service.exchange("DEMO", "real", 900)).isInstanceOfSatisfying(TrustException.class,
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
         assertThat(service.trackedPolicies()).isEqualTo(CiOidcExchangeService.MAX_TRACKED_POLICIES);
-        when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(busy));
+        current.set(busy);
         assertThatThrownBy(() -> service.exchange("DEMO", "real", 900)).isInstanceOfSatisfying(TrustException.class,
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }

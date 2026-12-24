@@ -18,6 +18,7 @@ import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
+import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
@@ -56,9 +57,9 @@ class VerificationToolsTest {
                 WriteOutputs.Saved.class).id();
     }
 
-    private static Args deliverable(McpSession session, String issue) {
+    private static Args deliverable(McpSession session, Scenario scenario, String issue) {
         return Args.from(session.mapper(), Calls.RecordDeliverable.ofIssue(issue, "rev-ver-0001", Scenario.AUTHOR))
-                .with("attachment_id", org.veridger.mcp.support.Ledger.uploadEvidence(session, Scenario.AUTHOR));
+                .with("attachment_id", Ledger.attachmentOf(scenario, Scenario.AUTHOR));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0696")
@@ -81,7 +82,7 @@ class VerificationToolsTest {
         scenario.requireVerification();
         String issue = issue(session, scenario, "needs a check");
 
-        ToolError refused = session.failed("ledger_record_deliverable", deliverable(session, issue));
+        ToolError refused = session.failed("ledger_record_deliverable", deliverable(session, scenario, issue));
         assertThat(refused.code()).isEqualTo("VERIFICATION_REQUIRED");
         assertThat(refused.message()).contains("ledger_record_verification").contains("mark_done=false");
         assertThat(refused.details().values()).anySatisfy(values -> assertThat(values).contains("NONE"));
@@ -91,7 +92,7 @@ class VerificationToolsTest {
         assertThat(recorded.id()).isEqualTo(scenario.code() + "-VER-0001");
         assertThat(recorded.targets()).containsExactly(issue);
         WriteOutputs.DeliverableRecorded resolved = session.ok("ledger_record_deliverable",
-                deliverable(session, issue), WriteOutputs.DeliverableRecorded.class);
+                deliverable(session, scenario, issue), WriteOutputs.DeliverableRecorded.class);
         assertThat(resolved.targetState()).isEqualTo("RESOLVED");
 
         VerificationOutputs.Page list = session.ok("ledger_verifications",
@@ -123,7 +124,7 @@ class VerificationToolsTest {
         scenario.requireVerification();
         String task = session.ok("ledger_task_save", Calls.TaskSave.create(scenario.projectId(), "task", Scenario.AUTHOR),
                 WriteOutputs.Saved.class).id();
-        String attachment = org.veridger.mcp.support.Ledger.uploadEvidence(session, Scenario.AUTHOR);
+        String attachment = Ledger.attachmentOf(scenario, Scenario.AUTHOR);
         Args record = recordArgs(scenario, "task", task, "FAIL", "FAIL").without("operationKey").without("_hostAttestation").with("op",
                 "record_verification");
         Args move = Args.from(session.mapper(), Calls.Transition.of("task", task, 1, "COMPLETED", Scenario.AUTHOR))
@@ -171,7 +172,7 @@ class VerificationToolsTest {
                 .with("op", "record_verification");
         Args complete = Args.from(session.mapper(), Calls.Transition.of("task", other, 1, "COMPLETED", Scenario.AUTHOR))
                 .without("operationKey").without("_hostAttestation").with("op", "transition").with("attachment_id",
-                        org.veridger.mcp.support.Ledger.uploadEvidence(session, Scenario.AUTHOR));
+                        Ledger.attachmentOf(scenario, Scenario.AUTHOR));
         JsonNode batch = session.ok("ledger_batch", Args.of().with("ops", List.of(passing, complete))
                 .with("operationKey", UUID.randomUUID().toString()).with("_hostAttestation", Scenario.AUTHOR), JsonNode.class);
         assertThat(batch.get("count").asInt()).isEqualTo(2);

@@ -12,8 +12,6 @@ import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -30,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
@@ -44,6 +43,8 @@ import tools.jackson.databind.json.JsonMapper;
  * of its own, with the MCP server, the admin web and the resident hook running. A test reaches it as people and agents do: with a
  * command of the owner ({@link #cli}), a signed tool call of a session ({@link #call}) and the pages of the admin web, where the
  * owner may also let in a program that signs in with OAuth instead of a hook ({@link #connect}).
+ *
+ * <p>Tests may use one installation at the same time: once it is installed, only the connections of the OAuth sessions change here.
  *
  * <p>It gives out no way to the database: it knows the accounts only to install, and to drop the schema when it is closed.
  */
@@ -60,14 +61,14 @@ public final class InstalledProduct implements AutoCloseable {
     private final Path work;
     private final Path runs;
     private final InstalledInstance instance;
-    private final int mcpPort = freePort();
-    private final int adminPort = freePort();
+    private final int mcpPort = LoopbackPorts.next();
+    private final int adminPort = LoopbackPorts.next();
     private final List<Process> servers = new ArrayList<>();
     /** The tools that the server offers, by name: the names of the arguments that each takes. */
     @Getter
     private final Map<String, Set<String>> tools = new TreeMap<>();
     /** The connections of the sessions that signed in with OAuth, by the name of the session. */
-    private final Map<String, McpSyncClient> connections = new LinkedHashMap<>();
+    private final Map<String, McpSyncClient> connections = new ConcurrentHashMap<>();
     /** The token that the owner signs in to the admin web with. */
     @Getter
     private String adminToken = "";
@@ -83,9 +84,9 @@ public final class InstalledProduct implements AutoCloseable {
         instance = InstalledInstance.on(work);
     }
 
-    /** Installs the product below {@code work} and starts it; a failed installation leaves nothing behind. */
-    public static InstalledProduct install(Path work) throws Exception {
-        InstalledProduct product = new InstalledProduct(work);
+    /** Installs the product in a temporary folder of its own and starts it; a failed installation leaves nothing behind. */
+    public static InstalledProduct install() throws Exception {
+        InstalledProduct product = prepared(Files.createTempDirectory("installed-product"));
         try {
             product.start();
             return product;
@@ -93,6 +94,16 @@ public final class InstalledProduct implements AutoCloseable {
             try (product) {
                 throw failure;
             }
+        }
+    }
+
+    /** The installation before anything of it is started; the folder goes again when this host cannot hold it. */
+    private static InstalledProduct prepared(Path work) throws IOException {
+        try {
+            return new InstalledProduct(work);
+        } catch (IOException | RuntimeException failure) {
+            FolderTree.delete(work);
+            throw failure;
         }
     }
 
@@ -231,7 +242,8 @@ public final class InstalledProduct implements AutoCloseable {
                         succeeded(hook("", "stop"));
                     }
                 },
-                () -> new OwnerDatabase(database).dropSchemaIfExists(schema));
+                () -> new OwnerDatabase(database).dropSchemaIfExists(schema),
+                () -> FolderTree.delete(work));
     }
 
     private String secret(String folder, String name) throws IOException {
@@ -252,9 +264,8 @@ public final class InstalledProduct implements AutoCloseable {
 
     private JavaProcess.Result hook(String stdin, String... arguments) {
         try {
-            return JavaProcess.run(runs, List.of("-Duser.home=" + work.resolve("hook-home")),
-                    Map.of("LEDGER_HOOK_KEY_DIR", work.resolve("keys").toString()), stdin, PROCESS_SECONDS, jar("ledger.hook.jar"),
-                    arguments);
+            return JavaProcess.runHook(runs, work.resolve("hook-home"), work.resolve("keys"), stdin, PROCESS_SECONDS,
+                    jar("ledger.hook.jar"), arguments);
         } catch (IOException failure) {
             throw new IllegalStateException("the process of the hook could not be run", failure);
         }
@@ -315,11 +326,5 @@ public final class InstalledProduct implements AutoCloseable {
 
     private static Path jar(String property) {
         return Path.of(System.getProperty(property));
-    }
-
-    private static int freePort() throws IOException {
-        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            return socket.getLocalPort();
-        }
     }
 }

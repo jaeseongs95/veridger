@@ -20,6 +20,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TransferTestServer;
@@ -48,7 +49,7 @@ class AttachmentsDownloadCommandTest {
     @DisplayName("ATA-046: saves the verified original with the ticket alone")
     @ParameterizedTest(name = "url path={0}")
     @ValueSource(strings = {"", "/", "/mcp"})
-    void savesTheVerifiedOriginalWithTheTicketAlone(String suffix, Cli cli) throws Exception {
+    void savesTheVerifiedOriginalWithTheTicketAlone(String suffix, Cli cli, OpenCli program) throws Exception {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, ORIGINAL))) {
@@ -64,7 +65,7 @@ class AttachmentsDownloadCommandTest {
                 assertThat(request.headers()).containsEntry("x-veridger-download", TICKET)
                         .doesNotContainKey("authorization").doesNotContainKey("cookie");
             });
-            assertThat(run(cli, new RecordingOutput(), plan, target, server.url()).code())
+            assertThat(run(program, new RecordingOutput(), plan, target, server.url()).code())
                     .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
             assertThat(server.requests()).hasSize(1);
             assertThat(Files.readAllBytes(target)).isEqualTo(ORIGINAL);
@@ -79,7 +80,7 @@ class AttachmentsDownloadCommandTest {
     @DisplayName("ATA-046: a download with the wrong bytes leaves no file and prints nothing of the payload")
     @ParameterizedTest
     @EnumSource(Failure.class)
-    void aDownloadWithTheWrongBytesLeavesNoFileAndPrintsNothingOfThePayload(Failure failure, Cli cli) throws Exception {
+    void aDownloadWithTheWrongBytesLeavesNoFileAndPrintsNothingOfThePayload(Failure failure, OpenCli program) throws Exception {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
         byte[] bytes = switch (failure) {
@@ -89,7 +90,7 @@ class AttachmentsDownloadCommandTest {
         };
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, bytes))) {
             RecordingOutput failed = new RecordingOutput();
-            assertThat(run(cli, failed, plan, target, server.url()).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+            assertThat(run(program, failed, plan, target, server.url()).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
             assertThat(failed.info()).doesNotContain("private bytes", TICKET);
             assertNothingLeftBehind(target);
         }
@@ -98,16 +99,16 @@ class AttachmentsDownloadCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8924")
     @DisplayName("ATA-046: a refused download names the status and never follows a redirect")
     @Test
-    void aRefusedDownloadNamesTheStatusAndNeverFollowsARedirect(Cli cli) throws Exception {
+    void aRefusedDownloadNamesTheStatusAndNeverFollowsARedirect(OpenCli program) throws Exception {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
         try (TransferTestServer forbidden = TransferTestServer.start(_ -> Reply.of(403, new byte[0]))) {
-            assertThat(run(cli, new RecordingOutput(), plan, target, forbidden.url()).code())
+            assertThat(run(program, new RecordingOutput(), plan, target, forbidden.url()).code())
                     .contains(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
         }
         try (TransferTestServer gateway = TransferTestServer.start(request -> "/login".equals(request.path())
                 ? Reply.of(200, ORIGINAL) : Reply.redirect("/login"))) {
-            var outcome = run(cli, new RecordingOutput(), plan, target, gateway.url());
+            var outcome = run(program, new RecordingOutput(), plan, target, gateway.url());
             assertThat(outcome.code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
             assertThat(outcome.refusal().orElseThrow().arguments()).contains("302");
             assertThat(gateway.requests()).hasSize(1);
@@ -118,7 +119,7 @@ class AttachmentsDownloadCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8925")
     @DisplayName("CMP-11: every download names the version of ledger-cli; a server of another major version that refuses it is CLIENT_VERSION_UNSUPPORTED with the address, the version of ledger-cli and the major version of the server")
     @Test
-    void aServerOfAnotherMajorVersionIsToldAsSuch(Cli cli) throws Exception {
+    void aServerOfAnotherMajorVersionIsToldAsSuch(OpenCli program) throws Exception {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
         String current = org.veridger.attestation.ProductVersion.current().text();
@@ -126,7 +127,7 @@ class AttachmentsDownloadCommandTest {
                 .getBytes(StandardCharsets.UTF_8);
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(400, problem))) {
             RecordingOutput output = new RecordingOutput();
-            var outcome = run(cli, output, plan, target, server.url());
+            var outcome = run(program, output, plan, target, server.url());
             assertThat(outcome.code()).contains(ErrorCode.CLIENT_VERSION_UNSUPPORTED);
             assertThat(outcome.refusal().orElseThrow().arguments()).hasSize(3).endsWith(current, "16")
                     .first().asString().startsWith(server.url());
@@ -135,7 +136,7 @@ class AttachmentsDownloadCommandTest {
         }
         byte[] noMajor = "{\"code\":\"CLIENT_VERSION_UNSUPPORTED\"}".getBytes(StandardCharsets.UTF_8);
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(400, noMajor))) {
-            var outcome = run(cli, new RecordingOutput(), plan, target, server.url());
+            var outcome = run(program, new RecordingOutput(), plan, target, server.url());
             assertThat(outcome.refusal().orElseThrow().arguments()).hasSize(3).endsWith(current, "-");
         }
         assertNothingLeftBehind(target);
@@ -144,29 +145,29 @@ class AttachmentsDownloadCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8926")
     @DisplayName("ATA-046: a server failure or an unreachable server is a failed transfer")
     @Test
-    void aServerFailureOrAnUnreachableServerIsAFailedTransfer(Cli cli) throws Exception {
+    void aServerFailureOrAnUnreachableServerIsAFailedTransfer(OpenCli program) throws Exception {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
         String closed;
         try (TransferTestServer broken = TransferTestServer.start(_ -> Reply.of(500, new byte[0]))) {
-            assertThat(run(cli, new RecordingOutput(), plan, target, broken.url()).code())
+            assertThat(run(program, new RecordingOutput(), plan, target, broken.url()).code())
                     .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         }
         try (TransferTestServer gone = TransferTestServer.start(_ -> Reply.of(200, ORIGINAL))) {
             closed = gone.url();
         }
-        assertThat(run(cli, new RecordingOutput(), plan, target, closed).code())
+        assertThat(run(program, new RecordingOutput(), plan, target, closed).code())
                 .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         assertNothingLeftBehind(target);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8927")
     @Test
-    void aConnectionThatEndsBeforeTheDeclaredLengthIsAFailedTransferThatLeavesNoFile(Cli cli) throws Exception {
+    void aConnectionThatEndsBeforeTheDeclaredLengthIsAFailedTransferThatLeavesNoFile(OpenCli program) throws Exception {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.truncated(ORIGINAL))) {
-            assertThat(run(cli, new RecordingOutput(), plan, target, server.url()).code())
+            assertThat(run(program, new RecordingOutput(), plan, target, server.url()).code())
                     .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         }
         assertNothingLeftBehind(target);
@@ -175,14 +176,14 @@ class AttachmentsDownloadCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8928")
     @DisplayName("ATA-046: an oauth option and an unusable url are refused")
     @Test
-    void anOauthOptionAndAnUnusableUrlAreRefused(Cli cli) throws Exception {
+    void anOauthOptionAndAnUnusableUrlAreRefused(OpenCli program) throws Exception {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
-        assertThat(cli.run(directory.resolve("secrets"), null, new RecordingOutput(), "attachments-download",
+        assertThat(program.run(new RecordingOutput(), "attachments-download",
                 "--plan=" + plan, "--out=" + target, "--oauth").code()).contains(ErrorCode.UNKNOWN_OPTION);
         for (String url : new String[] {"ftp://example.test", "http://user:secret@example.test", "http://example.test?a=b",
                 "http://example.test#fragment", "example.test", "not a url", "https:///missing-host", "http:/missing-host"}) {
-            assertThat(run(cli, new RecordingOutput(), plan, target, url).code())
+            assertThat(run(program, new RecordingOutput(), plan, target, url).code())
                     .contains(ErrorCode.INVALID_OPTION_VALUE);
         }
         assertThat(target).doesNotExist();
@@ -192,17 +193,17 @@ class AttachmentsDownloadCommandTest {
     @Test
     @DisplayName("a plan or an output folder reached through a link or a junction is refused before any transfer, and nothing "
             + "is written behind the link")
-    void aPlanOrAnOutputBehindALinkIsRefused(Cli cli) throws Exception {
+    void aPlanOrAnOutputBehindALinkIsRefused(OpenCli program) throws Exception {
         Path outside = Files.createDirectories(directory.resolve("outside"));
         Path link = directory.resolve("link");
         DirectoryLinks.createDirectoryLink(link, outside);
         Path plan = plan();
         Files.copy(plan, outside.resolve("download.json"));
 
-        CliExtension.Outcome linkedOut = withoutServer(cli, plan, link.resolve("original.txt"));
+        CliExtension.Outcome linkedOut = withoutServer(program, plan, link.resolve("original.txt"));
         assertThat(linkedOut.code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
         assertThat(linkedOut.refusal().orElseThrow().arguments()).anyMatch(argument -> argument.contains("through a link"));
-        CliExtension.Outcome linkedPlan = withoutServer(cli, link.resolve("download.json"), directory.resolve("original.txt"));
+        CliExtension.Outcome linkedPlan = withoutServer(program, link.resolve("download.json"), directory.resolve("original.txt"));
         assertThat(linkedPlan.code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
         try (var files = Files.list(outside)) {
             assertThat(files.map(path -> path.getFileName().toString()).toList()).containsExactly("download.json");
@@ -212,10 +213,10 @@ class AttachmentsDownloadCommandTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8929")
     @Test
-    void withoutAnUrlTheLocalServerIsTried(Cli cli) throws Exception {
+    void withoutAnUrlTheLocalServerIsTried(OpenCli program) throws Exception {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
-        var outcome = cli.run(directory.resolve("secrets"), null, new RecordingOutput(), "attachments-download",
+        var outcome = program.run(new RecordingOutput(), "attachments-download",
                 "--plan=" + plan, "--out=" + target);
         assertThat(outcome.code()).isNotEmpty();
         assertThat(outcome.refusal().orElseThrow().arguments())
@@ -225,13 +226,13 @@ class AttachmentsDownloadCommandTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8930")
     @Test
-    void rejectsMalformedPlansAndUnexpectedOperands(Cli cli) throws Exception {
+    void rejectsMalformedPlansAndUnexpectedOperands(OpenCli program) throws Exception {
         Path target = directory.resolve("original.txt");
         Path plan = directory.resolve("download.json");
-        assertThat(cli.run(directory.resolve("secrets"), null, new RecordingOutput(),
+        assertThat(program.run(new RecordingOutput(),
                 "attachments-download", "unexpected", "--plan=" + plan, "--out=" + target).code())
                 .contains(ErrorCode.TOO_MANY_ARGUMENTS);
-        assertThat(withoutServer(cli, plan, target).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        assertThat(withoutServer(program, plan, target).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
         String sha = Sha256.ofBytes(ORIGINAL).hex();
         String[] invalid = {
                 "null", "{", "{}", "{\"size\":-1}",
@@ -244,19 +245,19 @@ class AttachmentsDownloadCommandTest {
         };
         for (String body : invalid) {
             Files.writeString(plan, "﻿" + body);
-            assertThat(withoutServer(cli, plan, target).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+            assertThat(withoutServer(program, plan, target).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
         }
         assertThat(target).doesNotExist();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9686")
     @Test
-    void rejectsPlanWithInvalidUtf8Bytes(Cli cli) throws Exception {
+    void rejectsPlanWithInvalidUtf8Bytes(OpenCli program) throws Exception {
         Path target = directory.resolve("original.txt");
         Path plan = directory.resolve("invalid-utf8.json");
         Files.write(plan, new byte[] { '{', (byte) 0xFF, (byte) 0xFE, '}' });
 
-        CliExtension.Outcome outcome = withoutServer(cli, plan, target);
+        CliExtension.Outcome outcome = withoutServer(program, plan, target);
 
         assertThat(outcome.code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
         assertThat(outcome.refusal().orElseThrow().getCause()).isInstanceOf(CharacterCodingException.class);
@@ -271,8 +272,8 @@ class AttachmentsDownloadCommandTest {
         }
     }
 
-    private CliExtension.Outcome withoutServer(Cli cli, Path plan, Path target) {
-        return cli.run(directory.resolve("secrets"), null, new RecordingOutput(),
+    private static CliExtension.Outcome withoutServer(OpenCli program, Path plan, Path target) {
+        return program.run(new RecordingOutput(),
                 "attachments-download", "--plan=" + plan, "--out=" + target);
     }
 
@@ -285,5 +286,10 @@ class AttachmentsDownloadCommandTest {
     private CliExtension.Outcome run(Cli cli, RecordingOutput output, Path plan, Path target, String url) {
         return cli.run(directory.resolve("secrets"), null, output, "attachments-download", "--plan=" + plan,
                 "--out=" + target, "--url=" + url);
+    }
+
+    /** A further line, or one that is refused: it needs no start of the application of its own. */
+    private static CliExtension.Outcome run(OpenCli program, RecordingOutput output, Path plan, Path target, String url) {
+        return program.run(output, "attachments-download", "--plan=" + plan, "--out=" + target, "--url=" + url);
     }
 }

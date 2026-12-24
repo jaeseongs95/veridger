@@ -38,6 +38,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -78,6 +79,7 @@ import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WorkRuleOutputs;
@@ -95,6 +97,7 @@ import tools.jackson.databind.json.JsonMapper;
     "ledger.mcp.oauth.public-url=http://127.0.0.1:8765/mcp",
     "ledger.mcp.oauth.authorization-url=http://127.0.0.1:8766/oauth/authorize"
 })
+@ResourceLock(SharedResources.SERVER_START)
 class OAuthServerFlowTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");

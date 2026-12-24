@@ -15,15 +15,10 @@ import java.util.TreeSet;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.LedgerSchemaConfiguration;
-import org.veridger.database.schema.SchemaProperties;
-import org.veridger.database.support.Databases;
-import org.veridger.database.support.LedgerDatabaseExtension;
-import org.veridger.testing.database.TestDatabase;
-import org.veridger.testing.database.TestSchema;
-import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.database.support.SchemaCopy;
+import org.veridger.testplatform.database.TestDatabases;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
@@ -41,7 +36,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * after a failure in the middle). Over the test PostgreSQL; the privileges are read from the information schema of SQL.
  */
 @VeridgerKind("INT")
-@ExtendWith(LedgerDatabaseExtension.class)
 class GrantStepTest {
 
     /** {@code table:PRIVILEGE} of every right that the account has on a table of the schema. */
@@ -64,16 +58,14 @@ class GrantStepTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0343")
     @Test
     @DisplayName("TXF-005 the grant step is a transaction proxy of the container; run twice it succeeds and leaves the account with the same privileges, which include the key table of the driver audit")
-    void txf005_theGrantStepIsATransactionAndRunsAgain(Databases databases) {
-        TestDatabase database = databases.database();
-        TestSchema schema = databases.newSchema();
-        SchemaProperties named = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true,
-                schema.name());
-        DataSource pool = schema.dataSource();
-        TestSchemaServices.migrator(pool, named, Clock.systemUTC()).migrate();
-        String account = database.settings().appUser();
-        schema.allowUsage(account);
+    void txf005_theGrantStepIsATransactionAndRunsAgain() {
+        try (SchemaCopy schema = SchemaCopy.latest()) {
+            applyTwice(schema, TestDatabases.shared().settings().appUser());
+        }
+    }
 
+    private static void applyTwice(SchemaCopy schema, String account) {
+        DataSource pool = schema.dataSource();
         new ApplicationContextRunner().withUserConfiguration(LedgerSchemaConfiguration.class)
                 .withBean(DataSource.class, () -> pool, definition -> definition.setDestroyMethodName(""))
                 .withBean(JdbcClient.class, () -> JdbcClient.create(pool))

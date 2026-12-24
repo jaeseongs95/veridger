@@ -182,7 +182,7 @@ class TimeZoneTest {
     void repo029_svcTz02_theStoredValueIsUtcAndReadsBackEqualInOtherSessionZones(String zone) {
         List<Instant> instants = List.of(I, Instant.parse("2026-03-08T07:30:00Z"),
                 Instant.parse("2026-11-01T06:30:00Z"));
-        try (LedgerTestContext ctx = LedgerTestContext.create(zone)) {
+        try (LedgerTestContext ctx = LedgerTestContext.createOnCopy(zone)) {
             Seed seed = new Seed(ctx);
             Project project = seed.project();
             List<Stored> stored = IntStream.range(0, instants.size()).mapToObj(i -> {
@@ -200,7 +200,7 @@ class TimeZoneTest {
     @DisplayName("SVC-TZ-01 / REPO-030: a session that is not utc stops the application with SESSION_ZONE_NOT_UTC and no connection string, and utc starts it")
     @Test
     void svcTz01_aSessionThatIsNotUtcStopsTheApplicationAndUtcStartsIt() {
-        try (LedgerTestContext seoul = LedgerTestContext.create("Asia/Seoul")) {
+        try (LedgerTestContext seoul = LedgerTestContext.createOnCopy("Asia/Seoul")) {
             UtcSessionCheck check = org.veridger.testing.database.TestSchemaServices.utcCheck(seoul.pool(),
                     Clock.systemUTC());
             assertThatThrownBy(check::verify).isInstanceOfSatisfying(InfrastructureException.class, e -> {

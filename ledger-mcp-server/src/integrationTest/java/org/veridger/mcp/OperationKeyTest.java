@@ -15,8 +15,11 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.ToolContract;
@@ -31,6 +34,7 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
+import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.support.WriteCase;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
@@ -46,10 +50,12 @@ import tools.jackson.databind.json.JsonMapper;
  * batch and its operations carry none; the batch holds a receipt of its own (operation BATCH) under its key, so the same key
  * with other operations or under another tool is OPERATION_CONFLICT (OPK-019), and the receipts are kept per author (OPK-020).
  * The published schemas follow the contract vectors (OPK-022). The cases of the attestation (OPK-010) are in
- * {@link AttestationWireTest}, those of the schemas of the upload tools (OPK-011) in {@link AttachmentCatalogTest}.
+ * {@link AttestationWireTest}, those of the schemas of the upload tools (OPK-011) in {@link AttachmentCatalogTest}. The calls that
+ * are refused go to the {@link SharedSeed}: that nothing is written is checked after each of them.
  */
 @VeridgerKind("INT")
 @McpServerTest
+@Execution(ExecutionMode.CONCURRENT)
 class OperationKeyTest {
 
     private static final String KEY = "operationKey";
@@ -65,16 +71,18 @@ class OperationKeyTest {
         return write.call(session, seed);
     }
 
-    /** What a call must leave as it was: the history rows of the project and the receipts of the author. */
+    /** What a call sent again must leave as it was: the history rows of the project and the receipts of the author. */
     private record Before(int rows, long receipts) {
 
         static Before of(McpSession session, Scenario scenario, Seed seed, WriteCase write) {
-            return new Before(Ledger.history(session, seed.project()).size(), Ledger.receiptsOf(scenario, write.actor()));
+            return new Before(Ledger.history(session, seed.project()).size(),
+                    Ledger.receiptsOf(scenario, write.actor(seed)));
         }
 
         void assertUnchanged(McpSession session, Scenario scenario, Seed seed, WriteCase write) {
             assertThat(Ledger.history(session, seed.project())).as("history rows of %s", write.tool()).hasSize(rows);
-            assertThat(Ledger.receiptsOf(scenario, write.actor())).as("receipts of %s", write.actor()).isEqualTo(receipts);
+            assertThat(Ledger.receiptsOf(scenario, write.actor(seed))).as("receipts of %s", write.actor(seed))
+                    .isEqualTo(receipts);
         }
     }
 
@@ -85,16 +93,13 @@ class OperationKeyTest {
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
     @DisplayName("OPK-001: each keyed write tool called without operationKey is VALIDATION_FAILED at operationKey "
             + "(is required) and writes nothing: no history row, no receipt")
-    void noWriteWithoutAnOperationKey(WriteCase write, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-        Before before = Before.of(session, scenario, seed, write);
-        Args call = callOf(session, write, seed).without(KEY);
+    void noWriteWithoutAnOperationKey(WriteCase write, McpSession session, SharedSeed shared) {
+        Args call = callOf(session, write, shared.data()).without(KEY);
 
         ToolError error = session.failed(write.tool(), call);
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(error.issues()).containsExactly(new ToolError.Issue(KEY, "is required", List.of()));
-        before.assertUnchanged(session, scenario, seed, write);
     }
 
     // ---------------------------------------------------------------------------------------------- OPK-002
@@ -120,17 +125,14 @@ class OperationKeyTest {
     @MethodSource("badKeys")
     @DisplayName("OPK-002: each keyed write tool with an operationKey that is empty, blank or 129 characters is "
             + "VALIDATION_FAILED at operationKey (must be 1..128 characters) and writes nothing")
-    void aKeyOutsideTheRangeIsRefused(BadKey bad, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-        Before before = Before.of(session, scenario, seed, bad.write());
-        Args call = callOf(session, bad.write(), seed).with(KEY, bad.key());
+    void aKeyOutsideTheRangeIsRefused(BadKey bad, McpSession session, SharedSeed shared, ApplicationContext context) {
+        Args call = callOf(session, bad.write(), shared.data()).with(KEY, bad.key());
 
         ToolError error = session.failed(bad.write().tool(), call);
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(error.issues()).containsExactly(new ToolError.Issue(KEY, "must be 1..128 characters", List.of()));
-        before.assertUnchanged(session, scenario, seed, bad.write());
-        assertThat(Ledger.receipts(scenario, bad.key())).isZero();
+        assertThat(Ledger.receipts(context, bad.key())).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0831")
@@ -138,8 +140,9 @@ class OperationKeyTest {
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
     @DisplayName("OPK-002: each keyed write tool takes an operationKey of exactly 128 characters, and the same call sent again "
             + "under it answers as the first did and writes nothing more: no history row, no receipt")
-    void aCallSentAgainUnderItsKeyIsWrittenOnce(WriteCase write, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void aCallSentAgainUnderItsKeyIsWrittenOnce(WriteCase write, McpSession session, ApplicationContext context) {
+        Scenario scenario = Scenario.withOwnActors(context);
+        Seed seed = Seed.onDemand(session, scenario);
         String key = keyOf(128);
         Args call = callOf(session, write, seed).with(KEY, key);
 
@@ -482,16 +485,13 @@ class OperationKeyTest {
     @MethodSource("removedArguments")
     @DisplayName("OPK-006: request_id, batch_request_id and author_id (each alone, next to a valid operationKey) are "
             + "refused as UNKNOWN_ARGUMENT by every write tool and by ledger_whoami, and nothing is written")
-    void aRemovedArgumentIsUnknown(Removed removed, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-        Before before = Before.of(session, scenario, seed, removed.write());
-        Args call = callOf(session, removed.write(), seed).with(removed.name(), UUID.randomUUID().toString());
+    void aRemovedArgumentIsUnknown(Removed removed, McpSession session, SharedSeed shared) {
+        Args call = callOf(session, removed.write(), shared.data()).with(removed.name(), UUID.randomUUID().toString());
 
         ToolError error = session.failed(removed.write().tool(), call);
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(error.issues()).containsExactly(new ToolError.Issue(removed.name(), UNKNOWN_ARGUMENT, List.of()));
-        before.assertUnchanged(session, scenario, seed, removed.write());
     }
 
     // ---------------------------------------------------------------------------------------------- OPK-007
@@ -501,11 +501,9 @@ class OperationKeyTest {
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
     @DisplayName("OPK-007: a write with request_id only (no operationKey) is VALIDATION_FAILED, operationKey is required "
             + "and request_id is not a known argument, and writes nothing: a 1.x retry with the old key cannot cause a write")
-    void theOldKeyAloneIsRefused(WriteCase write, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-        Before before = Before.of(session, scenario, seed, write);
+    void theOldKeyAloneIsRefused(WriteCase write, McpSession session, SharedSeed shared, ApplicationContext context) {
         String oldKey = UUID.randomUUID().toString();
-        Args call = callOf(session, write, seed).without(KEY).with("request_id", oldKey);
+        Args call = callOf(session, write, shared.data()).without(KEY).with("request_id", oldKey);
 
         ToolError error = session.failed(write.tool(), call);
 
@@ -513,8 +511,7 @@ class OperationKeyTest {
         assertThat(error.issues()).containsExactlyInAnyOrder(
                 new ToolError.Issue("request_id", UNKNOWN_ARGUMENT, List.of()),
                 new ToolError.Issue(KEY, "is required", List.of()));
-        before.assertUnchanged(session, scenario, seed, write);
-        assertThat(Ledger.receipts(scenario, oldKey)).isZero();
+        assertThat(Ledger.receipts(context, oldKey)).isZero();
     }
 
     // ---------------------------------------------------------------------------------------------- OPK-008

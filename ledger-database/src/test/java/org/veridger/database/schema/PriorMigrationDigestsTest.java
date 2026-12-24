@@ -6,20 +6,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.mock;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import lombok.Getter;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -41,8 +49,9 @@ class PriorMigrationDigestsTest {
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
     private static final Sha256 ALL_ZEROS = Sha256.of("0".repeat(64));
 
-    private static final List<MigrationFile> PACKAGED = MigrationFile.load(
-            new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
+    /** The packaged files, read once: every verifier of the class loads them from here and not from the disk again. */
+    private static final ResourcePatternResolver PACKAGED_FILES = new HeldResources(SchemaProperties.DEFAULT_LOCATION);
+    private static final List<MigrationFile> PACKAGED = MigrationFile.load(PACKAGED_FILES, SchemaProperties.DEFAULT_LOCATION);
     private static final Map<Integer, MigrationFile> PACKAGED_BY_VERSION = PACKAGED.stream()
             .collect(Collectors.toUnmodifiableMap(MigrationFile::version, Function.identity()));
 
@@ -99,7 +108,7 @@ class PriorMigrationDigestsTest {
     }
 
     private static SchemaVerifier verifier(List<Row> rows) {
-        return new SchemaVerifier(new StubHistoryRepository(rows), new PathMatchingResourcePatternResolver(),
+        return new SchemaVerifier(new StubHistoryRepository(rows), PACKAGED_FILES,
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, SchemaProperties.DEFAULT_NAME),
                 GrantTemplate.packaged());
     }
@@ -225,6 +234,43 @@ class PriorMigrationDigestsTest {
                 .toList();
 
         verifier(rows).verify();
+    }
+
+    /** Answers the files of one location from memory, with their names. */
+    private static final class HeldResources extends PathMatchingResourcePatternResolver {
+
+        private final String pattern;
+        private final Resource[] files;
+
+        HeldResources(String location) {
+            this.pattern = location + "*";
+            try {
+                this.files = Arrays.stream(super.getResources(pattern)).filter(Resource::isReadable)
+                        .map(HeldResources::held).toArray(Resource[]::new);
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        }
+
+        private static Resource held(Resource file) {
+            try {
+                String name = file.getFilename();
+                return new ByteArrayResource(file.getContentAsByteArray()) {
+
+                    @Override
+                    public @Nullable String getFilename() {
+                        return name;
+                    }
+                };
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        }
+
+        @Override
+        public Resource[] getResources(String locationPattern) throws IOException {
+            return Objects.equals(locationPattern, pattern) ? files.clone() : super.getResources(locationPattern);
+        }
     }
 
     private static final class StubHistoryRepository extends SchemaHistoryRepository {

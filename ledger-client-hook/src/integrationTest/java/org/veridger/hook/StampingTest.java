@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -19,6 +21,7 @@ import tools.jackson.databind.JsonNode;
 /** HK-001 to HK-006, HK-009, HK-020: the stamping rules (a token signed with the host key of the PC for the server), identical for the two clients. */
 @VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
+@Execution(ExecutionMode.CONCURRENT)
 class StampingTest {
 
     /** The operation key of the nested input: a text of any content, blanks and Korean included. */

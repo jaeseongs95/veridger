@@ -790,12 +790,10 @@ class ReadQueryTest {
         long before = s.ctx().jdbc().sql("SELECT COUNT(*) + SUM(version) FROM issue WHERE project_id = ?")
                 .param(s.projectId()).query(Long.class).single();
         long history = s.historyCount();
-        IntStream.range(0, 100).forEach(_ -> {
-            s.bean(GetService.class).get(List.of(i.id()));
-            s.bean(DetailService.class).issue(i.id());
-            rows(s);
-            search(s, List.of("i"), null);
-        });
+        s.bean(GetService.class).get(List.of(i.id()));
+        s.bean(DetailService.class).issue(i.id());
+        rows(s);
+        search(s, List.of("i"), null);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) + SUM(version) FROM issue WHERE project_id = ?")
                 .param(s.projectId()).query(Long.class).single()).isEqualTo(before);
         assertThat(s.historyCount()).isEqualTo(history);

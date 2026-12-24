@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.support;
 
+import java.util.function.Function;
 import lombok.Getter;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.application.admin.GrantService;
@@ -32,22 +33,41 @@ public final class Scenario {
     private final String projectId;
     @Getter
     private final String code;
+    /** The authors that hold the grants of the scenario. */
+    @Getter
+    private final Actors actors;
 
+    /** A project whose grants the authors of the constants hold, as on every other project. */
     public Scenario(ApplicationContext context) {
+        this(context, _ -> Actors.COMMON);
+        grant(ISSUE_ONLY, "read", "issue");
+    }
+
+    /**
+     * A project with authors of its own: whatever they wrote, this scenario wrote ({@link Actors}). {@link #AUTHOR}, whom the reads
+     * that name no author are signed for, can read it.
+     */
+    public static Scenario withOwnActors(ApplicationContext context) {
+        Scenario scenario = new Scenario(context, Actors::of);
+        scenario.grant(AUTHOR, "read");
+        return scenario;
+    }
+
+    private Scenario(ApplicationContext context, Function<String, Actors> actorsOf) {
         this.context = context;
         int number = context.getBean(ProjectNumbers.class).next();
         this.projectId = "p" + number;
         this.code = "E2E" + number;
+        this.actors = actorsOf.apply(projectId);
         context.getBean(ProjectService.class).add(new ProjectCommand(projectId, code, "Project " + number),
                 TestOwners.OWNER);
         // the tests of other features complete items without verification records; the ones of the rule turn it on again
         context.getBean(VerificationRepository.class).setVerifyRequired(projectId, false);
-        grant(AUTHOR, "read", "issue", "spec", "task", "deliverable", "verify",
+        grant(actors.author(), "read", "issue", "spec", "task", "deliverable", "verify",
                 "test_sync", "test_upload", "test_scope");
-        grant(REVIEWER, "read", "deliverable", "verify");
-        grant(RULE_PROPOSER, "read", "rule_propose");
-        grant(RULE_PUBLISHER, "read", "rule_publish");
-        grant(ISSUE_ONLY, "read", "issue");
+        grant(actors.reviewer(), "read", "deliverable", "verify");
+        grant(actors.ruleProposer(), "read", "rule_propose");
+        grant(actors.rulePublisher(), "read", "rule_publish");
     }
 
     /** Turns on the rule that completions need a passing verification record (the default of a new project). */
@@ -56,8 +76,8 @@ public final class Scenario {
     }
 
     public void grant(String author, String... scopes) {
-        context.getBean(GrantService.class).grant(new GrantCommand(author, projectId, GrantSets.tokens(scopes), null, null),
-                TestOwners.OWNER);
+        context.getBean(GrantTurns.class).run(author, () -> context.getBean(GrantService.class)
+                .grant(new GrantCommand(author, projectId, GrantSets.tokens(scopes), null, null), TestOwners.OWNER));
     }
 
     public String actorWith(String label, String... scopes) {

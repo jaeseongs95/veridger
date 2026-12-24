@@ -22,7 +22,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.Isolated;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
@@ -37,6 +36,7 @@ import org.veridger.cli.attachment.CiUploadClient;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.CliExtension;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TransferTestServer.Reply;
@@ -52,7 +52,6 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
-@Isolated("sets the system property of the CI token that the upload client reads")
 class TestsScanCommandTest {
 
     private static final String JAVA = """
@@ -105,6 +104,13 @@ class TestsScanCommandTest {
         List<String> all = new ArrayList<>(List.of("tests-scan"));
         all.addAll(List.of(args));
         return cli.run(tmp.resolve("secrets"), null, output, all.toArray(String[]::new));
+    }
+
+    /** A further line, or one that is refused: it needs no start of the application of its own. */
+    private static Outcome run(OpenCli program, RecordingOutput output, String... args) {
+        List<String> all = new ArrayList<>(List.of("tests-scan"));
+        all.addAll(List.of(args));
+        return program.run(output, all.toArray(String[]::new));
     }
 
     private Path write(String relativePath, CharSequence content) throws IOException {
@@ -170,11 +176,11 @@ class TestsScanCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9923")
     @Test
     @DisplayName("TSCAN-02 --unnumbered lists every test without a number with its display name, kind and path, and writes nothing")
-    void unnumberedTests(Cli cli) throws Exception {
+    void unnumberedTests(OpenCli program) throws Exception {
         Path repo = sources();
         RecordingOutput output = new RecordingOutput();
 
-        assertThat(run(cli, output, repo.toString(), "--root=" + repo, "--unnumbered").exitCode()).isZero();
+        assertThat(run(program, output, repo.toString(), "--root=" + repo, "--unnumbered").exitCode()).isZero();
 
         assertThat(output.info()).isEqualTo("{\"files\":3,\"skippedLargeFiles\":0,\"tests\":5,\"unnumbered\":["
                 + "{\"name\":\"org.example.OrderTest.creates()\",\"displayName\":\"Creates an order\",\"kind\":\"UNIT\","
@@ -185,26 +191,26 @@ class TestsScanCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9924")
     @Test
     @DisplayName("TSCAN-03 the suite is the framework when there is one; several need --suite to write, but not to look")
-    void theSuite(Cli cli) throws Exception {
+    void theSuite(OpenCli program) throws Exception {
         Path repo = sources();
         Path out = tmp.resolve("manifest.ndjson");
 
-        Outcome several = run(cli, new RecordingOutput(), repo.toString(), "--root=" + repo, "--out=" + out);
+        Outcome several = run(program, new RecordingOutput(), repo.toString(), "--root=" + repo, "--out=" + out);
         assertThat(several.code()).contains(ErrorCode.TESTS_SUITE_REQUIRED);
         assertThat(several.refusal().orElseThrow().arguments()).containsExactly("junit5, pytest, vitest");
         assertThat(out).doesNotExist();
         RecordingOutput preview = new RecordingOutput();
-        assertThat(run(cli, preview, repo.toString(), "--root=" + repo).exitCode()).isZero();
+        assertThat(run(program, preview, repo.toString(), "--root=" + repo).exitCode()).isZero();
         assertThat(mapper.readTree(preview.info()).has("suite")).isFalse();
-        assertThat(run(cli, new RecordingOutput(), repo.toString(), "--root=" + repo, "--suite=a/b").code())
+        assertThat(run(program, new RecordingOutput(), repo.toString(), "--root=" + repo, "--suite=a/b").code())
                 .contains(ErrorCode.TESTS_SUITE_INVALID);
 
-        assertThat(run(cli, new RecordingOutput(), repo.toString(), "--root=" + repo, "--lang=java", "--out=" + out).exitCode())
+        assertThat(run(program, new RecordingOutput(), repo.toString(), "--root=" + repo, "--lang=java", "--out=" + out).exitCode())
                 .isZero();
         assertThat(records(Files.readAllBytes(out)).getFirst()).isInstanceOfSatisfying(Header.class,
                 header -> assertThat(header.suite()).isEqualTo("junit5"));
         Path named = tmp.resolve("named.ndjson");
-        assertThat(run(cli, new RecordingOutput(), repo.toString(), "--root=" + repo, "--framework=spock", "--out=" + named)
+        assertThat(run(program, new RecordingOutput(), repo.toString(), "--root=" + repo, "--framework=spock", "--out=" + named)
                 .exitCode()).isZero();
         assertThat(records(Files.readAllBytes(named)).getFirst()).isInstanceOfSatisfying(Header.class,
                 header -> assertThat(header.suite()).isEqualTo("spock"));
@@ -214,14 +220,14 @@ class TestsScanCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9925")
     @Test
     @DisplayName("TSCAN-04 the problems of all languages are told at once, and nothing is written")
-    void everyProblemAtOnce(Cli cli) throws Exception {
+    void everyProblemAtOnce(OpenCli program) throws Exception {
         write("bad/ATest.java", "class ATest { @Test void a() {} }");
         write("bad/BTest.java", "@VeridgerKind(\"UNIT\") class BTest { @Test @VeridgerCase(\"SHOP-TC-INT-0001\") void b() {} }");
         write("bad/c.test.js", "test('c', () => {});");
         write("bad/test_d.py", "def test_d():\n    pass\n");
         Path out = tmp.resolve("manifest.ndjson");
 
-        Outcome refused = run(cli, new RecordingOutput(), tmp.resolve("bad").toString(), "--root=" + tmp.resolve("bad"),
+        Outcome refused = run(program, new RecordingOutput(), tmp.resolve("bad").toString(), "--root=" + tmp.resolve("bad"),
                 "--suite=shop", "--out=" + out);
 
         assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
@@ -234,11 +240,11 @@ class TestsScanCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9926")
     @Test
     @DisplayName("TSCAN-05 a number on a Java test and on a JS test is on two tests")
-    void oneNumberInTwoLanguages(Cli cli) throws Exception {
+    void oneNumberInTwoLanguages(OpenCli program) throws Exception {
         write("two/ATest.java", "@VeridgerKind(\"UNIT\") class ATest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0001\") void a() {} }");
         write("two/b.test.js", "veridgerKind('UNIT');\ntest('b', veridgerCase('SHOP-TC-UNIT-0001', () => {}));\n");
 
-        Outcome refused = run(cli, new RecordingOutput(), tmp.resolve("two").toString(), "--root=" + tmp.resolve("two"));
+        Outcome refused = run(program, new RecordingOutput(), tmp.resolve("two").toString(), "--root=" + tmp.resolve("two"));
 
         assertThat(refused.code()).contains(ErrorCode.TESTS_DECLARATIONS_REFUSED);
         assertThat(refused.refusal().orElseThrow().arguments().getFirst())
@@ -249,23 +255,23 @@ class TestsScanCommandTest {
     @Test
     @DisplayName("TSCAN-06 a source that is no UTF-8, too deep a folder and no test at all are refused; a file over 2 MiB is counted "
             + "and left out; a file outside the root has its name alone")
-    void filesThatCannotBeRead(Cli cli) throws Exception {
+    void filesThatCannotBeRead(OpenCli program) throws Exception {
         Path latin = write("latin/LatinTest.java", "");
         Files.write(latin, new byte[] {'c', 'l', 'a', 's', 's', ' ', 'X', (byte) 0xC3, (byte) 0x28, ' ', '{', '}'});
-        assertThat(run(cli, new RecordingOutput(), latin.toString()).failure()).isInstanceOfSatisfying(CliException.class, e -> {
+        assertThat(run(program, new RecordingOutput(), latin.toString()).failure()).isInstanceOfSatisfying(CliException.class, e -> {
             assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);
             assertThat(e.arguments().get(1)).isEqualTo("the bytes are not valid UTF-8");
             assertThat(e.getCause()).isInstanceOf(CharacterCodingException.class);
         });
         Path broken = write("latin/test_broken.py", "");
         Files.write(broken, new byte[] {(byte) 0xFF, (byte) 0xFE, (byte) 0x80});
-        assertThat(run(cli, new RecordingOutput(), broken.toString()).code()).contains(ErrorCode.TESTS_DECLARATIONS_REFUSED);
+        assertThat(run(program, new RecordingOutput(), broken.toString()).code()).contains(ErrorCode.TESTS_DECLARATIONS_REFUSED);
 
         write("deep/" + "d/".repeat(SourceFiles.MAX_WALK_DEPTH + 1) + "DeepTest.java", JAVA);
-        assertThat(run(cli, new RecordingOutput(), tmp.resolve("deep").toString()).code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(run(program, new RecordingOutput(), tmp.resolve("deep").toString()).code()).contains(ErrorCode.TESTS_FILE_INVALID);
 
         Path helper = write("none/Helper.java", "class Helper {}");
-        Outcome none = run(cli, new RecordingOutput(), helper.toString(), "--out=" + tmp.resolve("none.ndjson"));
+        Outcome none = run(program, new RecordingOutput(), helper.toString(), "--out=" + tmp.resolve("none.ndjson"));
         assertThat(none.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(none.refusal().orElseThrow().arguments().get(1)).isEqualTo("there is no test");
         assertThat(tmp.resolve("none.ndjson")).doesNotExist();
@@ -274,7 +280,7 @@ class TestsScanCommandTest {
         write("large/OrderTest.java", JAVA);
         Path out = tmp.resolve("large.ndjson");
         RecordingOutput output = new RecordingOutput();
-        assertThat(run(cli, output, tmp.resolve("large").toString(), "--root=" + tmp.resolve("none"), "--out=" + out).exitCode())
+        assertThat(run(program, output, tmp.resolve("large").toString(), "--root=" + tmp.resolve("none"), "--out=" + out).exitCode())
                 .isZero();
         assertThat(mapper.readTree(output.info()).path("skippedLargeFiles").asInt()).isEqualTo(1);
         assertThat(tests(out)).hasSize(2).extracting(TestLine::path).containsOnly("OrderTest.java");
@@ -283,37 +289,37 @@ class TestsScanCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9928")
     @Test
     @DisplayName("TSCAN-07 unknown options, unsafe paths and outputs that exist are usage errors")
-    void usageErrors(Cli cli) throws Exception {
+    void usageErrors(OpenCli program) throws Exception {
         String repo = sources().toString();
         Path existing = write("existing.ndjson", "keep");
 
         for (String operand : List.of("\\\\evil\\share\\a.java", "/\\evil\\share\\a.java", "//evil/share/a.java", "bad\0path.py", "x",
                 "1:notdrive.py", "C:rel.py", "C:", tmp.resolve("missing").toString())) {
-            assertThat(run(cli, new RecordingOutput(), operand).code()).as(operand).contains(ErrorCode.TESTS_NO_FILES);
+            assertThat(run(program, new RecordingOutput(), operand).code()).as(operand).contains(ErrorCode.TESTS_NO_FILES);
         }
         for (String out : List.of(existing.toString(), tmp.resolve("CON.ndjson").toString(), tmp.resolve("NUL .ndjson").toString(),
                 tmp.resolve("LPT1.").toString(), "C:drive-relative.ndjson", tmp.getRoot().toString(),
                 tmp.resolve("missing/out.ndjson").toString())) {
-            Outcome refused = run(cli, new RecordingOutput(), repo, "--out=" + out);
+            Outcome refused = run(program, new RecordingOutput(), repo, "--out=" + out);
             assertThat(refused.code()).as(out).contains(ErrorCode.TESTS_OUT_INVALID);
             assertThat(refused.exitCode()).as(out).isEqualTo(ExitStatus.USAGE.code());
         }
         assertThat(existing).hasContent("keep");
-        assertThat(run(cli, new RecordingOutput(), repo, "--framework=bad space").code())
+        assertThat(run(program, new RecordingOutput(), repo, "--framework=bad space").code())
                 .contains(ErrorCode.TESTS_FRAMEWORK_INVALID);
         for (String option : List.of("--lang=rust", "--exclude=[unclosed", "--default-kind=UNIT", "--project=P1",
                 "--root=" + existing, "--root=" + tmp.resolve("missing"))) {
-            assertThat(run(cli, new RecordingOutput(), repo, option).exitCode()).as(option).isEqualTo(ExitStatus.USAGE.code());
+            assertThat(run(program, new RecordingOutput(), repo, option).exitCode()).as(option).isEqualTo(ExitStatus.USAGE.code());
         }
-        assertThat(run(cli, new RecordingOutput(), repo, "--ci", "--project=P1", "--operation-key=k", "--url=http://example.test")
+        assertThat(run(program, new RecordingOutput(), repo, "--ci", "--project=P1", "--operation-key=k", "--url=http://example.test")
                 .exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(run(cli, new RecordingOutput()).exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(program, new RecordingOutput()).exitCode()).isEqualTo(ExitStatus.USAGE.code());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9929")
     @Test
     @DisplayName("TSCAN-08 a folder link is never followed: not in an operand, the root, the output or the token file, and a walk leaves it out")
-    void folderLinksAreNotFollowed(Cli cli) throws Exception {
+    void folderLinksAreNotFollowed(OpenCli program) throws Exception {
         write("inside/OrderTest.java", JAVA);
         write("outside/sub/SecretTest.java", JAVA.replace("OrderTest", "SecretTest"));
         Path outside = tmp.resolve("outside");
@@ -323,24 +329,24 @@ class TestsScanCommandTest {
         DirectoryLinks.createDirectoryLink(inside.resolve("linked"), outside);
 
         for (Path operand : List.of(link, link.resolve("sub"), link.resolve("sub/SecretTest.java"))) {
-            assertThat(run(cli, new RecordingOutput(), operand.toString()).code()).as("%s", operand)
+            assertThat(run(program, new RecordingOutput(), operand.toString()).code()).as("%s", operand)
                     .contains(ErrorCode.TESTS_NO_FILES);
         }
         for (Path out : List.of(link.resolve("escaped.ndjson"), link.resolve("sub/escaped.ndjson"))) {
-            assertThat(run(cli, new RecordingOutput(), inside.toString(), "--out=" + out).code()).as("%s", out)
+            assertThat(run(program, new RecordingOutput(), inside.toString(), "--out=" + out).code()).as("%s", out)
                     .contains(ErrorCode.TESTS_OUT_INVALID);
             assertThat(out).doesNotExist();
         }
         for (Path root : List.of(link, link.resolve("sub"))) {
-            assertThat(run(cli, new RecordingOutput(), inside.toString(), "--root=" + root).exitCode()).as("%s", root)
+            assertThat(run(program, new RecordingOutput(), inside.toString(), "--root=" + root).exitCode()).as("%s", root)
                     .isEqualTo(ExitStatus.USAGE.code());
         }
-        assertThat(run(cli, new RecordingOutput(), inside.toString(), "--ci", "--project=P", "--oidc", "--operation-key=k",
+        assertThat(run(program, new RecordingOutput(), inside.toString(), "--ci", "--project=P", "--oidc", "--operation-key=k",
                 "--url=https://example.test", "--oidc-token-file=" + link.resolve("sub/tok.jwt")).exitCode())
                 .isEqualTo(ExitStatus.USAGE.code());
 
         Path out = tmp.resolve("walked.ndjson");
-        assertThat(run(cli, new RecordingOutput(), inside.toString(), "--root=" + inside, "--out=" + out).exitCode()).isZero();
+        assertThat(run(program, new RecordingOutput(), inside.toString(), "--root=" + inside, "--out=" + out).exitCode()).isZero();
         assertThat(tests(out)).extracting(TestLine::path).containsOnly("OrderTest.java");
     }
 
@@ -353,34 +359,25 @@ class TestsScanCommandTest {
         Path out = tmp.resolve("persisted.ndjson");
         String token = "ci-token-of-the-scan-test";
         String ticket = "signed-upload-ticket.sig";
-        String before = System.getProperty(CiUploadClient.CI_TOKEN_PROP);
-        System.setProperty(CiUploadClient.CI_TOKEN_PROP, token);
-        try {
-            for (List<String> extra : List.of(List.<String>of(), List.of("--out=" + out))) {
-                CiSyncServer sync = new CiSyncServer(mapper, token, ticket);
-                try (TransferTestServer server = TransferTestServer.start(sync::answer)) {
-                    List<String> args = new ArrayList<>(List.of(repo.toString(), "--root=" + repo, "--suite=shop", "--ci",
-                            "--project=DEMO", "--milestone=1.0.0", "--url=" + server.url(), "--operation-key=scan-run-1"));
-                    args.addAll(extra);
-                    RecordingOutput output = new RecordingOutput();
+        Cli inCi = cli.withEnvironment(Map.of(CiUploadClient.CI_TOKEN_PROP, token));
+        for (List<String> extra : List.of(List.<String>of(), List.of("--out=" + out))) {
+            CiSyncServer sync = new CiSyncServer(mapper, token, ticket);
+            try (TransferTestServer server = TransferTestServer.start(sync::answer)) {
+                List<String> args = new ArrayList<>(List.of(repo.toString(), "--root=" + repo, "--suite=shop", "--ci",
+                        "--project=DEMO", "--milestone=1.0.0", "--url=" + server.url(), "--operation-key=scan-run-1"));
+                args.addAll(extra);
+                RecordingOutput output = new RecordingOutput();
 
-                    assertThat(run(cli, output, args.toArray(String[]::new)).exitCode()).isZero();
+                assertThat(run(inCi, output, args.toArray(String[]::new)).exitCode()).isZero();
 
-                    assertThat(output.info()).contains("\"synced\":true").doesNotContain(token).doesNotContain(ticket);
-                    assertThat(sync.declaredFormat).isEqualTo("MANIFEST_NDJSON");
-                    assertThat(sync.seenPaths).containsExactly("POST /api/ci/tests/ingest", "GET /tests/ingest-chunk",
-                            "POST /tests/ingest-chunk", "POST /api/ci/tests/sync");
-                    assertThat(records(sync.uploadedBytes.toByteArray())).hasSize(6);
-                    if (!extra.isEmpty()) {
-                        assertThat(sync.uploadedBytes.toByteArray()).isEqualTo(Files.readAllBytes(out));
-                    }
+                assertThat(output.info()).contains("\"synced\":true").doesNotContain(token).doesNotContain(ticket);
+                assertThat(sync.declaredFormat).isEqualTo("MANIFEST_NDJSON");
+                assertThat(sync.seenPaths).containsExactly("POST /api/ci/tests/ingest", "GET /tests/ingest-chunk",
+                        "POST /tests/ingest-chunk", "POST /api/ci/tests/sync");
+                assertThat(records(sync.uploadedBytes.toByteArray())).hasSize(6);
+                if (!extra.isEmpty()) {
+                    assertThat(sync.uploadedBytes.toByteArray()).isEqualTo(Files.readAllBytes(out));
                 }
-            }
-        } finally {
-            if (before == null) {
-                System.clearProperty(CiUploadClient.CI_TOKEN_PROP);
-            } else {
-                System.setProperty(CiUploadClient.CI_TOKEN_PROP, before);
             }
         }
     }

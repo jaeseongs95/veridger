@@ -1,3 +1,5 @@
+import org.veridger.gradle.ConcurrentClasses
+
 plugins {
     // the tests use the test PostgreSQL instance
     id("veridger.database-tests")
@@ -89,6 +91,11 @@ tasks.withType<Test>().configureEach {
     // enabled; the executable jar allows it with its manifest, while a test JVM receives the flag explicitly.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     systemProperty("ledger.test.project-version", project.version.toString())
+}
+
+tasks.named<Test>("processTest") {
+    // Each class waits for a headless browser of its own.
+    ConcurrentClasses.fixed(this, 3)
 }
 
 tasks.named<Test>("integrationTest") {

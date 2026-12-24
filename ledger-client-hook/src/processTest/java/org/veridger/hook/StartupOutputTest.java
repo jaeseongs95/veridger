@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -24,6 +26,7 @@ import tools.jackson.databind.JsonNode;
  */
 @VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
+@Execution(ExecutionMode.CONCURRENT)
 class StartupOutputTest {
 
     /**
@@ -41,10 +44,10 @@ class StartupOutputTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1393")
     @ParameterizedTest
+    @OneResident
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-050 real main (changed in 14.2.1: a blank input is answered by the light client alone, HK-008 and HEI-07): a call that the resident program answers with nothing to change gives on stdout the pass-through answer of the host and not one byte more (Claude {} and its line feed, Codex and Antigravity nothing), nothing on stderr, exit 0, for each host")
     void onlyTheAnswerOfAPassThroughCall(HostScenario host, HookJar jar) throws IOException {
-        jar.prepareResident();
         Run run = jar.run(passThrough(host), host.client().argument());
         assertThat(run.out()).as("stdout").isEqualTo(passThroughAnswer(host));
         assertThat(run.stderr()).as("stderr bytes").isEmpty();
@@ -53,10 +56,10 @@ class StartupOutputTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1394")
     @ParameterizedTest
+    @OneResident
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-050 real main: a stamped answer on stdout is one JSON document and its line feed, from the first byte to the last")
     void stdoutIsTheAnswerAlone(HostScenario host, HookJar jar) throws IOException {
-        jar.prepareResident();
         JsonNode input = Json.of("{\"note\":\"startup\"}");
         Run run = jar.run(host.event(host.toolName("issue_save"), input), host.client().argument());
         assertThat(run.stderr()).as("stderr bytes").isEmpty();

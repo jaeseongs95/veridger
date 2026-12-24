@@ -12,7 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -33,13 +32,9 @@ import org.veridger.database.repository.SchemaPlacementRepository;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.database.schema.SchemaProperties;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.veridger.database.support.Databases;
-import org.veridger.database.support.LedgerDatabaseExtension;
-import org.veridger.testing.database.TestDatabase;
-import org.veridger.testing.database.TestSchema;
+import org.veridger.database.support.SchemaCopy;
 import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.TestDatabases;
 import org.springframework.core.io.ClassPathResource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -52,7 +47,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * change the history is {@code DmlAccountTest}.
  */
 @VeridgerKind("INT")
-@ExtendWith(LedgerDatabaseExtension.class)
 class GrantTemplateTest {
 
     private static final Pattern STATEMENT = Pattern.compile(
@@ -183,29 +177,24 @@ class GrantTemplateTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0293")
     @Test
     @DisplayName("INS-010 applying the template a second time changes nothing; an account that does not exist is an InfrastructureException SCHEMA_GRANT_FAILED with its cause and no SQL in it")
-    void ins010_theGrantsCanBeAppliedAgain(Databases databases) throws SQLException {
+    void ins010_theGrantsCanBeAppliedAgain() throws SQLException {
         // the owner account cannot create a login: the account is the application account of the tests, and everything it
-        // may do exists only in the schema of this test (it goes with the drop of the schema)
-        TestDatabase database = databases.database();
-        TestSchema schema = databases.newSchema();
-        SchemaProperties named = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true,
-                schema.name());
-        TestSchemaServices.migrator(schema.dataSource(), named, Clock.systemUTC()).migrate();
-        String account = database.settings().appUser();
-        schema.allowUsage(account);
-        GrantApplier applier = TestSchemaServices.grants(schema.dataSource());
+        // may do exists only in the database of this test (it goes with the drop of the database)
+        try (SchemaCopy schema = SchemaCopy.latest()) {
+            String account = TestDatabases.shared().settings().appUser();
+            GrantApplier applier = TestSchemaServices.grants(schema.dataSource());
 
-        applier.apply(account);
-        applier.apply(account);
+            applier.apply(account);
+            applier.apply(account);
 
-        DataSource app = TestDatabase.scoped(database.appPool(), schema.name());
-        try (Connection c = app.getConnection(); Statement s = c.createStatement()) {
-            s.execute("SELECT COUNT(*) FROM issue");
+            try (Connection c = schema.app().getConnection(); Statement s = c.createStatement()) {
+                s.execute("SELECT COUNT(*) FROM issue");
+            }
+            assertThatThrownBy(() -> applier.apply("NO_SUCH_ACCOUNT"))
+                    .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_GRANT_FAILED);
+                        assertThat(e.args()).as("no SQL and no account in the failure").isEmpty();
+                    }).hasCauseInstanceOf(org.springframework.dao.DataAccessException.class);
         }
-        assertThatThrownBy(() -> applier.apply("NO_SUCH_ACCOUNT"))
-                .isInstanceOfSatisfying(InfrastructureException.class, e -> {
-                    assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_GRANT_FAILED);
-                    assertThat(e.args()).as("no SQL and no account in the failure").isEmpty();
-                }).hasCauseInstanceOf(org.springframework.dao.DataAccessException.class);
     }
 }

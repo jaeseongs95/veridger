@@ -17,6 +17,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TestLedgerDatabase;
 
@@ -56,7 +57,6 @@ class OAuthOffWritesNothingTest {
     void ownerCommandsWriteNothingOfOAuth(Cli cli) {
         try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
             JdbcClient jdbc = JdbcClient.create(database.dataSource());
-            Cli runner = cli.withDatabase(database.dataSource()).asProcessUser("ops");
             Map<String, Long> untouched = new TreeMap<>();
             OAUTH_TABLES.forEach(table -> untouched.put(table, 0L));
             untouched.put("OAUTH_SIGNING_KEY", 0L);
@@ -71,10 +71,12 @@ class OAuthOffWritesNothingTest {
                     new String[] {"revoke", "claude:off-author", "off"},
                     new String[] {"oauth-client-list"},
                     new String[] {"oauth-grant-list"});
-            int step = 0;
-            for (String[] command : commands) {
-                assertThat(runner.run(tmp.resolve("s" + step++), null, new RecordingOutput(), command).exitCode())
-                        .as(String.join(" ", command)).isZero();
+            try (OpenCli program = cli.withDatabase(database.dataSource()).asProcessUser("ops")
+                    .open(tmp.resolve("secrets"), null, new RecordingOutput(), "codes")) {
+                for (String[] command : commands) {
+                    assertThat(program.run(new RecordingOutput(), command).exitCode())
+                            .as(String.join(" ", command)).isZero();
+                }
             }
             assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single())
                     .as("the commands did write their own audit rows").isGreaterThanOrEqualTo(3);

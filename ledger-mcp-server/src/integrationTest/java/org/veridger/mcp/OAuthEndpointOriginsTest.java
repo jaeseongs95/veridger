@@ -9,6 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -23,6 +24,7 @@ import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
+import org.veridger.mcp.support.SharedResources;
 
 /**
  * The browser rules of the OAuth endpoints when an origin is configured ({@code ledger.mcp.allowed-origins}, the setting
@@ -38,6 +40,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
     "ledger.mcp.oauth.public-url=http://127.0.0.1:8765/mcp",
     "ledger.mcp.oauth.authorization-url=http://127.0.0.1:8766/oauth/authorize"
 })
+@ResourceLock(SharedResources.SERVER_START)
 class OAuthEndpointOriginsTest {
 
     private static final String OTHER_ORIGIN = "https://other.example";

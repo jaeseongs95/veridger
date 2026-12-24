@@ -23,6 +23,7 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
+import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs.CodeRow;
 
@@ -146,12 +147,12 @@ class WriteSchemaTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0579")
     @Test
     @DisplayName("E-16 / MCW-014: sending VERIFIED to ledger_transition is VALIDATION_FAILED naming the allowed states")
-    void transitionRefusesVerified(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void transitionRefusesVerified(McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
         List<String> allowed = input(session, "ledger_transition").properties().get("to").allowed();
 
         ToolError error = session.failed("ledger_transition",
-                Calls.Transition.of("issue", seed.resolved(), 2, "VERIFIED", Scenario.REVIEWER));
+                Calls.Transition.of("issue", seed.resolved(), 2, "VERIFIED", seed.actors().reviewer()));
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(error.issues()).containsExactly(new ToolError.Issue("to", "unknown value VERIFIED", allowed));

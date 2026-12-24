@@ -22,6 +22,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.error.ToolError;
@@ -49,6 +50,7 @@ import tools.jackson.core.type.TypeReference;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@Isolated("compares every file of the server that the test classes share")
 class AttachmentToolsTest {
 
     private static final int CHUNK = AttachmentProperties.CHUNK_BYTES;

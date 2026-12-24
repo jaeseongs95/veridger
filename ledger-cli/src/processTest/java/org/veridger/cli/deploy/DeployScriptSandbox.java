@@ -4,9 +4,10 @@ package org.veridger.cli.deploy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -141,8 +142,7 @@ final class DeployScriptSandbox {
         temporary = Files.createDirectories(root.resolve("temporary"));
         served = Files.createDirectories(root.resolve("served"));
         requests = root.resolve("requests");
-        fakeJar = root.resolve("fake.jar");
-        buildFakeJar();
+        fakeJar = Files.write(root.resolve("fake.jar"), FakeJar.BYTES);
     }
 
     /** The folder of the test in which a script makes its private folder, unless it {@linkplain #stagesInWindowsFolder does not}. */
@@ -369,18 +369,42 @@ final class DeployScriptSandbox {
         return names;
     }
 
-    private void buildFakeJar() throws IOException {
-        Path source = Files.writeString(root.resolve("FakeJar.java"), FAKE_JAR_SOURCE, StandardCharsets.UTF_8);
-        int status = Objects.requireNonNull(ToolProvider.getSystemJavaCompiler(), "tests require a JDK with javac")
-                .run(null, null, null, "-d", root.toString(), source.toString());
-        assertThat(status).as("the fake JAR compiles").isZero();
-        Manifest manifest = new Manifest();
-        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
-        manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, "FakeJar");
-        try (OutputStream out = Files.newOutputStream(fakeJar); JarOutputStream jar = new JarOutputStream(out, manifest)) {
-            jar.putNextEntry(new JarEntry("FakeJar.class"));
-            jar.write(Files.readAllBytes(root.resolve("FakeJar.class")));
-            jar.closeEntry();
+    /** The fake JAR, which is the same in every sandbox, so the tests of one JVM compile it once. */
+    private static final class FakeJar {
+
+        private static final byte[] BYTES = build();
+
+        private static byte[] build() {
+            try {
+                Path folder = Files.createTempDirectory("fake-jar");
+                try {
+                    return build(folder);
+                } finally {
+                    for (String file : List.of("FakeJar.java", "FakeJar.class")) {
+                        Files.deleteIfExists(folder.resolve(file));
+                    }
+                    Files.delete(folder);
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        private static byte[] build(Path folder) throws IOException {
+            Path source = Files.writeString(folder.resolve("FakeJar.java"), FAKE_JAR_SOURCE, StandardCharsets.UTF_8);
+            int status = Objects.requireNonNull(ToolProvider.getSystemJavaCompiler(), "tests require a JDK with javac")
+                    .run(null, null, null, "-d", folder.toString(), source.toString());
+            assertThat(status).as("the fake JAR compiles").isZero();
+            Manifest manifest = new Manifest();
+            manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+            manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, "FakeJar");
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            try (JarOutputStream jar = new JarOutputStream(bytes, manifest)) {
+                jar.putNextEntry(new JarEntry("FakeJar.class"));
+                jar.write(Files.readAllBytes(folder.resolve("FakeJar.class")));
+                jar.closeEntry();
+            }
+            return bytes.toByteArray();
         }
     }
 }

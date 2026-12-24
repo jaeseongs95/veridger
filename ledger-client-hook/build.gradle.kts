@@ -1,4 +1,5 @@
 import org.springframework.boot.gradle.tasks.aot.ProcessAot
+import org.veridger.gradle.ConcurrentClasses
 
 // The resident program of the client hook: one executable Spring Boot jar, ledger-hook-resident.jar, started by the light
 // client (module ledger-hook-client, ledger-client-hook.jar) with `java -jar ledger-hook-resident.jar start <state-folder> <build>`.
@@ -201,7 +202,7 @@ tasks.withType<Test>().configureEach {
 }
 
 // The tests that read the built jars and the staged plugins, or start them as processes.
-tasks.withType<Test>().matching { it.name == "integrationTest" || it.name == "processTest" }.configureEach {
+tasks.withType<Test>().matching { it.name in setOf("integrationTest", "processTest", "timedProcessTest") }.configureEach {
     dependsOn(tasks.bootJar, stageClientPlugins)
     // What the tests read besides their class path, so that a change of it runs them again: the jar, the staged plugin
     // directories, the manifests of the clients, and an optional older JDK on the machine.
@@ -225,11 +226,16 @@ tasks.withType<Test>().matching { it.name == "integrationTest" || it.name == "pr
     systemProperty("ledger.deploy.dir", rootProject.layout.projectDirectory.dir("deploy").asFile.absolutePath)
 }
 
+tasks.named<Test>("integrationTest") {
+    // Thousands of small calls, each with a working folder, a key store and a clock of its own: four threads compute them.
+    ConcurrentClasses.fixed(this, 4)
+}
 tasks.named<Test>("processTest") {
-    // The tests start real Java processes (four at once): keep the process tests in one JVM even when -Pledger.test.forks>1 is
-    // passed, so that its test classes do not compete with each other for the processor.
-    maxParallelForks = 1
-    // Not cached: the tests start the real jar as processes, whose results depend on the machine they run on (the JDK, the
-    // file system, the installers), inputs that Gradle cannot see. An unchanged run may still be up to date.
+    // The tests wait for the real Java processes that they start.
+    ConcurrentClasses.fixed(this, 3)
+}
+// Not cached: the tests start the real jar as processes, whose results depend on the machine they run on (the JDK, the file system,
+// the installers), inputs that Gradle cannot see. An unchanged run may still be up to date.
+tasks.withType<Test>().matching { it.name in setOf("processTest", "timedProcessTest") }.configureEach {
     outputs.doNotCacheIf("the tests start real java processes") { true }
 }

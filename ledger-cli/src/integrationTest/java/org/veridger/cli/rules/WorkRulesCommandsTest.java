@@ -26,6 +26,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
@@ -51,31 +52,35 @@ class WorkRulesCommandsTest {
     Path tmp;
 
     private TestLedgerDatabase database;
+    /** Started with the project that every test works on; the test runs its lines in it. */
+    private OpenCli program;
 
     @BeforeEach
-    void migrate() {
+    void open(Cli cli) {
         database = TestLedgerDatabase.migrated();
+        program = cli.withDatabase(database.dataSource()).asProcessUser(USER)
+                .open(tmp.resolve("secrets"), null, new RecordingOutput(), "project-add", "p1", "P1", "Project One");
     }
 
     @AfterEach
     void close() {
+        program.close();
         database.close();
     }
 
-    private Outcome run(Cli cli, RecordingOutput output, String... args) {
-        return cli.withDatabase(database.dataSource()).asProcessUser(USER)
-                .run(tmp.resolve("secrets"), null, output, args);
+    private Outcome run(RecordingOutput output, String... args) {
+        return program.run(output, args);
     }
 
-    private Outcome run(Cli cli, String... args) {
-        return run(cli, new RecordingOutput(), args);
+    private Outcome run(String... args) {
+        return run(new RecordingOutput(), args);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9299")
     @Test
     @DisplayName("Work rules CLI import, dry-run, publish (delegated=0, revive), deterministic export, --check exit 0/3, lang detection, NOFOLLOW and foreign-file guard")
-    void importPublishExportCheckAndSafetyGuards(Cli cli) throws IOException {
-        assertThat(run(cli, "project-add", "p1", "P1", "Project One").exitCode()).isZero();
+    void importPublishExportCheckAndSafetyGuards() throws IOException {
+        assertThat(database.jdbc().sql("SELECT id FROM project").query(String.class).list()).containsExactly("p1");
 
         // AC4: rules-import creates ADD drafts (origin NULL, draft_rev bumped, rules_rev still 0)
         Path sourceMd = tmp.resolve("guide.md");
@@ -84,13 +89,13 @@ class WorkRulesCommandsTest {
                 StandardCharsets.UTF_8);
 
         RecordingOutput dryImportOut = new RecordingOutput();
-        assertThat(run(cli, dryImportOut, "rules-import", "--set=P1", "--from=" + sourceMd, "--dry-run").exitCode())
+        assertThat(run(dryImportOut, "rules-import", "--set=P1", "--from=" + sourceMd, "--dry-run").exitCode())
                 .isZero();
         assertThat(database.jdbc().sql("SELECT rule_id FROM work_rule_draft WHERE set_code = 'P1'")
                 .query().listOfRows()).isEmpty();
 
         RecordingOutput importOut = new RecordingOutput();
-        assertThat(run(cli, importOut, "rules-import", "--set=P1", "--from=" + sourceMd).exitCode()).isZero();
+        assertThat(run(importOut, "rules-import", "--set=P1", "--from=" + sourceMd).exitCode()).isZero();
         List<Map<String, @Nullable Object>> drafts = database.jdbc().sql(
                 "SELECT rule_id, set_code, action, level, origin_author, origin_proposal_id FROM work_rule_draft "
                         + "WHERE set_code = 'P1' ORDER BY sort_order").query().listOfRows();
@@ -111,22 +116,22 @@ class WorkRulesCommandsTest {
         byte[] big = new byte[RulesImportCommand.MAX_IMPORT_BYTES + 1];
         Arrays.fill(big, (byte) 'a');
         Files.write(tooLarge, big);
-        Outcome largeRes = run(cli, "rules-import", "--set=P1", "--from=" + tooLarge);
+        Outcome largeRes = run("rules-import", "--set=P1", "--from=" + tooLarge);
         assertThat(largeRes.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(largeRes.code()).contains(ErrorCode.RULES_FILE_INVALID);
 
         Path badUtf8 = tmp.resolve("bad-utf8.md");
         Files.write(badUtf8, new byte[] { (byte) 0xFF, (byte) 0xFE, (byte) 0x80 });
-        Outcome utf8Res = run(cli, "rules-import", "--set=P1", "--from=" + badUtf8);
+        Outcome utf8Res = run("rules-import", "--set=P1", "--from=" + badUtf8);
         assertThat(utf8Res.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(utf8Res.code()).contains(ErrorCode.RULES_FILE_INVALID);
 
         // AC7: rules-publish --dry-run commits nothing; real publish commits rev 1 with delegated=0 and owner actor (AC8)
-        assertThat(run(cli, "rules-publish", "--set=P1", "--dry-run").exitCode()).isZero();
+        assertThat(run("rules-publish", "--set=P1", "--dry-run").exitCode()).isZero();
         assertThat(database.jdbc().sql("SELECT rev_no FROM work_rule_rev WHERE set_code = 'P1'")
                 .query().listOfRows()).isEmpty();
 
-        Outcome pub1 = run(cli, "rules-publish", "--set=P1", "--reason=Initial publish from CLI");
+        Outcome pub1 = run("rules-publish", "--set=P1", "--reason=Initial publish from CLI");
         assertThat(pub1.exitCode()).isZero();
         Map<String, @Nullable Object> rev1 = database.jdbc().sql(
                 "SELECT rev_no, published_by, delegated FROM work_rule_rev WHERE set_code = 'P1'").query().singleRow();
@@ -136,7 +141,7 @@ class WorkRulesCommandsTest {
 
         // AC1/AC2: rules-export produces identical bytes on repeat and matches WorkRuleMarkdown renderer byte-for-byte
         Path exportedEn = tmp.resolve("RULES_EN.md");
-        Outcome exp1 = run(cli, "rules-export", "--project=p1", "--out=" + exportedEn);
+        Outcome exp1 = run("rules-export", "--project=p1", "--out=" + exportedEn);
         assertThat(exp1.exitCode()).isZero();
         byte[] bytes1 = Files.readAllBytes(exportedEn);
         assertThat(WorkRuleMarkdown.hasHeader(bytes1)).isTrue();
@@ -167,16 +172,16 @@ class WorkRulesCommandsTest {
                 WorkRuleMarkdown.LANG_EN);
         assertThat(bytes1).isEqualTo(directBytes);
 
-        assertThat(run(cli, "rules-export", "--project=p1", "--out=" + exportedEn).exitCode()).isZero();
+        assertThat(run("rules-export", "--project=p1", "--out=" + exportedEn).exitCode()).isZero();
         assertThat(Files.readAllBytes(exportedEn)).isEqualTo(bytes1);
 
         // --check passes (exit 0)
-        assertThat(run(cli, "rules-export", "--project=p1", "--out=" + exportedEn, "--check").exitCode()).isZero();
+        assertThat(run("rules-export", "--project=p1", "--out=" + exportedEn, "--check").exitCode()).isZero();
 
         // AC2: --lang=ko export checked without --lang reads header lang=ko and exits 0
         Path exportedKo = tmp.resolve("RULES_KO.md");
-        assertThat(run(cli, "rules-export", "--project=p1", "--out=" + exportedKo, "--lang=ko").exitCode()).isZero();
-        assertThat(run(cli, "rules-export", "--project=p1", "--out=" + exportedKo, "--check").exitCode()).isZero();
+        assertThat(run("rules-export", "--project=p1", "--out=" + exportedKo, "--lang=ko").exitCode()).isZero();
+        assertThat(run("rules-export", "--project=p1", "--out=" + exportedKo, "--check").exitCode()).isZero();
 
         String originalEn = Files.readString(exportedEn, StandardCharsets.UTF_8);
         // With an intact header, --check fails with exit 3 (OPERATOR_STEP) for one changed character of a body, and for bodies
@@ -185,35 +190,35 @@ class WorkRulesCommandsTest {
                 originalEn.replace("\n> ", "\n"))) {
             assertThat(changed).isNotEqualTo(originalEn);
             Files.writeString(exportedEn, changed, StandardCharsets.UTF_8);
-            Outcome drift = run(cli, "rules-export", "--project=p1", "--out=" + exportedEn, "--check");
+            Outcome drift = run("rules-export", "--project=p1", "--out=" + exportedEn, "--check");
             assertThat(drift.exitCode()).isEqualTo(ExitStatus.OPERATOR_STEP.code());
             assertThat(drift.code()).contains(ErrorCode.RULES_EXPORT_DRIFT);
         }
 
         // Missing file fails --check with exit 3
-        Outcome driftMissing = run(cli, "rules-export", "--project=p1",
+        Outcome driftMissing = run("rules-export", "--project=p1",
                 "--out=" + tmp.resolve("missing.md"), "--check");
         assertThat(driftMissing.exitCode()).isEqualTo(ExitStatus.OPERATOR_STEP.code());
 
         // AC3: foreign file without header refused without --force, allowed with --force
         Path foreign = tmp.resolve("custom.md");
         Files.writeString(foreign, "# Hand-written instructions\n", StandardCharsets.UTF_8);
-        Outcome foreignRefused = run(cli, "rules-export", "--project=p1", "--out=" + foreign);
+        Outcome foreignRefused = run("rules-export", "--project=p1", "--out=" + foreign);
         assertThat(foreignRefused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(foreignRefused.code()).contains(ErrorCode.RULES_EXPORT_FOREIGN_FILE);
-        assertThat(run(cli, "rules-export", "--project=p1", "--out=" + foreign, "--force").exitCode()).isZero();
+        assertThat(run("rules-export", "--project=p1", "--out=" + foreign, "--force").exitCode()).isZero();
 
         // AC3: directory link / junction ancestor refused on both export and import
         Path realDir = Files.createDirectories(tmp.resolve("real-dir"));
         Path linkDir = tmp.resolve("link-dir");
         DirectoryLinks.createDirectoryLink(linkDir, realDir);
-        Outcome exportLink = run(cli, "rules-export", "--project=p1", "--out=" + linkDir.resolve("out.md"));
+        Outcome exportLink = run("rules-export", "--project=p1", "--out=" + linkDir.resolve("out.md"));
         assertThat(exportLink.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(exportLink.code()).contains(ErrorCode.RULES_FILE_INVALID);
 
         Path realImportFile = realDir.resolve("in.md");
         Files.writeString(realImportFile, "- MUST test link guard.\n", StandardCharsets.UTF_8);
-        Outcome importLink = run(cli, "rules-import", "--set=P1", "--from=" + linkDir.resolve("in.md"));
+        Outcome importLink = run("rules-import", "--set=P1", "--from=" + linkDir.resolve("in.md"));
         assertThat(importLink.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(importLink.code()).contains(ErrorCode.RULES_FILE_INVALID);
 
@@ -223,62 +228,62 @@ class WorkRulesCommandsTest {
                 + "sort_order, title, body, phases, version) VALUES (?, 'P1', ?, 'RETIRE', 'MUST', 'ALL', 'SECURITY', "
                 + "10, 't', 'b', 'GENERAL', 0)").params(firstRuleId, firstRuleId).update();
         database.jdbc().sql("UPDATE work_rule_set SET draft_rev = draft_rev + 1 WHERE set_code = 'P1'").update();
-        assertThat(run(cli, "rules-publish", "--set=P1", "--reason=Retire first rule").exitCode()).isZero();
+        assertThat(run("rules-publish", "--set=P1", "--reason=Retire first rule").exitCode()).isZero();
 
         database.jdbc().sql("INSERT INTO work_rule_draft (rule_id, set_code, ref_rule_id, action, level, role, kind_code, "
                 + "sort_order, title, body, phases, version) VALUES (?, 'P1', ?, 'CHANGE', 'MUST', 'ALL', 'SECURITY', "
                 + "10, 'Revived rule', 'Revived body', 'GENERAL', 0)").params(firstRuleId, firstRuleId).update();
         database.jdbc().sql("UPDATE work_rule_set SET draft_rev = draft_rev + 1 WHERE set_code = 'P1'").update();
-        assertThat(run(cli, "rules-publish", "--set=P1", "--reason=Revive retired rule").exitCode()).isZero();
+        assertThat(run("rules-publish", "--set=P1", "--reason=Revive retired rule").exitCode()).isZero();
 
         Map<String, @Nullable Object> revived = database.jdbc().sql(
                 "SELECT ver_no, state FROM work_rule WHERE rule_id = ?").param(firstRuleId).query().singleRow();
         assertThat(((Number) Objects.requireNonNull(revived.get("ver_no"))).longValue()).isEqualTo(2L);
         assertThat(revived.get("state")).isEqualTo("ACTIVE");
 
-        Outcome staleKo = run(cli, "rules-export", "--project=p1", "--out=" + exportedKo, "--check");
+        Outcome staleKo = run("rules-export", "--project=p1", "--out=" + exportedKo, "--check");
         assertThat(staleKo.exitCode()).isEqualTo(ExitStatus.OPERATOR_STEP.code());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9300")
     @Test
     @DisplayName("Shared rule-set lifecycle and --confirm guard for all-projects toggle and global publish")
-    void sharedRuleSetAndConfirmGuard(Cli cli) throws IOException {
-        assertThat(run(cli, "project-add", "p1", "P1", "Project One").exitCode()).isZero();
-        assertThat(run(cli, "project-add", "p2", "P2", "Project Two").exitCode()).isZero();
+    void sharedRuleSetAndConfirmGuard() throws IOException {
+        assertThat(database.jdbc().sql("SELECT id FROM project").query(String.class).list()).containsExactly("p1");
+        assertThat(run("project-add", "p2", "P2", "Project Two").exitCode()).isZero();
 
-        assertThat(run(cli, "rule-set", "add", "CORP", "--name=Corporate Policy").exitCode()).isZero();
-        assertThat(run(cli, "rule-set", "rename", "CORP", "--name=Corporate Standards").exitCode()).isZero();
+        assertThat(run("rule-set", "add", "CORP", "--name=Corporate Policy").exitCode()).isZero();
+        assertThat(run("rule-set", "rename", "CORP", "--name=Corporate Standards").exitCode()).isZero();
         RecordingOutput listOut = new RecordingOutput();
-        assertThat(run(cli, listOut, "rule-set", "list").exitCode()).isZero();
+        assertThat(run(listOut, "rule-set", "list").exitCode()).isZero();
         assertThat(listOut.info()).contains("CORP").contains("Corporate Standards");
 
-        assertThat(run(cli, "rule-set", "link", "CORP", "--project=p1", "--order=10").exitCode()).isZero();
-        assertThat(run(cli, "rule-set", "unlink", "CORP", "--project=p1").exitCode()).isZero();
+        assertThat(run("rule-set", "link", "CORP", "--project=p1", "--order=10").exitCode()).isZero();
+        assertThat(run("rule-set", "unlink", "CORP", "--project=p1").exitCode()).isZero();
 
         // all-projects without --confirm or with wrong --confirm is refused (USAGE)
-        Outcome noConfirm = run(cli, "rule-set", "all-projects", "CORP", "--on");
+        Outcome noConfirm = run("rule-set", "all-projects", "CORP", "--on");
         assertThat(noConfirm.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(noConfirm.code()).contains(ErrorCode.RULES_CONFIRM_REQUIRED);
 
-        Outcome wrongConfirm = run(cli, "rule-set", "all-projects", "CORP", "--on", "--confirm=OTHER");
+        Outcome wrongConfirm = run("rule-set", "all-projects", "CORP", "--on", "--confirm=OTHER");
         assertThat(wrongConfirm.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(wrongConfirm.code()).contains(ErrorCode.RULES_CONFIRM_REQUIRED);
 
         // Matching --confirm succeeds
-        assertThat(run(cli, "rule-set", "all-projects", "CORP", "--on", "--confirm=CORP",
+        assertThat(run("rule-set", "all-projects", "CORP", "--on", "--confirm=CORP",
                 "--reason=Apply corporate standards globally").exitCode()).isZero();
 
         // Import rule into global set CORP; publish without --confirm refused, with --confirm=CORP succeeds
         Path corpMd = tmp.resolve("corp.md");
         Files.writeString(corpMd, "# Process\n- MUST follow global standard.\n", StandardCharsets.UTF_8);
-        assertThat(run(cli, "rules-import", "--set=CORP", "--from=" + corpMd).exitCode()).isZero();
+        assertThat(run("rules-import", "--set=CORP", "--from=" + corpMd).exitCode()).isZero();
 
-        Outcome globalNoConfirm = run(cli, "rules-publish", "--set=CORP", "--reason=Global publish");
+        Outcome globalNoConfirm = run("rules-publish", "--set=CORP", "--reason=Global publish");
         assertThat(globalNoConfirm.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(globalNoConfirm.code()).contains(ErrorCode.RULES_CONFIRM_REQUIRED);
 
-        assertThat(run(cli, "rules-publish", "--set=CORP", "--reason=Global publish", "--confirm=CORP").exitCode())
+        assertThat(run("rules-publish", "--set=CORP", "--reason=Global publish", "--confirm=CORP").exitCode())
                 .isZero();
 
         // Both p1 and p2 advanced to rules_rev=1
@@ -296,8 +301,8 @@ class WorkRulesCommandsTest {
         assertThat(audits).allSatisfy(r -> assertThat(r.get("actor")).isEqualTo("cli:" + USER));
 
         // Disable all-projects then retire set
-        assertThat(run(cli, "rule-set", "all-projects", "CORP", "--off", "--confirm=CORP",
+        assertThat(run("rule-set", "all-projects", "CORP", "--off", "--confirm=CORP",
                 "--reason=Disable global").exitCode()).isZero();
-        assertThat(run(cli, "rule-set", "retire", "CORP").exitCode()).isZero();
+        assertThat(run("rule-set", "retire", "CORP").exitCode()).isZero();
     }
 }

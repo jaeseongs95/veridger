@@ -10,7 +10,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -22,27 +21,17 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.transaction.TransactionManager;
-import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
-import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.database.repository.MigrationDataCheckRepository;
-import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaPlacementRepository;
-import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.schema.GrantTemplate;
-import org.veridger.database.schema.MigrationFile;
-import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Parallel;
@@ -101,34 +90,32 @@ class SchemaPlacementTest {
                 """).param("schema", schema).param("account", account).query((rs, _) -> rs.getString(1)).list());
     }
 
-    private static int applyShippedV56InPublic(ClonedDatabase db) {
-        return applyShippedInPublic(db, RELEASE_17_0_2_VERSION);
-    }
-
-    /** Applies the shipped files up to {@code last} in the schema {@code public}, as the releases before 18.0 did by default. */
-    private static int applyShippedInPublic(ClonedDatabase db, int last) {
-        DataSource publicDs = new SchemaDataSource(db.owner(), "public");
-        SqlBuilder sqlBuilder = new SqlBuilder(publicDs);
-        SchemaHistoryRepository history = TestSchemaServices.history(publicDs);
-        ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(publicDs, history,
-                new MigrationDataCheckRepository(JdbcClient.create(publicDs), sqlBuilder),
-                TestSchemaServices.historyMilestoneFill(publicDs), TestSchemaServices.testTagFill(publicDs)));
-        proxy.setProxyTargetClass(true);
-        TransactionManager transactions = new DataSourceTransactionManager(publicDs);
-        proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
-        SchemaFileApplier applier = (SchemaFileApplier) proxy.getProxy(SchemaPlacementTest.class.getClassLoader());
-
-        history.createTable();
-        List<MigrationFile> files = MigrationFile.load(new PathMatchingResourcePatternResolver(),
-                SchemaProperties.DEFAULT_LOCATION);
-        int applied = 0;
-        for (MigrationFile file : files) {
-            if (file.version() <= last) {
-                applier.apply(file, 1, T0.truncatedTo(ChronoUnit.MICROS));
-                applied++;
-            }
+    /**
+     * A database that the shipped files up to {@code last} made in the schema {@code public}, as the releases before 18.0 did by
+     * default: a copy of the template of that version with its tables moved there.
+     */
+    private static ClonedDatabase installationInPublic(int last) {
+        ClonedDatabase db = TestDatabases.shared().newDatabaseAt(last);
+        try {
+            JdbcClient.create(db.owner()).sql("""
+                    DO $$
+                    DECLARE
+                      tab RECORD;
+                    BEGIN
+                      FOR tab IN SELECT tablename FROM pg_tables WHERE schemaname = 'ledger'
+                      LOOP
+                        EXECUTE format('ALTER TABLE ledger.%I SET SCHEMA public', tab.tablename);
+                      END LOOP;
+                      DROP SCHEMA ledger;
+                      EXECUTE format('ALTER DATABASE %I RESET search_path', current_database());
+                    END
+                    $$
+                    """).update();
+            return db;
+        } catch (RuntimeException failure) {
+            db.close();
+            throw failure;
         }
-        return applied;
     }
 
     private static void grantExistingPublicTables(JdbcClient ownerJdbc, String account) {
@@ -202,8 +189,7 @@ class SchemaPlacementTest {
     @Test
     @DisplayName("a database in public that is not on the upgrade path is refused and keeps its tables in public, its rows and its default schema, so the earlier release that the refusal names still finds it")
     void aRefusedDatabaseInPublicIsNotMoved() {
-        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
-            applyShippedInPublic(db, RELEASE_17_0_2_VERSION - 1);
+        try (ClonedDatabase db = installationInPublic(RELEASE_17_0_2_VERSION - 1)) {
             JdbcClient publicJdbc = publicJdbc(db);
             seedLegacyProject(publicJdbc);
             JdbcClient ownerJdbc = JdbcClient.create(db.owner());
@@ -226,8 +212,7 @@ class SchemaPlacementTest {
     @Test
     @DisplayName("a database of 17.0.2 in public whose test cases do not all have their number is refused before anything is changed: its tables stay in public with their constraints and rows, and no schema and no default schema are made")
     void aDatabaseInPublicWithAnUnfinishedNumberingIsNotMoved() {
-        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
-            applyShippedV56InPublic(db);
+        try (ClonedDatabase db = installationInPublic(RELEASE_17_0_2_VERSION)) {
             JdbcClient publicJdbc = publicJdbc(db);
             seedLegacyProject(publicJdbc);
             // the check as 17.0.2 made it with the table; migrate drops it before the first file of this release
@@ -318,11 +303,11 @@ class SchemaPlacementTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9568")
     @Test
     void upgradingPublicV56InstallationMovesTablesDataAndGrantsToLedger() {
-        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+        try (ClonedDatabase db = installationInPublic(RELEASE_17_0_2_VERSION)) {
             JdbcClient ownerJdbc = JdbcClient.create(db.owner());
             String appUser = TestDatabases.shared().settings().appUser();
-            int v56Count = applyShippedV56InPublic(db);
-            assertThat(v56Count).isEqualTo(RELEASE_17_0_2_VERSION);
+            assertThat(publicJdbc(db).sql("SELECT COUNT(*) FROM schema_history").query(Integer.class).single())
+                    .isEqualTo(RELEASE_17_0_2_VERSION);
             seedLegacyProject(publicJdbc(db));
             grantExistingPublicTables(ownerJdbc, appUser);
             Set<String> publicTablesBefore = new TreeSet<>(tablesIn(ownerJdbc, "public"));
@@ -354,8 +339,7 @@ class SchemaPlacementTest {
     @Test
     @DisplayName("an installation of 17.0.2 whose database and tables belong to a role that the migrating account only inherits is upgraded with its rows")
     void upgradesTablesOfARoleThatTheAccountInherits() {
-        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
-            applyShippedV56InPublic(db);
+        try (ClonedDatabase db = installationInPublic(RELEASE_17_0_2_VERSION)) {
             seedLegacyProject(publicJdbc(db));
             JdbcClient ownerJdbc = JdbcClient.create(db.owner());
             // as an installation has it whose owner is a role without login: pg_database_owner makes that role the owner of public
@@ -385,9 +369,8 @@ class SchemaPlacementTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9569")
     @Test
     void failureWhileMovingTablesRollsEverythingBackToPublic() {
-        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+        try (ClonedDatabase db = installationInPublic(RELEASE_17_0_2_VERSION)) {
             JdbcClient ownerJdbc = JdbcClient.create(db.owner());
-            applyShippedV56InPublic(db);
             seedLegacyProject(publicJdbc(db));
             Set<String> publicTablesBefore = new TreeSet<>(tablesIn(ownerJdbc, "public"));
             assertThat(publicTablesBefore).contains("adr", "project", "schema_history");
@@ -431,9 +414,8 @@ class SchemaPlacementTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9804")
     @Test
     void namedCustomSchemaDoesNotMovePublicInstallation() {
-        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+        try (ClonedDatabase db = installationInPublic(RELEASE_17_0_2_VERSION)) {
             JdbcClient ownerJdbc = JdbcClient.create(db.owner());
-            applyShippedV56InPublic(db);
             seedLegacyProject(publicJdbc(db));
             Set<String> publicTablesBefore = new TreeSet<>(tablesIn(ownerJdbc, "public"));
 

@@ -27,6 +27,7 @@ import org.veridger.cli.UsageException;
 import org.veridger.cli.attachment.TestUploadClient;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
@@ -206,7 +207,7 @@ class TestsCliCommandsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9316")
     @Test
-    void testsUploadSyncAndStatusRejectInvalidOperandsOptionsAndManifestContent(Cli cli) throws Exception {
+    void testsUploadSyncAndStatusRejectInvalidOperandsOptionsAndManifestContent(Cli cli, OpenCli program) throws Exception {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
                 "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"><properties>"
                         + "<property name=\"veridger.case_id\" value=\"ACME-TC-UNIT-0001\"/></properties></testcase></testsuite>",
@@ -219,20 +220,20 @@ class TestsCliCommandsBoundaryTest {
         Path emptyManifest = Files.writeString(tmp.resolve("empty-manifest.ndjson"), HEADER, StandardCharsets.UTF_8);
 
         // tests-upload non-CI operand errors: missing mode, send with 0 files, send with 2 files.
-        assertThat(cli.run(tmp.resolve("s1"), null, new RecordingOutput(), "tests-upload").code())
+        assertThat(program.run(new RecordingOutput(), "tests-upload").code())
                 .contains(ErrorCode.MISSING_ARGUMENT);
-        assertThat(cli.run(tmp.resolve("s2"), null, new RecordingOutput(), "tests-upload", "send", "--staging=x").code())
+        assertThat(program.run(new RecordingOutput(), "tests-upload", "send", "--staging=x").code())
                 .contains(ErrorCode.MISSING_ARGUMENT);
-        assertThat(cli.run(tmp.resolve("s3"), null, new RecordingOutput(), "tests-upload", "send",
+        assertThat(program.run(new RecordingOutput(), "tests-upload", "send",
                 xml.toString(), emptyXml.toString(), "--staging=x").code())
                 .contains(ErrorCode.TOO_MANY_ARGUMENTS);
 
         // tests-upload plan with single XML + --out merges to --out; empty XML merge fails with NO_RESULTS.
         Path mergedSingle = tmp.resolve("merged-single.ndjson");
-        assertThat(cli.run(tmp.resolve("s4"), null, new RecordingOutput(), "tests-upload", "plan",
+        assertThat(program.run(new RecordingOutput(), "tests-upload", "plan",
                 xml.toString(), "--out=" + mergedSingle).exitCode()).isZero();
         assertThat(mergedSingle).exists();
-        Outcome emptyMerge = cli.run(tmp.resolve("s5"), null, new RecordingOutput(), "tests-upload", "plan",
+        Outcome emptyMerge = program.run(new RecordingOutput(), "tests-upload", "plan",
                 emptyXml.toString(), "--out=" + tmp.resolve("empty-out.ndjson"));
         assertThat(emptyMerge.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(emptyMerge.refusal().orElseThrow().arguments())
@@ -242,13 +243,12 @@ class TestsCliCommandsBoundaryTest {
         // tests-upload --ci validation errors: --sync + (--run-key | --environment | --out),
         // --sync with XML (WRONG_FORMAT), --sync with result line (NOT_MANIFEST), --sync with empty header (NO_CASES),
         // --sync with missing file (UNREADABLE), and --ci single file with --out.
-        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(401, "{\"code\":\"DENIED\"}"))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(401, "{\"code\":\"DENIED\"}"));
+                OpenCli inCi = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok")).open(tmp.resolve("secrets"))) {
             String url = "--url=" + server.url();
             for (String conflictingOpt : List.of("--run-key=rk", "--environment=ci", "--out=" + tmp.resolve("o.ndjson"))) {
-                Outcome badSync = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
-                        .run(tmp.resolve("s-sync"), null, new RecordingOutput(),
-                                "tests-upload", "--ci", "--sync", xml.toString(), "--project=demo", conflictingOpt, url,
-                                "--operation-key=sync-run-1");
+                Outcome badSync = inCi.run(new RecordingOutput(), "tests-upload", "--ci", "--sync", xml.toString(),
+                        "--project=demo", conflictingOpt, url, "--operation-key=sync-run-1");
                 assertThat(badSync.exitCode()).isEqualTo(ExitStatus.USAGE.code());
                 assertThat(badSync.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
             }
@@ -258,10 +258,8 @@ class TestsCliCommandsBoundaryTest {
                     emptyManifest, List.of("there is no test", "0"),
                     tmp.resolve("does-not-exist.ndjson"), List.of("the file cannot be read", "0"));
             for (Map.Entry<Path, List<String>> entry : expectedProblems.entrySet()) {
-                Outcome bad = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
-                        .run(tmp.resolve("s-badm"), null, new RecordingOutput(),
-                                "tests-upload", "--ci", "--sync", entry.getKey().toString(), "--project=demo", url,
-                                "--operation-key=sync-run-2");
+                Outcome bad = inCi.run(new RecordingOutput(), "tests-upload", "--ci", "--sync", entry.getKey().toString(),
+                        "--project=demo", url, "--operation-key=sync-run-2");
                 assertThat(bad.code()).contains(ErrorCode.TESTS_FILE_INVALID);
                 assertThat(bad.refusal().orElseThrow().arguments()).containsExactly(entry.getKey().toString(),
                         entry.getValue().getFirst(), entry.getValue().getLast());
@@ -269,33 +267,31 @@ class TestsCliCommandsBoundaryTest {
 
             // --ci with single XML and explicit --out merges to --out before upload attempt (401 -> ATTACHMENTS_TRANSFER_FAILED).
             Path ciOut = tmp.resolve("ci-out.ndjson");
-            Outcome ciWithOut = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
-                    .run(tmp.resolve("s-out"), null, new RecordingOutput(),
-                            "tests-upload", "--ci", xml.toString(), "--project=demo", "--out=" + ciOut, url,
-                            "--operation-key=ci-run-1");
+            Outcome ciWithOut = inCi.run(new RecordingOutput(), "tests-upload", "--ci", xml.toString(), "--project=demo",
+                    "--out=" + ciOut, url, "--operation-key=ci-run-1");
             assertThat(ciOut).exists();
             assertThat(ciWithOut.code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
         }
 
         // tests-sync operand/option/unreadable boundaries.
-        assertThat(cli.run(tmp.resolve("sy1"), null, new RecordingOutput(), "tests-sync").code())
+        assertThat(program.run(new RecordingOutput(), "tests-sync").code())
                 .contains(ErrorCode.MISSING_ARGUMENT);
-        assertThat(cli.run(tmp.resolve("sy2"), null, new RecordingOutput(), "tests-sync", "plan").code())
+        assertThat(program.run(new RecordingOutput(), "tests-sync", "plan").code())
                 .contains(ErrorCode.MISSING_ARGUMENT);
-        assertThat(cli.run(tmp.resolve("sy3"), null, new RecordingOutput(), "tests-sync", "plan",
+        assertThat(program.run(new RecordingOutput(), "tests-sync", "plan",
                 xml.toString(), emptyXml.toString()).code())
                 .contains(ErrorCode.TOO_MANY_ARGUMENTS);
-        assertThat(cli.run(tmp.resolve("sy4"), null, new RecordingOutput(), "tests-sync", "plan",
+        assertThat(program.run(new RecordingOutput(), "tests-sync", "plan",
                 xml.toString(), "--url=http://127.0.0.1:8080").code())
                 .contains(ErrorCode.INVALID_OPTION_VALUE);
-        Outcome missingManifest = cli.run(tmp.resolve("sy5"), null, new RecordingOutput(), "tests-sync", "plan",
+        Outcome missingManifest = program.run(new RecordingOutput(), "tests-sync", "plan",
                 tmp.resolve("missing.ndjson").toString());
         assertThat(missingManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(missingManifest.refusal().orElseThrow().arguments())
                 .containsExactly(tmp.resolve("missing.ndjson").toString(), "the file cannot be read", "0");
 
         // tests-status rejects extra positional operands.
-        assertThat(cli.run(tmp.resolve("st1"), null, new RecordingOutput(), "tests-status", "unexpected").code())
+        assertThat(program.run(new RecordingOutput(), "tests-status", "unexpected").code())
                 .contains(ErrorCode.TOO_MANY_ARGUMENTS);
     }
 }
