@@ -48,6 +48,10 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     public static final String PROP_RESULTS_OUT = "veridger.results.out";
     public static final String ENV_RESULTS_OUT = "VERIDGER_RESULTS_OUT";
 
+    /** The folder in which each JVM of a run writes the files of its own; {@link VeridgerRunParts} joins them into the outputs. */
+    public static final String PROP_PARTS_DIR = "veridger.parts.dir";
+    public static final String ENV_PARTS_DIR = "VERIDGER_PARTS_DIR";
+
     public static final String PROP_PROJECT_ROOT = "veridger.project.root";
     public static final String ENV_PROJECT_ROOT = "VERIDGER_PROJECT_ROOT";
 
@@ -110,8 +114,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         /** The configuration that {@code settings} hold. */
         static Config from(Settings settings) {
             String root = setting(settings, PROP_PROJECT_ROOT, ENV_PROJECT_ROOT);
-            return new Config(setting(settings, PROP_MANIFEST_OUT, ENV_MANIFEST_OUT),
-                    setting(settings, PROP_RESULTS_OUT, ENV_RESULTS_OUT),
+            return new Config(manifestOut(settings), resultsOut(settings),
                     root == null ? null : projectRoot(root),
                     setting(settings, PROP_FRAMEWORK, ENV_FRAMEWORK),
                     setting(settings, PROP_SUITE, ENV_SUITE),
@@ -119,6 +122,21 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                     setting(settings, PROP_TOOL_NAME, ENV_TOOL_NAME),
                     setting(settings, PROP_TOOL_VERSION, ENV_TOOL_VERSION),
                     JUnitTests.parseSourceRoots(setting(settings, PROP_SOURCE_ROOTS, ENV_SOURCE_ROOTS)));
+        }
+
+        /** The file for the tests that this JVM writes, or null when none is asked for. */
+        private static @Nullable String manifestOut(Settings settings) {
+            return ownPart(settings, setting(settings, PROP_MANIFEST_OUT, ENV_MANIFEST_OUT), VeridgerRunParts.MANIFEST);
+        }
+
+        /** The file for the results that this JVM writes, or null when none is asked for. */
+        private static @Nullable String resultsOut(Settings settings) {
+            return ownPart(settings, setting(settings, PROP_RESULTS_OUT, ENV_RESULTS_OUT), VeridgerRunParts.RESULTS);
+        }
+
+        private static @Nullable String ownPart(Settings settings, @Nullable String output, String ending) {
+            String parts = setting(settings, PROP_PARTS_DIR, ENV_PARTS_DIR);
+            return output == null || parts == null ? output : VeridgerRunParts.ofThisJvm(parts, ending);
         }
 
         private static Path projectRoot(String root) {
@@ -213,10 +231,10 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             Config fixed = fixedConfig;
             String manifestOut = fixed != null
                     ? fixed.manifestOut()
-                    : Config.setting(settings, PROP_MANIFEST_OUT, ENV_MANIFEST_OUT);
+                    : Config.manifestOut(settings);
             String resultsOut = fixed != null
                     ? fixed.resultsOut()
-                    : Config.setting(settings, PROP_RESULTS_OUT, ENV_RESULTS_OUT);
+                    : Config.resultsOut(settings);
             FinishedPlan previous = finishedPlan.getAndSet(null);
             active = null;
             if (manifestOut == null && resultsOut == null) {
@@ -238,6 +256,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             }
             lastManifestOut = manifestOut;
             lastResultsOut = resultsOut;
+            markUnfinished();
             outcomesInCurrentPlan.clear();
             startNanosByUniqueId.clear();
             try {
@@ -410,6 +429,10 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                     System.err.println("[veridger-junit5-adapter] WARN: " + notice);
                 }
             }
+            String mark = unfinishedMark();
+            if (mark != null) {
+                SafeFileWriter.clearStaleOutput(mark);
+            }
         } catch (IllegalStateException refused) {
             clearOutputsOnFatal(refused);
             System.err.println("[veridger-junit5-adapter] FATAL: " + refused.getMessage());
@@ -419,6 +442,24 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             clearOutputsOnFatal(unwritten);
             System.err.println("[veridger-junit5-adapter] FATAL: failed to write NDJSON output: " + failed.getMessage());
             throw unwritten;
+        }
+    }
+
+    /** The mark that this JVM has not written its parts yet; null when the run has no parts folder. */
+    private @Nullable String unfinishedMark() {
+        String parts = fixedConfig != null ? null : Config.setting(settings, PROP_PARTS_DIR, ENV_PARTS_DIR);
+        return parts == null ? null : VeridgerRunParts.ofThisJvm(parts, VeridgerRunParts.UNFINISHED);
+    }
+
+    private void markUnfinished() {
+        String mark = unfinishedMark();
+        if (mark == null) {
+            return;
+        }
+        try {
+            SafeFileWriter.writeLinesAtomically(mark, List.of());
+        } catch (IOException failed) {
+            throw new UncheckedIOException("failed to write to the folder of the parts", failed);
         }
     }
 

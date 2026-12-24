@@ -142,6 +142,37 @@ class GradleScriptsDiscoveryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1623")
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("a task whose classes each run in a JVM of their own writes the results of all of them into its files, also when a "
+            + "test failed, and nothing of the run before stays")
+    void everyTestJvmOfATaskIsInItsFiles(Script script, @TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+        Files.writeString(project.resolve("build.gradle"), "test { maxParallelForks = 2; forkEvery = 1 }\n", StandardCharsets.UTF_8,
+                StandardOpenOption.APPEND);
+        for (int number = 11; number <= 13; number++) {
+            write(project.resolve("src/test/java/p/Part" + number + "Test.java"), "package p;\n" + IMPORTS
+                    + "@VeridgerKind(\"UNIT\") class Part" + number + "Test { @Test @VeridgerCase(\"SHOP-TC-UNIT-00" + number
+                    + "\") void part() { " + (number == 12 ? "throw new AssertionError(\"broken\");" : "") + " } }\n");
+        }
+
+        Result failing = build(project, script, scriptFile, adapterJar(), "test");
+
+        assertThat(failing.exit()).as("exit of the fixture build:%n%s", failing.log()).isNotZero();
+        for (String file : List.of("manifest.ndjson", "results.ndjson")) {
+            assertThat(caseIds(project.resolve(script.output("test", file)))).as(file).containsExactlyInAnyOrder(
+                    "SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0011", "SHOP-TC-UNIT-0012", "SHOP-TC-UNIT-0013");
+        }
+        assertThat(Files.readAllLines(project.resolve(script.output("test", "results.ndjson"))))
+                .filteredOn(line -> line.contains("\"FAIL\"")).singleElement().asString().contains("SHOP-TC-UNIT-0012");
+
+        Files.delete(project.resolve("src/test/java/p/Part12Test.java"));
+        run(project, script, scriptFile, "test");
+        assertThat(caseIds(project.resolve(script.output("test", "results.ndjson")))).containsExactlyInAnyOrder(
+                "SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0011", "SHOP-TC-UNIT-0013");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1595")
     @Test
     @DisplayName("the init script also takes a project that a lazily configured task of another project makes Gradle evaluate")
