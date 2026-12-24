@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -220,7 +221,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
             cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(project.value(), caseId, m.id(), false,
                     summary.publishSeq(), ctx.author().value(), now)));
             scopes.updateCaseInMilestone(project.value(), m.id(), created, tagCodes, true);
-            standings.refreshSummary(project.value(), m.id());
+            standings.recountCase(project.value(), m.id(), caseId, Map.of());
             linkedMilestoneIds.add(m.id());
             linkedMilestoneNames.add(m.name());
         }
@@ -344,6 +345,14 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
             milestonePin.pin(project.value(), lm.milestoneId());
         }
 
+        Map<String, Map<String, TestStanding>> countedBefore = new HashMap<>();
+        if (existing.state() != state) {
+            for (TestCaseRepository.CaseMilestone lm : activeLinked) {
+                countedBefore.put(lm.milestoneId(),
+                        standings.ofScope(project.value(), lm.milestoneId(), List.of(caseId), null));
+            }
+        }
+
         // Anti-Gaming hard refuse for non-console channels (Channel.AUTHOR / CI)
         if (!ctx.session().console() && selectorFieldsChanged) {
             milestones.requireAccepting(project.value(), TestMilestones.recordsTouched(linked, reactivating));
@@ -384,7 +393,8 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         }
         if (existing.state() != state) {
             for (TestCaseRepository.CaseMilestone lm : activeLinked) {
-                standings.refreshSummary(project.value(), lm.milestoneId());
+                standings.recountCase(project.value(), lm.milestoneId(), caseId,
+                        countedBefore.get(lm.milestoneId()));
             }
         }
 

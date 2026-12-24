@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -213,10 +214,44 @@ public class TestStandings {
     public TestTally refreshSummary(String project, String milestoneId) {
         TestRunRepository.Summary current = runs.ensureSummary(project, milestoneId);
         TestTally tally = TestTally.of(of(project, milestoneId, null).values());
-        runs.putSummary(new TestRunRepository.Summary(project, milestoneId, tally.members(), tally.met(),
-                tally.failed() + tally.errored() + tally.unstable(), tally.notRun() + tally.skipped(), tally.waived(),
-                current.publishSeq(), current.version()));
+        runs.putSummary(moved(new TestRunRepository.Summary(project, milestoneId, 0, 0, 0, 0, 0, current.publishSeq(),
+                current.version()), TestTally.EMPTY, tally));
         return tally;
+    }
+
+    /**
+     * Brings the summary row of a milestone up to date after one case changed: the row moves by what the case counted
+     * {@code before} ({@link #ofScope} of the case ahead of the change) and counts now, so no other case is read. The caller holds
+     * the row since before the change. Two rows are counted whole: one that was made empty for a milestone that had none
+     * (version 0), and the row of a milestone that takes no work, which a case may have left uncounted.
+     */
+    public void recountCase(String project, String milestoneId, String caseId, Map<String, TestStanding> before) {
+        TestRunRepository.Summary current = runs.ensureSummary(project, milestoneId);
+        if (current.version() == 0
+                || !milestones.findById(project, milestoneId).orElseThrow().status().acceptsWork()) {
+            refreshSummary(project, milestoneId);
+            return;
+        }
+        Map<String, TestStanding> after = ofScope(project, milestoneId, List.of(caseId), null);
+        if (!Objects.equals(before, after)) {
+            runs.putSummary(moved(current, TestTally.of(before.values()), TestTally.of(after.values())));
+        }
+    }
+
+    /** The summary without the cases of {@code out} and with those of {@code in}. */
+    private static TestRunRepository.Summary moved(TestRunRepository.Summary s, TestTally out, TestTally in) {
+        return new TestRunRepository.Summary(s.projectId(), s.milestoneId(), s.members() - out.members() + in.members(),
+                s.pass() - out.met() + in.met(), s.fail() - failing(out) + failing(in),
+                s.notRun() - withoutResult(out) + withoutResult(in), s.waived() - out.waived() + in.waived(), s.publishSeq(),
+                s.version());
+    }
+
+    private static int failing(TestTally tally) {
+        return tally.failed() + tally.errored() + tally.unstable();
+    }
+
+    private static int withoutResult(TestTally tally) {
+        return tally.notRun() + tally.skipped();
     }
 
     /** Refreshes stored milestone summaries for every milestone of {@code project} (e.g. when test_ci_gate changes). */

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -430,6 +431,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         TestRunRepository.Summary summary = testRuns.ensureSummary(project.value(), ms.id());
         milestonePin.pin(project.value(), ms.id());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Map<String, TestStanding> countedBefore = testStandings.ofScope(project.value(), ms.id(), List.of(kase.id()), null);
         if (remove) {
             Optional<TestCaseRepository.MilestoneLink> existingLink = testCases.findMilestoneLink(project.value(),
                     kase.id(), ms.id());
@@ -442,8 +444,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                             List.of(ms.name(), ms.status().name()));
                 }
                 if (!existingLink.orElseThrow().disabled()) {
-                    TestStanding standing = testStandings.ofScope(project.value(), ms.id(), List.of(kase.id()), null)
-                            .getOrDefault(kase.id(), TestStanding.NOT_RUN);
+                    TestStanding standing = countedBefore.getOrDefault(kase.id(), TestStanding.NOT_RUN);
                     if (attributes.of(project.value()).testGate()
                             && (!standing.satisfied()
                                     || testScopes.hasUnmetReturnedOwner(project.value(), ms.id(), kase.id()))) {
@@ -464,7 +465,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             testWaivers.expireStandingOfCase(project.value(), ms.id(), kase.id(), ctx.author().value(), now,
                     "unlinked from milestone");
             testScopes.removeCaseFromMilestone(project.value(), ms.id(), kase.id());
-            testStandings.refreshSummary(project.value(), ms.id());
+            testStandings.recountCase(project.value(), ms.id(), kase.id(), countedBefore);
         } else {
             if (!ms.status().acceptsWork()) {
                 throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
@@ -480,7 +481,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                     summary.publishSeq(), ctx.author().value(), now)));
             testScopes.updateCaseInMilestone(project.value(), ms.id(), kase,
                     testTags.codesOf(project.value(), kase.id()), true);
-            testStandings.refreshSummary(project.value(), ms.id());
+            testStandings.recountCase(project.value(), ms.id(), kase.id(), countedBefore);
         }
         ChangeSet changes = ChangeSet.empty().with("milestone", remove ? ms.name() : null, remove ? null : ms.name());
         HistoryWriter.Entry historyEntry = HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, kase.id(),

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -34,6 +35,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.Evidence;
@@ -149,12 +151,13 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
                 throw ValidationException.invalid("id", ValidationReason.TEST_WAIVER_CASE_INACTIVE, w.caseId());
             }
         }
+        Map<String, TestStanding> countedBefore = standings.ofScope(project.value(), w.milestoneId(), List.of(w.caseId()), null);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (!waivers.decide(w.id(), w.version(), new TestWaiverRepository.Decision(to, ctx.author().value(), now, d.reason()))) {
             long current = waivers.find(w.id()).map(TestWaiverRepository.Waiver::version).orElse(-1L);
             throw Rows.versionConflict(WAIVER, w.id(), d.expectedVersion(), current);
         }
-        standings.refreshSummary(project.value(), w.milestoneId());
+        standings.recountCase(project.value(), w.milestoneId(), w.caseId(), countedBefore);
         ChangeSet changes = ChangeSet.empty()
                 .with("waiver", null, w.id())
                 .with("waiver_state", TestWaiverState.REQUESTED.name(), to.name())

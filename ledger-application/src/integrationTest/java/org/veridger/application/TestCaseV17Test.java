@@ -64,6 +64,7 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestTally;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -723,5 +724,97 @@ class TestCaseV17Test {
 
         // while the case stays retired, the milestone neither counts it nor gets it back
         assertThat(save(s, change(s, id, version, null, List.of("U"))).state()).isEqualTo("RETIRED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10058")
+    @Test
+    @DisplayName("V17-09a: after a case is created, linked, unlinked, retired or reactivated and after a waiver is approved, the summary of each milestone holds what a count of all its cases gives")
+    void theSummaryAfterAChangeOfOneCaseIsTheCountOfAllCases(Scenario s) {
+        enable(s);
+        s.ensureMilestone(MS2);
+        for (String title : List.of("s::pass", "s::fail", "s::skip", "s::open")) {
+            TestRuns.newCase(s, title, MS1, MS2);
+            assertSummariesAreFullCounts(s);
+        }
+        pass(s, "s::pass");
+        TestRuns.publish(s, MS1, "FAIL", "s::fail");
+        TestRuns.publish(s, MS1, "SKIP", "s::skip");
+        TestRuns.publish(s, MS2, "PASS", "s::fail");
+
+        approvedWaiver(s, milestoneId(s, MS1), TestRuns.caseId(s, "s::open"));
+        assertSummariesAreFullCounts(s);
+
+        for (String title : List.of("s::pass", "s::fail", "s::skip", "s::open")) {
+            String id = TestRuns.caseId(s, title);
+            console(s, id, List.of(), "RETIRED");
+            assertSummariesAreFullCounts(s);
+            console(s, id, List.of(), "ACTIVE");
+            assertSummariesAreFullCounts(s);
+        }
+
+        pass(s, "s::pass");
+        String passed = TestRuns.caseId(s, "s::pass");
+        link(s, passed, milestoneId(s, MS1), true);
+        assertSummariesAreFullCounts(s);
+        link(s, passed, milestoneId(s, MS1), false);
+        assertSummariesAreFullCounts(s);
+        assertThat(summary(s, MS1).members()).isEqualTo(4);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10059")
+    @Test
+    @DisplayName("V17-09b: a change of one case moves the stored summary by that case alone; a summary that was never counted and a milestone that takes no work are counted whole")
+    void aChangeOfOneCaseMovesTheStoredSummary(Scenario s) {
+        enable(s);
+        TestRuns.newCase(s, "m::one", MS1);
+        TestRuns.newCase(s, "m::two", MS1);
+        String ms1Id = milestoneId(s, MS1);
+        String one = TestRuns.caseId(s, "m::one");
+
+        // counts that no count of the two cases gives: they stay but for the case that changes
+        s.ctx().jdbc().sql("UPDATE test_ms_summary SET member_count = 1002, not_run_count = 1002 WHERE project_id = ? "
+                + "AND milestone_id = ?").params(s.projectId(), ms1Id).update();
+        console(s, one, List.of(), "RETIRED");
+        assertThat(summary(s, MS1).members()).isEqualTo(1001);
+        console(s, one, List.of(), "ACTIVE");
+        assertThat(summary(s, MS1).members()).isEqualTo(1002);
+        link(s, one, ms1Id, true);
+        assertThat(summary(s, MS1).members()).isEqualTo(1001);
+        link(s, one, ms1Id, false);
+        assertThat(summary(s, MS1).members()).isEqualTo(1002);
+
+        // the row is missing: the empty one that is made for it holds no count yet
+        s.ctx().jdbc().sql("DELETE FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?")
+                .params(s.projectId(), ms1Id).update();
+        console(s, one, List.of(), "RETIRED");
+        assertThat(summary(s, MS1).members()).isEqualTo(1);
+
+        // the case leaves the closed milestone uncounted, so what is unlinked there counts the milestone again
+        console(s, one, List.of(), "ACTIVE");
+        s.bean(MilestoneService.class).changeStatus(s.projectId(), ms1Id, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        console(s, one, List.of(), "RETIRED");
+        assertThat(summary(s, MS1).members()).isEqualTo(2);
+        link(s, one, ms1Id, true);
+        assertThat(summary(s, MS1).members()).isEqualTo(1);
+    }
+
+    /** Links the case to the milestone in the console, or takes it out. */
+    private static void link(Scenario s, String caseId, String milestoneId, boolean remove) {
+        s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, caseId, milestoneId, remove, Scenario.uuid());
+    }
+
+    private static TestRunRepository.Summary summary(Scenario s, String milestone) {
+        return s.bean(TestRunRepository.class).summary(s.projectId(), milestoneId(s, milestone)).orElseThrow();
+    }
+
+    private static void assertSummariesAreFullCounts(Scenario s) {
+        for (String milestone : List.of(MS1, MS2)) {
+            TestTally all = TestTally.of(s.bean(TestStandings.class).of(s.projectId(), milestoneId(s, milestone)).values());
+            TestRunRepository.Summary stored = summary(s, milestone);
+            assertThat(List.of(stored.members(), stored.pass(), stored.fail(), stored.notRun(), stored.waived()))
+                    .as("members, met, failed, not run and waived of %s", milestone)
+                    .containsExactly(all.members(), all.met(), all.failed() + all.errored() + all.unstable(),
+                            all.notRun() + all.skipped(), all.waived());
+        }
     }
 }
