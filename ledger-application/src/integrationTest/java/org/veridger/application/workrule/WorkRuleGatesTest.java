@@ -10,6 +10,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
@@ -58,8 +60,8 @@ import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.OwnerAction;
-import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleText;
 import org.veridger.testing.TestOwners;
@@ -302,40 +304,44 @@ class WorkRuleGatesTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10067")
-    @Test
-    @DisplayName("work whose verification did not check a required rule is completed only by the owner, who gives a reason; the reason stays with the completion")
-    void onlyTheOwnerGoesPastAnUncheckedRule(Scenario s) {
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "TASK"})
+    @DisplayName("an issue or a task whose verification did not check a required rule is completed only by the owner, who gives a reason; the reason stays with the completion")
+    void onlyTheOwnerGoesPastAnUncheckedRule(HistoryEntity kind, Scenario s) {
         s.requireVerification();
         setEnforce(s, "CHECK");
         DraftItemView rule = addAndPublishRule(s, "MUST", List.of("BEFORE_COMPLETE"), "Check tests", "Verify full suite");
         ackBoth(s, s.bean(WorkRuleReadService.class), s.bean(WorkRuleWriteService.class));
-        SaveResult task = s.newTask("work with an unchecked rule");
+        String id = s.completable(kind);
         s.bean(RecordVerificationService.class).recordVerification(Scenario.AUTHOR, new RecordVerificationCommand(
-                Scenario.uuid(), s.projectId(), List.of(new TargetInput("task", task.id())), "checked in general",
+                Scenario.uuid(), s.projectId(), List.of(new TargetInput(kind.token(), id)), "checked in general",
                 List.of(new ItemInput("general check", "ran", "pass", "passed", "PASS", null)),
                 "PASS", Scenario.REASON, null, null, List.of()));
-        long version = s.task(task.id()).version();
+        String before = s.stateOf(kind, id);
+        String done = kind == HistoryEntity.ISSUE ? "RESOLVED" : "COMPLETED";
+        long version = kind == HistoryEntity.ISSUE ? s.issue(id).version() : s.task(id).version();
         String reason = "The release lead accepts it without the check";
 
         Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(
-                Scenario.uuid(), "task", task.id(), version, "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                Scenario.uuid(), kind.token(), id, version, done, Scenario.REASON, Scenario.EVIDENCE, null, null,
                 s.archivedAttachment(Scenario.AUTHOR), null, null, reason)), TransitionCode.RULES_UNCHECKED);
-        Expect.fails(() -> completeAsOwner(s, task.id(), version, null), TransitionCode.RULES_UNCHECKED);
-        assertThat(s.task(task.id()).version()).isEqualTo(version);
+        Expect.fails(() -> completeAsOwner(s, kind, id, version, done, null), TransitionCode.RULES_UNCHECKED);
+        assertThat(s.stateOf(kind, id)).isEqualTo(before);
 
-        completeAsOwner(s, task.id(), version, reason);
-        assertThat(s.task(task.id()).state()).isEqualTo(TaskState.COMPLETED);
-        assertThat(s.bean(WorkRuleReadRepository.class).waiversOfTarget(DeliverableTarget.TASK, task.id()))
+        completeAsOwner(s, kind, id, version, done, reason);
+        assertThat(s.stateOf(kind, id)).isEqualTo(done);
+        assertThat(s.bean(WorkRuleReadRepository.class).waiversOfTarget(DeliverableTarget.of(kind), id))
                 .singleElement().satisfies(w -> {
                     assertThat(w.reason()).isEqualTo(reason);
                     assertThat(w.missingRules()).contains(rule.ruleId());
                 });
         assertThat(s.bean(OwnerAuditRepository.class).findByActorOrderById(TestOwners.OWNER.value()))
-                .anyMatch(a -> a.operation() == OwnerAction.RULE_GATE_OVERRIDE && a.subject().contains(task.id()));
+                .anyMatch(a -> a.operation() == OwnerAction.RULE_GATE_OVERRIDE && a.subject().contains(id));
     }
 
-    private static void completeAsOwner(Scenario s, String task, long version, @Nullable String rulesWaiver) {
-        s.bean(ConsoleTransitionService.class).change(TestOwners.OWNER, Scenario.uuid(), "task", task, version,
-                "COMPLETED", Scenario.REASON, null, null, rulesWaiver);
+    private static void completeAsOwner(Scenario s, HistoryEntity kind, String id, long version, String done,
+            @Nullable String rulesWaiver) {
+        s.bean(ConsoleTransitionService.class).change(TestOwners.OWNER, Scenario.uuid(), kind.token(), id, version, done,
+                Scenario.REASON, null, null, rulesWaiver);
     }
 }

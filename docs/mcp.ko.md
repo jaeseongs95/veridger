@@ -300,8 +300,8 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 프로젝트의 적용 작업 규칙은 연결된 전체 프로젝트(`all-projects`) 세트, 공유 세트, 프로젝트 자체 세트를 합쳐 정규 SHA-256 다이제스트(`rules_sha256`)가 붙은 불변 개정(`rules_rev`)으로 관리합니다.
 
-- **전달과 조회.** `ledger_rules`를 `json` 또는 `markdown` 형식으로 호출합니다(선택 필터: `since_rev`, `phase` — `GENERAL`, `BEFORE_COMPLETE`, `BEFORE_REVIEW`, `BEFORE_RELEASE` — `role`, `include_text`). 프로젝트의 활성 `read` 권한을 가진 OAuth MCP 클라이언트는 리소스 템플릿 `veridger://projects/{id}/rules`(`text/markdown`)를 읽거나 프롬프트 `work_rules`를 호출할 수도 있습니다(정적 토큰 세션은 클라이언트 훅과 함께 `ledger_rules`를 사용합니다). 호출 세션이 아직 확인하지 않은 게시 규칙이 프로젝트에 있으면 쓰기 응답(멱등 재응답 포함)에 간결한 `rules_notice`가 함께 붙습니다.
-- **확인과 집행(`rules_enforce`).** 프로젝트마다 `rules_enforce`를 `NONE`, `ACK`, `CHECK` 중 하나로 정합니다.
+- **전달과 조회.** `ledger_rules`를 `json` 또는 `markdown` 형식으로 호출합니다(선택 필터: `since_rev`, `phase` — `GENERAL`, `BEFORE_COMPLETE`, `BEFORE_REVIEW`, `BEFORE_RELEASE` — `role`, `include_text`). 프로젝트의 활성 `read` 권한을 가진 OAuth MCP 클라이언트는 리소스 템플릿 `veridger://projects/{id}/rules`(`text/markdown`)를 읽거나 프롬프트 `work_rules`를 호출할 수도 있습니다(정적 토큰 세션은 클라이언트 훅과 함께 `ledger_rules`를 사용합니다). 호출 세션이 아직 확인하지 않은 게시 규칙이 프로젝트에 있으면 쓰기 응답(멱등 재응답 포함)에 간결한 `rules_notice`가 함께 붙습니다. 이 조회가 실패하면 커밋된 쓰기를 안내 없이 응답합니다.
+- **확인과 집행(`rules_enforce`).** 프로젝트마다 `rules_enforce`를 `NONE`, `ACK`, `CHECK` 중 하나로 정합니다. 값을 정하지 않은 프로젝트에는 프로젝트 속성 정의의 기본값이 그대로 적용됩니다(처음에는 `NONE`이며, 그런 프로젝트 가운데 `verification_required`가 꺼진 곳이 있으면 기본값을 `CHECK`로 바꿀 수 없습니다).
   - `NONE`: 규칙 전달과 알림만 제공하며 쓰기를 막지 않습니다.
   - `ACK`: 세션이 현재 `rules_rev`와 `rules_sha256`으로 `ledger_rules_ack`를 호출할 때까지 다른 작성자 쓰기가 `RULES_NOT_ACKNOWLEDGED`로 거부됩니다(오래된 개정이나 해시는 `RULES_REV_MISMATCH`).
   - `CHECK`: `verification_required`가 켜져 있어야 합니다(`verification_required`가 꺼진 상태에서는 `CHECK`를 켤 수 없고, `CHECK`가 켜진 상태에서는 `verification_required`를 끌 수 없습니다). `ACK`에 더해 이슈 해결이나 작업 완료 시 유효한 통과 `ledger_record_verification`의 점검 항목이 적용 대상 `MUST` / `BEFORE_COMPLETE` 규칙의 최신 버전을 `rule_id`와 `rule_ver_no`로 점검했어야 합니다(아니면 `RULES_UNCHECKED`). 해당하지 않는 규칙은 결과를 `NA`로 하고 이유를 `actual`에 적습니다. 점검 없이 완료하는 것은 소유자가 관리 웹에서 사유를 적을 때만 됩니다.
