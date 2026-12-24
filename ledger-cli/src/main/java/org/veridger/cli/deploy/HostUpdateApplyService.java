@@ -432,8 +432,9 @@ public final class HostUpdateApplyService {
         boolean schemaStarted = false;
         boolean recoveryWritten = false;
         try {
-            serviceControl.stopServices(mcpService, adminService);
+            // set first: one of the two may be down when the other cannot be stopped
             servicesStopped = true;
+            serviceControl.stopServices(mcpService, adminService);
 
             if (plan == HostUpdateDatabaseOperations.Plan.MIGRATE) {
                 try {

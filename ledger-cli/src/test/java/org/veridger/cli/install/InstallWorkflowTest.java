@@ -215,6 +215,40 @@ class InstallWorkflowTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7851")
+    @Test
+    @DisplayName("an upgrade that fails after it registered another JDBC driver puts the registration of the previous one back")
+    void aFailedUpgradePutsTheDriverRegistrationBack() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        Path registration = plan.etc().resolve("driver-state").resolve("jdbc-driver.yaml");
+        createFile(registration, "previous driver");
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
+                stepsWhoseSetupFailsAfterRegistering(registration, events));
+
+        assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class);
+
+        assertThat(events).containsSubsequence("driverRegister", "setup:false", "restoreServices:[veridger]");
+        assertThat(registration).as("the registration that the restored services read").hasContent("previous driver");
+    }
+
+    /** Steps that write the registration of the new driver, as {@code driver-register} does, and then fail in the setup. */
+    private static RecordingSteps stepsWhoseSetupFailsAfterRegistering(Path registration, List<String> events) {
+        return new RecordingSteps(events) {
+            @Override
+            public String driverRegister(InstallPlan p) throws IOException {
+                createFile(registration, "new driver");
+                return super.driverRegister(p);
+            }
+
+            @Override
+            public void setup(InstallPlan p, boolean useProvisionedOwnerPassword) throws IOException {
+                events.add("setup:" + useProvisionedOwnerPassword);
+                throw new IOException("schema setup failed");
+            }
+        };
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7519")
     @Test
     @DisplayName("failure at writeUpdaterMetadata removes newly registered updater and restores prior files")
@@ -725,7 +759,7 @@ class InstallWorkflowTest {
         }
 
         @Override
-        public String driverRegister(InstallPlan plan) {
+        public String driverRegister(InstallPlan plan) throws IOException {
             events.add("driverRegister");
             return "Registered driver.";
         }
