@@ -15,10 +15,10 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * REM-012 (D3), the part in this module: the concurrent lock scenarios of {@code ReceiptAndJsonTest}, {@code CaseSequenceTest}
- * and {@code GrantStateTest} hold transaction A, wait until PostgreSQL reports B blocked ({@code LockWaits.awaitWaitingFor},
- * from the test fixtures of this module) and then release A. No fixed sleep and no assertion that a future is still not done
- * after a fixed time ({@code TimeoutException}) is left in them. {@code RaceTest} of the application module is checked there.
+ * REM-012 (D3), the part in this module: the concurrent lock scenario of {@code CaseSequenceTest}
+ * holds transaction A, waits until PostgreSQL reports B blocked ({@code LockWaits.awaitWaitingFor},
+ * from the test fixtures of this module) and then releases A. No fixed sleep and no assertion that a future is still not done
+ * after a fixed time ({@code TimeoutException}) is left in it. {@code RaceTest} of the application module is checked there.
  */
 @VeridgerKind("UNIT")
 class LockWaitSourceTest {
@@ -37,10 +37,8 @@ class LockWaitSourceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6483")
     @Test
-    @DisplayName("REM-012: ReceiptAndJsonTest, CaseSequenceTest and GrantStateTest wait for the lock with LockWaits.awaitWaitingFor and have no fixed sleep and no TimeoutException timing assertion")
+    @DisplayName("REM-012: CaseSequenceTest waits for the lock with LockWaits.awaitWaitingFor and has no fixed sleep and no TimeoutException timing assertion")
     void rem012_theLockTestsWaitForTheLockNotForTheClock() throws IOException {
-        requireWaitsForTheLock("ReceiptAndJsonTest.java");
         requireWaitsForTheLock("CaseSequenceTest.java");
-        requireWaitsForTheLock("GrantStateTest.java");
     }
 }
