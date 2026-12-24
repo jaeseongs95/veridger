@@ -122,6 +122,27 @@ public class SchemaPlacementRepository {
     }
 
     /**
+     * Lets the owners of the tables in the named schema use it. The database checks a foreign key with the rights of the owner of
+     * a table, and an account that only inherits the rights of that owner becomes the owner of the schema it makes: the owner of
+     * the tables could then not reach them, and the first file that adds a foreign key would be refused.
+     */
+    public void grantSchemaUsageToTableOwners() {
+        jdbc.sql("""
+                DO $$
+                DECLARE
+                  owning RECORD;
+                BEGIN
+                  FOR owning IN
+                    SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = current_setting('ledger.schema')
+                  LOOP
+                    EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', current_setting('ledger.schema'), owning.tableowner);
+                  END LOOP;
+                END
+                $$
+                """).update();
+    }
+
+    /**
      * Makes the named schema the default schema of the database for every new session of every account
      * ({@code ALTER DATABASE ... SET search_path}), so that the tools of the database system find the tables of the ledger
      * without being told the schema.

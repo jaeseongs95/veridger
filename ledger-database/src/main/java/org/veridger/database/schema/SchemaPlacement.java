@@ -74,6 +74,7 @@ public class SchemaPlacement {
                         + "the schema {} is migrated and used", schema);
             }
         }
+        repository.grantSchemaUsageToTableOwners();
         acceptance.run();
         repository.databaseDefaultSearchPath().filter(previous -> !Objects.equals(previous, schema)).ifPresent(previous ->
                 LOG.warn("the default search_path of the database was {} and is now {}", previous, schema));

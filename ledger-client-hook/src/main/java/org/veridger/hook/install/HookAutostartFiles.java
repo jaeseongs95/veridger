@@ -11,13 +11,18 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.springframework.core.io.ClassPathResource;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.ServiceFileText;
 import org.veridger.hook.install.HookAutostart.AutostartEntry;
 import org.veridger.hook.install.HookAutostart.SchedulerKind;
+import org.veridger.hookclient.WindowsCommandLine;
 
 /**
  * Generates and atomically writes user autostart definition files ({@code systemd --user} service unit and
@@ -25,8 +30,11 @@ import org.veridger.hook.install.HookAutostart.SchedulerKind;
  */
 public final class HookAutostartFiles {
 
-    /** Scheduler entry name matching {@link HookAutostart#SAFE_NAME} for {@code systemd} and {@code schtasks}. */
+    /** Scheduler entry name matching {@link HookAutostart#SAFE_NAME} for {@code systemd}. */
     public static final String AUTOSTART_NAME = "veridger-hook-resident";
+
+    /** Name of the Scheduled Task of Windows. Earlier releases use it too, so a registration replaces the task of an older jar. */
+    public static final String WINDOWS_TASK_NAME = "Veridger Hook Resident";
 
     /** LaunchAgent label matching {@link HookAutostart#SAFE_NAME}. */
     public static final String AUTOSTART_LABEL = "org.veridger.hook-resident";
@@ -38,13 +46,20 @@ public final class HookAutostartFiles {
             "# Written by ledger-client-hook install-hook: starts the resident program of the Veridger client hook "
                     + "at login. Do not edit: the next run replaces this file.";
 
+    private static final String WINDOWS_TASK_TEMPLATE = "resident-task.template";
+    private static final Pattern TEMPLATE_VALUE = Pattern.compile("\\{([a-zA-Z]+)}");
+
     private HookAutostartFiles() {
     }
 
     /** Returns the scheduler entry name used for the given scheduler kind. */
     public static String entryName(SchedulerKind kind) {
         Objects.requireNonNull(kind, "kind");
-        return kind == SchedulerKind.LAUNCHD ? AUTOSTART_LABEL : AUTOSTART_NAME;
+        return switch (kind) {
+            case SCHTASKS -> WINDOWS_TASK_NAME;
+            case LAUNCHD -> AUTOSTART_LABEL;
+            case SYSTEMD_USER, NONE -> AUTOSTART_NAME;
+        };
     }
 
     /** Returns the conventional {@code systemd --user} unit path under {@code configDir}. */
@@ -113,6 +128,26 @@ public final class HookAutostartFiles {
         out.append("</dict>\n");
         out.append("</plist>\n");
         return out.toString();
+    }
+
+    /**
+     * Renders the Scheduled Task of Windows that runs the command of the entry at each logon of {@code user}: with the least
+     * privilege, hidden, without a time limit and as one instance. A trigger without a user would mean the logon of anybody,
+     * which only an administrator may register.
+     */
+    static String renderWindowsTask(AutostartEntry entry, String user) throws IOException {
+        List<String> command = entry.command();
+        Map<String, String> values = Map.of(
+                "description", entry.description(),
+                "user", user,
+                "command", command.getFirst(),
+                "arguments", WindowsCommandLine.of(command.subList(1, command.size())),
+                "workingDirectory", entry.workingDirectory().toString());
+        String template = new ClassPathResource(WINDOWS_TASK_TEMPLATE, HookAutostartFiles.class)
+                .getContentAsString(StandardCharsets.UTF_8);
+        // one pass over the template, so a brace in a path is never taken for a value of the template
+        return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n" + TEMPLATE_VALUE.matcher(template).replaceAll(name ->
+                Matcher.quoteReplacement(ServiceFileText.xmlText(values.get(name.group(1)))));
     }
 
     /** Writes the {@code systemd --user} unit file atomically through {@link PinnedDirectory}. */

@@ -116,7 +116,8 @@ class HookAutostartFilesTest {
         AutostartEntry schtasks = HookAutostartFiles.buildEntry(
                 SchedulerKind.SCHTASKS, javaExe, List.of("-Xlog:disable"),
                 hookJar, temp, null);
-        assertThat(schtasks.name()).isEqualTo(HookAutostartFiles.AUTOSTART_NAME);
+        assertThat(schtasks.name()).as("the name of the task of earlier releases, which the new one replaces")
+                .isEqualTo("Veridger Hook Resident");
         assertThat(schtasks.command().getFirst()).isEqualTo(javawExe.toString());
 
         AutostartEntry launchd = HookAutostartFiles.buildEntry(

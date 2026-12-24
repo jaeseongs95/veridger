@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.files.ProcessAccount;
 import org.veridger.hook.install.HookAutostart.AutostartEntry;
 import org.veridger.hook.install.HookAutostart.SchedulerKind;
 import org.veridger.hook.install.SystemHookAutostart.CommandOutput;
@@ -29,32 +32,48 @@ class SystemHookAutostartTest {
     }
 
     @Test
-    @DisplayName("detects schtasks.exe capability and builds exact register, query and delete arguments")
+    @DisplayName("on Windows the resident program is registered for the logon of this user alone, from a definition that is gone afterwards; the entry is queried and removed by its name")
     void schtasksArguments() throws IOException, InterruptedException {
         Path schtasks = Path.of("C:\\Windows\\System32\\schtasks.exe");
         List<List<String>> recorded = new ArrayList<>();
+        List<Path> definitions = new ArrayList<>();
+        List<String> tasks = new ArrayList<>();
         SystemHookAutostart autostart = new SystemHookAutostart(
                 locatorOf(Map.of("schtasks.exe", schtasks)),
                 (command, _) -> {
-                    recorded.add(command);
+                    int definition = command.indexOf("/XML") + 1;
+                    if (definition > 0) {
+                        definitions.add(Path.of(command.get(definition)));
+                        tasks.add(Files.readString(definitions.getLast(), StandardCharsets.UTF_16));
+                        recorded.add(command.subList(0, definition));
+                    } else {
+                        recorded.add(command);
+                    }
                     return new CommandOutput(0, "", false);
                 });
 
         assertThat(autostart.kind()).isEqualTo(SchedulerKind.SCHTASKS);
         AutostartEntry entry = new AutostartEntry(
-                "veridger-hook",
+                "Veridger Hook",
                 List.of("C:\\Program Files\\Java\\bin\\java.exe", "-jar", "C:\\Program Files\\hook.jar"),
                 Path.of("C:\\Program Files\\Veridger"),
                 "Veridger hook");
         autostart.register(entry);
-        assertThat(autostart.isRegistered("veridger-hook")).isTrue();
-        autostart.remove("veridger-hook");
+        assertThat(autostart.isRegistered("Veridger Hook")).isTrue();
+        autostart.remove("Veridger Hook");
 
         assertThat(recorded).containsExactly(
-                List.of(schtasks.toString(), "/Create", "/F", "/TN", "veridger-hook", "/SC", "ONLOGON", "/TR",
-                        "\"C:\\Program Files\\Java\\bin\\java.exe\" -jar \"C:\\Program Files\\hook.jar\""),
-                List.of(schtasks.toString(), "/Query", "/TN", "veridger-hook"),
-                List.of(schtasks.toString(), "/Delete", "/F", "/TN", "veridger-hook"));
+                List.of(schtasks.toString(), "/Create", "/F", "/TN", "Veridger Hook", "/XML"),
+                List.of(schtasks.toString(), "/Query", "/TN", "Veridger Hook"),
+                List.of(schtasks.toString(), "/Delete", "/F", "/TN", "Veridger Hook"));
+        String user = "<UserId>" + ProcessAccount.name().orElseThrow() + "</UserId>";
+        assertThat(tasks).singleElement().extracting(task -> task.replaceAll(">\\s+<", "><")).asString()
+                .contains("<LogonTrigger><Enabled>true</Enabled>" + user + "</LogonTrigger>")
+                .contains(user + "<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel>")
+                .contains("<Command>C:\\Program Files\\Java\\bin\\java.exe</Command>")
+                .contains("<Arguments>-jar &quot;C:\\Program Files\\hook.jar&quot;</Arguments>")
+                .contains("<Hidden>true</Hidden><ExecutionTimeLimit>PT0S</ExecutionTimeLimit>");
+        assertThat(definitions).singleElement().satisfies(file -> assertThat(file.getParent()).doesNotExist());
     }
 
     @Test
@@ -151,7 +170,7 @@ class SystemHookAutostartTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", " ", "-flag", "--help", "a/b", "a\\b", "a b", "../x",
+    @ValueSource(strings = {"", " ", "-flag", "--help", "a/b", "a\\b", " a", "../x",
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
     @DisplayName("rejects unsafe autostart entry names")
     void rejectsUnsafeNames(String name) {
