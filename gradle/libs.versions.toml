@@ -34,6 +34,9 @@ pitestPlugin = "1.19.0"
 pitest = "1.30.2"
 pitestJunit5 = "1.2.3"
 jna = "5.19.1"
+# Lombok (MIT): writes constructors, accessors and loggers while the code is compiled. It is on the compile and annotation
+# processor classpaths only, never on a runtime classpath, and no jar of the product holds it. Java 25 needs 1.18.40 or later.
+lombok = "1.18.48"
 # CommonMark Java 0.33.0 (BSD-2-Clause, zero transitive dependencies): safe server-side GFM rendering in ledger-admin-web.
 commonmark = "0.33.0"
 
@@ -83,6 +86,8 @@ archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" 
 mcp-sdk = { module = "io.modelcontextprotocol.sdk:mcp", version.ref = "mcpSdk" }
 # Java Native Access 5.19.1 (Apache-2.0 OR LGPL-2.1-or-later): Win32 API calls without javac restricted-method annotations.
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+# Lombok (compile time only): the java-module convention of build-logic adds it to every source set.
+lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
 # CommonMark Java core parser and HTML renderer (BSD-2-Clause, zero transitive dependencies).
 commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
 # CommonMark GFM tables extension (BSD-2-Clause).
