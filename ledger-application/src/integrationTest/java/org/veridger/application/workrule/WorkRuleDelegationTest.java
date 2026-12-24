@@ -221,8 +221,8 @@ class WorkRuleDelegationTest {
                 TestOwners.OWNER);
 
         // Revoking RULE_PUBLISH immediately blocks next delegated call while keeping published revision intact
-        grants.syncProjectScopes(new SyncCommand(PUBLISHER, s.projectId(), List.of("rule_propose"), null, null),
-                TestOwners.OWNER);
+        grants.syncProjectScopes(new SyncCommand(PUBLISHER, s.projectId(), List.of("rule_propose"), null, null,
+                s.shownGrants(PUBLISHER)), TestOwners.OWNER);
         assertThatThrownBy(() -> draftsRead.drafts(PUBLISHER, s.projectId()))
                 .isInstanceOfSatisfying(TrustException.class,
                         e -> assertThat(e.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED));

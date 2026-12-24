@@ -71,8 +71,9 @@ public class WorkRulesController {
 
     @PostMapping("/projects/{id}/rules/revert")
     String revertProjectDrafts(@PathVariable("id") String id, @RequestParam("revNo") long revNo,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        RevertResult result = rules.revertProjectDrafts(id, revNo, actor, pages.failure(request, PROJECT_VIEW));
+            @RequestParam("expectedDraftRev") long expectedDraftRev, OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
+        RevertResult result = rules.revertProjectDrafts(id, revNo, expectedDraftRev, actor,
+                pages.failure(request, PROJECT_VIEW));
         return FlashKeys.redirect(flash, FlashKeys.ruleReverted(result), "/projects/{id}/rules?tab=publish");
     }
 
@@ -90,8 +91,9 @@ public class WorkRulesController {
     @PostMapping("/projects/{id}/rules/sets/link")
     String linkSet(@PathVariable("id") String id, @RequestParam("setCode") String setCode,
             @RequestParam(name = "sortOrder", required = false) Integer sortOrder,
+            @RequestParam(name = "operationKey", required = false) String operationKey,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.linkSetToProject(id, setCode, sortOrder, actor, pages.failure(request, PROJECT_VIEW));
+        rules.linkSetToProject(id, setCode, sortOrder, operationKey, actor, pages.failure(request, PROJECT_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.setLinked", "/projects/{id}/rules?tab=rules");
     }
 
@@ -182,8 +184,8 @@ public class WorkRulesController {
 
     @PostMapping("/rule-sets/{code}/revert")
     String revertSharedDrafts(@PathVariable("code") String code, @RequestParam("revNo") long revNo,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        RevertResult result = rules.revertSharedDrafts(code, revNo, actor, request,
+            @RequestParam("expectedDraftRev") long expectedDraftRev, OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
+        RevertResult result = rules.revertSharedDrafts(code, revNo, expectedDraftRev, actor, request,
                 pages.failure(request, SET_DETAIL_VIEW));
         return FlashKeys.redirect(flash, FlashKeys.ruleReverted(result), "/rule-sets/{code}?tab=publish");
     }

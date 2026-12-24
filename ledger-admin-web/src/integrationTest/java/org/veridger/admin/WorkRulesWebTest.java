@@ -23,6 +23,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.servlet.FlashMap;
 import org.veridger.admin.support.StaticAssets;
 import org.veridger.admin.support.AdminTest;
@@ -42,6 +43,7 @@ import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
+import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
 import org.veridger.application.workrule.WorkRuleModels.RulesSnapshot;
 import org.veridger.application.workrule.WorkRulePublishService;
@@ -76,6 +78,7 @@ class WorkRulesWebTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.MODULES);
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"wr-results\">(.*?)</pre>", Pattern.DOTALL);
+    private static final Pattern FORM_KEY = Pattern.compile("name=\"operationKey\" value=\"([0-9a-f-]{36})\"");
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final AtomicInteger SEQ = new AtomicInteger();
 
@@ -119,12 +122,14 @@ class WorkRulesWebTest {
         String csrf = owner.csrfOf("/projects/" + p.project() + "/rules");
 
         owner.perform(owner.form("/projects/" + p.project() + "/rules/drafts", Form.of(
-                "action", "ADD", "title", "Run tests first", "level", "MUST", "phases", "BEFORE_COMPLETE",
+                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "title", "Run tests first", "level", "MUST", "phases", "BEFORE_COMPLETE",
                 "role", "ALL", "kindCode", "QUALITY", "sortOrder", "10", "body", "Run the full test suite before completing."), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=rules"));
 
         owner.perform(owner.form("/projects/" + p.project() + "/rules/drafts", Form.of(
-                "action", "ADD", "title", "Document changes", "level", "SHOULD", "phases", "GENERAL",
+                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "title", "Document changes", "level", "SHOULD", "phases", "GENERAL",
                 "role", "AUTHOR", "kindCode", "DOCS", "sortOrder", "20", "body", "Update docs when behavior changes."), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=rules"));
 
@@ -177,6 +182,116 @@ class WorkRulesWebTest {
                 "expectedDraftRev", Long.toString(workRulesRead.findProjectSet(p.project()).draftRev()),
                 "reason", "Attempt empty publish should fail"), csrf))
                 .andExpect(status().isConflict());
+    }
+
+    /** What the owner types into the form of a new rule; the key of the form is not in it. */
+    private static MultiValueMap<String, String> newRule() {
+        return Form.of("action", "ADD", "title", "Keep the build green", "level", "MUST", "phases", "GENERAL", "role", "ALL",
+                "kindCode", "QUALITY", "sortOrder", "10", "body", "Fix a broken build before anything else.");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10077")
+    @Test
+    @DisplayName("the form of a new rule sent twice with its key stages one draft")
+    void aNewRuleSentTwiceIsStagedOnce() throws Exception {
+        Seeded p = seeds.project();
+        Browser owner = Browser.signedIn(mvc);
+        String rules = "/projects/" + p.project() + "/rules";
+        String csrf = owner.csrfOf(rules);
+        MultiValueMap<String, String> form = newRule();
+        form.add("operationKey", UUID.randomUUID().toString());
+
+        owner.perform(owner.form(rules + "/drafts", form, csrf)).andExpect(redirectedUrl(rules + "?tab=rules"));
+        owner.perform(owner.form(rules + "/drafts", form, csrf)).andExpect(redirectedUrl(rules + "?tab=rules"));
+
+        assertThat(workRulesRead.draftsOfSet(p.code())).extracting(DraftItemView::title)
+                .containsExactly("Keep the build green");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10078")
+    @Test
+    @DisplayName("the form of a new rule sent without a key is refused and stages nothing; it comes back with what was typed and "
+            + "with a key")
+    void aNewRuleWithoutAKeyIsRefused() throws Exception {
+        Seeded p = seeds.project();
+        Browser owner = Browser.signedIn(mvc);
+        String rules = "/projects/" + p.project() + "/rules";
+
+        String refused = owner.perform(owner.form(rules + "/drafts", newRule(), owner.csrfOf(rules)))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+
+        assertThat(workRulesRead.draftsOfSet(p.code())).isEmpty();
+        assertThat(refused).contains("value=\"Keep the build green\"").containsPattern(FORM_KEY);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10079")
+    @Test
+    @DisplayName("the forms that add, edit and retire a rule and the one that links a set carry a key each, on the page of a "
+            + "project and of a shared set")
+    void everyFormThatStagesADraftCarriesAKeyOfItsOwn() throws Exception {
+        Seeded p = seeds.project();
+        String shared = "KEY" + SEQ.incrementAndGet();
+        workRuleSets.addSharedSet(shared, "Shared rules", TestOwners.OWNER);
+        publishRule(p.code());
+        publishRule(shared);
+        Browser owner = Browser.signedIn(mvc);
+
+        assertThat(formKeys(owner, "/projects/" + p.project() + "/rules")).hasSize(4).doesNotHaveDuplicates();
+        assertThat(formKeys(owner, "/rule-sets/" + shared)).hasSize(3).doesNotHaveDuplicates();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10080")
+    @Test
+    @DisplayName("the form that links a set, sent again after the set was unlinked, does not link it again")
+    void aLinkSentAgainDoesNotUndoTheUnlink() throws Exception {
+        Seeded p = seeds.project();
+        String shared = "LNK" + SEQ.incrementAndGet();
+        workRuleSets.addSharedSet(shared, "Shared rules", TestOwners.OWNER);
+        Browser owner = Browser.signedIn(mvc);
+        String rules = "/projects/" + p.project() + "/rules";
+        String csrf = owner.csrfOf(rules);
+        MultiValueMap<String, String> form = Form.of("setCode", shared, "operationKey", UUID.randomUUID().toString());
+
+        owner.perform(owner.form(rules + "/sets/link", form, csrf)).andExpect(redirectedUrl(rules + "?tab=rules"));
+        assertThat(workRulesRead.linkedSetsOfProject(p.project())).hasSize(1);
+        workRuleSets.unlinkSharedSet(p.project(), shared, TestOwners.OWNER);
+        owner.perform(owner.form(rules + "/sets/link", form, csrf)).andExpect(redirectedUrl(rules + "?tab=rules"));
+
+        assertThat(workRulesRead.linkedSetsOfProject(p.project())).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10081")
+    @Test
+    @DisplayName("the form that takes the drafts back to a revision deletes no draft that was staged after its page was shown")
+    void aRevertKeepsADraftThatItsPageDidNotShow() throws Exception {
+        Seeded p = seeds.project();
+        publishRule(p.code());
+        Browser owner = Browser.signedIn(mvc);
+        String rules = "/projects/" + p.project() + "/rules";
+        String csrf = owner.csrfOf(rules);
+        MultiValueMap<String, String> form = Form.of("revNo", "1", "expectedDraftRev",
+                Long.toString(workRulesRead.findSet(p.code()).draftRev()));
+
+        owner.perform(owner.form(rules + "/revert", form, csrf)).andExpect(redirectedUrl(rules + "?tab=publish"));
+        workRuleDrafts.saveDraftAsOwner(p.code(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"),
+                "ALL", "QUALITY", null, null, null, 20, "Written since", "The body of the rule."), TestOwners.OWNER);
+        owner.perform(owner.form(rules + "/revert", form, csrf)).andExpect(status().isConflict());
+
+        assertThat(workRulesRead.draftsOfSet(p.code())).extracting(DraftItemView::title)
+                .containsExactlyInAnyOrder("Published rule", "Written since");
+    }
+
+    private void publishRule(String setCode) {
+        workRuleDrafts.saveDraftAsOwner(setCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"),
+                "ALL", "QUALITY", null, null, null, 10, "Published rule", "The body of the rule."), TestOwners.OWNER);
+        workRulePublish.publishAsOwner(setCode, "Publish the rule of this set", null, TestOwners.OWNER);
+    }
+
+    /** The keys of the forms that the page shows. */
+    private static List<String> formKeys(Browser owner, String page) throws Exception {
+        String html = owner.perform(owner.get(page)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        return FORM_KEY.matcher(html).results().map(found -> found.group(1)).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7937")
@@ -248,7 +363,8 @@ class WorkRulesWebTest {
 
         // Add draft & publish on /rule-sets/{code} (non-global needs no re-auth)
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
-                "action", "ADD", "title", "No secrets in repo", "level", "MUST", "phases", "GENERAL",
+                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "title", "No secrets in repo", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "SECURITY", "sortOrder", "10", "body", "Never commit credentials."), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=rules"));
         long draftRev = workRulesRead.findSet(code).draftRev();
@@ -258,9 +374,11 @@ class WorkRulesWebTest {
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=revisions"));
 
         // Link to p1 and p2
-        owner.perform(owner.form("/projects/" + p1.project() + "/rules/sets/link", Form.of("setCode", code), csrf))
+        owner.perform(owner.form("/projects/" + p1.project() + "/rules/sets/link", Form.of("setCode", code,
+                "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(redirectedUrl("/projects/" + p1.project() + "/rules?tab=rules"));
-        owner.perform(owner.form("/projects/" + p2.project() + "/rules/sets/link", Form.of("setCode", code), csrf))
+        owner.perform(owner.form("/projects/" + p2.project() + "/rules/sets/link", Form.of("setCode", code,
+                "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(redirectedUrl("/projects/" + p2.project() + "/rules?tab=rules"));
 
         assertThat(workRulesRead.readRules(p1.project(), null, null, true, null, "json", "en", null).rulesRev())
@@ -322,7 +440,8 @@ class WorkRulesWebTest {
 
         // Stage a draft on global set and try publishing WITHOUT re-auth (proof was single-use!) -> 403 REAUTH_REQUIRED
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
-                "action", "ADD", "title", "Global check rule", "level", "MUST", "phases", "GENERAL",
+                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "title", "Global check rule", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "SECURITY", "sortOrder", "30", "body", "Applies to every project."), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=rules"));
         long globalDraftRev = workRulesRead.findSet(code).draftRev();
@@ -473,7 +592,8 @@ class WorkRulesWebTest {
                 List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "External base rule", "Ext body"),
                 TestOwners.OWNER);
         workRulePublish.publishAsOwner(extCode, "Publish external base rule", null, TestOwners.OWNER);
-        owner.perform(owner.form("/projects/" + p.project() + "/rules/sets/link", Form.of("setCode", extCode), csrf))
+        owner.perform(owner.form("/projects/" + p.project() + "/rules/sets/link", Form.of("setCode", extCode,
+                "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=rules"));
         workRuleWrites.propose(proposer,
                 new RuleProposeCommand(UUID.randomUUID().toString(), p.project(), projectSet.setCode(), "ADD", null,
@@ -493,7 +613,8 @@ class WorkRulesWebTest {
         assertThat(publishTabHtml).contains("live delegated rule_publish grant");
 
         // Owner reverts drafts to rev 1 -> deletes 2 prior drafts, stages 1 CHANGE restoring rev 1
-        owner.perform(owner.form("/projects/" + p.project() + "/rules/revert", Form.of("revNo", "1"), csrf))
+        owner.perform(owner.form("/projects/" + p.project() + "/rules/revert", Form.of("revNo", "1", "expectedDraftRev",
+                Long.toString(workRulesRead.findSet(projectSet.setCode()).draftRev())), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=publish"));
         assertThat(workRulesRead.draftsOfSet(projectSet.setCode())).hasSize(1);
     }

@@ -100,6 +100,7 @@
 <!-- Reusable ADD draft form -->
 <section th:fragment="addDraftCard" class="card">
   <!--/*@thymesVar id="draftAction" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="addKey" type="java.lang.String"*/-->
   <!--/*@thymesVar id="draft" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
   <!--/*@thymesVar id="levelOptions" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
   <!--/*@thymesVar id="phaseOptions" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
@@ -109,6 +110,7 @@
     <summary th:text="#{rules.draft.addTitle}">Add new rule (draft)</summary>
     <form method="post" th:action="${draftAction}" class="form-wide">
       <input type="hidden" name="action" value="ADD">
+      <input type="hidden" name="operationKey" th:value="${addKey}">
       <div class="form-grid">
         <div class="form-field form-field-full">
           <label for="new-rule-title" th:text="#{col.title}">Title</label>
@@ -371,6 +373,7 @@
   <!--/*@thymesVar id="toRev" type="java.lang.Long"*/-->
   <!--/*@thymesVar id="revDiff" type="org.veridger.application.workrule.WorkRuleModels.RuleChanges"*/-->
   <!--/*@thymesVar id="draftCount" type="java.lang.Integer"*/-->
+  <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
   <!--/*@thymesVar id="tabUrl" type="java.lang.String"*/-->
   <!--/*@thymesVar id="revertAction" type="java.lang.String"*/-->
   <h2 th:text="#{rules.revisions.title}">Published revisions</h2>
@@ -410,6 +413,7 @@
                              data-confirm-body=#{rules.revisions.revertConfirm(${rev.revNo()}, ${draftCount})},
                              data-confirm-submit=#{rules.revisions.revertConfirmBtn}">
                 <input type="hidden" name="revNo" th:value="${rev.revNo()}">
+                <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
                 <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.revisions.revertAction}: ${rev.revNo()}|"
                         th:text="#{rules.revisions.revertAction}">Revert drafts to this rev</button>
               </form>
@@ -582,6 +586,8 @@
 <div th:fragment="ruleOwnerControls" class="form-actions">
   <!--/*@thymesVar id="r" type="org.veridger.application.workrule.WorkRuleModels.RuleItemView"*/-->
   <!--/*@thymesVar id="draftAction" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="changeKey" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="retireKey" type="java.lang.String"*/-->
   <!--/*@thymesVar id="levelOptions" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
   <!--/*@thymesVar id="phaseOptions" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
   <!--/*@thymesVar id="roleOptions" type="java.util.List<org.veridger.domain.workrule.WorkRuleRole>"*/-->
@@ -590,6 +596,7 @@
     <summary class="button secondary btn-sm" th:attr="aria-label=|#{common.edit}: ${r.ruleId()}|" th:text="#{common.edit}">Edit</summary>
     <form method="post" th:action="${draftAction}" class="form-wide">
       <input type="hidden" name="action" value="CHANGE">
+      <input type="hidden" name="operationKey" th:value="${changeKey}">
       <input type="hidden" name="ruleId" th:value="${r.ruleId()}">
       <div class="form-grid">
         <div class="form-field form-field-full">
@@ -648,6 +655,7 @@
   </details>
   <form method="post" th:action="${draftAction}">
     <input type="hidden" name="action" value="RETIRE">
+    <input type="hidden" name="operationKey" th:value="${retireKey}">
     <input type="hidden" name="ruleId" th:value="${r.ruleId()}">
     <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.draft.stageRetire}: ${r.ruleId()}|"
             th:text="#{rules.draft.stageRetire}">Stage retire</button>
