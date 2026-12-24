@@ -100,8 +100,10 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HYGIENE_BASELINE: 33db024081b991e46950180fc43dd46c23522dda
+          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
+          python3 -B .github/scripts/commit_hygiene.py --branch="$BRANCH_NAME"
           if [[ "$EVENT_NAME" == "pull_request" && -n "$PR_BASE_SHA" && -n "$PR_HEAD_SHA" ]]; then
             python3 -B .github/scripts/commit_hygiene.py --range "${PR_BASE_SHA}..${PR_HEAD_SHA}" --exclude-ancestors "$HYGIENE_BASELINE"
           else
