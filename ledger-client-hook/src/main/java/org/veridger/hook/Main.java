@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import org.veridger.hook.install.HookInstallBootstrap;
 import org.veridger.hook.install.HookInstallCommand;
 import org.veridger.hook.install.HookInstallOutput;
@@ -67,19 +68,31 @@ public final class Main {
     }
 
     private static int runInstallHook(StandardEnvironment environment, List<String> args) {
-        Map<String, String> hostValues = new LinkedHashMap<>();
-        for (String key : List.of("HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME",
-                "SystemRoot", "WINDIR", "PATH", "SHELL", "CLAUDE_CODE_GIT_BASH_PATH", "user.home", "java.home")) {
-            String value = environment.getProperty(key);
-            if (value != null) {
-                hostValues.put(key, value);
-            }
-        }
+        Map<String, String> hostValues = hostValues(environment);
         HookInstallOutput output = HookInstallOutput.of(System.out::println, System.err::println);
         SpringApplication application = newApplication(InstallJsonConfiguration.class, environment);
         try (ConfigurableApplicationContext context = application.run()) {
             return HookInstallBootstrap.runFromHost(args, hostValues, context.getBean(JsonMapper.class), output);
         }
+    }
+
+    /**
+     * What the installer takes from the environment. Windows does not regard the case of the name of a variable and calls
+     * {@code PATH} {@code Path}, but the map of the environment that Spring reads does regard it.
+     */
+    static Map<String, String> hostValues(StandardEnvironment environment) {
+        Map<String, Object> variables = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        variables.putAll(environment.getSystemEnvironment());
+        Map<String, String> hostValues = new LinkedHashMap<>();
+        for (String key : List.of("HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME",
+                "SystemRoot", "WINDIR", "PATH", "SHELL", "CLAUDE_CODE_GIT_BASH_PATH", "user.home", "java.home")) {
+            String value = environment.getProperty(key);
+            Object variable = value != null ? value : variables.get(key);
+            if (variable != null) {
+                hostValues.put(key, variable.toString());
+            }
+        }
+        return hostValues;
     }
 
     @Configuration(proxyBeanMethods = false)
