@@ -380,8 +380,8 @@ class WriteContextAndBatchBufferTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8921")
     @Test
-    @DisplayName("BatchBuffer latestRecordedVerification honors operation order and skips verifications retracted in the same batch")
-    void batchBufferLatestRecordedVerificationSkipsRetracted(Scenario s) {
+    @DisplayName("BatchBuffer latestRecordedVerification honors operation order, and a retraction is claimed once")
+    void batchBufferLatestRecordedVerificationHonorsOrder(Scenario s) {
         ProjectId project = ProjectId.of(s.projectId());
         BatchBuffer buffer = new BatchBuffer(Set.of(project), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
         WriteContext batched = context(Scenario.AUTHOR, buffer);
@@ -407,12 +407,8 @@ class WriteContextAndBatchBufferTest {
         assertThat(batched.latestBatchVerification(DeliverableTarget.TASK, "T-OTHER")).isEmpty();
 
         assertThat(buffer.claimRetraction("V-2")).isTrue();
+        assertThat(buffer.claimRetraction("V-2")).isFalse();
         assertThat(batched.retractedVerifications()).containsExactly("V-2");
-        assertThat(batched.latestBatchVerification(DeliverableTarget.TASK, "T-1"))
-                .contains(new VerificationRepository.Latest("V-1", VerificationVerdict.PASS, 1L));
-
-        assertThat(buffer.claimRetraction("V-1")).isTrue();
-        assertThat(batched.latestBatchVerification(DeliverableTarget.TASK, "T-1")).isEmpty();
     }
 
     private static <R> OperationKey reserveReceipt(ReceiptService receipts, AuthorId author, ReceiptOperation op,

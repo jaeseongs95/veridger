@@ -356,8 +356,9 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
             locked = true;
         }
         if (to == IssueStatus.RESOLVED && !locked && !ctx.isBatched()) {
-            // a completion is decided on the verification records of the issue, which their writers write holding its row
-            rows.pinIssue(id);
+            // a completion is decided on the verification records of the issue, which their writers write holding its row; held
+            // here, the grants are locked before the summaries of the milestones that the test gate reads
+            locked = rows.pinIssue(id);
         }
         Issue row = rows.issueForWrite(id, expected);
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.status(), to);

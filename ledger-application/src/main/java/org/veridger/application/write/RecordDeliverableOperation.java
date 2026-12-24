@@ -64,15 +64,13 @@ import org.springframework.stereotype.Component;
  * recorded deliverable). With {@code mark_done=true} it also completes its target, whether the deliverable is new or was
  * recorded before, through the same gates as a transition.
  *
- * <p>The target entity row is read and conditionally saved ({@code @Version}) before any counter is allocated so
- * concurrent target transitions (especially verification) decide the race cleanly via {@code VERSION_CONFLICT}.
- * Recording on a {@code VERIFIED} entity is refused ({@code VERIFIED_ENTITY}).
+ * <p>The target entity row is pinned before the grants are locked, and read and saved before any counter is allocated, in
+ * the order of {@code LockOrder}: a deliverable waits for a concurrent write to its target and goes on from what that write
+ * left. Recording on a {@code VERIFIED} entity is refused ({@code VERIFIED_ENTITY}).
  *
- * <p>The deliverable itself is read only after the target entity is pinned (spec, task) or read (issue): every
- * write to a deliverable of a target is a write to that target too, so a deliverable read at that point is the row the
- * write goes on from, and what a concurrent write changed in between is either seen (the pin waited for it) or ends
- * in {@code VERSION_CONFLICT} when the target is saved. Read before, it would be overwritten with the values it had
- * before the other write ({@code deliverable} has no version column).
+ * <p>The deliverable itself is read only after the target entity is pinned: every write to a deliverable of a target is a
+ * write to that target too, so a deliverable read at that point is the row the write goes on from. Read before, it would be
+ * overwritten with the values it had before the other write ({@code deliverable} has no version column).
  */
 @Component
 public class RecordDeliverableOperation extends WriteOperation<RecordDeliverableCommand, RecordDeliverableResult> {
@@ -318,14 +316,10 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
 
     private TargetUpdate updateIssue(WriteContext ctx, IssueId id, Supplier<Known> afterTheTarget, AuthorId author,
             Completion mark, Instant now, @Nullable String attachment) {
-        ctx.requirePinnedIssue(id);
-        if (mark.done() && !ctx.isBatched()) {
-            // a completion is decided on the verification records of the issue, which their writers write holding its row
-            rows.pinIssue(id);
-        }
+        ProjectId project = ctx.pinIssue(rows, id);
         Issue row = rows.issueForWrite(id, null);
         Known known = afterTheTarget.get();
-        ctx.authorize(gate, targets(row.projectId(), DeliverableTarget.ISSUE, known.exists(), mark.done()));
+        ctx.authorize(gate, targets(project, DeliverableTarget.ISSUE, known.exists(), mark.done()));
         row.requireNotVerified();
         if (!known.exists()) {
             AttachmentLinks.requireId(attachment);
