@@ -52,7 +52,7 @@ public class TestsController {
          * carried when it is a page of that list ({@link ReturnTo#parse}), else its first page.
          */
         static CasesFilter returnedTo(@Nullable String returnTo, @Nullable String project) {
-            return ReturnTo.parse(returnTo, TestPages.CASES, PARAMETERS)
+            return ReturnTo.parse(returnTo, TestPages.CASES_PATH, PARAMETERS)
                     .filter(page -> Objects.equals(page.first("project"), project))
                     .map(page -> new CasesFilter(project, page.first("milestoneId"), page.first("kind"), page.first("state"),
                             page.first("priority"), page.first("tag"), "true".equals(page.first("withoutTest")), page.first("q"),

@@ -34,7 +34,7 @@ import org.veridger.domain.rule.TestTagState;
 @RequiredArgsConstructor
 public class TestPages {
 
-    static final String CASES = "/tests";
+    static final String CASES_PATH = "/tests";
     private static final int PURPOSE_PREVIEW_MAX = 80;
 
     /**
@@ -135,9 +135,9 @@ public class TestPages {
         String selected = view.choice().selected();
         model.put("hasFilters", Boolean.TRUE.equals(filter.withoutTest()) || ListPages.hasAny(filter.milestoneId(),
                 filter.kind(), filter.state(), filter.priority(), filter.tag(), filter.q()));
-        model.put("resetHref", links.projectHref(CASES, selected));
+        model.put("resetHref", links.projectHref(CASES_PATH, selected));
         model.put("tagsOpen", Boolean.TRUE.equals(filter.manageTags()));
-        Paging.putLinks(model, CASES, casesParameters(filter, selected), filter.limit(), filter.cursor(), filter.back(),
+        Paging.putLinks(model, CASES_PATH, casesParameters(filter, selected), filter.limit(), filter.cursor(), filter.back(),
                 view.page().nextCursor());
         return new PageModel(model, view.sessions());
     }
@@ -154,7 +154,7 @@ public class TestPages {
     String casesHref(CasesFilter filter) {
         Map<String, @Nullable String> parameters = casesParameters(filter, filter.project());
         parameters.put("manageTags", Boolean.TRUE.equals(filter.manageTags()) ? "true" : null);
-        return Paging.currentHref(CASES, parameters, filter.limit(), filter.cursor(), filter.back());
+        return Paging.currentHref(CASES_PATH, parameters, filter.limit(), filter.cursor(), filter.back());
     }
 
     private static Map<String, @Nullable String> casesParameters(CasesFilter filter, @Nullable String project) {
@@ -174,11 +174,11 @@ public class TestPages {
             @Nullable String from) {
         Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         String project = page.attributes().get("testsNavProject") instanceof String p ? p : null;
-        model.put("backHref", ListPages.isListOf(CASES, from) ? from : links.projectHref(CASES, project));
+        model.put("backHref", ListPages.isListOf(CASES_PATH, from) ? from : links.projectHref(CASES_PATH, project));
         model.put("sizes", Paging.SIZES);
         String nextCursor = nextCursorOf(page.attributes().get("resultsPage"));
         Map<String, @Nullable String> filters = new LinkedHashMap<>();
-        filters.put("from", ListPages.isListOf(CASES, from) ? from : null);
+        filters.put("from", ListPages.isListOf(CASES_PATH, from) ? from : null);
         String path = UriComponentsBuilder.fromPath("/tests/{id}").encode().buildAndExpand(id).toUriString();
         model.put("paging", Paging.of(path, filters, limit, cursor, back, nextCursor));
         return new PageModel(model, page.sessions());
