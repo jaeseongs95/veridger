@@ -191,21 +191,18 @@ public class TestRunRepository {
     }
 
     /** The runs of a milestone, newest first, before {@code beforeNo} ({@link Long#MAX_VALUE}: from the newest). */
-    public List<Run> runPage(String project, @Nullable String milestone, long beforeNo, int limit) {
+    public List<Run> runPage(String project, String milestone, long beforeNo, int limit) {
         return runPage(project, milestone, null, null, beforeNo, limit);
     }
 
     /**
-     * Runs of a project (optionally filtered by milestone, state, and source), newest first, before {@code beforeNo}
+     * Runs of a milestone (optionally filtered by state and source), newest first, before {@code beforeNo}
      * ({@link Long#MAX_VALUE} for the first page), at most {@code limit}.
      */
-    public List<Run> runPage(String project, @Nullable String milestone, @Nullable TestRunState state,
+    public List<Run> runPage(String project, String milestone, @Nullable TestRunState state,
             @Nullable TestRunSource source, long beforeNo, int limit) {
         StringBuilder sql = new StringBuilder("SELECT " + RUN_COLUMNS + " FROM test_run WHERE project_id = :project "
-                + "AND run_no < :before");
-        if (milestone != null) {
-            sql.append(" AND milestone_id = :milestone");
-        }
+                + "AND milestone_id = :milestone AND run_no < :before");
         if (state != null) {
             sql.append(" AND state = :state");
         }
@@ -214,10 +211,7 @@ public class TestRunRepository {
         }
         sql.append(" ORDER BY run_no DESC");
         var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("project", project)
-                .param("before", beforeNo).param("row_count", limit);
-        if (milestone != null) {
-            spec = spec.param("milestone", milestone);
-        }
+                .param("milestone", milestone).param("before", beforeNo).param("row_count", limit);
         if (state != null) {
             spec = spec.param("state", state.name());
         }
@@ -225,6 +219,20 @@ public class TestRunRepository {
             spec = spec.param("source", source.name());
         }
         return spec.query((rs, _) -> runRow(rs)).list();
+    }
+
+    /** How many runs {@link #runPage} has for a milestone in all, with the same choices. */
+    public long runCount(String project, String milestone, @Nullable TestRunState state, @Nullable TestRunSource source) {
+        var spec = jdbc.sql("SELECT COUNT(*) FROM test_run WHERE project_id = :project AND milestone_id = :milestone"
+                + (state == null ? "" : " AND state = :state") + (source == null ? "" : " AND source = :source"))
+                .param("project", project).param("milestone", milestone);
+        if (state != null) {
+            spec = spec.param("state", state.name());
+        }
+        if (source != null) {
+            spec = spec.param("source", source.name());
+        }
+        return spec.query(Long.class).single();
     }
 
     /** Writes a run as it begins. */

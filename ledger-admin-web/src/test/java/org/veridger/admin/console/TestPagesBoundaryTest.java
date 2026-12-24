@@ -85,18 +85,18 @@ class TestPagesBoundaryTest {
         PageModel cdFallback = testPages.caseDetail("ACME-TC-UNIT-0001", rawCasePage, null, null, null, "https://evil.example");
         assertThat(cdFallback.attributes().get("backHref")).isEqualTo("/tests");
 
-        // runDetail: unmetOnly=true vs false, from=/tests/runs vs fallback, non-String projectId.
+        // runDetail: unmetOnly=true vs false, from=the page of a milestone vs another address, non-String projectId.
         PageModel validRunPage = PageModel.of(Map.of("projectId", "P1", "resultsPage",
                 new Page<>(List.of(), false, null)));
         PageModel rdFiltered = testPages.runDetail("ACME-TR-0001",
-                new RunResultsFilter(true, null, null, 25, null, null, "/tests/runs?project=P1"), validRunPage);
-        assertThat(rdFiltered.attributes().get("backHref")).isEqualTo("/tests/runs?project=P1");
+                new RunResultsFilter(true, null, null, 25, null, null, "/milestones/workspace?project=P1&kind=test_run"), validRunPage);
+        assertThat(rdFiltered.attributes().get("backHref")).isEqualTo("/milestones/workspace?project=P1&kind=test_run");
         assertThat(rdFiltered.attributes().get("hasFilters")).isEqualTo(true);
 
         PageModel rawRunPage = PageModel.of(Map.of("projectId", 7));
         PageModel rdUnfiltered = testPages.runDetail("ACME-TR-0001",
                 new RunResultsFilter(false, null, "q", 25, null, null, "/bad"), rawRunPage);
-        assertThat(rdUnfiltered.attributes().get("backHref")).isEqualTo("/tests/runs");
+        assertThat(rdUnfiltered.attributes().get("backHref")).isNull();
         assertThat(rdUnfiltered.attributes().get("hasFilters")).isEqualTo(true);
 
         PageModel rdNoFilters = testPages.runDetail("ACME-TR-0001",

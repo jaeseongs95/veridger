@@ -41,6 +41,7 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneCaseView;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestStanding;
@@ -283,8 +284,8 @@ class ConsoleTestServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8172")
     @Test
-    @DisplayName("Keyset unmetPreview and scoped standings distinguish MET, FAIL, NOT_RUN, occasional flaky pass, and UNSTABLE")
-    void unmetPreviewAndScopedStandings(Scenario s) {
+    @DisplayName("the cases of a milestone by view and scoped standings distinguish MET, FAIL, NOT_RUN, occasional flaky pass, and UNSTABLE")
+    void milestoneCasesAndScopedStandings(Scenario s) {
         String milestoneId = enableWithMilestone(s);
         TestSyncService sync = s.bean(TestSyncService.class);
         TestStandings standings = s.bean(TestStandings.class);
@@ -302,12 +303,20 @@ class ConsoleTestServiceTest {
                     MILESTONE, "run-" + run, "linux", results, Scenario.REASON));
         }
 
-        List<TestStandings.UnmetCase> unmet = standings.unmetPreview(s.projectId(), milestoneId, 10);
-        assertThat(unmet).extracting(TestStandings.UnmetCase::title, TestStandings.UnmetCase::standing)
+        List<TestStandings.MilestoneCase> unmet = casesOf(s, milestoneId, MilestoneCaseView.UNMET);
+        assertThat(unmet).extracting(TestStandings.MilestoneCase::title, TestStandings.MilestoneCase::standing)
                 .containsExactlyInAnyOrder(
                         org.assertj.core.groups.Tuple.tuple("k::fail", TestStanding.FAIL),
                         org.assertj.core.groups.Tuple.tuple("k::notrun", TestStanding.NOT_RUN),
                         org.assertj.core.groups.Tuple.tuple("k::unstable", TestStanding.UNSTABLE));
+        assertThat(casesOf(s, milestoneId, MilestoneCaseView.FAILED)).extracting(TestStandings.MilestoneCase::title)
+                .contains("k::fail").doesNotContain("k::pass", "k::notrun", "k::flaky_ok");
+        assertThat(casesOf(s, milestoneId, MilestoneCaseView.NOT_RUN)).singleElement().satisfies(c -> {
+            assertThat(c.title()).isEqualTo("k::notrun");
+            assertThat(c.lastRunId()).isNull();
+        });
+        assertThat(casesOf(s, milestoneId, MilestoneCaseView.ALL)).hasSize(5).filteredOn(c -> "k::pass".equals(c.title()))
+                .singleElement().satisfies(c -> assertThat(c.lastRunId()).isNotNull());
 
         // Scope standings matches full standings for the subset
         scopedTask(s);
@@ -316,6 +325,10 @@ class ConsoleTestServiceTest {
                 .map(TestCaseRepository.Case::id).toList();
         Map<String, TestStanding> scoped = standings.ofScope(s.projectId(), milestoneId, allIds, null);
         assertThat(scoped).isEqualTo(standings.of(s.projectId(), milestoneId));
+    }
+
+    private static List<TestStandings.MilestoneCase> casesOf(Scenario s, String milestoneId, MilestoneCaseView view) {
+        return s.bean(TestStandings.class).milestoneCases(s.projectId(), milestoneId, view, null, "", 10).cases();
     }
 
     /** A task of the milestone whose test scope is the cases of the tag {@code k}. */

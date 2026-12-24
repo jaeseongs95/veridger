@@ -9,7 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.MilestoneRepository;
@@ -17,6 +16,7 @@ import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.model.ProjectAttributes;
+import org.veridger.domain.rule.MilestoneCaseView;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
@@ -30,8 +30,8 @@ import org.veridger.domain.rule.TestTally;
 @Component
 public class TestStandings {
 
-    /** The most candidate rows one query of {@link #unmetPreview} reads after its first page. */
-    private static final int MAX_PREVIEW_PAGE = 1000;
+    /** The most candidate rows one query of {@link #milestoneCases} reads after its first page. */
+    private static final int MAX_CANDIDATE_PAGE = 1000;
 
     private final TestCaseRepository cases;
     private final TestRunRepository runs;
@@ -86,10 +86,6 @@ public class TestStandings {
         return out;
     }
 
-    /** One unmet case linked to a milestone: its id, kind code, title, and current standing. */
-    public record UnmetCase(String caseId, String kindCode, String title, TestStanding standing) {
-    }
-
     /**
      * The standings of only {@code caseIds} currently active and enabled in a milestone, counting only results
      * published after {@code since} when non-null. Reads only the rows for {@code caseIds} so large catalogs never load
@@ -122,72 +118,76 @@ public class TestStandings {
         return standings(project, milestoneId, enabled, states, since, includeCi);
     }
 
-    /**
-     * Milestone coverage summary read from the O(1) {@code test_ms_summary} row plus up to {@code previewLimit} unmet
-     * preview rows via keyset pagination. Shared by {@code TestScreens} and {@code MilestoneScreens}.
-     */
-    public record MilestoneCoverage(boolean hasCases, int members, int met, int failed, int notRun, int unmet,
-            List<UnmetCase> preview, boolean hasMore) {
+    /** How many active, enabled cases a milestone has, and how they stand. */
+    public record MilestoneCounts(int members, int met, int failed, int notRun) {
+
+        public int unmet() {
+            return Math.max(0, members - met);
+        }
     }
 
-    /** Computes the O(1) milestone coverage summary and bounded unmet preview shared across admin console screens. */
-    public MilestoneCoverage milestoneCoverage(String project, String milestoneId, int previewLimit) {
-        Optional<TestRunRepository.Summary> summary = runs.summary(project, milestoneId);
-        int members = summary.map(TestRunRepository.Summary::members).orElse(0);
-        if (members == 0) {
-            return new MilestoneCoverage(false, 0, 0, 0, 0, 0, List.of(), false);
-        }
-        int met = summary.map(TestRunRepository.Summary::pass).orElse(0);
-        int failed = summary.map(TestRunRepository.Summary::fail).orElse(0);
-        int notRun = summary.map(TestRunRepository.Summary::notRun).orElse(0);
-        int unmet = Math.max(0, members - met);
-        List<UnmetCase> found = unmetPreview(project, milestoneId, previewLimit + 1);
-        boolean more = found.size() > previewLimit;
-        List<UnmetCase> preview = more ? List.copyOf(found.subList(0, previewLimit)) : found;
-        return new MilestoneCoverage(true, members, met, failed, notRun, unmet, preview, more);
+    /** The counts of the summary row of a milestone; all zero for a milestone without one. */
+    public MilestoneCounts milestoneCounts(String project, String milestoneId) {
+        return runs.summary(project, milestoneId)
+                .map(s -> new MilestoneCounts(s.members(), s.pass(), s.fail(), s.notRun()))
+                .orElseGet(() -> new MilestoneCounts(0, 0, 0, 0));
+    }
+
+    /** One case of a milestone as a page of its cases shows it, with the run its standing comes from (null: none counts). */
+    public record MilestoneCase(String caseId, String kindCode, String title, TestStanding standing,
+            @Nullable String lastRunId) {
+    }
+
+    /** The cases of one page, and the case id after which the next page starts (null: no more). */
+    public record MilestoneCasePage(List<MilestoneCase> cases, @Nullable String next) {
     }
 
     /**
-     * Up to {@code limit} unmet cases linked to a milestone, ordered by case id, using keyset queries for both
-     * {@code test_ci_gate=Y} and {@code test_ci_gate=N} so large catalogs never load all rows into memory.
-     * A candidate that passed only on a retry may still stand as met, so a page can give fewer unmet cases than it holds:
-     * each further page is twice as large, up to {@value #MAX_PREVIEW_PAGE} rows, so many such cases cost few queries.
+     * The active, enabled cases of a milestone that {@code view} shows and whose id or title contains {@code contains} (null: every
+     * one), ordered by case id after {@code after}, at most {@code limit}, each with its standing.
      */
-    public List<UnmetCase> unmetPreview(String project, String milestoneId, int limit) {
-        if (limit <= 0) {
-            return List.of();
-        }
+    public MilestoneCasePage milestoneCases(String project, String milestoneId, MilestoneCaseView view,
+            @Nullable String contains, String after, int limit) {
         boolean includeCi = includeCi(project);
-        List<UnmetCase> out = new ArrayList<>(limit);
-        String after = "";
-        int batch = Math.max(limit, 25);
+        List<MilestoneCase> found = shownCases(project, milestoneId, view, contains, after, limit + 1, includeCi);
+        List<MilestoneCase> page = found.size() > limit ? found.subList(0, limit) : found;
+        Map<String, TestRunRepository.CaseState> states = runs.countedStatesAmong(project, milestoneId,
+                page.stream().map(MilestoneCase::caseId).toList(), includeCi);
+        return new MilestoneCasePage(page.stream().map(c -> {
+            TestRunRepository.CaseState state = states.get(c.caseId());
+            return new MilestoneCase(c.caseId(), c.kindCode(), c.title(), c.standing(), state == null ? null : state.lastRunId());
+        }).toList(), found.size() > limit ? page.getLast().caseId() : null);
+    }
+
+    /**
+     * The first {@code limit} shown cases, still without their runs. A candidate that passed only on a retry may stand otherwise
+     * than {@code view} shows, so a page can give fewer cases than it holds: each further page is twice as large, up to
+     * {@value #MAX_CANDIDATE_PAGE} rows, so many such cases cost few queries.
+     */
+    private List<MilestoneCase> shownCases(String project, String milestoneId, MilestoneCaseView view,
+            @Nullable String contains, String start, int limit, boolean includeCi) {
+        List<MilestoneCase> out = new ArrayList<>(limit);
+        String after = start;
+        int batch = limit;
         while (out.size() < limit) {
-            List<TestCaseRepository.UnmetCandidate> candidates = cases.unmetCandidatesPage(project, milestoneId, after,
-                    batch, includeCi);
-            if (candidates.isEmpty()) {
-                break;
-            }
+            List<TestCaseRepository.CaseCandidate> candidates = cases.milestoneCasePage(project, milestoneId, view, contains,
+                    after, batch, includeCi);
             List<String> flakyIds = candidates.stream()
                     .filter(c -> c.outcome() == TestOutcome.PASS && c.flaky())
-                    .map(TestCaseRepository.UnmetCandidate::caseId).toList();
+                    .map(TestCaseRepository.CaseCandidate::caseId).toList();
             Map<String, Integer> window = flakyIds.isEmpty() ? Map.of()
                     : runs.flakyInWindow(project, milestoneId, flakyIds, TestStanding.UNSTABLE_WINDOW, includeCi);
-            for (TestCaseRepository.UnmetCandidate c : candidates) {
-                TestStanding standing = TestStanding.of(c.outcome(), c.flaky(), window.getOrDefault(c.caseId(), 0));
-                if (!standing.satisfied()) {
-                    out.add(new UnmetCase(c.caseId(), c.kindCode(), c.title(), standing));
-                    if (out.size() == limit) {
-                        break;
-                    }
-                }
-            }
+            candidates.stream()
+                    .map(c -> new MilestoneCase(c.caseId(), c.kindCode(), c.title(),
+                            TestStanding.of(c.outcome(), c.flaky(), window.getOrDefault(c.caseId(), 0)), null))
+                    .filter(c -> view.shows(c.standing())).limit((long) limit - out.size()).forEach(out::add);
             if (candidates.size() < batch) {
                 break;
             }
             after = candidates.getLast().caseId();
-            batch = Math.clamp(batch * 2L, batch, Math.max(batch, MAX_PREVIEW_PAGE));
+            batch = Math.min(batch * 2, MAX_CANDIDATE_PAGE);
         }
-        return List.copyOf(out);
+        return out;
     }
 
     private boolean includeCi(String projectId) {

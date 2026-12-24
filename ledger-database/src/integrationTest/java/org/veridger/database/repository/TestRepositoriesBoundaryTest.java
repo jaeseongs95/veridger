@@ -24,6 +24,7 @@ import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.MilestoneCaseView;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestFormat;
@@ -188,9 +189,9 @@ class TestRepositoriesBoundaryTest {
         assertThat(runs.summaries(pid)).containsKey(msId);
         assertThat(runs.caseResults(pid, msId, c1, 5)).hasSize(2);
 
-        // unmetCandidatesPage returns c4 (MANUAL, NOT_RUN), c1 (flaky PASS), c2 (FAIL), skipping retired/disabled c3.
-        List<TestCaseRepository.UnmetCandidate> unmet = cases.unmetCandidatesPage(pid, msId, "", 10);
-        assertThat(unmet).extracting(TestCaseRepository.UnmetCandidate::caseId, TestCaseRepository.UnmetCandidate::outcome)
+        // the unmet view returns c4 (MANUAL, NOT_RUN), c1 (flaky PASS), c2 (FAIL), skipping retired/disabled c3.
+        List<TestCaseRepository.CaseCandidate> unmet = cases.milestoneCasePage(pid, msId, MilestoneCaseView.UNMET, null, "", 10, false);
+        assertThat(unmet).extracting(TestCaseRepository.CaseCandidate::caseId, TestCaseRepository.CaseCandidate::outcome)
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple(c4, null),
                         org.assertj.core.groups.Tuple.tuple(c1, TestOutcome.PASS),
@@ -349,8 +350,8 @@ class TestRepositoriesBoundaryTest {
         assertThat(runs.countedStates(pid, msId, false).get(c1).outcome()).isEqualTo(TestOutcome.PASS);
         assertThat(runs.countedStatesAmong(pid, msId, List.of(c1, c2), false).get(c1).outcome())
                 .isEqualTo(TestOutcome.PASS);
-        assertThat(cases.unmetCandidatesPage(pid, msId, "", 10, true))
-                .extracting(TestCaseRepository.UnmetCandidate::caseId).doesNotContain(c3);
+        assertThat(cases.milestoneCasePage(pid, msId, MilestoneCaseView.UNMET, null, "", 10, true))
+                .extracting(TestCaseRepository.CaseCandidate::caseId).doesNotContain(c3);
 
         // Strict publish_seq > linked_seq boundary: when linked_seq == publish_seq (2), neither CI nor non-CI counts,
         // and PASS row c3 must reappear as NOT_RUN (outcome null) so mutating > to >= fails.
@@ -360,15 +361,15 @@ class TestRepositoriesBoundaryTest {
         });
         assertThat(runs.countedStates(pid, msId, true)).doesNotContainKey(c1);
         assertThat(runs.countedStates(pid, msId, false)).doesNotContainKey(c1);
-        assertThat(cases.unmetCandidatesPage(pid, msId, "", 10, true))
-                .extracting(TestCaseRepository.UnmetCandidate::caseId, TestCaseRepository.UnmetCandidate::outcome)
+        assertThat(cases.milestoneCasePage(pid, msId, MilestoneCaseView.UNMET, null, "", 10, true))
+                .extracting(TestCaseRepository.CaseCandidate::caseId, TestCaseRepository.CaseCandidate::outcome)
                 .contains(
                         org.assertj.core.groups.Tuple.tuple(c1, null),
                         org.assertj.core.groups.Tuple.tuple(c2, TestOutcome.FAIL),
                         org.assertj.core.groups.Tuple.tuple(c3, null));
         ctx.txVoid(() -> cases.updateMilestoneLink(pid, c3, msId, false, 1L, Seed.ALICE.value(), T0.plusSeconds(21)));
-        assertThat(cases.unmetCandidatesPage(pid, msId, "", 10, false))
-                .extracting(TestCaseRepository.UnmetCandidate::caseId, TestCaseRepository.UnmetCandidate::outcome)
+        assertThat(cases.milestoneCasePage(pid, msId, MilestoneCaseView.UNMET, null, "", 10, false))
+                .extracting(TestCaseRepository.CaseCandidate::caseId, TestCaseRepository.CaseCandidate::outcome)
                 .contains(org.assertj.core.groups.Tuple.tuple(c3, null));
     }
 }

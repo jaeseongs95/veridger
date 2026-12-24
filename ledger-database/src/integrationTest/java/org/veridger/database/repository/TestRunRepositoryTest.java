@@ -125,11 +125,12 @@ class TestRunRepositoryTest {
         assertThat(runs.runByKey(project, "rk-9")).isEmpty();
         assertThat(runs.runPage(project, milestone, Long.MAX_VALUE, 10)).extracting(Run::runNo).containsExactly(4L, 2L, 1L);
         assertThat(runs.runPage(project, milestone, 4, 1)).extracting(Run::runNo).containsExactly(2L);
-        assertThat(runs.runPage(project, null, null, null, Long.MAX_VALUE, 10)).extracting(Run::runNo).containsExactly(4L, 3L, 2L, 1L);
-        assertThat(runs.runPage(project, null, TestRunState.OPEN, null, Long.MAX_VALUE, 10)).extracting(Run::runNo)
-                .containsExactly(4L, 3L, 1L);
-        assertThat(runs.runPage(project, null, null, TestRunSource.CI, Long.MAX_VALUE, 10)).extracting(Run::runNo)
-                .containsExactly(3L, 2L);
+        assertThat(runs.runPage(project, milestone, TestRunState.OPEN, null, Long.MAX_VALUE, 10)).extracting(Run::runNo)
+                .containsExactly(4L, 1L);
+        assertThat(runs.runPage(project, milestone, null, TestRunSource.CI, Long.MAX_VALUE, 10)).extracting(Run::runNo)
+                .containsExactly(2L);
+        assertThat(runs.runCount(project, milestone, null, null)).isEqualTo(3);
+        assertThat(runs.runCount(project, milestone, TestRunState.OPEN, TestRunSource.LOCAL)).isEqualTo(1);
         assertThat(runs.runPage(project, milestone, TestRunState.OPEN, TestRunSource.LOCAL, Long.MAX_VALUE, 10)).extracting(Run::runNo)
                 .containsExactly(1L);
     }

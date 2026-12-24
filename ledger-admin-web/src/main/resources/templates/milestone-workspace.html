@@ -1,210 +1,367 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<!--/*@thymesVar id="after" type="java.lang.String"*/-->
 <!--/*@thymesVar id="beforeReleaseRules" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleItemView>"*/-->
 <!--/*@thymesVar id="carryOverKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="cases" type="java.util.List<org.veridger.application.tests.TestStandings.MilestoneCase>"*/-->
 <!--/*@thymesVar id="caseSources" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
 <!--/*@thymesVar id="categories" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
-<!--/*@thymesVar id="creating" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="editForm" type="org.veridger.admin.console.MilestoneWorkspaceController.EditForm"*/-->
+<!--/*@thymesVar id="firstRow" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="form" type="org.veridger.application.admin.MilestoneService.ItemForm"*/-->
 <!--/*@thymesVar id="itemId" type="java.lang.String"*/-->
+<!--/*@thymesVar id="items" type="java.util.List<org.veridger.application.admin.MilestoneService.Item>"*/-->
 <!--/*@thymesVar id="kind" type="java.lang.String"*/-->
-<!--/*@thymesVar id="kinds" type="java.util.List<org.veridger.domain.rule.HistoryEntity>"*/-->
+<!--/*@thymesVar id="lastRow" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="linkCasesKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
-<!--/*@thymesVar id="milestoneTests" type="org.veridger.application.admin.MilestoneScreens.MilestoneTestsView"*/-->
+<!--/*@thymesVar id="milestone" type="org.veridger.application.admin.MilestoneService.Readiness"*/-->
 <!--/*@thymesVar id="operationKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
 <!--/*@thymesVar id="project" type="java.lang.String"*/-->
 <!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
-<!--/*@thymesVar id="readiness" type="org.veridger.application.admin.MilestoneService.Readiness"*/-->
+<!--/*@thymesVar id="q" type="java.lang.String"*/-->
+<!--/*@thymesVar id="runs" type="java.util.List<org.veridger.application.admin.TestScreens.RunItemView>"*/-->
+<!--/*@thymesVar id="runSources" type="java.util.List<org.veridger.domain.rule.TestRunSource>"*/-->
+<!--/*@thymesVar id="runStates" type="java.util.List<org.veridger.domain.rule.TestRunState>"*/-->
 <!--/*@thymesVar id="severities" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
-<!--/*@thymesVar id="workspace" type="org.veridger.application.admin.MilestoneService.MilestoneItems"*/-->
-<head th:replace="~{fragments :: head(${workspace.milestone().name()})}"><title>Ledger admin</title></head>
+<!--/*@thymesVar id="shown" type="org.veridger.admin.console.MilestoneWorkspaceController.Shown"*/-->
+<!--/*@thymesVar id="shownHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="shownParameters" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="tabs" type="java.util.List<org.veridger.application.admin.MilestoneWorkspaceScreens.TabView>"*/-->
+<!--/*@thymesVar id="tests" type="org.veridger.application.admin.MilestoneWorkspaceScreens.MilestoneTestsView"*/-->
+<!--/*@thymesVar id="total" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="view" type="java.lang.String"*/-->
+<!--/*@thymesVar id="views" type="java.util.List<org.veridger.application.admin.MilestoneWorkspaceScreens.ViewChoice>"*/-->
+<head th:replace="~{fragments :: head(${milestone.name()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('milestones')}"></th:block>
-<main id="main" class="record-page" th:with="milestone=${workspace.milestone()},kindName=${@labels.entity(kind)}">
-  <nav class="breadcrumb" th:attr="aria-label=#{milestones.title}">
-    <a th:href="@{/milestones(project=${project})}" th:text="#{milestones.title} + ' · ' + ${projectName}">Milestones</a>
+<main id="main" class="milestone-page"
+      th:with="status=${milestone.status().name()},state=${milestone.readinessState().name()},open=${milestone.status().acceptsWork()},
+               ownKind=${kind == 'issue' or kind == 'task' or kind == 'spec' or kind == 'criterion'},
+               kindName=${ownKind ? @labels.entity(kind) : ''},statusAction=@{/milestones/workspace/status}">
+  <nav class="breadcrumb" th:attr="aria-label=#{nav.location}">
+    <a th:href="@{/milestones(project=${project})}" th:text="#{milestones.title}">Milestones</a>
+    <span class="breadcrumb-sep" aria-hidden="true">/</span>
+    <span th:text="${projectName}">Project</span>
   </nav>
-  <div class="page-header">
-    <div class="page-header-text">
+  <div class="page-header" th:with="data=${@milestonePages.data(milestone)}" th:data-milestone="${data}">
+    <div class="page-header-text milestone-heading">
       <h1 th:text="${milestone.name()}">Milestone</h1>
-      <div class="form-actions">
-        <span class="badge" th:data-state="${milestone.status().name()}" th:text="${@labels.milestoneStatus(milestone.status().name())}">Active</span>
-        <span th:if="${readiness != null}" class="badge" th:data-state="${readiness.readinessState().name()}"
-              th:text="${@labels.milestoneReadiness(readiness.readinessState().name())}">Ready</span>
-        <form th:if="${milestone.status().name() == 'ACTIVE'}" method="post" th:action="@{/milestones/workspace/status}"
-              data-milestone-single-form
-              th:attr="data-target-status='CLOSED',data-milestone-id=${milestone.id()},data-milestone-name=${milestone.name()},
-                       data-readiness-state=${readiness != null ? readiness.readinessState().name() : 'EMPTY'},
-                       data-hides-criteria=${readiness != null and (readiness.criteriaNotMet() > 0 or readiness.criteriaAwaitingVerification() > 0)},
-                       data-closed-unverified=${readiness != null ? readiness.closedUnverified() : 0}">
-          <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
-          <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
-          <input type="hidden" name="status" value="CLOSED">
-          <input type="hidden" name="force" value="false">
-          <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.close}">Close</button>
-        </form>
-        <form th:if="${milestone.status().name() != 'ARCHIVED'}" method="post" th:action="@{/milestones/workspace/status}"
-              data-milestone-single-form
-              th:attr="data-target-status='ARCHIVED',data-milestone-id=${milestone.id()},data-milestone-name=${milestone.name()},
-                       data-readiness-state=${readiness != null ? readiness.readinessState().name() : 'EMPTY'},
-                       data-hides-criteria=${readiness != null and (readiness.criteriaNotMet() > 0 or readiness.criteriaAwaitingVerification() > 0)},
-                       data-closed-unverified=${readiness != null ? readiness.closedUnverified() : 0}">
-          <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
-          <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
-          <input type="hidden" name="status" value="ARCHIVED">
-          <input type="hidden" name="force" value="false">
-          <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.archive}">Archive</button>
-        </form>
-        <form th:if="${milestone.status().name() != 'ACTIVE'}" method="post" th:action="@{/milestones/workspace/status}">
-          <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
-          <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
-          <input type="hidden" name="status" value="ACTIVE">
-          <input type="hidden" name="force" value="false">
-          <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.restore}">Activate</button>
-        </form>
-      </div>
-      <div th:if="${milestone.description() != null and !#strings.isEmpty(milestone.description())}" class="md-prose" th:utext="${markdown.render(milestone.description())}">Description</div>
+      <span class="badge" th:data-state="${status}" th:text="${@labels.milestoneStatus(status)}">Active</span>
+      <span th:if="${status == 'ACTIVE' and state != 'BLOCKED'}" class="badge" th:data-state="${state}"
+            th:text="${@labels.milestoneReadiness(state)}">Ready</span>
+    </div>
+    <div class="page-header-actions">
+      <button type="button" class="secondary" data-modal-open="modal-milestone-edit" th:text="#{common.edit}">Edit</button>
+      <th:block th:if="${open}"><form th:replace="~{milestone-parts :: statusForm(${statusAction}, ${shownParameters}, ${milestone.id()}, 'CLOSED', #{milestones.action.close}, 'secondary', null)}"></form></th:block>
+      <th:block th:unless="${open}"><form th:replace="~{milestone-parts :: statusForm(${statusAction}, ${shownParameters}, ${milestone.id()}, 'ACTIVE', #{milestones.action.restore}, 'secondary', null)}"></form></th:block>
+      <th:block th:if="${status != 'ARCHIVED'}">
+        <button th:replace="~{milestone-parts :: menuButton('milestone-menu', #{milestones.menu(${milestone.name()})})}"></button>
+        <div id="milestone-menu" class="menu" role="menu" popover th:attr="aria-label=#{milestones.menu(${milestone.name()})}">
+          <form th:replace="~{milestone-parts :: statusForm(${statusAction}, ${shownParameters}, ${milestone.id()}, 'ARCHIVED', #{milestones.action.archive}, 'menu-item', 'menuitem')}"></form>
+        </div>
+      </th:block>
     </div>
   </div>
+  <th:block th:if="${!#strings.isEmpty(milestone.description())}" th:with="line=${@milestonePages.descriptionLine(milestone.description())},whole=${line == milestone.description().strip() and line.length() <= 100}">
+    <p th:if="${whole}" class="muted" th:text="${line}">Description</p>
+    <details th:unless="${whole}" class="milestone-description">
+      <summary>
+        <span class="milestone-line" th:text="${line}">First line</span>
+        <span class="milestone-more" th:text="#{milestones.description.more}">Show more</span>
+        <span class="milestone-fewer" th:text="#{milestones.description.less}">Show less</span>
+      </summary>
+      <div class="md-prose" th:utext="${markdown.render(milestone.description())}">Description</div>
+    </details>
+  </th:block>
 
-  <section th:if="${readiness != null}" class="card">
-    <h2 th:text="#{milestones.readiness}">Readiness &amp; blockers</h2>
-    <div class="version-readiness-gates">
-      <span th:if="${readiness.criteriaTotal() == 0}" class="muted" th:text="#{overview.milestones.noGates}">No release criteria</span>
-      <th:block th:if="${readiness.criteriaTotal() > 0}">
-        <span th:text="#{overview.milestones.met(${readiness.criteriaMet()}, ${readiness.criteriaTotal()})}">0 of 0 met</span>
-        <progress class="gate-progress" th:value="${readiness.criteriaMet()}" th:max="${readiness.criteriaTotal()}"
-                  th:attr="aria-label=#{overview.milestones.met(${readiness.criteriaMet()}, ${readiness.criteriaTotal()})}"></progress>
-      </th:block>
-    </div>
-    <div class="version-readiness-items">
-      <span><th:block th:text="#{nav.issues}">Issues</th:block> <b th:text="${readiness.openIssues()} + ' / ' + ${readiness.totalIssues()}">0 / 0</b></span>
-      <span><th:block th:text="#{nav.specs}">Specs</th:block> <b th:text="${readiness.openSpecs()} + ' / ' + ${readiness.totalSpecs()}">0 / 0</b></span>
-      <span><th:block th:text="#{nav.tasks}">Tasks</th:block> <b th:text="${readiness.openTasks()} + ' / ' + ${readiness.totalTasks()}">0 / 0</b></span>
-      <span th:if="${readiness.criteriaNotMet() > 0}" class="badge badge-NOT_MET" th:text="#{criteria.rollup.notMet(${readiness.criteriaNotMet()})}">0 not met</span>
-      <span th:if="${readiness.criteriaAwaitingVerification() > 0}" class="badge badge-COMPLETED" th:text="#{criteria.rollup.awaiting(${readiness.criteriaAwaitingVerification()})}">0 awaiting</span>
-      <span th:if="${readiness.criteriaRemaining() > 0}" class="badge badge-PENDING" th:text="#{criteria.rollup.remaining(${readiness.criteriaRemaining()})}">0 remaining</span>
-      <span th:if="${readiness.testsUnmet() > 0}" class="badge badge-FAIL" th:text="#{milestones.tests.unmetBadge(${readiness.testsUnmet()})}">0 unmet tests</span>
-      <span th:if="${readiness.closedUnverified() > 0}" class="badge badge-neutral" th:text="#{milestones.closedUnverified(${readiness.closedUnverified()})}">0 closed without verification</span>
-    </div>
-    <p th:if="${readiness.closedUnverified() > 0}" class="hint" th:text="#{milestones.closedUnverified.help}">Issues closed as not an issue or merged, and cancelled specs or tasks.</p>
-  </section>
-
-  <section th:if="${milestoneTests != null and milestoneTests.enabled()}" id="milestone-tests" class="card" aria-labelledby="milestone-tests-heading">
+  <section class="card milestone-progress" aria-labelledby="milestone-progress-title"
+           th:with="nothing=${milestone.total() == 0},testsOnly=${state == 'EMPTY' and tests.members() > 0}">
     <div class="card-header">
-      <h2 id="milestone-tests-heading" th:text="#{milestones.tests.title}">Test coverage &amp; waivers</h2>
-      <div class="page-header-actions">
-        <a class="button secondary btn-sm" th:href="@{/tests(project=${project}, milestoneId=${milestone.id()})}"
-           th:text="#{milestones.tests.viewCases}">View linked cases</a>
-        <button th:if="${milestone.status().acceptsWork()}" type="button" class="secondary btn-sm"
-                data-modal-open="modal-link-cases" th:text="#{milestones.tests.linkAll}">Link all active cases</button>
-        <button th:if="${milestone.status().acceptsWork() and !caseSources.isEmpty()}" type="button" class="secondary btn-sm"
-                data-modal-open="modal-carry-over" th:text="#{milestones.tests.carryOver}">Carry over from milestone</button>
-      </div>
+      <h2 id="milestone-progress-title"
+          th:text="${status == 'CLOSED'} ? #{milestones.progress.closed(${milestone.remaining()})}
+                   : (${status == 'ARCHIVED'} ? #{milestones.progress.archived(${milestone.remaining()})}
+                   : (${testsOnly} ? #{milestones.progress.testsOnly(${tests.members()})}
+                   : (${state == 'EMPTY'} ? #{milestones.progress.empty}
+                   : (${state == 'READY_TO_CLOSE'} ? #{milestones.progress.ready} : #{milestones.progress.left(${milestone.remaining()})}))))">1 left</h2>
+      <span th:unless="${nothing}" class="muted"
+            th:text="${tests.enabled() and tests.gateEnabled()} ? #{milestones.progress.done(${milestone.done()}, ${milestone.total()})} : #{milestones.progress.doneNoTests(${milestone.done()}, ${milestone.total()})}">0 of 1 done</span>
     </div>
-    <p th:unless="${milestoneTests.hasCases()}" id="milestone-tests-empty" class="hint" th:text="#{milestones.tests.noCases}">No linked test cases yet.</p>
-    <th:block th:if="${milestoneTests.hasCases()}">
-      <div class="version-readiness-items">
-        <span class="badge badge-PASS" th:text="#{tests.summary.met(${milestoneTests.met()})}">0 met</span>
-        <span th:if="${milestoneTests.failed() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.failed(${milestoneTests.failed()})}">0 failed</span>
-        <span th:if="${milestoneTests.notRun() > 0}" class="badge badge-PENDING" th:text="#{tests.summary.notRun(${milestoneTests.notRun()})}">0 not run</span>
-        <span class="muted" th:text="#{tests.summary.total(${milestoneTests.members()})}">0 total</span>
-      </div>
-      <th:block th:if="${!#lists.isEmpty(milestoneTests.unmetPreview())}">
-        <h3 th:text="#{milestones.tests.unmetHeading}">Unmet cases</h3>
-        <ul class="link-list">
-          <li th:each="c : ${milestoneTests.unmetPreview()}">
-            <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">TC</a>
-            <span class="badge" th:text="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}">UNIT</span>
-            <span th:class="${@testPages.badgeClass(c.standing())}" th:text="${@labels.testStanding(c.standing())}">NOT_RUN</span>
-            <span th:text="${c.title()}">title</span>
-          </li>
-        </ul>
-        <p th:if="${milestoneTests.hasMoreUnmet()}" class="hint">
-          <a th:href="@{/tests(project=${project}, milestoneId=${milestone.id()})}" th:text="#{milestones.tests.moreUnmet}">View all</a>
-        </p>
-      </th:block>
-      <p th:if="${milestoneTests.unmet() == 0 and milestoneTests.members() > 0}" class="hint" th:text="#{milestones.tests.allMet}">All linked test cases are met.</p>
-    </th:block>
+    <p th:if="${state == 'EMPTY' and !testsOnly and open}" class="hint" th:text="#{milestones.progress.emptyHint}">Create or link something.</p>
+    <progress th:unless="${nothing}" class="gate-progress" th:value="${milestone.done()}" th:max="${milestone.total()}"
+              th:attr="aria-label=#{milestones.doneLabel(${milestone.done()}, ${milestone.total()})}"></progress>
+    <div th:if="${!nothing or testsOnly}" class="milestone-left">
+      <a th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='issue',view='open')}">
+        <strong th:text="${milestone.openIssues()}">0</strong> <span th:text="#{milestones.tabs.issue}">Issues</span>
+        <small th:text="#{milestones.progress.total(${milestone.totalIssues()})}">0 in all</small></a>
+      <a th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='task',view='open')}">
+        <strong th:text="${milestone.openTasks()}">0</strong> <span th:text="#{milestones.tabs.task}">Tasks</span>
+        <small th:text="#{milestones.progress.total(${milestone.totalTasks()})}">0 in all</small></a>
+      <a th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='spec',view='open')}">
+        <strong th:text="${milestone.openSpecs()}">0</strong> <span th:text="#{milestones.tabs.spec}">Specs</span>
+        <small th:text="#{milestones.progress.total(${milestone.totalSpecs()})}">0 in all</small></a>
+      <a th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='criterion',view='open')}">
+        <strong th:text="${milestone.openCriteria()}">0</strong> <span th:text="#{milestones.tabs.criterion}">Release gates</span>
+        <small th:text="${milestone.openCriteria() == 0} ? #{milestones.progress.total(${milestone.criteriaTotal()})} : ${@milestonePages.openCriteria(milestone)}">Not met 0</small></a>
+      <a th:if="${tests.enabled()}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='test_case',view='unmet')}"
+         th:classappend="${tests.gateEnabled()} ? '' : 'is-aside'">
+        <strong th:text="${tests.unmet()}">0</strong> <span th:text="#{milestones.tabs.test_case}">Tests</span>
+        <small th:unless="${tests.gateEnabled()}" th:text="#{milestones.tests.gateOff}">Does not keep it open</small>
+        <small th:if="${tests.gateEnabled() and tests.unmet() == 0}" th:text="#{milestones.progress.total(${tests.members()})}">0 in all</small>
+        <small th:if="${tests.gateEnabled() and tests.unmet() > 0}">
+          <span th:if="${tests.failed() > 0}" th:text="#{milestones.tests.failedCount(${tests.failed()})}">Failed 0</span>
+          <span th:if="${tests.failed() > 0 and tests.notRun() > 0}" aria-hidden="true">·</span>
+          <span th:if="${tests.notRun() > 0}" th:text="#{milestones.tests.notRunCount(${tests.notRun()})}">Not run 0</span>
+        </small></a>
+    </div>
+    <p th:if="${milestone.closedUnverified() > 0}" class="hint milestone-unverified">
+      <span th:text="#{milestones.unverified(${milestone.closedUnverified()})}">1 closed without verification:</span>
+      <a th:if="${milestone.unverifiedIssues() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='issue',view='unverified')}"
+         th:text="#{milestones.unverified.issue(${milestone.unverifiedIssues()})}">issues 1</a>
+      <a th:if="${milestone.unverifiedTasks() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='task',view='unverified')}"
+         th:text="#{milestones.unverified.task(${milestone.unverifiedTasks()})}">tasks 1</a>
+      <a th:if="${milestone.unverifiedSpecs() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='spec',view='unverified')}"
+         th:text="#{milestones.unverified.spec(${milestone.unverifiedSpecs()})}">specs 1</a>
+    </p>
   </section>
 
-  <section th:if="${beforeReleaseRules != null and !beforeReleaseRules.isEmpty()}" class="card">
-    <div class="card-header">
-      <h2 th:text="#{rules.beforeRelease.title}">Pre-release work-rule checklist</h2>
-      <a class="button secondary btn-sm" th:href="@{/projects/{id}/rules(id=${project})}" th:text="#{rules.title}">Work rules</a>
-    </div>
-    <p class="hint" th:text="#{rules.beforeRelease.hint}">Informational checklist of BEFORE_RELEASE rules (does not block closing the milestone).</p>
-    <ul class="version-links">
-      <li th:each="r : ${beforeReleaseRules}">
-        <div>
-          <code th:text="${r.ruleId()}">R-1</code>
-          <span class="badge" th:text="${@labels.ruleLevel(r.level().name())}">MUST</span>
-          <strong th:text="${r.title()}">Rule</strong>
-          <div class="md-prose" th:utext="${markdown.render(r.body())}">Body</div>
-        </div>
-      </li>
-    </ul>
-  </section>
-
-  <nav class="version-kinds" th:attr="aria-label=#{milestones.items}">
-    <a th:each="k : ${kinds}" class="button secondary"
-       th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${k.token()})}"
-       th:attr="aria-current=${k.token() == kind} ? 'page'"
-       th:text="${@labels.entity(k.token())}">Item type</a>
+  <nav class="tab-row" data-tab-row th:attr="aria-label=#{milestones.contentTabs}">
+    <a th:each="t : ${tabs}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${t.kind()})}"
+       th:attr="aria-current=${t.kind() == kind} ? 'page'" th:text="|#{${'milestones.tabs.' + t.kind()}} ${t.count()}|">Issues 0</a>
   </nav>
 
-  <section class="card" aria-labelledby="milestone-items-title">
-    <div class="card-header">
-      <h2 id="milestone-items-title" th:text="${@labels.entity(kind)}">Items</h2>
-    </div>
-    <p th:if="${workspace.items().isEmpty()}" class="hint" th:text="#{milestones.itemsEmpty}">No linked items.</p>
-    <ul th:unless="${workspace.items().isEmpty()}" class="version-links">
-      <li th:each="item : ${workspace.items()}" class="version-summary">
-        <div>
-          <a class="code" th:with="page=${@links.itemPage(kind)}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">Item ID</a>
-          <span class="badge" th:data-state="${item.state()}" th:text="${@labels.historyState(kind, item.state())}">STATE</span>
-          <p class="prewrap" th:text="${item.title()}">Title</p>
-        </div>
-        <form th:if="${kind != 'criterion'}" method="post" th:action="@{/milestones/workspace/relationships}">
-          <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
-          <input type="hidden" name="project" th:value="${project}">
-          <input type="hidden" name="kind" th:value="${kind}">
-          <input type="hidden" name="itemId" th:value="${item.id()}">
-          <button class="secondary btn-sm" name="remove" value="true" type="submit"
-                  th:attr="aria-label=#{milestones.unlinkNamed(${item.id()})}" th:text="#{milestones.unlink}">Unlink</button>
-        </form>
-      </li>
-    </ul>
-    <div class="filter-actions" th:if="${after != null or workspace.next() != null}">
-      <a th:if="${after != null}" class="button secondary btn-sm"
-         th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${kind})}"
-         th:text="#{milestones.firstPage}">First page</a>
-      <a th:if="${workspace.next() != null}" rel="next" class="button secondary btn-sm"
-         th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${kind},after=${workspace.next()})}"
-         th:text="#{paging.next}">Next</a>
-    </div>
-  </section>
-
-  <section class="card" th:if="${milestone.status().acceptsWork()}">
-    <details class="version-entry" th:open="${creating}">
-      <summary th:text="#{milestones.createItem(${kindName})}">Create item</summary>
-      <form method="post" class="form-wide"
-            th:action="@{/milestones/workspace/items}">
+  <section class="card milestone-rows" th:attr="aria-label=#{${'milestones.tabs.' + kind}}"
+           th:with="all=${kind == 'test_run' ? null : views[views.size() - 1].count()},
+                    filtered=${q != null or shown.runState() != null and !shown.runState().isEmpty() or shown.runSource() != null and !shown.runSource().isEmpty()},
+                    rowless=${lastRow < firstRow}">
+    <p th:unless="${open}" class="hint" th:text="#{milestones.readOnly}">Nothing can be linked.</p>
+    <div class="milestone-toolbar">
+      <form method="get" th:action="@{/milestones/workspace}" class="milestone-filter">
         <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
         <input type="hidden" name="project" th:value="${project}">
         <input type="hidden" name="kind" th:value="${kind}">
-        <input type="hidden" name="operationKey" th:value="${operationKey}">
+        <th:block th:if="${kind != 'test_run'}">
+          <select name="view" aria-label="Show" th:aria-label="#{milestones.view}">
+            <option th:each="v : ${views}" th:value="${v.token()}" th:selected="${v.token() == view}"
+                    th:text="#{${'milestones.view.' + v.token()}(${v.count()})}">Left 1</option>
+          </select>
+          <input type="search" name="q" maxlength="200" autocomplete="off" placeholder="Number or title" aria-label="Number or title"
+                 th:placeholder="#{milestones.find}" th:aria-label="#{milestones.find}" th:value="${q}">
+        </th:block>
+        <th:block th:if="${kind == 'test_run'}">
+          <select name="runState" aria-label="State" th:aria-label="#{common.state}">
+            <option value="" th:text="#{milestones.runs.any.state}">State: all</option>
+            <option th:each="s : ${runStates}" th:value="${s.name()}" th:text="${@labels.testRunState(s.name())}"
+                    th:selected="${s.name() == shown.runState()}">PUBLISHED</option>
+          </select>
+          <select name="runSource" aria-label="Source" th:aria-label="#{tests.runs.source}">
+            <option value="" th:text="#{milestones.runs.any.source}">Source: all</option>
+            <option th:each="s : ${runSources}" th:value="${s.name()}" th:text="${@labels.testRunSource(s.name())}"
+                    th:selected="${s.name() == shown.runSource()}">LOCAL</option>
+          </select>
+        </th:block>
+        <button type="submit" class="secondary" th:text="#{common.search}">Search</button>
+      </form>
+      <div th:if="${open and kind != 'test_run'}" class="milestone-toolbar-actions">
+        <button th:if="${ownKind and kind != 'criterion'}" type="button" class="secondary" data-modal-open="modal-milestone-link"
+                th:text="#{milestones.linkExisting(${kindName})}">Link an existing item</button>
+        <button th:if="${ownKind}" type="button" data-modal-open="modal-milestone-item" th:text="#{milestones.createItem(${kindName})}">Create item</button>
+        <th:block th:if="${kind == 'test_case'}">
+          <button th:unless="${caseSources.isEmpty()}" type="button" class="secondary" data-modal-open="modal-carry-over"
+                  th:text="#{milestones.tests.carryOver}">Bring in from another milestone</button>
+          <button type="button" class="secondary" data-modal-open="modal-link-cases" th:text="#{milestones.tests.linkAll}">Link all active cases</button>
+        </th:block>
+      </div>
+    </div>
+    <p th:if="${kind == 'test_run'}" class="hint">
+      <span th:text="#{milestones.runs.rule}">How the state of a case is chosen.</span>
+      <span th:unless="${tests.ciCounted()}" th:text="#{milestones.runs.ciOff}">CI runs are not counted.</span>
+    </p>
 
+    <p th:if="${rowless and filtered}" class="milestone-none">
+      <span th:text="#{milestones.none.match}">Nothing matches.</span>
+      <a th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${kind},view=${view})}" th:text="#{milestones.none.reset}">Clear the conditions</a>
+    </p>
+    <p th:if="${rowless and !filtered and kind == 'test_run'}" class="milestone-none" th:text="#{milestones.none.runs}">No runs yet.</p>
+    <p th:if="${rowless and !filtered and kind != 'test_run'}" class="milestone-none">
+      <span th:text="${all == 0} ? #{milestones.none.linked} : #{milestones.none.left}">Nothing is left.</span>
+      <a th:if="${all > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${kind},view='all')}"
+         th:text="#{milestones.none.showAll(${all})}">Show all</a>
+    </p>
+
+    <table th:if="${ownKind and !rowless}" class="milestone-table" role="table">
+      <caption class="sr-only" th:text="#{${'milestones.tabs.' + kind}}">Items</caption>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" th:text="#{milestones.number}">Number</th>
+          <th scope="col" role="columnheader" th:text="#{col.title}">Title</th>
+          <th scope="col" role="columnheader" th:text="#{common.state}">State</th>
+          <th th:if="${kind == 'issue'}" scope="col" role="columnheader" th:text="#{common.severity}">Severity</th>
+          <th th:if="${kind != 'criterion'}" scope="col" role="columnheader"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        <tr th:each="item, row : ${items}" role="row">
+          <td role="cell" class="cell-main">
+            <a class="code" th:with="page=${@links.itemPage(kind)}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">Item ID</a>
+          </td>
+          <td role="cell" class="cell-title" th:text="${item.title()}">Title</td>
+          <td role="cell"><span class="badge" th:data-state="${item.state()}" th:text="${@labels.historyState(kind, item.state())}">STATE</span></td>
+          <td th:if="${kind == 'issue'}" role="cell">
+            <span class="milestone-cell-label" th:text="#{common.severity}">Severity</span>
+            <span th:text="${@labels.codeName('ISSUE_SEVERITY', item.severity())}">P1</span>
+          </td>
+          <td th:if="${kind != 'criterion'}" role="cell" class="cell-menu" th:with="menuId=${'item-menu-' + row.index}">
+            <button th:replace="~{milestone-parts :: menuButton(${menuId}, #{milestones.menu(${item.id()})})}"></button>
+            <div th:id="${menuId}" class="menu" role="menu" popover th:attr="aria-label=#{milestones.menu(${item.id()})}">
+              <form method="post" th:action="@{/milestones/workspace/relationships}" data-spa-preserve-scroll
+                    th:attr="data-confirm-title=#{milestones.unlinkConfirm(${item.id()})},data-confirm-body=#{milestones.unlinkConfirm.body},
+                             data-confirm-submit=#{milestones.unlinkConfirm.submit}">
+                <th:block th:replace="~{milestone-parts :: sentAlong(${shownParameters})}"></th:block>
+                <input type="hidden" name="itemId" th:value="${item.id()}">
+                <input type="hidden" name="remove" value="true">
+                <button type="submit" class="menu-item" role="menuitem" th:text="#{milestones.unlinkMenu}">Unlink</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <table th:if="${kind == 'test_case' and !rowless}" class="milestone-table" role="table">
+      <caption class="sr-only" th:text="#{milestones.tabs.test_case}">Tests</caption>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" th:text="#{milestones.number}">Number</th>
+          <th scope="col" role="columnheader" th:text="#{col.title}">Title</th>
+          <th scope="col" role="columnheader" th:text="#{col.kind}">Kind</th>
+          <th scope="col" role="columnheader" th:text="#{common.state}">State</th>
+          <th scope="col" role="columnheader" th:text="#{milestones.lastRun}">Last run</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        <tr th:each="c : ${cases}" role="row">
+          <td role="cell" class="cell-main"><a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">TC</a></td>
+          <td role="cell" class="cell-title" th:text="${c.title()}">Title</td>
+          <td role="cell"><span class="milestone-cell-label" th:text="#{col.kind}">Kind</span>
+            <span th:text="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}">Unit</span></td>
+          <td role="cell"><span th:class="${@testPages.badgeClass(c.standing().name())}" th:text="${@labels.testStanding(c.standing().name())}">Not run</span></td>
+          <td role="cell"><span class="milestone-cell-label" th:text="#{milestones.lastRun}">Last run</span>
+            <a th:if="${c.lastRunId() != null}" class="code" th:href="@{/tests/runs/{id}(id=${c.lastRunId()},from=${shownHref})}" th:text="${c.lastRunId()}">TR</a>
+            <span th:if="${c.lastRunId() == null}" class="muted" th:text="#{common.noneValue}">—</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <table th:if="${kind == 'test_run' and !rowless}" class="milestone-table" role="table">
+      <caption class="sr-only" th:text="#{milestones.tabs.test_run}">Runs</caption>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" th:text="#{tests.runs.run}">Run</th>
+          <th scope="col" role="columnheader" th:text="#{tests.runs.counts}">Results</th>
+          <th scope="col" role="columnheader" th:text="#{tests.runs.source}">Source</th>
+          <th scope="col" role="columnheader" th:text="#{common.state}">State</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        <tr th:each="r : ${runs}" role="row">
+          <td role="cell" class="cell-main">
+            <a class="code" th:href="@{/tests/runs/{id}(id=${r.id()},from=${shownHref})}" th:text="${r.id()}">TR</a>
+            <span class="milestone-line"><th:block th:replace="~{fragments :: time(${r.createdAt()})}"></th:block></span>
+          </td>
+          <td role="cell">
+            <span th:if="${r.pass() + r.fail() + r.error() + r.skip() == 0}" class="muted" th:text="#{milestones.runs.noResults}">No results</span>
+            <span th:if="${r.pass() + r.fail() + r.error() + r.skip() > 0}"
+                  th:text="#{tests.runs.tallySummary(${r.pass()}, ${r.fail()}, ${r.error()}, ${r.skip()})}">10 pass / 0 fail</span>
+            <span th:if="${r.flaky() > 0}" class="badge badge-PENDING" th:text="#{tests.runs.flakyCount(${r.flaky()})}">1 flaky</span>
+          </td>
+          <td role="cell">
+            <span th:class="${@testPages.badgeClass(r.source())}" th:text="${@labels.testRunSource(r.source())}">LOCAL</span>
+            <span th:if="${r.ciGateExcluded()}" class="badge badge-PENDING" th:text="#{tests.runs.ciGateOff}">Not counted in gate</span>
+            <span th:if="${r.ciRef() != null or r.ciCommit() != null}" class="milestone-line">
+              <code th:if="${r.ciRef() != null}" th:text="${r.ciRef()}">ref</code>
+              <code th:if="${r.ciCommit() != null}" th:text="${r.ciCommit()}">sha</code>
+            </span>
+          </td>
+          <td role="cell">
+            <span th:class="${@testPages.badgeClass(r.state())}" th:text="${@labels.testRunState(r.state())}">PUBLISHED</span>
+            <span th:if="${r.ingestError() != null and r.ingestError().errorText() != null}" class="milestone-line"
+                  th:text="${r.ingestError().errorLine() != null} ? #{tests.runs.ingestErrorLine(${r.ingestError().errorLine()}, ${r.ingestError().errorText()})} : ${r.ingestError().errorText()}">Import error</span>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <nav th:unless="${rowless}" class="pager" th:attr="aria-label=#{paging.label}">
+      <p class="page-info" th:text="${total != null} ? #{milestones.rows(${total}, ${firstRow}, ${lastRow})} : #{milestones.rowsOnly(${firstRow}, ${lastRow})}">1 of 1</p>
+      <div class="pager-nav">
+        <a th:if="${paging.hasPrevious()}" th:href="${paging.previousHref()}" rel="prev" th:text="#{paging.previous}">Previous</a>
+        <span th:unless="${paging.hasPrevious()}" class="disabled" aria-disabled="true" th:text="#{paging.previous}">Previous</span>
+        <a th:if="${paging.hasNext()}" th:href="${paging.nextHref()}" rel="next" th:text="#{paging.next}">Next</a>
+        <span th:unless="${paging.hasNext()}" class="disabled" aria-disabled="true" th:text="#{paging.next}">Next</span>
+      </div>
+    </nav>
+
+    <section th:if="${kind == 'criterion' and !beforeReleaseRules.isEmpty()}" class="milestone-rules" aria-labelledby="milestone-rules-title">
+      <h2 id="milestone-rules-title" th:text="#{milestones.rules(${beforeReleaseRules.size()})}">Rules to follow before the release</h2>
+      <p class="hint"><span th:text="#{milestones.rules.hint}">For information.</span>
+        <a th:href="@{/projects/{id}/rules(id=${project})}" th:text="#{milestones.rules.open}">See the work rules</a></p>
+      <details th:each="r : ${beforeReleaseRules}">
+        <summary th:text="${@milestonePages.ruleHeading(r, @labels.ruleLevel(r.level().name()))}">R-1 · Must · Rule</summary>
+        <div class="md-prose" th:utext="${markdown.render(r.body())}">Body</div>
+      </details>
+    </section>
+  </section>
+
+  <th:block th:replace="~{milestone-parts :: milestoneForm('modal-milestone-edit', #{milestones.edit}, @{/milestones/workspace/edit}, ${shownParameters}, null,
+                      ${editForm?.name()}, ${editForm?.description()}, ${editForm != null})}"></th:block>
+  <th:block th:replace="~{milestone-parts :: lifecycleDialog(${statusAction}, ${statusAction}, ${shownParameters})}"></th:block>
+
+  <dialog th:if="${open and ownKind and kind != 'criterion'}" id="modal-milestone-link" class="modal-dialog" aria-labelledby="modal-milestone-link-title"
+          th:attr="data-open-on-load=${itemId != null}">
+    <div th:replace="~{milestone-parts :: dialogHeader('modal-milestone-link-title', #{milestones.link.title(${kindName})})}"></div>
+    <div class="modal-body">
+      <div th:replace="~{milestone-parts :: refusal(${itemId != null})}"></div>
+      <form method="post" th:action="@{/milestones/workspace/relationships}" class="form-wide" data-send-once data-link-form
+            th:attr="data-candidates-url=@{/milestones/workspace/candidates(project=${project},milestoneId=${milestone.id()},kind=${kind})},
+                     data-none=#{milestones.link.none},data-failed=#{milestones.link.failed},data-found=#{milestones.link.found('{0}')},
+                     data-linked=#{milestones.link.linked}">
+        <th:block th:replace="~{milestone-parts :: sentAlong(${shownParameters})}"></th:block>
+        <div class="form-field">
+          <label for="milestone-link-search" th:text="#{milestones.link.search}">Find by number or title</label>
+          <input id="milestone-link-search" type="search" maxlength="200" autocomplete="off" data-initial-focus data-link-search
+                 aria-describedby="milestone-link-hint" th:value="${itemId}">
+          <p id="milestone-link-hint" class="hint" th:text="#{milestones.link.hint}">Choose one of the results.</p>
+        </div>
+        <p class="hint" role="status" data-link-status></p>
+        <div class="milestone-link-results" role="radiogroup" th:attr="aria-label=#{milestones.link.title(${kindName})}" data-link-results></div>
+        <div class="modal-footer">
+          <span class="muted"></span>
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" data-link-submit disabled th:text="#{milestones.link.submit}">Link</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog th:if="${open and ownKind}" id="modal-milestone-item" class="modal-dialog modal-dialog-wide" aria-labelledby="modal-milestone-item-title"
+          th:attr="data-open-on-load=${form != null}">
+    <div th:replace="~{milestone-parts :: dialogHeader('modal-milestone-item-title', #{milestones.createItem(${kindName})})}"></div>
+    <div class="modal-body">
+      <div th:replace="~{milestone-parts :: refusal(${form != null})}"></div>
+      <form method="post" class="form-wide" th:action="@{/milestones/workspace/items}" data-send-once>
+        <th:block th:replace="~{milestone-parts :: sentAlong(${shownParameters})}"></th:block>
+        <input type="hidden" name="operationKey" th:value="${operationKey}">
         <div class="form-grid">
           <div class="form-field" th:if="${kind != 'criterion'}">
             <label for="item-title" th:text="#{col.title}">Title</label>
-            <input id="item-title" name="title" required maxlength="300" th:value="${form?.title()}">
+            <input id="item-title" name="title" required maxlength="300" data-initial-focus th:value="${form?.title()}">
           </div>
           <div class="form-field" th:if="${kind == 'criterion'}">
             <label for="item-id" th:text="#{col.id}">ID</label>
-            <input id="item-id" name="id" required maxlength="120" th:value="${form?.id()}">
+            <input id="item-id" name="id" required maxlength="120" data-initial-focus th:value="${form?.id()}">
           </div>
           <th:block th:if="${kind == 'issue'}">
             <div class="form-field">
@@ -249,55 +406,32 @@
             <div th:replace="~{milestone-workspace :: textField('purpose', #{milestones.purpose}, ${form?.purpose()}, true)}"></div>
             <div th:replace="~{milestone-workspace :: textField('successCondition', #{milestones.successCondition}, ${form?.successCondition()}, true)}"></div>
           </th:block>
-          <div th:if="${kind == 'criterion'}">
-            <div th:replace="~{milestone-workspace :: textField('criterionText', #{milestones.criterionText}, ${form?.criterionText()}, true)}"></div>
-          </div>
+          <th:block th:if="${kind == 'criterion'}"><div th:replace="~{milestone-workspace :: textField('criterionText', #{milestones.criterionText}, ${form?.criterionText()}, true)}"></div></th:block>
           <div class="form-field">
             <label for="item-reason" th:text="#{milestones.reason}">Reason</label>
             <textarea id="item-reason" name="reason" required maxlength="1000" rows="2" th:text="${form?.reason()}"></textarea>
           </div>
         </div>
-        <div class="form-actions">
-          <button type="submit" th:text="#{milestones.createItem(${kindName})}">Create item</button>
+        <div class="modal-footer">
+          <span class="muted"></span>
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" th:text="#{milestones.createItem(${kindName})}">Create item</button>
+          </div>
         </div>
       </form>
-    </details>
-  </section>
-
-  <section class="card" th:if="${milestone.status().acceptsWork() and kind != 'criterion'}">
-    <h2 th:text="#{milestones.linkExisting}">Link an existing item</h2>
-    <form method="post" class="version-link-form"
-          th:action="@{/milestones/workspace/relationships}">
-      <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
-      <input type="hidden" name="project" th:value="${project}">
-      <input type="hidden" name="kind" th:value="${kind}">
-      <div class="form-field">
-        <label for="existing-item-id" th:text="#{col.id}">ID</label>
-        <input id="existing-item-id" name="itemId" required maxlength="120" th:value="${itemId}">
-      </div>
-      <button type="submit" class="secondary" th:text="#{milestones.linkExisting}">Link an existing item</button>
-    </form>
-  </section>
-  <th:block th:replace="~{fragments :: milestoneLifecycleModal(@{/milestones/workspace/status}, @{/milestones/workspace/status}, ${project}, null, ${kind})}"></th:block>
-
-  <dialog th:if="${milestoneTests != null and milestoneTests.enabled() and milestone.status().acceptsWork()}" id="modal-link-cases"
-          class="modal-dialog" aria-labelledby="modal-link-cases-title">
-    <div class="modal-header">
-      <h2 id="modal-link-cases-title" th:text="#{milestones.tests.linkAll}">Link cases</h2>
-      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <path d="M18 6 6 18M6 6l12 12"></path>
-        </svg>
-      </button>
     </div>
+  </dialog>
+
+  <dialog th:if="${open and kind == 'test_case'}" id="modal-link-cases" class="modal-dialog" aria-labelledby="modal-link-cases-title">
+    <div th:replace="~{milestone-parts :: dialogHeader('modal-link-cases-title', #{milestones.tests.linkAll})}"></div>
     <div class="modal-body">
       <p class="hint" th:text="#{milestones.tests.linkAllConfirm(${milestone.name()})}">The cases will be linked to this milestone.</p>
-      <form method="post" th:action="@{/milestones/workspace/cases/link-all}" class="form-wide">
-        <input type="hidden" name="project" th:value="${project}">
-        <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
-        <input type="hidden" name="kind" th:value="${kind}">
+      <form method="post" th:action="@{/milestones/workspace/cases/link-all}" class="form-wide" data-send-once>
+        <th:block th:replace="~{milestone-parts :: sentAlong(${shownParameters})}"></th:block>
         <input type="hidden" name="operationKey" th:value="${linkCasesKey}">
         <div class="modal-footer">
+          <span class="muted"></span>
           <div class="modal-footer-actions">
             <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
             <button type="submit" th:text="#{milestones.tests.linkAllSubmit}">Confirm</button>
@@ -307,22 +441,12 @@
     </div>
   </dialog>
 
-  <dialog th:if="${milestoneTests != null and milestoneTests.enabled() and milestone.status().acceptsWork() and !caseSources.isEmpty()}" id="modal-carry-over"
-          class="modal-dialog" aria-labelledby="modal-carry-over-title">
-    <div class="modal-header">
-      <h2 id="modal-carry-over-title" th:text="#{milestones.tests.carryOver}">Link cases</h2>
-      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <path d="M18 6 6 18M6 6l12 12"></path>
-        </svg>
-      </button>
-    </div>
+  <dialog th:if="${open and kind == 'test_case' and !caseSources.isEmpty()}" id="modal-carry-over" class="modal-dialog" aria-labelledby="modal-carry-over-title">
+    <div th:replace="~{milestone-parts :: dialogHeader('modal-carry-over-title', #{milestones.tests.carryOver})}"></div>
     <div class="modal-body">
       <p class="hint" th:text="#{milestones.tests.carryOverConfirm(${milestone.name()})}">The cases will be linked to this milestone.</p>
-      <form method="post" th:action="@{/milestones/workspace/cases/carry-over}" class="form-wide">
-        <input type="hidden" name="project" th:value="${project}">
-        <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
-        <input type="hidden" name="kind" th:value="${kind}">
+      <form method="post" th:action="@{/milestones/workspace/cases/carry-over}" class="form-wide" data-send-once>
+        <th:block th:replace="~{milestone-parts :: sentAlong(${shownParameters})}"></th:block>
         <input type="hidden" name="operationKey" th:value="${carryOverKey}">
         <div class="form-field">
           <label for="carry-from" th:text="#{milestones.tests.source}">Source milestone</label>
@@ -331,6 +455,7 @@
           </select>
         </div>
         <div class="modal-footer">
+          <span class="muted"></span>
           <div class="modal-footer-actions">
             <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
             <button type="submit" th:text="#{milestones.tests.carryOverSubmit}">Confirm</button>

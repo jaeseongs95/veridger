@@ -741,7 +741,10 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("tests-new", "/tests/new?project=" + data.project().project());
             screens.put("tests-case", "/tests/" + encode(data.testCaseId()));
             screens.put("tests-tags", "/tests/tags?project=" + data.project().project());
-            screens.put("tests-runs", "/tests/runs?project=" + data.project().project());
+            screens.put("milestone-tests", "/milestones/workspace?kind=test_case&milestoneId="
+                    + encode(data.milestoneId()) + "&project=" + encode(data.project().project()));
+            screens.put("milestone-runs", "/milestones/workspace?kind=test_run&milestoneId="
+                    + encode(data.milestoneId()) + "&project=" + encode(data.project().project()));
             screens.put("tests-run", "/tests/runs/" + encode(data.testRunId()));
             screens.put("project-rules", "/projects/" + encode(data.project().project()) + "/rules?tab=rules");
             screens.put("project-rules-publish", "/projects/" + encode(data.project().project()) + "/rules?tab=publish");
@@ -2034,7 +2037,7 @@ class ResponsiveViewportMatrixScriptTest {
         for (Viewport vp : List.of(new Viewport("1280x800", 1280, 800, false), new Viewport("390x844", 390, 844, true))) {
             browser.setViewport(vp.width(), vp.height(), vp.mobile());
             browser.open(base + "/milestones/workspace?project=" + data.project().project()
-                    + "&milestoneId=" + encode(data.milestoneId()));
+                    + "&kind=test_case&milestoneId=" + encode(data.milestoneId()));
             clickOn(browser, "main [data-modal-open=\"modal-link-cases\"]");
             assertThat(browser.evaluate("document.getElementById(\"modal-link-cases\").open").asBoolean())
                     .as("the button opens its dialog @ %s", vp.name()).isTrue();

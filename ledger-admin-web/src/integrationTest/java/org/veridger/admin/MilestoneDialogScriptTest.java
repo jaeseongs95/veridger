@@ -87,21 +87,26 @@ class MilestoneDialogScriptTest {
             window.awm.q = (selector) => document.querySelector(selector);
             window.awm.checked = () => [...document.querySelectorAll("input.milestone-select-box")]
               .filter((box) => box.checked).map((box) => box.value);
-            window.awm.toast = () => [...document.querySelectorAll("#ui-toast .toast")].map((item) => item.textContent);
             window.awm.dialog = () => {
               const q = window.awm.q;
+              const text = (part) => (part.hidden ? null : part.textContent);
               const group = (state) => {
                 const section = q(`[data-ms-group="${state}"]`);
                 return section.hidden ? null : [...section.querySelectorAll("[data-ms-group-list] li")].map((li) => li.textContent);
               };
+              const several = !q("[data-ms-many]").hidden;
               return { open: q("#modal-milestone-lifecycle").open, force: q("[data-ms-modal-force]").value,
-                status: q("[data-ms-modal-status]").value, forceNotice: !q("[data-ms-force-notice]").hidden,
-                archiveWarning: !q("[data-ms-archive-warning]").hidden,
-                unverified: q("[data-ms-closed-unverified]").hidden ? null : q("[data-ms-closed-unverified]").textContent,
+                title: q("#modal-milestone-lifecycle-title").textContent, submit: q("[data-ms-modal-submit]").textContent,
+                status: q("[data-ms-modal-status]").value, left: text(q("[data-ms-left]")), hidden: text(q("[data-ms-hidden]")),
+                unverified: text(q("[data-ms-unverified]")), several,
                 action: q("#milestone-lifecycle-modal-form").getAttribute("action"),
-                ready: group("READY_TO_CLOSE"), empty: group("EMPTY"), blocked: group("BLOCKED"),
+                ready: several ? group("READY_TO_CLOSE") : null, empty: several ? group("EMPTY") : null,
+                blocked: several ? group("BLOCKED") : null,
                 inputs: [...document.querySelectorAll("[data-ms-modal-inputs] input")].map((i) => i.name + "=" + i.value) };
             };
+            window.awm.single = (id, target) => [...document.querySelectorAll("form[data-milestone-single-form]")]
+              .find((form) => form.elements.milestoneId.value === id && form.dataset.targetStatus === target)
+              .querySelector("button[type='submit']");
             window.awm.close = () => window.awm.q("#modal-milestone-lifecycle [data-modal-close]").click();
             window.awm.done = (results) => {
               const out = document.createElement("pre");
@@ -125,7 +130,7 @@ class MilestoneDialogScriptTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7749")
     @Test
-    @DisplayName("AWM-13: in the browser, the bulk dialog groups the selection by readiness and asks for force only when a milestone that is not ready is in it: the ready selection sends force=false without the notice; empty and blocked ones send force=true with the notice and both groups; confirming posts the bulk form with every identifier")
+    @DisplayName("AWM-13: in the browser, the bulk dialog groups the selection by readiness and asks for force only when a milestone that is not ready is in it: the ready selection sends force=false; empty and blocked ones send force=true, each in its group with what stays open; confirming posts the bulk form with every identifier")
     void awm13_bulkDialogComputesForceAndGroups() throws Exception {
         var project = seeds.project();
         String ready = readyMilestone(project);
@@ -159,21 +164,23 @@ class MilestoneDialogScriptTest {
                 """);
 
         assertThat(texts(result.get("readyChecked"))).containsExactly(ready);
-        assertThat(result.get("count").asString()).isEqualTo("1 / 50 selected");
+        assertThat(result.get("count").asString()).isEqualTo("1 selected");
         JsonNode readyDialog = result.get("readyDialog");
         assertThat(readyDialog.get("open").asBoolean()).isTrue();
         assertThat(readyDialog.get("force").asString()).isEqualTo("false");
-        assertThat(readyDialog.get("forceNotice").asBoolean()).isFalse();
+        assertThat(readyDialog.get("submit").asString()).isEqualTo("Close 1");
         assertThat(texts(readyDialog.get("ready"))).containsExactly("r-ready");
         assertThat(readyDialog.get("empty").isNull()).isTrue();
         assertThat(result.get("closedByCancel").asBoolean()).isTrue();
         JsonNode mixed = result.get("mixedDialog");
         assertThat(mixed.get("force").asString()).isEqualTo("true");
         assertThat(mixed.get("status").asString()).isEqualTo("CLOSED");
-        assertThat(mixed.get("forceNotice").asBoolean()).isTrue();
+        assertThat(mixed.get("title").asString()).isEqualTo("Close 4 milestones?");
+        assertThat(mixed.get("submit").asString()).isEqualTo("Close 4 with 1 left");
         assertThat(mixed.get("ready").isNull()).isTrue();
-        assertThat(texts(mixed.get("empty"))).containsExactlyInAnyOrder("e-empty-1", "e-empty-2", "e-empty-3");
-        assertThat(texts(mixed.get("blocked"))).containsExactly("b-blocked");
+        assertThat(texts(mixed.get("empty"))).containsExactlyInAnyOrder("e-empty-1 — nothing is linked",
+                "e-empty-2 — nothing is linked", "e-empty-3 — nothing is linked");
+        assertThat(texts(mixed.get("blocked"))).containsExactly("b-blocked — 1 stay open");
         assertThat(mixed.get("action").asString()).isEqualTo("/milestones/status/bulk");
         assertThat(texts(mixed.get("inputs"))).containsExactlyInAnyOrderElementsOf(
                 others.stream().map(id -> "milestoneIds=" + id).toList());
@@ -200,22 +207,25 @@ class MilestoneDialogScriptTest {
                 awm.q("[data-milestone-select='EMPTY']").click();
                 r.selected = awm.checked().length;
                 r.count = awm.q("[data-milestone-selected-count]").textContent.trim();
-                r.toastsAfterQuickSelect = awm.toast();
+                r.limitAfterQuickSelect = awm.q("[data-milestone-limit]").textContent;
                 const left = [...document.querySelectorAll("input.milestone-select-box")].find((box) => !box.checked);
                 if (left) { left.click(); }
                 r.leftChecked = left ? left.checked : null;
                 r.selectedAfterClick = awm.checked().length;
-                r.toastsAfterClick = awm.toast().length;
+                r.limitAfterClick = awm.q("[data-milestone-limit]").textContent;
+                [...document.querySelectorAll("input.milestone-select-box")].find((box) => box.checked).click();
+                r.limitAfterFewer = awm.q("[data-milestone-limit]").textContent;
                 awm.done(r);
                 """);
 
         assertThat(result.get("selected").asInt()).isEqualTo(MilestoneService.MAX_BULK_STATUS);
-        assertThat(result.get("count").asString()).isEqualTo("50 / 50 selected");
-        assertThat(texts(result.get("toastsAfterQuickSelect")))
-                .containsExactly("You can select up to 50 milestones at once.");
+        assertThat(result.get("count").asString()).isEqualTo("50 selected");
+        String limit = "Up to 50 milestones can be changed at once, so no more were selected.";
+        assertThat(result.get("limitAfterQuickSelect").asString()).isEqualTo(limit);
         assertThat(result.get("leftChecked").asBoolean()).isFalse();
         assertThat(result.get("selectedAfterClick").asInt()).isEqualTo(MilestoneService.MAX_BULK_STATUS);
-        assertThat(result.get("toastsAfterClick").asInt()).isEqualTo(2);
+        assertThat(result.get("limitAfterClick").asString()).isEqualTo(limit);
+        assertThat(result.get("limitAfterFewer").asString()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7751")
@@ -229,17 +239,14 @@ class MilestoneDialogScriptTest {
         JsonNode result = run(project, List.of(blocked, ready), """
                 const awm = window.awm;
                 const [blocked, ready] = awm.input;
-                const closeButton = (id) => [...document.querySelectorAll("form[data-milestone-single-form]")]
-                  .find((form) => form.dataset.milestoneId === id && form.dataset.targetStatus === "CLOSED")
-                  .querySelector("button[type='submit']");
                 const r = { rounds: [] };
                 for (let round = 0; round < 2; round++) {
                   if (round === 1) { document.dispatchEvent(new Event("veridger:page")); }
-                  closeButton(blocked).click();
+                  awm.single(blocked, "CLOSED").click();
                   r.rounds.push({ dialog: awm.dialog(), posts: awm.posts.length });
                   awm.close();
                 }
-                closeButton(ready).click();
+                awm.single(ready, "CLOSED").click();
                 r.posts = awm.posts;
                 awm.done(r);
                 """);
@@ -251,7 +258,8 @@ class MilestoneDialogScriptTest {
             assertThat(dialog.get("action").asString()).isEqualTo("/milestones/status");
             assertThat(texts(dialog.get("inputs"))).containsExactly("milestoneId=" + blocked);
             assertThat(dialog.get("force").asString()).isEqualTo("true");
-            assertThat(texts(dialog.get("blocked"))).containsExactly("b-blocked");
+            assertThat(dialog.get("title").asString()).isEqualTo("Close milestone b-blocked?");
+            assertThat(dialog.get("left").asString()).startsWith("1 are not done yet.");
         }
         assertThat(result.get("rounds").size()).isEqualTo(2);
         assertThat(result.get("posts").size()).isEqualTo(1);
@@ -269,20 +277,20 @@ class MilestoneDialogScriptTest {
         String first = milestoneWithClosedTask(project, "u-first", "CANCELLED");
         String second = milestoneWithClosedTask(project, "u-second", "CANCELLED");
         String ready = readyMilestone(project);
+        String closed = milestoneWithClosedTask(project, "u-closed", "CANCELLED");
+        milestones.changeStatuses(project.project(), List.of(closed), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
 
-        JsonNode result = run(project, List.of(first, second, ready), """
+        JsonNode result = run("/milestones?project=" + project.project() + "&status=ALL",
+                List.of(first, second, ready, closed), """
                 const awm = window.awm;
-                const [first, second, ready] = awm.input;
+                const [first, second, ready, closed] = awm.input;
                 const boxes = () => [...document.querySelectorAll("input.milestone-select-box")];
                 const select = (ids) => {
                   awm.q("[data-milestone-select='CLEAR']").click();
                   ids.forEach((id) => boxes().find((box) => box.value === id).click());
                 };
-                const r = { badges: [...document.querySelectorAll(".version-list .badge")].map((badge) => badge.textContent.trim())
-                  .filter((text) => text.startsWith("Closed without")) };
-                [...document.querySelectorAll("form[data-milestone-single-form]")]
-                  .find((form) => form.dataset.milestoneId === first && form.dataset.targetStatus === "CLOSED")
-                  .querySelector("button[type='submit']").click();
+                const r = { badges: [...document.querySelectorAll(".cell-done .milestone-line")].map((line) => line.textContent.trim()) };
+                awm.single(first, "CLOSED").click();
                 r.single = awm.dialog();
                 r.posts = awm.posts.length;
                 awm.close();
@@ -290,6 +298,7 @@ class MilestoneDialogScriptTest {
                 awm.q("[data-milestone-bulk-action='CLOSED']").click();
                 r.several = awm.dialog();
                 awm.close();
+                select([closed]);
                 awm.q("[data-milestone-bulk-action='ACTIVE']").click();
                 r.activate = awm.dialog();
                 awm.close();
@@ -297,21 +306,21 @@ class MilestoneDialogScriptTest {
                 awm.q("[data-milestone-bulk-action='CLOSED']").click();
                 r.verified = awm.dialog();
                 awm.done(r);
-                """);
+                """, null);
 
-        assertThat(texts(result.get("badges"))).containsExactly("Closed without verification: 1", "Closed without verification: 1");
+        assertThat(texts(result.get("badges"))).hasSize(3).containsOnly("1 of them closed without verification");
         assertThat(result.get("posts").asInt()).isZero();
         assertThat(result.get("single").get("open").asBoolean()).isTrue();
         assertThat(result.get("single").get("force").asString()).isEqualTo("false");
-        assertThat(result.get("single").get("unverified").asString()).startsWith("Closed without verification: 1.");
-        assertThat(result.get("several").get("unverified").asString()).startsWith("Closed without verification: 2.");
+        assertThat(result.get("single").get("unverified").asString()).startsWith("1 of the done items were closed without verification");
+        assertThat(result.get("several").get("unverified").asString()).startsWith("2 of the done items were closed without verification");
         assertThat(result.get("activate").get("unverified").isNull()).isTrue();
         assertThat(result.get("verified").get("unverified").isNull()).isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7752")
     @Test
-    @DisplayName("AWF-05: in the browser, closing or archiving one empty milestone opens the confirmation (force=true, the empty group) and sends nothing, as for a blocked one; the warning that archiving hides release criteria shows only for archiving a milestone with a criterion not met, alone or in a selection; archiving one ready milestone is sent at once")
+    @DisplayName("AWF-05: in the browser, closing or archiving one empty milestone opens the confirmation (force=true, nothing is linked) and sends nothing, as for a blocked one; the warning that archiving hides release criteria shows only for archiving a milestone with a criterion not met, alone or in a selection; archiving one ready milestone is sent at once")
     void awf05_singleChangesOfEmptyMilestonesAreConfirmedAndArchiveWarns() throws Exception {
         var project = seeds.project();
         String empty = milestone(project, "e-empty");
@@ -324,9 +333,7 @@ class MilestoneDialogScriptTest {
         JsonNode result = run(project, List.of(empty, hiding, ready), """
                 const awm = window.awm;
                 const [empty, hiding, ready] = awm.input;
-                const single = (id, target) => [...document.querySelectorAll("form[data-milestone-single-form]")]
-                  .find((form) => form.dataset.milestoneId === id && form.dataset.targetStatus === target)
-                  .querySelector("button[type='submit']");
+                const single = awm.single;
                 const select = (ids) => {
                   awm.q("[data-milestone-select='CLEAR']").click();
                   for (const id of ids) {
@@ -360,18 +367,18 @@ class MilestoneDialogScriptTest {
             assertThat(dialog.get("open").asBoolean()).as(label).isTrue();
             assertThat(dialog.get("action").asString()).as(label).isEqualTo("/milestones/status");
             assertThat(dialog.get("force").asString()).as(label).isEqualTo("true");
-            assertThat(dialog.get("forceNotice").asBoolean()).as(label).isTrue();
-            assertThat(texts(dialog.get("empty"))).as(label).containsExactly("e-empty");
+            assertThat(dialog.get("left").asString()).as(label).isEqualTo("No issues, tasks, specs or release gates are linked.");
             assertThat(texts(dialog.get("inputs"))).as(label).containsExactly("milestoneId=" + empty);
-            assertThat(dialog.get("archiveWarning").asBoolean()).as(label).isFalse();
+            assertThat(dialog.get("hidden").isNull()).as(label).isTrue();
         }
         assertThat(result.get("emptyClose").get("status").asString()).isEqualTo("CLOSED");
         assertThat(result.get("emptyArchive").get("status").asString()).isEqualTo("ARCHIVED");
         assertThat(result.get("hidingArchive").get("posts").asInt()).isZero();
-        assertThat(result.get("hidingArchive").get("archiveWarning").asBoolean()).isTrue();
-        assertThat(result.get("hidingClose").get("archiveWarning").asBoolean()).isFalse();
-        assertThat(result.get("bulkHiding").get("archiveWarning").asBoolean()).isTrue();
-        assertThat(result.get("bulkReady").get("archiveWarning").asBoolean()).isFalse();
+        String hides = "1 release gate(s) (";
+        assertThat(result.get("hidingArchive").get("hidden").asString()).startsWith(hides);
+        assertThat(result.get("hidingClose").get("hidden").isNull()).isTrue();
+        assertThat(texts(result.get("bulkHiding").get("blocked"))).singleElement().asString().startsWith("h-hiding").contains(hides);
+        assertThat(texts(result.get("bulkReady").get("ready"))).containsExactly("r-ready");
         assertThat(result.get("bulkReady").get("force").asString()).isEqualTo("false");
         assertThat(result.get("posts").size()).isEqualTo(1);
         JsonNode post = result.get("posts").get(0);
@@ -403,10 +410,10 @@ class MilestoneDialogScriptTest {
                     new MutationObserver(() => r.live.push(region.textContent))
                       .observe(region, { childList: true, subtree: true, characterData: true });
                     window.scrollTo(0, document.documentElement.scrollHeight);
-                    r.before = window.scrollY;
                     const replaced = new Promise((resolve) => document.addEventListener("veridger:page",
                       () => window.setTimeout(resolve, 0), { once: true }));
                     awm.change(awm.input);
+                    r.before = window.scrollY;
                     await replaced;
                     r.after = window.scrollY;
                     r.regionKept = region.isConnected && region === awm.q("#ui-toast");

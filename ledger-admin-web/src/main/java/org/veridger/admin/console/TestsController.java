@@ -26,7 +26,6 @@ import org.veridger.application.admin.TestScreens.NewCaseForm;
 import org.veridger.application.admin.TestScreens.NewTagForm;
 import org.veridger.application.admin.TestScreens.RenameTagForm;
 import org.veridger.application.admin.TestScreens.RunDetailRequest;
-import org.veridger.application.admin.TestScreens.RunListRequest;
 import org.veridger.application.admin.TestScreens.TagListRequest;
 import org.veridger.application.admin.TestScreens.TagStateForm;
 import org.veridger.domain.rule.TestTagState;
@@ -45,14 +44,6 @@ public class TestsController {
         CaseListRequest request() {
             return new CaseListRequest(project, milestoneId, kind, state, priority, Boolean.TRUE.equals(withoutTest), q,
                     Paging.limitOf(limit), cursor);
-        }
-    }
-
-    /** Filter and cursor parameters for {@code GET /tests/runs}. */
-    public record RunsFilter(@Nullable String project, @Nullable String milestoneId, @Nullable String state, @Nullable String source, @Nullable Integer limit,
-            @Nullable String cursor, @Nullable String back) {
-        RunListRequest request() {
-            return new RunListRequest(project, milestoneId, state, source, Paging.limitOf(limit), cursor);
         }
     }
 
@@ -249,11 +240,6 @@ public class TestsController {
         return FlashKeys.redirect(flash,
                 new FlashKeys.FlashMessage(testPages.tagStateFlashKey(state), List.of(String.valueOf(input.code()))),
                 testPages.tagsHref(shown));
-    }
-
-    @GetMapping("/tests/runs")
-    ModelAndView runs(@ModelAttribute("filter") RunsFilter filter) {
-        return pages.page("tests-runs", testPages.runs(filter, screens.runs(filter.request())));
     }
 
     @GetMapping("/tests/runs/{id}")

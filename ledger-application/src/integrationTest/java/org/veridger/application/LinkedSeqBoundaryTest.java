@@ -30,6 +30,7 @@ import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.rule.MilestoneCaseView;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.testing.TestOwners;
 
@@ -94,7 +95,7 @@ class LinkedSeqBoundaryTest {
         assertThat(standings.of(s.projectId(), milestone).get(one)).isEqualTo(TestStanding.NOT_RUN);
         Map<String, TestStanding> scoped = standings.ofScope(s.projectId(), milestone, List.of(one, three), null);
         assertThat(scoped).containsEntry(one, TestStanding.NOT_RUN).doesNotContainKey(three);
-        assertThat(standings.unmetPreview(s.projectId(), milestone, 10))
+        assertThat(standings.milestoneCases(s.projectId(), milestone, MilestoneCaseView.UNMET, null, "", 10).cases())
                 .anySatisfy(u -> {
                     assertThat(u.caseId()).isEqualTo(one);
                     assertThat(u.standing()).isEqualTo(TestStanding.NOT_RUN);

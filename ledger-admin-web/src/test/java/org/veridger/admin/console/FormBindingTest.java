@@ -55,8 +55,8 @@ class FormBindingTest {
                         new TasksController.CriterionFilter("p", "s", "m", 25, "c", "b", true)),
                 new Sent("project=p&milestoneId=m&kind=k&state=s&priority=pr&withoutTest=true&q=text&limit=25&cursor=c&back=b",
                         new TestsController.CasesFilter("p", "m", "k", "s", "pr", true, "text", 25, "c", "b")),
-                new Sent("project=p&milestoneId=m&state=s&source=so&limit=25&cursor=c&back=b",
-                        new TestsController.RunsFilter("p", "m", "s", "so", 25, "c", "b")),
+                new Sent("project=p&milestoneId=m&kind=k&view=v&q=text&runState=s&runSource=so&cursor=c&back=b",
+                        new MilestoneWorkspaceController.Shown("p", "m", "k", "v", "text", "s", "so", "c", "b")),
                 new Sent("project=p&show=sh&targetKind=tk&target=t&actor=a&period=pe&since=si&latest=true&limit=25"
                         + "&cursor=c&back=b",
                         new VerificationsController.VerificationFilter("p", "sh", "tk", "t", "a", "pe", "si", true, 25,
@@ -107,8 +107,8 @@ class FormBindingTest {
 
     static Stream<Sent> itemForms() {
         return Stream.of(
-                new Sent("project=p&milestoneId=m&name=n&description=d",
-                        new MilestonesController.MilestoneForm("p", "m", "n", "d")),
+                new Sent("project=p&milestoneId=m&name=n&description=d&tab=t",
+                        new MilestonesController.MilestoneForm("p", "m", "n", "d", "t")),
                 new Sent("name=n&nameKo=nk&nameEn=ne&type=t&codeGroup=cg&multi=true&main=false&required=true&maxCount=4"
                         + "&defaultValue=dv&showWhen=sw&sortOrder=7&state=s&version=2",
                         new ProjectAttributesController.DefinitionForm("n", "nk", "ne", "t", "cg", true, false, true, 4,

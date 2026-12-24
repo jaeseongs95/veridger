@@ -193,7 +193,7 @@ class TableWordWrapScriptTest {
     private static List<String> pages(Seeded project) {
         String p = "?project=" + project.project();
         return List.of("/" + p, "/criteria" + p, "/issues" + p, "/specs" + p, "/tasks" + p, "/adrs" + p,
-                "/verifications" + p, "/tests" + p, "/tests/runs" + p, "/history" + p,
+                "/verifications" + p, "/tests" + p, "/history" + p,
                 "/deliverables" + p, "/grants", "/projects");
     }
 

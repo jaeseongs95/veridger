@@ -6,7 +6,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.GrantService.SyncResult;
-import org.veridger.application.admin.MilestoneScreens.CasesLinked;
+import org.veridger.application.admin.MilestoneWorkspaceScreens.CasesLinked;
 import org.veridger.application.admin.MilestoneTab;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.attachment.AttachmentLocations.Change;

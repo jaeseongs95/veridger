@@ -32,6 +32,7 @@ import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.MilestoneCaseView;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
@@ -90,10 +91,10 @@ public class TestCaseRepository {
     }
 
     /**
-     * A candidate unmet case of a milestone: active, enabled, not waived, and either not run since {@code linked_seq},
-     * having a non-PASS latest outcome, or a flaky PASS checked against the unstable window.
+     * An active, enabled case of a milestone with its latest outcome since it was linked (null: not run since), and whether that
+     * outcome is a pass on a retry, which the unstable window decides about.
      */
-    public record UnmetCandidate(String caseId, String kindCode, String title, @Nullable TestOutcome outcome, boolean flaky) {
+    public record CaseCandidate(String caseId, String kindCode, String title, @Nullable TestOutcome outcome, boolean flaky) {
     }
 
     /**
@@ -570,49 +571,49 @@ public class TestCaseRepository {
     // ---- unmet candidates
 
     /**
-     * Keyset page of active, enabled milestone members that either have no counted state since
-     * {@code linked_seq}, have a non-PASS outcome, or have {@code flaky_flag = 1}, ordered by {@code case_id}
-     * after {@code afterCaseId}.
+     * Keyset page of the active, enabled cases of a milestone that {@code view} may show and whose id or title contains
+     * {@code contains} (null: every one), ordered by case id after {@code afterCaseId}. A case that passed on a retry is a
+     * candidate of the unmet and of the failed ones; its latest results decide whether it is unstable.
      */
-    public List<UnmetCandidate> unmetCandidatesPage(String project, String milestone, String afterCaseId, int limit) {
-        return unmetCandidatesPage(project, milestone, afterCaseId, limit, true);
+    public List<CaseCandidate> milestoneCasePage(String project, String milestone, MilestoneCaseView view,
+            @Nullable String contains, String afterCaseId, int limit, boolean includeCi) {
+        String sql = candidatesSql(includeCi, view) + (contains == null ? ""
+                : "AND (LOWER(tcm.case_id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\') ")
+                + "ORDER BY tcm.case_id";
+        var spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("project", project).param("milestone", milestone)
+                .param("activeState", TestCaseState.ACTIVE.token()).param("after", afterCaseId).param("row_count", limit)
+                .param("passOutcome", TestOutcome.PASS.name()).param("skipOutcome", TestOutcome.SKIP.name())
+                .param("failedOutcomes", List.of(TestOutcome.FAIL.name(), TestOutcome.ERROR.name()));
+        if (contains != null) {
+            spec = spec.param("contains", LikePattern.contains(contains));
+        }
+        return spec.query((rs, _) -> candidateRow(rs)).list();
     }
 
-    /**
-     * Keyset page of unmet candidate cases linked to a milestone, supporting both CI-included ({@code includeCi=true})
-     * and non-CI-only ({@code includeCi=false}) projections without loading the full milestone catalog into memory.
-     */
-    public List<UnmetCandidate> unmetCandidatesPage(String project, String milestone, String afterCaseId, int limit,
-            boolean includeCi) {
-        return jdbc.sql(sqlBuilder.applyLimit(unmetCandidatesSql(includeCi), ":row_count"))
-                .param("project", project).param("milestone", milestone)
-                .param("activeState", TestCaseState.ACTIVE.token())
-                .param("passOutcome", TestOutcome.PASS.name())
-                .param("after", afterCaseId).param("row_count", limit)
-                .query((rs, _) -> {
-                    String rawOutcome = rs.getString(4);
-                    return new UnmetCandidate(rs.getString(1), rs.getString(2), rs.getString(3),
-                            rawOutcome == null ? null : TestOutcome.valueOf(rawOutcome), rs.getInt(5) == 1);
-                }).list();
+    private static CaseCandidate candidateRow(ResultSet rs) throws SQLException {
+        String outcome = rs.getString(4);
+        return new CaseCandidate(rs.getString(1), rs.getString(2), rs.getString(3),
+                outcome == null ? null : TestOutcome.valueOf(outcome), rs.getInt(5) == 1);
     }
 
-    /**
-     * The unmet candidates of a milestone, ordered by case id, with the outcome and flakiness of all runs
-     * ({@code includeCi}) or of the runs that CI did not report.
-     */
-    private static String unmetCandidatesSql(boolean includeCi) {
+    /** The active, enabled cases of a milestone after a case id that {@code view} may show, without their order. */
+    private static String candidatesSql(boolean includeCi, MilestoneCaseView view) {
         String seqCol = includeCi ? "s.publish_seq" : "s.non_ci_publish_seq";
         String outCol = includeCi ? "s.outcome" : "s.non_ci_outcome";
         String flakyCol = includeCi ? "s.flaky_flag" : "s.non_ci_flaky_flag";
+        String shown = switch (view) {
+            case ALL -> "";
+            case UNMET -> "AND (" + outCol + " IS NULL OR " + outCol + " <> :passOutcome OR " + flakyCol + " = 1) ";
+            case FAILED -> "AND (" + outCol + " IN (:failedOutcomes) OR (" + outCol + " = :passOutcome AND " + flakyCol + " = 1)) ";
+            case NOT_RUN -> "AND (" + outCol + " IS NULL OR " + outCol + " = :skipOutcome) ";
+        };
         return "SELECT tcm.case_id, c.kind_code, c.title, " + outCol + ", " + flakyCol + " "
                 + "FROM test_case_milestone tcm "
                 + "JOIN test_case c ON c.project_id = tcm.project_id AND c.id = tcm.case_id "
                 + "LEFT JOIN test_case_state s ON s.project_id = tcm.project_id AND s.milestone_id = tcm.milestone_id "
                 + "AND s.case_id = tcm.case_id AND " + seqCol + " > tcm.linked_seq "
                 + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.disabled_flag = 0 "
-                + "AND c.state = :activeState AND tcm.case_id > :after "
-                + "AND (" + outCol + " IS NULL OR " + outCol + " <> :passOutcome OR " + flakyCol + " = 1) "
-                + "ORDER BY tcm.case_id";
+                + "AND c.state = :activeState AND tcm.case_id > :after " + shown;
     }
 
     static Case caseRow(ResultSet rs) throws SQLException {

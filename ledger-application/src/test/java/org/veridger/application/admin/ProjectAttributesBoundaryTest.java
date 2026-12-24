@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -18,7 +19,6 @@ import static org.veridger.apptest.Refusals.failedWith;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +32,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
 import org.veridger.application.admin.ProjectAttributeService.ValuesPlan;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.application.tests.TestStandings.UnmetCase;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -52,6 +51,7 @@ import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.MilestoneCaseView;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
@@ -300,17 +300,13 @@ class ProjectAttributesBoundaryTest {
         verify(runs, org.mockito.Mockito.times(2))
                 .putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 4L, 2L));
 
-        // milestoneCoverage subtracts met from members to compute exact unmet count
+        // the counts of a milestone come from its summary row, and what is not met is every member that is not met
         when(runs.summary("P1", "M_COV")).thenReturn(Optional.of(
                 new TestRunRepository.Summary("P1", "M_COV", 5, 2, 1, 2, 4L, 2L)));
-        when(cases.unmetCandidatesPage("P1", "M_COV", "", 25, false)).thenReturn(List.of());
-        TestStandings.MilestoneCoverage coverage = standings.milestoneCoverage("P1", "M_COV", 10);
-        assertThat(coverage.hasCases()).isTrue();
-        assertThat(coverage.members()).isEqualTo(5);
-        assertThat(coverage.met()).isEqualTo(2);
-        assertThat(coverage.failed()).isEqualTo(1);
-        assertThat(coverage.notRun()).isEqualTo(2);
-        assertThat(coverage.unmet()).isEqualTo(3);
+        TestStandings.MilestoneCounts counts = standings.milestoneCounts("P1", "M_COV");
+        assertThat(counts).isEqualTo(new TestStandings.MilestoneCounts(5, 2, 1, 2));
+        assertThat(counts.unmet()).isEqualTo(3);
+        assertThat(standings.milestoneCounts("P1", "M_NONE")).isEqualTo(new TestStandings.MilestoneCounts(0, 0, 0, 0));
 
         // 2. of(project, milestone, since) filters out states at or before since.
         List<ProjectAttrDef> defs = List.of(flagDef(ProjectAttrDef.TEST_CASES, "Y"),
@@ -326,61 +322,33 @@ class ProjectAttributesBoundaryTest {
         Map<String, TestStanding> afterSince = standings.of("P1", "M1", NOW);
         assertThat(afterSince).containsEntry(c1.id(), TestStanding.NOT_RUN).containsEntry(c2.id(), TestStanding.MET);
 
-        // 3. unmetPreview guards: limit <= 0, includeCi=false keyset empty and non-empty.
-        assertThat(standings.unmetPreview("P1", "M1", 0)).isEmpty();
+        // 3. The cases of a page with their standing; a page that holds every shown case has no next one.
+        when(cases.milestoneCasePage("P1", "M1", MilestoneCaseView.UNMET, null, "", 3, false)).thenReturn(List.of(
+                new TestCaseRepository.CaseCandidate("C1", "UNIT", "T1", null, false),
+                new TestCaseRepository.CaseCandidate("C2", "MANUAL", "T2", TestOutcome.FAIL, false)));
+        when(runs.countedStatesAmong("P1", "M1", List.of("C1", "C2"), false)).thenReturn(
+                Map.of("C2", new TestRunRepository.CaseState("C2", TestOutcome.FAIL, false, "R2", 3, NOW)));
+        assertThat(standings.milestoneCases("P1", "M1", MilestoneCaseView.UNMET, null, "", 2)).isEqualTo(
+                new TestStandings.MilestoneCasePage(List.of(
+                        new TestStandings.MilestoneCase("C1", "UNIT", "T1", TestStanding.NOT_RUN, null),
+                        new TestStandings.MilestoneCase("C2", "MANUAL", "T2", TestStanding.FAIL, "R2")), null));
 
-        // includeCi=false, empty candidates -> empty list.
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25, false)).thenReturn(List.of());
-        assertThat(standings.unmetPreview("P1", "M1", 5)).isEmpty();
-
-        // includeCi=false, keyset unmet candidates return NOT_RUN / FAIL without loading full catalog.
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25, false)).thenReturn(List.of(
-                new TestCaseRepository.UnmetCandidate("C1", "UNIT", "T1", null, false),
-                new TestCaseRepository.UnmetCandidate("C2", "MANUAL", "T2", TestOutcome.FAIL, false)));
-        assertThat(standings.unmetPreview("P1", "M1", 5)).containsExactly(
-                new UnmetCase("C1", "UNIT", "T1", TestStanding.NOT_RUN),
-                new UnmetCase("C2", "MANUAL", "T2", TestStanding.FAIL));
-
-        // 4. includeCi=true keyset pagination, flaky window filtering (satisfied vs unstable), multi-batch, and early limit stop.
+        // 4. Candidates that passed on a retry and stand as met are left out, and the rest of the page is read after them.
         when(projectAttrs.values("P1")).thenReturn(List.of(
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"),
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "Y")));
-
-        // 4a. Empty first batch stops immediately.
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25, true)).thenReturn(List.of());
-        assertThat(standings.unmetPreview("P1", "M1", 2)).isEmpty();
-
-        // 4b. Full batch (25 items) of flaky PASS cases where 24 are stable (flaky count 1 -> MET) and 1 is UNSTABLE,
-        // followed by a second, larger batch with FAIL + NOT_RUN hitting limit=2!
-        List<TestCaseRepository.UnmetCandidate> page1 = new ArrayList<>();
-        Map<String, Integer> page1Window = new LinkedHashMap<>();
-        for (int i = 1; i <= 25; i++) {
-            String cid = String.format("P-TC-UNIT-%04d", i);
-            page1.add(new TestCaseRepository.UnmetCandidate(cid, "UNIT", "Title " + i, TestOutcome.PASS, true));
-            page1Window.put(cid, i == 25 ? TestStanding.UNSTABLE_LIMIT : 1);
-        }
-        List<TestCaseRepository.UnmetCandidate> page2 = List.of(
-                new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0026", "UNIT", "Title 26", TestOutcome.FAIL, false),
-                new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0027", "UNIT", "Title 27", null, false));
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25, true)).thenReturn(page1);
+        when(cases.milestoneCasePage("P1", "M1", MilestoneCaseView.UNMET, null, "", 3, true)).thenReturn(List.of(
+                new TestCaseRepository.CaseCandidate("C1", "UNIT", "T1", TestOutcome.PASS, true),
+                new TestCaseRepository.CaseCandidate("C2", "UNIT", "T2", TestOutcome.PASS, true),
+                new TestCaseRepository.CaseCandidate("C3", "UNIT", "T3", TestOutcome.PASS, true)));
         when(runs.flakyInWindow(eq("P1"), eq("M1"), any(), eq(TestStanding.UNSTABLE_WINDOW), eq(true)))
-                .thenReturn(page1Window);
-        when(cases.unmetCandidatesPage("P1", "M1", "P-TC-UNIT-0025", 50, true)).thenReturn(page2);
-
-        List<UnmetCase> ciPreview = standings.unmetPreview("P1", "M1", 2);
-        assertThat(ciPreview).hasSize(2);
-        assertThat(ciPreview.get(0).caseId()).isEqualTo("P-TC-UNIT-0025");
-        assertThat(ciPreview.get(0).standing()).isEqualTo(TestStanding.UNSTABLE);
-        assertThat(ciPreview.get(1).caseId()).isEqualTo("P-TC-UNIT-0026");
-        assertThat(ciPreview.get(1).standing()).isEqualTo(TestStanding.FAIL);
-
-        // 4c. Short batch (< 25) terminates cleanly after emitting fewer than limit.
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25, true)).thenReturn(List.of(
-                new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0030", "UNIT", "Title 30", null, false)));
-        List<UnmetCase> shortBatch = standings.unmetPreview("P1", "M1", 5);
-        assertThat(shortBatch).singleElement().satisfies(u -> {
-            assertThat(u.caseId()).isEqualTo("P-TC-UNIT-0030");
-            assertThat(u.standing()).isEqualTo(TestStanding.NOT_RUN);
-        });
+                .thenReturn(Map.of("C1", 1, "C2", 1, "C3", TestStanding.UNSTABLE_LIMIT));
+        when(cases.milestoneCasePage("P1", "M1", MilestoneCaseView.UNMET, null, "C3", 6, true)).thenReturn(List.of(
+                new TestCaseRepository.CaseCandidate("C4", "UNIT", "T4", TestOutcome.FAIL, false),
+                new TestCaseRepository.CaseCandidate("C5", "UNIT", "T5", null, false)));
+        TestStandings.MilestoneCasePage page = standings.milestoneCases("P1", "M1", MilestoneCaseView.UNMET, null, "", 2);
+        assertThat(page.cases()).extracting(TestStandings.MilestoneCase::caseId, TestStandings.MilestoneCase::standing)
+                .containsExactly(tuple("C3", TestStanding.UNSTABLE), tuple("C4", TestStanding.FAIL));
+        assertThat(page.next()).isEqualTo("C4");
     }
 }

@@ -23,7 +23,8 @@ import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.ItemStatusService;
-import org.veridger.application.admin.MilestoneScreens;
+import org.veridger.application.admin.MilestoneWorkspaceScreens;
+import org.veridger.application.admin.MilestoneWorkspaceScreens.WorkspaceRequest;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.PageModel;
@@ -456,8 +457,8 @@ class ConsoleFormOperationKeyTest {
         CaseToLink link = CaseToLink.create(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(MilestoneScreens.class).linkAllCases(TestOwners.OWNER, s.projectId(),
-                link.milestone(), HistoryEntity.SPEC, key, failure));
+        assertKeyRequired(key, () -> s.bean(MilestoneWorkspaceScreens.class).linkAllCases(TestOwners.OWNER,
+                shown(s, link.milestone(), "spec"), key, failure));
 
         link.assertNothingLinked(s);
         assertFreshKey(failure.read().attributes().get("linkCasesKey"));
@@ -469,11 +470,13 @@ class ConsoleFormOperationKeyTest {
     void bulkLinkRecordsClientOperationKey(Scenario s) {
         CaseToLink link = CaseToLink.create(s);
         String key = Scenario.uuid();
-        MilestoneScreens screens = s.bean(MilestoneScreens.class);
+        MilestoneWorkspaceScreens screens = s.bean(MilestoneWorkspaceScreens.class);
 
-        assertThat(screens.linkAllCases(TestOwners.OWNER, s.projectId(), link.milestone(), HistoryEntity.SPEC, key,
+        assertThat(screens.linkAllCases(TestOwners.OWNER,
+                shown(s, link.milestone(), "spec"), key,
                 new Registered<>()).linkedCount()).isEqualTo(1);
-        assertThat(screens.linkAllCases(TestOwners.OWNER, s.projectId(), link.milestone(), HistoryEntity.SPEC, key,
+        assertThat(screens.linkAllCases(TestOwners.OWNER,
+                shown(s, link.milestone(), "spec"), key,
                 new Registered<>()).linkedCount()).isZero();
 
         link.assertLinkedOnceUnder(s, key);
@@ -488,8 +491,8 @@ class ConsoleFormOperationKeyTest {
         CarryOver carried = CarryOver.create(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(MilestoneScreens.class).carryOverCases(TestOwners.OWNER, s.projectId(),
-                carried.target().milestone(), HistoryEntity.SPEC, carried.from(), key, failure));
+        assertKeyRequired(key, () -> s.bean(MilestoneWorkspaceScreens.class).carryOverCases(TestOwners.OWNER,
+                shown(s, carried.target().milestone(), "spec"), carried.from(), key, failure));
 
         carried.target().assertNothingLinked(s);
         assertFreshKey(failure.read().attributes().get("carryOverKey"));
@@ -502,17 +505,21 @@ class ConsoleFormOperationKeyTest {
         CarryOver carried = CarryOver.create(s);
         String toMs = carried.target().milestone();
         String key = Scenario.uuid();
-        MilestoneScreens screens = s.bean(MilestoneScreens.class);
+        MilestoneWorkspaceScreens screens = s.bean(MilestoneWorkspaceScreens.class);
 
-        assertThat(screens.carryOverCases(TestOwners.OWNER, s.projectId(), toMs, HistoryEntity.SPEC, carried.from(), key,
+        assertThat(screens.carryOverCases(TestOwners.OWNER, shown(s, toMs, "spec"), carried.from(), key,
                 new Registered<>()).linkedCount()).isEqualTo(1);
-        assertThat(screens.carryOverCases(TestOwners.OWNER, s.projectId(), toMs, HistoryEntity.SPEC, carried.from(), key,
+        assertThat(screens.carryOverCases(TestOwners.OWNER, shown(s, toMs, "spec"), carried.from(), key,
                 new Registered<>()).linkedCount()).isZero();
 
         carried.target().assertLinkedOnceUnder(s, key);
     }
 
     // ---- an item created inside a milestone ----
+
+    private static WorkspaceRequest shown(Scenario s, String milestoneId, String kind) {
+        return new WorkspaceRequest(s.projectId(), milestoneId, kind, null, null, null, null, null);
+    }
 
     private static ItemForm newIssue(String key) {
         return new ItemForm(key, null, "Console key issue", "ARC", "P2", "symptom of the issue", "cause of the issue",
@@ -533,11 +540,11 @@ class ConsoleFormOperationKeyTest {
         long before = issues(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(MilestoneScreens.class).createItem(TestOwners.OWNER, s.projectId(), milestone,
-                HistoryEntity.ISSUE, newIssue(key), failure));
+        assertKeyRequired(key, () -> s.bean(MilestoneWorkspaceScreens.class).createItem(TestOwners.OWNER,
+                shown(s, milestone, "issue"), newIssue(key), failure));
 
         assertThat(issues(s)).isEqualTo(before);
-        assertThat(failure.read().attributes()).containsEntry("creating", true);
+        assertThat(failure.read().attributes()).containsKey("form");
         assertFreshKey(failure.read().attributes().get("operationKey"));
     }
 
@@ -548,10 +555,12 @@ class ConsoleFormOperationKeyTest {
         String milestone = milestoneId(s);
         long before = issues(s);
         ItemForm form = newIssue(Scenario.uuid());
-        MilestoneScreens screens = s.bean(MilestoneScreens.class);
+        MilestoneWorkspaceScreens screens = s.bean(MilestoneWorkspaceScreens.class);
 
-        screens.createItem(TestOwners.OWNER, s.projectId(), milestone, HistoryEntity.ISSUE, form, new Registered<>());
-        screens.createItem(TestOwners.OWNER, s.projectId(), milestone, HistoryEntity.ISSUE, form, new Registered<>());
+        screens.createItem(TestOwners.OWNER,
+                shown(s, milestone, "issue"), form, new Registered<>());
+        screens.createItem(TestOwners.OWNER,
+                shown(s, milestone, "issue"), form, new Registered<>());
 
         assertThat(issues(s)).isEqualTo(before + 1);
     }

@@ -385,8 +385,8 @@ class FormResultFocusScriptTest {
 
         JsonNode result = run(Screen.DESKTOP, start, List.of(new Answer(saved, true)), """
                 const afr = window.afr;
-                afr.q("details.milestone-add-details").open = true;
-                await afr.send("details.milestone-add-details form", (form) => { form.name.value = "afr-added"; });
+                afr.q("[data-modal-open='modal-milestone-add']").click();
+                await afr.send("#modal-milestone-add form", (form) => { form.name.value = "afr-added"; });
                 const r = afr.measure("none", "none");
                 r.heading = document.activeElement === afr.q("#main h1");
                 afr.done({ saved: r });

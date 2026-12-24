@@ -136,28 +136,28 @@ class TestsConsoleTest {
         assertThat(verifications).contains("<a href=\"/verifications\" aria-current=\"page\">", "<a href=\"/tests\">")
                 .doesNotContain("href=\"/tests?project=");
 
-        // Disabled project on /tests, /tests/tags, /tests/runs, /tests/new renders empty state + /projects link
-        for (String path : List.of("/tests", "/tests/tags", "/tests/runs", "/tests/new")) {
+        // Disabled project on /tests, /tests/tags, /tests/new renders empty state + /projects link
+        for (String path : List.of("/tests", "/tests/tags", "/tests/new")) {
             String html = owner.perform(owner.get(path + "?project=" + off.project())).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             assertThat(html).contains("id=\"tests-disabled-state\"", "href=\"/projects\"");
         }
 
-        // Enabled project shows all 3 tabs and Korean labels on Accept-Language: ko
+        // Enabled project shows both tabs and Korean labels on Accept-Language: ko
         String enHtml = owner.perform(owner.get("/tests?project=" + on.project())).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(enHtml).contains("<a href=\"/tests\" aria-current=\"page\">", "<a href=\"/verifications\">", "href=\"/tests?project=" + on.project() + "\"",
-                "href=\"/tests/tags?project=" + on.project() + "\"",
-                "href=\"/tests/runs?project=" + on.project() + "\"")
-                .doesNotContain("href=\"/verifications?project=");
+                "href=\"/tests/tags?project=" + on.project() + "\"")
+                .doesNotContain("href=\"/verifications?project=", "href=\"/tests/runs");
 
         String koHtml = owner.perform(owner.get("/tests?project=" + on.project())
                 .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(koHtml).contains("<span>테스트</span>", "<span>검증</span>", "케이스", "태그", "실행").doesNotContain("면제·운영");
+        assertThat(koHtml).contains("<span>테스트</span>", "<span>검증</span>", "케이스", "태그").doesNotContain("면제·운영");
 
         // Removed v16 plan routes and the removed waiver tab return 404
         owner.perform(owner.get("/tests/waivers?project=" + on.project())).andExpect(status().isNotFound());
+        owner.perform(owner.get("/tests/runs?project=" + on.project())).andExpect(status().isNotFound());
         owner.perform(owner.get("/tests/plans?project=" + on.project())).andExpect(status().isNotFound());
         owner.perform(owner.get("/tests/revisions/" + on.code() + "-TP-0001")).andExpect(status().isNotFound());
     }
@@ -289,19 +289,18 @@ class TestsConsoleTest {
 
         // Empty milestone
         String emptyWsHtml = owner.perform(owner.get("/milestones/workspace?project=" + project.project()
-                + "&milestoneId=" + emptyMsId)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(emptyWsHtml).contains("id=\"milestone-tests-empty\"", "No test cases linked");
+                + "&kind=test_case&milestoneId=" + emptyMsId)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(emptyWsHtml).contains("Nothing is linked.", "data-modal-open=\"modal-link-cases\"");
 
         // Two cases of MILESTONE
         seeds.testCase(project, "UNIT", "Module one check", MILESTONE);
         seeds.testCase(project, "UNIT", "Module two check", MILESTONE);
 
         // The page shows the unmet cases, the way to all of them, and both actions; its own milestone is no source
-        String workspace = "/milestones/workspace?project=" + project.project() + "&milestoneId=";
+        String workspace = "/milestones/workspace?project=" + project.project() + "&kind=test_case&milestoneId=";
         String wsHtml = owner.perform(owner.get(workspace + msId)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
-        assertThat(wsHtml).contains("id=\"milestone-tests\"", "2 unmet tests", "Module one check",
-                "/tests?project=" + project.project() + "&amp;milestoneId=" + msId, "data-modal-open=\"modal-link-cases\"",
+        assertThat(wsHtml).contains("Not met 2", "Module one check", "Module two check", "data-modal-open=\"modal-link-cases\"",
                 "data-modal-open=\"modal-carry-over\"", "<option value=\"" + targetMsId + "\"")
                 .doesNotContain("<option value=\"" + msId + "\"");
 
@@ -326,7 +325,7 @@ class TestsConsoleTest {
         // A closed milestone offers neither action
         milestones.changeStatus(project.project(), emptyMsId, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
         assertThat(owner.perform(owner.get(workspace + emptyMsId)).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString()).contains("id=\"milestone-tests\"").doesNotContain("modal-link-cases", "modal-carry-over");
+                .getContentAsString()).contains("Module one check").doesNotContain("modal-link-cases", "modal-carry-over");
 
         // Unknown run returns 404
         owner.perform(owner.get("/tests/runs/" + project.code() + "-TR-9999")).andExpect(status().isNotFound());
@@ -360,15 +359,16 @@ class TestsConsoleTest {
                 "Malformed XML <tag>", Seeds.AUTHOR, now, now.plusSeconds(3600)));
 
         Browser owner = Browser.signedIn(mvc);
-        String runsHtml = owner.perform(owner.get("/tests/runs?project=" + project.project()))
+        String runsHtml = owner.perform(owner.get("/milestones/workspace?kind=test_run&project=" + project.project()
+                + "&milestoneId=" + msId))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(runsHtml).contains(pubRun.runId(), failedId, "repo:org/app:ref:refs/heads/main", "deadbeef1234",
+        assertThat(runsHtml).contains(pubRun.runId(), failedId, "refs/heads/main", "deadbeef1234",
                 "Line 17: Malformed XML &lt;tag&gt;");
 
         // FAILED_IMPORT detail shows danger banner with escaped error text
         String failedDetail = owner.perform(owner.get("/tests/runs/" + failedId)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(failedDetail).contains("id=\"run-failed-import\"", "Line 17: Malformed XML &lt;tag&gt;");
+        assertThat(failedDetail).contains("id=\"run-failed-import\"", "repo:org/app:ref:refs/heads/main", "Line 17: Malformed XML &lt;tag&gt;");
 
         // Published run detail supports unmetOnly=true, outcome, and q filters and escapes failure message
         String unmetDetail = owner.perform(owner.get("/tests/runs/" + pubRun.runId() + "?unmetOnly=true&outcome=FAIL&q=bad"))
@@ -376,8 +376,8 @@ class TestsConsoleTest {
         assertThat(unmetDetail).contains("Run Bad", "expected &lt;b&gt;ok&lt;/b&gt;").doesNotContain("Run OK");
 
         // Runs list filters by state and source
-        String filteredRuns = owner.perform(owner.get("/tests/runs?project=" + project.project()
-                + "&milestoneId=" + msId + "&state=FAILED_IMPORT&source=CI"))
+        String filteredRuns = owner.perform(owner.get("/milestones/workspace?kind=test_run&project=" + project.project()
+                + "&milestoneId=" + msId + "&runState=FAILED_IMPORT&runSource=CI"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(filteredRuns).contains(failedId).doesNotContain(pubRun.runId());
     }
@@ -445,9 +445,9 @@ class TestsConsoleTest {
         assertThat(links.historyItemHref("test_case", project.code() + "-TC-000001"))
                 .isEqualTo("/tests/" + project.code() + "-TC-000001");
 
-        // Regression: /tests, /tests/new, /tests/runs include data-project-reload on project select
+        // Regression: /tests and /tests/new include data-project-reload on project select
         Seeded secondProject = testsProject(false);
-        for (String path : List.of("/tests", "/tests/new", "/tests/runs")) {
+        for (String path : List.of("/tests", "/tests/new")) {
             String pageHtml = owner.perform(owner.get(path + "?project=" + project.project()))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             assertThat(pageHtml).as("%s project select uses explicit reload without inline onchange", path)

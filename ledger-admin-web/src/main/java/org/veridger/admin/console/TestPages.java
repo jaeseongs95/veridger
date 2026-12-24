@@ -12,7 +12,6 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.console.TestsController.CasesFilter;
 import org.veridger.admin.console.TestsController.RunResultsFilter;
-import org.veridger.admin.console.TestsController.RunsFilter;
 import org.veridger.admin.console.TestsController.TagsFilter;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.TestScreens.CaseDetailResult;
@@ -37,7 +36,6 @@ public class TestPages {
 
     private static final String CASES = "/tests";
     static final String TAGS_PATH = "/tests/tags";
-    private static final String RUNS = "/tests/runs";
     private static final int PURPOSE_PREVIEW_MAX = 80;
 
     /**
@@ -204,26 +202,11 @@ public class TestPages {
         };
     }
 
-    PageModel runs(RunsFilter filter, ListView<RunItemView> view) {
-        Map<String, @Nullable Object> model = listModel(filter, view);
-        model.put("page", view.page());
-        String selected = view.choice().selected();
-        model.put("hasFilters", ListPages.hasAny(filter.milestoneId(), filter.state(), filter.source()));
-        model.put("resetHref", links.projectHref(RUNS, selected));
-        Map<String, @Nullable String> filters = new LinkedHashMap<>();
-        filters.put("project", selected);
-        filters.put("milestoneId", filter.milestoneId());
-        filters.put("state", filter.state());
-        filters.put("source", filter.source());
-        Paging.putLinks(model, RUNS, filters, filter.limit(), filter.cursor(), filter.back(), view.page().nextCursor());
-        return new PageModel(model, view.sessions());
-    }
-
     PageModel runDetail(String id, RunResultsFilter filter, PageModel page) {
         Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         String project = page.attributes().get("projectId") instanceof String p ? p : null;
         String from = filter.from();
-        model.put("backHref", ListPages.isListOf(RUNS, from) ? from : links.projectHref(RUNS, project));
+        model.put("backHref", backToRuns(page, project, from));
         model.put("sizes", Paging.SIZES);
         boolean unmetOnly = Boolean.TRUE.equals(filter.unmetOnly());
         model.put("hasFilters", unmetOnly || ListPages.hasAny(filter.outcome(), filter.q()));
@@ -233,10 +216,19 @@ public class TestPages {
         filters.put("unmetOnly", unmetOnly ? "true" : null);
         filters.put("outcome", filter.outcome());
         filters.put("q", filter.q());
-        filters.put("from", ListPages.isListOf(RUNS, from) ? from : null);
+        filters.put("from", ListPages.isListOf(MilestonePages.WORKSPACE, from) ? from : null);
         String nextCursor = nextCursorOf(page.attributes().get("resultsPage"));
         model.put("paging", Paging.of(path, filters, filter.limit(), filter.cursor(), filter.back(), nextCursor));
         return new PageModel(model, page.sessions());
+    }
+
+    /** The page of the milestone the run was opened from, or the runs of its milestone. */
+    private static @Nullable String backToRuns(PageModel page, @Nullable String project, @Nullable String from) {
+        if (ListPages.isListOf(MilestonePages.WORKSPACE, from)) {
+            return from;
+        }
+        return project != null && page.attributes().get("run") instanceof RunItemView run
+                ? MilestonePages.runsHref(project, run.milestoneId()) : null;
     }
 
     ModelAndView caseDetailView(String id, CaseDetailResult resolved, @Nullable Integer limit, @Nullable String cursor,

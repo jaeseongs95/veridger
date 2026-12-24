@@ -140,7 +140,6 @@ class TestScreensBoundaryTest {
         // selectProject(null) with no projects -> empty disabled list; with disabled-only -> fallback; with enabled -> picks first enabled.
         when(h.choices.projects()).thenReturn(List.of());
         assertThat(h.screens.cases(list(null, null, null, null)).testsEnabled()).isFalse();
-        assertThat(h.screens.runs(new RunListRequest(null, null, null, null, 10, null)).testsEnabled()).isFalse();
         assertThat(h.screens.newCaseForm(null).attributes().get("testsEnabled")).isEqualTo(false);
 
         when(h.choices.projects()).thenReturn(List.of(disabledProject()));
@@ -317,7 +316,7 @@ class TestScreensBoundaryTest {
         Harness h = harness();
         when(h.choices.projects()).thenReturn(List.of(enabledProject()));
 
-        // runs: unknown milestone fallback, truncated page, FAILED_IMPORT ingest error + CI gate exclusion.
+        // runs: truncated page, FAILED_IMPORT ingest error + CI gate exclusion.
         TestRunRepository.Run failRun = new TestRunRepository.Run("ACME-TR-0001", "P1", "M_X", 1, "rk1",
                 "sha", "env", TestRunSource.CI, "sub", "ref", "sha", 1, TestRunState.FAILED_IMPORT, null, 0, 0, 0, 0, 0,
                 "ci:1", NOW, null, 0L);
@@ -329,10 +328,10 @@ class TestScreensBoundaryTest {
         TestIngestRepository.Ingest errIngest = new TestIngestRepository.Ingest("ing-1", "P1", "M_X", "ACME-TR-0001",
                 "sha", 10, TestIngestFormat.JUNIT_XML, "1", TestIngestState.FAILED, 3L, "BAD_XML", "ci:1", NOW, NOW);
         when(h.ingests.latestOfRuns("P1", List.of("ACME-TR-0001"))).thenReturn(Map.of("ACME-TR-0001", errIngest));
-        var runsView = h.screens.runs(new RunListRequest("P1", "M_X", "FAILED_IMPORT", "CI", 1, null));
-        assertThat(runsView.page().truncated()).isTrue();
-        assertThat(runsView.page().items().getFirst().ingestError()).isNotNull();
-        assertThat(runsView.page().items().getFirst().ciGateExcluded()).isTrue();
+        var runsView = h.screens.milestoneRuns(new RunListRequest("P1", "M_X", "FAILED_IMPORT", "CI", 1, null));
+        assertThat(runsView.truncated()).isTrue();
+        assertThat(runsView.items().getFirst().ingestError()).isNotNull();
+        assertThat(runsView.items().getFirst().ciGateExcluded()).isTrue();
 
         // runDetail: null id rejected; valid run with truncated results and missing catalog case fallback.
         assertThatThrownBy(() -> h.screens.runDetail(new RunDetailRequest(null, false, null, null, 10, null)))
@@ -392,7 +391,7 @@ class TestScreensBoundaryTest {
         PageModel disDetail = Objects.requireNonNull(h.screens.caseDetail("ACME-TC-UNIT-0011", 10, null).page());
         assertThat(disDetail.attributes().get("showTestTabs")).isEqualTo(false);
 
-        // runs() with blank filters, untruncated list with zero FAILED_IMPORT runs, and ciGate=ON (not excluded).
+        // milestoneRuns() with blank filters, untruncated list with zero FAILED_IMPORT runs, and ciGate=ON (not excluded).
         ProjectAttrDef ciGateDef = ProjectAttrDef.of(ProjectAttrDef.TEST_CI_GATE, "CI", "CI", AttributeFormat.FLAG, null,
                 false, false, false, true, 1, "Y", null, 1, CodeState.ACTIVE, 1L, AuthorId.OWNER, NOW);
         when(h.attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(ciGateDef),
@@ -400,10 +399,10 @@ class TestScreensBoundaryTest {
         TestRunRepository.Run ciOkRun = new TestRunRepository.Run("ACME-TR-0010", "P1", "M1", 10, "rk10",
                 "sha", "env", TestRunSource.CI, "s", "r", "c", 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
                 "ci:1", NOW, NOW, 1L);
-        when(h.runs.runPage("P1", null, null, null, Long.MAX_VALUE, 11)).thenReturn(List.of(ciOkRun));
-        var untruncRuns = h.screens.runs(new RunListRequest("P1", "   ", "   ", "   ", 10, null));
-        assertThat(untruncRuns.page().truncated()).isFalse();
-        assertThat(untruncRuns.page().items().getFirst().ciGateExcluded()).isFalse();
+        when(h.runs.runPage("P1", "M1", null, null, Long.MAX_VALUE, 11)).thenReturn(List.of(ciOkRun));
+        var untruncRuns = h.screens.milestoneRuns(new RunListRequest("P1", "M1", "   ", "   ", 10, null));
+        assertThat(untruncRuns.truncated()).isFalse();
+        assertThat(untruncRuns.items().getFirst().ciGateExcluded()).isFalse();
 
         // runDetail() with blank outcome/q, present ingest (no errorText and with errorText), empty results & populated catalog case.
         when(h.runs.run("ACME-TR-0010")).thenReturn(Optional.of(ciOkRun));

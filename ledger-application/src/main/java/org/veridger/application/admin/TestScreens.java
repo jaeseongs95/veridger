@@ -80,9 +80,9 @@ public class TestScreens {
             int limit, @Nullable String cursor) {
     }
 
-    /** Request parameters for {@code GET /tests/runs}. */
-    public record RunListRequest(@Nullable String project, @Nullable String milestoneId, @Nullable String state,
-            @Nullable String source, int limit, @Nullable String cursor) {
+    /** Which runs of a milestone a page shows; {@code cursor} is where it starts. */
+    public record RunListRequest(String project, String milestoneId, @Nullable String state, @Nullable String source,
+            int limit, @Nullable String cursor) {
     }
 
     /** Request parameters for {@code GET /tests/runs/{id}}. */
@@ -610,17 +610,11 @@ public class TestScreens {
                 .filter(tag -> !Objects.equals(tag.code(), exceptCode)).isPresent();
     }
 
-    /** Test runs list ({@code GET /tests/runs}). */
+    /** The runs of a milestone, the newest first, with how many it has in all ({@code matchingCount}). */
     @Transactional(readOnly = true)
-    public ListView<RunItemView> runs(RunListRequest req) {
-        return listPage(req.project(), head -> runsPage(req, head));
-    }
-
-    private ListView<RunItemView> runsPage(RunListRequest req, ListHead head) {
-        String project = head.project();
-        Map<String, @Nullable Object> data = head.data();
-        Map<String, String> milestoneNames = head.milestoneNames();
-        String milestoneId = cleanOptional(req.milestoneId());
+    public Page<RunItemView> milestoneRuns(RunListRequest req) {
+        String project = req.project();
+        String milestoneId = req.milestoneId();
         TestRunState state = parseRunState(req.state());
         TestRunSource source = parseRunSource(req.source());
 
@@ -640,13 +634,16 @@ public class TestScreens {
         Map<String, TestIngestRepository.Ingest> ingestByRun = failedRunIds.isEmpty() ? Map.of()
                 : ingests.latestOfRuns(project, failedRunIds);
         boolean ciGateOff = isCiGateOff(project);
+        Map<String, String> names = milestoneRepo.names(List.of(milestoneId));
         List<RunItemView> items = slice.stream()
-                .map(r -> runView(r, milestoneNames, ingestByRun.get(r.id()), ciGateOff)).toList();
+                .map(r -> runView(r, names, ingestByRun.get(r.id()), ciGateOff)).toList();
+        return new Page<>(items, truncated, nextCursor, runs.runCount(project, milestoneId, state, source));
+    }
 
-        data.put("runStates", List.of(TestRunState.values()));
-        data.put("runSources", List.of(TestRunSource.values()));
-        return new ListView<>(head.choice(), true, data, new Page<>(items, truncated, nextCursor),
-                pageSessions.of(items.stream().map(RunItemView::createdBy)));
+    /** How many runs the milestone has. */
+    @Transactional(readOnly = true)
+    public long milestoneRunCount(String project, String milestoneId) {
+        return runs.runCount(project, milestoneId, null, null);
     }
 
     /** Single test run detail ({@code GET /tests/runs/{id}}) with shards, ingest error, and keyset-paged results. */
@@ -692,7 +689,6 @@ public class TestScreens {
         model.put("shards", shards);
         model.put("outcomes", List.of(TestOutcome.values()));
         model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
-        putNavForProject(model, run.projectId());
         return new PageModel(model, pageSessions.of(Stream.of(run.createdBy())));
     }
 
@@ -801,7 +797,8 @@ public class TestScreens {
                 r.publishedAt(), error, excluded);
     }
 
-    private static @Nullable String cleanQuery(@Nullable String raw) {
+    /** The text that a list is searched for, without the space around it; null when there is none. */
+    static @Nullable String cleanQuery(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
