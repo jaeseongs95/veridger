@@ -419,8 +419,11 @@ class GradleScriptsDiscoveryTest {
             try {
                 process.onExit().get(BUILD_MINUTES, TimeUnit.MINUTES);
             } catch (ExecutionException | TimeoutException e) {
+                String found = process.info() + ", parent " + process.parent().map(ProcessHandle::pid) + ", launcher "
+                        + build.pid();
                 process.destroyForcibly();
-                throw new AssertionError("a process of the fixture build (pid " + process.pid() + ") did not end after the build", e);
+                throw new AssertionError("a process of the fixture build (pid " + process.pid()
+                        + ") did not end after the build: " + found, e);
             }
         }
         return new Result(build.exitValue(), Files.readString(log, StandardCharsets.UTF_8));

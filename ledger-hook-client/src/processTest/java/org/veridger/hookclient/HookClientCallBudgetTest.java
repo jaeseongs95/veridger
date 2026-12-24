@@ -125,16 +125,17 @@ class HookClientCallBudgetTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1409")
     @Test
-    @DisplayName("RES-03 when the wait for a program that took no call is cut by the budget, the call fails as out of time and the program is not ended for want of time, even with half a millisecond of the budget left after the wait (a budget of 300.5 ms on the clock of the test: the wait ends at 300 ms)")
+    @DisplayName("RES-03 when the wait for a program that took no call is cut by the budget, the call fails as out of time and the program is not ended for want of time, even with half a millisecond of the budget left after the wait (a budget of 4900.5 ms on the clock of the test: the wait ends at 4900 ms)")
     void aWaitCutByTheBudgetEndsNothing(@TempDir Path dir) throws Exception {
         try (TimingRig rig = new TimingRig(dir); TimingRig.RefusingProgram refusing = new TimingRig.RefusingProgram()) {
             aProgramThatTakesNoCall(rig, refusing);
-            Deadline halfAMilliOver = Deadline.from(rig.ticker.nanoTime() + 500_000L, 300, rig.ticker::nanoTime);
+            // just below the wait for the end of a program (5 s): the budget is also the real limit of the answer over the loopback
+            Deadline halfAMilliOver = Deadline.from(rig.ticker.nanoTime() + 500_000L, 4_900, rig.ticker::nanoTime);
 
             assertThatThrownBy(() -> hook(rig).call(CALL, halfAMilliOver)).isInstanceOf(ResidentException.class)
                     .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
                             + "again in a few seconds (the log of the resident hook program is " + rig.state.logFile() + ")");
-            assertThat(rig.ticker.elapsedMillis()).isEqualTo(300);
+            assertThat(rig.ticker.elapsedMillis()).isEqualTo(4_900);
             assertThat(halfAMilliOver.passed()).as("half a millisecond of the budget is left").isFalse();
             assertThat(rig.processes.destroyed()).as("the program was not ended").isEmpty();
             assertThat(rig.starts).as("no program was started in its place").isEmpty();

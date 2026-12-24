@@ -234,7 +234,7 @@ class TestCaseV17Test {
         assertThat(single.milestoneIds()).containsExactly(milestoneId(s, MS1));
 
         TestReadService.View byKind = s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "catalog", null, "UNIT", "ACTIVE", null, null, null, null, null, 20, null));
+                "catalog", null, "UNIT", "ACTIVE", null, null, null, null, null, null, 20, null));
         assertThat(byKind.cases()).extracting(TestReadService.CaseRow::id).containsExactly(first.id(), second.id());
     }
 
