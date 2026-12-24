@@ -27,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 @RequiredArgsConstructor
 public class MilestonePages {
 
-    static final String WORKSPACE = "/milestones/workspace";
+    static final String WORKSPACE_PATH = "/milestones/workspace";
     private static final String SEPARATOR = " · ";
 
     private final MessageSource messages;
@@ -105,7 +105,7 @@ public class MilestonePages {
 
     /** The address of the page that {@code shown} names, to come back to it. */
     static String address(Shown shown) {
-        UriComponentsBuilder uri = UriComponentsBuilder.fromPath(WORKSPACE);
+        UriComponentsBuilder uri = UriComponentsBuilder.fromPath(WORKSPACE_PATH);
         parameters(shown).forEach(uri::queryParam);
         return uri.build().encode().toUriString().replace("+", "%2B");
     }
@@ -141,7 +141,7 @@ public class MilestonePages {
         Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         // a page that starts over, whatever cursor it was asked with, is the first one
         Shown current = Boolean.TRUE.equals(model.get("startsOver")) ? shown.firstPage() : shown;
-        Paging paging = Paging.of(WORKSPACE, filters(current), MilestoneWorkspaceScreens.PAGE_SIZE, current.cursor(),
+        Paging paging = Paging.of(WORKSPACE_PATH, filters(current), MilestoneWorkspaceScreens.PAGE_SIZE, current.cursor(),
                 current.back(), (String) model.get("next"));
         long first = (paging.number() - 1L) * paging.limit() + 1;
         model.put("shown", current);
