@@ -110,6 +110,8 @@ public enum ValidationReason {
     MUST_BE_HOST_KEY_BLOCK("reason.MUST_BE_HOST_KEY_BLOCK"),
     /** The fingerprint line of the pasted block is not the fingerprint of its public key. */
     KEY_BLOCK_FINGERPRINT_DIFFERS("reason.KEY_BLOCK_FINGERPRINT_DIFFERS"),
+    /** {0} = the fingerprint of the key: the one the owner read on the PC is another. */
+    KEY_FINGERPRINT_DIFFERS("reason.KEY_FINGERPRINT_DIFFERS"),
     /** {0} = the author the pasted block is for. */
     KEY_BLOCK_AUTHOR_DIFFERS("reason.KEY_BLOCK_AUTHOR_DIFFERS"),
     /** The defect is merged, through the chain of its merge targets, into itself (an import cannot order the rows). */
