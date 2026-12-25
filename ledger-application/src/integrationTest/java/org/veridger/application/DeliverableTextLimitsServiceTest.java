@@ -49,10 +49,10 @@ class DeliverableTextLimitsServiceTest {
         long history = s.historyCount();
 
         LedgerException longRef = Expect.failure(() -> service.recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, command(issue.id(), "r".repeat(301), "repo/e2e"))),
+                s.withEvidence(Scenario.AUTHOR, s.justRead(command(issue.id(), "r".repeat(301), "repo/e2e")))),
                 ValidationCode.VALIDATION_FAILED);
         LedgerException longLocation = Expect.failure(() -> service.recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, command(issue.id(), Scenario.ref('a'), "l".repeat(301)))),
+                s.withEvidence(Scenario.AUTHOR, s.justRead(command(issue.id(), Scenario.ref('a'), "l".repeat(301))))),
                 ValidationCode.VALIDATION_FAILED);
 
         assertRefusedAt(longRef, "deliverable_ref");
@@ -61,7 +61,7 @@ class DeliverableTextLimitsServiceTest {
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.OPEN);
 
         assertThat(service.recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, command(issue.id(), Scenario.ref('a'), "l".repeat(300)))).targetState())
+                s.withEvidence(Scenario.AUTHOR, s.justRead(command(issue.id(), Scenario.ref('a'), "l".repeat(300))))).targetState())
                 .isEqualTo("RESOLVED");
     }
 }

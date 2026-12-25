@@ -49,7 +49,8 @@ final class BatchDigest {
                     .text("location", d.location()).text("summary", d.summary()).text("check_ref", d.checkRef())
                     .text("check_result", d.checkResult()).text("checked_at", d.checkedAt())
                     .text("mark_done", text(d.markDone())).text("attachment_id", d.attachmentId())
-                    .text("tests_waived_reason", d.testsWaivedReason());
+                    .text("tests_waived_reason", d.testsWaivedReason())
+                    .text("expected_version", text(d.expectedVersion()));
             case BatchOpInput.RecordCase c -> CanonicalPayload.Fields.empty().text("op", "record_case")
                     .text("issue_id", c.issueId()).text("observation", c.observation()).text("reason", c.reason())
                     .text("evidence", c.evidence()).text("source_quote", c.sourceQuote())

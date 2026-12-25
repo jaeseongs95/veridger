@@ -64,14 +64,16 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) @Nullable String deliverableRef, @NotNull(message = REQUIRED) @Nullable String reason,
             @Nullable String location, @NotNull(message = REQUIRED) String summary, @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
-            @Nullable String attachmentId, @Nullable String testsWaivedReason) implements BatchOpInput {
+            @Nullable String attachmentId, @Nullable String testsWaivedReason, @Nullable Long expectedVersion)
+            implements BatchOpInput {
 
+        /** A deliverable that is new or changes nothing, for work that keeps its state. */
         public RecordDeliverable(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
                 @Nullable String reason,
                 @Nullable String location, String summary, @Nullable String checkRef, @Nullable String checkResult,
                 @Nullable String checkedAt, @Nullable Boolean markDone, @Nullable String attachmentId) {
             this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult, checkedAt,
-                    markDone, attachmentId, null);
+                    markDone, attachmentId, null, null);
         }
     }
 

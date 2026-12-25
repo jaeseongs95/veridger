@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.Getter;
@@ -35,6 +36,7 @@ import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.CriterionRepository;
+import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -346,7 +348,7 @@ public final class Scenario {
         }
         return new RecordDeliverableCommand(c.operationKey(), c.targetEntity(), c.targetId(), c.kind(),
                 c.deliverableRef(), c.reason(), c.location(), c.summary(), c.checkRef(), c.checkResult(), c.checkedAt(),
-                c.markDone(), archivedAttachment(actor), c.testsWaivedReason());
+                c.markDone(), archivedAttachment(actor), c.testsWaivedReason(), c.expectedVersion());
     }
 
     public RecordCaseCommand withEvidence(@Nullable String actor, RecordCaseCommand c) {
@@ -361,9 +363,23 @@ public final class Scenario {
         return text == null || text.isBlank();
     }
 
+    /** The same command from an author who has just read the target, as an amendment and a completion need it. */
+    public RecordDeliverableCommand justRead(RecordDeliverableCommand c) {
+        return new RecordDeliverableCommand(c.operationKey(), c.targetEntity(), c.targetId(), c.kind(),
+                c.deliverableRef(), c.reason(), c.location(), c.summary(), c.checkRef(), c.checkResult(), c.checkedAt(),
+                c.markDone(), c.attachmentId(), c.testsWaivedReason(), versionOf(c.targetEntity(), c.targetId()));
+    }
+
+    /** The version of an issue, a specification or a task as a read gives it now; null when there is no such record. */
+    public @Nullable Long versionOf(String entity, String id) {
+        return bean(EntityLookupRepository.class).findAny(Set.of(id)).stream()
+                .filter(row -> row.entity().token().equals(entity)).map(row -> row.row().version()).findFirst().orElse(null);
+    }
+
+    /** A new deliverable that completes its target, by an author who has just read the target. */
     public RecordDeliverableCommand deliverableCommand(String targetEntity, String targetId, String deliverableRef) {
         return new RecordDeliverableCommand(uuid(), targetEntity, targetId, "code_change", deliverableRef, REASON,
-                "repo/e2e", "Deliverable for " + targetId, null, null, null, true);
+                "repo/e2e", "Deliverable for " + targetId, null, null, null, true, null, null, versionOf(targetEntity, targetId));
     }
 
     public RecordDeliverableCommand deliverableCommand(String issueId, String deliverableRef) {

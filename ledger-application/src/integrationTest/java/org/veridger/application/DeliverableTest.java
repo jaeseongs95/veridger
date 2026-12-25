@@ -69,7 +69,7 @@ class DeliverableTest {
     void dlv01_firstIssueDeliverable(Scenario s) {
         SaveResult i = s.newIssue("i");
         RecordDeliverableResult result = record(s, Scenario.AUTHOR,
-                cmd("issue", i.id(), Scenario.ref('a'), null, null, null, true));
+                s.justRead(cmd("issue", i.id(), Scenario.ref('a'), null, null, null, true)));
         assertThat(result.targetState()).isEqualTo("RESOLVED");
         assertThat(result.ownerActorId()).isEqualTo(Scenario.AUTHOR);
         assertThat(result.version()).isEqualTo(2);
@@ -92,7 +92,7 @@ class DeliverableTest {
         String updater = s.actorWith("deliverable_update", kind.historyEntity().updateScope().token());
         var reference = Scenario.ref('a');
         var added = record(s, creator, cmd(entity, target.id(), reference, "check", "failed", null, false));
-        var amended = record(s, updater, cmd(entity, target.id(), reference, "check", "passed", null, true));
+        var amended = record(s, updater, s.justRead(cmd(entity, target.id(), reference, "check", "passed", null, true)));
         assertThat(amended.deliverableId()).isEqualTo(added.deliverableId());
         assertThat(amended.targetState()).isEqualTo(done(kind));
         assertThat(amended.ownerActorId()).isEqualTo(updater);
@@ -109,14 +109,14 @@ class DeliverableTest {
         var reference = Scenario.ref('a');
         var added = record(s, Scenario.AUTHOR, cmd(kind.token(), target.id(), reference, null, null, null, false));
 
-        var completed = record(s, Scenario.AUTHOR, cmd(kind.token(), target.id(), reference, null, null, null, true));
+        var completed = record(s, Scenario.AUTHOR, s.justRead(cmd(kind.token(), target.id(), reference, null, null, null, true)));
 
         assertThat(completed.deliverableId()).isEqualTo(added.deliverableId());
         assertThat(completed.targetState()).isEqualTo(done(kind));
         assertThat(completed.transitionHistoryId()).isNotNull().isEqualTo(completed.historyId());
         assertThat(s.historyRow(completed.historyId()).toState()).isEqualTo(done(kind));
         assertThat(s.bean(DeliverableRepository.class).findByTargetEntityAndTargetIdOrderById(kind, target.id())).hasSize(1);
-        Expect.fails(() -> record(s, Scenario.AUTHOR, cmd(kind.token(), target.id(), reference, null, null, null, true)),
+        Expect.fails(() -> record(s, Scenario.AUTHOR, s.justRead(cmd(kind.token(), target.id(), reference, null, null, null, true))),
                 TransitionCode.DELIVERABLE_ALREADY_RECORDED);
     }
 
@@ -130,12 +130,12 @@ class DeliverableTest {
         var reference = Scenario.ref('a');
         long version = record(s, Scenario.AUTHOR, cmd(kind.token(), target.id(), reference, null, null, null, false)).version();
 
-        Expect.fails(() -> record(s, Scenario.AUTHOR, cmd(kind.token(), target.id(), reference, null, null, null, true)),
+        Expect.fails(() -> record(s, Scenario.AUTHOR, s.justRead(cmd(kind.token(), target.id(), reference, null, null, null, true))),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(VerificationRuleTest.version(s, kind.historyEntity(), target.id())).isEqualTo(version);
 
         VerificationRuleTest.verify(s, "PASS", kind.historyEntity(), target.id());
-        assertThat(record(s, Scenario.AUTHOR, cmd(kind.token(), target.id(), reference, null, null, null, true)).targetState())
+        assertThat(record(s, Scenario.AUTHOR, s.justRead(cmd(kind.token(), target.id(), reference, null, null, null, true))).targetState())
                 .isEqualTo(done(kind));
     }
 
@@ -184,14 +184,14 @@ class DeliverableTest {
     @DisplayName("DLV-05: duplicate deliverable without check_ref is DELIVERABLE_ALREADY_RECORDED; amending check facts writes EDIT and blocks amender from self-verifying (VRF-052)")
     void dlv05_amendAndSelfVerifyGuard(Scenario s) {
         SaveResult i = s.newIssue("i");
-        record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "failed", null, true));
+        record(s, Scenario.AUTHOR, s.justRead(cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "failed", null, true)));
         Expect.fails(() -> record(s, Scenario.AUTHOR,
                 cmd("issue", i.id(), Scenario.ref('a'), null, null, null, null)),
                 TransitionCode.DELIVERABLE_ALREADY_RECORDED);
 
         String amender = s.actorWith("deliverable", "verify");
-        RecordDeliverableResult update = record(s, amender, cmd("issue", i.id(), Scenario.ref('a'), "chk-1",
-                "passed", "2026-11-05T09:00:00Z", null));
+        RecordDeliverableResult update = record(s, amender, s.justRead(cmd("issue", i.id(), Scenario.ref('a'), "chk-1",
+                "passed", "2026-11-05T09:00:00Z", null)));
         HistoryEntry row = s.historyRow(update.historyId());
         assertThat(row.entity()).isEqualTo(HistoryEntity.DELIVERABLE);
         assertThat(row.op()).isEqualTo(HistoryOp.EDIT);
@@ -219,9 +219,9 @@ class DeliverableTest {
         assertThat(s.issue(i.id()).ownerActorId()).isNull();
 
         SaveResult t = s.newTask("render reel");
-        RecordDeliverableResult taskDeliv = record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+        RecordDeliverableResult taskDeliv = record(s, Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
                 "task", t.id(), "media", "renders/reel-v1.mp4", Scenario.REASON, "s3://reels/v1", "Final cut", null,
-                null, null, true));
+                null, null, true)));
         assertThat(taskDeliv.targetState()).isEqualTo("COMPLETED");
         assertThat(s.task(t.id()).state()).isEqualTo(TaskState.COMPLETED);
     }
@@ -245,8 +245,8 @@ class DeliverableTest {
     void dlv07_checkIsOptional(CheckCase checkCase, Scenario s) {
         SaveResult i = s.newIssue("i");
         String res = checkCase.result();
-        record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('a'), res == null ? null : "chk-1", res, null,
-                true));
+        record(s, Scenario.AUTHOR, s.justRead(cmd("issue", i.id(), Scenario.ref('a'), res == null ? null : "chk-1", res, null,
+                true)));
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("issue", i.id(), 2, "VERIFIED",
                 Scenario.EVIDENCE)));
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);
@@ -295,17 +295,17 @@ class DeliverableTest {
     void dlv09_distinctLocationsAreDistinctDeliverables(Scenario s) {
         SaveResult i = s.newIssue("multi-repo");
         String sha = Scenario.ref('d');
-        RecordDeliverableResult first = record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+        RecordDeliverableResult first = record(s, Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
                 "issue", i.id(), "code_change", sha, Scenario.REASON, "org/repo-old", "First repo", null, null, null,
-                true));
-        RecordDeliverableResult second = record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+                true)));
+        RecordDeliverableResult second = record(s, Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
                 "issue", i.id(), "code_change", sha, Scenario.REASON, "org/repo-new", "Renamed repo", null, null, null,
-                true));
+                true)));
         assertThat(second.deliverableId()).isNotEqualTo(first.deliverableId());
 
-        RecordDeliverableResult amended = record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+        RecordDeliverableResult amended = record(s, Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
                 "issue", i.id(), "code_change", sha, Scenario.REASON, "org/repo-new", "Renamed repo", "ci/1", "passed",
-                null, true));
+                null, true)));
         assertThat(amended.deliverableId()).isEqualTo(second.deliverableId());
         assertThat(s.bean(DeliverableRepository.class).findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE,
                 i.id())).hasSize(2);

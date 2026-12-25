@@ -20,7 +20,7 @@ public enum BatchOpKind implements Token {
     RECORD_DELIVERABLE("record_deliverable",
             Set.of("target_entity", "target_id", "kind", "deliverable_ref", "summary", "reason"),
             Set.of("location", "check_ref", "check_result", "checked_at", "mark_done", "attachment_id",
-                    "tests_waived_reason")),
+                    "tests_waived_reason", "expected_version")),
     RECORD_CASE("record_case", Set.of("issue_id", "observation", "reason"),
             Set.of("evidence", "source_quote", "observed_at", "attachment_id")),
     LINK("link", Set.of("kind", "a", "b", "reason"), Set.of("remove")),

@@ -71,7 +71,8 @@ class DeliverableCompletionScopeTest {
 
     private static BatchOpInput op(Scenario s, String actor, HistoryEntity kind, String id, @Nullable Boolean markDone) {
         return new BatchOpInput.RecordDeliverable(kind.token(), id, "code_change", Scenario.ref('a'), Scenario.REASON,
-                "repo/e2e", "Deliverable summary", null, null, null, markDone, s.archivedAttachment(actor));
+                "repo/e2e", "Deliverable summary", null, null, null, markDone, s.archivedAttachment(actor), null,
+                Boolean.TRUE.equals(markDone) ? s.versionOf(kind.token(), id) : null);
     }
 
     /** The call is refused for the missing update permission; returns the details of the refusal. */
@@ -98,12 +99,12 @@ class DeliverableCompletionScopeTest {
         String id = created(s, kind);
         String actor = s.actorWith("deliverable_create", "deliverable_update");
 
-        refusedFor(kind, () -> record(s, actor, command(s, actor, Scenario.uuid(), kind, id, 'a', true)));
+        refusedFor(kind, () -> record(s, actor, s.justRead(command(s, actor, Scenario.uuid(), kind, id, 'a', true))));
 
         assertThat(s.stateOf(kind, id)).isEqualTo(open(kind));
         assertThat(deliverables(s, id)).isZero();
         s.grant(actor, s.projectId(), update(kind));
-        assertThat(record(s, actor, command(s, actor, Scenario.uuid(), kind, id, 'a', true)).targetState())
+        assertThat(record(s, actor, s.justRead(command(s, actor, Scenario.uuid(), kind, id, 'a', true))).targetState())
                 .isEqualTo(completed(kind));
     }
 
@@ -163,7 +164,7 @@ class DeliverableCompletionScopeTest {
     void aRepeatedCallNeedsWhatTheCallNeeded(HistoryEntity kind, Scenario s) {
         String id = created(s, kind);
         String actor = s.actorWith("deliverable_create", update(kind));
-        RecordDeliverableCommand done = command(s, actor, Scenario.uuid(), kind, id, 'a', true);
+        RecordDeliverableCommand done = s.justRead(command(s, actor, Scenario.uuid(), kind, id, 'a', true));
         RecordDeliverableCommand recorded = command(s, actor, Scenario.uuid(), kind, id, 'b', false);
         RecordDeliverableResult first = record(s, actor, done);
         record(s, actor, recorded);
@@ -183,10 +184,10 @@ class DeliverableCompletionScopeTest {
         String id = created(s, HistoryEntity.ISSUE);
         String first = s.actorWith("deliverable_create", "issue_update");
         String second = s.actorWith("deliverable_create", "issue_update");
-        assertThat(record(s, first, command(s, first, Scenario.uuid(), HistoryEntity.ISSUE, id, 'a', true)).ownerActorId())
+        assertThat(record(s, first, s.justRead(command(s, first, Scenario.uuid(), HistoryEntity.ISSUE, id, 'a', true))).ownerActorId())
                 .isEqualTo(first);
 
-        record(s, second, command(s, second, Scenario.uuid(), HistoryEntity.ISSUE, id, 'b', true));
+        record(s, second, s.justRead(command(s, second, Scenario.uuid(), HistoryEntity.ISSUE, id, 'b', true)));
 
         assertThat(Objects.requireNonNull(s.issue(id).ownerActorId()).value()).isEqualTo(first);
     }

@@ -176,9 +176,9 @@ class ConsoleTransitionTest {
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit(kind.token(), record.id(), 4, fields));
         if (kind == HistoryEntity.ISSUE) {
             s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                    new RecordDeliverableCommand(Scenario.uuid(), "issue", record.id(), "code_change",
+                    s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "issue", record.id(), "code_change",
                             Scenario.ref('c'), Scenario.REASON, "repo/e2e", "more", null, null, null, Boolean.TRUE,
-                            null)));
+                            null))));
             assertThat(s.stateOf(kind, record.id())).isEqualTo("RESOLVED");
         }
     }

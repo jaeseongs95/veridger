@@ -370,7 +370,7 @@ class TestGateTest {
     private static RecordDeliverableCommand deliverable(String task, @Nullable String testsWaiver) {
         return new RecordDeliverableCommand(Scenario.uuid(), "task", task, "code_change", Scenario.ref('g'),
                 Scenario.REASON, "repo/e2e", "Deliverable for " + task, null, null, null, true, null,
-                testsWaiver);
+                testsWaiver, 1L);
     }
 
     private static TransitionResult batchComplete(Scenario s, String task, @Nullable String testsWaiver) {

@@ -309,9 +309,9 @@ class PermissionPurposeTest {
         for (boolean done : List.of(false, true)) {
             Map<String, Object> more = with(evidence, Map.of("mark_done", done));
             changes.put("deliverable, done: " + done, id -> outsider.ask("ledger_record_deliverable",
-                    with(outsider.deliverable(unit, id), more)));
+                    with(Session.deliverable(unit, id, 1), more)));
             changes.put("deliverable in a batch, done: " + done, id -> outsider.batch(List.of(operation("record_deliverable",
-                    with(outsider.deliverable(unit, id), more)))));
+                    with(Session.deliverable(unit, id, 1), more)))));
         }
         changes.put("check", id -> outsider.ask("ledger_record_verification", outsider.check(unit, id, "PASS")));
         changes.put("check in a batch", id -> outsider.batch(List.of(operation("record_verification",
@@ -535,7 +535,8 @@ class PermissionPurposeTest {
                         Map.of("mark_done", false));
                 colleague.does("ledger_record_deliverable", with(handedIn,
                         Map.of("attachment_id", colleague.evidence("The change of the total"))));
-                yield call("ledger_record_deliverable", with(handedIn, Map.of("check_ref", "build-12", "check_result", "passed")));
+                yield call("ledger_record_deliverable", with(handedIn, Map.of("check_ref", "build-12", "check_result", "passed",
+                        "expected_version", colleague.version(String.valueOf(handedIn.get("target_id"))))));
             }
             case VERIFICATION_RECORD -> call("ledger_record_verification",
                     colleague.check(Unit.TASK, colleague.creates(Unit.TASK), "PASS"));

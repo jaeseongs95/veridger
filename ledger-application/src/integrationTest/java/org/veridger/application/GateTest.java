@@ -476,8 +476,8 @@ class GateTest {
         var created = service.recordDeliverable(creator, s.withEvidence(creator, create));
         assertThat(service.recordDeliverable(creator, s.withEvidence(creator, create))).isEqualTo(created);
 
-        var update = new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", reference,
-                Scenario.REASON, "repo/e2e", "Deliverable for " + issue, "check/result", "passed", null, null);
+        var update = s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", reference,
+                Scenario.REASON, "repo/e2e", "Deliverable for " + issue, "check/result", "passed", null, null));
         Expect.fails(() -> service.recordDeliverable(creator, s.withEvidence(creator, update)), TrustCode.SESSION_NOT_GRANTED);
         var amended = service.recordDeliverable(editor, s.withEvidence(editor, update));
         assertThat(service.recordDeliverable(editor, s.withEvidence(editor, update))).isEqualTo(amended);

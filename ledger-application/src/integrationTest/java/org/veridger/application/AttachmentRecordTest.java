@@ -89,7 +89,8 @@ class AttachmentRecordTest {
     private static RecordDeliverableCommand deliverable(String issueId, @Nullable String attachmentId,
             String operationKey) {
         return new RecordDeliverableCommand(operationKey, "issue", issueId, "code_change", Scenario.ref('a'),
-                Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, true, attachmentId);
+                Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, true, attachmentId,
+                null, 1L);
     }
 
     private static RecordCaseCommand observe(String issueId, @Nullable String attachmentId, String operationKey) {

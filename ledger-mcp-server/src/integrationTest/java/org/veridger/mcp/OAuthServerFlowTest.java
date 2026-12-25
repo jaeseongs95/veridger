@@ -350,6 +350,7 @@ class OAuthServerFlowTest {
                 "summary", "Fixed via OAuth session",
                 "attachment_id", begunData.attachmentId(),
                 "mark_done", true,
+                "expected_version", 1,
                 "reason", "Deliverable with chunk-uploaded evidence"), bearer1);
         assertThat(rawHttp.toolResult(delivReply).isError()).isNotEqualTo(Boolean.TRUE);
 

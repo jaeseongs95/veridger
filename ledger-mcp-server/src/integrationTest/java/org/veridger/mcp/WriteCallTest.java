@@ -407,7 +407,8 @@ class WriteCallTest {
         int before = Ledger.history(session, seed.project()).size();
 
         CallToolResult deliverableResult = session.call("ledger_record_deliverable",
-                Calls.RecordDeliverable.ofIssue(verified, "rev-after-verified", Scenario.AUTHOR));
+                Args.from(session.mapper(), Calls.RecordDeliverable.ofIssue(verified, "rev-after-verified", Scenario.AUTHOR))
+                        .with("expected_version", 3));
         CallToolResult saveIssueResult = session.call("ledger_issue_save",
                 Calls.IssueSave.editTitle(verified, 3, "changed", Scenario.AUTHOR));
         CallToolResult saveSpecResult = session.call("ledger_spec_save",
