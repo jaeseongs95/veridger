@@ -39,8 +39,8 @@ public final class ResidentLauncher {
     static final List<String> JVM_OPTIONS = List.of("-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData",
             "-Xlog:disable", "-XX:+ExitOnOutOfMemoryError", "-Dspring.aot.enabled=true");
 
-    /** The environment variables of the tokens that {@code tests-upload ci} and its kind take from a pipeline. */
-    static final Set<String> TOKENS_OF_A_PIPELINE = Set.of("VERIDGER_CI_TOKEN", "VERIDGER_OIDC_TOKEN");
+    /** The environment variables of the tokens that a command takes from its caller; they come with the command. */
+    static final Set<String> TOKENS_OF_A_COMMAND = Set.of("VERIDGER_CI_TOKEN", "VERIDGER_OIDC_TOKEN", "LEDGER_MCP_TOKEN");
 
     /** How often a wait looks again at what it waits for. */
     static final long POLL_MILLIS = 20;
@@ -275,7 +275,7 @@ public final class ResidentLauncher {
             return spawnDirect(detached(command));
         }
         if (WindowsIsolatedProcess.isSupported()) {
-            return WindowsIsolatedProcess.spawn(command, withoutTokensOfAPipeline(new ProcessBuilder()).environment(),
+            return WindowsIsolatedProcess.spawn(command, withoutTokensOfACommand(new ProcessBuilder()).environment(),
                     environment.temporary(), state.logFile());
         }
         return spawnDirect(command);
@@ -294,14 +294,14 @@ public final class ResidentLauncher {
      * The tokens that a pipeline gives a command in its environment are for that one command. The program outlives the command, and
      * another process of the account could read them in its environment.
      */
-    private static ProcessBuilder withoutTokensOfAPipeline(ProcessBuilder builder) {
+    private static ProcessBuilder withoutTokensOfACommand(ProcessBuilder builder) {
         // Windows does not regard the case of a name
-        builder.environment().keySet().removeIf(name -> TOKENS_OF_A_PIPELINE.contains(name.toUpperCase(Locale.ROOT)));
+        builder.environment().keySet().removeIf(name -> TOKENS_OF_A_COMMAND.contains(name.toUpperCase(Locale.ROOT)));
         return builder;
     }
 
     private StartedResident spawnDirect(List<String> command) throws IOException {
-        ProcessBuilder builder = withoutTokensOfAPipeline(new ProcessBuilder(command)).directory(environment.temporary().toFile())
+        ProcessBuilder builder = withoutTokensOfACommand(new ProcessBuilder(command)).directory(environment.temporary().toFile())
                 .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(state.logFile().toFile()));
         Process process = builder.start();
         // no input: the program reads nothing from the client, and an open pipe would tie it to this process
