@@ -123,4 +123,11 @@ class PrincipleRulesTest {
         }
         assertThat(problems).isEmpty();
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7937")
+    @Test
+    @DisplayName("a class of the product that Spring makes a bean of has one constructor")
+    void aBeanHasOneConstructor() {
+        ArchitectureRules.beansHaveOneConstructor(ALL_MAIN).check(ALL_MAIN);
+    }
 }
