@@ -139,6 +139,11 @@ public final class HeldTransaction<T> {
      * Queues two operations behind this transaction, each on its own connection: starts {@code first} once the work is done and
      * requires the database to show it waiting for this transaction, starts {@code second} and requires it to wait for the first
      * one, and lets this transaction commit.
+     *
+     * <p>The two run in this order only when this transaction locks the row without writing it ({@code SELECT ... FOR UPDATE}). The
+     * row then keeps its version: the first operation waits for this transaction while it holds the tuple lock of that version, and
+     * the second one waits for that tuple lock. A transaction that wrote the row would leave a new version at its commit: both would
+     * let the old version go and race for the new one, and either could win.
      */
     public <A, B> Met<A, B> commitBeforeBoth(Callable<A> first, Callable<B> second)
             throws InterruptedException, ExecutionException, TimeoutException {
