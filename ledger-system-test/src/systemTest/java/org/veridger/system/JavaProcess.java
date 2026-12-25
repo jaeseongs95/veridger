@@ -163,8 +163,8 @@ final class JavaProcess {
         ProcessBuilder builder = new ProcessBuilder(command).directory(work.toFile());
         builder.environment().keySet().removeIf(name -> {
             String upper = name.toUpperCase(java.util.Locale.ROOT);
-            return upper.equals("CLASSPATH") || upper.equals("JAVA_TOOL_OPTIONS") || upper.equals("_JAVA_OPTIONS")
-                    || upper.equals("JDK_JAVA_OPTIONS") || upper.startsWith("LEDGER_") || upper.startsWith("SPRING_");
+            return "CLASSPATH".equals(upper) || "JAVA_TOOL_OPTIONS".equals(upper) || "_JAVA_OPTIONS".equals(upper)
+                    || "JDK_JAVA_OPTIONS".equals(upper) || upper.startsWith("LEDGER_") || upper.startsWith("SPRING_");
         });
         builder.environment().putAll(environment);
         return builder;

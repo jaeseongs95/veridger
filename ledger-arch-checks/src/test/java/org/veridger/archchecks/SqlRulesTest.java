@@ -276,9 +276,6 @@ class SqlRulesTest {
             "TestDatabase.java: catches SQLException", "TestDatabases.java: catches SQLException",
             "TestLedgerDatabase.java: catches SQLException", "JavaProcess.java: empty catch block");
 
-    /** Test code that writes {@code variable.equals("literal")} and is not brought to the string rule yet. */
-    private static final List<String> OUTSIDE_STRING_RULE = List.of("ledger-system-test", "ArtifactRetryTest.java");
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1704")
     @Test
     @DisplayName("Every source set of every module in settings.gradle.kts, the main code and the tests, passes the shared CodingScan string and catch rules")
@@ -294,8 +291,7 @@ class SqlRulesTest {
 
         assertThat(CodingScan.catchProblems(BROAD_BOUNDARIES, "driver", sources))
                 .filteredOn(problem -> ACCEPTED_IN_TESTS.stream().noneMatch(problem::contains)).isEmpty();
-        assertThat(CodingScan.stringProblems(sources)).filteredOn(problem -> OUTSIDE_STRING_RULE.stream().noneMatch(problem::contains))
-                .isEmpty();
+        assertThat(CodingScan.stringProblems(sources)).isEmpty();
     }
 
     /** {@code src/<source set>/java} of every source set of the module. */

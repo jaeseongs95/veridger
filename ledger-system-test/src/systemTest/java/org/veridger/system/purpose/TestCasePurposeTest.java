@@ -98,7 +98,7 @@ class TestCasePurposeTest {
 
         cases.forEach((name, number) -> {
             String task = taskWithScope(number);
-            if (name.equals("passes")) {
+            if ("passes".equals(name)) {
                 report(Unit.TASK, task, Map.of()).data();
                 assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
             } else {

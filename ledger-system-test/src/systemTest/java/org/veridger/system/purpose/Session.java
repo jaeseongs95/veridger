@@ -109,7 +109,7 @@ public record Session(InstalledProduct product, String vendor, String id, String
 
     static Map<String, Object> checkItem(String outcome) {
         return Map.of("what", "The total of a discounted cart", "how", "Opened the cart", "expected", "90",
-                "actual", outcome.equals("PASS") ? "90" : "100", "outcome", outcome);
+                "actual", "PASS".equals(outcome) ? "90" : "100", "outcome", outcome);
     }
 
     /** Records what the work produced; {@code more} says whether that reports the work as done, and gives the evidence. */
@@ -165,7 +165,7 @@ public record Session(InstalledProduct product, String vendor, String id, String
 
     /** The entry of the history that completed the task. */
     JsonNode completion(String task) {
-        return history(task).valueStream().filter(entry -> entry.path("to_state").asString("").equals("COMPLETED")).findFirst()
+        return history(task).valueStream().filter(entry -> "COMPLETED".equals(entry.path("to_state").asString(""))).findFirst()
                 .orElseThrow();
     }
 

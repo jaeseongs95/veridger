@@ -654,7 +654,7 @@ class PackagedProductSystemTest {
             // the server looks for a code change of another process every few seconds (ledger.mcp.code-poll-interval); the bound
             // here only ends a run that never gets the notification
             assertThat(changed.await(60, TimeUnit.SECONDS)).as("notifications/tools/list_changed").isTrue();
-            Tool issueSave = watching.client().listTools().tools().stream().filter(tool -> tool.name().equals("ledger_issue_save"))
+            Tool issueSave = watching.client().listTools().tools().stream().filter(tool -> "ledger_issue_save".equals(tool.name()))
                     .findFirst().orElseThrow();
             assertThat(String.valueOf(issueSave.inputSchema())).contains("UI_UX");
         } finally {
@@ -697,7 +697,7 @@ class PackagedProductSystemTest {
         List<String> unit = instance.serverArguments(true);
         List<String> arguments = new ArrayList<>();
         for (int i = 0; i < unit.size(); i++) {
-            arguments.add(i > 0 && unit.get(i - 1).equals("-jar") ? adminJar.toString() : unit.get(i));
+            arguments.add(i > 0 && "-jar".equals(unit.get(i - 1)) ? adminJar.toString() : unit.get(i));
         }
         int adminPort = LoopbackPorts.next();
         arguments.add("--server.port=" + adminPort);
@@ -957,7 +957,7 @@ class PackagedProductSystemTest {
         for (int i = 0; i < rendered.size(); i++) {
             String argument = rendered.get(i);
             // the jar of the rendered service definition is the built jar; every other argument is the service's own
-            arguments.add(i > 0 && rendered.get(i - 1).equals("-jar") ? mcpJar.toString() : argument);
+            arguments.add(i > 0 && "-jar".equals(rendered.get(i - 1)) ? mcpJar.toString() : argument);
         }
         arguments.add("--ledger.jdbc.pool-size=2");
         arguments.addAll(instance.attachmentArguments());

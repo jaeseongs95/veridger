@@ -63,7 +63,7 @@ class HistoryPurposeTest {
         assertThat(edit.path("changes").path("title")).extracting(JsonNode::asString)
                 .containsExactly(Unit.TASK.fields().get("title").toString(), title);
         assertThat(edit.path("before_data").path("title").asString()).isEqualTo(Unit.TASK.fields().get("title"));
-        JsonNode report = entries.stream().filter(entry -> entry.path("op").asString().equals("TRANSITION")).toList().getLast();
+        JsonNode report = entries.stream().filter(entry -> "TRANSITION".equals(entry.path("op").asString())).toList().getLast();
         assertThat(report.path("author_id").asString()).isEqualTo(writer.author());
         assertThat(report.path("to_state").asString()).isEqualTo(Unit.TASK.reported());
     }

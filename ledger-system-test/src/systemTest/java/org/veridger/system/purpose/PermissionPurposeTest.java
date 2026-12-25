@@ -188,7 +188,7 @@ class PermissionPurposeTest {
 
         overviews.forEach((tool, input) -> {
             assertThat(outsider.does(tool, input).toString()).as(tool).doesNotContainIgnoringCase(VAULT);
-            if (!tool.equals("ledger_stats")) {
+            if (!"ledger_stats".equals(tool)) {
                 assertThat(insider.does(tool, input).toString()).as("%s for somebody who may read both", tool)
                         .containsIgnoringCase(VAULT);
             }
@@ -621,7 +621,7 @@ class PermissionPurposeTest {
     private record Look(String tool, String argument, Map<String, ?> more, Ids ids) {
 
         Map<String, Object> input(String id) {
-            return with(more, Map.of(argument, argument.equals("ids") ? List.of(id) : id));
+            return with(more, Map.of(argument, "ids".equals(argument) ? List.of(id) : id));
         }
     }
 

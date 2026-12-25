@@ -463,7 +463,7 @@ class AttachmentTransferSystemTest {
                     && entry.getName().endsWith(".jar") && !entry.getName().contains("test-fixtures")).findFirst().orElseThrow();
             try (ZipInputStream inner = new ZipInputStream(jar.getInputStream(library))) {
                 for (ZipEntry entry = inner.getNextEntry(); entry != null; entry = inner.getNextEntry()) {
-                    if (entry.getName().equals("messages/ledger-errors.properties")) {
+                    if ("messages/ledger-errors.properties".equals(entry.getName())) {
                         Properties properties = new Properties();
                         properties.load(new InputStreamReader(inner, StandardCharsets.UTF_8));
                         Set<String> codes = new TreeSet<>();

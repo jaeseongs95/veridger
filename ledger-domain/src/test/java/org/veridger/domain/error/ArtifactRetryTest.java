@@ -38,7 +38,7 @@ class ArtifactRetryTest {
                 .<org.veridger.domain.error.ErrorCode[]>of(ConflictCode.values(), InfrastructureCode.values(),
                         LookupCode.values(), ValidationCode.values())
                 .flatMap(java.util.Arrays::stream)
-                .filter(code -> code.name().startsWith("ARTIFACT_") || code.name().equals("CHUNK_HASH_MISMATCH"))
+                .filter(code -> code.name().startsWith("ARTIFACT_") || "CHUNK_HASH_MISMATCH".equals(code.name()))
                 .toList();
         assertThat(uploadCodes).hasSize(16)
                 .allSatisfy(code -> assertThat(ArtifactRetry.retryable(code, Map.of())).isPresent());
