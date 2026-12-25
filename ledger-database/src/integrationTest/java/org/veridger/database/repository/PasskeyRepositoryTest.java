@@ -5,9 +5,9 @@ package org.veridger.database.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerDataJdbcTest;
@@ -17,6 +17,7 @@ import org.veridger.domain.model.PasskeyUser;
 /** The passkeys of the owner and the owner as their user entity. They belong to the installation, not to a project. */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class PasskeyRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.654321Z");
@@ -24,8 +25,7 @@ class PasskeyRepositoryTest {
     private static final String FIRST_HANDLE = "handle-B";
     private static final String SECOND_HANDLE = "handle-C";
 
-    @Autowired
-    private PasskeyRepository passkeys;
+    private final PasskeyRepository passkeys;
 
     private OwnerPasskey passkey(String id, long count, Instant registeredAt) {
         OwnerPasskey passkey = new OwnerPasskey(id, "user-handle", "cHVibGljLWtleQ", count, 1, 1, 0, "usb,nfc", "YXR0ZXN0",

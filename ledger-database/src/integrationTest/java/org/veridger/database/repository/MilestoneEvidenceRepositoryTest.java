@@ -8,9 +8,9 @@ import static org.assertj.core.api.Assertions.entry;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -23,18 +23,16 @@ import org.veridger.domain.model.Project;
 /** The traces of milestones in the history and in the stored batch answers, which the milestone repair reads. The stored answers belong to no project. */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class MilestoneEvidenceRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.123456Z");
 
-    @Autowired
-    private MilestoneEvidenceRepository evidence;
+    private final MilestoneEvidenceRepository evidence;
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
     private long nextHistoryId = 1;
 

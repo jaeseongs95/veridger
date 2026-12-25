@@ -6,11 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
@@ -23,16 +23,15 @@ import org.veridger.domain.value.JsonDocument;
 /** The consents of the owner that an OAuth client waits for. The repository counts and clears them over every client. */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class OAuthPendingConsentRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00Z");
     private static final String OWNER = "passkey:owner";
 
-    @Autowired
-    private OAuthPendingConsentRepository consents;
+    private final OAuthPendingConsentRepository consents;
 
-    @Autowired
-    private OAuthClientRepository clients;
+    private final OAuthClientRepository clients;
 
     @BeforeEach
     void setUp() {

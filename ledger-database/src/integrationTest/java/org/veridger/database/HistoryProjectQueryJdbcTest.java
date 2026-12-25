@@ -8,11 +8,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -51,27 +51,22 @@ import org.veridger.domain.value.OperationKey;
  */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class HistoryProjectQueryJdbcTest {
 
     private static final Instant T0 = LedgerTestContext.START;
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
-    @Autowired
-    private RecordingDataSource spy;
+    private final RecordingDataSource spy;
 
-    @Autowired
-    private HistoryRepository historyRepo;
+    private final HistoryRepository historyRepo;
 
-    @Autowired
-    private HistoryQueryRepository historyQueries;
+    private final HistoryQueryRepository historyQueries;
 
-    @Autowired
-    private SearchQueryRepository searchQueries;
+    private final SearchQueryRepository searchQueries;
 
-    @Autowired
-    private IdAllocator ids;
+    private final IdAllocator ids;
 
     private Seed seed;
 

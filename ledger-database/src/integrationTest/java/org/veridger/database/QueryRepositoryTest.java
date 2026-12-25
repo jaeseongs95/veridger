@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -50,7 +51,6 @@ import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.MaxRows;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -61,43 +61,32 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class QueryRepositoryTest {
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
-    @Autowired
-    private RecordingDataSource spy;
+    private final RecordingDataSource spy;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
-    @Autowired
-    private IssueQueryRepository queries;
+    private final IssueQueryRepository queries;
 
-    @Autowired
-    private IssueRepository issues;
+    private final IssueRepository issues;
 
-    @Autowired
-    private SpecRepository specs;
+    private final SpecRepository specs;
 
-    @Autowired
-    private DeliverableRepository deliverables;
+    private final DeliverableRepository deliverables;
 
-    @Autowired
-    private TaskRepository tasks;
+    private final TaskRepository tasks;
 
-    @Autowired
-    private IdAllocator ids;
+    private final IdAllocator ids;
 
-    @Autowired
-    private StatsQueryRepository stats;
+    private final StatsQueryRepository stats;
 
-    @Autowired
-    private AttentionQueryRepository attentionQueries;
+    private final AttentionQueryRepository attentionQueries;
 
-    @Autowired
-    private MergeChainRepository mergeChains;
+    private final MergeChainRepository mergeChains;
 
     private Seed seed;
 
