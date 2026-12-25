@@ -45,8 +45,8 @@ public final class UpdateMigrationCatalog {
      *         rewrites a migration file that was already shipped
      */
     static boolean requiresMigration(Path installed, Path candidate) throws IOException {
-        Catalog current = catalog(installed.resolve(DeployLayout.CLI_JAR));
-        Catalog target = catalog(candidate.resolve(DeployLayout.CLI_JAR));
+        Catalog current = catalog(DeployLayout.serverCommands(installed));
+        Catalog target = catalog(DeployLayout.serverCommands(candidate));
         if (!Objects.equals(target, catalog(candidate.resolve(DeployLayout.MCP_JAR)))
                 || !Objects.equals(target, catalog(candidate.resolve(DeployLayout.ADMIN_JAR)))) {
             throw new IOException("Update JARs disagree about the schema");
@@ -69,8 +69,8 @@ public final class UpdateMigrationCatalog {
      */
     public static boolean addsMigrations(Path installed, Path candidate) {
         try {
-            return catalog(candidate.resolve(DeployLayout.CLI_JAR)).migrations().size()
-                    > catalog(installed.resolve(DeployLayout.CLI_JAR)).migrations().size();
+            return catalog(DeployLayout.serverCommands(candidate)).migrations().size()
+                    > catalog(DeployLayout.serverCommands(installed)).migrations().size();
         } catch (IOException _) {
             return true;
         }

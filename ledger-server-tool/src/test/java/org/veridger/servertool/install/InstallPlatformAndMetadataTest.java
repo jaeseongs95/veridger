@@ -51,6 +51,7 @@ import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
 import org.veridger.files.ServiceFileText;
 import org.veridger.servertool.ServerCommand;
+import org.veridger.servertool.deploy.DeployLayout;
 import org.veridger.servertool.deploy.HostCommands;
 import org.veridger.servertool.deploy.HostCommands.CommandResult;
 import org.veridger.servertool.deploy.HostCommands.CommandSpec;
@@ -581,6 +582,24 @@ class InstallPlatformAndMetadataTest {
         NewFile expected = FileKind.of(tempDir) == FileKind.POSIX ? NewFile.like(PosixAccess.read(plan.installedCliJar()))
                 : NewFile.of(NewFileMode.WORLD_READABLE);
         assertThat(copies).containsExactly(NewFile.of(NewFileMode.PRIVATE), expected);
+    }
+
+    @Test
+    @DisplayName("the server tool that a failed installation brought is taken away again, and the commands of the installation run from it only while it is there")
+    void aFailedInstallationLeavesNoServerTool() throws IOException {
+        InstallPlan plan = linuxPlan();
+        createFile(plan.installedCliJar(), "previous");
+        createFile(plan.stagedCliJar(), "next");
+        IOException failure = new IOException("setup failed");
+        try (InstallBackup backup = InstallBackup.capture(plan)) {
+            Path tool = createFile(plan.lib().resolve(DeployLayout.SERVER_TOOL_JAR), "tool");
+            assertThat(plan.installedServerCommands()).isEqualTo(tool);
+            backup.restore(failure);
+        }
+        assertThat(failure.getSuppressed()).isEmpty();
+        assertThat(plan.lib().resolve(DeployLayout.SERVER_TOOL_JAR)).doesNotExist();
+        assertThat(plan.installedServerCommands()).isEqualTo(plan.installedCliJar());
+        assertThat(plan.stagedServerCommands()).isEqualTo(plan.stagedCliJar());
     }
 
     private InstallPlan windowsPlan() throws IOException {

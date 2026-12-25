@@ -15,7 +15,7 @@ fail() {
 
 if [ "$#" -gt 0 ]; then
     case "$1" in
-        mcp-server|admin-web|cli)
+        mcp-server|admin-web|server-tool|cli)
             COMPONENT="$1"
             shift
             ;;
@@ -44,8 +44,8 @@ case "$COMPONENT" in
             export SPRING_CONFIG_IMPORT
         fi
         ;;
-    cli)
-        JAR="${LIB_DIR}/ledger-cli.jar"
+    server-tool|cli)
+        JAR="${LIB_DIR}/ledger-${COMPONENT}.jar"
         if [ -z "${LEDGER_SECRETS_HOME+x}" ]; then
             LEDGER_SECRETS_HOME="$ETC_DIR"
             export LEDGER_SECRETS_HOME
@@ -56,7 +56,7 @@ case "$COMPONENT" in
         fi
         ;;
     *)
-        fail "VERIDGER_COMPONENT must be mcp-server, admin-web, or cli"
+        fail "VERIDGER_COMPONENT must be mcp-server, admin-web, server-tool, or cli"
         ;;
 esac
 
@@ -77,17 +77,22 @@ while [ -n "$REMAINING_OPTS" ]; do
         REMAINING_OPTS="${REMAINING_OPTS%?}"
     fi
 done
-if [ "$COMPONENT" = "cli" ]; then
-    # A command such as mcp-check runs in the client program, which keeps its files in the home folder. The user of the image has
-    # none, and the root file system is read-only; the program ends with the container.
-    set -- -Duser.home=/tmp/veridger-cli "$@"
-else
-    set -- -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 "$@"
-fi
+case "$COMPONENT" in
+    cli)
+        # A command such as mcp-check runs in the client program, which keeps its files in the home folder. The user of the image
+        # has none, and the root file system is read-only; the program ends with the container.
+        set -- -Duser.home=/tmp/veridger-cli "$@"
+        ;;
+    server-tool) ;;
+    *) set -- -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 "$@" ;;
+esac
 set -- -Duser.timezone=UTC "$@"
 
-if [ "$COMPONENT" = "cli" ] && [ -n "${VERIDGER_CLI_STDIN_FILE:-}" ]; then
-    STDIN_FILE="$VERIDGER_CLI_STDIN_FILE"
+case "$COMPONENT" in
+    server-tool|cli) STDIN_FILE="${VERIDGER_CLI_STDIN_FILE:-}" ;;
+    *) STDIN_FILE="" ;;
+esac
+if [ -n "$STDIN_FILE" ]; then
     case "$STDIN_FILE" in
         "${SECRETS_DIR}/"*) ;;
         *) fail "VERIDGER_CLI_STDIN_FILE must reside under ${SECRETS_DIR}/" ;;

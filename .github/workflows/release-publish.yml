@@ -98,6 +98,7 @@ jobs:
           dist="$RUNNER_TEMP/release-assets"
           mkdir -p "$dist"
           cp ledger-cli/build/libs/ledger-cli.jar \
+             ledger-server-tool/build/libs/ledger-server-tool.jar \
              ledger-mcp-server/build/libs/ledger-mcp-server.jar \
              ledger-admin-web/build/libs/ledger-admin-web.jar \
              ledger-hook-client/build/client-jar/ledger-client-hook.jar \
@@ -116,7 +117,7 @@ jobs:
             (cd "$dist" && sha256sum -- \
               install-hook.cmd install-hook.sh install.cmd install.sh \
               ledger-admin-web.jar ledger-cli.jar ledger-client-hook.jar ledger-hook-resident.jar \
-              ledger-mcp-server.jar \
+              ledger-mcp-server.jar ledger-server-tool.jar \
               veridger-updater.cmd veridger-updater.sh)
           } > "$dist/SHA256SUMS"
 
@@ -206,8 +207,8 @@ jobs:
         run: |
           set -euo pipefail
           dist="$RUNNER_TEMP/release-assets"
-          names=(install-hook.cmd install-hook.sh install.cmd install.sh ledger-admin-web.jar ledger-cli.jar ledger-client-hook.jar ledger-hook-resident.jar ledger-mcp-server.jar veridger-updater.cmd veridger-updater.sh)
-          # nothing but the eleven assets and SHA256SUMS
+          names=(install-hook.cmd install-hook.sh install.cmd install.sh ledger-admin-web.jar ledger-cli.jar ledger-client-hook.jar ledger-hook-resident.jar ledger-mcp-server.jar ledger-server-tool.jar veridger-updater.cmd veridger-updater.sh)
+          # nothing but the twelve assets and SHA256SUMS
           [[ "$(cd "$dist" && find . -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | tr '\n' ' ')" == "$(printf '%s\n' "${names[@]}" SHA256SUMS | sort | tr '\n' ' ')" ]]
           # the schema version is taken again from the names of the schema files of the tag (read, not run)
           schema="$(find ledger-database/src/main/resources/db -mindepth 1 -maxdepth 1 -printf '%f\n' | sed -n 's/^V\([1-9][0-9]*\)__[a-z0-9_]*\.sql$/\1/p' | sort -n | tail -n 1)"

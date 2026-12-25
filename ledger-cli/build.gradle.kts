@@ -1,3 +1,5 @@
+import org.veridger.gradle.JarPathProperty
+
 plugins {
     // the tests use the test PostgreSQL instance
     id("veridger.database-tests")
@@ -53,7 +55,12 @@ val residentJar = configurations.create("residentJar") {
     isCanBeConsumed = false
     isCanBeResolved = true
 }
+val bootLoader = configurations.create("bootLoader") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
 dependencies {
+    add(bootLoader.name, "org.springframework.boot:spring-boot-loader:${libs.versions.springBoot.get()}")
     add(start.implementationConfigurationName, project(":ledger-hook-client"))
     add(hookClientJar.name, project(mapOf("path" to ":ledger-hook-client", "configuration" to "hookClientJar")))
     add(residentJar.name, project(mapOf("path" to ":ledger-client-hook", "configuration" to "residentJar")))
@@ -62,7 +69,11 @@ dependencies {
 tasks.bootJar {
     archiveFileName = "ledger-cli.jar"
     from(start.output)
-    from(hookClientJar.elements.map { jars -> jars.map { zipTree(it) } }) {
+    // bootJar puts the launcher into the jar only while the launcher is its Main-Class: the same files, as the plugin takes them
+    from(zipTree(bootLoader.elements.map { it.single() })) {
+        include("org/**/*.class", "META-INF/services/**")
+    }
+    from(zipTree(hookClientJar.elements.map { it.single() })) {
         exclude("META-INF/**")
     }
     // the program that is started where the hook has not started one, as the hook ships it
@@ -124,6 +135,19 @@ tasks.named<Test>("processTest") {
     val hookJar = project(":ledger-client-hook").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-Dledger.test.cli-jar=${jar.get().asFile.absolutePath}", "-Dledger.test.hook-jar=${hookJar.get().asFile.absolutePath}")
+    })
+}
+// The jar of the server side, which has the same commands.
+val serverToolJar = configurations.dependencyScope("serverToolJar")
+val serverToolJarFiles = configurations.resolvable("serverToolJarFiles") { extendsFrom(serverToolJar.get()) }
+dependencies {
+    serverToolJar(project(path = ":ledger-server-tool", configuration = "programJar"))
+}
+tasks.named<Test>("processTest") {
+    jvmArgumentProviders.add(objects.newInstance<JarPathProperty>().apply {
+        jars.from(serverToolJarFiles)
+        propertyName = "ledger.test.server-tool-jar"
+        filePrefix = "ledger-server-tool"
     })
 }
 tasks.named<Test>("integrationTest") {

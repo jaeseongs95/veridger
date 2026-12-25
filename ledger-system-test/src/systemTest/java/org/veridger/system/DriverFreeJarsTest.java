@@ -113,14 +113,16 @@ class DriverFreeJarsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0043")
     @Test
-    @DisplayName("DRV-013 (changed by SET-041) the jar of the command line tool holds no JDBC driver, H2 included, and carries the seed as its two text files, no database file")
+    @DisplayName("DRV-013 (changed by SET-041) the jars of the command line tool and of the server tool hold no JDBC driver, H2 included, and carry the seed as its two text files, no database file")
     void theCommandLineToolCarriesNoDriverAndTheSeedAsText() throws IOException {
-        Findings found = scan(jar("ledger.cli.jar"));
+        for (String property : List.of("ledger.cli.jar", "ledger.server-tool.jar")) {
+            Findings found = scan(jar(property));
 
-        assertThat(found.seedFiles()).as("the seed files are packed").containsExactlyInAnyOrderElementsOf(SEED_FILES);
-        assertThat(found.otherSeedFiles()).as("no database file of a seed").isEmpty();
-        assertThat(found.serviceFiles()).as("service files").isEmpty();
-        assertThat(found.driverClasses()).as("driver classes").isEmpty();
-        assertThat(found.driverPackages()).as("driver packages").isEmpty();
+            assertThat(found.seedFiles()).as(property + " seed files are packed").containsExactlyInAnyOrderElementsOf(SEED_FILES);
+            assertThat(found.otherSeedFiles()).as(property + " no database file of a seed").isEmpty();
+            assertThat(found.serviceFiles()).as(property + " service files").isEmpty();
+            assertThat(found.driverClasses()).as(property + " driver classes").isEmpty();
+            assertThat(found.driverPackages()).as(property + " driver packages").isEmpty();
+        }
     }
 }

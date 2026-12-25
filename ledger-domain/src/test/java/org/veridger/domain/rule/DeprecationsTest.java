@@ -38,7 +38,7 @@ class DeprecationsTest {
                 .isEqualTo(16));
         assertThat(new Deprecation(Kind.TOOL, "ledger_x", "9.4.2", "y").removedIn()).isEqualTo(10);
         for (@Nullable Object[] bad : new @Nullable Object[][] {{Kind.TOOL, "Ledger_X"}, {Kind.TOOL, "ledger.x"}, {Kind.TOOL, null},
-                {Kind.PARAMETER, "ledger_x"}, {Kind.PARAMETER, "ledger_x.a.b"}, {Kind.CLI_COMMAND, "--migrate"},
+                {Kind.PARAMETER, "ledger_x"}, {Kind.PARAMETER, "ledger_x.a.b"}, {Kind.CLI_COMMAND, "--migrate"}, {Kind.MOVED_CLI_COMMAND, "--migrate"},
                 {Kind.CLI_OPTION, "migrate"}, {Kind.CLI_OPTION, "migrate -x"}, {Kind.SETTING, "ledger"},
                 {Kind.SETTING, "Ledger.X"}}) {
             assertThatThrownBy(() -> new Deprecation(Objects.requireNonNull((Kind) bad[0]), (String) bad[1], "15.1.0", "y"))
@@ -59,7 +59,8 @@ class DeprecationsTest {
     void theListFindsEntries() {
         Deprecation sameNameTool = new Deprecation(Kind.TOOL, "old", "15.1.0", "x");
         Deprecation sameNameCommand = new Deprecation(Kind.CLI_COMMAND, "old", "15.1.0", "y");
-        Deprecations list = new Deprecations(List.of(TOOL, PARAMETER, COMMAND, OPTION, SETTING, sameNameTool, sameNameCommand));
+        Deprecation moved = new Deprecation(Kind.MOVED_CLI_COMMAND, "old-command", "15.1.0", "java -jar other.jar");
+        Deprecations list = new Deprecations(List.of(TOOL, PARAMETER, COMMAND, OPTION, SETTING, sameNameTool, sameNameCommand, moved));
         assertThat(list.tool("old")).contains(sameNameTool);
         assertThat(list.cliCommand("old")).contains(sameNameCommand);
         assertThat(list.tool("ledger_old")).contains(TOOL);
@@ -67,10 +68,12 @@ class DeprecationsTest {
         assertThat(list.parameter("ledger_issue_save", "oldKey")).contains(PARAMETER);
         assertThat(list.parameter("ledger_spec_save", "oldKey")).isEmpty();
         assertThat(list.cliCommand("old-command")).contains(COMMAND);
+        assertThat(list.movedCliCommand("old-command")).as("the command of another program is not deprecated there").contains(moved);
+        assertThat(list.movedCliCommand("old")).isEmpty();
         assertThat(list.cliOption("migrate", "old-flag")).contains(OPTION);
         assertThat(list.cliOption("setup", "old-flag")).isEmpty();
         assertThat(list.of(Kind.SETTING)).containsExactly(SETTING);
-        assertThat(list.all()).hasSize(7).startsWith(TOOL, PARAMETER);
+        assertThat(list.all()).hasSize(8).startsWith(TOOL, PARAMETER);
         assertThatThrownBy(() -> new Deprecations(List.of(TOOL, new Deprecation(Kind.TOOL, "ledger_old", "15.2.0", "z"))))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("ledger_old");
     }

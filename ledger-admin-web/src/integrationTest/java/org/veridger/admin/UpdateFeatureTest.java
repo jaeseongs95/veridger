@@ -176,25 +176,28 @@ class UpdateFeatureTest {
     private static final byte[] CLI_411 = "cli-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] MCP_411 = "mcp-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] ADMIN_411 = "admin-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] TOOL_411 = "tool-jar-4.1.1".getBytes(StandardCharsets.UTF_8);
 
-    /** Serves release 4.1.1 (its three jars, SHA256SUMS and the signature of the test key) and returns the address of the feed. */
+    /** Serves release 4.1.1 (its four jars, SHA256SUMS and the signature of the test key) and returns the address of the feed. */
     private String serveRelease411() throws Exception {
         return serveSignedRelease("# veridger-required-schema V11", "Patch release. Schema-Version: V11");
     }
 
     /**
-     * Serves release v4.1.1 with its three jars, a SHA256SUMS whose second line is {@code schemaLine} and its
+     * Serves release v4.1.1 with its four jars, a SHA256SUMS whose second line is {@code schemaLine} and its
      * signature with the test key, and {@code body} as the text of the release; returns the address of the feed.
      */
     private String serveSignedRelease(String schemaLine, String body) throws Exception {
         String tag = "v4.1.1";
         String sums = "# veridger-release " + tag + "\n" + schemaLine + "\n" + sha256Hex(CLI_411) + "  ledger-cli.jar\n"
                 + sha256Hex(MCP_411) + "  ledger-mcp-server.jar\n"
-                + sha256Hex(ADMIN_411) + "  ledger-admin-web.jar\n";
+                + sha256Hex(ADMIN_411) + "  ledger-admin-web.jar\n"
+                + sha256Hex(TOOL_411) + "  ledger-server-tool.jar\n";
         Map<String, byte[]> files = Map.of(
                 "ledger-cli.jar", CLI_411,
                 "ledger-mcp-server.jar", MCP_411,
                 "ledger-admin-web.jar", ADMIN_411,
+                "ledger-server-tool.jar", TOOL_411,
                 "SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8),
                 "SHA256SUMS.sig", signature(sums));
         AtomicReference<String> json = new AtomicReference<>("");
@@ -210,11 +213,12 @@ class UpdateFeatureTest {
                     {"name":"ledger-cli.jar","browser_download_url":"%s/download/ledger-cli.jar","size":13},
                     {"name":"ledger-mcp-server.jar","browser_download_url":"%s/download/ledger-mcp-server.jar","size":13},
                     {"name":"ledger-admin-web.jar","browser_download_url":"%s/download/ledger-admin-web.jar","size":15},
+                    {"name":"ledger-server-tool.jar","browser_download_url":"%s/download/ledger-server-tool.jar","size":14},
                     {"name":"SHA256SUMS","browser_download_url":"%s/download/SHA256SUMS","size":260},
                     {"name":"SHA256SUMS.sig","browser_download_url":"%s/download/SHA256SUMS.sig","size":300}
                   ]
                 }
-                """.formatted(tag, tag, body, base, base, base, base, base));
+                """.formatted(tag, tag, body, base, base, base, base, base, base));
         return base;
     }
 
@@ -244,6 +248,7 @@ class UpdateFeatureTest {
         assertThat(updateDir.resolve("staged/ledger-cli.jar")).hasBinaryContent(CLI_411);
         assertThat(updateDir.resolve("staged/ledger-mcp-server.jar")).hasBinaryContent(MCP_411);
         assertThat(updateDir.resolve("staged/ledger-admin-web.jar")).hasBinaryContent(ADMIN_411);
+        assertThat(updateDir.resolve("staged/ledger-server-tool.jar")).hasBinaryContent(TOOL_411);
         assertThat(updateDir.resolve("staged/SHA256SUMS")).isRegularFile();
 
         Properties req = new Properties();
@@ -252,6 +257,7 @@ class UpdateFeatureTest {
         }
         assertThat(req.getProperty("targetVersion")).isEqualTo("4.1.1");
         assertThat(req.getProperty("sha256.ledger-cli.jar")).isEqualTo(sha256Hex(CLI_411));
+        assertThat(req.getProperty("sha256.ledger-server-tool.jar")).isEqualTo(sha256Hex(TOOL_411));
 
         // Second apply while pending is rejected cleanly
         UpdateService.ApplyResult second = service.applyLatest(TestOwners.OWNER);
@@ -267,13 +273,16 @@ class UpdateFeatureTest {
         byte[] tamperedCli = "cli-TAMPERED".getBytes(StandardCharsets.UTF_8);
         byte[] mcpBytes = "mcp".getBytes(StandardCharsets.UTF_8);
         byte[] adminBytes = "admin".getBytes(StandardCharsets.UTF_8);
+        byte[] toolBytes = "tool".getBytes(StandardCharsets.UTF_8);
         String sums = "# veridger-release v4.1.2\n# veridger-required-schema V11\n" + sha256Hex(goodCli) + "  ledger-cli.jar\n"
                 + sha256Hex(mcpBytes) + "  ledger-mcp-server.jar\n"
-                + sha256Hex(adminBytes) + "  ledger-admin-web.jar\n";
+                + sha256Hex(adminBytes) + "  ledger-admin-web.jar\n"
+                + sha256Hex(toolBytes) + "  ledger-server-tool.jar\n";
         Map<String, byte[]> files = Map.of(
                 "ledger-cli.jar", tamperedCli,
                 "ledger-mcp-server.jar", mcpBytes,
                 "ledger-admin-web.jar", adminBytes,
+                "ledger-server-tool.jar", toolBytes,
                 "SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8),
                 "SHA256SUMS.sig", signature(sums));
         AtomicReference<String> json = new AtomicReference<>("");
@@ -290,11 +299,12 @@ class UpdateFeatureTest {
                     {"name":"ledger-cli.jar","browser_download_url":"%s/download/ledger-cli.jar","size":12},
                     {"name":"ledger-mcp-server.jar","browser_download_url":"%s/download/ledger-mcp-server.jar","size":3},
                     {"name":"ledger-admin-web.jar","browser_download_url":"%s/download/ledger-admin-web.jar","size":5},
+                    {"name":"ledger-server-tool.jar","browser_download_url":"%s/download/ledger-server-tool.jar","size":4},
                     {"name":"SHA256SUMS","browser_download_url":"%s/download/SHA256SUMS","size":260},
                     {"name":"SHA256SUMS.sig","browser_download_url":"%s/download/SHA256SUMS.sig","size":300}
                   ]
                 }
-                """.formatted(base, base, base, base, base));
+                """.formatted(base, base, base, base, base, base));
 
         Path updateDir = tempDir.resolve("update");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
@@ -308,7 +318,7 @@ class UpdateFeatureTest {
     }
 
     /**
-     * Applies release 4.1.1 whose assets are the three jars and the given SHA256SUMS; the signature asset is listed when
+     * Applies release 4.1.1 whose assets are the four jars and the given SHA256SUMS; the signature asset is listed when
      * {@code listSignature} is set, and the server holds it only when {@code signatureBytes} is not null.
      */
     private UpdateService.ApplyResult applyWithSignature(Path updateDir, String sums, boolean listSignature,
@@ -317,6 +327,7 @@ class UpdateFeatureTest {
         files.put("ledger-cli.jar", "cli".getBytes(StandardCharsets.UTF_8));
         files.put("ledger-mcp-server.jar", "mcp".getBytes(StandardCharsets.UTF_8));
         files.put("ledger-admin-web.jar", "admin".getBytes(StandardCharsets.UTF_8));
+        files.put("ledger-server-tool.jar", "tool".getBytes(StandardCharsets.UTF_8));
         files.put("SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8));
         if (signatureBytes != null) {
             files.put("SHA256SUMS.sig", signatureBytes);
@@ -332,6 +343,7 @@ class UpdateFeatureTest {
                 + "{\"name\":\"ledger-cli.jar\",\"browser_download_url\":\"" + base + "/download/ledger-cli.jar\",\"size\":3},"
                 + "{\"name\":\"ledger-mcp-server.jar\",\"browser_download_url\":\"" + base + "/download/ledger-mcp-server.jar\",\"size\":3},"
                 + "{\"name\":\"ledger-admin-web.jar\",\"browser_download_url\":\"" + base + "/download/ledger-admin-web.jar\",\"size\":5},"
+                + "{\"name\":\"ledger-server-tool.jar\",\"browser_download_url\":\"" + base + "/download/ledger-server-tool.jar\",\"size\":4},"
                 + "{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"" + base + "/download/SHA256SUMS\",\"size\":260}"
                 + signatureAsset + "]}");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
@@ -347,7 +359,8 @@ class UpdateFeatureTest {
     void upd07_unsignedOrForgedReleaseStagesNothing(@TempDir Path tempDir) throws Exception {
         String sums = "# veridger-release v4.1.1\n# veridger-required-schema V11\n" + sha256Hex("cli".getBytes(StandardCharsets.UTF_8)) + "  ledger-cli.jar\n"
                 + sha256Hex("mcp".getBytes(StandardCharsets.UTF_8)) + "  ledger-mcp-server.jar\n"
-                + sha256Hex("admin".getBytes(StandardCharsets.UTF_8)) + "  ledger-admin-web.jar\n";
+                + sha256Hex("admin".getBytes(StandardCharsets.UTF_8)) + "  ledger-admin-web.jar\n"
+                + sha256Hex("tool".getBytes(StandardCharsets.UTF_8)) + "  ledger-server-tool.jar\n";
         byte[] genuine = signature(sums);
         byte[] forged = genuine.clone();
         forged[forged.length / 2] = (byte) (forged[forged.length / 2] == 'A' ? 'B' : 'A');

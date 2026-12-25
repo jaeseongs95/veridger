@@ -80,7 +80,7 @@ class OlderPostgresTest {
     private Run migrate() throws Exception {
         List<String> line = new ArrayList<>(List.of("migrate", "--app-account=ledger_app"));
         line.addAll(settings());
-        ProcessBuilder builder = ChildJvm.of(root, ServerToolProgram.class,
+        ProcessBuilder builder = ChildJvm.of(root, ServerToolApplication.class,
                 List.of("-Duser.language=en", "-Duser.country=", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
                         "-Dledger.secrets.home=" + root.resolve("no-installation")), line.toArray(String[]::new));
         // the start reads the password of the account from its setting; this server asks for none
