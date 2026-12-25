@@ -49,6 +49,9 @@ class WorkRuleDraftConflictWebTest {
     private static final AtomicInteger SEQ = new AtomicInteger();
     private static final Pattern SHOWN_REV = Pattern.compile("name=\"expectedDraftRev\" value=\"([^\"]*)\"");
     private static final String REASON = "Publish the rule of this set";
+    /** The form that accepts a proposal, without the state of the drafts that its page showed. */
+    private static final MultiValueMap<String, String> ACCEPT = Form.of("decision", "ACCEPT", "expectedVersion", "0", "reason",
+            "Accept the better text");
 
     @Autowired
     private MockMvc mvc;
@@ -192,22 +195,56 @@ class WorkRuleDraftConflictWebTest {
         assertThat(read.findSet(set.code()).latestRevNo()).isEqualTo(1L);
     }
 
+    /** A pending proposal of a session to change the rule of the set. */
+    private String proposal(RuleSet set) {
+        String proposer = "codex:cfl-" + SEQ.incrementAndGet();
+        grants.grant(new GrantCommand(proposer, set.projectId(), List.of("rule_propose"), null, null), TestOwners.OWNER);
+        return writes.propose(proposer, new RuleProposeCommand(UUID.randomUUID().toString(), set.projectId(),
+                set.code(), "CHANGE", set.ruleId(), "Proposed", "The proposed body.", "MUST", List.of("GENERAL"), "ALL",
+                "PROCESS", null, null, null, "A better text for this rule")).proposalId();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    @DisplayName("Accepting a proposal from a page that was opened before the drafts were published is refused with 409, comes back with the state it sent and leaves the proposal pending; without that state it is refused with 400, and the page loaded anew accepts it")
+    void anAcceptFromAnOldPageIsRefused(Kind kind) throws Exception {
+        RuleSet set = ruleSet(kind);
+        String decide = set.page() + "/proposals/" + proposal(set) + "/decide";
+        seeds.stageDraft(set.code(), draft(set.ruleId(), WorkRuleDraftAction.CHANGE, "Published since"));
+        Browser owner = Browser.signedIn(mvc);
+        String proposals = set.page() + "?tab=proposals";
+        String shown = shownRevs(page(owner, proposals)).getFirst();
+        publish.publishAsOwner(set.code(), REASON, null, TestOwners.OWNER);
+        String csrf = owner.csrfOf(proposals);
+
+        String refused = owner.perform(owner.form(decide, with(ACCEPT, "expectedDraftRev", shown), csrf))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+
+        assertThat(shownRevs(refused)).as("what the forms that came back send").containsExactly(shown);
+        assertThat(refused).contains("The drafts or this proposal changed after this page was opened")
+                .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(proposals)
+                        + "\" data-spa-bypass=\"true\">Load latest</a>");
+        owner.perform(owner.form(decide, ACCEPT, csrf)).andExpect(status().isBadRequest());
+        assertThat(draftTitles(set)).isEmpty();
+        assertThat(read.proposalsOfSet(set.code(), null)).extracting(ProposalView::state)
+                .containsExactly(WorkRuleProposalState.PENDING);
+
+        String now = shownRevs(page(owner, proposals)).getFirst();
+        owner.perform(owner.form(decide, with(ACCEPT, "expectedDraftRev", now), csrf)).andExpect(redirectedUrl(proposals));
+        assertThat(draftTitles(set)).containsExactly("Proposed");
+    }
+
     @ParameterizedTest
     @EnumSource(Kind.class)
     @DisplayName("Accepting a proposal for a rule that has a draft is refused with 409: the page says to publish or discard the draft and leads to it, the draft stays and the proposal stays pending")
     void anAcceptedProposalDoesNotReplaceADraft(Kind kind) throws Exception {
         RuleSet set = ruleSet(kind);
-        String proposer = "codex:cfl-" + SEQ.incrementAndGet();
-        grants.grant(new GrantCommand(proposer, set.projectId(), List.of("rule_propose"), null, null), TestOwners.OWNER);
-        String proposal = writes.propose(proposer, new RuleProposeCommand(UUID.randomUUID().toString(), set.projectId(),
-                set.code(), "CHANGE", set.ruleId(), "Proposed", "The proposed body.", "MUST", List.of("GENERAL"), "ALL",
-                "PROCESS", null, null, null, "A better text for this rule")).proposalId();
+        String proposal = proposal(set);
         seeds.stageDraft(set.code(), draft(set.ruleId(), WorkRuleDraftAction.CHANGE, "Staged since"));
         Browser owner = Browser.signedIn(mvc);
 
         String refused = owner.perform(owner.form(set.page() + "/proposals/" + proposal + "/decide",
-                Form.of("decision", "ACCEPT", "expectedVersion", "0", "reason", "Accept the better text"),
-                owner.csrfOf(set.page()))).andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+                with(ACCEPT, "expectedDraftRev", Long.toString(seeds.shownDraftRev(set.code()))), owner.csrfOf(set.page()))).andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
 
         assertThat(refused).contains("Rule " + set.ruleId() + " already has a staged draft",
                         "Publish or discard that draft, then accept the proposal again.")

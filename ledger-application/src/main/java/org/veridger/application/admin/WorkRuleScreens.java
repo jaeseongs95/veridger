@@ -74,7 +74,7 @@ public class WorkRuleScreens {
             "acknowledgements", "violations");
     public static final List<String> SHARED_TABS = List.of("rules", "publish", "revisions", "proposals");
 
-    /** The {@code draft_rev} of the drafts that the Rules tab shows, or that a refused form of it sent. */
+    /** The {@code draft_rev} of the drafts that the page shows, or that a refused form of it sent. */
     private static final String DRAFT_REV = "draftRev";
 
     /** Filter values carried on the Rules tab query string. */
@@ -206,10 +206,12 @@ public class WorkRuleScreens {
     }
 
     public void decideProjectProposal(String projectId, String proposalId, @Nullable String decision,
-            @Nullable String reason, long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        failure.show(() -> buildProjectPage(projectId, "proposals", RuleFilter.EMPTY, null, null, null, null));
+            @Nullable String reason, long expectedVersion, long expectedDraftRev, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        failure.show(() -> buildProjectPage(projectId, "proposals", RuleFilter.EMPTY, null, null, DRAFT_REV,
+                expectedDraftRev));
         boolean accept = parseDecision(decision);
-        drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, actor);
+        drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, expectedDraftRev, actor);
     }
 
     /** Links the set once: the same form sent again does not link a set that was unlinked since. */
@@ -294,11 +296,13 @@ public class WorkRuleScreens {
     }
 
     public void decideSharedProposal(String setCode, String proposalId, @Nullable String decision,
-            @Nullable String reason, long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        failure.show(() -> buildSharedSetDetailPage(setCode, "proposals", RuleFilter.EMPTY, null, null, null, null));
+            @Nullable String reason, long expectedVersion, long expectedDraftRev, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        failure.show(() -> buildSharedSetDetailPage(setCode, "proposals", RuleFilter.EMPTY, null, null, DRAFT_REV,
+                expectedDraftRev));
         requireSharedSet(setCode);
         boolean accept = parseDecision(decision);
-        drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, actor);
+        drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, expectedDraftRev, actor);
     }
 
     private PageModel buildProjectPage(String projectId, @Nullable String rawTab, RuleFilter filter,

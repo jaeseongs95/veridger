@@ -219,18 +219,21 @@ public class WorkRuleDraftService {
     /**
      * Owner decision (ACCEPT/REJECT) on a pending proposal. Re-verifies target rule set membership under the set lock
      * and stages the proposal as a draft on ACCEPT, recording {@code origin_author = proposedBy}. A rule that has a draft
-     * already keeps it, and the proposal stays pending ({@code DRAFT_EXISTS}).
+     * already keeps it, and the proposal stays pending ({@code DRAFT_EXISTS}). {@code expectedDraftRev} is the draft revision that
+     * the owner saw: an ACCEPT is refused when the drafts changed since ({@code VERSION_CONFLICT}); a REJECT changes no draft and
+     * does not compare it.
      */
     public long decideProposalAsOwner(String proposalId, boolean accept, @Nullable String rawReason,
-            long expectedVersion, OwnerIdentity actor) {
+            long expectedVersion, long expectedDraftRev, OwnerIdentity actor) {
         String reason = accept
                 ? (VisibleText.text("reason", rawReason, true, true) == null ? "Proposal accepted by owner"
                         : Reason.validated(rawReason))
                 : Reason.validated(rawReason);
         ProposalRow initial = read.findProposal(proposalId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_proposal", proposalId)));
-        boolean locked = accept ? mut.lockSetForDraft(initial.setCode()) : mut.lockSet(initial.setCode());
-        if (!locked) {
+        if (accept) {
+            lockedAtDraftRev(WorkRuleSetCode.of(initial.setCode()), expectedDraftRev);
+        } else if (!mut.lockSet(initial.setCode())) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", initial.setCode()));
         }
         ProposalRow proposal = read.findProposal(proposalId).orElseThrow();

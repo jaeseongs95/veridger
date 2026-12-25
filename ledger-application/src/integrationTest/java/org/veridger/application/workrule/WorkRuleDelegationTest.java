@@ -217,7 +217,7 @@ class WorkRuleDelegationTest {
                         e -> assertThat(e.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED));
         // Owner CAN decide it!
         ownerDrafts.decideProposalAsOwner(overrideTargetProp.proposalId(), true, "Owner accepts retire", 0L,
-                TestOwners.OWNER);
+                s.shownDraftRev(s.code()), TestOwners.OWNER);
 
         // Revoking RULE_PUBLISH immediately blocks next delegated call while keeping published revision intact
         grants.syncProjectScopes(new SyncCommand(PUBLISHER, s.projectId(), List.of("rule_propose"), null, null,

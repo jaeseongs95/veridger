@@ -345,7 +345,8 @@ class WorkRulesWebTest {
 
         // ACCEPT stages draft without advancing project rules rev
         owner.perform(owner.form("/projects/" + p.project() + "/rules/proposals/" + prop1.proposalId() + "/decide",
-                Form.of("decision", "ACCEPT", "expectedVersion", "0", "reason", "Accepting into staged draft"), csrf))
+                Form.of("decision", "ACCEPT", "expectedVersion", "0",
+                        "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())), "reason", "Accepting into staged draft"), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=proposals"));
         assertThat(workRulesRead.readRules(p.project(), null, null, true, null, "json", "en", null).rulesRev())
                 .isZero();
@@ -354,10 +355,12 @@ class WorkRulesWebTest {
         // REJECT without reason is refused (400), with 10+ char reason succeeds
         String decide = "/projects/" + p.project() + "/rules/proposals/" + prop2.proposalId() + "/decide";
         owner.perform(owner.form(decide,
-                Form.of("decision", "REJECT", "expectedVersion", "0", "reason", "short"), csrf))
+                Form.of("decision", "REJECT", "expectedVersion", "0",
+                        "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())), "reason", "short"), csrf))
                 .andExpect(status().isBadRequest());
         owner.perform(owner.form(decide,
-                Form.of("decision", "REJECT", "expectedVersion", "0", "reason", "Out of scope for this project ruleset"), csrf))
+                Form.of("decision", "REJECT", "expectedVersion", "0",
+                        "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())), "reason", "Out of scope for this project ruleset"), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=proposals"));
     }
 
@@ -415,7 +418,8 @@ class WorkRulesWebTest {
                         "Shared doc hint", "Link ADRs from specs.", "SHOULD", List.of("GENERAL"), "ALL", "DOCS", null,
                         null, null, "Helpful shared rule proposal"));
         owner.perform(owner.form("/rule-sets/" + code + "/proposals/" + sharedProp.proposalId() + "/decide",
-                Form.of("decision", "ACCEPT", "expectedVersion", "0", "reason", "Accepting shared proposal"), csrf))
+                Form.of("decision", "ACCEPT", "expectedVersion", "0",
+                        "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)), "reason", "Accepting shared proposal"), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=proposals"));
 
         // Publish updated shared set -> BOTH linked projects advance together to rev 2
@@ -669,7 +673,7 @@ class WorkRulesWebTest {
                 projectSet.setCode(), "ADD", null, "Decided proposal row", "Proposal body text", "SHOULD",
                 List.of("GENERAL"), "ALL", "PROCESS", null, null, null, "Proposal for decided table"));
         workRuleDrafts.decideProposalAsOwner(prop.proposalId(), false, "Rejected for responsive table coverage", 0L,
-                TestOwners.OWNER);
+                seeds.shownDraftRev(projectSet.setCode()), TestOwners.OWNER);
         // Create and publish a shared rule set so /rule-sets and /rule-sets/{code}?tab=revisions have populated tables
         String sharedCode = "VPSET" + SEQ.incrementAndGet();
         workRuleSets.addSharedSet(sharedCode, "Shared Viewport Rule Set", TestOwners.OWNER);

@@ -2779,7 +2779,7 @@ class ResponsiveViewportMatrixScriptTest {
                 "Proposal body text for decided proposals table.", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                 null, null, null, "Seeding decided proposal row"));
         workRuleDrafts.decideProposalAsOwner(prop.proposalId(), false, "Rejected to populate decided table", 0L,
-                TestOwners.OWNER);
+                seeds.shownDraftRev(projectSet.setCode()), TestOwners.OWNER);
         String sharedRuleSetCode = "SHVP" + project.code().replaceAll("[^A-Z0-9]", "");
         workRuleSets.addSharedSet(sharedRuleSetCode, "Shared Viewport Standards", TestOwners.OWNER);
         seeds.stageDraft(sharedRuleSetCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",

@@ -128,7 +128,7 @@
   <!-- TAB 1: Rules & Drafts -->
   <th:block th:if="${activeTab == 'rules'}">
     <th:block th:if="${formErrorCode == 'VERSION_CONFLICT'}">
-      <th:block th:replace="~{rule-fragments :: draftConflict(reloadHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='rules')})}"></th:block>
+      <th:block th:replace="~{rule-fragments :: outdatedPage(hint=#{rules.draft.conflictHint}, reloadHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='rules')})}"></th:block>
     </th:block>
     <th:block th:replace="~{rule-fragments :: ruleFilterForm(actionUrl=@{/rule-sets/{code}(code=${ruleSet.setCode()})}, ruleFilter=${filter}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds}, resetUrl=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='rules')})}"></th:block>
 
@@ -176,7 +176,7 @@
 
   <!-- TAB 4: Proposals -->
   <th:block th:if="${activeTab == 'proposals'}">
-    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/rule-sets/' + ${ruleSet.setCode()} + '/proposals', draftsHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='rules')})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/rule-sets/' + ${ruleSet.setCode()} + '/proposals', draftRev=${draftRev}, draftsHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='rules')}, reloadHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='proposals')})}"></th:block>
   </th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>

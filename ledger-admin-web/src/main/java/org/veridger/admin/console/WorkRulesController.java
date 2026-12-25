@@ -82,8 +82,9 @@ public class WorkRulesController {
             @RequestParam("decision") String decision,
             @RequestParam(name = "reason", required = false) String reason,
             @RequestParam("expectedVersion") long expectedVersion,
+            @RequestParam("expectedDraftRev") long expectedDraftRev,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.decideProjectProposal(id, proposalId, decision, reason, expectedVersion, actor,
+        rules.decideProjectProposal(id, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor,
                 pages.failure(request, PROJECT_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.proposalDecided", "/projects/{id}/rules?tab=proposals");
     }
@@ -195,8 +196,9 @@ public class WorkRulesController {
             @RequestParam("decision") String decision,
             @RequestParam(name = "reason", required = false) String reason,
             @RequestParam("expectedVersion") long expectedVersion,
+            @RequestParam("expectedDraftRev") long expectedDraftRev,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.decideSharedProposal(code, proposalId, decision, reason, expectedVersion, actor, request,
+        rules.decideSharedProposal(code, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, request,
                 pages.failure(request, SET_DETAIL_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.proposalDecided", "/rule-sets/{code}?tab=proposals");
     }

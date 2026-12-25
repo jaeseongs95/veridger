@@ -97,10 +97,11 @@
   </div>
 </form>
 
-<!-- What to do about a refused change of the drafts: the alert above the page has told the refusal already -->
-<div th:fragment="draftConflict" class="alert alert-danger">
+<!-- What to do about a form of an outdated page: the alert above the page has told the refusal already -->
+<div th:fragment="outdatedPage" class="alert alert-danger">
+  <!--/*@thymesVar id="hint" type="java.lang.String"*/-->
   <!--/*@thymesVar id="reloadHref" type="java.lang.String"*/-->
-  <p th:text="#{rules.draft.conflictHint}">
+  <p th:text="${hint}">
     The drafts changed after this page was opened, so your change was not saved. Load the latest drafts before you try again.
   </p>
   <div class="form-actions">
@@ -511,7 +512,12 @@
   <!--/*@thymesVar id="pendingProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
   <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
   <!--/*@thymesVar id="decideBaseUrl" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
   <!--/*@thymesVar id="draftsHref" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="reloadHref" type="java.lang.String"*/-->
+  <th:block th:if="${formErrorCode == 'VERSION_CONFLICT'}">
+    <th:block th:replace="~{rule-fragments :: outdatedPage(hint=#{rules.proposal.conflictHint}, reloadHref=${reloadHref})}"></th:block>
+  </th:block>
   <!--/* the way to the draft in question: the alert above the page has told the refusal and what to do */-->
   <p th:if="${formErrorCode == 'DRAFT_EXISTS'}" class="alert alert-danger">
     <a th:href="${draftsHref}" th:text="#{rules.proposal.showDrafts}">Show the staged drafts</a>
@@ -554,6 +560,7 @@
         <form method="post" th:action="@{${decideBaseUrl + '/' + p.proposalId() + '/decide'}}" class="form-wide">
           <input type="hidden" name="decision" value="ACCEPT">
           <input type="hidden" name="expectedVersion" th:value="${p.version()}">
+          <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
           <div class="form-field">
             <label for="accept-reason" th:for="${'accept-reason-' + p.proposalId()}" th:text="#{rules.proposal.acceptReason}">Accept note (optional)</label>
             <input id="accept-reason" th:id="${'accept-reason-' + p.proposalId()}" name="reason" type="text" maxlength="1000">
@@ -564,6 +571,7 @@
         <form method="post" th:action="@{${decideBaseUrl + '/' + p.proposalId() + '/decide'}}" class="form-wide">
           <input type="hidden" name="decision" value="REJECT">
           <input type="hidden" name="expectedVersion" th:value="${p.version()}">
+          <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
           <div class="form-field">
             <label for="reject-reason" th:for="${'reject-reason-' + p.proposalId()}" th:text="#{rules.proposal.rejectReason}">Rejection reason (required, 10–1000 chars)</label>
             <input id="reject-reason" th:id="${'reject-reason-' + p.proposalId()}" name="reason" type="text" required minlength="10" maxlength="1000">

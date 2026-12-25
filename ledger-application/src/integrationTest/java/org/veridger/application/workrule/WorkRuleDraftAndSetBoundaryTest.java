@@ -312,21 +312,24 @@ class WorkRuleDraftAndSetBoundaryTest {
                 s.projectId(), s.code(), "RETIRE", r2.ruleId(), null, null, null, null, null, null, null, null, null,
                 Scenario.REASON));
 
-        assertThatThrownBy(() -> drafts.decideProposalAsOwner(propChange.proposalId(), false, "   ", 0L, TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.decideProposalAsOwner(propChange.proposalId(), false, "   ", 0L,
+                s.shownDraftRev(s.code()), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.code()).isEqualTo(ValidationCode.REASON_INVALID));
-        assertThatThrownBy(() -> drafts.decideProposalAsOwner(propChange.proposalId(), true, null, 99L, TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.decideProposalAsOwner(propChange.proposalId(), true, null, 99L,
+                s.shownDraftRev(s.code()), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
 
-        long revAfterChange = drafts.decideProposalAsOwner(propChange.proposalId(), true, "   ", 0L, TestOwners.OWNER);
+        long revAfterChange = drafts.decideProposalAsOwner(propChange.proposalId(), true, "   ", 0L,
+                s.shownDraftRev(s.code()), TestOwners.OWNER);
         assertThat(revAfterChange).isGreaterThan(0L);
         long revAfterRetire = drafts.decideProposalAsOwner(propRetire.proposalId(), true,
-                "Owner explicitly accepts retire proposal", 0L, TestOwners.OWNER);
+                "Owner explicitly accepts retire proposal", 0L, s.shownDraftRev(s.code()), TestOwners.OWNER);
         assertThat(revAfterRetire).isGreaterThan(revAfterChange);
         // Re-deciding already accepted proposal -> VERSION_CONFLICT
         assertThatThrownBy(() -> drafts.decideProposalAsOwner(propChange.proposalId(), false,
-                "Cannot reject after accept", 1L, TestOwners.OWNER))
+                "Cannot reject after accept", 1L, s.shownDraftRev(s.code()), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
     }
@@ -704,7 +707,8 @@ class WorkRuleDraftAndSetBoundaryTest {
             RuleProposeResult pubOwnProp = writes.propose(PUBLISHER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
                     s.code(), "ADD", null, "Publisher own draft", "Body", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                     null, null, null, Scenario.REASON));
-            long draftRevWithSelf = drafts.decideProposalAsOwner(pubOwnProp.proposalId(), true, null, 0L, TestOwners.OWNER);
+            long draftRevWithSelf = drafts.decideProposalAsOwner(pubOwnProp.proposalId(), true, null, 0L,
+                    s.shownDraftRev(s.code()), TestOwners.OWNER);
             assertThatThrownBy(() -> writes.publish(PUBLISHER, new RulesPublishCommand(Scenario.uuid(), s.projectId(),
                     draftRevWithSelf, "publisher trying to publish own draft")))
                     .isInstanceOfSatisfying(TransitionException.class,

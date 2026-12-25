@@ -200,19 +200,19 @@ class WorkRuleScreensBoundaryTest {
                     s.code(), "ADD", null, "Proposed screen rule", "Body", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                     null, null, null, Scenario.REASON));
             assertThatThrownBy(() -> screens.decideProjectProposal(s.projectId(), prop.proposalId(), null, Scenario.REASON,
-                    0L, TestOwners.OWNER, fail))
+                    0L, s.shownDraftRev(s.code()), TestOwners.OWNER, fail))
                     .isInstanceOfSatisfying(ValidationException.class,
                             e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
             assertThatThrownBy(() -> screens.decideProjectProposal(s.projectId(), prop.proposalId(), "   ", Scenario.REASON,
-                    0L, TestOwners.OWNER, fail))
+                    0L, s.shownDraftRev(s.code()), TestOwners.OWNER, fail))
                     .isInstanceOfSatisfying(ValidationException.class,
                             e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
             assertThatThrownBy(() -> screens.decideProjectProposal(s.projectId(), prop.proposalId(), "HOLD", Scenario.REASON,
-                    0L, TestOwners.OWNER, fail))
+                    0L, s.shownDraftRev(s.code()), TestOwners.OWNER, fail))
                     .isInstanceOfSatisfying(ValidationException.class,
                             e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
             screens.decideProjectProposal(s.projectId(), prop.proposalId(), "reject", "Rejected via screen test", 0L,
-                    TestOwners.OWNER, fail);
+                    s.shownDraftRev(s.code()), TestOwners.OWNER, fail);
             assertThat(read.proposalsOfSet(s.code(), null)).singleElement()
                     .extracting(ProposalView::state)
                     .isEqualTo(org.veridger.domain.workrule.WorkRuleProposalState.REJECTED);
@@ -297,7 +297,7 @@ class WorkRuleScreensBoundaryTest {
                 sharedCode, "ADD", null, "Shared Prop 2", "Body", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                 null, null, null, Scenario.REASON));
         screens.decideSharedProposal(sharedCode, prop1.proposalId(), "ACCEPT", "Accepted on shared set", 0L,
-                TestOwners.OWNER, fail);
+                s.shownDraftRev(sharedCode), TestOwners.OWNER, fail);
 
         PageModel publishedDetail = screens.sharedSetDetailPage(sharedCode, "proposals",
                 new RuleFilter("MUST", null, null, null), 0L, 1L);

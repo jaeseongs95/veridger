@@ -81,7 +81,7 @@
   <!-- TAB 1: Effective Rules, Drafts, Shared Set Links -->
   <th:block th:if="${activeTab == 'rules'}">
     <th:block th:if="${formErrorCode == 'VERSION_CONFLICT'}">
-      <th:block th:replace="~{rule-fragments :: draftConflict(reloadHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
+      <th:block th:replace="~{rule-fragments :: outdatedPage(hint=#{rules.draft.conflictHint}, reloadHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
     </th:block>
     <th:block th:replace="~{rule-fragments :: ruleFilterForm(actionUrl=@{/projects/{id}/rules(id=${project.id()})}, ruleFilter=${filter}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds}, resetUrl=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
 
@@ -200,7 +200,7 @@
 
   <!-- TAB 4: Proposals -->
   <th:block th:if="${activeTab == 'proposals'}">
-    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/projects/' + ${project.id()} + '/rules/proposals', draftsHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/projects/' + ${project.id()} + '/rules/proposals', draftRev=${draftRev}, draftsHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')}, reloadHref=@{/projects/{id}/rules(id=${project.id()},tab='proposals')})}"></th:block>
   </th:block>
 
   <!-- TAB 5: Acknowledgements -->

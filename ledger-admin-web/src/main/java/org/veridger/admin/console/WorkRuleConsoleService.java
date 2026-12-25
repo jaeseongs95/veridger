@@ -78,8 +78,8 @@ public class WorkRuleConsoleService {
     }
 
     public void decideProjectProposal(String projectId, String proposalId, String decision, @Nullable String reason,
-            long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        screens.decideProjectProposal(projectId, proposalId, decision, reason, expectedVersion, actor, failure);
+            long expectedVersion, long expectedDraftRev, OwnerIdentity actor, FailurePage<PageModel> failure) {
+        screens.decideProjectProposal(projectId, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, failure);
     }
 
     public void linkSetToProject(String projectId, String setCode, @Nullable Integer sortOrder, @Nullable String operationKey,
@@ -156,9 +156,10 @@ public class WorkRuleConsoleService {
     }
 
     public void decideSharedProposal(String setCode, String proposalId, String decision, @Nullable String reason,
-            long expectedVersion, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
+            long expectedVersion, long expectedDraftRev, OwnerIdentity actor, HttpServletRequest request,
+            FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
-        screens.decideSharedProposal(setCode, proposalId, decision, reason, expectedVersion, actor, wrapped);
+        screens.decideSharedProposal(setCode, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, wrapped);
     }
 
     /**
