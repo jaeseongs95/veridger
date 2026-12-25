@@ -64,6 +64,49 @@ class CiWorkflowTest {
         assertThat(job(REPOSITORY_CHECKS, "sonar").get("needs")).isEqualTo(List.of("ubuntu", "windows"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7872")
+    @Test
+    @DisplayName("the groups of both systems start only after the modules compiled, and take from that job only what it compiled in this run: its build cache starts empty and it runs no test")
+    void theGroupsTestWhatTheBuildJobCompiled() {
+        String cache = "/.gradle/caches/build-cache-1";
+        List<Map<?, ?>> build = steps(REPOSITORY_CHECKS, "build");
+        int compile = only(build, "run", "./gradlew");
+        String script = text(build.get(compile), "run");
+        String gradle = script.substring(script.indexOf("./gradlew"));
+        assertThat(script.substring(0, script.indexOf(gradle))).contains("rm -rf \"$HOME" + cache + "\"");
+        assertThat(gradle.replace("\\\n", " ").strip().split("\\s+")).filteredOn(word -> !word.startsWith("-"))
+                .as("the tasks of the build job").hasSizeGreaterThan(1).startsWith("./gradlew")
+                .filteredOn(word -> !"./gradlew".equals(word))
+                .allSatisfy(task -> assertThat(task).matches("classes|\\w+Classes"));
+        int upload = only(build, "uses", "actions/upload-artifact@");
+        assertThat(upload).isGreaterThan(compile);
+        Map<?, ?> uploaded = (Map<?, ?>) build.get(upload).get("with");
+        assertThat(uploaded.get("path")).isEqualTo("~" + cache);
+
+        for (String name : List.of("ubuntu-group", "windows-group")) {
+            Map<?, ?> group = job(REPOSITORY_CHECKS, name);
+            assertThat(group.get("needs")).as(name).isEqualTo("build");
+            assertThat(String.valueOf(group.get("if"))).as("%s does not start after a failed build", name)
+                    .doesNotContain("always()", "failure()", "cancelled()");
+            List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, name);
+            int download = only(steps, "uses", "actions/download-artifact@");
+            Map<?, ?> downloaded = (Map<?, ?>) steps.get(download).get("with");
+            assertThat(downloaded.get("name")).as(name).isEqualTo(uploaded.get("name"));
+            assertThat(downloaded.get("path")).as(name).isEqualTo("~" + cache);
+            // the set-up restores the Gradle home, so what is downloaded before it would be lost
+            assertThat(download).as(name).isGreaterThan(only(steps, "uses", "gradle/actions/setup-gradle@"))
+                    .isLessThan(only(steps, "run", "--no-daemon"));
+        }
+    }
+
+    /** The position of the only step whose text under this key holds the part. */
+    private static int only(List<Map<?, ?>> steps, String key, String part) {
+        List<Integer> found = IntStream.range(0, steps.size()).filter(i -> text(steps.get(i), key).contains(part)).boxed()
+                .toList();
+        assertThat(found).as("the steps with %s", part).hasSize(1);
+        return found.getFirst();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6064")
     @Test
     @DisplayName("Repository checks run for review-ready pull requests and reuse in release verification")
@@ -317,8 +360,8 @@ class CiWorkflowTest {
             }
         }
         assertThat(gradleSetUps).containsExactlyInAnyOrder("release-candidate-verification.yml:sonar",
-                "repository-checks.yml:licenses", "repository-checks.yml:sonar", "repository-checks.yml:ubuntu-group",
-                "repository-checks.yml:windows-group");
+                "repository-checks.yml:build", "repository-checks.yml:licenses", "repository-checks.yml:sonar",
+                "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
         assertThat(triggers(".github/workflows/release-candidate-verification.yml")).containsOnlyKeys("workflow_dispatch");
         assertThat(job(REPOSITORY_CHECKS, "sonar").get("if")).isEqualTo(
                 "github.event_name == 'pull_request' && !github.event.pull_request.draft"

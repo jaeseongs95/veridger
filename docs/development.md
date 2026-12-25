@@ -216,6 +216,10 @@ machine (`--project veridger --report-task build/sonar/report-task.txt`); it rea
 file that the Gradle property `sonar.token-file` names when that file is given with `--token-file`, and never prints it. Like the
 Gradle property, it takes the token from the first line of the file.
 
+The repository checks compile the modules and their tests once, in the job `build`, before any test. Its build cache starts
+empty and goes to the test groups of Ubuntu and Windows as the artifact `compiled-modules`, so a group restores the compiled
+classes and runs its tests on its own system. When the build fails, no group starts and the required checks fail.
+
 The Gradle dependency cache of the workflows is saved only by runs on `main` (a push or a manual run), whose entries the
 runs of every branch and pull request restore. Every other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
 checks on `main`, so the cache that every run restores holds the dependencies of the latest release.
