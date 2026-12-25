@@ -63,11 +63,6 @@ public final class ClientProgram implements OpenCli {
         }
     }
 
-    /** Runs the command line to its end, with the report of a failure. */
-    public int runToTheEnd(CliOutput target, String... args) {
-        return commands.run(caller.asks(args), target);
-    }
-
     @Override
     public String report(Outcome refused) {
         RecordingOutput report = new RecordingOutput();

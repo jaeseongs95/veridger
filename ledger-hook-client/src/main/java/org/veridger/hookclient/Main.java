@@ -79,11 +79,12 @@ public final class Main {
             ticket |= argument.startsWith("--") && argument.endsWith(TICKET_FROM_INPUT);
         }
         return new CommandRequest(List.of(arguments), Path.of("").toAbsolutePath().toString(), Locale.getDefault().toLanguageTag(),
-                variables, properties, ticket ? firstLine(System.in) : "");
+                variables, properties, ticket ? firstLineOfTheInput() : "");
     }
 
     /** The first line of the input, with its end, so that a person at a terminal ends it with the Enter key; what is too long is cut. */
-    static String firstLine(InputStream in) throws IOException {
+    private static String firstLineOfTheInput() throws IOException {
+        InputStream in = System.in;
         ByteArrayOutputStream line = new ByteArrayOutputStream();
         int next = in.read();
         while (next >= 0 && line.size() <= CommandRequest.MAX_LINE_BYTES) {

@@ -98,11 +98,11 @@ public final class ResidentLauncher {
     }
 
     /**
-     * {@link #ensureRunning(long)} beside a program of another build that goes on running from its copy, so the copies of the other
-     * builds stay.
+     * {@link #ensureRunning(long)} for a command of a person, beside a program of another build that goes on running from its copy,
+     * so the copies of the other builds stay.
      */
-    ResidentAddress ensureRunningBesideAnother(long deadlineMillis) throws ResidentException {
-        return ensureRunning(deadlineMillis, false);
+    ResidentAddress ensureRunningBesideAnother() throws ResidentException {
+        return ensureRunning(HookClient.START_COMMAND_DEADLINE_MILLIS, false);
     }
 
     private ResidentAddress ensureRunning(long deadlineMillis, boolean alone) throws ResidentException {
