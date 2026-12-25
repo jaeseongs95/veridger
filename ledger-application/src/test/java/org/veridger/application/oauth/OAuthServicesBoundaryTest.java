@@ -242,20 +242,20 @@ class OAuthServicesBoundaryTest {
         assertThat(disabledEff.dcrEnabled()).isFalse();
 
         // update validation boundaries
-        assertThatThrownBy(() -> service.update(null, ceiling, ACTOR))
+        assertThatThrownBy(() -> service.update(null, "not compared", ceiling, ACTOR))
                 .satisfies(refusal("op_state", ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> service.update(new UpdateSettingCommand(null, null, null, null, List.of()), ceiling, ACTOR))
+        assertThatThrownBy(() -> service.update(new UpdateSettingCommand(null, null, null, null, List.of()), "not compared", ceiling, ACTOR))
                 .satisfies(refusal("op_state", ValidationReason.REQUIRED));
         YamlCeiling disabledCeiling = new YamlCeiling(false, true, 50, Duration.ofDays(3));
         assertThatThrownBy(() -> service.update(new UpdateSettingCommand(OAuthOperationalState.PAUSED, true, null, null, List.of()),
-                disabledCeiling, ACTOR)).satisfies(refusal("dcr_enabled", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG, "false"));
+                "not compared", disabledCeiling, ACTOR)).satisfies(refusal("dcr_enabled", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG, "false"));
         assertThatThrownBy(() -> service.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, 0, null, List.of()),
-                ceiling, ACTOR)).satisfies(refusal("dcr_max_clients", ValidationReason.OUT_OF_RANGE, "1", "50"));
+                "not compared", ceiling, ACTOR)).satisfies(refusal("dcr_max_clients", ValidationReason.OUT_OF_RANGE, "1", "50"));
 
         // Blank pruneRetentionText leaves pruneSec=null
         when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null, null, null, null));
         OAuthSetting saved = service.update(new UpdateSettingCommand(OAuthOperationalState.ON, false, 10, "   ", List.of()),
-                ceiling, ACTOR);
+                OAuthSettingService.shown(service.readStored()), ceiling, ACTOR);
         assertThat(saved.pruneRetentionSec()).isNull();
 
         // narrowOperationalState: null target rejected, ON rejected, PAUSED succeeds

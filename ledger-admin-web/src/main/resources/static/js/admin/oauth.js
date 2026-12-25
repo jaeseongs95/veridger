@@ -10,6 +10,7 @@ import { expectName } from "./confirm.js";
 onModalOpen("modal-edit-client", (trigger) => {
   const editClientId = trigger.dataset.editClientId || "";
   setField("edit-client-id", editClientId);
+  setField("edit-client-shown", trigger.dataset.shown || "");
   setText("edit-client-id-label", editClientId);
   const nameInput = document.getElementById("edit-client-name");
   if (nameInput) {

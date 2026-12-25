@@ -83,7 +83,7 @@ class OAuthTokenPolicyServiceTest {
         assertThat(fallbackFromPartial.refreshTokenTtl()).isEqualTo(Duration.ofDays(14));
 
         // Resetting a partially unset row still records old=config-default in owner_audit
-        service.resetPolicy(OWNER);
+        service.resetPolicy(service.currentStoredPolicy().shown(), OWNER);
         verify(auditRepository).insert(new OwnerAuditEntry(1L, NOW, OWNER.value(), OwnerAction.OAUTH_TTL_SET,
                 "oauth-token-policy", "old=config-default new=config-default"));
     }
@@ -107,7 +107,7 @@ class OAuthTokenPolicyServiceTest {
     void updatePolicyPersistsAndAudits() {
         when(repository.readPolicy()).thenReturn(new PolicyRow(null, null, null, null));
 
-        StoredTokenPolicy saved = service.updatePolicy("6h", "60d", OWNER);
+        StoredTokenPolicy saved = service.updatePolicy("6h", "60d", service.currentStoredPolicy().shown(), OWNER);
 
         assertThat(saved.overridden()).isTrue();
         assertThat(saved.accessTokenTtl()).isEqualTo(Duration.ofHours(6));
@@ -132,7 +132,7 @@ class OAuthTokenPolicyServiceTest {
     void resetPolicyClearsOverrideAndAudits() {
         when(repository.readPolicy()).thenReturn(new PolicyRow(3600, 86400 * 7, OWNER.value(), NOW));
 
-        StoredTokenPolicy cleared = service.resetPolicy(OWNER);
+        StoredTokenPolicy cleared = service.resetPolicy(service.currentStoredPolicy().shown(), OWNER);
 
         assertThat(cleared.overridden()).isFalse();
         InOrder order = inOrder(ids, repository, auditRepository);
@@ -148,34 +148,34 @@ class OAuthTokenPolicyServiceTest {
     @Test
     @DisplayName("updatePolicy rejects invalid duration syntax and overflow")
     void updatePolicyRejectsInvalidInputs() {
-        assertThatThrownBy(() -> service.updatePolicy(null, "30d", OWNER))
+        assertThatThrownBy(() -> service.updatePolicy(null, "30d", "not compared", OWNER))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.REQUIRED));
 
-        assertThatThrownBy(() -> service.updatePolicy("", "30d", OWNER))
+        assertThatThrownBy(() -> service.updatePolicy("", "30d", "not compared", OWNER))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.REQUIRED));
 
-        assertThatThrownBy(() -> service.updatePolicy("0m", "30d", OWNER))
+        assertThatThrownBy(() -> service.updatePolicy("0m", "30d", "not compared", OWNER))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.MUST_BE_POSITIVE));
 
-        assertThatThrownBy(() -> service.updatePolicy("15w", "30d", OWNER))
+        assertThatThrownBy(() -> service.updatePolicy("15w", "30d", "not compared", OWNER))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.MUST_BE_DURATION));
 
         // Exceeds Long.MAX_VALUE during Long.parseLong
-        assertThatThrownBy(() -> service.updatePolicy("99999999999999999999s", "30d", OWNER))
+        assertThatThrownBy(() -> service.updatePolicy("99999999999999999999s", "30d", "not compared", OWNER))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.MUST_BE_DURATION));
 
         // Fits in long but overflows Math.multiplyExact when multiplied by 86_400
-        assertThatThrownBy(() -> service.updatePolicy("9223372036854775807d", "30d", OWNER))
+        assertThatThrownBy(() -> service.updatePolicy("9223372036854775807d", "30d", "not compared", OWNER))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.MUST_BE_DURATION));

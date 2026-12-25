@@ -127,16 +127,25 @@ public class ProjectCiScreens {
                     .filter(p -> Objects.equals(pid.value(), p.projectId()))
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
                             List.of("oidc_trust", preserved.policyId())));
-            long version = parseVersion(preserved.version(), existing.version());
+            long version = parseVersion(preserved.version());
             return trustService.update(existing.id(), cmd, version, actor);
         }
         return trustService.create(cmd, actor);
     }
 
+    /**
+     * Pauses, activates or revokes a trust policy at the version that the page showed; the page of a refusal keeps that version in
+     * the forms of this policy.
+     */
     public void setTrustPolicyState(String projectId, @Nullable String policyId, @Nullable String stateText,
             @Nullable String versionText, String serverPublicUrl, OwnerIdentity actor, StepUpState stepUp,
             FailurePage<PageModel> failure) {
-        failure.show(() -> page(projectId, serverPublicUrl));
+        failure.show(() -> {
+            Map<String, @Nullable Object> model = new LinkedHashMap<>(page(projectId, serverPublicUrl).attributes());
+            model.put("refusedPolicyId", policyId);
+            model.put("refusedVersion", versionText);
+            return PageModel.of(model);
+        });
         stepUp.requireAndConsume();
         ProjectId pid = ProjectId.of(projectId);
         OidcTrustPolicy existing = trustService.findById(policyId)
@@ -144,7 +153,7 @@ public class ProjectCiScreens {
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
                         List.of("oidc_trust", policyId == null ? "" : policyId)));
         OidcTrustState next = parseRequiredState(stateText);
-        long version = parseVersion(versionText, existing.version());
+        long version = parseVersion(versionText);
         trustService.setState(existing.id(), next, version, actor);
     }
 
@@ -254,9 +263,9 @@ public class ProjectCiScreens {
         }
     }
 
-    private static long parseVersion(@Nullable String raw, long fallback) {
+    private static long parseVersion(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
-            return fallback;
+            throw ValidationException.invalid("version", ValidationReason.REQUIRED);
         }
         try {
             return Long.parseLong(raw.strip());
