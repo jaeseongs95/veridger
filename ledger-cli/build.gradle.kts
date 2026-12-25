@@ -60,7 +60,8 @@ val bootLoader = configurations.create("bootLoader") {
     isCanBeResolved = true
 }
 dependencies {
-    add(bootLoader.name, "org.springframework.boot:spring-boot-loader:${libs.versions.springBoot.get()}")
+    add(bootLoader.name, platform(libs.spring.boot.bom))
+    add(bootLoader.name, "org.springframework.boot:spring-boot-loader")
     add(start.implementationConfigurationName, project(":ledger-hook-client"))
     add(hookClientJar.name, project(mapOf("path" to ":ledger-hook-client", "configuration" to "hookClientJar")))
     add(residentJar.name, project(mapOf("path" to ":ledger-client-resident", "configuration" to "residentJar")))
