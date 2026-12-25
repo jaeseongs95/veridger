@@ -50,7 +50,8 @@ class FilesArchitectureTest {
     void onlyTheJdkCore() {
         noClasses().should().dependOnClassesThat().resideInAnyPackage("java.net..", "javax.net..", "java.sql..", "javax.sql..",
                         "java.lang.reflect..", "org.springframework..", "tools.jackson..", "com.fasterxml..", "org.veridger.domain..",
-                        "org.veridger.database..", "org.veridger.application..", "org.veridger.hook..", "org.veridger.cli..",
+                        "org.veridger.database..", "org.veridger.application..", "org.veridger.hook..",
+                        "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..",
                         "org.veridger.mcp..", "lombok..")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.ProcessBuilder")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.Runtime")

@@ -52,7 +52,7 @@ class GuideSectionsTest {
         boolean english = language == Language.EN;
         String installation = section("docs/installation" + suffix(language), english ? "First setup" : "첫 설정");
         String architecture = Repository.read("docs/architecture" + suffix(language));
-        String[] commonCode = { "setup", "src/seed/issue-categories.tsv", "install-default <name>", "instance-name", "mcp-port", "admin-port", "3" };
+        String[] commonCode = { "setup", "issue-categories.tsv", "install-default <name>", "instance-name", "mcp-port", "admin-port", "3" };
 
         // the commands and the bundle, as code spans, are the same in both languages
         assertThat(spans(installation)).contains(commonCode).contains("migrate", "code-set", "render-deploy", "prepare-host")

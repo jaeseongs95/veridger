@@ -4,11 +4,6 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,15 +14,14 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.io.ClassPathResource;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.cli.CliCommand;
+import org.veridger.cli.Bundles;
+import org.veridger.servertool.ServerCommand;
 
 /**
  * The thin updaters call {@code host-update apply} of {@code ledger-cli.jar} with the named options listed in the
@@ -50,15 +44,10 @@ class HostUpdateCallsTest {
     private record OperationOptions(Set<String> required, Set<String> optional) {
     }
 
-    /** The required and optional valued options of each operation, read from usage.host-update in messages.properties. */
+    /** The required and optional valued options of each operation, read from usage.host-update of the messages. */
     private static Map<String, OperationOptions> operations() {
-        Properties bundle = new Properties();
-        try (InputStream stream = new ClassPathResource("messages.properties").getInputStream()) {
-            bundle.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            throw new UncheckedIOException("messages.properties cannot be read", e);
-        }
-        String usage = bundle.getProperty(CliCommand.HOST_UPDATE.usageKey());
+        Properties bundle = Bundles.ENGLISH.load();
+        String usage = bundle.getProperty(ServerCommand.HOST_UPDATE.usageKey());
         String syntax = usage.substring("host-update ".length(), usage.indexOf("   "));
         Map<String, OperationOptions> operations = new LinkedHashMap<>();
         for (String form : syntax.split(" \\| ")) {

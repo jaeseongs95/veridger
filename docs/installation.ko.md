@@ -382,7 +382,7 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 ### 첫 설정
 
 설치 스크립트는 `setup`을 호출하며, 업그레이드한 뒤나 직접 준비한 데이터베이스에서는 운영자가 직접 실행합니다. 새 장부는 처음에 담을 데이터가 필요하므로 `ledger-cli`는
-시드 번들을 함께 가지고 있습니다. 시드 번들은 `ledger-cli` 모듈의 텍스트 파일 `src/seed/issue-categories.tsv`와 `src/seed/install-defaults.properties`이며,
+시드 번들을 함께 가지고 있습니다. 시드 번들은 `ledger-seed/src/main/resources/org/veridger/seed`의 텍스트 파일 `issue-categories.tsv`와 `install-defaults.properties`이며,
 빌드가 이 파일을 그대로 `ledger-cli.jar`에 넣습니다. `ledger-cli`는 명령이 처음 필요로 할 때 클래스패스에서 이 파일을 읽고 모든 줄을 검사합니다. 파일이 없거나
 잘못된 줄이 있으면 데이터베이스를 건드리기 전에 `SEED_UNAVAILABLE`로 멈춥니다. 시드에는 기본 이슈 분류 14개(코드, 한국어·영어 이름과 설명)와 설치 기본값(인스턴스
 이름과 두 포트)이 들어 있으며, 비밀값은 없습니다. 시드를 읽는 데에는 데이터베이스 드라이버도 임시 파일도 필요하지 않습니다. 장부는 언제나 운영자가 설치한 데이터베이스
@@ -400,7 +400,7 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 4. 시드와 데이터베이스를 코드 개수와 SHA-256 다이제스트로 대조하고 보고를 출력합니다. `setup`을 다시 실행해도 아무것도 바뀌지 않고 같은 보고가 나옵니다. 시드와 다른 운영자의
    코드는 바뀐 것으로 세고 그대로 둡니다.
 
-설치 기본값은 시드 번들의 `src/seed/install-defaults.properties` 한 곳에 적습니다. `render-deploy`와 `prepare-host`는 옵션을 주지 않으면 이름과 포트를 거기서 가져오고, 설치 스크립트는
+설치 기본값은 시드 번들의 `install-defaults.properties` 한 곳에 적습니다. `render-deploy`와 `prepare-host`는 옵션을 주지 않으면 이름과 포트를 거기서 가져오고, 설치 스크립트는
 `install-default <name>`(`instance-name`, `mcp-port`, `admin-port`)으로 받으므로 어느 스크립트도 기본값의 사본을 갖지 않습니다.
 
 ### 설치 뒤

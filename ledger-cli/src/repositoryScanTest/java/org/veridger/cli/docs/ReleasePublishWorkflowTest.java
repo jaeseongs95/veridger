@@ -141,7 +141,7 @@ class ReleasePublishWorkflowTest {
         }
         assertThat(Repository.read("deploy/install.sh")).contains("ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar",
                 "veridger-updater.sh");
-        assertThat(Repository.read("ledger-cli/src/main/java/org/veridger/cli/deploy/HostUpdateApplyService.java"))
+        assertThat(Repository.read("ledger-server-tool/src/main/java/org/veridger/servertool/deploy/HostUpdateApplyService.java"))
                 .contains("SHA256SUMS.sig");
     }
 }

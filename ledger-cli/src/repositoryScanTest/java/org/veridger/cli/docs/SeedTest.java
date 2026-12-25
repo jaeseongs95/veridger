@@ -11,11 +11,17 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.cli.seed.InstallDefaults;
-import org.veridger.cli.seed.PackagedSeed;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.util.StreamUtils;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.cli.Bundles;
+import org.veridger.commandline.InstallDefaults;
+import org.veridger.commandline.PackagedSeed;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -25,10 +31,6 @@ import org.veridger.seed.SeedBundle;
 import org.veridger.seed.SeedCode;
 import org.veridger.seed.SeedDigest;
 import org.veridger.seed.SeedSources;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.util.StreamUtils;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SET-001 to SET-004 and SET-015: the text source of the seed, the seed the build packed from it, and what the
@@ -39,7 +41,7 @@ class SeedTest {
 
     private static final List<String> CATEGORIES = List.of("ARC", "CON", "DAT", "DENY", "DIAG", "DOC", "EXC", "GATE", "HOST",
             "PKG", "RES", "SEC", "TST", "VND");
-    private static final Path SOURCES = Path.of("ledger-cli", "src", "seed");
+    private static final Path SOURCES = Path.of("ledger-seed", "src", "main", "resources", "org", "veridger", "seed");
     /** A word that belongs to a secret, in a name or in a text of the seed. */
     private static final Pattern SECRET_WORD = Pattern.compile("(?i)pass(word|wd)|secret|token|credential|private[ -]?key|api[ -]?key");
     /** A provider, a cloud or a host of an operator's own environment: no name of one belongs in a public product. */
@@ -191,13 +193,10 @@ class SeedTest {
             assertThat(schemaUsage.matcher(Repository.read(file)).find()).as(file.toString()).isFalse();
         }
         Pattern dbms = Pattern.compile("(?i)postgres|mysql|mariadb|oracle|sql server|h2|sqlite|db2");
-        for (String bundle : List.of("messages.properties", "messages_ko.properties")) {
-            java.util.Properties texts = new java.util.Properties();
-            try (InputStream stream = new ClassPathResource(bundle).getInputStream()) {
-                texts.load(new java.io.InputStreamReader(stream, StandardCharsets.UTF_8));
-            }
-            assertThat(dbms.matcher(texts.getProperty("error.APP_ACCOUNT_NO_ACCESS")).find()).as(bundle).isFalse();
-            assertThat(schemaUsage.matcher(texts.getProperty("error.APP_ACCOUNT_NO_ACCESS")).find()).as(bundle).isFalse();
+        for (Bundles bundle : Bundles.values()) {
+            Properties texts = bundle.load();
+            assertThat(dbms.matcher(texts.getProperty("error.APP_ACCOUNT_NO_ACCESS")).find()).as(bundle.name()).isFalse();
+            assertThat(schemaUsage.matcher(texts.getProperty("error.APP_ACCOUNT_NO_ACCESS")).find()).as(bundle.name()).isFalse();
         }
     }
 }

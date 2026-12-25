@@ -24,7 +24,7 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.application.tests.ingest.IngestLimits;
+import org.veridger.testformat.IngestLimits;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.write.SuiteTests.SuiteTest;

@@ -17,11 +17,18 @@ dependencyResolutionManagement {
 }
 
 // ledger-system-test contains only test code: it starts the built jars of the other modules.
-// ledger-seed holds the seed bundle (the initial data of a new installation, read from two text files on the classpath) and is used by ledger-cli only.
+// ledger-seed holds the seed bundle (the initial data of a new installation, read from two text files on the classpath).
+// ledger-command-line holds the command line machinery and the helpers that the commands of the client and of the server share.
+// ledger-client-commands holds the commands of the client side; it depends on no module of the server.
+// ledger-server-tool holds the commands of the server side: the work of the owner on the ledger database, the installation, the updates.
+// ledger-cli is the program ledger-cli.jar: it hands a command line to the side that has the command.
 // ledger-web holds the request body limit filter that ledger-mcp-server and ledger-admin-web share (servlet code, which
 // ledger-application may not hold).
 // ledger-release holds release signature/checksum verification, SemVer, and the bounded downloader (it needs ledger-files only, no Spring).
+// ledger-test-format holds the readers and the writer of the files of tests, which the server and the client side share (no Spring,
+// no database).
 // ledger-test-platform contains only test code: the support that the tests of every module share (the test database first).
-include("ledger-domain", "ledger-attestation", "ledger-files", "ledger-release", "ledger-web", "ledger-database", "ledger-application",
-    "ledger-mcp-server", "ledger-admin-web", "ledger-cli", "ledger-seed", "ledger-hook-client", "ledger-client-hook",
+include("ledger-domain", "ledger-attestation", "ledger-files", "ledger-release", "ledger-web", "ledger-test-format", "ledger-database",
+    "ledger-application", "ledger-mcp-server", "ledger-admin-web", "ledger-command-line", "ledger-client-commands",
+    "ledger-server-tool", "ledger-cli", "ledger-seed", "ledger-hook-client", "ledger-client-hook",
     "ledger-test-adapter", "ledger-system-test", "ledger-arch-checks", "ledger-test-platform")

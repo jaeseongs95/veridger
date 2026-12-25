@@ -21,11 +21,15 @@ COPY ledger-attestation ./ledger-attestation
 COPY ledger-files ./ledger-files
 COPY ledger-release ./ledger-release
 COPY ledger-web ./ledger-web
+COPY ledger-test-format ./ledger-test-format
 COPY ledger-database ./ledger-database
 COPY ledger-application ./ledger-application
 COPY ledger-mcp-server ./ledger-mcp-server
 COPY ledger-admin-web ./ledger-admin-web
 COPY ledger-cli ./ledger-cli
+COPY ledger-command-line ./ledger-command-line
+COPY ledger-client-commands ./ledger-client-commands
+COPY ledger-server-tool ./ledger-server-tool
 COPY ledger-seed ./ledger-seed
 COPY ledger-hook-client ./ledger-hook-client
 COPY ledger-client-hook ./ledger-client-hook

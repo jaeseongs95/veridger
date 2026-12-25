@@ -1,3 +1,0 @@
-org.springframework.boot.diagnostics.FailureAnalyzer=org.veridger.cli.CliFailureAnalyzer
-org.springframework.boot.EnvironmentPostProcessor=org.veridger.cli.owner.OwnerAccountEnvironmentPostProcessor,\
-org.veridger.cli.deploy.HostDefaultsEnvironmentPostProcessor

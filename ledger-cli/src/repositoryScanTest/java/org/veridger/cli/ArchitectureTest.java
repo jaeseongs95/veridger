@@ -3,43 +3,72 @@
 package org.veridger.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.GeneralCodingRules.ACCESS_STANDARD_STREAMS;
 
+import com.tngtech.archunit.core.domain.JavaClasses;
 import java.io.FileDescriptor;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
-
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.application.admin.CommonCodeService;
-import org.veridger.domain.value.OwnerIdentity;
-import org.veridger.testing.PrincipleRules;
-import java.util.Map;
-import java.util.stream.Stream;
-import org.veridger.cli.secret.StandardInput;
-import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.CodingScan;
-import org.veridger.testing.SourceRules;
-import org.veridger.testing.TestSources;
-
-import com.tngtech.archunit.core.domain.JavaClasses;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.CommonCodeService;
+import org.veridger.commandline.StandardInput;
+import org.veridger.commandline.StreamCliOutput;
+import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.testing.ArchitectureRules;
+import org.veridger.testing.CodingScan;
+import org.veridger.testing.PrincipleRules;
+import org.veridger.testing.SourceRules;
 
 @VeridgerKind("UNIT")
 class ArchitectureTest {
 
-    private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.cli");
+    /** The modules of the program: its entry, the shared machinery and the commands of each side. */
+    private static final List<Path> MODULES = Stream.of("ledger-cli", "ledger-command-line", "ledger-client-commands", "ledger-server-tool")
+            .map(Path.of("..")::resolve).toList();
+    private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger").that(resideInAnyPackage(
+            "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool.."));
+
+    /** The Java sources of the modules, the main ones and those of every suite. */
+    private static Path[] javaRoots() throws IOException {
+        List<Path> roots = new ArrayList<>();
+        for (Path module : MODULES) {
+            try (Stream<Path> suites = Files.list(module.resolve("src"))) {
+                suites.map(suite -> suite.resolve("java")).filter(Files::isDirectory).forEach(roots::add);
+            }
+        }
+        return roots.toArray(Path[]::new);
+    }
 
     static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(MAIN, Path.of("src", "main", "java"), Map.of()).stream();
+        return MODULES.stream().flatMap(module -> PrincipleRules.all(MAIN, module.resolve(Path.of("src", "main", "java")), Map.of()).stream());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7877")
+    @Test
+    @DisplayName("the commands of the client side, and what both sides share, use no code of the server side and no database")
+    void theClientSideUsesNoCodeOfTheServer() {
+        assertThat(MAIN.contain("org.veridger.client.ClientApplication")).as("the rule is not vacuous").isTrue();
+        noClasses().that().resideInAnyPackage("org.veridger.client..", "org.veridger.commandline..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "org.veridger.servertool..", "org.veridger.application..", "org.veridger.database..", "org.veridger.web..",
+                        "org.veridger.mcp..", "org.veridger.admin..",
+                        "java.sql..", "javax.sql..", "org.springframework.jdbc..")
+                .check(MAIN);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6041")
@@ -82,9 +111,9 @@ class ArchitectureTest {
                 .orShould().callMethod(System.class, "getenv", String.class)
                 .orShould().callMethod(Runtime.class, "exec", String.class)
                 .check(MAIN);
-        noClasses().that().doNotHaveFullyQualifiedName("org.veridger.cli.deploy.HostUpdateProcess")
-                .and().doNotHaveFullyQualifiedName("org.veridger.cli.deploy.SystemHostCommands")
-                .and().doNotHaveFullyQualifiedName("org.veridger.cli.tests.LanguageDiscovery")
+        noClasses().that().doNotHaveFullyQualifiedName("org.veridger.servertool.deploy.HostUpdateProcess")
+                .and().doNotHaveFullyQualifiedName("org.veridger.servertool.deploy.SystemHostCommands")
+                .and().doNotHaveFullyQualifiedName("org.veridger.client.tests.LanguageDiscovery")
                 .should().dependOnClassesThat().areAssignableTo(ProcessBuilder.class).check(MAIN);
     }
 
@@ -123,8 +152,8 @@ class ArchitectureTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6050")
     @Test
     @DisplayName("ARC-033 no operating system detection in the sources")
-    void noOperatingSystemDetectionInSources() {
-        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots()))
+    void noOperatingSystemDetectionInSources() throws IOException {
+        assertThat(SourceRules.operatingSystemDetection(javaRoots()))
                 .isEmpty();
     }
 
@@ -132,21 +161,21 @@ class ArchitectureTest {
     @Test
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside the named boundaries, no "
             + "SQLException outside the database of the tests")
-    void arc036_catchRules() {
+    void arc036_catchRules() throws IOException {
         // McpCheckCommand: the MCP client reports every transport failure as an unchecked exception whose type depends on the layer
         // (SDK, Reactor, JDK); it sorts the cause chain and rethrows each case as a FailureException (see its Javadoc).
-        // CliExtension: the test entry that plays the boundary of the CLI. HostUpdateApplyService and InstallWorkflow: whatever stops
+        // ProgramStart, OpenCli: the test entries that play the boundary of the program. HostUpdateApplyService and InstallWorkflow: whatever stops
         // an update or an installation, the services come back and the reason is reported. SystemHostCommands: the thread that reads
         // the output of a child hands its failure to the one that waits.
-        assertThat(CodingScan.catchProblems(Set.of("CliExtension.java", "HostUpdateApplyService.java", "InstallWorkflow.java",
-                "McpCheckCommand.java", "SystemHostCommands.java"), "support", TestSources.mainAndTestJavaRoots())).isEmpty();
+        assertThat(CodingScan.catchProblems(Set.of("ProgramStart.java", "OpenCli.java", "HostUpdateApplyService.java", "InstallWorkflow.java",
+                "McpCheckCommand.java", "SystemHostCommands.java"), "support", javaRoots())).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6052")
     @Test
     @DisplayName("ARC-037 string rules: the literal comes first in equals, and no string is compared with ==")
-    void arc037_stringRules() {
-        assertThat(CodingScan.stringProblems(TestSources.mainAndTestJavaRoots())).isEmpty();
+    void arc037_stringRules() throws IOException {
+        assertThat(CodingScan.stringProblems(javaRoots())).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6053")
@@ -172,11 +201,11 @@ class ArchitectureTest {
     @Test
     @DisplayName("TXF-003 (principle 4.4) setup seeds its codes with one call of CommonCodeService.seed (one use case, one transaction), not with one call of addIfAbsent per code")
     void txf003_setupSeedsInOneServiceCall() {
-        noClasses().that().haveFullyQualifiedName("org.veridger.cli.setup.SetupCommand").should()
+        noClasses().that().haveFullyQualifiedName("org.veridger.servertool.setup.SetupCommand").should()
                 .callMethod(CommonCodeService.class, "addIfAbsent", CommonCodeService.CodeCommand.class,
                         OwnerIdentity.class)
                 .check(MAIN);
-        classes().that().haveFullyQualifiedName("org.veridger.cli.setup.SetupCommand").should()
+        classes().that().haveFullyQualifiedName("org.veridger.servertool.setup.SetupCommand").should()
                 .callMethod(CommonCodeService.class, "seed", List.class, OwnerIdentity.class).check(MAIN);
     }
 }

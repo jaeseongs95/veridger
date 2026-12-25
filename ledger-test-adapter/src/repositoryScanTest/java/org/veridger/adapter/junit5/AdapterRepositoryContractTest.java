@@ -86,7 +86,7 @@ class AdapterRepositoryContractTest {
                 "org.veridger.application..",
                 "org.veridger.mcp..",
                 "org.veridger.admin..",
-                "org.veridger.cli..")
+                "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..")
                 .check(adapterClasses);
     }
 

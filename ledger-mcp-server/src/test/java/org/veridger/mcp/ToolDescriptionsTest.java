@@ -681,7 +681,7 @@ class ToolDescriptionsTest {
             assertThat(bundle.getString("param.tc_environment"))
                     .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_ENVIRONMENT));
             assertThat(bundle.getString("param.sync_tests"))
-                    .contains(Integer.toString(org.veridger.application.tests.ingest.TestNames.MAX_BYTES), "UTF-8");
+                    .contains(Integer.toString(org.veridger.testformat.TestNames.MAX_BYTES), "UTF-8");
             assertThat(bundle.getString("param.tc_milestone_ids"))
                     .contains(Integer.toString(org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES));
             assertThat(bundle.getString("param.sync_milestone_ids"))
@@ -699,10 +699,10 @@ class ToolDescriptionsTest {
         int framework = org.veridger.domain.value.TestCaseText.MAX_FRAMEWORK;
         int path = org.veridger.domain.value.TestCaseText.MAX_PATH;
         int tests = org.veridger.application.write.TestSyncOperation.MAX_TESTS;
-        int caseIds = org.veridger.application.tests.ingest.TestNdjsonReader.MAX_CASE_IDS;
+        int caseIds = org.veridger.testformat.TestNdjsonReader.MAX_CASE_IDS;
         int parts = org.veridger.domain.rule.TestCaseResult.MAX_PARTS;
-        int partMessage = org.veridger.application.tests.ingest.ResultMessage.MAX_PART_CHARS;
-        int suite = org.veridger.application.tests.ingest.TestNames.MAX_LABEL;
+        int partMessage = org.veridger.testformat.ResultMessage.MAX_PART_CHARS;
+        int suite = org.veridger.testformat.TestNames.MAX_LABEL;
         int milestones = org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES;
 
         assertThat(en("param.sync_tests")).contains("1.." + tests, "checks, 0.." + caseIds,

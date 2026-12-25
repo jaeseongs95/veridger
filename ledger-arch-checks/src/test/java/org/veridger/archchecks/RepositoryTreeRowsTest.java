@@ -96,7 +96,7 @@ class RepositoryTreeRowsTest {
         List<String> scripts = new ArrayList<>();
         filesUnder(ROOT.resolve("deploy")).forEach(file -> scripts.add(relative(file)));
         filesUnder(ROOT.resolve(".github")).forEach(file -> scripts.add(relative(file)));
-        filesUnder(ROOT.resolve("ledger-cli/src/main/java/org/veridger/cli/deploy")).forEach(file -> scripts.add(relative(file)));
+        filesUnder(ROOT.resolve("ledger-server-tool/src/main/java/org/veridger/servertool/deploy")).forEach(file -> scripts.add(relative(file)));
         scripts.add("gradle.properties");
         scripts.add("gradle/libs.versions.toml");
         filesUnder(ROOT).stream().map(RepositoryTreeRowsTest::relative).filter(name -> name.endsWith(".kts"))
@@ -111,7 +111,7 @@ class RepositoryTreeRowsTest {
 
         assertThat(ONE_X_FILES).allSatisfy(file -> assertThat(ROOT.resolve(file)).doesNotExist());
         assertThat(scripts).as("the scan found the scripts, the unit texts and the build files").contains("deploy/install.sh",
-                "deploy/install.cmd", "build.gradle.kts", "ledger-cli/src/main/java/org/veridger/cli/deploy/SystemdUnits.java");
+                "deploy/install.cmd", "build.gradle.kts", "ledger-server-tool/src/main/java/org/veridger/servertool/deploy/SystemdUnits.java");
         assertThat(problems).isEmpty();
     }
 

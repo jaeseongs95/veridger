@@ -432,8 +432,8 @@ without HTTPS.
 ### First setup
 
 The installers call `setup`, and you run it yourself after an upgrade or against a database that you prepared by hand. A new ledger
-has to start with some data, so `ledger-cli` carries a seed bundle: the text files `src/seed/issue-categories.tsv` and
-`src/seed/install-defaults.properties` of the module `ledger-cli`, which the build packs into `ledger-cli.jar` as they are.
+has to start with some data, so `ledger-cli` carries a seed bundle: the text files `issue-categories.tsv` and
+`install-defaults.properties` in `ledger-seed/src/main/resources/org/veridger/seed`, which the build packs into `ledger-cli.jar` as they are.
 `ledger-cli` reads them from its class path when a command first needs them and checks every line; a missing file or a bad line stops
 the command with `SEED_UNAVAILABLE` before the database is touched. The seed holds the 14 default issue categories (code, Korean and
 English name and description) and the defaults of an installation (the instance name and the two ports); it holds no secret. Reading
@@ -455,7 +455,7 @@ order:
 4. It compares the seed with the database by the number of codes and by their SHA-256 digest, and prints the report. Running `setup`
    again changes nothing and prints the same report; a code of yours that differs from the seed is counted as changed and is kept.
 
-The defaults of an installation are written in one place, `src/seed/install-defaults.properties` of the seed bundle. `render-deploy` and `prepare-host` take the name
+The defaults of an installation are written in one place, `install-defaults.properties` of the seed bundle. `render-deploy` and `prepare-host` take the name
 and the ports from it when an option is not given, and the installers ask for them with `install-default <name>` (`instance-name`,
 `mcp-port` or `admin-port`), so no script holds a second copy.
 
