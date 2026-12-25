@@ -6,7 +6,6 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
@@ -98,11 +97,6 @@ public class Seeds {
     /** Saves a draft of a set as the owner whose page shows the drafts as they are now. */
     public DraftItemView stageDraft(String setCode, DraftInput input) {
         return drafts.saveDraftAsOwner(setCode, input, shownDraftRev(setCode), TestOwners.OWNER);
-    }
-
-    /** Discards a draft of a set as the owner whose page shows the drafts as they are now. */
-    public void discardDraft(String setCode, String ruleId) {
-        drafts.deleteDraftAsOwner(setCode, ruleId, shownDraftRev(setCode), TestOwners.OWNER);
     }
 
     /** Moves the clock on by a second, so rows made one after the other have different times. */

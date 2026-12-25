@@ -53,6 +53,24 @@ public final class DriverDataSources {
         RegisteredDriverDataSource connections = new RegisteredDriverDataSource(registered.driver(), properties.url(),
                 properties.username(), properties.password(), schema);
         requireConnection(connections);
+        // principle 3.9: the one place that makes the pool; only @Bean methods call this factory (the one of
+        // LedgerDataSourceConfiguration, and the one of a command line tool that has a second data source), and the
+        // container closes what they return (destroyMethod = "close")
+        HikariDataSource pool = new HikariDataSource(poolOf(connections, properties));
+        boolean ready = false;
+        try {
+            requireConfiguredProduct(pool, properties.url());
+            ready = true;
+            return pool;
+        } finally {
+            if (!ready) {
+                pool.close();
+            }
+        }
+    }
+
+    /** The settings of the pool of the ledger. */
+    private static HikariConfig poolOf(DataSource connections, LedgerJdbcProperties properties) {
         HikariConfig config = new HikariConfig();
         config.setPoolName("ledger");
         config.setDataSource(connections);
@@ -68,20 +86,7 @@ public final class DriverDataSources {
         // nothing is written but in a transaction: a write that has none is rolled back when its connection returns to the pool,
         // and is not committed statement by statement
         config.setAutoCommit(false);
-        // principle 3.9: the one place that makes the pool; only @Bean methods call this factory (the one of
-        // LedgerDataSourceConfiguration, and the one of a command line tool that has a second data source), and the
-        // container closes what they return (destroyMethod = "close")
-        HikariDataSource pool = new HikariDataSource(config);
-        boolean ready = false;
-        try {
-            requireConfiguredProduct(pool, properties.url());
-            ready = true;
-            return pool;
-        } finally {
-            if (!ready) {
-                pool.close();
-            }
-        }
+        return config;
     }
 
     /**

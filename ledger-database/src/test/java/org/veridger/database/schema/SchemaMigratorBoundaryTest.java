@@ -81,7 +81,6 @@ class SchemaMigratorBoundaryTest {
     @DisplayName("a data check that refuses the file inside its attempt reaches the caller as SCHEMA_DATA_CONFLICT and records no attempt; a data check that fails with a database error is a failed attempt")
     void aDataCheckRefusalRecordsNoAttemptAndADataCheckErrorIsAFailedAttempt(@TempDir Path dir) throws IOException {
         writeV1(dir);
-        Sha256 digest = Sha256.ofText(V1_SQL);
         InfrastructureException conflict = new InfrastructureException(InfrastructureCode.SCHEMA_DATA_CONFLICT,
                 List.of("1", "V1__unit.sql", "some.check=2", "2"));
         SchemaHistoryRepository refusedRepo = mock(SchemaHistoryRepository.class);

@@ -107,11 +107,6 @@ public final class Scenario {
         return bean(WorkRuleDraftService.class).saveDraftAsOwner(setCode, input, shownDraftRev(setCode), TestOwners.OWNER);
     }
 
-    /** Discards a draft of a set as the owner whose page shows the drafts as they are now. */
-    public void discardDraft(String setCode, String ruleId) {
-        bean(WorkRuleDraftService.class).deleteDraftAsOwner(setCode, ruleId, shownDraftRev(setCode), TestOwners.OWNER);
-    }
-
     public Scenario anotherProject() {
         return new Scenario(context);
     }

@@ -25,7 +25,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
-import org.veridger.testplatform.database.TestSql;
 
 @VeridgerKind("INT")
 class TestDatabasesTest {

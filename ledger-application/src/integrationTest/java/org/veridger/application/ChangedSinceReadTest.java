@@ -192,7 +192,7 @@ class ChangedSinceReadTest {
         String none = Shown.of((Object) null);
         aliases.grant(new GrantCommand(author, s.projectId(), List.of("issue_create"), "2099-01-01T00:00:00Z", "kept"), "First name",
                 none, TestOwners.OWNER);
-        List<Map<String, Object>> grants = grants(s, author);
+        List<Map<String, @Nullable Object>> grants = grants(s, author);
         long audited = auditRows(s);
 
         Expect.refused(() -> aliases.grant(new GrantCommand(author, s.projectId(), List.of("issue_create", "task_create"), null,
@@ -383,7 +383,7 @@ class ChangedSinceReadTest {
         return s.bean(SessionAliasService.class).sessionsFor(List.of(author)).getLast().alias();
     }
 
-    private static List<Map<String, Object>> grants(Scenario s, String author) {
+    private static List<Map<String, @Nullable Object>> grants(Scenario s, String author) {
         return s.ctx().jdbc().sql("SELECT id, project_id, grant_scope, expires_at, note, revoked_at FROM session_grant "
                 + "WHERE author_id = :author ORDER BY id").param("author", author).query().listOfRows();
     }

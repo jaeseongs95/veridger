@@ -69,8 +69,8 @@ class TestCaseMigrationTest {
                 "case", caseId, null, null, null, null)).testCase());
     }
 
-    private static TestReadService.View view(Scenario s, String view, @Nullable String id) {
-        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, view, id, null,
+    private static TestReadService.View scopeOf(Scenario s, String task) {
+        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, "scope", task, null,
                 null, null, null));
     }
 
@@ -143,9 +143,9 @@ class TestCaseMigrationTest {
         assertThat(s.bean(TestCaseRepository.class).aliasesOf(s.projectId(), List.of(old)))
                 .containsExactly(Map.entry(old, renumbered));
 
-        assertThat(Objects.requireNonNull(view(s, "scope", task).scope()).selectors())
+        assertThat(Objects.requireNonNull(scopeOf(s, task).scope()).selectors())
                 .extracting(TestReadService.SelectorRow::pattern).containsExactly(renumbered, other);
-        assertThat(view(s, "scope", task).gaps()).extracting(TestReadService.GapRow::caseId)
+        assertThat(scopeOf(s, task).gaps()).extracting(TestReadService.GapRow::caseId)
                 .containsExactlyInAnyOrder(renumbered, other);
         assertThat(history(s, HistoryEntity.TEST_CASE, old)).extracting(HistoryEntry::op)
                 .endsWith(HistoryOp.EDIT, HistoryOp.UNLINK, HistoryOp.UNLINK);

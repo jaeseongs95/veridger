@@ -17,8 +17,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
 import org.veridger.database.repository.SchemaHistoryRepository;
-import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
-import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;

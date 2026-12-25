@@ -50,12 +50,6 @@ public final class Ledger {
         return attachmentOf(scenario.bean(TransactionTemplate.class), scenario.bean(AttachmentRepository.class), author);
     }
 
-    /** The same for a test that has no project of its own. */
-    public static String attachmentOf(ApplicationContext context, String author) {
-        return attachmentOf(context.getBean(TransactionTemplate.class), context.getBean(AttachmentRepository.class),
-                author);
-    }
-
     private static String attachmentOf(TransactionTemplate transaction, AttachmentRepository attachments, String author) {
         String id = UUID.randomUUID().toString();
         Attachment row = new Attachment(id, AuthorId.of(author), Instant.parse("2026-11-05T09:00:00Z"));
@@ -76,19 +70,6 @@ public final class Ledger {
     private static long receipts(TestSql jdbc, String operationKey) {
         return jdbc.sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?")
                 .param(operationKey).query(Long.class).single();
-    }
-
-    /** How many write receipts this author holds under exactly this operation key (the key is per author: 0 or 1). */
-    public static long receipts(Scenario scenario, String author, String operationKey) {
-        return scenario.bean(TestSql.class)
-                .sql("SELECT COUNT(*) FROM request_receipt WHERE author_id = ? AND operation_key = ?")
-                .param(author).param(operationKey).query(Long.class).single();
-    }
-
-    /** The operations ({@code SAVE}, {@code BATCH}, ...) of the receipts that hold exactly this operation key, in any order. */
-    public static List<String> receiptOperations(Scenario scenario, String operationKey) {
-        return scenario.bean(TestSql.class).sql("SELECT operation FROM request_receipt WHERE operation_key = ?")
-                .param(operationKey).query((row, _) -> row.getString("operation")).list();
     }
 
     /**
