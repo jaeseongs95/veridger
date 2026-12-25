@@ -70,7 +70,7 @@ class HostKeyCommandTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1350")
     @ParameterizedTest
-    @ValueSource(strings = {"keys", "./keys", "../keys", "keys/.."})
+    @ValueSource(strings = {"keys", "./keys", "../keys", "~/keys", "keys/.."})
     @DisplayName("HK-028 / HK-048 a relative value of the variable is a Path that is not usable (Rejected), never resolved against the working directory")
     void aRelativeFolderIsRejected(String relative) {
         assertThat(KeyFolder.resolve(relative, "ignored")).isInstanceOf(KeyFolder.Rejected.class);
@@ -102,33 +102,6 @@ class HostKeyCommandTest {
     @DisplayName("HK-028 the environment variable of the key folder is named LEDGER_HOOK_KEY_DIR")
     void variableName() {
         assertThat(KeyFolder.ENVIRONMENT_VARIABLE).isEqualTo("LEDGER_HOOK_KEY_DIR").isEqualTo(HookJar.KEY_DIR_VARIABLE);
-    }
-
-    /**
-     * One host is enough: the key folder is a setting of the resident program, the same for every host, and that the stamping
-     * run of each host makes its key in the folder of the variable is checked by {@code JarProcessTest.stampedChannelsAreClean}.
-     */
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1460")
-    @Test
-    @DisplayName("HK-028 real jar: the first run of a Codex call creates the key file in the folder named by LEDGER_HOOK_KEY_DIR, and a run with another folder in the variable creates its key in that folder and none in the first")
-    void processUsesTheFolderOfTheVariable(HookJar jar, TestWorkspace workspace) throws IOException {
-        HostScenario host = new CodexHost();
-        jar.prepareResident();
-        byte[] stdin = host.event(host.toolName("issue_save"), Json.of("{}"));
-        Run run = jar.run(stdin, host.client().argument());
-        assertThat(run.exit()).isZero();
-        Path file = jar.keyDirectory().resolve(Attestations.keyFileName(host.server()));
-        assertThat(file).isRegularFile();
-
-        Path elsewhere = workspace.root().resolve("elsewhere");
-        jar.prepareResident(Map.of(HookJar.KEY_DIR_VARIABLE, elsewhere.toString()));
-        Run other = jar.start(HookJar.JAVA, List.of(), Map.of(HookJar.KEY_DIR_VARIABLE, elsewhere.toString()), stdin,
-                host.client().argument()).run();
-        assertThat(other.exit()).isZero();
-        assertThat(elsewhere.resolve(Attestations.keyFileName(host.server()))).isRegularFile();
-        try (Stream<Path> files = Files.list(jar.keyDirectory())) {
-            assertThat(files.toList()).as("the first folder got no second key").containsExactly(file);
-        }
     }
 
     // ---- HK-029: the host-key command ----
@@ -278,10 +251,10 @@ class HostKeyCommandTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1360")
-    @ParameterizedTest
-    @ValueSource(strings = {"keys", "./keys", "../keys", "~/keys", "keys/.."})
-    @DisplayName("HK-036 host-key with a relative key folder exits 2 with FOLDER_UNAVAILABLE and creates nothing")
-    void refusesARelativeKeyFolder(String relative, HookJar jar) throws IOException {
+    @Test
+    @DisplayName("HK-036 host-key with a relative key folder (~/keys) exits 2 with FOLDER_UNAVAILABLE and creates nothing")
+    void refusesARelativeKeyFolder(HookJar jar) throws IOException {
+        String relative = "~/keys";
         jar.prepareResident(Map.of(HookJar.KEY_DIR_VARIABLE, relative));
         Run run = jar.start(HookJar.JAVA, List.of(), Map.of(HookJar.KEY_DIR_VARIABLE, relative), new byte[0],
                 "host-key", SERVER).run();

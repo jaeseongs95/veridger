@@ -51,32 +51,6 @@ class ResidentRuntimeBoundaryTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2381")
-    @Test
-    @DisplayName("Concurrent install race where atomic move fails after another client placed the copy returns the existing copy and deletes the temporary file")
-    void installRaceReturnsCopyPlacedByConcurrentClient() throws IOException {
-        Path sourceDir = Files.createDirectories(home.resolve("plugin"));
-        Path sourceJar = sourceDir.resolve(ResidentJar.FILE_NAME);
-        Files.writeString(sourceJar, "resident-jar-payload", StandardCharsets.UTF_8);
-
-        OwnerOnlyFilesErrorTest.FaultConfig faults = new OwnerOnlyFilesErrorTest.FaultConfig();
-        faults.simulateConcurrentMoveRace = true;
-        OwnerOnlyFilesErrorTest.FaultFileSystem fs = new OwnerOnlyFilesErrorTest.FaultFileSystem(
-                FileSystems.getDefault(), faults);
-        OwnerOnlyFiles files = new OwnerOnlyFiles(new FileProtection.Unprotected());
-        ResidentRuntime runtime = new ResidentRuntime(fs.wrap(home), files);
-
-        Path installed = runtime.install(new ResidentJar(sourceJar, "build-raced"));
-        Path realBuildFolder = home.resolve(".veridger").resolve("resident-runtime").resolve("build-raced");
-        Path realCopy = realBuildFolder.resolve(ResidentJar.FILE_NAME);
-
-        assertThat(installed.toString()).isEqualTo(realCopy.toString());
-        assertThat(realCopy).hasContent("resident-jar-payload");
-        try (Stream<Path> entries = Files.list(realBuildFolder)) {
-            assertThat(entries).containsExactly(realCopy);
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2382")
     @Test
     @DisplayName("pruneOtherBuilds counts and retains build directories that cannot be removed while deleting removable old builds")
@@ -178,7 +152,9 @@ class ResidentRuntimeBoundaryTest {
         Path installed = new ResidentRuntime(racing.wrap(home), files).install(new ResidentJar(sourceJar, "build-raced"));
         assertThat(FaultFileSystem.real(installed)).isEqualTo(copy);
         assertThat(copy).hasContent("of the other client");
-        assertThat(folder).isDirectoryNotContaining("glob:**.tmp-*");
+        try (Stream<Path> entries = Files.list(folder)) {
+            assertThat(entries).as("the partial file is gone").containsExactly(copy);
+        }
 
         FaultFileSystem failing = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.MOVE, _ -> true)
                 .failing(Operation.DELETE, _ -> true);

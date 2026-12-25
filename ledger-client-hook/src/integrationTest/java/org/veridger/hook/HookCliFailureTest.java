@@ -62,13 +62,14 @@ class HookCliFailureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9353")
     @Test
-    @DisplayName("HK-057 a stdin that cannot be read is exit 2 with nothing on stdout, and no key is created")
+    @DisplayName("HK-057 a stdin that cannot be read is exit 2 with nothing on stdout and on stderr (the failure is logged, not printed), and no key is created")
     void unreadableStdinIsExit2(@TempDir Path temp) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         int exit = cli(temp.resolve("keys")).run(new String[] {"claude"}, new BrokenInput(), out, err);
         assertThat(exit).isEqualTo(2);
         assertThat(out.size()).isZero();
+        assertThat(err.size()).isZero();
         assertThat(temp.resolve("keys")).doesNotExist();
     }
 

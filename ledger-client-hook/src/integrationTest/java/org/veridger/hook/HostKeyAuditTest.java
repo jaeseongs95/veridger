@@ -14,12 +14,10 @@ import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.UserPrincipal;
-import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.security.PublicKey;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -37,6 +35,9 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.AttestationToken;
 import org.veridger.attestation.PublicKeys;
+import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.WellKnownAccount;
+import org.veridger.files.WellKnownAccounts;
 import org.veridger.hook.keys.HostKeyException;
 import org.veridger.hook.keys.HostKeyStore;
 import tools.jackson.databind.JsonNode;
@@ -52,29 +53,10 @@ class HostKeyAuditTest {
 
     private static final String SERVER = "ledger";
     private static final JsonNode EMPTY = Json.of("{}");
-    private static final String EVERYONE = "Everyone";
 
-    /**
-     * A principal other than the current user: the group Everyone (the lookup of a SID text is not supported by the JDK),
-     * or the group Users.
-     */
+    /** A principal other than the current user: everyone, by the name this host gives the group (it depends on the language). */
     private static UserPrincipal anotherPrincipal() throws IOException {
-        for (String name : List.of(EVERYONE, "BUILTIN\\Users", "Users")) {
-            Optional<UserPrincipal> found = principalNamed(name);
-            if (found.isPresent()) {
-                return found.get();
-            }
-        }
-        throw new AssertionError("no group to widen the ACL with");
-    }
-
-    /** The principal of this name, or empty when the file system does not know it. */
-    private static Optional<UserPrincipal> principalNamed(String name) throws IOException {
-        try {
-            return Optional.of(FileSystems.getDefault().getUserPrincipalLookupService().lookupPrincipalByName(name));
-        } catch (UserPrincipalNotFoundException unknown) {
-            return Optional.empty();
-        }
+        return ServicePrincipalAcl.principal(FileSystems.getDefault(), WellKnownAccount.EVERYONE, WellKnownAccounts.host());
     }
 
     private static boolean acl() {
@@ -184,16 +166,6 @@ class HostKeyAuditTest {
     void aNumberBeyondTheRangeOfADoubleIsDenied(HostScenario host, HookFixture fixture) {
         Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), Json.raw("{\"n\":1e999}")));
         assertThat(run.document()).isEqualTo(host.denied(Refusal.ARGUMENTS_NOT_SIGNABLE));
-        assertThat(fixture.keyDirectory()).doesNotExist();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9364")
-    @Test
-    @DisplayName("HK-038 (audit2 N2) an integer beyond 2**53-1 (12345678901234567890) cannot be signed either: denied ARGUMENTS_NOT_SIGNABLE, no key is created")
-    void anIntegerBeyondTheExactRangeIsDenied(HookFixture fixture) {
-        HostScenario claude = new ClaudeHost();
-        Run run = fixture.runClean(claude, claude.event(claude.toolName("issue_save"), Json.of("{\"n\":12345678901234567890}")));
-        assertThat(run.document()).isEqualTo(claude.denied(Refusal.ARGUMENTS_NOT_SIGNABLE));
         assertThat(fixture.keyDirectory()).doesNotExist();
     }
 

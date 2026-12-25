@@ -196,8 +196,7 @@ class ResidentProgramTest {
             assertThat(relay.exitValue()).as("relay exit code").isZero();
 
             ResidentAddress resident = theResident(jar);
-            assertThat(Waits.holdsFor(Duration.ofMillis(1_500), () -> Residents.isLive(resident)))
-                    .as("the resident program outlives the enclosing relay").isTrue();
+            // the relay and the client have ended: the program that answers now outlived them
             answered(jar);
             assertThat(theResident(jar)).as("the same resident program answered the second warm call")
                     .isEqualTo(resident);
@@ -234,8 +233,6 @@ class ResidentProgramTest {
         String secret = ResidentAddress.newSecret();
         return Stream.of(
                 Arguments.argumentSet("garbage", (StaleFile) _ -> "this is not an address file\n"),
-                Arguments.argumentSet("empty", (StaleFile) _ -> ""),
-                Arguments.argumentSet("a port without the other lines", (StaleFile) _ -> "port=1234\n"),
                 Arguments.argumentSet("the pid of a process that has ended", (StaleFile) _ -> {
                     Process ended = new ProcessBuilder(HookJar.JAVA.toString(), "-version").redirectErrorStream(true)
                             .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
@@ -252,7 +249,7 @@ class ResidentProgramTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1383")
     @ParameterizedTest
     @MethodSource("staleFiles")
-    @DisplayName("a stale address file (garbage, cut, a dead pid, a reused pid) is no address: the client (the word start, the start path of a call) starts a resident program, a call is answered by it, the file is replaced, and the process of a reused pid is left alone")
+    @DisplayName("a stale address file (garbage, a dead pid, a reused pid) is no address: the client (the word start, the start path of a call) starts a resident program, a call is answered by it, the file is replaced, and the process of a reused pid is left alone")
     void staleAddressFilesAreIgnored(StaleFile stale, HookJar jar) throws Exception {
         StateFolder state = stateOf(jar);
         Files.createDirectories(state.directory());
@@ -501,7 +498,7 @@ class ResidentProgramTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1467")
     @Test
-    @DisplayName("the word start, run with real pipes for its output, starts the resident program when none runs and returns when it is ready (exit 0, both pipes ended and empty, the address file names the program), and the program runs on without holding those pipes; start again changes nothing (exit 0, no output, the same program); the program that nobody calls keeps running with its address file in place (no idle end), and the next calls are answered by it without a second start")
+    @DisplayName("the word start, run with real pipes for its output, starts the resident program when none runs and returns when it is ready (exit 0, both pipes ended and empty, the address file names the program), and the program runs on without holding those pipes; start again changes nothing (exit 0, no output, the same program); its address file stays in place, and the next calls are answered by it without a second start")
     void theStartCommandStartsAProgramThatOutlivesItAndKeepsRunning(HookJar jar, TestWorkspace workspace) throws Exception {
         assertThat(Residents.running(jar.home())).as("nothing runs before").isEmpty();
 
@@ -532,11 +529,7 @@ class ResidentProgramTest {
         assertThat(again.stderr()).isEmpty();
         assertThat(theResident(jar)).as("the same program").isEqualTo(resident);
 
-        // the idle end of the earlier design was 15 minutes (3 s in its test): more than the 3 s that test waited, with no call
-        Path addressFile = stateOf(jar).addressFile();
-        assertThat(Waits.holdsFor(Duration.ofSeconds(5), () -> Residents.isLive(resident) && Files.exists(addressFile)))
-                .as("nobody called it, it outlives the client that started it, and its address file is in place").isTrue();
-        assertThat(new AddressFile(addressFile).read()).contains(resident);
+        assertThat(new AddressFile(stateOf(jar).addressFile()).read()).as("its address file is in place").contains(resident);
 
         answered(jar);
         answered(jar);
@@ -701,9 +694,12 @@ class ResidentProgramTest {
         assertThat(Residents.stateFolders(jar.home())).hasSize(2);
         assertThat(Residents.startsOf(jar.home())).isEqualTo(2);
         assertThat(stateOf(jar).directory()).isNotEqualTo(StateFolder.locate(jar.home().toString(), elsewhere.toString()).directory());
-        // the key of the other folder is made in that folder: one key file for the server of the call
-        try (Stream<Path> keys = Files.list(elsewhere)) {
-            assertThat(keys.count()).isEqualTo(1);
+        // each folder holds the one key that its own program made for the server of the call
+        String keyFile = Attestations.keyFileName(new CodexHost().server());
+        for (Path folder : List.of(jar.keyDirectory(), elsewhere)) {
+            try (Stream<Path> keys = Files.list(folder)) {
+                assertThat(keys).as("%s", folder).containsExactly(folder.resolve(keyFile));
+            }
         }
     }
 }

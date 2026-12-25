@@ -175,7 +175,9 @@ class HookInstallWorkflowTest {
         int jarBytes = 32 * 1024 * 1024;
         Path jarsDir = seedJars(true);
         for (String jar : List.of("ledger-client-hook.jar", "ledger-hook-resident.jar", "ledger-cli.jar")) {
-            Files.write(jarsDir.resolve(jar), new byte[jarBytes]);
+            try (RandomAccessFile large = new RandomAccessFile(jarsDir.resolve(jar).toFile(), "rw")) {
+                large.setLength(jarBytes);
+            }
         }
         HookInstallEnvironment env = quietEnvironment();
         HookInstallOptions options = HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=claude"));

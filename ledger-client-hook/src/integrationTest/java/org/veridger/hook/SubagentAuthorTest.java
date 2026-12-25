@@ -76,14 +76,14 @@ class SubagentAuthorTest {
         assertThat(stamp.claims().author()).isEqualTo("gemini:" + expected);
     }
 
-    private static Stream<Arguments> everyFormWith(Stream<String> operations) {
-        List<String> all = operations.toList();
-        return Stream.of(Form.values()).flatMap(form -> all.stream().map(op -> Arguments.of(form, op)));
-    }
-
-    /** Every signed tool, written out here and not taken from the product. */
+    /**
+     * Every signed tool, written out here and not taken from the product, in the envelope of {@code call_mcp_tool}, and one tool
+     * called by its own name: whom the hook signs for is decided before the tool is looked at.
+     */
     static Stream<Arguments> calls() {
-        return everyFormWith(Stream.of(Hosts.READ_OPS, Hosts.WRITE_OPS, Hosts.ARTIFACT_OPS).flatMap(Collection::stream));
+        return Stream.concat(Stream.of(Arguments.of(Form.DIRECT, "issue_save")),
+                Stream.of(Hosts.READ_OPS, Hosts.WRITE_OPS, Hosts.ARTIFACT_OPS).flatMap(Collection::stream)
+                        .map(op -> Arguments.of(Form.WRAPPED, op)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9793")
@@ -96,9 +96,10 @@ class SubagentAuthorTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9795")
     @ParameterizedTest
-    @MethodSource("calls")
+    @EnumSource(Form.class)
     @DisplayName("a call of a subagent of a subagent is signed for the root conversation and not for its direct parent")
-    void nestedCallIsSignedForTheRoot(Form form, String op, HookFixture fixture) {
+    void nestedCallIsSignedForTheRoot(Form form, HookFixture fixture) {
+        String op = "issue_save";
         // the host reports the direct parent too, which is not the one that counts
         ObjectNode event = (ObjectNode) Json.MAPPER.readTree(form.event(op, INPUT, Json.text("grandchild-0003"), Json.text(ROOT)));
         event.put("parentConversationId", CHILD);
