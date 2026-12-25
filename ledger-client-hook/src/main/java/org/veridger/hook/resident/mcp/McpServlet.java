@@ -119,7 +119,7 @@ final class McpServlet extends HttpServlet implements ApplicationListener<Contex
             return;
         }
         if (lists && answer.getStatusCode().is2xxSuccessful()) {
-            passList(answer, response);
+            passList(answer, message, response);
         } else {
             pass(HttpMethod.GET.matches(request.getMethod()), answer, response);
         }
@@ -152,14 +152,20 @@ final class McpServlet extends HttpServlet implements ApplicationListener<Contex
     }
 
     /** Hands on the list of the tools with the ones of this program in it. */
-    private void passList(ClientHttpResponse answer, HttpServletResponse response) throws IOException {
+    private void passList(ClientHttpResponse answer, byte[] message, HttpServletResponse response) throws IOException {
         HttpHeaders headers = ServerCalls.passedOn(answer.getHeaders());
         headers.remove(HttpHeaders.CONTENT_LENGTH);
         begin(answer, headers, response);
         try (InputStream in = answer.getBody()) {
             fileToolList.copy(headers.getContentType(), in, response.getOutputStream());
         } catch (IOException broken) {
-            throw new ClientAbortException(broken);
+            if (response.isCommitted()) {
+                throw new ClientAbortException(broken);
+            }
+            // the agent has got nothing yet, so it can still be told why
+            LOG.warn("the list of the tools broke off: {}", broken.toString());
+            response.reset();
+            failures.answer(McpFailures.Kind.SERVER_ANSWER_LOST, message, response);
         }
     }
 

@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.springframework.boot.tomcat.TomcatWebServer;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.Http2;
 import org.springframework.boot.web.server.WebServer;
@@ -87,6 +88,11 @@ final class FakeServer implements AutoCloseable {
     void answers(Answer next) {
         received.clear();
         answer = next;
+    }
+
+    /** Ends the answers that are on their way, but takes no connection any more. */
+    void takesNoMoreConnections() {
+        ((TomcatWebServer) server).getTomcat().getConnector().getProtocolHandler().closeServerSocketGraceful();
     }
 
     List<Received> received() {

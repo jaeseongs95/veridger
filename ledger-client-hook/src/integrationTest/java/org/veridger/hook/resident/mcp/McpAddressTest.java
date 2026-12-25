@@ -31,12 +31,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.hook.HookBeans;
 import org.veridger.hook.resident.mcp.RunningProgram.Agent;
 import org.veridger.hookclient.ResidentAddress;
 import tools.jackson.databind.JsonNode;
@@ -45,6 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** The MCP address of the agents: what reaches the server, what comes back, and who is let in. */
 @VeridgerKind("INT")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ResourceLock(HookBeans.LOGGING_OF_THE_JVM)
 class McpAddressTest {
 
     private static final String TOKEN = "the-token-of-the-server";
@@ -131,7 +134,9 @@ class McpAddressTest {
         assertThat(server.received().getFirst().protocol()).as("the server was asked over HTTP/2").isEqualTo("HTTP/2.0");
         assertThat(server.received().getFirst().method()).isEqualTo("DELETE");
         assertThat(answer.statusCode()).isEqualTo(204);
-        assertThat(answer.headers().map().keySet()).noneMatch(name -> name.startsWith(":"));
+        // the HTTP client of Java leaves such a line out without a word, other clients refuse the answer
+        assertThat(rawAnswer("DELETE /mcp", List.of("Host: 127.0.0.1", "Authorization: Bearer " + agent.secret())))
+                .doesNotContain("\r\n:");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10155")
@@ -156,10 +161,13 @@ class McpAddressTest {
     @Test
     @DisplayName("each event of a stream reaches the agent when the server sends it, not when the stream ends")
     void anEventComesWhenItIsSent() throws Exception {
+        CountDownLatch begun = new CountDownLatch(1);
         CountDownLatch firstArrived = new CountDownLatch(1);
         server.answers((_, response) -> {
             response.setContentType("text/event-stream");
             OutputStream out = response.getOutputStream();
+            response.flushBuffer();
+            await(begun);
             out.write("data: 1\n\n".getBytes(StandardCharsets.UTF_8));
             out.flush();
             await(firstArrived);
@@ -168,6 +176,7 @@ class McpAddressTest {
 
         HttpResponse<InputStream> answer = http.send(agent.request().GET().build(), BodyHandlers.ofInputStream());
 
+        begun.countDown();
         try (InputStream events = answer.body()) {
             assertThat(events.readNBytes(9)).asString(StandardCharsets.UTF_8).isEqualTo("data: 1\n\n");
             firstArrived.countDown();
@@ -328,14 +337,17 @@ class McpAddressTest {
 
     /** The status of a request without a body and with exactly these headers, at the port of the agents. */
     private int raw(String request, List<String> headers) throws IOException {
+        return Integer.parseInt(rawAnswer(request, headers).split(" ", 3)[1]);
+    }
+
+    private String rawAnswer(String request, List<String> headers) throws IOException {
         try (Socket socket = new Socket("127.0.0.1", agent.url().getPort())) {
             socket.setSoTimeout((int) RunningProgram.HANGS.toMillis());
             String text = request + " HTTP/1.1\r\n" + String.join("\r\n", headers)
                     + (headers.stream().anyMatch(header -> header.startsWith("Connection:")) ? "" : "\r\nConnection: close")
                     + "\r\nContent-Length: 0\r\n\r\n";
             socket.getOutputStream().write(text.getBytes(StandardCharsets.UTF_8));
-            String answer = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            return Integer.parseInt(answer.split(" ", 3)[1]);
+            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 

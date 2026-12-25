@@ -596,6 +596,29 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10177")
+    @Test
+    @DisplayName("a file of a bundle that changes while it is being sent is refused as well")
+    void aFileOfABundleThatChangesWhileItIsSentIsRefused(OpenCli program) throws Exception {
+        byte[] content = "same length, one chunk".getBytes(StandardCharsets.UTF_8);
+        Path rewritten = write("rewritten.bin", content);
+        Path list = Files.writeString(tmp.resolve("one.txt"), "rewritten.bin");
+        FakeServer fake = new FakeServer();
+        fake.stage(TICKET_A, "rewritten.bin", content);
+        fake.override = request -> {
+            if ("POST".equals(request.method())) {
+                rewrite(rewritten, "SAME LENGTH, ONE CHUNK".getBytes(StandardCharsets.UTF_8));
+            }
+            return null;
+        };
+
+        try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
+            assertThat(run(program, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
+                    "--staging=" + staging(fake), "--url=" + server.url()).code())
+                    .contains(ClientErrorCode.ATTACHMENTS_FILE_INVALID);
+        }
+    }
+
     private static void truncate(Path file) {
         try (var channel = java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.WRITE)) {
             channel.truncate(TransferLimits.CHUNK_BYTES);
