@@ -5,19 +5,15 @@ package org.veridger.hook;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.AntigravityHost.Envelope;
@@ -76,22 +72,12 @@ class SubagentAuthorTest {
         assertThat(stamp.claims().author()).isEqualTo("gemini:" + expected);
     }
 
-    /**
-     * Every signed tool, written out here and not taken from the product, in the envelope of {@code call_mcp_tool}, and one tool
-     * called by its own name: whom the hook signs for is decided before the tool is looked at.
-     */
-    static Stream<Arguments> calls() {
-        return Stream.concat(Stream.of(Arguments.of(Form.DIRECT, "issue_save")),
-                Stream.of(Hosts.READ_OPS, Hosts.WRITE_OPS, Hosts.ARTIFACT_OPS).flatMap(Collection::stream)
-                        .map(op -> Arguments.of(Form.WRAPPED, op)));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9793")
     @ParameterizedTest
-    @MethodSource("calls")
-    @DisplayName("every call of a subagent, a read, a write, a review or an upload, is signed for the root conversation")
-    void aCallIsSignedForTheRoot(Form form, String op, HookFixture fixture) {
-        assertSignedFor(fixture, form, op, INPUT, Json.text(ROOT), ROOT);
+    @EnumSource(Form.class)
+    @DisplayName("a call of a subagent is signed for the root conversation")
+    void aCallIsSignedForTheRoot(Form form, HookFixture fixture) {
+        assertSignedFor(fixture, form, "issue_save", INPUT, Json.text(ROOT), ROOT);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9795")

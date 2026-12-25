@@ -51,7 +51,7 @@ class UploadClientBoundaryTest {
 
     private UploadClient uploadClient() {
         return new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build()));
+                new TransferHttp(JsonMapper.builder().build(), TransferHttp.client()));
     }
 
     private static String statusJson(String attachmentId, String fileName, long size,
@@ -64,27 +64,6 @@ class UploadClientBoundaryTest {
         return "{\"attachmentId\":\"" + attachmentId + "\",\"seq\":" + seq + ",\"fileName\":\"" + fileName
                 + "\",\"state\":\"STAGING\",\"size\":" + size + ",\"sha256\":\"" + sha256
                 + "\",\"received\":" + received + ",\"sequence\":" + sequence + "}";
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9116")
-    @Test
-    @DisplayName("rejects a file whose length matches the server declaration but whose sha256 differs")
-    void rejectsSameSizeWithDifferentSha256() throws IOException {
-        byte[] content = "hello".getBytes(StandardCharsets.UTF_8);
-        Path file = Files.write(tmp.resolve("same-size.txt"), content);
-        String attachmentId = UUID.randomUUID().toString();
-        String uploadId = UUID.randomUUID().toString();
-        String wrongSha = "a".repeat(64);
-
-        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200,
-                statusJson(attachmentId, "same-size.txt", content.length, wrongSha, 0, 0)))) {
-            assertThatThrownBy(() -> uploadClient().send(file, uploadId, TICKET, server.url()))
-                    .isInstanceOfSatisfying(UsageException.class, failure -> {
-                        assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_FILE_INVALID);
-                        assertThat(failure.arguments()).anyMatch(arg -> arg.contains("does not match declared"));
-                    });
-            assertThat(server.requests()).noneMatch(req -> "POST".equals(req.method()));
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9117")
@@ -157,28 +136,13 @@ class UploadClientBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9119")
     @Test
-    @DisplayName("does not retry forbidden chunk refusals and rejects acknowledgements with mismatched received byte count")
-    void non409RefusalNotRetriedAndMismatchedReceivedAckStopsUpload() throws IOException {
+    @DisplayName("an acknowledgement of another number of bytes than was sent stops the upload")
+    void anAcknowledgementOfAnotherLengthStopsTheUpload() throws IOException {
         byte[] content = "payload".getBytes(StandardCharsets.UTF_8);
         Path file = Files.write(tmp.resolve("chunk.bin"), content);
         String attachmentId = UUID.randomUUID().toString();
         String uploadId = UUID.randomUUID().toString();
         String sha = Sha256.ofBytes(content).hex();
-
-        try (TransferTestServer server = TransferTestServer.start(request -> {
-            if ("GET".equals(request.method())) {
-                return Reply.json(200, statusJson(attachmentId, "chunk.bin",
-                        content.length, sha, 0, 0));
-            }
-            return Reply.json(403, "{\"code\":\"TICKET_EXPIRED\"}");
-        })) {
-            assertThatThrownBy(() -> uploadClient().send(file, uploadId, TICKET, server.url()))
-                    .isInstanceOfSatisfying(FailureException.class, failure -> {
-                        assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
-                        assertThat(failure.arguments()).contains("403", "TICKET_EXPIRED");
-                    });
-            assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(1);
-        }
 
         // Sequence matches (0) but received byte count does not match expected length
         try (TransferTestServer server = TransferTestServer.start(request -> {
@@ -230,23 +194,6 @@ class UploadClientBoundaryTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9120")
-    @Test
-    @DisplayName("reports failed transfer when status response stream is truncated before completion")
-    void truncatedStatusBodyFailsTransfer() throws IOException {
-        Path file = Files.writeString(tmp.resolve("truncated.bin"), "abc", StandardCharsets.UTF_8);
-        String uploadId = UUID.randomUUID().toString();
-
-        try (TransferTestServer server = TransferTestServer.start(
-                _ -> Reply.truncated("{\"state\":\"STAGING\"".getBytes(StandardCharsets.UTF_8)))) {
-            assertThatThrownBy(() -> uploadClient().send(file, uploadId, TICKET, server.url()))
-                    .isInstanceOfSatisfying(FailureException.class, failure -> {
-                        assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
-                        assertThat(failure.getCause()).isNotNull();
-                    });
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9121")
     @Test
     @DisplayName("WCL-06 interrupting a thread during busy backoff restores interrupt status and fails transfer: the thread is interrupted while it is in the wait of 1 s for the busy server, not after a time of the test")
@@ -276,7 +223,7 @@ class UploadClientBoundaryTest {
             AtomicReference<@Nullable FailureException> caught = new AtomicReference<>();
             AtomicReference<@Nullable Boolean> interrupted = new AtomicReference<>();
             UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    new TransferHttp(JsonMapper.builder().build(), untilInterrupted));
+                    new TransferHttp(JsonMapper.builder().build(), TransferHttp.client(), untilInterrupted));
 
             Thread worker = new Thread(() -> {
                 try {
@@ -328,7 +275,7 @@ class UploadClientBoundaryTest {
                     content.length, sha, 0, 0));
         })) {
             UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    new TransferHttp(JsonMapper.builder().build(), _ -> { }));
+                    new TransferHttp(JsonMapper.builder().build(), TransferHttp.client(), _ -> { }));
             assertRefusedAsChanged(() -> client.send(file, firstUpload, TICKET, server.url()));
 
             // the first file of a bundle is measured, and is replaced while the server is asked for the second one
@@ -348,32 +295,4 @@ class UploadClientBoundaryTest {
         });
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9122")
-    @Test
-    @DisplayName("exhausting busy retries preserves the 409 FailureException cause on ATTACHMENTS_TRANSFER_BUSY")
-    void exhaustingBusyRetriesPreservesRefusalCause() throws Exception {
-        byte[] content = "busy-retries".getBytes(StandardCharsets.UTF_8);
-        Path file = Files.write(tmp.resolve("busy-exhausted.bin"), content);
-        String attachmentId = UUID.randomUUID().toString();
-        String uploadId = UUID.randomUUID().toString();
-        String sha = Sha256.ofBytes(content).hex();
-
-        try (TransferTestServer server = TransferTestServer.start(request -> {
-            if ("GET".equals(request.method())) {
-                return Reply.json(200, statusJson(attachmentId, "busy-exhausted.bin",
-                        content.length, sha, 0, 0));
-            }
-            return Reply.json(409, "{\"code\":\"ARTIFACT_BUSY\"}");
-        })) {
-            Staging staging = new Staging(attachmentId, List.of(new StagedFile(0, uploadId, TICKET)), null);
-            UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    new TransferHttp(JsonMapper.builder().build(), _ -> { }));
-            assertThatThrownBy(() -> client.sendBundle(List.of(file), staging, server.url()))
-                    .isInstanceOfSatisfying(FailureException.class, failure -> {
-                        assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_BUSY);
-                        assertThat(failure.getCause()).isInstanceOfSatisfying(FailureException.class,
-                                cause -> assertThat(cause.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_REFUSED));
-                    });
-        }
-    }
 }

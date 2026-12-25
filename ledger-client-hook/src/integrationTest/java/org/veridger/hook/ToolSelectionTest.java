@@ -27,6 +27,9 @@ import tools.jackson.databind.JsonNode;
 @Execution(ExecutionMode.CONCURRENT)
 class ToolSelectionTest {
 
+    /** The rules of the signature know no host (ArchitectureTest): one host stands for the three. */
+    private static final HostScenario HOST = new ClaudeHost();
+
     private static final AntigravityHost AGY = AntigravityHost.INSTANCE;
     private static final CodexHost CODEX = new CodexHost();
     private static final String ID = HookFixture.HOST_ID;
@@ -58,19 +61,15 @@ class ToolSelectionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9440")
     @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#withReadOps")
-    @DisplayName("HK-007 read tools are stamped with empty operationKey across all three hosts and deny model-supplied _hostAttestation")
-    void stampsReadToolsAndDeniesReservedKey(HostScenario host, String op, HookFixture fixture) {
+    @MethodSource("org.veridger.hook.Hosts#readOps")
+    @DisplayName("HK-007 read tools are stamped with an empty operationKey")
+    void stampsReadTools(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of("project", "DEMO"));
-        Run run = fixture.runClean(host, host.event(host.toolName(op), input));
-        Attestations.Stamp stamp = fixture.stamp(host, op, input, run);
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName(op), input));
+        Attestations.Stamp stamp = fixture.stamp(HOST, op, input, run);
         assertThat(stamp.claims().tool()).isEqualTo("ledger_" + op);
         assertThat(stamp.claims().operationKey()).isEmpty();
-        assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
-
-        JsonNode forged = Json.tree(Map.of(Json.RESERVED_KEY, "model:forged"));
-        Run denied = fixture.runClean(host, host.event(host.toolName(op), forged));
-        assertThat(denied.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
+        assertThat(run.document()).isEqualTo(HOST.allowed(input, stamp.token()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9442")
@@ -133,11 +132,11 @@ class ToolSelectionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9445")
     @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#withArtifactOps")
+    @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-013 ATA-021 an attachment tool: a reserved key is denied in every host")
-    void attachmentToolDeniesReservedKey(HostScenario host, String op, HookFixture fixture) {
+    void attachmentToolDeniesReservedKey(HostScenario host, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")));
-        Run run = fixture.runClean(host, host.event(host.toolName(op), input));
+        Run run = fixture.runClean(host, host.event(host.toolName("artifact_begin"), input));
         assertThat(run.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
     }
 

@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
@@ -159,8 +158,7 @@ public class AttachmentsDownloadCommand implements Command {
         HttpRequest request = TransferHttp.request(TransferHttp.at(base, TransferHttp.DOWNLOAD_PATH))
                 .timeout(TransferHttp.CALL_TIMEOUT).header(TransferHeader.DOWNLOAD.wireName(), plan.downloadTicket()).GET()
                 .build();
-        try (HttpClient client = TransferHttp.client();
-                InputStream body = transfer.send(client, request, base, wholeDownload(plan.size()));
+        try (InputStream body = transfer.send(request, base, wholeDownload(plan.size()));
                 IdleInput input = new IdleInput(body, idleTimeout)) {
             byte[] buffer = new byte[BUFFER_BYTES];
             long total = 0L;

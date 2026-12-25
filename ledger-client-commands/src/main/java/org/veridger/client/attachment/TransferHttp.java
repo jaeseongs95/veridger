@@ -27,6 +27,7 @@ import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientErrorCode;
@@ -151,13 +152,16 @@ final class TransferHttp {
     }
 
     private final JsonMapper json;
+    private final HttpClient client;
     private final Pause pause;
 
     @Autowired
-    TransferHttp(JsonMapper json) {
-        this(json, Thread::sleep);
+    TransferHttp(JsonMapper json, HttpClient client) {
+        this(json, client, Thread::sleep);
     }
 
+    /** The one HTTP client of every transfer; it ends with the program. */
+    @Bean
     static HttpClient client() {
         return HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER)
                 .build();
@@ -206,13 +210,13 @@ final class TransferHttp {
      * version is {@link ClientErrorCode#CLIENT_VERSION_UNSUPPORTED}. Nothing of the ticket is put in a message. The timeout of the
      * request limits the whole exchange: a read of the body fails once it is over.
      */
-    InputStream send(HttpClient client, HttpRequest request, URI base) {
-        return send(client, request, base, limit(request));
+    InputStream send(HttpRequest request, URI base) {
+        return send(request, base, limit(request));
     }
 
-    /** As {@link #send(HttpClient, HttpRequest, URI)}, for an answer whose body may take longer than the timeout of the request. */
-    InputStream send(HttpClient client, HttpRequest request, URI base, Duration wholeExchange) {
-        return switch (exchange(client, request, base, wholeExchange)) {
+    /** As {@link #send(HttpRequest, URI)}, for an answer whose body may take longer than the timeout of the request. */
+    InputStream send(HttpRequest request, URI base, Duration wholeExchange) {
+        return switch (exchange(request, base, wholeExchange)) {
             case Answered answered -> answered.body();
             case ServerFailed failed -> throw failure(base, failed);
             case Refused refused -> throw failure(base, refused);
@@ -231,7 +235,7 @@ final class TransferHttp {
     }
 
     /** Sends the request and sorts the answer; only a transport failure is thrown here. */
-    private Exchange exchange(HttpClient client, HttpRequest request, URI base, Duration wholeExchange) {
+    private Exchange exchange(HttpRequest request, URI base, Duration wholeExchange) {
         ResponseDeadline deadline = ResponseDeadline.after(wholeExchange);
         HttpResponse<InputStream> response;
         try {
@@ -277,10 +281,10 @@ final class TransferHttp {
     }
 
     /** {@code GET} of where the transfer of the staged file of {@code ticket} stands, at {@code path?idField=id}. */
-    <T> T progress(HttpClient client, URI base, String path, String idField, String id, String ticket, Class<T> type) {
+    <T> T progress(URI base, String path, String idField, String id, String ticket, Class<T> type) {
         URI uri = at(base, path + "?" + idField + "=" + URLEncoder.encode(id, StandardCharsets.UTF_8));
         HttpRequest request = request(uri).timeout(CALL_TIMEOUT).header(TransferHeader.UPLOAD.wireName(), ticket).GET().build();
-        return answer(base, send(client, request, base), type);
+        return answer(base, send(request, base), type);
     }
 
     /**
@@ -291,11 +295,11 @@ final class TransferHttp {
      * transfer stops with that failure, which says the same: sending a chunk again is safe, as the server answers a chunk it has
      * already applied as applied. Every other refusal ends at once.
      */
-    <T> T sendChunk(HttpClient client, URI base, String path, String ticket, Chunk chunk, Class<T> type) {
+    <T> T sendChunk(URI base, String path, String ticket, Chunk chunk, Class<T> type) {
         for (int retry = 0;; retry++) {
             boolean lastTry = retry == BUSY_WAITS.size();
             HttpRequest request = chunkRequest(base, path, ticket, chunk);
-            switch (exchange(client, request, base, limit(request))) {
+            switch (exchange(request, base, limit(request))) {
                 case Answered answered -> {
                     return answer(base, answered.body(), type);
                 }

@@ -24,6 +24,9 @@ import tools.jackson.databind.JsonNode;
 @Execution(ExecutionMode.CONCURRENT)
 class StampingTest {
 
+    /** The rules of the signature know no host (ArchitectureTest): one host stands for the three. */
+    private static final HostScenario HOST = new ClaudeHost();
+
     /** The operation key of the nested input: a text of any content, blanks and Korean included. */
     private static final String KEY = "작업 키 1/a.b";
 
@@ -34,28 +37,17 @@ class StampingTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9430")
     @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#withWriteOps")
+    @MethodSource("org.veridger.hook.Hosts#writeOps")
     @DisplayName("HK-001 each write tool: _hostAttestation is an ala5 token signed by the host key of the server (client version = the version of the hook build (CMP-04), author <vendor>:<host id>, tool ledger_<op>, operation key = the operationKey argument (empty for whoami), keyId = the key's fingerprint, fixed issue time), every other field unchanged, exactly the host's answer shape")
-    void stampsWriteTool(HostScenario host, String op, HookFixture fixture) {
-        Run run = fixture.runClean(host, host.event(host.toolName(op), NESTED_INPUT));
-        Attestations.Stamp stamp = fixture.stamp(host, op, NESTED_INPUT, run);
-        assertThat(stamp.claims().author()).isEqualTo(host.author(HookFixture.HOST_ID));
+    void stampsWriteTool(String op, HookFixture fixture) {
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName(op), NESTED_INPUT));
+        Attestations.Stamp stamp = fixture.stamp(HOST, op, NESTED_INPUT, run);
+        assertThat(stamp.claims().author()).isEqualTo(HOST.author(HookFixture.HOST_ID));
         assertThat(stamp.claims().tool()).isEqualTo("ledger_" + op);
         assertThat(stamp.claims().operationKey()).isEqualTo(Hosts.carriesOperationKey(op) ? KEY : "");
         assertThat(stamp.claims().issuedAt()).isEqualTo(HookFixture.NOW.getEpochSecond());
         assertThat(stamp.token()).startsWith("ala5.");
-        assertThat(run.document()).isEqualTo(host.allowed(NESTED_INPUT, stamp.token()));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9431")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-002 an absent author_id is not created")
-    void doesNotCreateAuthorId(HostScenario host, HookFixture fixture) {
-        JsonNode input = Json.tree(Map.of("project", "TEST"));
-        Run run = fixture.runClean(host, host.event(host.toolName("whoami"), input));
-        Attestations.Stamp stamp = fixture.stamp(host, "whoami", input, run);
-        assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
+        assertThat(run.document()).isEqualTo(HOST.allowed(NESTED_INPUT, stamp.token()));
     }
 
     /** A text in the form of a token (nine parts, the format prefix); it is a forgery attempt like any other value. */
@@ -63,21 +55,19 @@ class StampingTest {
             + "0".repeat(64) + ".1794387600." + "1".repeat(64) + "." + "A".repeat(86);
 
     /** Reserved values: every JSON type, the value the hook would write itself, a token-like text and another id. */
-    static Stream<Arguments> reservedValues() {
-        return Hosts.ALL.stream().flatMap(host -> Stream.of(
-                        Json.of("null"), Json.text(""), Json.of("false"), Json.of("0"), Json.of("{}"), Json.of("[]"),
-                        Json.text(host.author(HookFixture.HOST_ID)), Json.text("other:forged"), Json.text(TOKEN_LOOKALIKE))
-                .map(value -> Arguments.argumentSet(host + " " + value, host, value)));
+    static List<JsonNode> reservedValues() {
+        return List.of(Json.of("null"), Json.text(""), Json.of("false"), Json.of("0"), Json.of("{}"), Json.of("[]"),
+                Json.text(HOST.author(HookFixture.HOST_ID)), Json.text("other:forged"), Json.text(TOKEN_LOOKALIKE));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9433")
     @ParameterizedTest
     @MethodSource("reservedValues")
     @DisplayName("HK-004 a model-supplied _hostAttestation of any value (token look-alikes included) is denied as reserved, nothing is rewritten or signed, no key is created")
-    void deniesReservedKey(HostScenario host, JsonNode value, HookFixture fixture) {
+    void deniesReservedKey(JsonNode value, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of(Json.RESERVED_KEY, value));
-        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input));
-        assertThat(run.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("issue_save"), input));
+        assertThat(run.document()).isEqualTo(HOST.denied(Refusal.RESERVED_FIELD));
         assertThat(run.out()).contains("reserved").doesNotContain("updatedInput").doesNotContain("overwrite")
                 .doesNotContain("ala5");
         assertThat(fixture.keyDirectory()).as("no key folder, so no key was created").doesNotExist();
@@ -89,7 +79,7 @@ class StampingTest {
             Json.text("x\n"), Json.text("x\r\n"), Json.text("x\r"), Json.text("한글"), Json.text("a/b"));
 
     static Stream<Arguments> invalidIds() {
-        return Hosts.cross(INVALID_IDS);
+        return Hosts.firstOnEach(INVALID_IDS);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9434")
@@ -115,41 +105,41 @@ class StampingTest {
         assertThat(fixture.keyDirectory()).as("nothing was signed, so no key was created").doesNotExist();
     }
 
-    static Stream<Arguments> validIds() {
-        return Hosts.cross(List.of("x", "a._-Z9", "x".repeat(128)));
+    static List<String> validIds() {
+        return List.of("x", "a._-Z9", "x".repeat(128));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9436")
     @ParameterizedTest
     @MethodSource("validIds")
     @DisplayName("HK-006 ids of 1 char, the full character set and 128 chars are used as they are")
-    void acceptsValidIds(HostScenario host, String id, HookFixture fixture) {
+    void acceptsValidIds(String id, HookFixture fixture) {
         JsonNode input = Json.of("{}");
-        Run run = fixture.runClean(host, host.event(host.toolName("whoami"), input, Json.text(id)));
-        Attestations.Stamp stamp = fixture.stamp(host, id, "whoami", input, run);
-        assertThat(stamp.claims().author()).isEqualTo(host.author(id));
-        assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("whoami"), input, Json.text(id)));
+        Attestations.Stamp stamp = fixture.stamp(HOST, id, "whoami", input, run);
+        assertThat(stamp.claims().author()).isEqualTo(HOST.author(id));
+        assertThat(run.document()).isEqualTo(HOST.allowed(input, stamp.token()));
     }
 
     /** Two ids one after the other, the second equal to the first or not. */
     static Stream<Arguments> idSequences() {
-        return Hosts.ALL.stream().flatMap(host -> Stream.of(
-                Arguments.argumentSet(host + " A then B", host, "parent-A", "parent-B"),
-                Arguments.argumentSet(host + " B then A", host, "parent-B", "parent-A"),
-                Arguments.argumentSet(host + " A then A", host, "parent-A", "parent-A")));
+        return Stream.of(
+                Arguments.argumentSet("A then B", "parent-A", "parent-B"),
+                Arguments.argumentSet("B then A", "parent-B", "parent-A"),
+                Arguments.argumentSet("A then A", "parent-A", "parent-A"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9437")
     @ParameterizedTest
     @MethodSource("idSequences")
     @DisplayName("HK-009 each invocation uses the id it is given (A, B, A), no state between runs")
-    void keepsNoStateBetweenRuns(HostScenario host, String first, String second, HookFixture fixture) {
+    void keepsNoStateBetweenRuns(String first, String second, HookFixture fixture) {
         JsonNode input = Json.of("{}");
-        fixture.runClean(host, host.event(host.toolName("issue_save"), input, Json.text(first)));
-        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input, Json.text(second)));
-        Attestations.Stamp stamp = fixture.stamp(host, second, "issue_save", input, run);
-        assertThat(stamp.claims().author()).isEqualTo(host.author(second));
-        assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
+        fixture.runClean(HOST, HOST.event(HOST.toolName("issue_save"), input, Json.text(first)));
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("issue_save"), input, Json.text(second)));
+        Attestations.Stamp stamp = fixture.stamp(HOST, second, "issue_save", input, run);
+        assertThat(stamp.claims().author()).isEqualTo(HOST.author(second));
+        assertThat(run.document()).isEqualTo(HOST.allowed(input, stamp.token()));
     }
 
     static Stream<Arguments> vendorPrefixes() {

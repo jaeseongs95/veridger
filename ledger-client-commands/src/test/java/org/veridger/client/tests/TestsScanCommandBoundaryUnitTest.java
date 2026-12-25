@@ -21,7 +21,6 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -72,7 +71,8 @@ class TestsScanCommandBoundaryUnitTest {
     }
 
     private TestsScanCommand command(int maxFiles, int maxTests) {
-        return new TestsScanCommand(ciClient, json, output, messages(), maxFiles, maxTests);
+        return new TestsScanCommand(ciClient, json, output, messages(), maxTests, new LanguageDiscovery(),
+                new SourceFiles(messages(), maxFiles, Files::list));
     }
 
     private Path write(String path, String text) throws IOException {
@@ -213,8 +213,8 @@ class TestsScanCommandBoundaryUnitTest {
                 return listing.toList().stream().onClose(open::decrementAndGet);
             }
         };
-        TestsScanCommand command = new TestsScanCommand(ciClient, json, output, messages(), 100, 100,
-                new LanguageDiscovery(Duration.ofMinutes(1)), counting);
+        TestsScanCommand command = new TestsScanCommand(ciClient, json, output, messages(), 100,
+                new LanguageDiscovery(), new SourceFiles(messages(), 100, counting));
 
         command.run(List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp));
 

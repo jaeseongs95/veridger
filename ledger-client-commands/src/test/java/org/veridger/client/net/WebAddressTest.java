@@ -23,7 +23,7 @@ class WebAddressTest {
     @ParameterizedTest
     @ValueSource(strings = {"https://example.test", "HTTPS://Example.Test/mcp", "https://10.0.0.5:8443/x?y=1", "https://[2001:db8::1]",
             "https://127.0.0.1", "http://localhost", "http://LOCALHOST:8080/mcp", "http://127.0.0.1:8765", "http://127.1.2.3",
-            "http://[::1]:9", "http://[::ffff:127.0.0.1]", "HTTP://127.0.0.1"})
+            "http://[::1]:9", "http://[0:0:0:0:0:0:0:1]", "http://[::ffff:127.0.0.1]", "HTTP://127.0.0.1"})
     void allowed(String address) {
         assertThat(WebAddress.isAllowed(URI.create(address))).as(address).isTrue();
     }

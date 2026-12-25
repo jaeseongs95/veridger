@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
+import org.springframework.stereotype.Component;
 import org.veridger.hook.keys.HostKeyException.Reason;
 
 /**
@@ -23,6 +24,7 @@ import org.veridger.hook.keys.HostKeyException.Reason;
  * personal edition trusts the whole PC (see {@link Protection}). Only a path that is not a regular file, a file that is
  * empty and a file that is too large are refused.
  */
+@Component
 final class KeyFileReader {
 
     private static final int MAX_FILE_BYTES = 16 * 1024;

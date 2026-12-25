@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -27,6 +28,9 @@ import tools.jackson.databind.JsonNode;
 @ExtendWith(HookExtension.class)
 @Execution(ExecutionMode.CONCURRENT)
 class SigningTest {
+
+    /** The rules of the signature know no host (ArchitectureTest): one host stands for the three. */
+    private static final HostScenario HOST = new ClaudeHost();
 
     /** One naming of a tool in a host: {@code %s} is the operation, the server is the audience the hook signs for. */
     private record Naming(String template, String server) {}
@@ -119,15 +123,15 @@ class SigningTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9419")
     @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#withArtifactOps")
+    @MethodSource("org.veridger.hook.Hosts#artifactOps")
     @DisplayName("HK-023 OPK-009 ATA-021 an attachment tool has no operation key in its claim whatever the arguments carry: nothing is generated, a given operationKey (artifact_begin has its own) is not touched and not signed as the claim's key, and it is never denied for it")
-    void attachmentToolsHaveNoOperationKey(HostScenario host, String op, HookFixture fixture) {
+    void attachmentToolsHaveNoOperationKey(String op, HookFixture fixture) {
         for (String inputJson : List.of("{\"operationKey\":\"keep-me\"}", "{\"operationKey\":7}")) {
             JsonNode input = Json.of(inputJson);
-            Run run = fixture.runClean(host, host.event(host.toolName(op), input));
-            Attestations.Stamp stamp = fixture.stamp(host, op, input, run);
+            Run run = fixture.runClean(HOST, HOST.event(HOST.toolName(op), input));
+            Attestations.Stamp stamp = fixture.stamp(HOST, op, input, run);
             assertThat(stamp.claims().operationKey()).as(inputJson).isEmpty();
-            assertThat(run.document()).as(inputJson).isEqualTo(host.allowed(input, stamp.token()));
+            assertThat(run.document()).as(inputJson).isEqualTo(HOST.allowed(input, stamp.token()));
         }
     }
 
@@ -141,22 +145,21 @@ class SigningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9420")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
+    @Test
     @DisplayName("ATA-021 end to end: artifact_chunk with the largest chunk (349528 base64 characters) passes the intake and the canonical form, is signed for artifact_chunk with an empty operation key (it takes none), no operationKey is added, and the digest covers the whole data")
-    void largestChunkIsSigned(HostScenario host, HookFixture fixture) {
+    void largestChunkIsSigned(HookFixture fixture) {
         String data = "QUJD".repeat(LARGEST_CHUNK_CHARACTERS / 4);
         assertThat(data).hasSize(LARGEST_CHUNK_CHARACTERS);
         JsonNode input = chunkCall(data);
-        Run run = fixture.runClean(host, host.event(host.toolName("artifact_chunk"), input));
-        Attestations.Stamp stamp = fixture.stamp(host, "artifact_chunk", input, run);
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("artifact_chunk"), input));
+        Attestations.Stamp stamp = fixture.stamp(HOST, "artifact_chunk", input, run);
         assertThat(stamp.claims().tool()).isEqualTo("artifact_chunk");
         assertThat(stamp.claims().operationKey()).isEmpty();
-        assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
+        assertThat(run.document()).isEqualTo(HOST.allowed(input, stamp.token()));
         // the digest is over the whole object: one character of the data changed gives another digest
         JsonNode changed = chunkCall("R" + data.substring(1));
-        Attestations.Stamp other = fixture.stamp(host, "artifact_chunk", changed,
-                fixture.runClean(host, host.event(host.toolName("artifact_chunk"), changed)));
+        Attestations.Stamp other = fixture.stamp(HOST, "artifact_chunk", changed,
+                fixture.runClean(HOST, HOST.event(HOST.toolName("artifact_chunk"), changed)));
         assertThat(other.claims().argumentsDigest()).isNotEqualTo(stamp.claims().argumentsDigest());
     }
 
@@ -192,21 +195,21 @@ class SigningTest {
             "{\"note\":\"x\"}",
             "{\"note\":\"x\",\"operationKey\":null}");
 
-    static Stream<Arguments> withoutOperationKey() {
-        return Hosts.cross(WITHOUT_OPERATION_KEY);
+    static List<String> withoutOperationKey() {
+        return WITHOUT_OPERATION_KEY;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9422")
     @ParameterizedTest
     @MethodSource("withoutOperationKey")
     @DisplayName("HK-023 OPK-009 an absent or null operationKey is not replaced by a generated one: the claim's operation key is empty and the arguments are unchanged but for _hostAttestation; the server refuses the call")
-    void generatesNoOperationKey(HostScenario host, String inputJson, HookFixture fixture) {
+    void generatesNoOperationKey(String inputJson, HookFixture fixture) {
         JsonNode input = Json.of(inputJson);
-        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input));
-        Attestations.Stamp stamp = fixture.stamp(host, "issue_save", input, run);
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("issue_save"), input));
+        Attestations.Stamp stamp = fixture.stamp(HOST, "issue_save", input, run);
         assertThat(stamp.claims().operationKey()).isEmpty();
-        assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
-        assertThat(host.stampedPart(run).has("request_id")).as("no request_id is added").isFalse();
+        assertThat(run.document()).isEqualTo(HOST.allowed(input, stamp.token()));
+        assertThat(HOST.stampedPart(run).has("request_id")).as("no request_id is added").isFalse();
     }
 
     /** A call whose arguments hold nulls, and the same call without them (what the digest covers). */
@@ -227,36 +230,27 @@ class SigningTest {
             new NullCase("{\"operationKey\":null,\"note\":null,\"fields\":{\"title\":null}}",
                     "{\"fields\":{}}"));
 
-    static Stream<Arguments> nullMemberCases() {
-        return Hosts.cross(NULL_MEMBER_CASES);
+    static List<NullCase> nullMemberCases() {
+        return NULL_MEMBER_CASES;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9423")
     @ParameterizedTest
     @MethodSource("nullMemberCases")
     @DisplayName("OPK-021 a call with null members (top level and inside fields) is signed with the digest of the arguments without the nulls; the arguments are handed on unchanged but for _hostAttestation, the nulls stay in what the host gets")
-    void nullMembersAreNotSignedButStayInTheArguments(HostScenario host, NullCase call, HookFixture fixture) {
+    void nullMembersAreNotSignedButStayInTheArguments(NullCase call, HookFixture fixture) {
         JsonNode input = Json.of(call.sent());
-        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input));
-        Attestations.Stamp stamp = fixture.stamp(host, "issue_save", input, run);
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("issue_save"), input));
+        Attestations.Stamp stamp = fixture.stamp(HOST, "issue_save", input, run);
         // the same value the server computes from what it receives (it never sees the null members)
         Map<?, ?> received = (Map<?, ?>) Json.MAPPER.treeToValue(Json.of(call.signed()), Object.class);
         assertThat(stamp.claims().argumentsDigest()).isEqualTo(ArgumentsDigest.of(received));
         // the nulls are handed on: the document is the input plus the token, nothing dropped
-        assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
-        JsonNode handed = host.stampedPart(run);
-        // a host that merges an overwrite (the direct call of antigravity) is handed the token only: the arguments are the
-        // host's own and nothing of them is touched, which the comparison of the document above has shown
-        if (handed.size() > 1) {
-            assertThat(handed.has("note")).isEqualTo(input.has("note"));
-            if (input.has("note")) {
-                assertThat(handed.get("note").isNull()).as("note stays null").isTrue();
-            }
-            if (input.path("fields").has("owner_actor_id")) {
-                assertThat(handed.path("fields").has("owner_actor_id")).isTrue();
-                assertThat(handed.path("fields").get("owner_actor_id").isNull()).as("owner_actor_id stays null").isTrue();
-            }
-        }
+        assertThat(run.document()).isEqualTo(HOST.allowed(input, stamp.token()));
+        JsonNode handed = HOST.stampedPart(run);
+        assertThat(handed.has("note")).as("a null note stays").isEqualTo(input.has("note"));
+        assertThat(handed.path("fields").has("owner_actor_id")).as("a null owner stays")
+                .isEqualTo(input.path("fields").has("owner_actor_id"));
         // the claim's key: the operationKey text, empty when it was null
         assertThat(stamp.claims().operationKey()).isEqualTo(input.path("operationKey").isString()
                 ? input.path("operationKey").stringValue() : "");
@@ -276,29 +270,28 @@ class SigningTest {
     @MethodSource("ownOperationKeys")
     @DisplayName("HK-023 OPK-009 an operationKey text of any content (also empty, blank or longer than the server accepts) is kept unchanged (no trimming, no case change) and signed exactly as it is; the hook does not judge the key, the server does")
     void keepsTheOwnOperationKey(String operationKey, HookFixture fixture) {
-        HostScenario host = new ClaudeHost();
         JsonNode input = Json.tree(Map.of("note", "x", "operationKey", operationKey));
-        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input));
-        Attestations.Stamp stamp = fixture.stamp(host, "issue_save", input, run);
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("issue_save"), input));
+        Attestations.Stamp stamp = fixture.stamp(HOST, "issue_save", input, run);
         assertThat(stamp.claims().operationKey()).isEqualTo(operationKey);
-        assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
+        assertThat(run.document()).isEqualTo(HOST.allowed(input, stamp.token()));
     }
 
     /** Operation keys of another JSON type: number, boolean, object, array. */
     private static final List<String> INVALID_OPERATION_KEYS = List.of("7", "true", "{}", "[]");
 
-    static Stream<Arguments> invalidOperationKeys() {
-        return Hosts.cross(INVALID_OPERATION_KEYS);
+    static List<String> invalidOperationKeys() {
+        return INVALID_OPERATION_KEYS;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9425")
     @ParameterizedTest
     @MethodSource("invalidOperationKeys")
     @DisplayName("HK-023 OPK-009 an operationKey that is a number, boolean, object or array is denied (OPERATION_KEY_INVALID): no output arguments, nothing signed, no key created")
-    void deniesAnInvalidOperationKey(HostScenario host, String operationKeyJson, HookFixture fixture) {
+    void deniesAnInvalidOperationKey(String operationKeyJson, HookFixture fixture) {
         JsonNode input = Json.of("{\"note\":\"x\",\"operationKey\":" + operationKeyJson + "}");
-        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input));
-        assertThat(run.document()).isEqualTo(host.denied(Refusal.OPERATION_KEY_INVALID));
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("issue_save"), input));
+        assertThat(run.document()).isEqualTo(HOST.denied(Refusal.OPERATION_KEY_INVALID));
         assertThat(run.out()).contains("operationKey").doesNotContain("updatedInput").doesNotContain("overwrite")
                 .doesNotContain("ala5");
         assertThat(fixture.keyDirectory()).as("no key folder, so no key was created").doesNotExist();
@@ -310,37 +303,36 @@ class SigningTest {
             "{\"note\":\"x\"}", "{\"operationKey\":\"keep-me\"}", "{\"operationKey\":null}", "{\"operationKey\":7}",
             "{\"operationKey\":\"\"}");
 
-    static Stream<Arguments> whoamiInputs() {
-        return Hosts.cross(WHOAMI_INPUTS);
+    static List<String> whoamiInputs() {
+        return WHOAMI_INPUTS;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9427")
     @ParameterizedTest
     @MethodSource("whoamiInputs")
     @DisplayName("HK-023 OPK-009 whoami: the operation key claim is empty and nothing is added (whoami has only _hostAttestation)")
-    void whoamiHasNoOperationKey(HostScenario host, String inputJson, HookFixture fixture) {
+    void whoamiHasNoOperationKey(String inputJson, HookFixture fixture) {
         JsonNode input = Json.of(inputJson);
-        Run run = fixture.runClean(host, host.event(host.toolName("whoami"), input));
-        Attestations.Stamp stamp = fixture.stamp(host, "whoami", input, run);
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("whoami"), input));
+        Attestations.Stamp stamp = fixture.stamp(HOST, "whoami", input, run);
         assertThat(stamp.claims().operationKey()).isEmpty();
-        assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
+        assertThat(run.document()).isEqualTo(HOST.allowed(input, stamp.token()));
     }
 
     // ---- HK-030: time ----
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9428")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
+    @Test
     @DisplayName("HK-030 issuedAt follows the injected clock: runs 90 s apart give claims 90 s apart, and a fraction of a second is cut off; every token verifies")
-    void issuedAtFollowsTheClock(HostScenario host, HookFixture fixture) {
+    void issuedAtFollowsTheClock(HookFixture fixture) {
         JsonNode input = Json.of("{\"operationKey\":\"r-30\"}");
-        byte[] event = host.event(host.toolName("issue_save"), input);
-        Attestations.Stamp first = fixture.stamp(host, "issue_save", input, fixture.runClean(host, event));
+        byte[] event = HOST.event(HOST.toolName("issue_save"), input);
+        Attestations.Stamp first = fixture.stamp(HOST, "issue_save", input, fixture.runClean(HOST, event));
         fixture.at(HookFixture.NOW.plusSeconds(90));
-        Attestations.Stamp second = fixture.stamp(host, "issue_save", input, fixture.runClean(host, event));
+        Attestations.Stamp second = fixture.stamp(HOST, "issue_save", input, fixture.runClean(HOST, event));
         Instant lateInTheSecond = HookFixture.NOW.plusSeconds(90).plusMillis(999);
         fixture.at(lateInTheSecond);
-        Attestations.Stamp third = fixture.stamp(host, "issue_save", input, fixture.runClean(host, event));
+        Attestations.Stamp third = fixture.stamp(HOST, "issue_save", input, fixture.runClean(HOST, event));
         assertThat(first.claims().issuedAt()).isEqualTo(HookFixture.NOW.getEpochSecond());
         assertThat(second.claims().issuedAt() - first.claims().issuedAt()).isEqualTo(90L);
         assertThat(third.claims().issuedAt()).isEqualTo(second.claims().issuedAt());

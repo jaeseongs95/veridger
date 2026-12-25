@@ -27,7 +27,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.support.CliExtension;
-import org.veridger.client.support.CliExtension.Cli;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.UsageException;
@@ -64,11 +63,6 @@ class TestsUploadCommandTest {
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
-    private Outcome run(Cli cli, RecordingOutput output, String... args) {
-        return cli.run(tmp.resolve("secrets"), output, args);
-    }
-
-    /** A further line, or one that is refused: it needs no start of the application of its own. */
     private static Outcome run(OpenCli program, RecordingOutput output, String... args) {
         return program.run(output, args);
     }
@@ -138,11 +132,11 @@ class TestsUploadCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9324")
     @Test
     @DisplayName("TCM-CLI-05 plan reads a file as the server will and prints its size, SHA-256, format and results; JUnit XML files are merged into one file of results at --out; a manifest of tests, a file with no results and several files with no --out are refused before anything is sent")
-    void planChecksTheFileFirst(Cli cli, OpenCli program) throws Exception {
+    void planChecksTheFileFirst(OpenCli program) throws Exception {
         byte[] bytes = (HEADER + result(ONE, "PASS") + result(TWO, "FAIL")).getBytes(StandardCharsets.UTF_8);
         Path file = Files.write(tmp.resolve("results.ndjson"), bytes);
         RecordingOutput planned = new RecordingOutput();
-        assertThat(run(cli, planned, "tests-upload", "plan", file.toString()).exitCode()).isZero();
+        assertThat(run(program, planned, "tests-upload", "plan", file.toString()).exitCode()).isZero();
         var plan = mapper.readTree(planned.info());
         assertThat(plan.path("size").asLong()).isEqualTo(bytes.length);
         assertThat(plan.path("sha256").asString()).isEqualTo(Sha256.ofBytes(bytes).hex());
@@ -236,7 +230,7 @@ class TestsUploadCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9325")
     @Test
     @DisplayName("TCM-CLI-06 send resumes from the chunk the server holds and sends with the ticket of the saved answer alone; a file that is not the declared one, or a saved answer with no ticket, is refused before a byte is sent; tests-status reads where the transfer stands; no output holds the ticket")
-    void sendResumesWithTheTicketAlone(Cli cli, OpenCli program) throws Exception {
+    void sendResumesWithTheTicketAlone(OpenCli program) throws Exception {
         byte[] bytes = (HEADER + result(ONE, "PASS") + result(TWO, "FAIL")).getBytes(StandardCharsets.UTF_8);
         Path file = Files.write(tmp.resolve("results.ndjson"), bytes);
         Staged staged = new Staged(bytes);
@@ -256,7 +250,7 @@ class TestsUploadCommandTest {
             assertThat(server.requests()).isEmpty();
 
             RecordingOutput sent = new RecordingOutput();
-            assertThat(run(cli, sent, "tests-upload", "send", file.toString(), "--staging=" + staging, url).exitCode())
+            assertThat(run(program, sent, "tests-upload", "send", file.toString(), "--staging=" + staging, url).exitCode())
                     .isZero();
             assertThat(staged.received.toByteArray()).isEqualTo(bytes);
             var progress = mapper.readTree(sent.info());
@@ -271,7 +265,7 @@ class TestsUploadCommandTest {
                     .doesNotContainKey("authorization").doesNotContainKey("cookie"));
 
             RecordingOutput status = new RecordingOutput();
-            assertThat(run(cli, status, "tests-status", "--staging=" + staging, url).exitCode()).isZero();
+            assertThat(run(program, status, "tests-status", "--staging=" + staging, url).exitCode()).isZero();
             assertThat(mapper.readTree(status.info()).path("received").asLong()).isEqualTo(bytes.length);
             assertThat(status.info()).doesNotContain(TICKET);
             assertThat(run(program, new RecordingOutput(), "tests-status", url).exitCode()).isEqualTo(ExitStatus.USAGE.code());

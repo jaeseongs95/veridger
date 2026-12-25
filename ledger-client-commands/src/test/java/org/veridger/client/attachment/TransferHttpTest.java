@@ -23,6 +23,9 @@ import java.net.http.HttpResponse;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.InvalidPathException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -41,7 +44,16 @@ import tools.jackson.databind.json.JsonMapper;
 class TransferHttpTest {
 
     private static final URI BASE = URI.create("http://127.0.0.1:1");
-    private static final TransferHttp TRANSFER = new TransferHttp(JsonMapper.builder().build());
+
+    /** The transfer over {@code client}, which waits for nothing before it sends a chunk again. */
+    private static TransferHttp over(HttpClient client) {
+        return over(client, new ArrayList<>());
+    }
+
+    /** As {@link #over(HttpClient)}; how long it would wait is added to {@code waits}. */
+    private static TransferHttp over(HttpClient client, List<Duration> waits) {
+        return new TransferHttp(JsonMapper.builder().build(), client, waits::add);
+    }
 
     private static HttpResponse<InputStream> answer(int status, InputStream body) {
         HttpResponse<InputStream> response = mock();
@@ -60,7 +72,7 @@ class TransferHttpTest {
             boolean interrupted;
             try {
                 FailureException failed = catchThrowableOfType(FailureException.class,
-                        () -> TRANSFER.send(client, request, BASE));
+                        () -> over(client).send(request, BASE).close());
 
                 assertThat(failed.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
                 assertThat(failed.arguments()).containsExactly(BASE.toString(), "interrupted");
@@ -90,7 +102,7 @@ class TransferHttpTest {
             when(client.send(any(HttpRequest.class), any())).thenAnswer(_ -> response);
             HttpRequest request = TransferHttp.request(TransferHttp.at(BASE, TransferHttp.DOWNLOAD_PATH)).build();
 
-            FailureException refused = catchThrowableOfType(FailureException.class, () -> TRANSFER.send(client, request, BASE));
+            FailureException refused = catchThrowableOfType(FailureException.class, () -> over(client).send(request, BASE).close());
 
             assertThat(refused.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
             assertThat(refused.arguments()).containsExactly(BASE.toString(), "400", "-");
@@ -107,7 +119,7 @@ class TransferHttpTest {
             HttpRequest request = TransferHttp.request(TransferHttp.at(BASE, TransferHttp.DOWNLOAD_PATH)).build();
 
             FailureException failed = catchThrowableOfType(FailureException.class,
-                    () -> TRANSFER.send(client, request, BASE));
+                    () -> over(client).send(request, BASE).close());
 
             assertThat(failed.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
             assertThat(failed.arguments()).containsExactly(BASE.toString(), "IOException");
@@ -131,7 +143,7 @@ class TransferHttpTest {
         try (HttpClient client = mock(HttpClient.class)) {
             when(client.send(any(HttpRequest.class), any())).thenAnswer(_ -> response);
             HttpRequest request = TransferHttp.request(TransferHttp.at(BASE, TransferHttp.UPLOAD_PATH)).build();
-            return catchThrowableOfType(FailureException.class, () -> TRANSFER.send(client, request, BASE));
+            return catchThrowableOfType(FailureException.class, () -> over(client).send(request, BASE).close());
         }
     }
 
@@ -196,7 +208,10 @@ class TransferHttpTest {
     void anAnswerThatIsNotUtf8Fails() {
         InputStream broken = new ByteArrayInputStream(new byte[] { '{', (byte) 0xC3, '(', '}' });
 
-        FailureException failed = catchThrowableOfType(FailureException.class, () -> TRANSFER.text(BASE, broken));
+        FailureException failed;
+        try (HttpClient client = mock(HttpClient.class)) {
+            failed = catchThrowableOfType(FailureException.class, () -> over(client).text(BASE, broken));
+        }
 
         assertThat(failed.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         assertThat(failed.arguments()).containsExactly(BASE.toString(), "AnswerNotUtf8");
@@ -227,7 +242,7 @@ class TransferHttpTest {
             TransferHttp.Chunk chunk = new TransferHttp.Chunk("ingestId", "id\r\n--x", 0, new byte[] { 1 });
 
             FailureException failed = catchThrowableOfType(FailureException.class,
-                    () -> TRANSFER.sendChunk(client, BASE, TransferHttp.TEST_INGEST_PATH, "t.s", chunk, Object.class));
+                    () -> over(client).sendChunk(BASE, TransferHttp.TEST_INGEST_PATH, "t.s", chunk, Object.class));
 
             assertThat(failed.arguments()).containsExactly(BASE.toString(), "InvalidStagedFileId");
             verify(client, never()).send(any(HttpRequest.class), any());
@@ -236,35 +251,53 @@ class TransferHttpTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7177")
     @Test
-    @DisplayName("a chunk is sent again after a server failure and after a busy refusal, from the status and code of the answer; any other refusal ends at once")
+    @DisplayName("a chunk is sent again after a server failure and after a busy refusal, 1, 2 and 4 seconds apart, from the status and code of the answer; a failure or a busy server that lasts ends after four tries, and any other refusal at once")
     void aChunkIsSentAgainByTheKindOfTheAnswer() throws Exception {
-        TransferHttp patient = new TransferHttp(JsonMapper.builder().build(), _ -> { });
         TransferHttp.Chunk chunk = new TransferHttp.Chunk("uploadId", "u1", 0, new byte[] { 1 });
+        List<Duration> waits = new ArrayList<>();
         try (HttpClient client = mock(HttpClient.class);
                 HttpClient refusing = mock(HttpClient.class);
-                HttpClient failing = mock(HttpClient.class)) {
+                HttpClient failing = mock(HttpClient.class);
+                HttpClient busy = mock(HttpClient.class)) {
             when(client.send(any(HttpRequest.class), any())).thenAnswer(_ -> answer(503, empty()))
                     .thenAnswer(_ -> answer(409, body("{\"code\":\"ARTIFACT_BUSY\"}")))
                     .thenAnswer(_ -> answer(200, body("{\"sequence\":0}")));
 
-            assertThat(patient.sendChunk(client, BASE, TransferHttp.UPLOAD_PATH, "t.s", chunk, Acknowledgement.class).sequence())
+            assertThat(over(client, waits).sendChunk(BASE, TransferHttp.UPLOAD_PATH, "t.s", chunk, Acknowledgement.class).sequence())
                     .isZero();
             verify(client, times(3)).send(any(HttpRequest.class), any());
+            assertThat(waits).containsExactly(Duration.ofSeconds(1), Duration.ofSeconds(2));
 
             when(refusing.send(any(HttpRequest.class), any())).thenAnswer(_ -> answer(409, body("{\"code\":\"OTHER\"}")));
-            FailureException refused = catchThrowableOfType(FailureException.class,
-                    () -> patient.sendChunk(refusing, BASE, TransferHttp.UPLOAD_PATH, "t.s", chunk, Acknowledgement.class));
+            FailureException refused = failureOfAChunk(over(refusing, waits), chunk);
             assertThat(refused.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
             assertThat(refused.arguments()).containsExactly(BASE.toString(), "409", "OTHER");
             verify(refusing, times(1)).send(any(HttpRequest.class), any());
+            assertThat(waits).as("a refusal is not waited for").hasSize(2);
 
+            waits.clear();
             when(failing.send(any(HttpRequest.class), any())).thenAnswer(_ -> answer(502, empty()));
-            FailureException failed = catchThrowableOfType(FailureException.class,
-                    () -> patient.sendChunk(failing, BASE, TransferHttp.UPLOAD_PATH, "t.s", chunk, Acknowledgement.class));
+            FailureException failed = failureOfAChunk(over(failing, waits), chunk);
             assertThat(failed.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
             assertThat(failed.arguments()).containsExactly(BASE.toString(), "HTTP 502");
-            verify(failing, times(TransferHttp.BUSY_WAITS.size() + 1)).send(any(HttpRequest.class), any());
+            verify(failing, times(4)).send(any(HttpRequest.class), any());
+            assertThat(waits).containsExactly(Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(4));
+
+            waits.clear();
+            when(busy.send(any(HttpRequest.class), any())).thenAnswer(_ -> answer(409, body("{\"code\":\"ARTIFACT_BUSY\"}")));
+            FailureException stillBusy = failureOfAChunk(over(busy, waits), chunk);
+            assertThat(stillBusy.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_BUSY);
+            assertThat(stillBusy.arguments()).containsExactly(BASE.toString(), "4");
+            assertThat(stillBusy.getCause()).isInstanceOfSatisfying(FailureException.class,
+                    cause -> assertThat(cause.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_REFUSED));
+            verify(busy, times(4)).send(any(HttpRequest.class), any());
+            assertThat(waits).containsExactly(Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(4));
         }
+    }
+
+    private static FailureException failureOfAChunk(TransferHttp transfer, TransferHttp.Chunk chunk) {
+        return catchThrowableOfType(FailureException.class,
+                () -> transfer.sendChunk(BASE, TransferHttp.UPLOAD_PATH, "t.s", chunk, Acknowledgement.class));
     }
 
     /** The acknowledgement of a chunk, as the tests read it. */

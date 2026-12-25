@@ -6,7 +6,6 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.io.EOFException;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -67,46 +66,42 @@ public class UploadClient {
     public Outcome send(Path file, String uploadId, String ticket, @Nullable String urlOption) {
         PreparedFile.Measure local = PreparedFile.measure(file);
         URI base = endpoint.resolve(urlOption);
-        try (HttpClient client = TransferHttp.client()) {
-            UploadStatusPayload status = readStatus(client, base, uploadId, ticket);
-            String attachmentId = status.attachmentId();
-            int seq = status.seq() == null ? 0 : status.seq();
-            long received = status.received() == null ? 0L : status.received();
-            if ("COMPLETED".equals(status.state())) {
-                return new Sent(uploadId, attachmentId, seq, received);
-            }
-            if (status.size() == null || status.size() != local.size()
-                    || !Objects.equals(status.sha256(), local.sha256())) {
-                throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, String.valueOf(file),
-                        "does not match declared size/sha256 on server; prepare and begin a new upload");
-            }
-            long sequence = status.sequence() == null ? 0L : status.sequence();
-            return sendAndVerify(client, base, ticket, file, uploadId, attachmentId, seq, local, received, sequence);
+        UploadStatusPayload status = readStatus(base, uploadId, ticket);
+        String attachmentId = status.attachmentId();
+        int seq = status.seq() == null ? 0 : status.seq();
+        long received = status.received() == null ? 0L : status.received();
+        if ("COMPLETED".equals(status.state())) {
+            return new Sent(uploadId, attachmentId, seq, received);
         }
+        if (status.size() == null || status.size() != local.size()
+                || !Objects.equals(status.sha256(), local.sha256())) {
+            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, String.valueOf(file),
+                    "does not match declared size/sha256 on server; prepare and begin a new upload");
+        }
+        long sequence = status.sequence() == null ? 0L : status.sequence();
+        return sendAndVerify(base, ticket, file, uploadId, attachmentId, seq, local, received, sequence);
     }
 
     /** Checks the staged manifest before sending any data and resumes files at their server offsets. */
     BundleSent sendBundle(List<Path> paths, Staging staging, @Nullable String urlOption) {
         URI base = endpoint.resolve(urlOption, staging.transferUrl());
         List<PendingFile> pending = new ArrayList<>(paths.size());
-        try (HttpClient client = TransferHttp.client()) {
-            for (int index = 0; index < paths.size(); index++) {
-                Path file = paths.get(index);
-                StagedFile entry = staging.files().get(index);
-                UploadStatusPayload status = readStatus(client, base, entry.uploadId(), entry.uploadTicket());
-                PreparedFile.Measure local = PreparedFile.measure(file);
-                pending.add(checkStagedFile(staging, index, file, entry, status, local));
-            }
-            List<FileSent> sent = new ArrayList<>(pending.size());
-            for (PendingFile item : pending) {
-                sendChunks(item.path(), item.local(), item.received(), item.sequence(),
-                        (sequence, received, data) -> sendChunk(client, base, item.ticket(), item.uploadId(),
-                                sequence, data, received));
-                requireUnchanged(item.path(), item.local());
-                sent.add(item.result());
-            }
-            return new BundleSent(staging.attachmentId(), List.copyOf(sent));
+        for (int index = 0; index < paths.size(); index++) {
+            Path file = paths.get(index);
+            StagedFile entry = staging.files().get(index);
+            UploadStatusPayload status = readStatus(base, entry.uploadId(), entry.uploadTicket());
+            PreparedFile.Measure local = PreparedFile.measure(file);
+            pending.add(checkStagedFile(staging, index, file, entry, status, local));
         }
+        List<FileSent> sent = new ArrayList<>(pending.size());
+        for (PendingFile item : pending) {
+            sendChunks(item.path(), item.local(), item.received(), item.sequence(),
+                    (sequence, received, data) -> sendChunk(base, item.ticket(), item.uploadId(),
+                            sequence, data, received));
+            requireUnchanged(item.path(), item.local());
+            sent.add(item.result());
+        }
+        return new BundleSent(staging.attachmentId(), List.copyOf(sent));
     }
 
     private static PendingFile checkStagedFile(Staging staging, int index, Path file, StagedFile entry,
@@ -131,12 +126,12 @@ public class UploadClient {
             long sequence, FileSent result) {
     }
 
-    private Outcome sendAndVerify(HttpClient client, URI base, String ticket, Path file, String uploadId,
+    private Outcome sendAndVerify(URI base, String ticket, Path file, String uploadId,
             String attachmentId, int seq, PreparedFile.Measure local, long offset, long sequence) {
         Position acknowledged = new Position(offset, sequence);
         try {
             sendChunks(file, local, offset, sequence, (seqNo, received, data) -> {
-                sendChunk(client, base, ticket, uploadId, seqNo, data, received);
+                sendChunk(base, ticket, uploadId, seqNo, data, received);
                 acknowledged.advance(received, seqNo + 1);
             });
             requireUnchanged(file, local);
@@ -146,7 +141,7 @@ public class UploadClient {
                 throw interrupted;
             }
             LOG.debug("Chunk upload interrupted for {}; probing server status.", uploadId, interrupted);
-            return stopped(client, base, ticket, uploadId, local.size(), interrupted.code().name(), acknowledged);
+            return stopped(base, ticket, uploadId, local.size(), interrupted.code().name(), acknowledged);
         }
     }
 
@@ -203,10 +198,10 @@ public class UploadClient {
      * Where an interrupted upload stands: as the server tells it, or, when that question fails too, as far as the server
      * acknowledged chunks in this run, so the position a rerun resumes from is never lost.
      */
-    private Outcome stopped(HttpClient client, URI base, String ticket, String uploadId, long size, String causeCode,
+    private Outcome stopped(URI base, String ticket, String uploadId, long size, String causeCode,
             Position acknowledged) {
         try {
-            UploadStatusPayload status = readStatus(client, base, uploadId, ticket);
+            UploadStatusPayload status = readStatus(base, uploadId, ticket);
             long received = status.received() == null ? 0L : status.received();
             long nextSeq = status.sequence() == null ? 0L : status.sequence();
             int seq = status.seq() == null ? 0 : status.seq();
@@ -221,15 +216,15 @@ public class UploadClient {
         }
     }
 
-    private UploadStatusPayload readStatus(HttpClient client, URI base, String uploadId, String ticket) {
-        return transfer.progress(client, base, TransferHttp.UPLOAD_PATH, "uploadId", uploadId, ticket,
+    private UploadStatusPayload readStatus(URI base, String uploadId, String ticket) {
+        return transfer.progress(base, TransferHttp.UPLOAD_PATH, "uploadId", uploadId, ticket,
                 UploadStatusPayload.class);
     }
 
     /** Sends one chunk ({@link TransferHttp#sendChunk}: a busy server is asked again) and checks the acknowledgement. */
-    private void sendChunk(HttpClient client, URI base, String ticket, String uploadId, long sequence, byte[] data,
+    private void sendChunk(URI base, String ticket, String uploadId, long sequence, byte[] data,
             long expectedReceived) {
-        ChunkAckPayload acknowledgement = transfer.sendChunk(client, base, TransferHttp.UPLOAD_PATH, ticket,
+        ChunkAckPayload acknowledgement = transfer.sendChunk(base, TransferHttp.UPLOAD_PATH, ticket,
                 new TransferHttp.Chunk("uploadId", uploadId, sequence, data), ChunkAckPayload.class);
         if (!Objects.equals(acknowledgement.sequence(), sequence)
                 || !Objects.equals(acknowledgement.received(), expectedReceived)) {

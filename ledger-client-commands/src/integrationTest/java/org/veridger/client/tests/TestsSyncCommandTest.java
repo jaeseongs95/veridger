@@ -25,7 +25,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.support.CliExtension;
-import org.veridger.client.support.CliExtension.Cli;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.testing.EnglishMessages;
@@ -56,11 +55,6 @@ class TestsSyncCommandTest {
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
-    private Outcome run(Cli cli, RecordingOutput output, String... args) {
-        return cli.run(tmp.resolve("secrets"), output, args);
-    }
-
-    /** A further line, or one that is refused: it needs no start of the application of its own. */
     private static Outcome run(OpenCli program, RecordingOutput output, String... args) {
         return program.run(output, args);
     }
@@ -96,13 +90,13 @@ class TestsSyncCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9322")
     @Test
     @DisplayName("TCM-CLI-07 tests-sync plan reads a manifest as the server will and prints its size, SHA-256, suite, tests and numbers; a file of results, a manifest with no test, one of an earlier version, a file that is not NDJSON and a plan given --staging are refused before anything is sent")
-    void planChecksTheManifestFirst(Cli cli, OpenCli program) throws Exception {
+    void planChecksTheManifestFirst(OpenCli program) throws Exception {
         byte[] bytes = (HEADER + testCase("acme::one", "ACME-TC-UNIT-0001", "ACME-TC-UNIT-0002")
                 + testCase("acme::two", "ACME-TC-UNIT-0003") + testCase("acme::three"))
                 .getBytes(StandardCharsets.UTF_8);
         Path file = Files.write(tmp.resolve("cases.ndjson"), bytes);
         RecordingOutput planned = new RecordingOutput();
-        assertThat(run(cli, planned, "tests-sync", "plan", file.toString()).exitCode()).isZero();
+        assertThat(run(program, planned, "tests-sync", "plan", file.toString()).exitCode()).isZero();
         var plan = mapper.readTree(planned.info());
         assertThat(plan.path("size").asLong()).isEqualTo(bytes.length);
         assertThat(plan.path("sha256").asString()).isEqualTo(Sha256.ofBytes(bytes).hex());
@@ -186,7 +180,7 @@ class TestsSyncCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9323")
     @Test
     @DisplayName("TCM-CLI-08 tests-sync send sends the manifest with the ticket of the saved answer of ledger_test_sync alone and prints the ingest id to sync from; a manifest that is not the declared one is refused before a byte is sent; no output holds the ticket")
-    void sendUsesTheTicketAlone(Cli cli, OpenCli program) throws Exception {
+    void sendUsesTheTicketAlone(OpenCli program) throws Exception {
         byte[] bytes = (HEADER + testCase("acme::one") + testCase("acme::two")).getBytes(StandardCharsets.UTF_8);
         Path file = Files.write(tmp.resolve("cases.ndjson"), bytes);
         String id = UUID.randomUUID().toString();
@@ -225,7 +219,7 @@ class TestsSyncCommandTest {
             assertThat(server.requests()).isEmpty();
 
             RecordingOutput sent = new RecordingOutput();
-            assertThat(run(cli, sent, "tests-sync", "send", file.toString(), "--staging=" + staging, url).exitCode())
+            assertThat(run(program, sent, "tests-sync", "send", file.toString(), "--staging=" + staging, url).exitCode())
                     .isZero();
             assertThat(received.toByteArray()).isEqualTo(bytes);
             var progress = mapper.readTree(sent.info());

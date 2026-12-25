@@ -32,18 +32,19 @@ final class CallController {
 
     private final HookService service;
     private final CallMemory memory;
+    private final Wire wire;
     private final Duration memoryWait;
-    private final Wire wire = new Wire();
 
     @Autowired
-    CallController(HookService service, CallMemory memory) {
-        this(service, memory, MEMORY_WAIT);
+    CallController(HookService service, CallMemory memory, Wire wire) {
+        this(service, memory, wire, MEMORY_WAIT);
     }
 
     /** The same with another wait for the memory (the tests of a busy program). */
-    CallController(HookService service, CallMemory memory, Duration memoryWait) {
+    CallController(HookService service, CallMemory memory, Wire wire, Duration memoryWait) {
         this.service = service;
         this.memory = memory;
+        this.wire = wire;
         this.memoryWait = memoryWait;
     }
 

@@ -31,7 +31,6 @@ final class ResidentProbe implements AutoCloseable {
 
     static final Path RESIDENT_JAR = Path.of(System.getProperty("ledger.hook.resident.jar"));
 
-    @Getter(AccessLevel.PACKAGE)
     private final Process process;
     private final Path state;
     @Getter(AccessLevel.PACKAGE)
@@ -70,11 +69,6 @@ final class ResidentProbe implements AutoCloseable {
         AddressFile file = new AddressFile(state.resolve("address"));
         Waits.until(wait, () -> !process.isAlive() || file.read().isPresent());
         return file.read();
-    }
-
-    /** Whether the program ended within the time, by itself or because it was asked to. */
-    boolean awaitExit(Duration wait) throws InterruptedException {
-        return process.waitFor(wait.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     /** Asks the program to end, and ends it if it does not. */

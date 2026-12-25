@@ -48,23 +48,30 @@ final class Hosts {
         return !"whoami".equals(op) && !"rule_drafts".equals(op) && !ARTIFACT_OPS.contains(op) && !READ_OPS.contains(op);
     }
 
-    /** Every host with every read tool. */
-    static Stream<Arguments> withReadOps() {
-        return cross(READ_OPS);
+    static List<String> readOps() {
+        return READ_OPS;
     }
 
-    /** Every host with every attachment tool. */
-    static Stream<Arguments> withArtifactOps() {
-        return cross(ARTIFACT_OPS);
+    static List<String> artifactOps() {
+        return ARTIFACT_OPS;
+    }
+
+    static List<String> writeOps() {
+        return WRITE_OPS;
     }
 
     static Stream<HostScenario> all() {
         return ALL.stream();
     }
 
-    /** Every host with every write tool. */
-    static Stream<Arguments> withWriteOps() {
-        return cross(WRITE_OPS);
+    /**
+     * Every value on the first host, and the first value on the others: what decides the value is one for all hosts, and each host
+     * has a reading or an answer of its own that one value shows.
+     */
+    static <T> Stream<Arguments> firstOnEach(List<? extends T> values) {
+        HostScenario first = ALL.getFirst();
+        return Stream.concat(cross(values.subList(0, 1)),
+                values.stream().skip(1).map(value -> Arguments.argumentSet(first + " " + value, first, value)));
     }
 
     /** Every host with every given value: one case per pair. */

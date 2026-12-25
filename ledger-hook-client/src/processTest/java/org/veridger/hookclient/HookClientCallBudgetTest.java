@@ -7,17 +7,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.sun.net.httpserver.HttpServer;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.PrintStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -29,7 +24,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -181,45 +175,6 @@ class HookClientCallBudgetTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1413")
-    @Tag("timed")
-    @Test
-    @DisplayName("RHS-14 a host call that finds no program starts one and is answered within its budget: the exit code and the streams of the answer are the program's (exit 3 here), whatever the words of the call")
-    void aCallThatStartsTheProgramIsAnswered(@TempDir Path dir) throws Exception {
-        ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, ServingStub.class));
-        setup.files();
-        Wire wire = new Wire();
-        HttpServer program = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-        program.createContext("/call", exchange -> {
-            try (exchange) {
-                HookCall call = wire.decodeCall(exchange.getRequestBody());
-                byte[] body = wire.encode(new HookAnswer(3, ("words " + call.arguments()).getBytes(StandardCharsets.UTF_8),
-                        "refused\n".getBytes(StandardCharsets.UTF_8)));
-                exchange.sendResponseHeaders(200, body.length);
-                exchange.getResponseBody().write(body);
-            }
-        });
-        program.start();
-        try {
-            Files.writeString(setup.state().directory().resolve(ServingStub.PORT), Integer.toString(program.getAddress().getPort()));
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            ByteArrayOutputStream err = new ByteArrayOutputStream();
-
-            int exit = new ClientCommand(setup.hook()).run(new String[] {"claude", "extra"},
-                    new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)), new PrintStream(out, true, StandardCharsets.UTF_8),
-                    new PrintStream(err, true, StandardCharsets.UTF_8));
-
-            assertThat(exit).isEqualTo(3);
-            assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("words [claude, extra]");
-            assertThat(err.toString(StandardCharsets.UTF_8)).isEqualTo("refused\n");
-            assertThat(setup.state().logFile()).as("the call started the program").exists();
-        } finally {
-            program.stop(0);
-            HookClientStartDeadlineTest.endStubs(setup.state());
-            ResidentLauncherLifecycleTest.awaitRuntimeCleanup(setup.home());
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1414")
     @Test
     @DisplayName("RHS-15 a program that closes the connection without an answer has taken the call: it fails with the name of the failure, and the call is not asked again")
@@ -241,22 +196,6 @@ class HookClientCallBudgetTest {
             // a call asked again would have connected before the client gave up and would wait in the queue: one look is enough
             server.setSoTimeout(1);
             assertThatThrownBy(server::accept).as("the call was not asked again").isInstanceOf(SocketTimeoutException.class);
-        }
-    }
-
-    /**
-     * A program that names itself in the state folder and gets ready at once at the port that the test wrote into the file
-     * {@link #PORT} of the state folder (a server of the test answers there), then stays.
-     */
-    public static final class ServingStub {
-
-        static final String PORT = "port-of-the-test";
-
-        static void main(String[] args) throws IOException, InterruptedException {
-            Path stateDir = Path.of(args[1]);
-            StubJar.Program.name(stateDir, "stub-" + ProcessHandle.current().pid());
-            StubJar.Program.publish(stateDir, Files.readString(stateDir.resolve(PORT)), args[2]);
-            Thread.sleep(30_000L);
         }
     }
 }

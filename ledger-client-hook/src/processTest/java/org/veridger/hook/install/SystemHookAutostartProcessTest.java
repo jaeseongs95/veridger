@@ -106,8 +106,14 @@ class SystemHookAutostartProcessTest {
     void timeLimitEndsTheWholeTree() throws Exception {
         Path pidFile = temp.resolve("pid");
 
-        CommandOutput output = SystemHookAutostart.runCommand(
-                child(LeavesDescendant.class, pidFile.toString(), "wait"), Duration.ofSeconds(15), null);
+        // the command only ends with its limit, so a limit that has let it start its descendant is long enough: the first ones are
+        // short, and a busy machine gets a longer one
+        CommandOutput output;
+        Duration limit = Duration.ofSeconds(1);
+        do {
+            limit = limit.multipliedBy(2);
+            output = SystemHookAutostart.runCommand(child(LeavesDescendant.class, pidFile.toString(), "wait"), limit, null);
+        } while (!output.output().contains("started") && limit.compareTo(LONG) < 0);
 
         assertThat(output.timedOut()).isTrue();
         assertThat(output.output()).contains("started");

@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -159,7 +160,10 @@ class OAuthTokenCacheTest {
                 new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, " ", "r", "t", "a", "x", 1L),
                 new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "", "t", "a", "x", 1L),
                 new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", " ", "a", "x", 1L),
-                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", "t", "", "x", 1L));
+                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", "t", "", "x", 1L),
+                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", " ", "t", "a", "x", 1L),
+                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", "", "a", "x", 1L),
+                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", "t", " ", "x", 1L));
 
         try (OAuthTokenCache.Locked locked = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
             for (OAuthTokenCache.Entry entry : refused) {
@@ -199,16 +203,18 @@ class OAuthTokenCacheTest {
             assertThat(locked.read()).isPresent();
             Files.writeString(token, "not json");
             assertThat(locked.read()).as("a damaged record").isEmpty();
-            Files.writeString(token, good.replace("\"issuer\":\"" + ISSUER + "\"", "\"issuer\":\"https://x.example\""));
-            assertThat(locked.read()).as("a record of another issuer").isEmpty();
-            Files.writeString(token, good.replace("\"client_id\":\"client-1\"", "\"client_id\":\"client-9\""));
-            assertThat(locked.read()).as("a record of another registration").isEmpty();
-            Files.writeString(token, good.replace("\"access_token\":\"access-1\"", "\"access_token\":\" \""));
-            assertThat(locked.read()).as("a record without an access token").isEmpty();
-            Files.writeString(token, good.replace("\"token_endpoint\":\"https://issuer.example/token\"", "\"token_endpoint\":null"));
-            assertThat(locked.read()).as("a record without a token endpoint").isEmpty();
-            Files.writeString(token, good.replace("\"redirect_uri\":\"http://127.0.0.1:1/callback\"", "\"redirect_uri\":null"));
-            assertThat(locked.read()).as("a record without a redirect address").isEmpty();
+            Map<String, List<String>> unusable = Map.of("requested_resource", List.of("\"https://x.example\""),
+                    "resource", List.of("\"https://x.example\""), "issuer", List.of("\"https://x.example\""),
+                    "client_id", List.of("\"client-9\""), "access_token", List.of("null", "\" \""),
+                    "token_endpoint", List.of("null", "\" \""), "redirect_uri", List.of("null", "\" \""));
+            for (Map.Entry<String, List<String>> field : unusable.entrySet()) {
+                for (String value : field.getValue()) {
+                    String record = good.replaceFirst("\"" + field.getKey() + "\":\"[^\"]*\"", "\"" + field.getKey() + "\":" + value);
+                    assertThat(record).isNotEqualTo(good);
+                    Files.writeString(token, record);
+                    assertThat(locked.read()).as("a record whose %s is %s", field.getKey(), value).isEmpty();
+                }
+            }
             Files.writeString(token, "null");
             assertThat(locked.read()).as("a record that is null").isEmpty();
 
@@ -219,13 +225,17 @@ class OAuthTokenCacheTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9279")
     @Test
-    @DisplayName("a record larger than the limit is refused rather than read")
+    @DisplayName("a record of exactly 64 KiB is read, and one byte more is refused rather than read")
     void anOversizedRecordIsRefused() throws IOException {
         OAuthTokenCache cache = plainCache();
 
         try (OAuthTokenCache.Locked locked = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
             locked.write(entry("client-1", "access-1"));
-            Files.writeString(files("index-").getFirst(), "x".repeat(64 * 1024 + 1));
+            Path index = files("index-").getFirst();
+            String good = Files.readString(index);
+            Files.writeString(index, good + " ".repeat(64 * 1024 - good.length()));
+            assertThat(locked.read()).isPresent();
+            Files.writeString(index, good + " ".repeat(64 * 1024 + 1 - good.length()));
 
             assertThatThrownBy(locked::read).isInstanceOf(IOException.class).hasMessageContaining("size is invalid");
         }

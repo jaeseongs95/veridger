@@ -21,8 +21,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.adapter.junit5.TestCollection;
@@ -63,6 +66,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestsScanCommand implements Command {
 
     static final String OUT = "out";
@@ -79,8 +83,6 @@ public class TestsScanCommand implements Command {
     static final String OPERATION_KEY = "operation-key";
 
     static final String TOOL = "ledger-cli tests-scan";
-    /** How long the discoverer of one language may run over all its files. */
-    static final java.time.Duration DISCOVERY_TIME = java.time.Duration.ofMinutes(5);
     private static final int PREVIEW_TESTS = 5;
     private static final List<String> CI_ONLY_OPTIONS = List.of(
             PROJECT, MILESTONE, MILESTONE_ID, OIDC, OIDC_TOKEN_FILE, URL, OPERATION_KEY);
@@ -94,25 +96,10 @@ public class TestsScanCommand implements Command {
     private final LanguageDiscovery discovery;
     private final SourceFiles sources;
 
-    @org.springframework.beans.factory.annotation.Autowired
-    TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages) {
-        this(ciClient, json, output, messages, TestFileSet.MAX_FILES, IngestLimits.MAX_CASES);
-    }
-
+    @Autowired
     TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages,
-            int maxFiles, int maxCases) {
-        this(ciClient, json, output, messages, maxFiles, maxCases, new LanguageDiscovery(DISCOVERY_TIME), Files::list);
-    }
-
-    TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages,
-            int maxFiles, int maxCases, LanguageDiscovery discovery, SourceFiles.DirectoryLister lister) {
-        this.discovery = discovery;
-        this.sources = new SourceFiles(messages, maxFiles, lister);
-        this.ciClient = ciClient;
-        this.json = json;
-        this.output = output;
-        this.messages = messages;
-        this.maxCases = maxCases;
+            LanguageDiscovery discovery, SourceFiles sources) {
+        this(ciClient, json, output, messages, IngestLimits.MAX_CASES, discovery, sources);
     }
 
     @Override

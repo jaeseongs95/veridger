@@ -30,6 +30,7 @@ public final class ResidentLife {
 
     private final ResidentSecret secret;
     private final ResidentAccountProperties account;
+    private final ResidentProcess process;
     private final CountDownLatch endRequested = new CountDownLatch(1);
 
     /**
@@ -51,7 +52,7 @@ public final class ResidentLife {
                 return;
             }
             try (Published address = new Published(new AddressFile(state.addressFile()), pid)) {
-                address.write(new ResidentAddress(port, pid, new ResidentProcess().startOfCurrent(), build, secret.value()), files);
+                address.write(new ResidentAddress(port, pid, process.startOfCurrent(), build, secret.value()), files);
                 endRequested.await();
             }
         }

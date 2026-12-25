@@ -3,22 +3,15 @@
 package org.veridger.hook;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.context.MessageSource;
-import org.springframework.context.NoSuchMessageException;
-import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.context.support.MessageSourceSupport;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -38,10 +31,6 @@ class ColdStartCostTest {
 
     /** The class that {@code Locale.getAvailableLocales()} loads to list every locale of every provider of the JDK. */
     private static final String LOCALE_LISTING = "sun.util.locale.provider.LocaleServiceProviderPool$AllAvailableLocales";
-
-    private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withInitializer(new ConfigDataApplicationContextInitializer())
-            .withUserConfiguration(HookApplication.class);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1459")
     @Test
@@ -74,35 +63,5 @@ class ColdStartCostTest {
         assertThat(loaded.stream().filter(line -> line.contains(" " + LOCALE_LISTING + " "))).isEmpty();
         assertThat(loaded.stream().filter(line -> line.contains(" " + MessageSourceSupport.class.getName() + " "))).isEmpty();
         assertThat(loaded).anyMatch(line -> line.contains(" org.veridger.hook.HookMessages source:"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1343")
-    @Test
-    @DisplayName("the context of the hook has one message source, the one of the hook, and it is not a MessageSourceSupport")
-    void theContextHasTheMessageSourceOfTheHook() {
-        runner.run(context -> {
-            assertThat(context).hasNotFailed();
-            assertThat(context.getBeansOfType(MessageSource.class)).hasSize(1);
-            assertThat(context.getBean("messageSource")).isInstanceOf(HookMessages.class).isNotInstanceOf(MessageSourceSupport.class);
-            assertThat(context.getMessage("any.code", null, "the default", Locale.ROOT)).isEqualTo("the default");
-        });
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1344")
-    @Test
-    @DisplayName("the message source has no bundle: a default message comes back as it is, any other code is unknown")
-    void theMessageSourceHasNoBundle() {
-        HookMessages messages = new HookMessages();
-
-        assertThat(messages.getMessage("a.code", new Object[] {"{0}"}, "the {0} default", Locale.KOREA)).isEqualTo("the {0} default");
-        assertThat(messages.getMessage("a.code", null, null, Locale.ROOT)).isNull();
-        assertThatThrownBy(() -> messages.getMessage("a.code", null, Locale.ROOT))
-                .isInstanceOf(NoSuchMessageException.class).hasMessageContaining("a.code");
-        assertThat(messages.getMessage(new DefaultMessageSourceResolvable(new String[] {"a.code"}, "fallback"), Locale.ROOT))
-                .isEqualTo("fallback");
-        assertThatThrownBy(() -> messages.getMessage(new DefaultMessageSourceResolvable(new String[] {"first", "last"}), Locale.ROOT))
-                .isInstanceOf(NoSuchMessageException.class).hasMessageContaining("last");
-        assertThatThrownBy(() -> messages.getMessage(new DefaultMessageSourceResolvable(null, null, null), Locale.ROOT))
-                .isInstanceOf(NoSuchMessageException.class);
     }
 }

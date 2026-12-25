@@ -73,7 +73,6 @@ class TestCodeRulesTest {
      */
     private static final Map<String, Integer> PAUSES = Map.of(
             WAITS, 2,
-            HOOK_CLIENT_PROCESS + "HookClientCallBudgetTest.java", 1,
             HOOK_CLIENT_PROCESS + "HookClientStartDeadlineTest.java", 2,
             HOOK_CLIENT_PROCESS + "ResidentLauncherLifecycleTest.java", 1,
             "ledger-admin-web/src/test/java/org/veridger/admin/support/HeadlessBrowser.java", 1);

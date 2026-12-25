@@ -15,7 +15,6 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -44,14 +43,12 @@ class TransferDeadlineTest {
     private static final Duration LIMIT = Duration.ofMillis(300);
     private static final Duration HANG = Duration.ofSeconds(60);
 
-    private final TransferHttp transfer = new TransferHttp(JsonMapper.builder().build());
+    private final TransferHttp transfer = new TransferHttp(JsonMapper.builder().build(), TransferHttp.client());
 
     private void call(String url) {
         URI base = URI.create(url);
-        try (HttpClient client = TransferHttp.client()) {
-            HttpRequest request = TransferHttp.request(base).timeout(LIMIT).GET().build();
-            transfer.answer(base, transfer.send(client, request, base), Object.class);
-        }
+        HttpRequest request = TransferHttp.request(base).timeout(LIMIT).GET().build();
+        transfer.answer(base, transfer.send(request, base), Object.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9702")
@@ -87,12 +84,11 @@ class TransferDeadlineTest {
     @DisplayName("an answer whose head does not arrive ends with the whole exchange, also when the request has no limit or a longer one")
     void aMissingHeadEndsWithTheWholeExchange() throws IOException {
         // the server takes the connection and never answers
-        try (ServerSocket silent = new ServerSocket(0, 2, InetAddress.getLoopbackAddress());
-                HttpClient client = TransferHttp.client()) {
+        try (ServerSocket silent = new ServerSocket(0, 2, InetAddress.getLoopbackAddress())) {
             URI base = URI.create("http://127.0.0.1:" + silent.getLocalPort());
             for (HttpRequest request : List.of(TransferHttp.request(base).GET().build(),
                     TransferHttp.request(base).timeout(Duration.ofHours(1)).GET().build())) {
-                assertTimeoutPreemptively(HANG, () -> assertThatThrownBy(() -> transfer.send(client, request, base, LIMIT))
+                assertTimeoutPreemptively(HANG, () -> assertThatThrownBy(() -> transfer.send(request, base, LIMIT).close())
                         .isInstanceOfSatisfying(FailureException.class, failure -> {
                             assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
                             assertThat(failure.arguments()).containsExactly(base.toString(), "HttpTimeoutException");

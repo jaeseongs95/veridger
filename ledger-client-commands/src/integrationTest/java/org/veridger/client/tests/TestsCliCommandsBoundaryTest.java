@@ -24,7 +24,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.attachment.TestUploadClient;
 import org.veridger.client.support.CliExtension;
-import org.veridger.client.support.CliExtension.Cli;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
@@ -220,7 +219,7 @@ class TestsCliCommandsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9316")
     @Test
-    void testsUploadSyncAndStatusRejectInvalidOperandsOptionsAndManifestContent(Cli cli, OpenCli program) throws Exception {
+    void testsUploadSyncAndStatusRejectInvalidOperandsOptionsAndManifestContent(OpenCli program) throws Exception {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
                 "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"><properties>"
                         + "<property name=\"veridger.case_id\" value=\"ACME-TC-UNIT-0001\"/></properties></testcase></testsuite>",
@@ -256,12 +255,12 @@ class TestsCliCommandsBoundaryTest {
         // tests-upload --ci validation errors: --sync + (--run-key | --environment | --out),
         // --sync with XML (WRONG_FORMAT), --sync with result line (NOT_MANIFEST), --sync with empty header (NO_CASES),
         // --sync with missing file (UNREADABLE), and --ci single file with --out.
-        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(401, "{\"code\":\"DENIED\"}"));
-                OpenCli inCi = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok")).open(tmp.resolve("secrets"))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(401, "{\"code\":\"DENIED\"}"))) {
             String url = "--url=" + server.url();
+            String oidc = "--oidc-token-file=" + Files.writeString(tmp.resolve("oidc.jwt"), "jwt.part.sig");
             for (String conflictingOpt : List.of("--run-key=rk", "--environment=ci", "--out=" + tmp.resolve("o.ndjson"))) {
-                Outcome badSync = inCi.run(new RecordingOutput(), "tests-upload", "--ci", "--sync", xml.toString(),
-                        "--project=demo", conflictingOpt, url, "--operation-key=sync-run-1");
+                Outcome badSync = program.run(new RecordingOutput(), "tests-upload", "--ci", "--sync", xml.toString(),
+                        "--project=demo", conflictingOpt, url, "--oidc", oidc, "--operation-key=sync-run-1");
                 assertThat(badSync.exitCode()).isEqualTo(ExitStatus.USAGE.code());
                 assertThat(badSync.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
             }
@@ -271,8 +270,8 @@ class TestsCliCommandsBoundaryTest {
                     emptyManifest, List.of("there is no test", "0"),
                     tmp.resolve("does-not-exist.ndjson"), List.of("the file cannot be read", "0"));
             for (Map.Entry<Path, List<String>> entry : expectedProblems.entrySet()) {
-                Outcome bad = inCi.run(new RecordingOutput(), "tests-upload", "--ci", "--sync", entry.getKey().toString(),
-                        "--project=demo", url, "--operation-key=sync-run-2");
+                Outcome bad = program.run(new RecordingOutput(), "tests-upload", "--ci", "--sync", entry.getKey().toString(),
+                        "--project=demo", url, "--oidc", oidc, "--operation-key=sync-run-2");
                 assertThat(bad.code()).contains(ClientErrorCode.TESTS_FILE_INVALID);
                 assertThat(bad.refusal().orElseThrow().arguments()).containsExactly(entry.getKey().toString(),
                         entry.getValue().getFirst(), entry.getValue().getLast());
@@ -280,8 +279,8 @@ class TestsCliCommandsBoundaryTest {
 
             // --ci with single XML and explicit --out merges to --out before upload attempt (401 -> ATTACHMENTS_TRANSFER_FAILED).
             Path ciOut = tmp.resolve("ci-out.ndjson");
-            Outcome ciWithOut = inCi.run(new RecordingOutput(), "tests-upload", "--ci", xml.toString(), "--project=demo",
-                    "--out=" + ciOut, url, "--operation-key=ci-run-1");
+            Outcome ciWithOut = program.run(new RecordingOutput(), "tests-upload", "--ci", xml.toString(), "--project=demo",
+                    "--out=" + ciOut, url, "--oidc", oidc, "--operation-key=ci-run-1");
             assertThat(ciOut).exists();
             assertThat(ciWithOut.code()).contains(ClientErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
         }

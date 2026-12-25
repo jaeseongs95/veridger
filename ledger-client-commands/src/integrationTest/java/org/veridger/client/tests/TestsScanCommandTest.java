@@ -101,13 +101,6 @@ class TestsScanCommandTest {
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
-    private Outcome run(Cli cli, RecordingOutput output, String... args) {
-        List<String> all = new ArrayList<>(List.of("tests-scan"));
-        all.addAll(List.of(args));
-        return cli.run(tmp.resolve("secrets"), output, all.toArray(String[]::new));
-    }
-
-    /** A further line, or one that is refused: it needs no start of the application of its own. */
     private static Outcome run(OpenCli program, RecordingOutput output, String... args) {
         List<String> all = new ArrayList<>(List.of("tests-scan"));
         all.addAll(List.of(args));
@@ -144,12 +137,12 @@ class TestsScanCommandTest {
     @Test
     @DisplayName("TSCAN-01 the tests of Java, TypeScript and Python stand in one manifest v3 with their kinds, numbers, frameworks, "
             + "paths and disabled state")
-    void oneManifestOfThreeLanguages(Cli cli) throws Exception {
+    void oneManifestOfThreeLanguages(OpenCli program) throws Exception {
         Path repo = sources();
         Path out = tmp.resolve("manifest.ndjson");
         RecordingOutput output = new RecordingOutput();
 
-        assertThat(run(cli, output, repo.toString(), "--root=" + repo, "--suite=shop", "--out=" + out).exitCode()).isZero();
+        assertThat(run(program, output, repo.toString(), "--root=" + repo, "--suite=shop", "--out=" + out).exitCode()).isZero();
 
         assertThat(records(Files.readAllBytes(out)).getFirst())
                 .isEqualTo(new Header("ledger-cli tests-scan", ProductVersion.current().text(), "shop", null, 1));
@@ -360,24 +353,25 @@ class TestsScanCommandTest {
         Path out = tmp.resolve("persisted.ndjson");
         String token = "ci-token-of-the-scan-test";
         String ticket = "signed-upload-ticket.sig";
-        Cli inCi = cli.withEnvironment(Map.of(CiUploadClient.CI_TOKEN_PROP, token));
-        for (List<String> extra : List.of(List.<String>of(), List.of("--out=" + out))) {
-            CiSyncServer sync = new CiSyncServer(mapper, token, ticket);
-            try (TransferTestServer server = TransferTestServer.start(sync::answer)) {
-                List<String> args = new ArrayList<>(List.of(repo.toString(), "--root=" + repo, "--suite=shop", "--ci",
-                        "--project=DEMO", "--milestone=1.0.0", "--url=" + server.url(), "--operation-key=scan-run-1"));
-                args.addAll(extra);
-                RecordingOutput output = new RecordingOutput();
+        try (OpenCli inCi = cli.withEnvironment(Map.of(CiUploadClient.CI_TOKEN_PROP, token)).open(tmp.resolve("secrets"))) {
+            for (List<String> extra : List.of(List.<String>of(), List.of("--out=" + out))) {
+                CiSyncServer sync = new CiSyncServer(mapper, token, ticket);
+                try (TransferTestServer server = TransferTestServer.start(sync::answer)) {
+                    List<String> args = new ArrayList<>(List.of(repo.toString(), "--root=" + repo, "--suite=shop", "--ci",
+                            "--project=DEMO", "--milestone=1.0.0", "--url=" + server.url(), "--operation-key=scan-run-1"));
+                    args.addAll(extra);
+                    RecordingOutput output = new RecordingOutput();
 
-                assertThat(run(inCi, output, args.toArray(String[]::new)).exitCode()).isZero();
+                    assertThat(run(inCi, output, args.toArray(String[]::new)).exitCode()).isZero();
 
-                assertThat(output.info()).contains("\"synced\":true").doesNotContain(token).doesNotContain(ticket);
-                assertThat(sync.declaredFormat).isEqualTo("MANIFEST_NDJSON");
-                assertThat(sync.seenPaths).containsExactly("POST /api/ci/tests/ingest", "GET /tests/ingest-chunk",
-                        "POST /tests/ingest-chunk", "POST /api/ci/tests/sync");
-                assertThat(records(sync.uploadedBytes.toByteArray())).hasSize(6);
-                if (!extra.isEmpty()) {
-                    assertThat(sync.uploadedBytes.toByteArray()).isEqualTo(Files.readAllBytes(out));
+                    assertThat(output.info()).contains("\"synced\":true").doesNotContain(token).doesNotContain(ticket);
+                    assertThat(sync.declaredFormat).isEqualTo("MANIFEST_NDJSON");
+                    assertThat(sync.seenPaths).containsExactly("POST /api/ci/tests/ingest", "GET /tests/ingest-chunk",
+                            "POST /tests/ingest-chunk", "POST /api/ci/tests/sync");
+                    assertThat(records(sync.uploadedBytes.toByteArray())).hasSize(6);
+                    if (!extra.isEmpty()) {
+                        assertThat(sync.uploadedBytes.toByteArray()).isEqualTo(Files.readAllBytes(out));
+                    }
                 }
             }
         }

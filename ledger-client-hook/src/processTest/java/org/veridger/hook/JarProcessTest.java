@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,31 +14,24 @@ import java.util.Map;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hookclient.ResidentAddress;
+import org.veridger.hookclient.StateFolder;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Tests that start the light client of the staged plugin folder, the way a host does, with the resident program next to it:
- * HK-015, HK-016, HK-020, HK-021, REM-008 and the 1 MB body of HK-014. The resident program is a server: the
- * installation starts it (the word {@code start}) and it runs until it is stopped. These tests check what needs the real
- * processes: the bytes of the answers, the start path, the startup lock between processes. No wall time decides them: the
- * deadlines of a host call (when a call gives up, that it does not wait for a ready program, that concurrent calls start one
- * program) are tested on the clock of the test in {@code HookCallTimingTest} of the client module (HTD), and what a cold start
- * costs by {@link ColdStartCostTest}. The start of the program by the word {@code start} and the calls to a running program
- * are tested in {@link ResidentProgramTest}; the pass-through answer and the silence for an empty input of each host in
- * {@link StartupOutputTest}, {@code ClientCommandEmptyInputTest} of the client module and {@link ConfigurationIsolationTest}.
+ * Tests that start the light client of the staged plugin folder, the way a host does, with the resident program next to it. What
+ * the hook answers is tested in process ({@link HookFixture}); these tests check what needs the real processes: that the bytes of
+ * the answers are the same through both of them, the start path and the startup lock between processes. The deadlines of a host
+ * call are tested on the clock of the test in {@code HookCallTimingTest} of the client module (HTD), the start and the stop of the
+ * program in {@link ResidentProgramTest}.
  */
 @VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
@@ -47,148 +41,64 @@ class JarProcessTest {
     private static final JsonNode KOREAN_INPUT =
             Json.tree(Map.of("note", "한글 😀 é", "n", 9007199254740991L));
 
-    /** How many runs of the client start at once in the tests of concurrent starts. */
-    private static final int CONCURRENT_RUNS = 4;
-
-    private static byte[] bytes(String text) {
-        return text.getBytes(StandardCharsets.UTF_8);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1465")
-    @ParameterizedTest
-    @OneResident
-    @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-016 real jar: a denied call gives one line of JSON on stdout (the denial of the host), an empty stderr and exit 0")
-    void deniedChannelsAreClean(HostScenario host, HookJar jar) throws IOException {
-        byte[] stdin = host.event(host.toolName("issue_save"), Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null"))));
-        Run run = jar.run(stdin, host.client().argument());
-        assertThat(run.err()).as("stderr").isEmpty();
-        assertThat(run.exit()).as("exit code").isZero();
-        assertThat(run.out()).matches("(?s)[^\\n]*\\n");
-        assertThat(run.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1373")
-    @ParameterizedTest
-    @OneResident
-    @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-016 real jar: a stamped answer is one line of JSON, stderr is empty, exit 0, and its token verifies with the key in the key folder")
-    void stampedChannelsAreClean(HostScenario host, HookJar jar) throws IOException {
-        Run run = jar.run(host.event(host.toolName("issue_save"), KOREAN_INPUT), host.client().argument());
-        assertThat(run.err()).as("stderr").isEmpty();
-        assertThat(run.exit()).as("exit code").isZero();
-        assertThat(run.out()).matches("(?s)[^\\n]*\\n");
-        Attestations.Stamp stamp = jar.stamp(host, KOREAN_INPUT, run);
-        assertThat(run.document()).isEqualTo(host.allowed(KOREAN_INPUT, stamp.token()));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1374")
-    @ParameterizedTest
-    @OneResident
-    @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-016 real jar: Claude malformed JSON exits 2 with a stderr message and empty stdout; Codex and Antigravity deny on stdout, exit 0")
-    void malformedThroughTheJar(HostScenario host, HookJar jar) throws IOException {
-        MalformedAnswers.assertMalformedAnswer(host, jar.run(bytes("{"), host.client().argument()));
-    }
-
+    /** A default charset and a locale of the JVM that differ from the ones of the hook wherever a default could slip in. */
     private static final List<String> NON_DEFAULT_JVM = List.of(
             "-Dfile.encoding=windows-949", "-Dstdout.encoding=windows-949", "-Dstderr.encoding=windows-949",
             "-Dsun.jnu.encoding=windows-949", "-Dstdin.encoding=windows-949", "-Duser.language=tr", "-Duser.country=TR");
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1375")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-015 with another JVM default charset, locale and LC_ALL=C the output is the same UTF-8 text (the token, which differs with every signing time, is masked)")
-    void outputIsUtf8WhateverTheJvmDefaults(HostScenario host, HookJar jar, HookFixture fixture) throws IOException {
-        // an own operation key (the hook generates none: the answer carries it unchanged)
-        JsonNode input = Json.tree(Map.of("note", "한글 😀 é", "operationKey", "req-15"));
-        byte[] stdin = host.echoEvent("issue_save", input);
-        // the word start of a client with these defaults starts the resident program, which gets the environment of that
-        // client (LC_ALL=C and LANG=C) as a program that a call of it starts would; the call then finds the program ready
-        Map<String, String> cLocale = Map.of("LC_ALL", "C", "LANG", "C");
-        jar.prepareResident(NON_DEFAULT_JVM, cLocale);
-        Run other = jar.start(HookJar.JAVA, NON_DEFAULT_JVM, cLocale, stdin, host.client().argument()).run();
-        assertThat(other.err()).as("stderr").isEmpty();
-        assertThat(other.exit()).isZero();
-        assertThat(other.stdout()).contains(bytes("한글 😀 é"));
-        Run baseline = jar.run(stdin, host.client().argument());
-        assertThat(baseline.exit()).isZero();
-        assertThat(baseline.stdout()).contains(bytes("한글 😀 é"));
-        Run inProcess = fixture.runClean(host, stdin);
-        assertThat(inProcess.stdout()).contains(bytes("한글 😀 é"));
-        assertThat(masked(host, other)).isEqualTo(masked(host, baseline));
-        assertThat(masked(host, inProcess)).isEqualTo(masked(host, baseline));
-    }
+    /** How many runs of the client start at once in the tests of concurrent starts. */
+    private static final int CONCURRENT_RUNS = 4;
 
-    /** The answer as text with the attestation token replaced: everything else must be identical between runs. */
-    private static String masked(HostScenario host, Run run) {
-        String token = host.echoed(run).path(Json.RESERVED_KEY).stringValue();
-        return run.out().replace(token, "<token>");
-    }
+    /** One call of the client: its words and its standard input. */
+    private record Call(String name, byte[] stdin, String... words) {}
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1376")
-    @Test
-    @DisplayName("HK-014 a 1 MB body through the real jar is signed and answered by the running program, twice (changed in 15.0.0: that the body is carried within the budget of a host call without a wait is HTD-06 on the clock of the test)")
-    void oneMegabyteThroughTheJar(HookJar jar) throws IOException {
+    /** One call for every channel and exit code that an answer of the hook uses. */
+    private static List<Call> calls(byte[] stamped) {
         ClaudeHost claude = new ClaudeHost();
-        String text = "한글abc".repeat(120_000);
-        JsonNode input = Json.tree(Map.of("body", text));
-        byte[] stdin = claude.event(claude.toolName("issue_save"), input);
-        assertThat(stdin.length).isGreaterThan(1_000_000);
-        // the resident program runs (the installation started it)
-        assertThat(jar.startResident().exit()).isZero();
-        Run run = jar.run(stdin, "claude");
-        assertThat(run.err()).isEmpty();
-        Attestations.Stamp stamp = jar.stamp(claude, input, run);
-        assertThat(run.document()).isEqualTo(claude.allowed(input, stamp.token()));
-        // and again
-        Run second = jar.run(stdin, "claude");
-        assertThat(second.err()).isEmpty();
-        assertThat(second.exit()).isZero();
-        Attestations.Stamp again = jar.stamp(claude, input, second);
-        assertThat(second.document()).isEqualTo(claude.allowed(input, again.token()));
-    }
-
-    static Stream<Arguments> invalidArguments() {
-        return Stream.of(
-                Arguments.argumentSet("Claude", List.of("Claude")),
-                Arguments.argumentSet("gemini", List.of("gemini")),
-                Arguments.argumentSet("empty", List.of("")),
-                Arguments.argumentSet("none", List.of()),
-                Arguments.argumentSet("two", List.of("claude", "codex")),
-                Arguments.argumentSet("CODEX", List.of("CODEX")),
-                Arguments.argumentSet("leading space", List.of(" claude")),
-                Arguments.argumentSet("leading space before codex", List.of(" codex")),
-                Arguments.argumentSet("host-key without operands", List.of("host-key")),
-                Arguments.argumentSet("host-key with two operands", List.of("host-key", "ledger", "claude:a")),
-                Arguments.argumentSet("host-key with three operands", List.of("host-key", "ledger", "claude:a", "claude:b")),
-                Arguments.argumentSet("the retired session-key command", List.of("session-key", "ledger", "claude:abc")),
-                Arguments.argumentSet("client with an operand", List.of("claude", "claude:abc")),
-                Arguments.argumentSet("start with an operand", List.of("start", "claude")),
-                Arguments.argumentSet("Start", List.of("Start")),
-                Arguments.argumentSet("Host-Key", List.of("Host-Key", "ledger")));
-    }
-
-    static final String USAGE =
-            "usage: java -jar ledger-client-hook.jar <claude|codex|antigravity> | host-key <server>";
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1377")
-    @ParameterizedTest
-    @OneResident
-    @MethodSource("invalidArguments")
-    @DisplayName("HK-020 the argument must be exactly claude, codex or antigravity (or host-key with a server): anything else exits 2 with the usage on stderr and nothing on stdout")
-    void argumentIsAnEnum(List<String> arguments, HookJar jar, HookFixture fixture) throws IOException {
         CodexHost codex = new CodexHost();
-        byte[] stdin = codex.event(codex.toolName("issue_save"), Json.of("{}"));
-        String[] args = arguments.toArray(String[]::new);
-        Run process = jar.run(stdin, args);
-        Run inProcess = fixture.run(args, stdin);
-        assertThat(List.of(process, inProcess)).allSatisfy(run -> {
-            assertThat(run.exit()).isEqualTo(2);
-            assertThat(run.stdout()).isEmpty();
-            assertThat(run.err()).isEqualTo(USAGE + "\n");
-        });
-        assertThat(jar.keyDirectory()).as("no key is created for a usage error").doesNotExist();
+        JsonNode reserved = Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")));
+        // a ledger tool that the hook does not sign: the program answers it with nothing to change
+        String unsigned = "artifact_download_chunk";
+        return List.of(
+                new Call("a signed call of 1 MB", stamped, "claude"),
+                new Call("a refused call", claude.event(claude.toolName("issue_save"), reserved), "claude"),
+                new Call("a call with nothing to change", claude.event(claude.toolName(unsigned), Json.of("{}")), "claude"),
+                new Call("a call with nothing to say", codex.event(codex.toolName(unsigned), Json.of("{}")), "codex"),
+                new Call("malformed input", "{".getBytes(StandardCharsets.UTF_8), "claude"),
+                new Call("a wrong word", stamped, "Claude"),
+                new Call("the public key", new byte[0], "host-key", claude.server()));
+    }
+
+    /** What a run gives, with the attestation token replaced: it differs with every signing time. */
+    private static List<Object> channels(Run run) {
+        return List.of(run.exit(), run.out().replaceAll("ala5\\.[^\"]+", "<token>"), run.err());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1373")
+    @Test
+    @DisplayName("HK-014 HK-015 HK-016 HK-050 HK-052 real jar, with another default charset and locale, LC_ALL=C and every logger at DEBUG: a signed call of 1 MB with Korean text, a refused call, calls with nothing to change, malformed input, a wrong word and host-key give the exit code, the stdout and the stderr of the hook in process and not one byte more; the token verifies with the key in the key folder; the log lines are in the log file of the state folder, without the private key")
+    void theProcessesGiveTheAnswersOfTheHook(HookJar jar, HookFixture hook) throws IOException {
+        ClaudeHost claude = new ClaudeHost();
+        JsonNode input = Json.tree(Map.of("body", "한글 😀 é".repeat(80_000), "operationKey", "req-15"));
+        byte[] stamped = claude.event(claude.toolName("issue_save"), input);
+        assertThat(stamped.length).isGreaterThan(1_000_000);
+        // the resident program gets the environment of the client that starts it
+        Map<String, String> environment = Map.of("LC_ALL", "C", "LANG", "C", "LOGGING_LEVEL_ROOT", "DEBUG");
+        jar.prepareResident(NON_DEFAULT_JVM, environment);
+
+        for (Call call : calls(stamped)) {
+            Run run = jar.start(HookJar.JAVA, NON_DEFAULT_JVM, environment, call.stdin(), call.words()).run();
+            assertThat(channels(run)).as(call.name()).isEqualTo(channels(hook.run(call.words(), call.stdin())));
+        }
+        Run signed = jar.run(stamped, "claude");
+        Attestations.Stamp stamp = jar.stamp(claude, input, signed);
+        assertThat(signed.document()).isEqualTo(claude.allowed(input, stamp.token()));
+
+        String log = Files.readString(Residents.stateFolders(jar.home()).getFirst().resolve("resident.log"));
+        assertThat(log).contains("DEBUG").contains("the hook input is not valid JSON");
+        String privateKey = Files.readAllLines(jar.keyDirectory().resolve(Attestations.keyFileName(claude.server()))).get(1);
+        assertThat(privateKey).startsWith("private-key=");
+        assertThat(log.contains(privateKey.substring("private-key=".length()))).as("the private key is in the log").isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1378")
@@ -229,11 +139,14 @@ class JarProcessTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1379")
     @Test
-    @DisplayName("REM-008 ( / BLOCKING-L4; changed by; changed in 15.0.0: four concurrent host calls that find no program start one, on the clock of the test, is HTD-05): four light clients started at once as separate processes, with no resident program running (the recovery after a restart of the PC), take the start path (the word start) and start exactly one resident program through the startup lock between processes; then 4 concurrent calls are each answered with a valid attested answer by that same program")
+    @DisplayName("REM-008 (changed in 15.0.0: four concurrent host calls that find no program start one, on the clock of the test, is HTD-05): four light clients started at once as separate processes, with no resident program running and the address file of an earlier one left behind, its pid taken by another process (the recovery after a restart of the PC), take the start path (the word start) and start exactly one resident program through the startup lock between processes; then 4 concurrent calls are each answered with a valid attested answer by that same program")
     void rem008_concurrentStartsStartOneResidentProgram(HookJar jar) throws Exception {
         CodexHost codex = new CodexHost();
         byte[] stdin = codex.event(codex.toolName("issue_save"), KOREAN_INPUT);
-        assertThat(Residents.startsOf(jar.home())).as("no resident program before the starts").isZero();
+        StateFolder state = StateFolder.locate(jar.home().toString(), jar.keyDirectory().toString());
+        Files.createDirectories(state.directory());
+        Files.writeString(state.addressFile(), "port=1\npid=" + ProcessHandle.current().pid() + "\nprocessStart=1\nbuild=1-1-1\nsecret="
+                + ResidentAddress.newSecret() + "\n");
 
         for (HookJar.Timed timed : concurrentRuns(jar, new byte[0], "start")) {
             assertThat(timed.run().err()).isEmpty();

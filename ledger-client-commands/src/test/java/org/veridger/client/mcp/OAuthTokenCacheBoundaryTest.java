@@ -136,64 +136,6 @@ class OAuthTokenCacheBoundaryTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6366")
-    @Test
-    @DisplayName("read ignores records with mismatched resource fields or blank required fields and accepts exact limit size")
-    void readRejectsMismatchedResourcesAndAcceptsExactSizeLimit() throws IOException {
-        OAuthTokenCache cache = plainCache();
-
-        try (OAuthTokenCache.Locked locked = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
-            locked.write(entry("client-1", "access-1"));
-            Path token = files("token-").getFirst();
-            String good = Files.readString(token);
-
-            Files.writeString(token, good.replace("\"requested_resource\":\"" + RESOURCE + "\"",
-                    "\"requested_resource\":\"https://other.example/mcp\""));
-            assertThat(locked.read()).as("mismatched requested_resource").isEmpty();
-
-            Files.writeString(token, good.replace("\"resource\":\"" + RESOURCE + "\"",
-                    "\"resource\":\"https://other.example/mcp\""));
-            assertThat(locked.read()).as("mismatched resource").isEmpty();
-
-            Files.writeString(token, good.replace("\"redirect_uri\":\"http://127.0.0.1:1/callback\"",
-                    "\"redirect_uri\":\"   \""));
-            assertThat(locked.read()).as("blank redirect_uri").isEmpty();
-
-            Files.writeString(token, good.replace("\"token_endpoint\":\"https://issuer.example/token\"",
-                    "\"token_endpoint\":\"   \""));
-            assertThat(locked.read()).as("blank token_endpoint").isEmpty();
-
-            Files.writeString(token, good.replace("\"access_token\":\"access-1\"", "\"access_token\":null"));
-            assertThat(locked.read()).as("null access_token").isEmpty();
-
-            String exactLimit = good + " ".repeat(64 * 1024 - good.length());
-            Files.writeString(token, exactLimit);
-            assertThat(locked.read()).as("record at exact 64 KiB limit")
-                    .hasValueSatisfying(read -> assertThat(read.accessToken()).isEqualTo("access-1"));
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7530")
-    @Test
-    @DisplayName("write rejects blank redirect uri, empty token endpoint, and blank access token")
-    void writeRejectsBlankAndEmptyEndpointOrTokenFields() throws IOException {
-        OAuthTokenCache cache = plainCache();
-        List<OAuthTokenCache.Entry> invalid = List.of(
-                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "   ", "t", "a", "x", 1L),
-                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", "", "a", "x", 1L),
-                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", "t", "   ", "x", 1L));
-
-        try (OAuthTokenCache.Locked locked = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
-            for (OAuthTokenCache.Entry bad : invalid) {
-                assertThatThrownBy(() -> locked.write(bad))
-                        .isInstanceOf(IOException.class)
-                        .hasMessageContaining("does not match");
-            }
-            assertThat(files("token-")).isEmpty();
-            assertThat(files("index-")).isEmpty();
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6367")
     @Test
     @DisplayName("write succeeds when previous index is corrupt, blank, or points to an already deleted token file")

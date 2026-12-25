@@ -34,11 +34,12 @@ public final class HostKeyStore {
 
     private final KeyFolder folder;
     private final @Nullable String userName;
+    private final KeyFileReader reader;
 
     /** The store of the application: the folder and the account that the settings name. */
     @Autowired
-    HostKeyStore(KeyStoreProperties properties, ResidentAccountProperties account) {
-        this(properties.folder(), account.userName());
+    HostKeyStore(KeyStoreProperties properties, ResidentAccountProperties account, KeyFileReader reader) {
+        this(properties.folder(), account.userName(), reader);
     }
 
     /**
@@ -47,8 +48,13 @@ public final class HostKeyStore {
      * refuses with {@link Reason#FOLDER_UNAVAILABLE}, so the hook can answer the host.
      */
     public HostKeyStore(KeyFolder folder, @Nullable String userName) {
+        this(folder, userName, new KeyFileReader());
+    }
+
+    private HostKeyStore(KeyFolder folder, @Nullable String userName, KeyFileReader reader) {
         this.folder = Objects.requireNonNull(folder, "folder");
         this.userName = userName;
+        this.reader = reader;
     }
 
     /**
@@ -67,16 +73,15 @@ public final class HostKeyStore {
         Path directory = directory();
         try {
             Path file = directory.resolve(keyFile.fileName());
-            KeyFileReader reader = new KeyFileReader();
             if (Files.isDirectory(directory) && Files.exists(file)) {
-                return read(reader, file, keyFile);
+                return read(file, keyFile);
             }
             Protection protection = Protection.of(directory, userName);
             prepareDirectory(directory, protection);
             if (Files.exists(file)) {
-                return read(reader, file, keyFile);
+                return read(file, keyFile);
             }
-            return create(reader, new KeyFileWriter(protection), file, keyFile);
+            return create(new KeyFileWriter(protection), file, keyFile);
         } catch (IOException failure) {
             throw new HostKeyException(Reason.IO_FAILED, failure);
         }
@@ -103,7 +108,7 @@ public final class HostKeyStore {
         }
     }
 
-    private static HostKey read(KeyFileReader reader, Path file, HostKeyFile keyFile) throws IOException {
+    private HostKey read(Path file, HostKeyFile keyFile) throws IOException {
         byte[] content = reader.read(file);
         try {
             return keyFile.parse(content);
@@ -112,8 +117,7 @@ public final class HostKeyStore {
         }
     }
 
-    private static HostKey create(KeyFileReader reader, KeyFileWriter writer, Path file, HostKeyFile keyFile)
-            throws IOException {
+    private HostKey create(KeyFileWriter writer, Path file, HostKeyFile keyFile) throws IOException {
         KeyPair pair = keyFile.newKeyPair();
         byte[] content = keyFile.encode(pair);
         try {
@@ -124,6 +128,6 @@ public final class HostKeyStore {
             Arrays.fill(content, (byte) 0);
         }
         // another hook process created the file after the check in load: its key is the key of this PC for the server
-        return read(reader, file, keyFile);
+        return read(file, keyFile);
     }
 }

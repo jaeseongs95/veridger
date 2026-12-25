@@ -12,8 +12,6 @@ import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.CodingScan;
@@ -40,12 +38,8 @@ class JsonMapperTest {
     @Test
     @DisplayName("HK-053 the application has exactly one JsonMapper bean and the codec of the hook is built on the bean of the context")
     void oneMapperBean() {
-        new ApplicationContextRunner().withInitializer(new ConfigDataApplicationContextInitializer())
-                .withUserConfiguration(HookApplication.class).run(context -> {
-                    assertThat(context).hasNotFailed();
-                    assertThat(context.getBeansOfType(JsonMapper.class)).hasSize(1);
-                    assertThat(context).hasSingleBean(JsonCodec.class);
-                });
+        assertThat(HookContext.beans(JsonMapper.class)).hasSize(1);
+        assertThat(HookContext.beans(JsonCodec.class)).hasSize(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9389")

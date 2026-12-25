@@ -2,6 +2,7 @@
 
 package org.veridger.hook;
 
+import java.util.Map;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -22,6 +23,11 @@ final class HookContext {
     /** The bean of this type from the shared context. */
     static <T> T bean(Class<T> type) {
         return CONTEXT.getBean(type);
+    }
+
+    /** Every bean of this type from the shared context, by its name. */
+    static <T> Map<String, T> beans(Class<T> type) {
+        return CONTEXT.getBeansOfType(type);
     }
 
     private static AnnotationConfigApplicationContext start() {

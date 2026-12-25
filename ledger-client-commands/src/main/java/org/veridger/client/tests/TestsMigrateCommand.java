@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -27,7 +29,6 @@ import org.veridger.client.tests.MigrationPlan.Plan;
 import org.veridger.client.tests.MigrationPlan.Report;
 import org.veridger.client.tests.MigrationSource.Edit;
 import org.veridger.client.tests.SourceEdits.ByteEdit;
-import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.CliPaths;
@@ -65,6 +66,7 @@ import tools.jackson.databind.json.JsonMapper;
  * interruption goes on where it stopped, and running it once more changes nothing.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestsMigrateCommand implements Command {
 
     private static final int MAX_KINDS_FILE_BYTES = 65_536;
@@ -75,14 +77,6 @@ public class TestsMigrateCommand implements Command {
     private final CliOutput output;
     private final LanguageDiscovery languages;
     private final SourceFiles sources;
-
-    TestsMigrateCommand(JsonMapper json, StepFiles files, CliOutput output, CliMessages messages) {
-        this.json = json;
-        this.files = files;
-        this.output = output;
-        this.languages = new LanguageDiscovery(TestsScanCommand.DISCOVERY_TIME);
-        this.sources = new SourceFiles(messages, TestFileSet.MAX_FILES, Files::list);
-    }
 
     @Override
     public ClientCommand name() {

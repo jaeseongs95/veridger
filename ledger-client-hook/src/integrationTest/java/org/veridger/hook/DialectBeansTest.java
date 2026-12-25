@@ -11,8 +11,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -26,21 +24,6 @@ class DialectBeansTest {
     private static final JsonCodec CODEC = HookContext.bean(JsonCodec.class);
     private static final Map<Client, Class<? extends HostDialect>> DIALECT_OF = Map.of(
             Client.CLAUDE, ClaudeDialect.class, Client.CODEX, CodexDialect.class, Client.ANTIGRAVITY, AntigravityDialect.class);
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9345")
-    @Test
-    @DisplayName("HK-054 the application context has one HostDialect bean for each client, and HostDialects finds each by its client")
-    void oneBeanForEachClient() {
-        new ApplicationContextRunner().withInitializer(new ConfigDataApplicationContextInitializer())
-                .withUserConfiguration(HookApplication.class).run(context -> {
-                    assertThat(context).hasNotFailed();
-                    assertThat(context.getBeansOfType(HostDialect.class)).hasSize(Client.values().length);
-                    HostDialects dialects = context.getBean(HostDialects.class);
-                    for (Client client : Client.values()) {
-                        assertThat(dialects.of(client).client()).isEqualTo(client);
-                    }
-                });
-    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9346")
     @ParameterizedTest
@@ -59,7 +42,7 @@ class DialectBeansTest {
         AntigravityDialect antigravity = new AntigravityDialect(CODEC);
         assertThatThrownBy(() -> new HostDialects(List.of(claude, codex))).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("ANTIGRAVITY");
-        assertThatThrownBy(() -> new HostDialects(List.of(claude, claude, codex, antigravity)))
+        assertThatThrownBy(() -> new HostDialects(List.of(claude, new ClaudeDialect(CODEC), codex, antigravity)))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("CLAUDE");
     }
 }

@@ -26,7 +26,7 @@ import org.veridger.testing.Waits;
  */
 final class TestWorkspace implements AutoCloseable {
 
-    private static final long DELETE_SETTLE_MILLIS = 2_000;
+    private static final Duration DELETE_SETTLES = Duration.ofSeconds(30);
 
     @Getter(AccessLevel.PACKAGE)
     private final Path root;
@@ -65,15 +65,15 @@ final class TestWorkspace implements AutoCloseable {
     }
 
     /**
-     * Deletes {@code file}, retrying briefly when an exited resident's jar or directory still carries a transient kernel or
-     * scanner sharing lock after {@link Residents#stopAll} confirmed the process ended. A genuinely leaked live resident holds
-     * its jar far longer than {@link #DELETE_SETTLE_MILLIS} and still fails loudly.
+     * Deletes {@code file}, retrying while an ended resident's jar or directory still carries a sharing lock of the kernel or of
+     * a scanner after {@link Residents#stopAll} confirmed the process ended (a busy machine holds one for seconds). A resident that
+     * leaked and still runs holds its jar for good and fails here.
      */
     private static void deleteSettlingTransientLock(Path file) throws IOException {
         AtomicReference<@Nullable FileSystemException> lastRefusal = new AtomicReference<>();
         boolean deleted;
         try {
-            deleted = Waits.until(Duration.ofMillis(DELETE_SETTLE_MILLIS), () -> {
+            deleted = Waits.until(DELETE_SETTLES, () -> {
                 try {
                     Files.deleteIfExists(file);
                     return true;

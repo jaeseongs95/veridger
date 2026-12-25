@@ -9,6 +9,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.ConnectException;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,10 +56,11 @@ class ResidentServerLoopbackTest {
     @DisplayName("HKS-AUTH-01 SecretFilter admits only the exact user name with the exact secret")
     void secretFilterChecksUserAndSecret() {
         SecretFilter filter = new SecretFilter(new ResidentSecret("top-secret-value"));
+        for (String wrong : List.of("", "top-secret-valuE", "top-secret-value1", "top-secret-valu", ResidentAddress.newSecret())) {
+            assertThat(filter.admits(basic("hook", wrong))).as(wrong).isFalse();
+        }
         assertThat(filter.admits(basic("hook", "top-secret-value"))).isTrue();
         assertThat(filter.admits(basic("other", "top-secret-value"))).isFalse();
-        assertThat(filter.admits(basic("hook", "wrong-secret"))).isFalse();
-        assertThat(filter.admits(basic("other", "wrong-secret"))).isFalse();
         assertThat(filter.admits("Bearer top-secret-value")).isFalse();
         assertThat(filter.admits(null)).isFalse();
     }
@@ -66,7 +71,7 @@ class ResidentServerLoopbackTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9465")
     @Test
-    @DisplayName("HKS-SRV-01 the resident program enforces auth, 411/413/400/200 on /call, lock exclusivity, and clean /stop")
+    @DisplayName("HKS-SRV-01 the resident program enforces auth on /call and /stop, 411/413/400/200 on /call, lock exclusivity, and clean /stop, and listens on the loopback only")
     void residentServerHandlesAllHttpBranchesAndCleanShutdown(@TempDir Path home) throws Exception {
         StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
@@ -91,7 +96,7 @@ class ResidentServerLoopbackTest {
                         .encodeToString(("hook:" + address.secret()).getBytes(StandardCharsets.UTF_8));
 
                 // 400 Bad Request on malformed Wire body
-                assertThat(statusOf(address.port(), authHeader, new byte[] { 1, 2, 3 })).isEqualTo(400);
+                assertThat(statusOf(address.port(), "/call", authHeader, new byte[] { 1, 2, 3 })).isEqualTo(400);
 
                 // 411 Length Required (chunked without Content-Length) & 413 Payload Too Large over raw loopback socket
                 String chunkedReply = sendRaw(address.port(), "POST /call HTTP/1.1\r\nHost: 127.0.0.1:" + address.port()
@@ -105,7 +110,11 @@ class ResidentServerLoopbackTest {
                 assertThat(hugeReply).startsWith("HTTP/1.1 413 ");
 
                 // 401 Unauthorized without secret
-                assertThat(statusOf(address.port(), null, new byte[0])).isEqualTo(401);
+                assertThat(statusOf(address.port(), "/call", null, new byte[0])).isEqualTo(401);
+                assertThat(statusOf(address.port(), "/stop", null, new byte[0])).isEqualTo(401);
+                assertThat(running).as("the refused /stop did not stop it").isNotDone();
+
+                assertListensOnTheLoopbackOnly(address.port());
 
                 // Clean shutdown via /stop removes the address file
                 client.stop(address);
@@ -158,9 +167,9 @@ class ResidentServerLoopbackTest {
         return file.read().orElseThrow(() -> new AssertionError("the resident ended without an address"));
     }
 
-    /** The status of a request to the call endpoint of the resident server. */
-    private static int statusOf(int port, @Nullable String auth, byte[] body) throws IOException {
-        HttpURLConnection conn = (HttpURLConnection) URI.create("http://127.0.0.1:" + port + "/call").toURL().openConnection();
+    /** The status of a request to the resident server. */
+    private static int statusOf(int port, String path, @Nullable String auth, byte[] body) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) URI.create("http://127.0.0.1:" + port + path).toURL().openConnection();
         try {
             conn.setRequestMethod("POST");
             if (auth != null) {
@@ -174,6 +183,17 @@ class ResidentServerLoopbackTest {
             return conn.getResponseCode();
         } finally {
             conn.disconnect();
+        }
+    }
+
+    /** A connection to the port on any other address of this machine is refused (one with none has nothing to refuse). */
+    private static void assertListensOnTheLoopbackOnly(int port) throws IOException {
+        for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+            for (InetAddress other : Collections.list(network.getInetAddresses())) {
+                if (other instanceof Inet4Address && !other.isLoopbackAddress()) {
+                    assertThatThrownBy(() -> new Socket(other, port).close()).as("%s", other).isInstanceOf(ConnectException.class);
+                }
+            }
         }
     }
 

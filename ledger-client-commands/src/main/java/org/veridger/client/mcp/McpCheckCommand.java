@@ -6,6 +6,7 @@ import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.client.transport.McpHttpClientTransportAuthorizationException;
+import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.Implementation;
 import io.modelcontextprotocol.spec.McpSchema.ListToolsResult;
@@ -24,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
+import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientCommand;
@@ -75,11 +77,16 @@ public class McpCheckCommand implements Command {
 
     private final McpCheckProperties properties;
     private final InstallDefaults defaults;
-    /** The {@code JsonMapper} bean of Spring Boot, which the MCP client of this command writes its JSON with. */
-    private final JsonMapper json;
+    private final McpJsonMapper json;
     private final CliOutput output;
     private final CliMessages messages;
     private final OAuthAccessTokenProvider tokens;
+
+    /** The {@code JsonMapper} bean of Spring Boot, as the MCP client of this command writes its JSON with it. */
+    @Bean
+    static McpJsonMapper mcpJson(JsonMapper json) {
+        return new JacksonMcpJsonMapper(json);
+    }
 
     /** The address the MCP server binds to by default (the server listens on {@code 127.0.0.1} only, see {@code LoopbackOnly} of the MCP server): loopback, the MCP port of {@link InstallDefaults}. */
     private String defaultUrl() {
@@ -207,7 +214,7 @@ public class McpCheckCommand implements Command {
         String shown = shown(uri);
         HttpClientStreamableHttpTransport transport = HttpClientStreamableHttpTransport.builder(base)
                 .endpoint(path(uri))
-                .jsonMapper(new JacksonMcpJsonMapper(json))
+                .jsonMapper(json)
                 .connectTimeout(timeout)
                 .addHttpRequestCustomizer((request, _, _, _, _) ->
                         request.header("Authorization", "Bearer " + token))

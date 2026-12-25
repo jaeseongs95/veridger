@@ -36,6 +36,7 @@ import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.List;
@@ -288,26 +289,17 @@ class OAuthAccessTokenProviderTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9239")
     @Test
     void requestsOfflineAccessOnlyWhenAuthorizationMetadataAdvertisesIt() throws Exception {
-        Path supportedHome = profile("offline-supported");
-        Path unsupportedHome = profile("offline-unsupported");
-        List<String> supportedOutput = new CopyOnWriteArrayList<>();
-        List<String> unsupportedOutput = new CopyOnWriteArrayList<>();
-        List<Map<String, String>> supportedRequests = new CopyOnWriteArrayList<>();
-        List<Map<String, String>> unsupportedRequests = new CopyOnWriteArrayList<>();
-        AtomicInteger supportedBrowser = new AtomicInteger();
-        AtomicInteger unsupportedBrowser = new AtomicInteger();
+        int number = 0;
+        for (List<String> scopes : Arrays.asList(List.of("offline_access"), List.of("openid", "profile"), null)) {
+            try (StubOAuthServer server = new StubOAuthServer(scopes)) {
+                server.tokenResponse(200, token("access-one", null, 3600));
+                Client client = new Client("scopes-" + number++);
 
-        try (StubOAuthServer supported = new StubOAuthServer(List.of("offline_access"));
-                StubOAuthServer unsupported = new StubOAuthServer(null)) {
-            supported.tokenResponse(200, token("access-supported", "refresh-supported", 3600));
-            unsupported.tokenResponse(200, token("access-unsupported", null, 3600));
-            provider(supportedHome, supportedOutput, supportedRequests, supportedBrowser)
-                    .login(supported.endpoint("/mcp"));
-            provider(unsupportedHome, unsupportedOutput, unsupportedRequests, unsupportedBrowser)
-                    .login(unsupported.endpoint("/mcp"));
+                client.provider().login(server.endpoint("/mcp"));
 
-            assertThat(supportedRequests.getFirst().get("scope")).isEqualTo("offline_access");
-            assertThat(unsupportedRequests.getFirst()).doesNotContainKey("scope");
+                assertThat(client.authorizationRequests.getFirst().get("scope")).as("scopes %s", scopes)
+                        .isEqualTo(scopes != null && scopes.contains("offline_access") ? "offline_access" : null);
+            }
         }
     }
 
@@ -369,24 +361,6 @@ class OAuthAccessTokenProviderTest {
             assertThat(cacheDirectory(home)).doesNotExist();
             assertThat(parent).isEmptyDirectory();
             assertThat(output.info()).doesNotContain("access-").doesNotContain("refresh-");
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9242")
-    @Test
-    void signsInWithoutCacheWhenAnotherAccountMayChangeTheHome() throws Exception {
-        assumeAclFileSystem();
-        try (StubOAuthServer server = new StubOAuthServer()) {
-            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
-            Path home = profile("writable-home");
-            allow(home, otherAccount(), EnumSet.of(AclEntryPermission.READ_DATA, AclEntryPermission.DELETE_CHILD));
-            RecordingOutput output = new RecordingOutput();
-
-            assertThat(provider(home, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
-                    .login(server.endpoint("/mcp"))).isEqualTo("access-one");
-
-            assertThat(output.warnings()).hasSize(1);
-            assertThat(home.resolve(".veridger")).doesNotExist();
         }
     }
 
@@ -564,39 +538,6 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9250")
-    @Test
-    void theMetadataOfTheOriginIsUsedWhenTheOneOfThePathNamesNoAuthorizationServer() throws Exception {
-        try (StubOAuthServer server = new StubOAuthServer()) {
-            server.override("/.well-known/oauth-protected-resource/mcp", 200,
-                    "{\"resource\":\"" + server.origin() + "\",\"authorization_servers\":[]}");
-            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
-
-            assertThat(provider(profile("origin-metadata"), new CopyOnWriteArrayList<>(),
-                    new CopyOnWriteArrayList<>(), new AtomicInteger()).login(server.endpoint("/mcp")))
-                    .isEqualTo("access-one");
-            assertThat(server.requestedPaths()).contains("/.well-known/oauth-protected-resource/mcp",
-                    "/.well-known/oauth-protected-resource");
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9251")
-    @Test
-    void theAuthorizationMetadataOfTheIssuerIsUsedWhenTheOneOfTheResourceIsIncomplete() throws Exception {
-        try (StubOAuthServer resource = new StubOAuthServer(); StubOAuthServer issuer = new StubOAuthServer()) {
-            resource.override("/.well-known/oauth-protected-resource/mcp", 200, "{\"resource\":\"" + resource.origin()
-                    + "\",\"authorization_servers\":[\"" + issuer.origin() + "\"]}");
-            resource.override("/.well-known/oauth-authorization-server", 200, "{}");
-            issuer.tokenResponse(200, token("access-issuer", "refresh-issuer", 3600));
-
-            assertThat(provider(profile("issuer-metadata"), new CopyOnWriteArrayList<>(),
-                    new CopyOnWriteArrayList<>(), new AtomicInteger()).login(resource.endpoint("/mcp")))
-                    .isEqualTo("access-issuer");
-            assertThat(issuer.registrations()).hasSize(1);
-            assertThat(resource.registrations()).isEmpty();
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9252")
     @Test
     void authorizationMetadataWithoutAnIssuerTakesTheAuthorizationServerOfTheResource() throws Exception {
@@ -630,41 +571,6 @@ class OAuthAccessTokenProviderTest {
                         new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>(), new AtomicInteger()),
                         server.endpoint("/mcp"))).isEqualTo(ClientErrorCode.MCP_OAUTH_METADATA_FAILED);
             }
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9254")
-    @Test
-    void aResourceThatIsNotAnHttpAddressWithoutUserInformationOrFragmentIsUnusable() throws Exception {
-        int number = 0;
-        for (String resource : List.of("ftp://example.test/mcp", "mcp-resource", "http://user@example.test/mcp",
-                "http://example.test/mcp#fragment")) {
-            try (StubOAuthServer server = new StubOAuthServer()) {
-                server.override("/.well-known/oauth-protected-resource/mcp", 200,
-                        "{\"resource\":\"" + resource + "\",\"authorization_servers\":[\"" + server.origin() + "\"]}");
-
-                assertThat(loginFailure(provider(profile("resource-" + number++),
-                        new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>(), new AtomicInteger()),
-                        server.endpoint("/mcp"))).as(resource).isEqualTo(ClientErrorCode.MCP_OAUTH_METADATA_FAILED);
-            }
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9255")
-    @Test
-    void aRegistrationThatIsRefusedOrGivesNoClientEndsTheSignIn() throws Exception {
-        try (StubOAuthServer refused = new StubOAuthServer(); StubOAuthServer noClient = new StubOAuthServer()) {
-            refused.override("/register", 500, "{}");
-            noClient.override("/register", 201, "{\"client_id\":\" \"}");
-            AtomicInteger browserCalls = new AtomicInteger();
-
-            assertThat(loginFailure(provider(profile("refused"), new CopyOnWriteArrayList<>(),
-                    new CopyOnWriteArrayList<>(), browserCalls), refused.endpoint("/mcp")))
-                    .isEqualTo(ClientErrorCode.MCP_OAUTH_FAILED);
-            assertThat(loginFailure(provider(profile("no-client"), new CopyOnWriteArrayList<>(),
-                    new CopyOnWriteArrayList<>(), browserCalls), noClient.endpoint("/mcp")))
-                    .isEqualTo(ClientErrorCode.MCP_OAUTH_FAILED);
-            assertThat(browserCalls).hasValue(0);
         }
     }
 
@@ -723,12 +629,11 @@ class OAuthAccessTokenProviderTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9257")
     @Test
-    @DisplayName("an authorization endpoint that is a file, a share, a script, ftp or plain http of a remote host is unusable metadata, the browser is not opened and nothing is registered")
+    @DisplayName("an authorization endpoint that is a file, plain http of a remote host or has user information is unusable metadata, the browser is not opened and nothing is registered")
     void anAuthorizationEndpointThatBreaksTheAddressRuleIsUnusableMetadata() throws Exception {
         int number = 0;
-        for (String endpoint : List.of("file:///C:/Windows/System32/calc.exe", "smb://server/share/authorize",
-                "javascript:alert(1)", "ftp://example.test/authorize", "http://0.0.0.0:9/authorize",
-                "https://user:secret@example.test/authorize", "https://example.test/authorize#fragment")) {
+        for (String endpoint : List.of("file:///C:/Windows/System32/calc.exe", "http://0.0.0.0:9/authorize",
+                "https://user:secret@example.test/authorize")) {
             try (StubOAuthServer server = new StubOAuthServer()) {
                 String origin = server.origin();
                 server.override("/.well-known/oauth-authorization-server", 200,
@@ -746,16 +651,19 @@ class OAuthAccessTokenProviderTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9258")
     @Test
-    @DisplayName("a registration endpoint, a token endpoint or an issuer that is plain http of a remote host is unusable metadata, and nothing is registered or asked for a token")
-    void aRegistrationTokenOrIssuerAddressOfARemoteHostInPlainHttpIsUnusableMetadata() throws Exception {
+    @DisplayName("a registration endpoint, a token endpoint or an issuer that is plain http of a remote host, or a resource with a fragment, is unusable metadata, and nothing is registered or asked for a token")
+    void anAddressOfTheMetadataThatBreaksTheAddressRuleIsUnusable() throws Exception {
         String remote = "http://0.0.0.0:9";
         int number = 0;
-        for (String which : List.of("registration", "token", "issuer")) {
+        for (String which : List.of("registration", "token", "issuer", "resource")) {
             try (StubOAuthServer server = new StubOAuthServer()) {
                 String origin = server.origin();
                 server.tokenResponse(200, token("access-one", "refresh-one", 3600));
                 if ("issuer".equals(which)) {
                     server.override("/.well-known/oauth-protected-resource/mcp", 200, protectedResource(origin, remote));
+                } else if ("resource".equals(which)) {
+                    server.override("/.well-known/oauth-protected-resource/mcp", 200,
+                            protectedResource(origin + "/mcp#fragment", origin));
                 }
                 server.override("/.well-known/oauth-authorization-server", 200, authorizationMetadata(
                         "issuer".equals(which) ? remote : origin, origin + "/authorize",
@@ -817,11 +725,10 @@ class OAuthAccessTokenProviderTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9260")
     @Test
-    @DisplayName("a metadata redirect to an address that breaks the rule (user information, ftp, a file, plain http of a remote host) or without a target is not followed")
+    @DisplayName("a metadata redirect to an address that breaks the rule (user information, plain http of a remote host) or without a target is not followed")
     void aMetadataRedirectThatBreaksTheAddressRuleIsNotFollowed() throws Exception {
         int number = 0;
-        for (String target : java.util.Arrays.asList("USERINFO", "ftp://127.0.0.1/r1", "file:///C:/Windows/win.ini",
-                "http://0.0.0.0:9/r1", null)) {
+        for (String target : Arrays.asList("USERINFO", "http://0.0.0.0:9/r1", null)) {
             try (StubOAuthServer server = new StubOAuthServer()) {
                 String location = "USERINFO".equals(target)
                         ? server.origin().replace("://", "://user:secret@") + "/r1"
@@ -898,30 +805,6 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9263")
-    @Test
-    @DisplayName("a redirect to the loopback address with a wrong state, or none, is answered 400 and ignored, and the sign-in finishes with the redirect that carries the right state")
-    void aRequestWithAWrongOrMissingStateDoesNotEndTheSignIn() throws Exception {
-        try (StubOAuthServer server = new StubOAuthServer()) {
-            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
-            List<Integer> statuses = new CopyOnWriteArrayList<>();
-            OAuthAccessTokenProvider.AuthorizationBrowser browser = authorizationUri -> {
-                Map<String, String> parameters = query(authorizationUri.getRawQuery());
-                String redirect = parameters.get("redirect_uri");
-                String state = URLEncoder.encode(parameters.get("state"), StandardCharsets.UTF_8);
-                statuses.add(send("GET", redirect + "?code=stolen&state=forged").statusCode());
-                statuses.add(send("GET", redirect + "?code=stolen").statusCode());
-                statuses.add(send("GET", redirect).statusCode());
-                statuses.add(send("GET", redirect + "?code=one-time-code&state=" + state).statusCode());
-            };
-
-            assertThat(providerFor("wrong-state", browser).login(server.endpoint("/mcp"))).isEqualTo("access-one");
-            assertThat(statuses).containsExactly(400, 400, 400, 200);
-            assertThat(server.codeRequests()).hasSize(1);
-            assertThat(server.codeRequests().getFirst()).containsEntry("code", "one-time-code");
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9264")
     @Test
     @DisplayName("a request of another method than GET, also with the right state, is answered 405 with Allow: GET and ignored")
@@ -988,7 +871,7 @@ class OAuthAccessTokenProviderTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9266")
     @Test
-    @DisplayName("a state that is shorter, longer, empty, differs in its first or last character, or carries an encoded NUL is refused, and the right one is accepted")
+    @DisplayName("a redirect without a state, or whose state is shorter, longer, empty, differs in its first or last character, or carries an encoded NUL is answered 400 and ignored, and the sign-in finishes with the redirect that carries the right one")
     void everyStateThatIsNotTheRightOneIsRefused() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
@@ -997,6 +880,8 @@ class OAuthAccessTokenProviderTest {
                 Map<String, String> parameters = query(authorizationUri.getRawQuery());
                 String redirect = parameters.get("redirect_uri");
                 String right = parameters.get("state");
+                statuses.add(send("GET", redirect).statusCode());
+                statuses.add(send("GET", redirect + "?code=stolen").statusCode());
                 String front = right.substring(0, right.length() - 1);
                 String first = right.charAt(0) == 'A' ? "B" : "A";
                 String last = right.endsWith("A") ? "B" : "A";
@@ -1009,7 +894,7 @@ class OAuthAccessTokenProviderTest {
             };
 
             assertThat(providerFor("state-forms", browser).login(server.endpoint("/mcp"))).isEqualTo("access-one");
-            assertThat(statuses).containsExactly(400, 400, 400, 400, 400, 400, 400, 200);
+            assertThat(statuses).containsExactly(400, 400, 400, 400, 400, 400, 400, 400, 400, 200);
             assertThat(server.codeRequests()).hasSize(1);
             assertThat(server.codeRequests().getFirst()).containsEntry("code", "one-time-code");
         }

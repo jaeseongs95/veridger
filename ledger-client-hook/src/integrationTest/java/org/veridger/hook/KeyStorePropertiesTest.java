@@ -14,6 +14,7 @@ import org.veridger.hook.keys.KeyStoreProperties;
 import org.veridger.hook.keys.HostKeyException;
 import org.veridger.hook.keys.HostKeyStore;
 import org.veridger.hook.resident.ResidentAccountProperties;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.StandardEnvironment;
@@ -33,13 +34,17 @@ class KeyStorePropertiesTest {
     private static final Path KEYS = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().resolve("hook-key-dir");
     private static final Path HOME = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().resolve("hook-home");
 
+    /** The two settings records alone: what the tests look at is how Boot binds them, not the application. */
+    @EnableConfigurationProperties({KeyStoreProperties.class, ResidentAccountProperties.class})
+    static class Settings {}
+
     private static ApplicationContextRunner runner(Map<String, Object> environment, String... properties) {
         return new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
                 .withInitializer(context -> context.getEnvironment().getPropertySources().replace(
                         StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
                         new SystemEnvironmentPropertySource(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, environment)))
-                .withUserConfiguration(HookApplication.class)
+                .withUserConfiguration(Settings.class)
                 .withPropertyValues(properties);
     }
 
@@ -111,7 +116,7 @@ class KeyStorePropertiesTest {
         runner(Map.of(KeyFolder.ENVIRONMENT_VARIABLE, "keys")).run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context.getBean(KeyStoreProperties.class).folder()).isInstanceOf(KeyFolder.Rejected.class);
-            HostKeyStore store = context.getBean(HostKeyStore.class);
+            HostKeyStore store = new HostKeyStore(context.getBean(KeyStoreProperties.class).folder(), TestStores.USER);
             assertThatThrownBy(() -> store.load("ledger")).isInstanceOfSatisfying(HostKeyException.class,
                     refusal -> assertThat(refusal.reason()).isEqualTo(HostKeyException.Reason.FOLDER_UNAVAILABLE));
         });

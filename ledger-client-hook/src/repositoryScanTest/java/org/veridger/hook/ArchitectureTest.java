@@ -2,12 +2,17 @@
 
 package org.veridger.hook;
 
+import static com.tngtech.archunit.base.DescribedPredicate.not;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import java.nio.file.Path;
 import java.util.Set;
@@ -154,5 +159,20 @@ class ArchitectureTest {
     @DisplayName("the hook declares no limit of its input or output of its own: the limits of the standard input, the request and the answer are those of Wire (ledger-hook-client)")
     void noLimitOfItsOwn() {
         noFields().should().haveNameMatching("MAX_(STDIN|REQUEST|ANSWER).*").check(hook);
+    }
+
+    /** The dialects of the hosts, without the interface that the others use. */
+    private static final DescribedPredicate<JavaClass> A_DIALECT = assignableTo(HostDialect.class)
+            .and(not(equivalentTo(HostDialect.class))).as("a dialect of one host");
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7882")
+    @Test
+    @DisplayName("only the dialect of a host knows its host: the signature, the keys, the command line and the resident program use no dialect class and name no client, so one host shows their rules for all")
+    void onlyTheDialectsKnowTheirHost() {
+        noClasses().that(not(A_DIALECT)).should().dependOnClassesThat(A_DIALECT).check(hook);
+        noClasses().that(not(A_DIALECT)).and().doNotBelongToAnyOf(Client.class)
+                .and().resideOutsideOfPackage("org.veridger.hook.install..")
+                .should().accessField(Client.class, "CLAUDE").orShould().accessField(Client.class, "CODEX")
+                .orShould().accessField(Client.class, "ANTIGRAVITY").check(hook);
     }
 }

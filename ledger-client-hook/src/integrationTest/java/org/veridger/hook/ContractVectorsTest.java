@@ -30,6 +30,9 @@ import tools.jackson.databind.node.ObjectNode;
 @ExtendWith(HookExtension.class)
 class ContractVectorsTest {
 
+    /** The rules of the signature know no host (ArchitectureTest): one host stands for the three. */
+    private static final HostScenario HOST = new ClaudeHost();
+
     private static JsonNode vectors(String resource) {
         return Json.MAPPER.readTree(ContractVectors.read(resource));
     }
@@ -201,32 +204,27 @@ class ContractVectorsTest {
         return all;
     }
 
-    static Stream<Arguments> digestVectorCases() {
-        return Hosts.cross(digestVectors());
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9342")
     @ParameterizedTest
-    @MethodSource("digestVectorCases")
+    @MethodSource("digestVectors")
     @DisplayName("HK-056 the arguments digest of the token that the hook signs is the digest of the contract vector, the one the server computes from the same arguments (an attachment chunk of 349504 characters included; the vector that holds the reserved member is sent without it, the hook refuses a call that carries it)")
-    void tokenDigestIsTheVectorDigest(HostScenario host, DigestVector vector, HookFixture fixture) {
+    void tokenDigestIsTheVectorDigest(DigestVector vector, HookFixture fixture) {
         ObjectNode sent = ((ObjectNode) vector.arguments()).deepCopy();
         sent.remove(Json.RESERVED_KEY);
         String op = sent.has("uploadId") ? "artifact_chunk" : "issue_save";
-        Run run = fixture.runClean(host, host.event(host.toolName(op), sent));
-        Attestations.Stamp stamp = fixture.stamp(host, op, sent, run);
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName(op), sent));
+        Attestations.Stamp stamp = fixture.stamp(HOST, op, sent, run);
         assertThat(stamp.claims().argumentsDigest()).isEqualTo(vector.digest());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9343")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
+    @Test
     @DisplayName("HK-056 the vector file holds the reserved member in one vector: sent as it is, the hook refuses it and signs nothing")
-    void theVectorWithTheReservedMemberIsRefused(HostScenario host, HookFixture fixture) {
+    void theVectorWithTheReservedMemberIsRefused(HookFixture fixture) {
         DigestVector reserved = digestVectors().stream().filter(vector -> vector.arguments().has(Json.RESERVED_KEY))
                 .findFirst().orElseThrow();
-        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), reserved.arguments()));
-        assertThat(run.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("issue_save"), reserved.arguments()));
+        assertThat(run.document()).isEqualTo(HOST.denied(Refusal.RESERVED_FIELD));
         assertThat(fixture.keyDirectory()).doesNotExist();
     }
 }

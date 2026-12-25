@@ -22,7 +22,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.support.CliExtension;
-import org.veridger.client.support.CliExtension.Cli;
 import org.veridger.commandline.CliException;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
@@ -49,11 +48,6 @@ class TestsConvertCommandTest {
     @TempDir
     Path tmp;
 
-    private Outcome run(Cli cli, RecordingOutput output, String... args) {
-        return cli.run(tmp.resolve("secrets"), output, args);
-    }
-
-    /** A further line, or one that is refused: it needs no start of the application of its own. */
     private static Outcome run(OpenCli program, RecordingOutput output, String... args) {
         return program.run(output, args);
     }
@@ -74,7 +68,7 @@ class TestsConvertCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9317")
     @Test
     @DisplayName("TCM-CLI-01 Surefire, Gradle, jest-junit and pytest XML (one of them gzip, found by a quoted glob) become one manifest file with a result line for each number, header first, with no other ledger id and no project")
-    void convertsFourReporters(Cli cli) throws Exception {
+    void convertsFourReporters(OpenCli program) throws Exception {
         write("reports/surefire/TEST-org.example.CartTest.xml", """
                 <testsuite name="org.example.CartTest">
                   %s
@@ -112,7 +106,7 @@ class TestsConvertCommandTest {
         Path out = tmp.resolve("results.ndjson");
 
         RecordingOutput output = new RecordingOutput();
-        Outcome outcome = run(cli, output, "tests-convert", tmp.resolve("reports") + "/**/*.xml",
+        Outcome outcome = run(program, output, "tests-convert", tmp.resolve("reports") + "/**/*.xml",
                 tmp.resolve("reports/pytest.xml.gz").toString(), "--suite=shop", "--variant=ubuntu", "--out=" + out);
 
         assertThat(outcome.exitCode()).isZero();

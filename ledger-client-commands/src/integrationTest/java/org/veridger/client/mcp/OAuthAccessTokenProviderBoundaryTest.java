@@ -107,17 +107,19 @@ class OAuthAccessTokenProviderBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9220")
     @Test
-    @DisplayName("protected resource metadata falls back on null authorization servers and fails if fallback is also empty")
+    @DisplayName("protected resource metadata falls back on null and empty authorization servers and fails if fallback is also empty")
     void protectedResourceFallbackHandlesNullAndEmptyAuthorizationServers() throws IOException {
-        try (StubServer server = new StubServer()) {
-            server.override("/.well-known/oauth-protected-resource/mcp", 200,
-                    "{\"resource\":\"" + server.origin() + "\"}");
-            server.tokenResponse(200, token("access-fallback", "refresh-fallback"));
+        for (String servers : List.of("", ",\"authorization_servers\":[]")) {
+            try (StubServer server = new StubServer()) {
+                server.override("/.well-known/oauth-protected-resource/mcp", 200,
+                        "{\"resource\":\"" + server.origin() + "\"" + servers + "}");
+                server.tokenResponse(200, token("access-fallback", "refresh-fallback"));
 
-            OAuthAccessTokenProvider provider = provider("null-auth-servers", Clock.systemUTC(),
-                    OAuthAccessTokenProviderBoundaryTest::completeCallback);
-            assertThat(provider.login(server.endpoint("/mcp"))).isEqualTo("access-fallback");
-            assertThat(server.requestedPaths()).contains("/.well-known/oauth-protected-resource");
+                OAuthAccessTokenProvider provider = provider("fallback-" + servers.length(), Clock.systemUTC(),
+                        OAuthAccessTokenProviderBoundaryTest::completeCallback);
+                assertThat(provider.login(server.endpoint("/mcp"))).isEqualTo("access-fallback");
+                assertThat(server.requestedPaths()).contains("/.well-known/oauth-protected-resource");
+            }
         }
 
         try (StubServer emptyFallback = new StubServer(); StubServer nullFallback = new StubServer()) {
@@ -178,25 +180,6 @@ class OAuthAccessTokenProviderBoundaryTest {
 
             assertMetadataFailure(provider("missing-token-only", Clock.systemUTC(),
                     OAuthAccessTokenProviderBoundaryTest::completeCallback), missingToken.endpoint("/mcp"));
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9222")
-    @Test
-    @DisplayName("scopes supported without offline_access omits scope parameter from authorization request")
-    void scopesSupportedWithoutOfflineAccessOmitsScope() throws IOException {
-        try (StubServer server = new StubServer(List.of("openid", "profile"))) {
-            server.tokenResponse(200, token("access-one", null));
-            List<Map<String, String>> captured = new CopyOnWriteArrayList<>();
-
-            OAuthAccessTokenProvider provider = provider("no-offline-scope", Clock.systemUTC(), uri -> {
-                captured.add(parseQuery(uri.getRawQuery()));
-                completeCallback(uri);
-            });
-
-            assertThat(provider.login(server.endpoint("/mcp"))).isEqualTo("access-one");
-            assertThat(captured).hasSize(1);
-            assertThat(captured.getFirst()).doesNotContainKey("scope");
         }
     }
 
@@ -326,23 +309,28 @@ class OAuthAccessTokenProviderBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9225")
     @Test
-    @DisplayName("null client id, registration redirect, and blank or missing access token fail sign in")
+    @DisplayName("a registration that is refused, redirected or gives no client id, and a blank or missing access token fail sign in")
     void registrationAndTokenResponseValidationFailures() throws IOException {
-        try (StubServer nullClient = new StubServer(); StubServer redirectReg = new StubServer();
-                StubServer missingToken = new StubServer(); StubServer blankToken = new StubServer()) {
-            nullClient.override("/register", 201, "{}");
-            redirectReg.override("/register", 302, "{}");
-            missingToken.tokenResponse(200, "{\"token_type\":\"Bearer\",\"expires_in\":3600}");
-            blankToken.tokenResponse(200, "{\"access_token\":\"   \",\"token_type\":\"Bearer\",\"expires_in\":3600}");
+        record Registration(int status, String body) {
+        }
+        List<Registration> registrations = List.of(new Registration(201, "{}"), new Registration(201, "{\"client_id\":\" \"}"),
+                new Registration(302, "{\"client_id\":\"a-client\"}"), new Registration(500, "{\"client_id\":\"a-client\"}"));
+        for (Registration registration : registrations) {
+            try (StubServer server = new StubServer()) {
+                server.override("/register", registration.status(), registration.body());
 
-            assertOAuthFailure(provider("reg-null", Clock.systemUTC(),
-                    OAuthAccessTokenProviderBoundaryTest::completeCallback), nullClient.endpoint("/mcp"));
-            assertOAuthFailure(provider("reg-302", Clock.systemUTC(),
-                    OAuthAccessTokenProviderBoundaryTest::completeCallback), redirectReg.endpoint("/mcp"));
-            assertOAuthFailure(provider("tok-missing", Clock.systemUTC(),
-                    OAuthAccessTokenProviderBoundaryTest::completeCallback), missingToken.endpoint("/mcp"));
-            assertOAuthFailure(provider("tok-blank", Clock.systemUTC(),
-                    OAuthAccessTokenProviderBoundaryTest::completeCallback), blankToken.endpoint("/mcp"));
+                assertOAuthFailure(provider("registration-" + registrations.indexOf(registration), Clock.systemUTC(), _ -> {
+                    throw new AssertionError("no browser without a registration");
+                }), server.endpoint("/mcp"));
+            }
+        }
+        for (String token : List.of("", "\"access_token\":\"   \",")) {
+            try (StubServer server = new StubServer()) {
+                server.tokenResponse(200, "{" + token + "\"token_type\":\"Bearer\",\"expires_in\":3600}");
+
+                assertOAuthFailure(provider("token-" + token.length(), Clock.systemUTC(),
+                        OAuthAccessTokenProviderBoundaryTest::completeCallback), server.endpoint("/mcp"));
+            }
         }
     }
 
@@ -378,11 +366,10 @@ class OAuthAccessTokenProviderBoundaryTest {
             OAuthAccessTokenProvider first = impatientProvider("slow-metadata");
             OAuthAccessTokenProvider second = impatientProvider("slow-registration");
             OAuthAccessTokenProvider third = impatientProvider("slow-token");
-            assertTimeoutPreemptively(Duration.ofSeconds(60), () -> {
-                assertMetadataFailure(first, metadata.endpoint("/mcp"));
-                assertOAuthFailure(second, registration.endpoint("/mcp"));
-                assertOAuthFailure(third, token.endpoint("/mcp"));
-            });
+            assertTimeoutPreemptively(Duration.ofSeconds(60), () -> List.<Runnable>of(
+                    () -> assertMetadataFailure(first, metadata.endpoint("/mcp")),
+                    () -> assertOAuthFailure(second, registration.endpoint("/mcp")),
+                    () -> assertOAuthFailure(third, token.endpoint("/mcp"))).parallelStream().forEach(Runnable::run));
             assertThat(metadata.registrations()).isEmpty();
             assertThat(registration.requestedPaths()).endsWith("/register");
             assertThat(token.requestedPaths()).endsWith("/token");

@@ -13,7 +13,6 @@ import java.security.PublicKey;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,11 +31,14 @@ import org.veridger.attestation.PublicKeys;
 import org.veridger.hook.keys.KeyFolder;
 import tools.jackson.databind.JsonNode;
 
-/** HK-028 (where the key folder is) and HK-029 (the host-key command). */
+/** HK-028 (where the key folder is), HK-029 (the host-key command) and HK-020 (the words of the command line). */
 @VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
 @Execution(ExecutionMode.CONCURRENT)
 class HostKeyCommandTest {
+
+    /** The key of a server knows no host (ArchitectureTest): one host stands for the three. */
+    private static final HostScenario HOST = new ClaudeHost();
 
     private static final String SERVER = "ledger";
     /** An absolute folder of this machine: the key folder is a {@link Path} now, and only an absolute one is usable. */
@@ -97,13 +99,6 @@ class HostKeyCommandTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1353")
-    @Test
-    @DisplayName("HK-028 the environment variable of the key folder is named LEDGER_HOOK_KEY_DIR")
-    void variableName() {
-        assertThat(KeyFolder.ENVIRONMENT_VARIABLE).isEqualTo("LEDGER_HOOK_KEY_DIR").isEqualTo(HookJar.KEY_DIR_VARIABLE);
-    }
-
     // ---- HK-029: the host-key command ----
 
     private static String sha256Hex(byte[] bytes) {
@@ -131,9 +126,9 @@ class HostKeyCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1354")
     @Test
     @DisplayName("HK-029 / HK-039 host-key <server> prints server, public-key and fingerprint (SHA-256 of the key's DER) as three lines, exit 0, empty stderr, which the registration side reads back as one block with the same server, public key and fingerprint; creates the key once, a second run prints the same")
-    void printsThePublicKey(HookJar jar) throws IOException {
-        jar.prepareResident();
-        Run first = jar.run(new byte[0], "host-key", SERVER);
+    void printsThePublicKey(HookFixture fixture) throws IOException {
+        String[] args = {"host-key", SERVER};
+        Run first = fixture.run(args, new byte[0]);
         assertThat(first.err()).as("stderr").isEmpty();
         assertThat(first.exit()).isZero();
         List<String> lines = threeLines(first);
@@ -152,13 +147,13 @@ class HostKeyCommandTest {
         assertThat(block.publicKey()).isEqualTo(publicKey);
         assertThat(block.fingerprint()).isEqualTo(lines.get(2).substring("fingerprint: ".length()));
 
-        Path file = jar.keyDirectory().resolve(Attestations.keyFileName(SERVER));
+        Path file = fixture.keyDirectory().resolve(Attestations.keyFileName(SERVER));
         assertThat(Files.readAllLines(file)).contains("public-key=" + publicKey);
         byte[] bytes = Files.readAllBytes(file);
         String privateKey = privateKeyText(file);
         assertThat(first.out()).doesNotContain(privateKey);
 
-        Run second = jar.run(new byte[0], "host-key", SERVER);
+        Run second = fixture.run(args, new byte[0]);
         assertThat(second.exit()).isZero();
         assertThat(second.stdout()).isEqualTo(first.stdout());
         assertThat(second.err()).isEmpty();
@@ -166,30 +161,28 @@ class HostKeyCommandTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1355")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
+    @Test
     @DisplayName("HK-029 the key that host-key prints is the key that signs: a token of a stamping run for any session verifies with the printed public key, and its keyId is the printed fingerprint")
-    void printedKeyVerifiesTheStamps(HostScenario host, HookFixture fixture) {
-        Run command = fixture.run(new String[] {HookCli.HOST_KEY_COMMAND, host.server()}, new byte[0]);
+    void printedKeyVerifiesTheStamps(HookFixture fixture) {
+        Run command = fixture.run(new String[] {HookCli.HOST_KEY_COMMAND, HOST.server()}, new byte[0]);
         assertThat(command.exit()).isZero();
         KeyBlock block = KeyBlock.parse(command.out());
         PublicKey printed = PublicKeys.decode(block.publicKey());
         JsonNode input = Json.of("{}");
-        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input));
-        Attestations.Stamp stamp = fixture.stamp(host, "issue_save", input, run);
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("issue_save"), input));
+        Attestations.Stamp stamp = fixture.stamp(HOST, "issue_save", input, run);
         AttestationToken.parse(stamp.token()).verify(printed);
         assertThat(stamp.claims().keyId()).isEqualTo(block.fingerprint());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1356")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
+    @Test
     @DisplayName("HK-029 the key created by a stamping run is the key that host-key prints afterwards: the command creates nothing new for a server that already has its key")
-    void stampsFirstThenTheCommandPrintsTheSameKey(HostScenario host, HookFixture fixture) {
+    void stampsFirstThenTheCommandPrintsTheSameKey(HookFixture fixture) {
         JsonNode input = Json.of("{}");
-        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input));
-        Attestations.Stamp stamp = fixture.stamp(host, "issue_save", input, run);
-        Run command = fixture.run(new String[] {HookCli.HOST_KEY_COMMAND, host.server()}, new byte[0]);
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("issue_save"), input));
+        Attestations.Stamp stamp = fixture.stamp(HOST, "issue_save", input, run);
+        Run command = fixture.run(new String[] {HookCli.HOST_KEY_COMMAND, HOST.server()}, new byte[0]);
         assertThat(command.exit()).isZero();
         assertThat(KeyBlock.parse(command.out()).fingerprint()).isEqualTo(stamp.claims().keyId());
     }
@@ -216,56 +209,47 @@ class HostKeyCommandTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1358")
     @ParameterizedTest
-    @OneResident
     @MethodSource("invalidServers")
     @DisplayName("HK-029 an invalid server (empty, space, slash, newline, 101 characters ...) exits 2: nothing on stdout, one line on stderr, no key created")
-    void refusesAnInvalidServer(String server, HookJar jar, HookFixture fixture) throws IOException {
-        String[] args = {"host-key", server};
-        Run process = jar.run(new byte[0], args);
-        Run inProcess = fixture.run(args, new byte[0]);
-        assertThat(List.of(process, inProcess)).allSatisfy(run -> {
-            assertThat(run.exit()).isEqualTo(2);
-            assertThat(run.stdout()).isEmpty();
-            assertThat(run.err()).matches("[^\\n]+\\n").contains("server");
-        });
-        assertThat(jar.keyDirectory()).as("no key folder, so no key was created").doesNotExist();
+    void refusesAnInvalidServer(String server, HookFixture fixture) {
+        Run run = fixture.run(new String[] {"host-key", server}, new byte[0]);
+        assertThat(run.exit()).isEqualTo(2);
+        assertThat(run.stdout()).isEmpty();
+        assertThat(run.err()).matches("[^\\n]+\\n").contains("server");
+        assertThat(fixture.keyDirectory()).as("no key folder, so no key was created").doesNotExist();
     }
 
-    static Stream<Arguments> wrongArgumentCounts() {
+    static Stream<Arguments> invalidArguments() {
         return Stream.of(
-                Arguments.argumentSet("host-key alone", (Object) new String[] {"host-key"}),
-                Arguments.argumentSet("host-key with an operand too many", (Object) new String[] {"host-key", "ledger", "claude:a"}),
-                Arguments.argumentSet("host-key with three operands", (Object) new String[] {"host-key", "ledger", "a", "b"}));
+                Arguments.argumentSet("Claude", List.of("Claude")),
+                Arguments.argumentSet("gemini", List.of("gemini")),
+                Arguments.argumentSet("empty", List.of("")),
+                Arguments.argumentSet("none", List.of()),
+                Arguments.argumentSet("two", List.of("claude", "codex")),
+                Arguments.argumentSet("CODEX", List.of("CODEX")),
+                Arguments.argumentSet("leading space", List.of(" claude")),
+                Arguments.argumentSet("leading space before codex", List.of(" codex")),
+                Arguments.argumentSet("host-key without operands", List.of("host-key")),
+                Arguments.argumentSet("host-key with two operands", List.of("host-key", "ledger", "claude:a")),
+                Arguments.argumentSet("host-key with three operands", List.of("host-key", "ledger", "claude:a", "claude:b")),
+                Arguments.argumentSet("the retired session-key command", List.of("session-key", "ledger", "claude:abc")),
+                Arguments.argumentSet("client with an operand", List.of("claude", "claude:abc")),
+                Arguments.argumentSet("start with an operand", List.of("start", "claude")),
+                Arguments.argumentSet("Start", List.of("Start")),
+                Arguments.argumentSet("Host-Key", List.of("Host-Key", "ledger")));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1359")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1377")
     @ParameterizedTest
-    @MethodSource("wrongArgumentCounts")
-    @DisplayName("HK-029 host-key with no server or with more than one operand is a usage error: exit 2, the usage on stderr, nothing on stdout, no key created")
-    void refusesAWrongNumberOfOperands(String[] args, HookFixture fixture) {
-        Run run = fixture.run(args, new byte[0]);
+    @MethodSource("invalidArguments")
+    @DisplayName("HK-020 HK-029 the argument must be exactly claude, codex or antigravity (or host-key with one server): anything else exits 2 with the usage on stderr and nothing on stdout, and no key is created")
+    void argumentIsAnEnum(List<String> arguments, HookFixture fixture) {
+        Run run = fixture.run(arguments.toArray(String[]::new), HOST.event(HOST.toolName("issue_save"), Json.of("{}")));
         assertThat(run.exit()).isEqualTo(2);
         assertThat(run.stdout()).isEmpty();
-        assertThat(run.err()).isEqualTo(JarProcessTest.USAGE + "\n");
+        assertThat(run.err())
+                .isEqualTo("usage: java -jar ledger-client-hook.jar <claude|codex|antigravity> | host-key <server>\n");
         assertThat(fixture.keyDirectory()).doesNotExist();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1360")
-    @Test
-    @DisplayName("HK-036 host-key with a relative key folder (~/keys) exits 2 with FOLDER_UNAVAILABLE and creates nothing")
-    void refusesARelativeKeyFolder(HookJar jar) throws IOException {
-        String relative = "~/keys";
-        jar.prepareResident(Map.of(HookJar.KEY_DIR_VARIABLE, relative));
-        Run run = jar.start(HookJar.JAVA, List.of(), Map.of(HookJar.KEY_DIR_VARIABLE, relative), new byte[0],
-                "host-key", SERVER).run();
-        assertThat(run.exit()).isEqualTo(2);
-        assertThat(run.stdout()).isEmpty();
-        assertThat(run.err()).contains("[FOLDER_UNAVAILABLE]");
-        for (Path cwd : jar.workingDirectories()) {
-            try (Stream<Path> created = Files.list(cwd)) {
-                assertThat(created.toList()).as("nothing is created in the working directory").isEmpty();
-            }
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1361")

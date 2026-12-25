@@ -27,6 +27,7 @@ import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.files.PrivateTemp;
@@ -57,9 +58,12 @@ import org.veridger.testformat.TestRecord.TestLine;
  * <p>{@code tests-migrate} runs the scripts beside the discoverers in the same way, which read what Veridger 17 wrote in the
  * sources.
  */
+@Component
 @Slf4j
 final class LanguageDiscovery {
     private static final String RESOURCES = "/org/veridger/client/tests/discover/";
+    /** How long the discoverer of one language may run over all its files. */
+    private static final Duration RUN_TIME = Duration.ofMinutes(5);
     private static final Duration PROBE_TIME = Duration.ofSeconds(20);
     private static final int MAX_ERROR_CHARS = 500;
     /**
@@ -107,6 +111,10 @@ final class LanguageDiscovery {
 
     private final Duration runTime;
     private final Map<Tool, List<List<String>>> commands;
+
+    LanguageDiscovery() {
+        this(RUN_TIME);
+    }
 
     LanguageDiscovery(Duration runTime) {
         this(runTime, Map.of());

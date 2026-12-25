@@ -51,6 +51,9 @@ import tools.jackson.databind.JsonNode;
 @ExtendWith(HookExtension.class)
 class HostKeyAuditTest {
 
+    /** The rules of the signature know no host (ArchitectureTest): one host stands for the three. */
+    private static final HostScenario HOST = new ClaudeHost();
+
     private static final String SERVER = "ledger";
     private static final JsonNode EMPTY = Json.of("{}");
 
@@ -102,13 +105,12 @@ class HostKeyAuditTest {
     @Test
     @DisplayName("HK-033 the key of the PC is kept per server: two servers, two key files and keys, and a signature made for one server never verifies under the key of the other")
     void keysAreKeptPerServer(HookFixture fixture) throws IOException {
-        HostScenario claude = new ClaudeHost();
         JsonNode input = Json.of("{\"marker\":\"two servers\"}");
-        String author = claude.author(HookFixture.HOST_ID);
-        Run first = fixture.runClean(claude, claude.event("mcp__ledger__ledger_issue_save", input));
-        Run second = fixture.runClean(claude, claude.event("mcp__ledger-test__ledger-test_ledger_issue_save", input));
-        Attestations.Stamp onLedger = fixture.stampCarrier("ledger", author, "issue_save", input, claude.stampedPart(first));
-        Attestations.Stamp onTest = fixture.stampCarrier("ledger-test", author, "issue_save", input, claude.stampedPart(second));
+        String author = HOST.author(HookFixture.HOST_ID);
+        Run first = fixture.runClean(HOST, HOST.event("mcp__ledger__ledger_issue_save", input));
+        Run second = fixture.runClean(HOST, HOST.event("mcp__ledger-test__ledger-test_ledger_issue_save", input));
+        Attestations.Stamp onLedger = fixture.stampCarrier("ledger", author, "issue_save", input, HOST.stampedPart(first));
+        Attestations.Stamp onTest = fixture.stampCarrier("ledger-test", author, "issue_save", input, HOST.stampedPart(second));
 
         PublicKey ledgerKey = Attestations.publicKey(fixture.keyDirectory(), "ledger");
         PublicKey testKey = Attestations.publicKey(fixture.keyDirectory(), "ledger-test");
@@ -129,15 +131,14 @@ class HostKeyAuditTest {
     @Test
     @DisplayName("HK-034 a key file that holds another server's key (a copied file) is refused as SERVER_MISMATCH: nothing is signed and the file is not changed")
     void aCopiedKeyFileIsRefused(HookFixture fixture) throws IOException {
-        HostScenario claude = new ClaudeHost();
-        fixture.runClean(claude, claude.event("mcp__ledger__ledger_issue_save", EMPTY));
+        fixture.runClean(HOST, HOST.event("mcp__ledger__ledger_issue_save", EMPTY));
         Path copy = fixture.keyDirectory().resolve(Attestations.keyFileName("other"));
         Files.copy(fixture.keyDirectory().resolve(Attestations.keyFileName("ledger")), copy,
                 java.nio.file.StandardCopyOption.COPY_ATTRIBUTES);
         byte[] before = Files.readAllBytes(copy);
 
-        Run run = fixture.runClean(claude, claude.event("mcp__other__ledger_issue_save", EMPTY));
-        assertThat(run.document()).isEqualTo(claude.denied(Refusal.HOST_KEY_UNAVAILABLE));
+        Run run = fixture.runClean(HOST, HOST.event("mcp__other__ledger_issue_save", EMPTY));
+        assertThat(run.document()).isEqualTo(HOST.denied(Refusal.HOST_KEY_UNAVAILABLE));
         assertThat(Files.readAllBytes(copy)).isEqualTo(before);
         assertThatThrownBy(() -> TestStores.load(TestStores.open(fixture.keyDirectory()), "other"))
                 .isInstanceOfSatisfying(HostKeyException.class,
@@ -150,22 +151,20 @@ class HostKeyAuditTest {
             "{\"d\":0.10,\"e\":1e2,\"z\":-0,\"big\":1E+30}", "{\"a\":[1,2.50,{\"b\":null}],\"s\":\"한글\",\"t\":\"a\\u0000\\n\"}"})
     @DisplayName("HK-038 the token signs the digest of the arguments the hook returns (numbers, null, nesting, escapes), recomputed with the shared class")
     void theDigestCoversTheArgumentsAsReturned(String json, HookFixture fixture) {
-        HostScenario claude = new ClaudeHost();
         JsonNode input = Json.of(json);
-        Run run = fixture.runClean(claude, claude.event(claude.toolName("issue_save"), input));
-        Attestations.Stamp stamp = fixture.stamp(claude, "issue_save", input, run);
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("issue_save"), input));
+        Attestations.Stamp stamp = fixture.stamp(HOST, "issue_save", input, run);
         assertThat(stamp.token()).isNotBlank();
         assertThat(stamp.claims().tool()).isEqualTo(Hosts.canonical("issue_save"));
         assertThat(stamp.claims().argumentsDigest()).isNotBlank();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9363")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
+    @Test
     @DisplayName("HK-038 a number that has no double (1e999) cannot be signed: denied ARGUMENTS_NOT_SIGNABLE, no key is created")
-    void aNumberBeyondTheRangeOfADoubleIsDenied(HostScenario host, HookFixture fixture) {
-        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), Json.raw("{\"n\":1e999}")));
-        assertThat(run.document()).isEqualTo(host.denied(Refusal.ARGUMENTS_NOT_SIGNABLE));
+    void aNumberBeyondTheRangeOfADoubleIsDenied(HookFixture fixture) {
+        Run run = fixture.runClean(HOST, HOST.event(HOST.toolName("issue_save"), Json.raw("{\"n\":1e999}")));
+        assertThat(run.document()).isEqualTo(HOST.denied(Refusal.ARGUMENTS_NOT_SIGNABLE));
         assertThat(fixture.keyDirectory()).doesNotExist();
     }
 

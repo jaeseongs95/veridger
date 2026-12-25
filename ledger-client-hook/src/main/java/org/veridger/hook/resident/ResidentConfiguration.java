@@ -5,6 +5,8 @@ package org.veridger.hook.resident;
 import java.lang.management.ManagementFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.veridger.hookclient.ResidentProcess;
+import org.veridger.hookclient.Wire;
 
 /** What each start of the resident program makes anew. */
 @Configuration(proxyBeanMethods = false)
@@ -13,6 +15,18 @@ class ResidentConfiguration {
     @Bean
     ResidentSecret residentSecret() {
         return ResidentSecret.random();
+    }
+
+    /** The wire form of the calls and answers; a {@code @Bean} method because the class is the light client's, without Spring. */
+    @Bean
+    Wire wire() {
+        return new Wire();
+    }
+
+    /** What tells one process from another; of the light client too, like {@link #wire()}. */
+    @Bean
+    ResidentProcess residentProcess() {
+        return new ResidentProcess();
     }
 
     /**

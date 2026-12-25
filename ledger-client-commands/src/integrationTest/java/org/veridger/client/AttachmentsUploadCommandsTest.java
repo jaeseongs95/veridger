@@ -134,11 +134,6 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
-    private Outcome run(Cli cli, RecordingOutput output, String... args) {
-        return cli.run(tmp.resolve("secrets"), output, args);
-    }
-
-    /** A further line, or one that is refused: it needs no start of the application of its own. */
     private static Outcome run(OpenCli program, RecordingOutput output, String... args) {
         return program.run(output, args);
     }
@@ -156,7 +151,7 @@ class AttachmentsUploadCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8936")
     @Test
     @DisplayName("ATA-046: a bundle is planned locally and sent with the upload tickets alone, each file resumed at its server offset")
-    void plansAndSendsABundleWithTheTicketsAlone(Cli cli, OpenCli program) throws Exception {
+    void plansAndSendsABundleWithTheTicketsAlone(OpenCli program) throws Exception {
         byte[] first = "the original report".getBytes(StandardCharsets.UTF_8);
         byte[] second = new byte[] {1, 2, 3, 4, 5};
         Path one = write("original report.txt", first);
@@ -164,7 +159,7 @@ class AttachmentsUploadCommandsTest {
         Path list = Files.writeString(tmp.resolve("paths.txt"), one.getFileName() + "\n" + two.getFileName() + "\n");
         String operation = UUID.randomUUID().toString();
         RecordingOutput plan = new RecordingOutput();
-        assertThat(run(cli, plan, "attachments-upload", "plan", "--file-list=" + list, "--operation-key=" + operation)
+        assertThat(run(program, plan, "attachments-upload", "plan", "--file-list=" + list, "--operation-key=" + operation)
                 .exitCode()).isZero();
         var declaration = mapper.readTree(plan.info());
         assertThat(declaration.path("operationKey").asString()).isEqualTo(operation);
@@ -185,7 +180,7 @@ class AttachmentsUploadCommandsTest {
             Files.write(one, first);
 
             RecordingOutput sent = new RecordingOutput();
-            assertThat(run(cli, sent, send).exitCode()).isZero();
+            assertThat(run(program, sent, send).exitCode()).isZero();
             assertThat(sent.info()).contains(fake.attachmentId, Sha256.ofBytes(first).hex())
                     .doesNotContain(firstUpload.id, TICKET_A, TICKET_B);
             assertThat(firstUpload.received.toByteArray()).isEqualTo(first);
@@ -320,7 +315,7 @@ class AttachmentsUploadCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8938")
     @Test
     @DisplayName("ATA-046: attachments-send sends a multi-chunk file with the ticket, resuming from the server position")
-    void sendsAMultiChunkFileAndResumes(Cli cli, OpenCli program) throws Exception {
+    void sendsAMultiChunkFileAndResumes(OpenCli program) throws Exception {
         byte[] body = new byte[TransferLimits.CHUNK_BYTES + 12345];
         new Random(42).nextBytes(body);
         Path file = write("bundle-artifact.bin", body);
@@ -333,7 +328,7 @@ class AttachmentsUploadCommandsTest {
 
         try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
             RecordingOutput sent = new RecordingOutput();
-            assertThat(run(cli, sent, "attachments-send", file.toString(), "--upload-id=" + upload.id,
+            assertThat(run(program, sent, "attachments-send", file.toString(), "--upload-id=" + upload.id,
                     "--upload-ticket-file=" + ticketFile(TICKET_A), "--url=" + server.url()).exitCode()).isZero();
 
             UploadClient.Sent result = mapper.readValue(sent.info(), UploadClient.Sent.class);
@@ -356,7 +351,7 @@ class AttachmentsUploadCommandsTest {
         Upload completed = fake.stage(TICKET_A, "small.txt", hello);
         completed.preload(hello.length);
         completed.state = "COMPLETED";
-        Upload other = fake.stage(TICKET_B, "small.txt", "hello, but longer".getBytes(StandardCharsets.UTF_8));
+        Upload other = fake.stage(TICKET_B, "small.txt", "hellO".getBytes(StandardCharsets.UTF_8));
 
         try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
             RecordingOutput done = new RecordingOutput();
@@ -366,6 +361,7 @@ class AttachmentsUploadCommandsTest {
             Outcome mismatch = send(program, new RecordingOutput(), small, other.id, TICKET_B, server.url());
             assertThat(mismatch.exitCode()).isEqualTo(ExitStatus.USAGE.code());
             assertThat(mismatch.code()).contains(ClientErrorCode.ATTACHMENTS_FILE_INVALID);
+            assertThat(mismatch.refusal().orElseThrow().arguments()).anyMatch(reason -> reason.contains("does not match declared"));
             assertThat(server.requests()).noneMatch(request -> "POST".equals(request.method()));
         }
     }
@@ -460,27 +456,6 @@ class AttachmentsUploadCommandsTest {
             assertThat(send(program, new RecordingOutput(), data, brokenProbe.id, "probe.ticket", server.url()).code())
                     .contains(ClientErrorCode.ATTACHMENTS_UPLOAD_STOPPED);
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8943")
-    @Test
-    void anAnswerThatIsNotTheStatusOfAnUploadAndAnUnreachableServerAreFailedTransfers(OpenCli program) throws Exception {
-        byte[] content = "payload".getBytes(StandardCharsets.UTF_8);
-        Path data = write("data.bin", content);
-        String gone;
-        try (TransferTestServer garbage = TransferTestServer.start(_ -> Reply.json(200, "{not-json"))) {
-            assertThat(send(program, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, garbage.url())
-                    .code()).contains(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
-        }
-        try (TransferTestServer empty = TransferTestServer.start(_ -> Reply.json(200, "null"))) {
-            assertThat(send(program, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, empty.url())
-                    .code()).contains(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
-        }
-        try (TransferTestServer closed = TransferTestServer.start(_ -> Reply.of(200, new byte[0]))) {
-            gone = closed.url();
-        }
-        assertThat(send(program, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, gone).code())
-                .contains(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8944")

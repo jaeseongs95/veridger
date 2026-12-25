@@ -54,7 +54,7 @@ class AttachmentsDownloadIdleTest {
                 "sha256", Sha256.ofBytes(ORIGINAL).hex())));
         Path target = directory.resolve("agent copy.txt");
         AttachmentsDownloadCommand command = new AttachmentsDownloadCommand(
-                new TransferEndpoint(new InstallDefaults(new PackagedSeed())), new TransferHttp(mapper), mapper,
+                new TransferEndpoint(new InstallDefaults(new PackagedSeed())), new TransferHttp(mapper, TransferHttp.client()), mapper,
                 new RecordingOutput(), Duration.ofMillis(200));
 
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.stalled(ORIGINAL))) {
