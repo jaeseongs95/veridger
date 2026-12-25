@@ -685,8 +685,10 @@ public class UploadService {
         }
         List<BegunFile> begunFiles = existing.stream()
                 .map(r -> new BegunFile(r.seq(), r.id(), r.declaredSize(), r.declaredSha256().hex())).toList();
-        return new Begun(existing.getFirst().attachmentId(), begunFiles, AttachmentProperties.CHUNK_BYTES,
-                existing.getFirst().expiresAt(), existing.getFirst().owner().value());
+        UploadStaging first = existing.getFirst();
+        // a finished upload never expires, and the tickets, which are counted from this time, have to be of use
+        Instant expiresAt = first.state() == UploadState.COMPLETED ? now().plus(properties.uploadTtl()) : first.expiresAt();
+        return new Begun(first.attachmentId(), begunFiles, AttachmentProperties.CHUNK_BYTES, expiresAt, first.owner().value());
     }
 
     private long totalDeclaredBytes(List<ValidatedFile> files) {

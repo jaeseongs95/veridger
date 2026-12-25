@@ -30,6 +30,7 @@ import org.veridger.application.attachment.UploadService.ChunkPlan;
 import org.veridger.application.attachment.UploadService.ClosedFile;
 import org.veridger.application.attachment.UploadService.FinishPlan;
 import org.veridger.application.support.AttachmentContext;
+import org.veridger.application.support.Expect;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.testing.database.LockWaits;
@@ -39,6 +40,7 @@ import org.veridger.application.support.TestClock;
 import org.veridger.application.support.Uploads;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.UploadStagingRepository;
+import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.UploadStaging;
@@ -71,7 +73,7 @@ class AttachmentReaperTest {
         drain(ctx);
     }
 
-    /** Removes every upload and finished row of the context (the clock is moved far ahead for the reaper and then back). */
+    /** Removes every open upload of the context (the clock is moved far ahead for the reaper and then back). */
     private static void drain(LedgerAppContext ctx) {
         ctx.clock().set(TestClock.START.plus(Duration.ofDays(30)));
         AttachmentReaper reaper = ctx.bean(AttachmentReaper.class);
@@ -120,8 +122,8 @@ class AttachmentReaperTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8047")
     @Test
-    @DisplayName("ATA-007: the row of a finished upload is removed by the reaper and the file stays, because it belongs to the attachment")
-    void ata007_aFinishedUploadKeepsItsFile(Scenario s) {
+    @DisplayName("ATA-007: the reaper leaves a finished upload alone, however old it is: its row, which holds the operation key, and its file, which belongs to the attachment")
+    void ata007_aFinishedUploadStays(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
@@ -132,15 +134,41 @@ class AttachmentReaperTest {
         StorageKey storageKey = Uploads.currentStorage(ctx, finished.attachmentId()).storageKey();
         assertThat(Uploads.row(ctx, uploadId).state()).isEqualTo(UploadState.COMPLETED);
 
+        ctx.clock().set(TestClock.START.plus(Duration.ofDays(3)));
         s.bean(AttachmentReaper.class).reap();
 
-        assertThat(s.bean(UploadStagingRepository.class).findById(uploadId)).isEmpty();
+        assertThat(s.bean(UploadStagingRepository.class).findById(uploadId)).isPresent();
         assertThat(s.bean(AttachmentRepository.class).findById(finished.attachmentId())).isPresent();
         assertThat(Uploads.fileOf(ctx, storageKey)).exists();
         assertThat(Uploads.readAll(flow, actor, finished.attachmentId(), 64)).isEqualTo(body);
         Status status = flow.attachmentStatus(actor, finished.attachmentId());
         assertThat(status.state()).isEqualTo("COMPLETED");
         assertThat(status.expiresAt()).as("an attachment has no expiry").isNull();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10243")
+    @Test
+    @DisplayName("the begin of a finished upload that is made again days later answers the same attachment, with a time from which its tickets are of use, and other files with the key are refused")
+    void theKeyOfAFinishedUploadIsKept(Scenario s) {
+        LedgerAppContext ctx = s.ctx();
+        String actor = s.actorWith("issue");
+        AttachmentFlow flow = s.bean(AttachmentFlow.class);
+        byte[] body = Uploads.body(300, 3);
+        String key = "the-answer-was-lost";
+        Begun begun = flow.begin(actor, Uploads.begin(key, body));
+        Uploads.send(flow, actor, begun.files().getFirst().uploadId(), 0, body);
+        Finished finished = flow.finish(actor, begun.attachmentId());
+        Instant later = TestClock.START.plus(Duration.ofDays(3));
+        ctx.clock().set(later);
+        s.bean(AttachmentReaper.class).reap();
+
+        Begun again = flow.begin(actor, Uploads.begin(key, body));
+
+        assertThat(again.attachmentId()).isEqualTo(finished.attachmentId());
+        assertThat(again.files()).isEqualTo(begun.files());
+        assertThat(again.expiresAt()).isEqualTo(later.plus(TTL));
+        assertThat(flow.finish(actor, again.attachmentId())).isEqualTo(finished);
+        Expect.fails(() -> flow.begin(actor, Uploads.begin(key, Uploads.body(300, 4))), ConflictCode.ARTIFACT_OPERATION_CONFLICT);
     }
 
     // ------------------------------------------------------------------------------------------------ ATA-011
