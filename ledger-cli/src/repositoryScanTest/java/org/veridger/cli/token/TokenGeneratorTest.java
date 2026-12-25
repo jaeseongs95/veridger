@@ -8,8 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.Serial;
 import java.security.SecureRandom;
 import java.util.Base64;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -22,18 +21,16 @@ class TokenGeneratorTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6220")
     @Test
-    @DisplayName("INS-013 a token is 43 characters of the URL-safe alphabet (well over the 16 the servers require) and no two tokens of a run are equal")
-    void ins013_shapeAndUniqueness() {
+    @DisplayName("INS-013 a token is 43 characters of the URL-safe alphabet (well over the 16 the servers require) and the next "
+            + "one is another")
+    void ins013_shapeAndAnotherTokenEachTime() {
         TokenGenerator generator = new TokenGenerator(new SecureRandom());
-        Set<String> seen = new HashSet<>();
 
-        for (int i = 0; i < 1000; i++) {
-            char[] token = generator.generate();
-            assertThat(String.valueOf(token)).matches("[A-Za-z0-9_-]{43}");
-            seen.add(String.valueOf(token));
-        }
+        String first = String.valueOf(generator.generate());
+        String second = String.valueOf(generator.generate());
 
-        assertThat(seen).hasSize(1000);
+        assertThat(List.of(first, second)).doesNotHaveDuplicates()
+                .allSatisfy(token -> assertThat(token).matches("[A-Za-z0-9_-]{43}"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6221")

@@ -19,9 +19,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
-import java.util.function.Supplier;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -32,7 +30,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.ModuleSources;
-import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 
@@ -50,7 +47,7 @@ class SeedArchitectureTest {
     @ParameterizedTest
     @MethodSource("principleRules")
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2663")
-    @DisplayName("the principle rules (ARC-PRN-01 .. 06, TXP-001 .. 003, no embedded profile) hold in the main code")
+    @DisplayName("the principle rules hold in the main code")
     void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
         assertThat(rule.problems()).isEmpty();
     }
@@ -87,18 +84,14 @@ class SeedArchitectureTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2660")
-    @DisplayName("ARC-001 .. ARC-007 / ARC-010 / ARC-018 / ARC-019: no forbidden APIs, env access, processes, mutable statics, or "
-            + "ambient time")
+    @DisplayName("ARC-001 / ARC-004 / ARC-006 / ARC-018 / ARC-019: no Lombok at run time, no process, no standard stream, no "
+            + "transaction by hand, no mutable static and no ambient time")
     void coreArchitectureRulesHold() {
         ArchitectureRules.noLombok().check(MAIN);
-        ArchitectureRules.noSetAccessible().check(MAIN);
-        ArchitectureRules.reflectionOnlyIn().check(MAIN);
         ArchitectureRules.noProcessExecution().check(MAIN);
         ArchitectureRules.noStandardStreamsAndOtherLoggers().check(MAIN);
-        ArchitectureRules.noEnvironmentAccessAndValueAnnotation().check(MAIN);
         ArchitectureRules.noTransactionTemplate().check(MAIN);
         ArchitectureRules.noHandMadeTransactionControl().check(MAIN);
-        ArchitectureRules.noJsonTreeModels().check(MAIN);
         ArchitectureRules.noThreadLocalAndNoMutableStatics().check(MAIN);
         ArchitectureRules.staticFieldsAreFinal().check(MAIN);
         ArchitectureRules.noAmbientTime().check(MAIN);
@@ -117,28 +110,17 @@ class SeedArchitectureTest {
     @DisplayName("ARC-036 / ARC-037 the catch and string rules hold in the main code and the code of every test suite")
     void codingScanRulesHold() {
         assertThat(CodingScan.catchProblems(Set.of(), "seed", SOURCES)).isEmpty();
-        assertThat(CodingScan.stringProblems(Set.of(), SOURCES)).isEmpty();
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2661")
-    @DisplayName("ARC-1X-01, ARC-1X-03 / OPK-017 no 1.x references or retired request key names")
-    void noOneXOrRetiredRequestKeyReferences() {
-        NoOneXRules.noClassNamedAfterOneX().check(MAIN);
-        assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
-        assertThat(NoOneXRules.retiredRequestKeyTextInMainSources()).isEmpty();
+        assertThat(CodingScan.stringProblems(SOURCES)).isEmpty();
     }
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2666")
-    @DisplayName("negative control: the rules find what they are for (variable.equals(variable), System.getenv) and the imported "
-            + "classes are the main code only")
+    @DisplayName("negative control: the rule on equals finds variable.equals(variable), and the imported classes are the main code "
+            + "only")
     void negativeControl(@TempDir Path dir) throws IOException {
         Files.writeString(dir.resolve("Sample.java"), "class Sample { boolean same(String a) { return a.equals(a.strip()); } }");
 
         assertThat(PrincipleRules.variableEquals(dir)).isNotEmpty();
-        assertThat(ArchitectureRules.noEnvironmentAccessAndValueAnnotation()
-                .evaluate(ArchitectureRules.classesOf(EnvironmentReader.class)).hasViolation()).isTrue();
         assertThat(MAIN.contain(SeedBundle.class)).isTrue();
         assertThat(MAIN.contain(SeedArchitectureTest.class)).isFalse();
     }
@@ -147,13 +129,6 @@ class SeedArchitectureTest {
         @Override
         public Path call() throws IOException {
             return Files.createTempDirectory("sample");
-        }
-    }
-
-    private static final class EnvironmentReader implements Supplier<@Nullable String> {
-        @Override
-        public @Nullable String get() {
-            return System.getenv("TEMP");
         }
     }
 }

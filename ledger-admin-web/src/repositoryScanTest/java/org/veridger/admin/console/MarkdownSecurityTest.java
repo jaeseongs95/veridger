@@ -430,7 +430,7 @@ class MarkdownSecurityTest {
     @Test
     @DisplayName("Output expansion budget falls back to escaped plain text when rendered HTML exceeds cap")
     void outputBudgetFallsBackToEscapedPlainText() {
-        // 5,000 task-list items (~40 KB input) expand to ~290 KB HTML (> MAX_OUTPUT_CHARS 128 KB), triggering fallback
+        // the HTML of 3,000 task-list items is longer than MAX_OUTPUT_CHARS, triggering fallback
         String taskSpam = "- [x] <b>a</b>\n".repeat(3000);
         String html = markdown.render(taskSpam);
         assertThat(html).startsWith("<p>- [x] &lt;b&gt;a&lt;/b&gt;<br />");
@@ -439,25 +439,6 @@ class MarkdownSecurityTest {
         // Valid GFM table within cell and output budget still renders as <table>
         String validTable = "| A | B |\n|---|---|\n" + "| 1 | 2 |\n".repeat(20);
         assertThat(markdown.render(validTable)).contains("<div class=\"md-table-wrap\"><table>");
-
-        // Delimiter row edge cases (non-table chars, empty pipe segments, aligned colons, invalid inner chars, unpiped)
-        String nonTables = String.join("\n\n",
-                "|a|b|\n|a|-|\n|1|2|",
-                "|a|b|\n||\n|1|2|",
-                "|a|b|\n| : | - |\n|1|2|",
-                "|a|b|\n| -a- | --- |\n|1|2|",
-                "a | b\n:---: | :---\n1 | 2",
-                "a | b\n  \t---  \t |  :---: \n1 | 2",
-                "|a|b|\n| |\n|1|2|",
-                "|a|b|\n| - |   |\n|1|2|",
-                "|a|b|\n| -:- | --- |\n|1|2|",
-                "|a|b|\n|\t-\t|\t-\t|\n|1|2|",
-                "|a|b|\n|- | -|\n|1|2|",
-                "|a|b|\n| :--: | --: | :-- |\n|1|2|",
-                "- [x] Verify `inlineCode` in task label",
-                "|\n|\n|");
-        String renderedNonTables = markdown.render(nonTables);
-        assertThat(renderedNonTables).contains("<table>", "inlineCode").doesNotContain("<script>");
 
         // Plain-text fallback escapes &, <, >, ", ' and newlines
         String allChars = "a & b <c> \"d\" 'e'\n" + "z".repeat(SafeMarkdown.MAX_INPUT_CHARS + 5);
@@ -479,6 +460,25 @@ class MarkdownSecurityTest {
         String small = "|-|\n| A | B |\n|---|---|\n" + "| 1 | 2 |\n".repeat(20);
         assertThat(SafeMarkdown.exceedsTableCellBudget(small)).isFalse();
         assertThat(markdown.render(small)).contains("<table>");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7866")
+    @Test
+    @DisplayName("The cell estimate counts the columns of a delimiter row, whose cells hold hyphens with an optional colon "
+            + "at either end, and takes a line of another form for text")
+    void onlyADelimiterRowCountsForTheCellEstimate() {
+        for (String text : List.of("|a|-|", "||", "| |", "| : | - |", "| -a- | --- |", "| - |   |", "| -:- | --- |")) {
+            assertThat(SafeMarkdown.exceedsTableCellBudget("h\n" + text + "\n" + "r\n".repeat(SafeMarkdown.MAX_TABLE_CELLS)))
+                    .as("text: %s", text).isFalse();
+        }
+        // a table has its columns times its lines, header and delimiter row included: 2 x (2 + 998) cells are the most allowed
+        for (String row : List.of(":---: | :---", "  \t---  \t |  :---: ", "|\t-\t|\t-\t|", "|- | -|")) {
+            assertThat(SafeMarkdown.exceedsTableCellBudget("h\n" + row + "\n" + "r\n".repeat(998))).as("fits: %s", row).isFalse();
+            assertThat(SafeMarkdown.exceedsTableCellBudget("h\n" + row + "\n" + "r\n".repeat(999))).as("over: %s", row).isTrue();
+        }
+        String threeColumns = "h\n| :--: | --: | :-- |\n";
+        assertThat(SafeMarkdown.exceedsTableCellBudget(threeColumns + "r\n".repeat(664))).as("3 x 666 cells").isFalse();
+        assertThat(SafeMarkdown.exceedsTableCellBudget(threeColumns + "r\n".repeat(665))).as("3 x 667 cells").isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7072")

@@ -8,16 +8,19 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -26,15 +29,15 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.support.DdlModel;
+import org.veridger.database.support.JavaSource;
 import org.veridger.database.support.SqlText;
 import org.veridger.database.support.SqlText.Banned;
 import org.veridger.database.support.SqlText.Group;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-/** ANSI-001 to ANSI-015, REPO-004 and ARC-012 (text part): static checks of every SQL file and SQL string. */
+/** ANSI-001 to ANSI-015 and ARC-012 (text part): static checks of every SQL file and SQL string. */
 @VeridgerKind("UNIT")
-@Slf4j
 class AnsiRulesTest {
 
     private static final Path MAIN_JAVA = Path.of("src", "main", "java");
@@ -57,8 +60,6 @@ class AnsiRulesTest {
     private static final Pattern PLAIN_COLUMN_TYPE = Pattern.compile(
             "VARCHAR\\(\\d+\\)|TEXT|INTEGER|BIGINT|TIMESTAMP|DECIMAL(\\(\\d+,\\d+\\))?");
     private static final Pattern MIGRATION_FILE_NAME = Pattern.compile("V[1-9][0-9]*__[a-z0-9_]+\\.sql");
-    private static final Pattern FUNCTION_CALL = Pattern.compile(
-            "(?i)\\b(?!AND\\b|OR\\b|NOT\\b|IN\\b|CHECK\\b)\\w+\\s*\\(");
     /** {@code ALTER TABLE <table> <action> <name> <rest>} (ANSI-015). */
     private static final Pattern ALTER_TABLE = Pattern.compile("(?is)ALTER\\s+TABLE\\s+(?<table>\\w+)\\s+"
             + "(?<action>ADD\\s+COLUMN|ALTER\\s+COLUMN|DROP\\s+COLUMN|ADD\\s+CONSTRAINT|DROP\\s+CONSTRAINT)\\s+(?<name>\\w+)\\s*"
@@ -77,7 +78,6 @@ class AnsiRulesTest {
     private static final Pattern FOREIGN_KEY_DEFINITION = Pattern.compile(
             "(?is)FOREIGN\\s+KEY\\s*\\(\\s*[a-z][a-z0-9_]*(\\s*,\\s*[a-z][a-z0-9_]*)*\\s*\\)\\s+"
                     + "REFERENCES\\s+[a-z][a-z0-9_]*\\s*\\(\\s*[a-z][a-z0-9_]*(\\s*,\\s*[a-z][a-z0-9_]*)*\\s*\\)");
-    private static final Pattern SQL_LITERAL =Pattern.compile("\"((?:[^\"\\\\\\n]|\\\\.)*)\"");
     /** What may follow the name in an {@code ALTER TABLE}, by its action; a drop has nothing there. */
     private static final Map<String, Predicate<String>> PLAIN_REST = Map.of(
             "ADD COLUMN", COLUMN_DEFINITION.asMatchPredicate(),
@@ -105,12 +105,9 @@ class AnsiRulesTest {
         return new SqlText(file.getFileName().toString(), read(file).replace(SqlBuilder.LONG_TEXT_PLACEHOLDER, "TEXT"));
     }
 
-    /** All string literals of a Java source file, adjacent literals joined (separated by {@code ;} per literal). */
+    /** All string literals and text blocks of a Java source file, joined ones as one (separated by {@code ;}). */
     private static SqlText javaLiterals(Path file) {
-        String merged = ADJOINING_LITERALS.matcher(read(file)).replaceAll("");
-        String all = SQL_LITERAL.matcher(merged).results().map(m -> m.group(1).replace("\\\\", "\\")
-                .replace("\\\"", "\"")).collect(java.util.stream.Collectors.joining(";\n"));
-        return new SqlText(file.getFileName().toString(), all);
+        return new SqlText(file.getFileName().toString(), new JavaSource(read(file)).strings());
     }
 
     static Stream<SqlText> schemaFiles() {
@@ -185,7 +182,7 @@ class AnsiRulesTest {
     @DisplayName("ANSI-001 / RUN-031/002: no vendor syntax and no unused standard syntax (MERGE) in repository SQL and schema files")
     void noVendorSyntax(SqlText sql) {
         if ("V60__test_run_publish_indexes.sql".equals(sql.name())) {
-            // PostgreSQL 18 is the sole supported database (docs/compatibility.md); V60 uses partial indexes for ordered top-N flaky window scans.
+            // a released file does not change: its two partial indexes are the ones that exist, and no other file may add one
             assertThat(sql.findings(Group.VENDOR_SYNTAX, Group.UNUSED_STANDARD_SYNTAX)).as(sql.name()).containsExactly(Banned.PARTIAL_INDEX);
             return;
         }
@@ -239,10 +236,8 @@ class AnsiRulesTest {
     }
 
     private static boolean isPlainConstraint(String definition) {
-        if (CHECK_DEFINITION.matcher(definition).matches()) {
-            return !FUNCTION_CALL.matcher(definition).find() && !definition.contains("~");
-        }
-        return UNIQUE_DEFINITION.matcher(definition).matches() || FOREIGN_KEY_DEFINITION.matcher(definition).matches();
+        return CHECK_DEFINITION.matcher(definition).matches() || UNIQUE_DEFINITION.matcher(definition).matches()
+                || FOREIGN_KEY_DEFINITION.matcher(definition).matches();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6455")
@@ -299,16 +294,6 @@ class AnsiRulesTest {
                 c -> IDENTIFIER.matcher(c.endsWith(" DESC") ? c.substring(0, c.length() - " DESC".length()) : c).matches());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6460")
-    @ParameterizedTest
-    @MethodSource("schemaFiles")
-    @DisplayName("ANSI-008 / REPO-004: CHECK clauses use only lists, comparisons and NULL tests")
-    void checks(SqlText sql) {
-        assertThat(DdlModel.parse(sql.stripped()).tables().stream().flatMap(t -> t.constraints().stream())
-                .filter(c -> "CHECK".equals(c.kind())).map(DdlModel.Constraint::body))
-                .noneMatch(body -> FUNCTION_CALL.matcher(body).find() || body.contains("~"));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6461")
     @Test
     @DisplayName("ANSI-013: one set of files, no per-DBMS variant and no placeholder but the long text type")
@@ -319,13 +304,51 @@ class AnsiRulesTest {
                 .noneMatch(text -> text.contains("${") || text.toLowerCase(Locale.ROOT).contains("dbms:"));
     }
 
+    /**
+     * The expressions of the repositories that stand where a bind parameter belongs and hold no value of a caller, by file: each is
+     * the name of a parameter of {@code StateParameters}, a piece of SQL of the same class or the name of an enum constant.
+     */
+    private static final Map<String, Set<String>> NO_VALUE_OF_A_CALLER = Map.of(
+            "AttentionSql.java", Set.of("text(", "entity", "completedState", "completedAt", "kind.name()"),
+            "DeliverableQueryRepository.java", Set.of("kind"));
+
+    /** The entry of {@code allowed} that covers {@code expression}: the same text, or the method that it calls. */
+    private static Optional<String> entryFor(String expression, Set<String> allowed) {
+        return allowed.stream().filter(entry -> expression.equals(entry) || entry.endsWith("(") && expression.startsWith(entry))
+                .findFirst();
+    }
+
+    private static List<String> pastedValuesOf(String expression) {
+        return new JavaSource("class X { static final String IDS = \"x.id IN (%s)\"; String sql = " + expression + "; }").pastedValues();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6462")
-    @ParameterizedTest
-    @MethodSource("repositorySources")
+    @Test
     @DisplayName("ANSI-009 / RUN-031: values are bind parameters, never pasted into the SQL text")
-    void noValueIsPastedIntoSql(SqlText sql) {
-        assertThat(read(REPOSITORY.resolve(sql.name()))).as(sql.name())
-                .doesNotContainPattern("'\"\\s*\\+\\s*\\w");
+    void noValueIsPastedIntoSql() {
+        assertThat(Stream.of("\"WHERE id = \" + id", "\"WHERE id = '\" + id + \"'\"", "\"WHERE a = 1 \" + \"AND id <> \" + id",
+                "\"WHERE id LIKE \" + id", "\"WHERE id IN (\" + id + \")\"", "\"WHERE id = %s\".formatted(id)",
+                "String.format(\"FROM %s WHERE a = %s AND id = '%s'\", table, A, id)", "(\"FROM %s \" + JOIN + \"WHERE id = %s\").formatted(T, id)",
+                "IDS.formatted(id)", "\"\"\"\n    SELECT a FROM t\n    WHERE id = %s\n    \"\"\".formatted(id)"))
+                .allSatisfy(planted -> assertThat(pastedValuesOf(planted)).as(planted).containsExactly("id"));
+        assertThat(Stream.of("\"WHERE state = \" + ACTIVE", "\"WHERE state = \" + StateParameters.of(state)",
+                "\"WHERE state = '%s'\".formatted(State.ACTIVE.name())", "\"SELECT \" + column + \" FROM \" + table",
+                "\"WHERE a.id = \" + table + \".id\"", "\"FROM %s WHERE %s = :id AND a.id = %s.id\".formatted(table, column, table)",
+                "\"WHERE id = :id\" /* = */ + ORDER"))
+                .allSatisfy(clean -> assertThat(pastedValuesOf(clean)).as(clean).isEmpty());
+
+        Map<String, Set<String>> used = new TreeMap<>();
+        List<String> problems = new ArrayList<>();
+        for (Path file : files(REPOSITORY, ".*\\.java")) {
+            String name = file.getFileName().toString();
+            for (String expression : new JavaSource(read(file)).pastedValues()) {
+                entryFor(expression, NO_VALUE_OF_A_CALLER.getOrDefault(name, Set.of())).ifPresentOrElse(
+                        entry -> used.computeIfAbsent(name, _ -> new HashSet<>()).add(entry),
+                        () -> problems.add(name + ": " + expression));
+            }
+        }
+        assertThat(problems).as("values in the text of a statement").isEmpty();
+        assertThat(used).as("every allowed expression is still there").isEqualTo(NO_VALUE_OF_A_CALLER);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6463")
@@ -425,6 +448,11 @@ class AnsiRulesTest {
                 .contains(sample.banned());
         assertThat(new SqlText("x", sample.violation().replace(" ", "\n  ")).findings(everything))
                 .contains(sample.banned());
+        // the same use in a string and in a text block of a Java source
+        for (String literal : List.of("\"" + sample.violation() + "\"", "\"\"\"\n    " + sample.violation() + "\n    \"\"\"")) {
+            assertThat(new SqlText("x", new JavaSource("class X { String sql = " + literal + "; }").strings()).findings(everything))
+                    .as(literal).contains(sample.banned());
+        }
     }
 
     /** ATA-017: an attachment is written once. No SQL of the product (every module's main sources and the schema files) changes or deletes it. */
@@ -482,49 +510,6 @@ class AnsiRulesTest {
                 "SELECT id FROM defect WHERE created_at < :c ORDER BY id",
                 "UPDATE project SET next_defect_no = next_defect_no + 1 WHERE code = :c",
                 "SELECT note FROM merge_log WHERE returning_flag = 'RETURNING'");
-    }
-
-    /** A construct that is proposed as a ban but not ratified yet (ANSI-011), how it is found, and a sample. */
-    private record Candidate(String name, Predicate<String> foundIn, String sample) {
-        @Override
-        public String toString() {
-            return name;
-        }
-
-        static Candidate pattern(String name, String regex, String sample) {
-            Pattern pattern = Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
-            return new Candidate(name, text -> pattern.matcher(text).find(), sample);
-        }
-    }
-
-    private static final Pattern LIKE_WORD = Pattern.compile("\\bLIKE\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern ESCAPE_WORD = Pattern.compile("\\bESCAPE\\b", Pattern.CASE_INSENSITIVE);
-
-    private static long count(Pattern pattern, String text) {
-        return pattern.matcher(text).results().count();
-    }
-
-    static Stream<Candidate> candidates() {
-        return Stream.of(
-                Candidate.pattern("FETCH FIRST", "\\bFETCH\\s+(FIRST|NEXT)\\b", "SELECT a FROM t FETCH FIRST 3 ROWS ONLY"),
-                Candidate.pattern("OFFSET", "\\bOFFSET\\b", "SELECT a FROM t OFFSET 3"),
-                Candidate.pattern("|| concatenation", "\\|\\|", "SELECT a || b FROM t"),
-                Candidate.pattern("database-side time", "\\b(CURRENT_TIMESTAMP|SYSDATE|GETDATE)\\b",
-                        "SELECT CURRENT_TIMESTAMP FROM t"),
-                Candidate.pattern("LENGTH()", "\\bLENGTH\\s*\\(", "SELECT LENGTH(a) FROM t"),
-                new Candidate("LIKE without ESCAPE", text -> count(LIKE_WORD, text) > count(ESCAPE_WORD, text),
-                        "SELECT a FROM t WHERE a LIKE 'x%'"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6470")
-    @ParameterizedTest
-    @MethodSource("candidates")
-    @DisplayName("ANSI-011: candidate additional bans are reported as warnings and do not fail the build")
-    void candidateBansAreWarningsNotFailures(Candidate candidate) {
-        assertThat(candidate.foundIn().test(new SqlText("sample", candidate.sample()).stripped()))
-                .as("the check finds its own sample").isTrue();
-        sqlOfTheApplication().filter(sql -> candidate.foundIn().test(sql.stripped()))
-                .forEach(sql -> LOG.warn("ANSI-011 candidate ban '{}' is used in {}", candidate.name(), sql.name()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6471")

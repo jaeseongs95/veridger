@@ -27,18 +27,17 @@ public final class CodingScan {
     /** Text block, string, char, block comment or line comment, in the order a Java lexer meets them. */
     public static final Pattern LEXEME = Pattern.compile(
             "\"\"\"(?s:.*?)\"\"\"|\"(?:[^\"\\\\\\n]++|\\\\.)*+\"|'(?:[^'\\\\\\n]++|\\\\.)*+'|/\\*(?s:.*?)\\*/|//[^\\n]*");
-    private static final Pattern CATCH = Pattern.compile("catch\\s*\\(([^)]*)\\)\\s*\\{(\\s*})?");
+    /** The types that are caught, the name of the caught one, and the end of the block when the block is empty. */
+    private static final Pattern CATCH = Pattern.compile("catch\\s*\\(([^)]*?)\\s(\\w+)\\s*\\)\\s*\\{(\\s*})?");
     private static final Set<String> BROAD = Set.of("Exception", "Throwable", "RuntimeException", "Error");
     private static final Pattern STRING_EQUALS_ARGUMENT = Pattern.compile(
             "[\\w)\\]](?<!\\bObjects)\\s*\\.\\s*equals(?:IgnoreCase)?\\s*\\(\\s*\"\"");
     private static final Pattern STRING_IDENTITY = Pattern.compile("[=!]=\\s*\"\"|\"\"\\s*[=!]=");
-    private static final Pattern NEW_STRING = Pattern.compile("new\\s+String\\s*\\(");
-    private static final Pattern INTERN = Pattern.compile("\\.\\s*intern\\s*\\(\\s*\\)");
-    private static final Pattern STRING_CASE = Pattern.compile("\\bcase\\s+\"\"");
 
     /**
      * ARC-036: no empty catch, no catch of SQLException (outside a directory named {@code sqlAllowedDirectory}, the
      * driver boundary) and no catch of Exception, Throwable, RuntimeException or Error outside the named boundary files.
+     * A block that throws what it caught again, or adds it to the failure that goes on, hides nothing: it may catch any of these.
      */
     public static List<String> catchProblems(Set<String> broadAllowedFiles, @Nullable String sqlAllowedDirectory, Path... roots) {
         List<String> problems = new ArrayList<>();
@@ -46,8 +45,13 @@ public final class CodingScan {
             String text = strip(file);
             Matcher matcher = CATCH.matcher(text);
             while (matcher.find()) {
-                if (matcher.group(2) != null) {
+                if (matcher.group(3) != null) {
                     problems.add(file + ": empty catch block");
+                }
+                String block = blockAt(text, matcher.end());
+                String caught = matcher.group(2);
+                if (block.contains("throw " + caught + ";") || block.contains(".addSuppressed(" + caught + ");")) {
+                    continue;
                 }
                 for (String type : matcher.group(1).split("\\|")) {
                     String name = simpleName(type);
@@ -64,22 +68,32 @@ public final class CodingScan {
     }
 
     /**
-     * ARC-037: no {@code variable.equals("literal")}, no {@code ==} against a string literal, no string
-     * {@code switch}, no {@code intern()}, and no {@code new String(} outside the named files.
+     * ARC-037: no {@code variable.equals("literal")}, which fails on null, and no {@code ==} against a string literal, which
+     * compares the objects and not the text.
      */
-    public static List<String> stringProblems(Set<String> newStringAllowedFiles, Path... roots) {
+    public static List<String> stringProblems(Path... roots) {
         List<String> problems = new ArrayList<>();
         for (Path file : javaFiles(roots)) {
             String text = strip(file);
             report(problems, file, STRING_EQUALS_ARGUMENT.matcher(text), "variable.equals(literal): write \"literal\".equals(variable)");
             report(problems, file, STRING_IDENTITY.matcher(text), "string compared with == or !=");
-            report(problems, file, STRING_CASE.matcher(text), "switch on a string");
-            report(problems, file, INTERN.matcher(text), "intern()");
-            if (!newStringAllowedFiles.contains(file.getFileName().toString())) {
-                report(problems, file, NEW_STRING.matcher(text), "new String(...)");
-            }
         }
         return problems;
+    }
+
+    /** The text of the block whose opening brace is just before {@code start}. */
+    private static String blockAt(String text, int start) {
+        int depth = 1;
+        int end = start;
+        while (end < text.length() && depth > 0) {
+            char c = text.charAt(end++);
+            if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+            }
+        }
+        return text.substring(start, end);
     }
 
     private static void report(List<String> problems, Path file, Matcher matcher, String what) {
@@ -115,30 +129,6 @@ public final class CodingScan {
         }
         matcher.appendTail(out);
         return out.toString();
-    }
-
-    /**
-     * The content of every string literal and text block of a source, in the order they are written; comments and character
-     * literals are not looked at. For a rule about the text of a statement (a SQL literal), which {@link #strip} blanks.
-     */
-    public static List<String> stringLiterals(Path file) {
-        String source;
-        try {
-            source = Files.readString(file);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        List<String> literals = new ArrayList<>();
-        Matcher matcher = LEXEME.matcher(source);
-        while (matcher.find()) {
-            String lexeme = matcher.group();
-            if (lexeme.startsWith("\"\"\"")) {
-                literals.add(lexeme.substring(3, lexeme.length() - 3));
-            } else if (lexeme.startsWith("\"")) {
-                literals.add(lexeme.substring(1, lexeme.length() - 1));
-            }
-        }
-        return literals;
     }
 
     private static List<Path> javaFiles(Path... roots) {

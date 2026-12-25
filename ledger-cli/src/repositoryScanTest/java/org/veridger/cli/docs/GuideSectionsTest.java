@@ -15,20 +15,14 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * Parts of the guides and of the 2.0.0 note that describe the first
- * setup and the attachments. The facts (commands, settings, tools) are code and are required in both
- * languages; the sentences are read in the language of the document. The rows name the READMEs; the READMEs are short now and
- * the text lives in the guides of {@code docs/} ({@link Language#guide()}).
+ * Parts of the guides that describe the first setup and the attachments. The facts (commands, settings, tools) are code and are
+ * required in both languages; the sentences are read in the language of the document. The rows name the READMEs; the READMEs
+ * are short now and the text lives in the guides of {@code docs/} ({@link Language#guide()}).
  */
 @VeridgerKind("UNIT")
 class GuideSectionsTest {
 
-    private static final String NOTE = "docs/release-notes/2.0.0.md";
     private static final Pattern CODE_SPAN = Pattern.compile("`([^`\\n]+)`");
-
-    private static Markdown note(Language language) {
-        return Markdown.of(Repository.read(NOTE)).part(language.partHeading());
-    }
 
     private static String suffix(Language language) {
         return language == Language.KO ? ".ko.md" : ".md";
@@ -53,22 +47,19 @@ class GuideSectionsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6145")
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("SET-060: the first setup of the installation guide and the 2.0.0 note describe setup, the seed, the operator step for the usage privilege, exit code 3 and the install defaults with the same commands in both languages, and the architecture guide names the module ledger-seed; the License section of the README names the three license files")
+    @DisplayName("SET-060: the first setup of the installation guide describes setup, the seed, the operator step for the usage privilege, exit code 3 and the install defaults with the same commands in both languages, and the architecture guide names the module ledger-seed; the License section of the README names the three license files")
     void set060_theFirstSetupIsTold(Language language) {
         boolean english = language == Language.EN;
         String installation = section("docs/installation" + suffix(language), english ? "First setup" : "첫 설정");
         String architecture = Repository.read("docs/architecture" + suffix(language));
-        String note = note(language).text();
         String[] commonCode = { "setup", "src/seed/issue-categories.tsv", "install-default <name>", "instance-name", "mcp-port", "admin-port", "3" };
 
         // the commands and the bundle, as code spans, are the same in both languages
         assertThat(spans(installation)).contains(commonCode).contains("migrate", "code-set", "render-deploy", "prepare-host")
                 .doesNotContain("ledger-seed.mv.db");
-        assertThat(spans(note)).contains(commonCode).contains("ledger-seed");
         assertThat(spans(architecture)).contains("ledger-seed");
         // the operator step for the privilege to use the schema, and the exit code that stops the command
         assertThat(installation).contains(english ? "exit code `3`" : "종료 코드 `3`");
-        assertThat(note).contains(english ? "exit code `3`" : "종료 코드 `3`");
         // the steps tell the privilege as a statement of the database system: no vendor product is named in them
         String steps = installation.substring(installation.indexOf("`setup ["));
         assertThat(steps).doesNotContainPattern(
@@ -81,22 +72,16 @@ class GuideSectionsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6146")
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("ATA-024: the guides and the 2.0.0 note state the five attachment tools, the eleven attachment settings, key rotation with attachments-key-create and attachments-rekey, that the guides back up the key directory apart from the attachment directory and the database (the 2.0.0 note keeps the advice of its release), and attachments-check after a restore")
+    @DisplayName("ATA-024: the guides state the five attachment tools, the eleven attachment settings, key rotation with attachments-key-create and attachments-rekey, that the key directory is backed up apart from the attachment directory and the database, and attachments-check after a restore")
     void ata024_theAttachmentsAreTold(Language language) {
         boolean english = language == Language.EN;
         String guide = language.guide().text();
-        String note = note(language).text();
         List<String> tools = List.of("artifact_begin", "artifact_chunk", "artifact_finish", "artifact_status", "artifact_read");
         List<String> settings = List.of("ledger.attachments.directory", "ledger.attachments.key-directory",
                 "ledger.attachments.active-key-id", "ledger.attachments.max-file-bytes",
                 "ledger.attachments.staging-budget-bytes", "ledger.attachments.attachment-budget-bytes",
                 "ledger.attachments.max-open-per-owner", "ledger.attachments.disk-margin-bytes",
                 "ledger.attachments.upload-ttl", "ledger.attachments.orphan-grace", "ledger.attachments.reaper-interval");
-        // the note writes the first setting with its whole key (ledger.attachments.directory) and the ten others by the part
-        // after the prefix; "directory" is therefore no span of its own, the whole key of the first setting is checked below
-        List<String> shortSettings = List.of("key-directory", "active-key-id", "max-file-bytes",
-                "staging-budget-bytes", "attachment-budget-bytes", "max-open-per-owner", "disk-margin-bytes", "upload-ttl",
-                "orphan-grace", "reaper-interval");
 
         assertThat(spans(guide)).contains(tools.toArray(String[]::new)).contains("attachments-key-create", "attachments-rekey");
         // the settings with their defaults: each key is one row of the configuration table
@@ -112,12 +97,5 @@ class GuideSectionsTest {
                 ? "Back up the attachment directory with the database, and the key directory separately"
                 : "첨부 폴더는 데이터베이스와 함께 백업하고, 키 폴더는 별도의 접근 통제를 갖춘 다른 매체에 따로 백업하며 같은 백업에 넣지 않습니다");
         assertThat(guide).contains(english ? "`ledger-cli attachments-check`: it has to report no missing" : "복원 뒤 `ledger-cli attachments-check`를 실행하면");
-
-        assertThat(spans(note)).contains(tools.toArray(String[]::new)).contains(shortSettings.toArray(String[]::new))
-                .contains("ledger.attachments.directory", "attachments-check", "attachments-rekey", "attachments-key-create");
-        assertThat(note).contains(english ? "The five tools" : "도구 다섯 개").contains(english ? "The eleven settings" : "설정 열한 개");
-        assertThat(note).contains(english
-                ? "Back up the attachment directory, the key directory and the database together and run `attachments-check` after a restore"
-                : "첨부 폴더, 키 폴더, 데이터베이스를 함께 백업하고 복원한 뒤 `attachments-check`를 실행합니다");
     }
 }

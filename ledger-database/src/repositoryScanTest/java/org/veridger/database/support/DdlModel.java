@@ -11,7 +11,7 @@ import java.util.stream.Stream;
 
 /**
  * The tables, constraints and indexes of ANSI DDL text written in the style of the schema files (comments and literals
- * already removed): enough structure to check identifiers, column types, keys and CHECK clauses.
+ * already removed): enough structure to check identifiers, column types and keys.
  */
 public record DdlModel(List<Table> tables, List<Index> indexes) {
 

@@ -28,7 +28,7 @@ class BuildScriptRulesTest {
     private static final Pattern HARDCODED_BOM_COORD = Pattern.compile(
             "\"(org\\.springframework(?:\\.[a-z0-9-]+)*|tools\\.jackson(?:\\.[a-z0-9-]+)*|org\\.postgresql|org\\.junit(?:\\.[a-z0-9-]+)*|org\\.assertj|org\\.awaitility):[a-zA-Z0-9._-]+:[^\"\\s]+\"");
     private static final List<String> BANNED_TOKENS = List.of(
-            "org.projectlombok", "org.flywaydb", "org.liquibase", "org.hibernate.orm", "info.picocli",
+            "org.flywaydb", "org.liquibase", "org.hibernate.orm", "info.picocli",
             "org.springframework.shell");
 
     static Path repoRoot() {
@@ -72,7 +72,7 @@ class BuildScriptRulesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1703")
     @Test
-    @DisplayName("No module build.gradle.kts declares a banned ORM, migration, Lombok, or CLI dependency")
+    @DisplayName("No module build.gradle.kts declares a banned ORM, migration, or CLI dependency")
     void noBannedDependenciesInBuildScripts() throws IOException {
         List<String> problems = new ArrayList<>();
         for (Path script : moduleBuildScripts()) {

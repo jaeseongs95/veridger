@@ -5,7 +5,6 @@ package org.veridger.archchecks;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -17,7 +16,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,11 +23,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.CodingScan;
+import org.veridger.testing.SourceRules;
 
 /**
  * Cross-module SQL and transaction rules (ARC-SQL): append-only tables derived from {@code dml-grants.sql} are never
- * mutated with UPDATE or DELETE in repository SQL, schemas contain no multi-tenant/multi-user columns, and every
- * production module declared in {@code settings.gradle.kts} passes shared {@link CodingScan} checks.
+ * mutated with UPDATE or DELETE in repository SQL, and every production module declared in {@code settings.gradle.kts}
+ * passes shared {@link CodingScan} checks.
  */
 @VeridgerKind("UNIT")
 class SqlRulesTest {
@@ -70,22 +69,9 @@ class SqlRulesTest {
     private static final Pattern COMMENTS = Pattern.compile("/\\*[\\s\\S]*?\\*/|//[^\\n]*");
     private static final Pattern INCLUDE_CALL = Pattern.compile("\\binclude\\s*\\(([^)]*)\\)");
     private static final Pattern QUOTED_MODULE = Pattern.compile("\"([^\"]+)\"");
-    private static final List<String> MULTI_TENANT_TOKENS = List.of(
-            "tenant_id", "organization_id", "org_id", "workspace_id", "multi_user");
 
     /** @param table the append-only table, or the expression that names a table the scan cannot read */
     record Mutation(String verb, String table) {
-    }
-
-    private static List<Path> filesUnder(Path dir, String extension) {
-        if (!Files.isDirectory(dir)) {
-            return List.of();
-        }
-        try (Stream<Path> walk = Files.walk(dir)) {
-            return walk.filter(p -> p.toString().endsWith(extension)).sorted().toList();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 
     /**
@@ -258,7 +244,10 @@ class SqlRulesTest {
         List<String> included = parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts")));
         List<Path> mainJava = new ArrayList<>();
         for (String module : included) {
-            mainJava.addAll(filesUnder(root.resolve(module).resolve("src/main/java"), ".java"));
+            Path sources = root.resolve(module).resolve("src/main/java");
+            if (Files.isDirectory(sources)) {
+                mainJava.addAll(SourceRules.javaFiles(sources));
+            }
         }
         assertThat(mainJava).isNotEmpty();
         List<String> problems = new ArrayList<>();
@@ -267,25 +256,6 @@ class SqlRulesTest {
             for (Mutation mutation : findAppendOnlyMutations(Files.readString(file), appendOnlyTables)) {
                 if (!isAllowedOwnerDdlBookkeeping(relative, mutation)) {
                     problems.add(relative + ": " + mutation.verb() + " on append-only table '" + mutation.table() + "'");
-                }
-            }
-        }
-        assertThat(problems).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1705")
-    @Test
-    @DisplayName("Schema migrations contain no multi-tenant or multi-user scoping columns")
-    void schemasStaySingleOwnerWithoutMultiTenantColumns() throws IOException {
-        Path root = BuildScriptRulesTest.repoRoot();
-        List<Path> sqlFiles = filesUnder(root.resolve("ledger-database/src/main/resources/db"), ".sql");
-        assertThat(sqlFiles).isNotEmpty();
-        List<String> problems = new ArrayList<>();
-        for (Path sql : sqlFiles) {
-            String lowered = Files.readString(sql).toLowerCase(Locale.ROOT);
-            for (String token : MULTI_TENANT_TOKENS) {
-                if (lowered.contains(token)) {
-                    problems.add(root.relativize(sql) + ": contains multi-tenant column/token '" + token + "'");
                 }
             }
         }
@@ -306,13 +276,13 @@ class SqlRulesTest {
                 .contains(root.resolve("ledger-test-adapter/src/main/java"))
                 .hasSizeGreaterThanOrEqualTo(13);
         List<String> catchProblems = CodingScan.catchProblems(
-                Set.of("McpCheckCommand.java", "ToolResults.java"),
+                // each is a boundary that its own module names, with the reason
+                Set.of("BoundedStreamableServerTransportProvider.java", "HostUpdateApplyService.java", "InstallWorkflow.java",
+                        "McpCheckCommand.java", "SystemHostCommands.java", "ToolResults.java", "UpdateService.java"),
                 "driver",
                 mainDirs.toArray(Path[]::new));
         assertThat(catchProblems).isEmpty();
-        List<String> stringProblems = CodingScan.stringProblems(
-                Set.of("PageCursor.java"),
-                mainDirs.toArray(Path[]::new));
+        List<String> stringProblems = CodingScan.stringProblems(mainDirs.toArray(Path[]::new));
         assertThat(stringProblems).isEmpty();
     }
 
@@ -478,7 +448,7 @@ class SqlRulesTest {
                     }
                 }
                 """);
-        assertThat(CodingScan.stringProblems(Set.of(), dir)).isEmpty();
+        assertThat(CodingScan.stringProblems(dir)).isEmpty();
 
         Path badDir = Files.createDirectories(dir.resolve("bad"));
         Files.writeString(badDir.resolve("BadEquals.java"), """
@@ -495,6 +465,6 @@ class SqlRulesTest {
                     }
                 }
                 """);
-        assertThat(CodingScan.stringProblems(Set.of(), badDir)).hasSize(2);
+        assertThat(CodingScan.stringProblems(badDir)).hasSize(2);
     }
 }

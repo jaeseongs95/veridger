@@ -18,12 +18,12 @@ enum Language {
 
     EN("README.md", "Tool", "Command", "Section", "English", false, "removed",
             List.of("ANSI SQL", "DBMS-specific", "JDBC driver", "bundled", "UTC", "sudo deploy/install.sh",
-                    "deploy\\install.cmd", "macOS is not supported"),
+                    "deploy\\install.cmd", "macOS is not supported as a server"),
             List.of("Highlights", "Upgrading & Breaking Changes", "Security", "Added", "Changed", "Deprecated", "Removed", "Fixed",
                     "Compatibility & Full Changelog")),
     KO("README.ko.md", "도구", "명령", "섹션", "한국어", true, "제거",
             List.of("ANSI SQL", "DBMS 고유", "JDBC 드라이버", "동봉", "UTC", "sudo deploy/install.sh",
-                    "deploy\\install.cmd", "macOS는 지원하지 않습니다"),
+                    "deploy\\install.cmd", "macOS는 서버로 지원하지 않습니다"),
             List.of("핵심 변경사항", "업그레이드 안내 및 호환성 변경", "보안 강화", "신규 기능", "개선 및 변경", "지원 중단 예정", "제거", "버그 수정",
                     "호환성 및 전체 변경 이력"));
 
@@ -45,19 +45,6 @@ enum Language {
     private final List<String> requiredPhrases;
     /** The sections of a release note, in order, named in this language. */
     private final List<String> sections;
-
-    /** The heading of the section that lists what was removed. */
-    String removedHeading() {
-        return sections.get(6);
-    }
-
-    /** The sentence of the old README that said the installer was planned: it is untrue now and must not be there (DOC-030). */
-    String plannedInstallerSentence() {
-        return switch (this) {
-            case EN -> "installer is planned";
-            case KO -> "설치기는 계획";
-        };
-    }
 
     Language other() {
         return switch (this) {

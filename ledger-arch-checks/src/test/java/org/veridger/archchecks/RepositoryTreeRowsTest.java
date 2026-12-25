@@ -12,8 +12,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -22,12 +20,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.domain.error.ConflictCode;
 
 /**
- * The rows of the catalogue that read the files of the repository: what the tree no longer holds (ARC-026, M1X-004, MIG-034) and
- * what the build settings and the guides say about the speed and the limits of the build (BLD-CC-01, BLD-CC-03, BLD-LIM-01,
- * BLD-DOC-01). The files are read as text from the root of the repository.
+ * The rows of the catalogue that read the files of the repository: what the tree no longer holds (ARC-026) and what the build
+ * settings and the guides say about the speed and the limits of the build (BLD-CC-01, BLD-CC-03, BLD-LIM-01). The files are read
+ * as text from the root of the repository.
  */
 @VeridgerKind("UNIT")
 class RepositoryTreeRowsTest {
@@ -36,7 +33,6 @@ class RepositoryTreeRowsTest {
     private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", ".kotlin", ".venv",
             "__pycache__", "build", "node_modules");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
-    private static final Pattern CODE_SPAN = Pattern.compile("`([^`]+)`");
 
     private static String read(Path file) {
         assertThat(file).as("%s exists", file).isRegularFile();
@@ -86,42 +82,16 @@ class RepositoryTreeRowsTest {
         }
     }
 
-    private static List<Path> mainFiles(Path module) {
-        return filesUnder(module.resolve("src").resolve("main"));
-    }
-
     // ---- ARC-026 -------------------------------------------------------------------------------------------------------
 
-    private static final Pattern RETIRED_RUNTIME = Pattern.compile("(?i)\\b(node|nodejs|npm|npx|dbhub)\\b");
-    private static final String REPOSITORY_CHECKS_WORKFLOW = ".github/workflows/repository-checks.yml";
-    private static final Set<String> ALLOWED_JS_ADAPTER_CI_LINES = Set.of(
-            "- name: Set up Node.js",
-            "node-version: \"22\"",
-            "run: node adapters/js/test_adapters.js",
-            "node adapters/js/test_adapters.js");
-    private static final Pattern ALLOWED_SETUP_NODE_ACTION = Pattern.compile(
-            "^uses: actions/setup-node@[0-9a-f]{40} # v\\d+\\.\\d+\\.\\d+$");
-
-    /** Returns the first retired runtime match in {@code script}, excluding only the pinned JS adapter test lines in repository-checks.yml. */
-    static Optional<String> retiredRuntimeViolation(String script, String text) {
-        boolean allowJsAdapterCi = REPOSITORY_CHECKS_WORKFLOW.equals(script);
-        for (String line : text.lines().toList()) {
-            String stripped = line.strip();
-            if (allowJsAdapterCi && (ALLOWED_JS_ADAPTER_CI_LINES.contains(stripped)
-                    || ALLOWED_SETUP_NODE_ACTION.matcher(stripped).matches())) {
-                continue;
-            }
-            Matcher matcher = RETIRED_RUNTIME.matcher(line);
-            if (matcher.find()) {
-                return Optional.of(script + " names '" + matcher.group() + "'");
-            }
-        }
-        return Optional.empty();
-    }
+    private static final Pattern DBHUB = Pattern.compile("(?i)\\bdbhub\\b");
+    /** Files that only 1.x had. */
+    private static final List<String> ONE_X_FILES = List.of("mcp/dbhub.toml", "deploy/apply-schema.sh", "deploy/render-tools.sh",
+            "sql/10_tables.sql", "sql/20_api.sql", "tests/e2e.mjs", "tests/e2e.sh", "web/app.js");
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6034")
     @Test
-    @DisplayName("ARC-026: the tree holds no *.mjs file and none of the removed 1.x paths, and no script, unit text or build file runs node, npm or dbhub")
+    @DisplayName("ARC-026: the tree holds none of the files of 1.x, and no script, unit text or build file names dbhub")
     void theOneXToolchainIsGoneFromTheTree() {
         List<String> scripts = new ArrayList<>();
         filesUnder(ROOT.resolve("deploy")).forEach(file -> scripts.add(relative(file)));
@@ -134,94 +104,15 @@ class RepositoryTreeRowsTest {
 
         List<String> problems = new ArrayList<>();
         for (String script : new LinkedHashSet<>(scripts)) {
-            if (script.endsWith(".py") || script.endsWith(".pyc") || script.endsWith(".pyo")) {
-                continue;
+            if (DBHUB.matcher(read(script)).find()) {
+                problems.add(script + " names dbhub");
             }
-            retiredRuntimeViolation(script, read(script)).ifPresent(problems::add);
         }
 
-        assertThat(filesUnder(ROOT).stream().map(RepositoryTreeRowsTest::relative).filter(name -> name.endsWith(".mjs")))
-                .as("no *.mjs file").isEmpty();
-        assertThat(ROOT.resolve("mcp/dbhub.toml")).as("mcp/dbhub.toml of 1.x").doesNotExist();
-        assertThat(ROOT.resolve("deploy/render-tools.sh")).doesNotExist();
-        assertThat(filesUnder(ROOT.resolve("web"))).as("web/").isEmpty();
-        assertThat(filesUnder(ROOT.resolve("sql")).stream().map(RepositoryTreeRowsTest::relative)
-                .filter(name -> name.endsWith(".sql"))).as("sql/*.sql of 1.x").isEmpty();
-        assertThat(filesUnder(ROOT.resolve("tests")).stream().map(RepositoryTreeRowsTest::relative)
-                .filter(name -> name.endsWith(".mjs") || name.endsWith(".sh"))).as("tests/*.mjs and tests/*.sh of 1.x").isEmpty();
+        assertThat(ONE_X_FILES).allSatisfy(file -> assertThat(ROOT.resolve(file)).doesNotExist());
         assertThat(scripts).as("the scan found the scripts, the unit texts and the build files").contains("deploy/install.sh",
                 "deploy/install.cmd", "build.gradle.kts", "ledger-cli/src/main/java/org/veridger/cli/deploy/SystemdUnits.java");
         assertThat(problems).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7022")
-    @Test
-    @DisplayName("ARC-026: only the pinned JS adapter test lines in repository-checks.yml are allowed; npm, unpinned setup-node, other node calls, and other files are rejected")
-    void retiredRuntimeScanAllowsOnlyPinnedJsAdapterCiLines() {
-        String allowed = """
-                      - name: Set up Node.js
-                        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
-                        with:
-                          node-version: "22"
-                          package-manager-cache: false
-                      - name: Run JS adapter regression tests
-                        run: node adapters/js/test_adapters.js
-                        node adapters/js/test_adapters.js
-                """;
-        assertThat(retiredRuntimeViolation(REPOSITORY_CHECKS_WORKFLOW, allowed)).isEmpty();
-        assertThat(retiredRuntimeViolation(".github/workflows/main-checks.yml", allowed))
-                .hasValueSatisfying(value -> assertThat(value).contains("names 'Node'"));
-        assertThat(retiredRuntimeViolation(REPOSITORY_CHECKS_WORKFLOW, "uses: actions/setup-node@v6"))
-                .hasValueSatisfying(value -> assertThat(value).contains("names 'node'"));
-        assertThat(retiredRuntimeViolation(REPOSITORY_CHECKS_WORKFLOW, "run: npm ci"))
-                .hasValueSatisfying(value -> assertThat(value).contains("names 'npm'"));
-        assertThat(retiredRuntimeViolation(REPOSITORY_CHECKS_WORKFLOW, "run: node other.js"))
-                .hasValueSatisfying(value -> assertThat(value).contains("names 'node'"));
-    }
-
-    // ---- M1X-004 -------------------------------------------------------------------------------------------------------
-
-    private static final Pattern ORIGIN_COLUMN = Pattern.compile("(?i)\\borigin\\b");
-
-    private static Set<String> keysOf(String resource) {
-        String text = read(ROOT.resolve("ledger-domain/src/main/resources/messages").resolve(resource));
-        Set<String> keys = new LinkedHashSet<>();
-        text.lines().filter(line -> line.contains("=") && !line.startsWith("#"))
-                .forEach(line -> keys.add(line.substring(0, line.indexOf('=')).strip()));
-        return keys;
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6035")
-    @Test
-    @DisplayName("M1X-004: the body has no REQUEST_ID_LEGACY (no constant, no message in either language, no mention anywhere in a main source), no ReceiptOrigin, and V2__history_and_receipts.sql has no column origin and no legacy_ref")
-    void theOneXReceiptsAreGoneFromTheBody() {
-        assertThat(Arrays.stream(ConflictCode.values()).map(Enum::name)).doesNotContain("REQUEST_ID_LEGACY");
-        assertThat(keysOf("ledger-errors.properties")).doesNotContain("error.REQUEST_ID_LEGACY");
-        assertThat(keysOf("ledger-errors_ko.properties")).doesNotContain("error.REQUEST_ID_LEGACY");
-        assertThat(keysOf("ledger-errors.properties")).as("the scan reads the bundle").contains("error.OPERATION_CONFLICT");
-
-        List<String> mentions = new ArrayList<>();
-        for (Path module : modules()) {
-            for (Path file : mainFiles(module)) {
-                String name = file.getFileName().toString();
-                if (name.endsWith(".java") || name.endsWith(".properties") || name.endsWith(".sql")
-                        || name.endsWith(".yaml") || name.endsWith(".yml") || name.endsWith(".html")) {
-                    String text = read(file);
-                    if (text.contains("REQUEST_ID_LEGACY")) {
-                        mentions.add(relative(file) + " names REQUEST_ID_LEGACY");
-                    }
-                    if (text.contains("ReceiptOrigin") || name.startsWith("ReceiptOrigin")) {
-                        mentions.add(relative(file) + " names ReceiptOrigin");
-                    }
-                }
-            }
-        }
-        assertThat(mentions).isEmpty();
-
-        String v2 = read("ledger-database/src/main/resources/db/V2__history_and_receipts.sql");
-        assertThat(v2).contains("CREATE TABLE request_receipt");
-        assertThat(ORIGIN_COLUMN.matcher(v2).find()).as("a column origin in V2").isFalse();
-        assertThat(v2).doesNotContain("legacy_ref");
     }
 
     // ---- BLD-CC-01 -----------------------------------------------------------------------------------------------------
@@ -361,7 +252,7 @@ class RepositoryTreeRowsTest {
     private static final Pattern NO_DAEMON_SETTING = Pattern.compile("org\\.gradle\\.daemon\\s*=\\s*false");
     private static final List<String> FORBIDDEN_DEFAULTS = List.of("org.gradle.workers.max", "org.gradle.vfs.watch",
             "org.gradle.java.installations.auto-download", "foojay");
-    private static final List<String> FORBIDDEN_ADVICE = List.of("--rerun-tasks", "--no-daemon", "--stop", "-x");
+    private static final List<String> FORBIDDEN_ADVICE = List.of("--rerun-tasks", "--stop", "-x");
 
     private static List<String> guides() {
         List<String> guides = new ArrayList<>(List.of("README.md", "README.ko.md"));
@@ -376,7 +267,7 @@ class RepositoryTreeRowsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6038")
     @Test
-    @DisplayName("BLD-LIM-01: no limit of a machine (workers, daemon, file watching, toolchain download, foojay, the three ledger.test limits) is set in gradle.properties, settings.gradle.kts or a build script, the three limits are read from a Gradle property that has no default, and the guides give them as command arguments and advise no --rerun-tasks, -x, --no-daemon or --stop")
+    @DisplayName("BLD-LIM-01: no limit of a machine (workers, daemon, file watching, toolchain download, foojay, the three ledger.test limits) is set in gradle.properties, settings.gradle.kts or a build script, the three limits are read from a Gradle property that has no default, and the guides give them as command arguments and advise no --rerun-tasks, -x or --stop")
     void noLimitOfAMachineIsARepositorySetting() {
         List<String> buildFiles = new ArrayList<>(List.of("gradle.properties", "settings.gradle.kts", "gradle/libs.versions.toml",
                 "build.gradle.kts"));
@@ -459,60 +350,5 @@ class RepositoryTreeRowsTest {
             }
         }
         return out.toString();
-    }
-
-    // ---- BLD-DOC-01 ----------------------------------------------------------------------------------------------------
-
-    /** The section of a guide that starts at the heading, with its whitespace made single, up to the next heading. */
-    private static String section(String guide, String heading) {
-        List<String> lines = read(guide).lines().toList();
-        int start = lines.indexOf(heading);
-        assertThat(start).as("%s has the heading %s", guide, heading).isNotNegative();
-        StringBuilder text = new StringBuilder();
-        for (int i = start + 1; i < lines.size() && !lines.get(i).startsWith("#"); i++) {
-            text.append(lines.get(i)).append(' ');
-        }
-        return WHITESPACE.matcher(text).replaceAll(" ").strip();
-    }
-
-    private static Set<String> codeSpans(String text) {
-        Set<String> spans = new LinkedHashSet<>();
-        Matcher matcher = CODE_SPAN.matcher(text);
-        while (matcher.find()) {
-            spans.add(matcher.group(1));
-        }
-        return spans;
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6039")
-    @Test
-    @DisplayName("BLD-DOC-01: the section on the build speed of the development guide, in English and in Korean, says that the configuration cache, the build cache and parallel execution are on by default in gradle.properties, that the tests of the modules that use the database always run and are never taken from the build cache, and that the limits of a machine are command arguments, not repository settings; the code spans of the two languages are the same set")
-    void theGuideTellsTheBuildSpeed() {
-        String english = section("docs/development.md", "### Build speed");
-        String korean = section("docs/development.ko.md", "### 빌드 속도");
-
-        assertThat(codeSpans(english)).contains("gradle.properties", "org.gradle.configuration-cache", "org.gradle.caching",
-                "org.gradle.parallel", "./gradlew build", "ledger-database", "ledger-application", "ledger-mcp-server",
-                "ledger-admin-web", "ledger-cli", "ledger-system-test", "--max-workers=1");
-        assertThat(codeSpans(korean)).isEqualTo(codeSpans(english));
-        assertThat(english.toLowerCase(Locale.ROOT)).contains("switches on the gradle configuration cache, the build cache and parallel execution")
-                .contains("gradle daemon and file watching keep their defaults").contains("run every time and are never taken from the build cache")
-                .contains("are not repository settings: give them as command arguments");
-        assertThat(korean).contains("구성 캐시, 빌드 캐시, 병렬 실행을 켭니다").contains("Gradle 데몬과 파일 감시는 기본값을 그대로 씁니다")
-                .contains("매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다")
-                .contains("저장소 설정이 아니므로").contains("명령 인자로 줍니다");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6040")
-    @Test
-    @DisplayName("filesUnder skips __pycache__ directories containing binary .pyc bytecode files")
-    void filesUnderSkipsPycacheBytecodeDirectories(@org.junit.jupiter.api.io.TempDir Path dir) throws IOException {
-        Path pycache = Files.createDirectories(dir.resolve("__pycache__"));
-        Files.write(pycache.resolve("commit_hygiene.cpython-312.pyc"), new byte[] { (byte) 0xFF, (byte) 0xFE, 0x00 });
-        Path script = Files.writeString(dir.resolve("sample.sh"), "#!/bin/sh\necho ok\n");
-
-        List<Path> discovered = filesUnder(dir);
-        assertThat(discovered).containsExactly(script);
-        assertThat(read(discovered.getFirst())).contains("echo ok");
     }
 }

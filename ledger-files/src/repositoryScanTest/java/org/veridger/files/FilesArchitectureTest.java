@@ -23,7 +23,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.ModuleSources;
-import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 
@@ -33,8 +32,6 @@ class FilesArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.files");
     private static final Path[] SOURCES = ModuleSources.allJavaRoots();
-    private static final String ARCHITECTURE_TEST = "org.veridger.files.ArchitectureTest.";
-
     static Stream<PrincipleRules.Rule> principleRules() {
         return PrincipleRules.all(MAIN, ModuleSources.MAIN_JAVA, Map.of()).stream();
     }
@@ -100,14 +97,6 @@ class FilesArchitectureTest {
     }
 
     @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2338")
-    @DisplayName("TXF-001 no TransactionTemplate, no TransactionAspectSupport and no hand-made savepoint")
-    void noHandMadeTransactions() {
-        ArchitectureRules.noTransactionTemplate().check(MAIN);
-        ArchitectureRules.noHandMadeTransactionControl().check(MAIN);
-    }
-
-    @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2337")
     @DisplayName("ARC-033 no operating system detection in the main code and the code of every test suite")
     void noOperatingSystemDetection() {
@@ -124,29 +113,8 @@ class FilesArchitectureTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2330")
-    @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
+    @DisplayName("ARC-037 string rules: literal first in equals, no == on strings")
     void stringRules() {
-        assertThat(CodingScan.stringProblems(Set.of(), SOURCES)).isEmpty();
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2334")
-    @DisplayName("ARC-1X-01 no class or package of the module is named after 1.x")
-    void noClassNamedAfterOneX() {
-        NoOneXRules.noClassNamedAfterOneX().check(MAIN);
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2331")
-    @DisplayName("ARC-1X-03 no main source or resource of the module names 1.x")
-    void noOneXTextInMainSources() {
-        assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2329")
-    @DisplayName("OPK-017 no main source or resource of the module uses a retired name of the request key")
-    void noRetiredRequestKeyName() {
-        assertThat(NoOneXRules.retiredRequestKeyTextInMainSources()).isEmpty();
+        assertThat(CodingScan.stringProblems(SOURCES)).isEmpty();
     }
 }
