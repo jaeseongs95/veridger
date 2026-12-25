@@ -46,6 +46,9 @@ final class CallbackServer implements BeforeEachCallback, AfterEachCallback {
         try (exchange) {
             OAuthCallbacks.Answer answer = callbacks.receive(exchange.getRequestMethod(), exchange.getRequestURI().getRawQuery())
                     .orElseGet(() -> new OAuthCallbacks.Answer(404, "no sign-in waits"));
+            if (answer.status() == 405) {
+                exchange.getResponseHeaders().set("Allow", "GET");
+            }
             byte[] text = answer.text().getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(answer.status(), text.length);
             exchange.getResponseBody().write(text);

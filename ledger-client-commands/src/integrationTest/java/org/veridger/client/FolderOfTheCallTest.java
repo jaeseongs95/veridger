@@ -63,15 +63,15 @@ class FolderOfTheCallTest {
 
     @ParameterizedTest
     @CsvSource({"attachments-prepare ./missing.bin, missing.bin",
-            "attachments-send ../missing.bin --upload-id=u --upload-ticket-file=ticket.txt, ../missing.bin",
-            "attachments-send data.bin --upload-id=u --upload-ticket-file=missing.txt, missing.txt",
+            "attachments-send ./missing.bin --upload-id=0f5f1d3a-7a64-4a7e-9d53-2f0f6a3f7c11 --upload-ticket-file=ticket.txt, missing.bin",
+            "attachments-send data.bin --upload-id=0f5f1d3a-7a64-4a7e-9d53-2f0f6a3f7c11 --upload-ticket-file=missing.txt, missing.txt",
             "attachments-upload send --file-list=list.txt --staging=./missing.json, missing.json",
             "attachments-download --plan=missing.json --out=new.bin, missing.json"})
     @DisplayName("a refusal names a file as the person gave it, not where the call found it")
     void aRefusalNamesTheFileAsItWasGiven(String line, Path shown, Cli cli) throws Exception {
         write("data.bin", "data");
         write("list.txt", "data.bin\n");
-        write("ticket.txt", "header.body.signature\n");
+        write("ticket.txt", "ticket.signature\n");
 
         Outcome outcome = cli.in(folder).run(folder.resolve("secrets"), new RecordingOutput(), line.split(" "));
 

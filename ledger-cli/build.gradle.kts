@@ -114,6 +114,18 @@ for ((suite, files) in repositoryFiles) {
             .withPropertyName("repositoryFiles").withPathSensitivity(PathSensitivity.RELATIVE)
     }
 }
+// The process tests run the built jar, and beside it the two jars of the hook, whose resident program it carries.
+evaluationDependsOn(":ledger-client-hook")
+val hookRuntime = project(":ledger-client-hook").tasks.named<Copy>("stageHookRuntime")
+tasks.named<Test>("processTest") {
+    inputs.file(programJarFile).withPropertyName("programJar")
+    inputs.files(hookRuntime).withPropertyName("hookRuntime")
+    val jar = programJarFile
+    val hookJar = project(":ledger-client-hook").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dledger.test.cli-jar=${jar.get().asFile.absolutePath}", "-Dledger.test.hook-jar=${hookJar.get().asFile.absolutePath}")
+    })
+}
 tasks.named<Test>("integrationTest") {
     inputs.file(programJarFile).withPropertyName("programJar")
     val jar = programJarFile

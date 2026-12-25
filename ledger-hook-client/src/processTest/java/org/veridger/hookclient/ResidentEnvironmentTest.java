@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.ChildJvm;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -24,9 +25,9 @@ class ResidentEnvironmentTest {
     void theTokensOfAPipelineStayWithTheCommand(@TempDir Path dir) throws Exception {
         StubJar.create(dir, EnvironmentStub.class);
         ProcessBuilder command = ChildJvm.of(dir, Starter.class, List.of(), dir.toString());
-        command.environment().put("VERIDGER_CI_TOKEN", "ci-token-of-the-test");
-        command.environment().put("VERIDGER_OIDC_TOKEN", "oidc-token-of-the-test");
-        command.environment().put("VERIDGER_OTHER", "no-token");
+        ChildEnvironment.put(command.environment(), "VERIDGER_CI_TOKEN", "ci-token-of-the-test");
+        ChildEnvironment.put(command.environment(), "VERIDGER_OIDC_TOKEN", "oidc-token-of-the-test");
+        ChildEnvironment.put(command.environment(), "VERIDGER_OTHER", "no-token");
 
         Process process = command.redirectErrorStream(true).redirectOutput(dir.resolve("starter.log").toFile()).start();
 

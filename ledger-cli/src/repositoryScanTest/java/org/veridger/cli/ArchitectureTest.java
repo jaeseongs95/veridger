@@ -39,7 +39,7 @@ class ArchitectureTest {
     @Test
     @DisplayName("the commands of the client side, and what both sides share, use no code of the server side and no database")
     void theClientSideUsesNoCodeOfTheServer() {
-        assertThat(MAIN.contain("org.veridger.client.ClientApplication")).as("the rule is not vacuous").isTrue();
+        assertThat(MAIN.contain("org.veridger.client.ClientCommands")).as("the rule is not vacuous").isTrue();
         noClasses().that().resideInAnyPackage("org.veridger.client..", "org.veridger.commandline..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.veridger.servertool..", "org.veridger.application..", "org.veridger.database..", "org.veridger.web..",

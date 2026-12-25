@@ -35,6 +35,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.mcp.OAuthCallbacks;
 import org.veridger.hook.HookBeans;
+import org.veridger.hook.resident.command.SignInAccess;
 import org.veridger.hook.resident.mcp.AgentAccess;
 import org.veridger.hook.resident.mcp.AgentPort;
 import org.veridger.hook.resident.mcp.ServerConnections;
@@ -62,7 +63,7 @@ class ResidentServerLoopbackTest {
     @DisplayName("HKS-AUTH-01 SecretFilter admits only the exact user name with the exact secret")
     void secretFilterChecksUserAndSecret() {
         SecretFilter filter = new SecretFilter(new ResidentSecret("top-secret-value"),
-                new AgentAccess(new ServerConnections(new AgentPort())), new OAuthCallbacks(() -> 0));
+                new AgentAccess(new ServerConnections(new AgentPort())), new SignInAccess(new OAuthCallbacks(() -> 0)));
         for (String wrong : List.of("", "top-secret-valuE", "top-secret-value1", "top-secret-valu", ResidentAddress.newSecret())) {
             assertThat(filter.admits(basic("hook", wrong))).as(wrong).isFalse();
         }

@@ -3,13 +3,16 @@
 package org.veridger.client.mcp;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.awt.AWTError;
 import java.awt.Desktop;
+import java.awt.HeadlessException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
@@ -25,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -54,6 +58,7 @@ import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.FailureException;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthGrantType;
+import org.veridger.files.FileKind;
 import org.veridger.hookclient.WebAddress;
 import org.veridger.release.ResponseDeadline;
 import tools.jackson.core.JacksonException;
@@ -61,6 +66,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** OAuth 2.1 Authorization Code + PKCE login and refresh for the standalone CLI. */
 @Component
+@Slf4j
 public class OAuthAccessTokenProvider {
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(20);
     private static final Duration LOGIN_TIMEOUT = Duration.ofMinutes(5);
@@ -586,9 +592,19 @@ public class OAuthAccessTokenProvider {
         return URL_ENCODER.encodeToString(value);
     }
 
-    private static void openBrowser(URI authorizationUri) throws IOException {
-        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-            Desktop.getDesktop().browse(authorizationUri);
+    /**
+     * Opens the browser on Windows, which a home folder on a volume of Windows tells. The program that runs the command outlives it,
+     * and on another system a program that has opened the desktop ends with it or shows up in it; the address is printed on each.
+     */
+    private static void openBrowser(URI authorizationUri) {
+        try {
+            if (FileKind.of(Path.of(System.getProperty("user.home"))) == FileKind.ACL && Desktop.isDesktopSupported()
+                    && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(authorizationUri);
+            }
+        } catch (IOException | HeadlessException | AWTError noDesktop) {
+            // the text of the exception can have the address in it
+            LOG.debug("The browser could not be opened: {}", exceptionChain(noDesktop));
         }
     }
 

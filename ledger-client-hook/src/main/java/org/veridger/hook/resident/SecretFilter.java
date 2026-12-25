@@ -14,7 +14,7 @@ import java.security.MessageDigest;
 import java.util.Base64;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import org.veridger.client.mcp.OAuthCallbacks;
+import org.veridger.hook.resident.command.SignInAccess;
 import org.veridger.hook.resident.mcp.AgentAccess;
 
 /**
@@ -29,7 +29,7 @@ import org.veridger.hook.resident.mcp.AgentAccess;
  *
  * <p>Two paths are not for those clients. The MCP address of the agents has another secret: {@link AgentAccess} decides on it. The
  * redirect address of a sign-in is for the browser, which knows none: it is open while a sign-in waits, and
- * {@link OAuthCallbacks} decides what counts there.
+ * {@link SignInAccess} knows it.
  */
 @Component
 final class SecretFilter extends HttpFilter {
@@ -41,11 +41,11 @@ final class SecretFilter extends HttpFilter {
 
     private final byte[] expected;
     private final transient AgentAccess agents;
-    private final transient OAuthCallbacks callbacks;
+    private final transient SignInAccess signIns;
 
-    SecretFilter(ResidentSecret secret, AgentAccess agents, OAuthCallbacks callbacks) {
+    SecretFilter(ResidentSecret secret, AgentAccess agents, SignInAccess signIns) {
         this.agents = agents;
-        this.callbacks = callbacks;
+        this.signIns = signIns;
         this.expected = ("Basic " + Base64.getEncoder().encodeToString((USER + ":" + secret.value()).getBytes(StandardCharsets.UTF_8)))
                 .getBytes(StandardCharsets.UTF_8);
     }
@@ -62,7 +62,7 @@ final class SecretFilter extends HttpFilter {
             if (agents.admits(request, response)) {
                 chain.doFilter(request, response);
             }
-        } else if (OAuthCallbacks.PATH.equals(request.getServletPath()) && callbacks.expected()) {
+        } else if (signIns.awaits(request)) {
             chain.doFilter(request, response);
         } else if (request.getHeader("Origin") != null) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);

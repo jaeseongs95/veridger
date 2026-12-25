@@ -26,7 +26,7 @@ import org.veridger.hookclient.CommandRequest;
 final class CallSettings extends StandardEnvironment {
 
     /** The folder of the secret store, as the settings of the server commands name it (application.properties of ledger-server-tool). */
-    private static final String SECRETS = "${ledger.secrets.directory:${ledger.secrets.home:${ledger.host.settings-prefix}"
+    static final String SECRETS = "${ledger.secrets.directory:${ledger.secrets.home:${ledger.host.settings-prefix}"
             + "${ledger.secrets.instance}${ledger.host.settings-suffix}}/secrets}/mcp";
 
     private CallSettings() {

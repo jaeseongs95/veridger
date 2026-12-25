@@ -506,7 +506,9 @@ class OAuthAccessTokenProviderTest {
                     .isInstanceOfSatisfying(FailureException.class,
                             failure -> assertThat(failure.code()).isEqualTo(ClientErrorCode.MCP_OAUTH_FAILED));
         }
-        assertThat(output.warnings()).isEmpty();
+        assertThat(output.warnings()).as("the kind of each failure, and nothing of the cache").hasSize(2);
+        assertThat(output.warnings()).first().asString().startsWith("OAuth metadata discovery failed; exception chain (class names only): ");
+        assertThat(output.warnings()).last().asString().startsWith("OAuth sign-in failed; exception chain (class names only): ");
     }
 
     // --- metadata that cannot be used, a registration that is refused, a sign-in that is not completed ---

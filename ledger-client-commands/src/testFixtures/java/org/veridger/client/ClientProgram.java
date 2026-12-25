@@ -5,13 +5,13 @@ package org.veridger.client;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.GenericApplicationContext;
 import org.veridger.client.mcp.OAuthCallbacks;
+import org.veridger.commandline.CliException;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
@@ -58,9 +58,8 @@ public final class ClientProgram implements OpenCli {
         try {
             commands.carryOut(request, target);
             return new Outcome(0, null, null);
-        } catch (RuntimeException failure) {
-            // the test asserts on the failure
-            return new Outcome(commands.report(failure, request, new RecordingOutput()), failure, null);
+        } catch (CliException refusal) {
+            return new Outcome(commands.report(refusal, request, new RecordingOutput()), refusal, null);
         }
     }
 
@@ -72,7 +71,7 @@ public final class ClientProgram implements OpenCli {
     @Override
     public String report(Outcome refused) {
         RecordingOutput report = new RecordingOutput();
-        commands.report(Objects.requireNonNull(refused.failure(), "the line was not refused"), caller.asks(), report);
+        commands.report(refused.refusal().orElseThrow(), caller.asks(), report);
         return Stream.concat(report.warnings().stream(), Stream.of("")).limit(2).reduce((first, second) -> first + "\n" + second)
                 .orElseThrow();
     }

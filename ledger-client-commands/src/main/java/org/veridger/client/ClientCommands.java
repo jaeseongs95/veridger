@@ -4,8 +4,6 @@ package org.veridger.client;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -81,8 +79,8 @@ public final class ClientCommands implements AutoCloseable {
         try {
             carryOut(request, output);
             return ExitStatus.SUCCESS.code();
-        } catch (RuntimeException failure) {
-            return report(failure, request, output);
+        } catch (CliException refusal) {
+            return report(refusal, request, output);
         }
     }
 
@@ -97,15 +95,9 @@ public final class ClientCommands implements AutoCloseable {
         context.getBean(CliRunner.class).run(arguments, call);
     }
 
-    /** Tells the caller why the command failed and returns its exit code. What is no refusal is a defect, told with its place. */
-    int report(RuntimeException failure, CommandRequest request, CliOutput output) {
-        if (failure instanceof CliException refusal) {
-            return StandaloneCommand.report(refusal, messages(request), List.of(ClientCommand.values()), output);
-        }
-        StringWriter trace = new StringWriter();
-        failure.printStackTrace(new PrintWriter(trace));
-        output.warn(trace.toString());
-        return ExitStatus.FAILURE.code();
+    /** Tells the caller why the command was refused and returns its exit code. */
+    int report(CliException refusal, CommandRequest request, CliOutput output) {
+        return StandaloneCommand.report(refusal, messages(request), List.of(ClientCommand.values()), output);
     }
 
     private CliMessages messages(CommandRequest request) {
