@@ -212,7 +212,7 @@ public final class InstalledProduct implements AutoCloseable {
      * an agent with the address and the header that the command prints. The agent does not have the token of the server.
      */
     McpConnection connectThroughTheHook() throws IOException {
-        String printed = succeeded(hook(agentToken + "\n", "connect", mcpAddress().toString(), "--port=" + LoopbackPorts.next()));
+        String printed = succeeded(hookWithInput(agentToken + "\n", "connect", mcpAddress().toString(), "--port=" + LoopbackPorts.next()));
         return McpConnection.open(URI.create(printedLine(printed, "url: ")), printedLine(printed, "header: Authorization: Bearer "));
     }
 
@@ -303,8 +303,12 @@ public final class InstalledProduct implements AutoCloseable {
     }
 
     private JavaProcess.Result hook(String... arguments) {
+        return hookWithInput("", arguments);
+    }
+
+    private JavaProcess.Result hookWithInput(String stdin, String... arguments) {
         try {
-            return JavaProcess.runHook(runs, work.resolve("hook-home"), work.resolve("keys"), "", PROCESS_SECONDS,
+            return JavaProcess.runHook(runs, work.resolve("hook-home"), work.resolve("keys"), stdin, PROCESS_SECONDS,
                     jar("ledger.hook.jar"), arguments);
         } catch (IOException failure) {
             throw new IllegalStateException("the process of the hook could not be run", failure);
