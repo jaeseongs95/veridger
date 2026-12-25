@@ -28,7 +28,9 @@ import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.FailureException;
+import org.veridger.commandline.NewTarget;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.EnglishMessages;
 import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
@@ -66,28 +68,28 @@ class TestsCliCommandsBoundaryTest {
     @Test
     void testStagingFileRejectsMalformedPathsSizesJsonShapesAndFields() throws Exception {
         // InvalidPathException via NUL char (portable across OSes).
-        assertThatThrownBy(() -> TestStagingFile.read("bad\0staging.json", json))
+        assertThatThrownBy(() -> TestStagingFile.read(Calls.silent(), "bad\0staging.json", json))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> assertThat(e.code()).isEqualTo(ClientErrorCode.TESTS_STAGING_INVALID));
 
         // Directory and oversized file (> 65536 bytes).
-        assertThatThrownBy(() -> TestStagingFile.read(tmp.toString(), json))
+        assertThatThrownBy(() -> TestStagingFile.read(Calls.silent(), tmp.toString(), json))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> assertThat(e.code()).isEqualTo(ClientErrorCode.TESTS_STAGING_INVALID));
         Path huge = Files.write(tmp.resolve("huge.json"), new byte[65_537]);
-        assertThatThrownBy(() -> TestStagingFile.read(huge.toString(), json))
+        assertThatThrownBy(() -> TestStagingFile.read(Calls.silent(), huge.toString(), json))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> assertThat(e.code()).isEqualTo(ClientErrorCode.TESTS_STAGING_INVALID));
 
         // Broken JSON syntax.
         Path broken = Files.writeString(tmp.resolve("broken.json"), "{not-json", StandardCharsets.UTF_8);
-        assertThatThrownBy(() -> TestStagingFile.read(broken.toString(), json))
+        assertThatThrownBy(() -> TestStagingFile.read(Calls.silent(), broken.toString(), json))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> assertThat(e.code()).isEqualTo(ClientErrorCode.TESTS_STAGING_INVALID));
 
         // Non-object root JSON (array).
         Path arrayRoot = Files.writeString(tmp.resolve("array.json"), "[1,2]", StandardCharsets.UTF_8);
-        assertThatThrownBy(() -> TestStagingFile.read(arrayRoot.toString(), json))
+        assertThatThrownBy(() -> TestStagingFile.read(Calls.silent(), arrayRoot.toString(), json))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> assertThat(e.code()).isEqualTo(ClientErrorCode.TESTS_STAGING_INVALID));
 
@@ -96,7 +98,7 @@ class TestsCliCommandsBoundaryTest {
                 + "\",\"ticket\":\"" + VALID_TICKET + "\",\"size\":42,\"transfer_url\":\"http://127.0.0.1:8080\"}";
         Path bomTopUpload = Files.writeString(tmp.resolve("bom-upload.json"),
                 "\uFEFF{\"upload\":" + validUploadJson + "}", StandardCharsets.UTF_8);
-        TestUploadClient.Staging parsedBom = TestStagingFile.read(bomTopUpload.toString(), json);
+        TestUploadClient.Staging parsedBom = TestStagingFile.read(Calls.silent(), bomTopUpload.toString(), json);
         assertThat(parsedBom.ingestId()).isEqualTo(VALID_ID);
         assertThat(parsedBom.size()).isEqualTo(42L);
         assertThat(parsedBom.transferUrl()).isEqualTo("http://127.0.0.1:8080");
@@ -106,12 +108,12 @@ class TestsCliCommandsBoundaryTest {
                 "{\"upload\":\"ignored\",\"data\":\"ignored\",\"ingest_id\":\"" + VALID_ID
                         + "\",\"sha256\":\"" + VALID_SHA + "\",\"ticket\":\"" + VALID_TICKET + "\",\"size\":7}",
                 StandardCharsets.UTF_8);
-        assertThat(TestStagingFile.read(flatRoot.toString(), json).size()).isEqualTo(7L);
+        assertThat(TestStagingFile.read(Calls.silent(), flatRoot.toString(), json).size()).isEqualTo(7L);
 
         // data is object but data.upload is non-object -> falls back to root (which misses fields -> invalid).
         Path badNestedUpload = Files.writeString(tmp.resolve("bad-nested.json"),
                 "{\"data\":{\"upload\":\"nope\"}}", StandardCharsets.UTF_8);
-        assertThatThrownBy(() -> TestStagingFile.read(badNestedUpload.toString(), json))
+        assertThatThrownBy(() -> TestStagingFile.read(Calls.silent(), badNestedUpload.toString(), json))
                 .isInstanceOfSatisfying(UsageException.class, e -> {
                     assertThat(e.code()).isEqualTo(ClientErrorCode.TESTS_STAGING_INVALID);
                     assertThat(e.arguments()).containsExactly(badNestedUpload.toString());
@@ -131,7 +133,7 @@ class TestsCliCommandsBoundaryTest {
         int idx = 0;
         for (String body : invalidPayloads) {
             Path p = Files.writeString(tmp.resolve("inv-" + (idx++) + ".json"), body, StandardCharsets.UTF_8);
-            assertThatThrownBy(() -> TestStagingFile.read(p.toString(), json))
+            assertThatThrownBy(() -> TestStagingFile.read(Calls.silent(), p.toString(), json))
                     .as("payload: %s", body)
                     .isInstanceOfSatisfying(UsageException.class,
                             e -> assertThat(e.code()).isEqualTo(ClientErrorCode.TESTS_STAGING_INVALID));
@@ -146,24 +148,24 @@ class TestsCliCommandsBoundaryTest {
         Path f2 = Files.writeString(sub.resolve("b2.xml"), "<testsuite/>", StandardCharsets.UTF_8);
 
         String base = tmp.toString();
-        assertThat(TestFileSet.expand(List.of(base + "/a?.xml"))).containsExactly(f1);
-        assertThat(TestFileSet.expand(List.of(base + "/[ab]1.xml"))).containsExactly(f1);
-        assertThat(TestFileSet.expand(List.of(base + "/{a1,c1}.xml"))).containsExactly(f1);
-        assertThat(TestFileSet.expand(List.of(base + "/**/*.xml"))).containsExactly(f2);
-        assertThat(TestFileSet.expand(List.of(base + "/**.xml"))).containsExactly(f1, f2);
+        assertThat(TestFileSet.expand(Calls.silent(), List.of(base + "/a?.xml"))).containsExactly(f1);
+        assertThat(TestFileSet.expand(Calls.silent(), List.of(base + "/[ab]1.xml"))).containsExactly(f1);
+        assertThat(TestFileSet.expand(Calls.silent(), List.of(base + "/{a1,c1}.xml"))).containsExactly(f1);
+        assertThat(TestFileSet.expand(Calls.silent(), List.of(base + "/**/*.xml"))).containsExactly(f2);
+        assertThat(TestFileSet.expand(Calls.silent(), List.of(base + "/**.xml"))).containsExactly(f1, f2);
 
         // A missing file, a folder, a broken glob, a text that is no path and a glob without a match: each names the operand.
         for (String operand : List.of(tmp.resolve("missing.xml").toString(), base, base + "/[unclosed", "bad\0path.xml",
                 "*.veridger-nonexistent-glob-xyz")) {
-            assertThatThrownBy(() -> TestFileSet.expand(List.of(operand))).as(operand)
+            assertThatThrownBy(() -> TestFileSet.expand(Calls.silent(), List.of(operand))).as(operand)
                     .isInstanceOfSatisfying(UsageException.class, e -> {
                         assertThat(e.code()).isEqualTo(ClientErrorCode.TESTS_NO_FILES);
                         assertThat(e.arguments()).containsExactly(operand);
                     });
         }
-        assertThatThrownBy(() -> TestFileSet.expand(List.of(base + "/[unclosed")))
+        assertThatThrownBy(() -> TestFileSet.expand(Calls.silent(), List.of(base + "/[unclosed")))
                 .hasCauseInstanceOf(PatternSyntaxException.class);
-        assertThatThrownBy(() -> TestFileSet.expand(List.of("bad\0path.xml")))
+        assertThatThrownBy(() -> TestFileSet.expand(Calls.silent(), List.of("bad\0path.xml")))
                 .hasCauseInstanceOf(InvalidPathException.class);
     }
 
@@ -174,7 +176,7 @@ class TestsCliCommandsBoundaryTest {
         Files.writeString(tmp.resolve("a".repeat(100) + "c"), "", StandardCharsets.UTF_8);
         String glob = tmp + "/" + "*a".repeat(40) + "b";
 
-        assertThatThrownBy(() -> TestFileSet.expand(List.of(glob))).isInstanceOfSatisfying(UsageException.class, e -> {
+        assertThatThrownBy(() -> TestFileSet.expand(Calls.silent(), List.of(glob))).isInstanceOfSatisfying(UsageException.class, e -> {
             assertThat(e.code()).isEqualTo(ClientErrorCode.TESTS_NO_FILES);
             assertThat(e.arguments()).containsExactly(glob);
         });
@@ -194,16 +196,16 @@ class TestsCliCommandsBoundaryTest {
                             assertThat(e.getCause()).isInstanceOf(IOException.class);
                         });
 
-        assertThatThrownBy(() -> TestsConvertCommand.target("bad\0out.ndjson"))
+        assertThatThrownBy(() -> NewTarget.checked(Calls.silent(), "bad\0out.ndjson"))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> {
                             assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID);
                             assertThat(e.getCause()).isInstanceOf(InvalidPathException.class);
                         });
-        assertThatThrownBy(() -> TestsConvertCommand.target(tmp.toAbsolutePath().getRoot().toString()))
+        assertThatThrownBy(() -> NewTarget.checked(Calls.silent(), tmp.toAbsolutePath().getRoot().toString()))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
-        assertThatThrownBy(() -> TestsConvertCommand.target(tmp.resolve("no-such-dir/out.ndjson").toString()))
+        assertThatThrownBy(() -> NewTarget.checked(Calls.silent(), tmp.resolve("no-such-dir/out.ndjson").toString()))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
 

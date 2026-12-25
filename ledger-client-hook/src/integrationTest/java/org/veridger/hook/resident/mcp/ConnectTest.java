@@ -88,6 +88,21 @@ class ConnectTest {
         }
     }
 
+    @Test
+    @DisplayName("mcp-check presents the token of the connection to the server of the connection only: another server gets no request without a token of its own")
+    void theCheckOfTheServerUsesTheSavedToken() throws Exception {
+        try (RunningProgram program = RunningProgram.start(state); FakeServer other = new FakeServer()) {
+            program.connect(server.address("/mcp"), "token-1", "--port=" + port);
+
+            assertThat(program.check(server.address("/mcp"))).contains("exception chain");
+            assertThat(server.received()).isNotEmpty()
+                    .allSatisfy(call -> assertThat(call.headers()).containsEntry("Authorization", "Bearer token-1"));
+
+            assertThat(program.check(other.address("/mcp"))).contains("No bearer token is set");
+            assertThat(other.received()).isEmpty();
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10149")
     @Test
     @DisplayName("connect to a port that another program has fails with exit 2 and the port in the reason, and the connection of before goes on, saved and at work")
