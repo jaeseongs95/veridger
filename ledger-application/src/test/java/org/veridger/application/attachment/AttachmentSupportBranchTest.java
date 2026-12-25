@@ -62,6 +62,7 @@ import org.veridger.application.attachment.UploadCommands.Page;
 import org.veridger.application.attachment.UploadService.BeginPlan;
 import org.veridger.application.attachment.UploadService.ChunkPlan;
 import org.veridger.application.attachment.UploadService.FileView;
+import org.veridger.application.support.ServiceAccounts;
 import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -374,7 +375,7 @@ class AttachmentSupportBranchTest {
         AttachmentProperties missingDirProps = new AttachmentProperties(temp.resolve("att"), keyDir, "key-a",
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), 2, DataSize.ofBytes(0),
                 Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1));
-        PrivateFiles realFiles = new PrivateFiles();
+        PrivateFiles realFiles = new PrivateFiles(ServiceAccounts.DEFAULT);
         AttachmentKeys keys = new AttachmentKeys(missingDirProps, realFiles, new SecureRandom());
 
         // requirePresent when key directory does not exist -> ARTIFACT_KEY_MISSING

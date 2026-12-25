@@ -19,6 +19,10 @@ public class CountingFiles extends PrivateFiles {
 
     private final AtomicLong bytesRead = new AtomicLong();
 
+    public CountingFiles() {
+        super(ServiceAccounts.DEFAULT);
+    }
+
     /** The bytes read through the channels this object opened for reading since the last {@link #reset()}. */
     public long bytesRead() {
         return bytesRead.get();

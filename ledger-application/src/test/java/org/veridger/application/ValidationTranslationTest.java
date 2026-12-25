@@ -58,7 +58,7 @@ class ValidationTranslationTest {
         Validator validator = FACTORY.getValidator();
         assertThat(validator.validate(new Probe("abc", "a title"))).as("at the limit and complete").isEmpty();
 
-        ValidationException failure = new ViolationTranslator().translate(validator.validate(new Probe("abcd", null)));
+        ValidationException failure = new ViolationTranslator("").translate(validator.validate(new Probe("abcd", null)));
 
         assertThat(failure.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
         assertThat(failure.args()).containsExactly("max_rows");

@@ -42,7 +42,7 @@ public class LedgerValidationConfiguration {
     /** The one translator of the violations; the prefix of an element of a request is the business of the code that has the element. */
     @Bean
     static ViolationTranslator violationTranslator() {
-        return new ViolationTranslator();
+        return new ViolationTranslator("");
     }
 
     /**

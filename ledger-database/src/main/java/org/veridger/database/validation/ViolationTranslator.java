@@ -69,7 +69,7 @@ public final class ViolationTranslator {
 
     /**
      * What every path begins with, for a value that is one element of a request (the operation {@code ops[2]} of a batch has the
-     * paths {@code ops[2].reason}).
+     * paths {@code ops[2].reason}); empty for a whole request, whose paths are as the properties are named.
      */
     private final String pathPrefix;
 
@@ -79,11 +79,6 @@ public final class ViolationTranslator {
      */
     public static String wireName(String property) {
         return WIRE.of(property);
-    }
-
-    /** Translates to paths as the properties are named. */
-    public ViolationTranslator() {
-        this("");
     }
 
     /** As {@link #translate(Set, Throwable)} for violations that no exception carried (a value that was validated by hand). */

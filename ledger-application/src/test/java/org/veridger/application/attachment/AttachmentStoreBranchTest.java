@@ -41,6 +41,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore.Content;
 import org.veridger.application.attachment.AttachmentStore.Page;
+import org.veridger.application.support.ServiceAccounts;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.application.support.StoreFixture.Written;
 import org.veridger.domain.error.ConflictCode;
@@ -117,7 +118,7 @@ class AttachmentStoreBranchTest {
     @DisplayName("AttachmentStore handles lock contention, concurrent finish inside lock, and channel io failures")
     void lockContentionConcurrentFinishAndIoFailureBranches() throws IOException {
         PrivateFiles mockFiles = mock(PrivateFiles.class);
-        AttachmentStore mockedStore = new AttachmentStore(fixture.properties(), mockFiles, fixture.keys(),
+        AttachmentStore mockedStore = AttachmentStore.create(fixture.properties(), mockFiles, fixture.keys(),
                 fixture.cipher());
         StorageKey key = fixture.storageKeys().next();
         byte[] chunk = "abc".getBytes(StandardCharsets.UTF_8);
@@ -322,7 +323,7 @@ class AttachmentStoreBranchTest {
     @Test
     @DisplayName("PrivateFiles enforces file kind checks, directory creation errors, and file system protection lookups")
     void privateFilesBranches(@TempDir Path temp) throws IOException {
-        PrivateFiles pf = new PrivateFiles();
+        PrivateFiles pf = new PrivateFiles(ServiceAccounts.DEFAULT);
 
         // ensureDirectory creates missing nested directory and succeeds on existing directory
         Path nested = temp.resolve("parent").resolve("child");
@@ -457,7 +458,7 @@ class AttachmentStoreBranchTest {
     private AttachmentStore storeOpening(Path path, Answer<FileChannel> opening) throws IOException {
         PrivateFiles files = mock(PrivateFiles.class);
         when(files.openRead(path)).thenAnswer(opening);
-        return new AttachmentStore(fixture.properties(), files, fixture.keys(), fixture.cipher());
+        return AttachmentStore.create(fixture.properties(), files, fixture.keys(), fixture.cipher());
     }
 
     /** A folder on the in-memory volume. */

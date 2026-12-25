@@ -25,8 +25,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.application.ServiceAccountProperties;
 import org.veridger.attestation.AttestationException;
@@ -43,7 +43,6 @@ import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
-import org.veridger.files.WindowsServiceAccount;
 
 /**
  * Non-transactional owner-only disk store and in-memory holder for Ed25519 OAuth 2.1 signing keys.
@@ -52,6 +51,7 @@ import org.veridger.files.WindowsServiceAccount;
  * Runtime token signing and verification read only the immutable in-memory snapshot or public keys from the database.
  */
 @Component
+@RequiredArgsConstructor
 public class OAuthKeyStore {
 
     private static final String KEY_SUFFIX = ".ed25519";
@@ -79,17 +79,7 @@ public class OAuthKeyStore {
     }
 
     private final AtomicReference<Snapshot> snapshot = new AtomicReference<>(new Snapshot(null, Map.of()));
-    private final WindowsServiceAccount serviceAccount;
-
-    @Autowired
-    public OAuthKeyStore(ServiceAccountProperties service) {
-        this.serviceAccount = service.account();
-    }
-
-    /** For services that run as the default account. */
-    public OAuthKeyStore() {
-        this.serviceAccount = WindowsServiceAccount.LOCAL_SERVICE;
-    }
+    private final ServiceAccountProperties service;
 
     /**
      * Ensures {@code keyDirectory} exists with owner-only permissions, loads any existing {@code *.ed25519} key files,
@@ -352,7 +342,7 @@ public class OAuthKeyStore {
 
     private UserPrincipal serviceAccount(FileSystem fileSystem) {
         try {
-            return ServicePrincipalAcl.principal(fileSystem, serviceAccount);
+            return ServicePrincipalAcl.principal(fileSystem, service.account());
         } catch (UserPrincipalNotFoundException unknown) {
             throw unsafe("the service account is not known to the file system", unknown);
         } catch (IOException failure) {

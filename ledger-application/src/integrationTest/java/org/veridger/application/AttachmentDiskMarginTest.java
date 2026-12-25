@@ -66,7 +66,7 @@ class AttachmentDiskMarginTest {
     }
 
     private static AttachmentStore fullStore(StoreFixture fixture) {
-        return new AttachmentStore(fullDisk(fixture), fixture.files(), fixture.keys(), fixture.cipher());
+        return AttachmentStore.create(fullDisk(fixture), fixture.files(), fixture.keys(), fixture.cipher());
     }
 
     /** The upload flow of the context over a store whose disk is full. */
@@ -201,7 +201,7 @@ class AttachmentDiskMarginTest {
             // below a regular file, and that is still the failure it is, with nothing measured on another folder
             Path aFile = Files.writeString(fixture.root().resolve("a-file"), "not a folder");
             Path belowAFile = aFile.resolve("data").resolve("attachments");
-            AttachmentStore unreachable = new AttachmentStore(
+            AttachmentStore unreachable = AttachmentStore.create(
                     AttachmentSettings.properties(belowAFile, fixture.properties().keyDirectory(), fixture.keyId()), fixture.files(),
                     fixture.keys(), fixture.cipher());
             assertThatThrownBy(() -> unreachable.requireDiskSpace(600)).isInstanceOfSatisfying(InfrastructureException.class,
@@ -209,7 +209,7 @@ class AttachmentDiskMarginTest {
             assertThat(aFile).as("the file is not replaced").hasContent("not a folder");
 
             Path noParent = fixture.root().resolve("no-such-parent").resolve("attachments");
-            AttachmentStore parentMissing = new AttachmentStore(
+            AttachmentStore parentMissing = AttachmentStore.create(
                     AttachmentSettings.properties(noParent, fixture.properties().keyDirectory(), fixture.keyId()), fixture.files(),
                     fixture.keys(), fixture.cipher());
             parentMissing.requireDiskSpace(600);

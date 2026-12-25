@@ -24,6 +24,7 @@ import org.veridger.application.support.AttachmentSettings;
 import org.veridger.application.support.EmptiedAttachmentContext;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.ServiceAccounts;
 import org.veridger.application.support.TestTrees;
 import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.InfrastructureCode;
@@ -80,9 +81,9 @@ class AttachmentCheckReportTest {
         Path noKeys = TestTrees.create("ledger-no-keys-");
         try {
             AttachmentProperties lost = AttachmentSettings.properties(real.directory(), noKeys, real.activeKeyId());
-            PrivateFiles files = new PrivateFiles();
+            PrivateFiles files = new PrivateFiles(ServiceAccounts.DEFAULT);
             SecureRandom random = new SecureRandom();
-            AttachmentStore withoutKeys = new AttachmentStore(lost, files, new AttachmentKeys(lost, files, random),
+            AttachmentStore withoutKeys = AttachmentStore.create(lost, files, new AttachmentKeys(lost, files, random),
                     new SegmentCipher(random));
             AttachmentCheck check = new AttachmentCheck(s.bean(AttachmentMaintenanceService.class), withoutKeys, lost,
                     ctx.bean(Clock.class), s.bean(AttachmentLocations.class));

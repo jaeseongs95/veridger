@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.PrivateFiles;
+import org.veridger.application.support.ServiceAccounts;
 import org.veridger.application.support.TestTrees;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -45,7 +46,7 @@ class PrivateFilesRaceTest {
     /** A {@link PrivateFiles} in which another request makes {@code target} (a folder, or a file) just before this one creates it. */
     private static PrivateFiles otherRequestFirst(Path target, boolean asFile) {
         AtomicBoolean done = new AtomicBoolean();
-        return new PrivateFiles() {
+        return new PrivateFiles(ServiceAccounts.DEFAULT) {
             @Override
             public FileAttribute<?>[] attributesFor(Path near, boolean directory) {
                 FileAttribute<?>[] attributes = super.attributesFor(near, directory);

@@ -106,8 +106,8 @@ final class BatchBuffer {
     }
 
     /** The buffer of a write that holds its rows itself and only writes its history together ({@link #appendHistory}). */
-    BatchBuffer() {
-        this(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
+    static BatchBuffer ofHistory() {
+        return new BatchBuffer(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
     }
 
     /** Whether the code of the relation kind was held in this direction by the planner (Phase 1.6). */

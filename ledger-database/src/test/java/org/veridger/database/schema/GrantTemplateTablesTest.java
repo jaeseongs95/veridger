@@ -144,7 +144,7 @@ class GrantTemplateTablesTest {
 
     private static SchemaVerifier verifier(Path directory, Session history) {
         return new SchemaVerifier(history, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(directory.toUri().toString(), true, "ledger"), GrantTemplate.packaged());
+                new SchemaProperties(directory.toUri().toString(), true, "ledger"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6530")
