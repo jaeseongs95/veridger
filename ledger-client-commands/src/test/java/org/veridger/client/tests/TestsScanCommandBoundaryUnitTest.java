@@ -42,9 +42,11 @@ import org.veridger.client.ClientErrorCode;
 import org.veridger.client.attachment.CiUploadClient;
 import org.veridger.commandline.CliException;
 import org.veridger.commandline.CliMessages;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.NewTarget;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -70,9 +72,13 @@ class TestsScanCommandBoundaryUnitTest {
         return messages;
     }
 
+    private CommandCall call() {
+        return Calls.writing(output, messages());
+    }
+
     private TestsScanCommand command(int maxFiles, int maxTests) {
-        return new TestsScanCommand(ciClient, json, output, messages(), maxTests, new LanguageDiscovery(),
-                new SourceFiles(messages(), maxFiles, Files::list));
+        return new TestsScanCommand(ciClient, json, maxTests, new LanguageDiscovery(),
+                new SourceFiles(maxFiles, Files::list));
     }
 
     private Path write(String path, String text) throws IOException {
@@ -92,12 +98,12 @@ class TestsScanCommandBoundaryUnitTest {
         Path existing = write("exists.ndjson", "x");
         Path folder = Files.createDirectories(tmp.resolve("folder"));
         for (String refused : List.of(folder.toString(), "C:relative.tok")) {
-            assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> TestsScanCommand.checkedOidcTokenFile(refused));
+            assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> TestsScanCommand.checkedOidcTokenFile(Calls.silent(), refused));
         }
-        assertThat(TestsScanCommand.checkedOidcTokenFile(tmp.resolve("missing-dir/tok.jwt").toString()))
+        assertThat(TestsScanCommand.checkedOidcTokenFile(Calls.silent(), tmp.resolve("missing-dir/tok.jwt").toString()))
                 .endsWithRaw(Path.of("missing-dir", "tok.jwt"));
         for (Path refused : List.of(existing, tmp.resolve("no-such-dir/out.ndjson"), existing.resolve("child"))) {
-            assertRefused(ErrorCode.TESTS_OUT_INVALID, () -> NewTarget.checked(refused.toString()));
+            assertRefused(ErrorCode.TESTS_OUT_INVALID, () -> NewTarget.checked(Calls.silent(), refused.toString()));
         }
 
         List<TestEntry> tests = List.of(new TestEntry("demo.A.t()", "UNIT", List.of(), "junit5", "A.java", false));
@@ -115,15 +121,15 @@ class TestsScanCommandBoundaryUnitTest {
         String repo = tmp.resolve("repo").toString();
         DefaultApplicationArguments root = new DefaultApplicationArguments("--root=" + repo);
 
-        assertRefused(ClientErrorCode.TESTS_TOO_MANY_FILES, () -> command(1, 10).run(List.of(repo), root));
+        assertRefused(ClientErrorCode.TESTS_TOO_MANY_FILES, () -> command(1, 10).run(List.of(repo), root, call()));
         assertRefused(ClientErrorCode.TESTS_TOO_MANY_FILES, () -> command(1, 10).run(
-                List.of(repo + "/sub", repo + "/AlphaTest.java"), root));
-        assertThatThrownBy(() -> command(10, 1).run(List.of(repo), root))
+                List.of(repo + "/sub", repo + "/AlphaTest.java"), root, call()));
+        assertThatThrownBy(() -> command(10, 1).run(List.of(repo), root, call()))
                 .isInstanceOfSatisfying(CliException.class, refused -> {
                     assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_FILE_INVALID);
                     assertThat(refused.arguments()).contains("tests.problem.TOO_MANY_CASES");
                 });
-        command(2, 2).run(List.of(repo), root);
+        command(2, 2).run(List.of(repo), root, call());
         assertThat(json.readTree(output.info()).path("tests").asInt()).isEqualTo(2);
     }
 
@@ -133,16 +139,16 @@ class TestsScanCommandBoundaryUnitTest {
     void ciUpload() throws IOException {
         Path source = write("repo/AlphaTest.java", ALPHA);
         Path token = write("oidc.jwt", "header.payload.sig");
-        when(ciClient.upload(any())).thenReturn("{\"ok\":true}");
+        when(ciClient.upload(any(), any())).thenReturn("{\"ok\":true}");
 
         for (Path tokenFile : List.of(token, tmp.resolve("future.jwt"))) {
             command(10, 10).run(List.of(source.toString()), new DefaultApplicationArguments("--root=" + tmp, "--ci", "--project=P",
                     "--oidc", "--oidc-token-file=" + tokenFile, "--url=https://example.test",
-                    "--operation-key=scan-" + tokenFile.getFileName()));
+                    "--operation-key=scan-" + tokenFile.getFileName()), call());
         }
 
         ArgumentCaptor<CiUploadClient.Request> requests = ArgumentCaptor.forClass(CiUploadClient.Request.class);
-        verify(ciClient, times(2)).upload(requests.capture());
+        verify(ciClient, times(2)).upload(any(), requests.capture());
         assertThat(requests.getAllValues()).allSatisfy(request -> {
             assertThat(request.format()).isEqualTo("MANIFEST_NDJSON");
             assertThat(request.sync()).isTrue();
@@ -158,7 +164,7 @@ class TestsScanCommandBoundaryUnitTest {
     @DisplayName("options that are wrong or do not go together are refused before a file is read")
     void optionsThatAreRefused(String options) {
         assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> command(10, 10).run(List.of(tmp.toString()),
-                new DefaultApplicationArguments(options.split("(?<=\\S) (?=--)"))));
+                new DefaultApplicationArguments(options.split("(?<=\\S) (?=--)")), call()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7692")
@@ -169,17 +175,17 @@ class TestsScanCommandBoundaryUnitTest {
         write("repo/sub/BetaTest.java", BETA);
         String repo = tmp.resolve("repo").toString();
 
-        command(10, 10).run(List.of(repo), new DefaultApplicationArguments("--root=" + repo, "--exclude=sub"));
+        command(10, 10).run(List.of(repo), new DefaultApplicationArguments("--root=" + repo, "--exclude=sub"), call());
         assertThat(json.readTree(output.info()).path("firstTests")).extracting(JsonNode::asString)
                 .containsExactly("demo.AlphaTest.a()");
         assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command(10, 10).run(List.of(java.toString()),
-                new DefaultApplicationArguments("--root=" + repo, "--lang=js,python")));
+                new DefaultApplicationArguments("--root=" + repo, "--lang=js,python"), call()));
         Path otherRoot = Files.createDirectories(tmp.resolve("other-root"));
         assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command(10, 10).run(List.of(java.toString()),
-                new DefaultApplicationArguments("--root=" + otherRoot, "--exclude=AlphaTest.java")));
+                new DefaultApplicationArguments("--root=" + otherRoot, "--exclude=AlphaTest.java"), call()));
         Path unsafe = write("repo/Beta\u200FTest.java", BETA);
         assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command(10, 10).run(List.of(unsafe.toString()),
-                new DefaultApplicationArguments("--root=" + repo)));
+                new DefaultApplicationArguments("--root=" + repo), call()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7693")
@@ -211,10 +217,10 @@ class TestsScanCommandBoundaryUnitTest {
                 return listing.toList().stream().onClose(open::decrementAndGet);
             }
         };
-        TestsScanCommand command = new TestsScanCommand(ciClient, json, output, messages(), 100,
-                new LanguageDiscovery(), new SourceFiles(messages(), 100, counting));
+        TestsScanCommand command = new TestsScanCommand(ciClient, json, 100,
+                new LanguageDiscovery(), new SourceFiles(100, counting));
 
-        command.run(List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp));
+        command.run(List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp), call());
 
         assertThat(output.info()).contains("\"tests\":6");
         assertThat(mostOpen).hasValue(1);

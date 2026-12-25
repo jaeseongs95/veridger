@@ -803,8 +803,8 @@ class PackagedProductSystemTest {
         all.add("--ledger.jdbc.pool-size=2");
         all.addAll(instance.attachmentArguments());
         try {
-            return JavaProcess.run(runs, asApplication ? appEnvironment() : Map.of(), stdin, PROCESS_SECONDS, cliJar,
-                    all.toArray(String[]::new));
+            return JavaProcess.runCli(runs, work.resolve("hook-home"), keys(), asApplication ? appEnvironment() : Map.of(), stdin,
+                    PROCESS_SECONDS, cliJar, all.toArray(String[]::new));
         } catch (IOException failure) {
             throw new IllegalStateException("the process of ledger-cli could not be run", failure);
         }

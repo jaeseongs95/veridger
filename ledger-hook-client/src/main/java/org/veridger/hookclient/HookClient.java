@@ -46,14 +46,12 @@ public final class HookClient {
     private final ResidentFinder finder;
     private final ResidentClient client;
     private final ResidentLauncher launcher;
-    private final ResidentLauncher.ProcessControl processes;
     private final long callBudgetMillis;
     /** The clock of the budget of a host call (the launcher has its own for the waits of a start). */
     private final Ticker ticker;
 
-    HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher,
-            ResidentProcess processes) {
-        this(jar, finder, client, launcher, processes, CALL_BUDGET_MILLIS, Ticker.SYSTEM);
+    HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher) {
+        this(jar, finder, client, launcher, CALL_BUDGET_MILLIS, Ticker.SYSTEM);
     }
 
     /**
@@ -70,7 +68,7 @@ public final class HookClient {
         ResidentFinder finder = new ResidentFinder(addressFile, processes);
         ResidentClient client = new ResidentClient(new Wire(), ANSWER_TIMEOUT_MILLIS);
         ResidentLauncher launcher = new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile);
-        return new HookClient(jar, finder, client, launcher, processes);
+        return new HookClient(jar, finder, client, launcher);
     }
 
     /** The answer of the resident program to this call, within a budget that begins now. */
@@ -89,16 +87,8 @@ public final class HookClient {
         try {
             return client.call(address, call, budget);
         } catch (ResidentUnreachableException notTaken) {
-            ResidentLauncher.GoneWait gone = launcher.awaitGone(address, budget);
-            if (gone != ResidentLauncher.GoneWait.GONE) {
-                if (gone == ResidentLauncher.GoneWait.OUT_OF_TIME) {
-                    // the program may still be ending: nothing is ended for want of time
-                    throw outOfTime();
-                }
-                // alive, yet it took no call for the whole wait: it is not ending, it is broken (a program that ends leaves
-                // within seconds), so it is replaced
-                processes.destroy(address);
-                launcher.awaitGone(address, budget);
+            if (!launcher.awaitEndOf(address, budget)) {
+                throw outOfTime();
             }
             return client.call(launcher.ensureRunning(startWait(budget)), call, budget);
         }

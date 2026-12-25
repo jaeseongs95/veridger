@@ -106,7 +106,7 @@ class CliErrorTranslatorTest {
             }
 
             @Override
-            public void run(List<String> operands, org.springframework.boot.ApplicationArguments arguments) {
+            public void run(List<String> operands, org.springframework.boot.ApplicationArguments arguments, CommandCall call) {
             }
         };
         ObjectProvider<Command> provider = new ObjectProvider<>() {

@@ -141,7 +141,9 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
   holds the port, the process id and start time, the build, and a secret that is new for every start; `resident.log` has the output
   of the program and never a secret. The program listens on `127.0.0.1` only, at a port that the system chooses. Every
   request must carry the secret of the address file; it is compared in constant time and a request without it is refused with 401, so
-  another account of the same PC cannot call the program. The folder and its files are owner-only (POSIX permissions, or an ACL for
+  another account of the same PC cannot call the program. The one exception is the address that the browser comes back to from
+  `mcp-check --oauth`: it answers while a sign-in waits only, and takes the `state` of that sign-in only. A request of a page in a
+  browser (with an `Origin` header) is refused with 403. The folder and its files are owner-only (POSIX permissions, or an ACL for
   the owner, chosen by what the file system can do).
 - The file `connection` holds the address and the token of the server, the secret of the agents and their port. Only `connect` sets
   it: no environment variable and no setting changes the server that gets the token. After `connect` the program also listens on
@@ -167,3 +169,15 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
   program that behaves oddly; the next call starts a new one. The folders `resident` and `resident-runtime` can be deleted while no
   program runs. With `resident` the saved connection goes too: run `connect` again and give the agents the new secret.
 - Limits: network-level authentication relies on `ledger.mcp.token` (plus `Host` and `Origin` allow lists). A holder of that token without a registered host key cannot read or write as an author, because the signature is checked before the grants. The host key protects against forgery from another machine, not against another process of the same PC account, which can read the key file: the same holds for the saved connection. Keep `ledger.mcp.token`, the host key folder and the state folder restricted to trusted owner hosts and accounts.
+
+### Commands of `ledger-cli` that this program runs
+
+The resident program also runs the commands of `ledger-cli` that work on the PC: `attachments-prepare`, `attachments-send`, `attachments-upload`, `attachments-download`, `tests-convert`, `tests-scan`, `tests-upload`, `tests-status`, `tests-sync`, `tests-migrate plan` and `apply`, and `mcp-check`. Their names, options, exit codes and standard output are the same as before, and so are the messages on the standard error; the log lines of Spring around them are gone. `ledger-cli` sends the command line, prints what the command says as it says it, and ends with its exit code. The other commands, which work on the installation of the server, run in `ledger-cli` itself.
+
+- **What a command gets from its caller.** Relative paths start in the folder where `ledger-cli` was started, and the messages are in the language of its Java. Of the environment the command gets the variables that it uses only: the tokens of a CI job, `LEDGER_MCP_TOKEN`, `LEDGER_SECRETS_DIRECTORY`, `LEDGER_SECRETS_HOME`, `LEDGER_SECRETS_INSTANCE`, and those that `node` and `python` need to start, such as `PATH`. A setting given as `-Dledger.…` reaches it too. Other options of the JVM, such as `-Xmx`, a trust store or a proxy, have no effect on it, because it runs in the JVM of the resident program.
+- **Where no program runs.** `ledger-cli.jar` carries the resident program and starts it, also on a CI runner without the hook. It waits up to 60 seconds for the start and has no time limit for the command. The program needs a home folder that it can write to and goes on running after the command; `java -jar ledger-client-hook.jar stop` ends it. A command uses the program that runs, whatever its build; only the hook replaces a program. Set `LEDGER_HOOK_KEY_DIR` for `ledger-cli` too if you set it for the hook, or the PC runs two programs.
+- **Next to a hook of version 18.0.** The resident program of that version takes no commands. `ledger-cli` then starts its own one beside it, with the state folder `~/.veridger/resident/<id>-commands/`. The first command after the update of the hook goes to the program of the hook and ends the other one.
+- **When the connection breaks.** If the program ends before the command does, for example because an update of the hook replaces it, `ledger-cli` says so and ends with exit code 1. How the command ended is then not known. Run it again: an upload goes on where the server stands.
+- **Log.** A command does not write its options, its output or a token to `resident.log`. `--debug`, `--trace` and `--logging.…` have no effect on these commands, and the command says so on the standard error; set the level of the resident program instead (see above).
+- **Sign-in.** `mcp-check --oauth` prints the address of the sign-in and opens it in the browser on Windows. On Linux and macOS open the printed address yourself.
+- **Token of `mcp-check`.** Without `--oauth` the command uses the setting `ledger.mcp.token` of the caller. Without that setting it uses the token of the connection that `connect` saved, for the server of that connection only.

@@ -27,6 +27,7 @@ import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
@@ -69,7 +70,7 @@ class CodeSetCommandBoundaryTest {
         DefaultApplicationArguments duplicate = new DefaultApplicationArguments(
                 "code-set", "PROJECT_KIND", "WEB", "웹", "--atrb01=Y", "--atrb01=N");
         List<String> operands = List.of("PROJECT_KIND", "WEB", "웹");
-        assertThatThrownBy(() -> command.run(operands, duplicate))
+        assertThatThrownBy(() -> command.run(operands, duplicate, Calls.silent()))
                 .isInstanceOf(UsageException.class)
                 .extracting(ex -> ((UsageException) ex).code())
                 .isEqualTo(ErrorCode.TOO_MANY_ARGUMENTS);
@@ -77,7 +78,7 @@ class CodeSetCommandBoundaryTest {
         // Valueless --atrb01 clears that slot with empty string ""
         DefaultApplicationArguments clearing = new DefaultApplicationArguments(
                 "code-set", "PROJECT_KIND", "WEB", "웹", "--atrb01");
-        command.run(operands, clearing);
+        command.run(operands, clearing, Calls.silent());
 
         ArgumentCaptor<CodeCommand> captor = ArgumentCaptor.forClass(CodeCommand.class);
         verify(codes).set(captor.capture(), any());

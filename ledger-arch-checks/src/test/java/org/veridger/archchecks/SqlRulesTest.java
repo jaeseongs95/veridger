@@ -266,7 +266,7 @@ class SqlRulesTest {
     private static final Map<String, Set<String>> BROAD_BOUNDARIES = Map.of(
             "ledger-admin-web", Set.of("UpdateService.java"),
             "ledger-client-commands", Set.of("McpCheckCommand.java"),
-            "ledger-command-line", Set.of("OpenCli.java", "ProgramStart.java"),
+            "ledger-command-line", Set.of("OpenApplication.java", "ProgramStart.java"),
             "ledger-database", Set.of("TestDatabase.java"),
             "ledger-mcp-server", Set.of("BoundedStreamableServerTransportProvider.java", "ToolResults.java"),
             "ledger-server-tool", Set.of("HostUpdateApplyService.java", "InstallWorkflow.java", "SystemHostCommands.java"),

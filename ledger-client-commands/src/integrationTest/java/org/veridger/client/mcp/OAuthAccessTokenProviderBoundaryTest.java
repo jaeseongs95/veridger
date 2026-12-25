@@ -45,12 +45,14 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.FailureException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.files.FileProtection;
 import org.veridger.files.WellKnownAccounts;
@@ -60,6 +62,9 @@ import tools.jackson.databind.json.JsonMapper;
 /** Boundary, metadata fallback, expiry, normalization, and error-path tests for {@link OAuthAccessTokenProvider}. */
 @VeridgerKind("INT")
 class OAuthAccessTokenProviderBoundaryTest {
+
+    @RegisterExtension
+    private final CallbackServer signIns = new CallbackServer();
 
     @TempDir
     Path tempDir;
@@ -77,8 +82,8 @@ class OAuthAccessTokenProviderBoundaryTest {
                     "cached-token", "refresh-1", futureExpiry)));
             OAuthTokenCache cache = mockCache(locked);
 
-            OAuthAccessTokenProvider provider = new OAuthAccessTokenProvider(
-                    JsonMapper.builder().build(), new RecordingOutput(), messages(), cache);
+            OAuthLogin provider = new OAuthLogin(new OAuthAccessTokenProvider(
+                    JsonMapper.builder().build(), cache, signIns.callbacks()), Calls.writing(new RecordingOutput(), messages()));
 
             assertThat(provider.login(server.endpoint("/mcp"))).isEqualTo("cached-token");
             assertThat(server.registrations()).isEmpty();
@@ -94,9 +99,9 @@ class OAuthAccessTokenProviderBoundaryTest {
             server.tokenResponse(200, token("access-root", "refresh-root"));
             server.tokenResponse(200, token("access-empty", "refresh-empty"));
 
-            OAuthAccessTokenProvider first = provider("root-path", Clock.systemUTC(),
+            OAuthLogin first = provider("root-path", Clock.systemUTC(),
                     OAuthAccessTokenProviderBoundaryTest::completeCallback);
-            OAuthAccessTokenProvider second = provider("empty-path", Clock.systemUTC(),
+            OAuthLogin second = provider("empty-path", Clock.systemUTC(),
                     OAuthAccessTokenProviderBoundaryTest::completeCallback);
 
             assertThat(first.login(server.endpoint("/"))).isEqualTo("access-root");
@@ -115,7 +120,7 @@ class OAuthAccessTokenProviderBoundaryTest {
                         "{\"resource\":\"" + server.origin() + "\"" + servers + "}");
                 server.tokenResponse(200, token("access-fallback", "refresh-fallback"));
 
-                OAuthAccessTokenProvider provider = provider("fallback-" + servers.length(), Clock.systemUTC(),
+                OAuthLogin provider = provider("fallback-" + servers.length(), Clock.systemUTC(),
                         OAuthAccessTokenProviderBoundaryTest::completeCallback);
                 assertThat(provider.login(server.endpoint("/mcp"))).isEqualTo("access-fallback");
                 assertThat(server.requestedPaths()).contains("/.well-known/oauth-protected-resource");
@@ -157,7 +162,7 @@ class OAuthAccessTokenProviderBoundaryTest {
                             + "/token\",\"registration_endpoint\":\"" + issuerOrigin + "/register\"}");
             issuer.tokenResponse(200, token("access-secondary", "refresh-secondary"));
 
-            OAuthAccessTokenProvider provider = provider("missing-token-ep", Clock.systemUTC(),
+            OAuthLogin provider = provider("missing-token-ep", Clock.systemUTC(),
                     OAuthAccessTokenProviderBoundaryTest::completeCallback);
             assertThat(provider.login(resource.endpoint("/mcp"))).isEqualTo("access-secondary");
         }
@@ -198,9 +203,9 @@ class OAuthAccessTokenProviderBoundaryTest {
             server.tokenResponse(200, token("access-three", "refresh-new"));
 
             OAuthTokenCache cache = plainCache("refresh-preserve");
-            OAuthAccessTokenProvider provider = new OAuthAccessTokenProvider(
-                    JsonMapper.builder().build(), new RecordingOutput(), messages(), cache,
-                    OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC());
+            OAuthLogin provider = new OAuthLogin(new OAuthAccessTokenProvider(
+                    JsonMapper.builder().build(), cache, signIns.callbacks(),
+                    OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC()), Calls.writing(new RecordingOutput(), messages()));
             URI resource = server.endpoint("/mcp");
 
             assertThat(provider.login(resource)).isEqualTo("access-one");
@@ -225,11 +230,11 @@ class OAuthAccessTokenProviderBoundaryTest {
                     server.origin() + "/mcp", server.origin(), server.origin(),
                     "client-1", "http://127.0.0.1:9/oauth/callback", server.origin() + "/token",
                     "access-no-expiry", "refresh-null", null)));
-            OAuthAccessTokenProvider nullExpiryProvider = new OAuthAccessTokenProvider(
-                    JsonMapper.builder().build(), new RecordingOutput(), messages(), mockCache(nullExpiry),
+            OAuthLogin nullExpiryProvider = new OAuthLogin(new OAuthAccessTokenProvider(
+                    JsonMapper.builder().build(), mockCache(nullExpiry), signIns.callbacks(),
                     _ -> {
                         throw new IOException("browser not expected");
-                    }, fixedClock);
+                    }, fixedClock), Calls.writing(new RecordingOutput(), messages()));
             assertThat(nullExpiryProvider.login(server.endpoint("/mcp"))).isEqualTo("access-from-null-expiry");
             assertThat(server.refreshRequests()).hasSize(1);
 
@@ -239,11 +244,11 @@ class OAuthAccessTokenProviderBoundaryTest {
                     "client-1", "http://127.0.0.1:9/oauth/callback", server.origin() + "/token",
                     "access-old", "refresh-1", now.plusSeconds(30).toEpochMilli())));
 
-            OAuthAccessTokenProvider refreshProvider = new OAuthAccessTokenProvider(
-                    JsonMapper.builder().build(), new RecordingOutput(), messages(), mockCache(atSkew),
+            OAuthLogin refreshProvider = new OAuthLogin(new OAuthAccessTokenProvider(
+                    JsonMapper.builder().build(), mockCache(atSkew), signIns.callbacks(),
                     _ -> {
                         throw new IOException("browser not expected");
-                    }, fixedClock);
+                    }, fixedClock), Calls.writing(new RecordingOutput(), messages()));
             assertThat(refreshProvider.login(server.endpoint("/mcp"))).isEqualTo("access-refreshed");
             assertThat(server.refreshRequests()).hasSize(2);
 
@@ -253,11 +258,11 @@ class OAuthAccessTokenProviderBoundaryTest {
                     "client-1", "http://127.0.0.1:9/oauth/callback", server.origin() + "/token",
                     "access-still-valid", "refresh-1", now.plusSeconds(30).plusMillis(1).toEpochMilli())));
 
-            OAuthAccessTokenProvider reuseProvider = new OAuthAccessTokenProvider(
-                    JsonMapper.builder().build(), new RecordingOutput(), messages(), mockCache(pastSkew),
+            OAuthLogin reuseProvider = new OAuthLogin(new OAuthAccessTokenProvider(
+                    JsonMapper.builder().build(), mockCache(pastSkew), signIns.callbacks(),
                     _ -> {
                         throw new IOException("browser not expected");
-                    }, fixedClock);
+                    }, fixedClock), Calls.writing(new RecordingOutput(), messages()));
             assertThat(reuseProvider.login(server.endpoint("/mcp"))).isEqualTo("access-still-valid");
             assertThat(server.refreshRequests()).hasSize(2);
         }
@@ -276,12 +281,12 @@ class OAuthAccessTokenProviderBoundaryTest {
                     "access-expired", "   ", 1L)));
 
             AtomicInteger browserCalls = new AtomicInteger();
-            OAuthAccessTokenProvider provider = new OAuthAccessTokenProvider(
-                    JsonMapper.builder().build(), new RecordingOutput(), messages(), mockCache(blankRefresh),
+            OAuthLogin provider = new OAuthLogin(new OAuthAccessTokenProvider(
+                    JsonMapper.builder().build(), mockCache(blankRefresh), signIns.callbacks(),
                     uri -> {
                         browserCalls.incrementAndGet();
                         completeCallback(uri);
-                    }, Clock.systemUTC());
+                    }, Clock.systemUTC()), Calls.writing(new RecordingOutput(), messages()));
 
             assertThat(provider.login(server.endpoint("/mcp"))).isEqualTo("access-browser");
             assertThat(browserCalls).hasValue(1);
@@ -296,11 +301,11 @@ class OAuthAccessTokenProviderBoundaryTest {
                     "client-1", "http://127.0.0.1:9/oauth/callback", server.origin() + "/token",
                     "access-expired", "refresh-1", 1L)));
 
-            OAuthAccessTokenProvider provider = new OAuthAccessTokenProvider(
-                    JsonMapper.builder().build(), new RecordingOutput(), messages(), mockCache(locked),
+            OAuthLogin provider = new OAuthLogin(new OAuthAccessTokenProvider(
+                    JsonMapper.builder().build(), mockCache(locked), signIns.callbacks(),
                     _ -> {
                         throw new IOException("browser must not open");
-                    }, Clock.systemUTC());
+                    }, Clock.systemUTC()), Calls.writing(new RecordingOutput(), messages()));
 
             assertOAuthFailure(provider, server.endpoint("/mcp"));
             verify(locked, never()).invalidate();
@@ -363,9 +368,9 @@ class OAuthAccessTokenProviderBoundaryTest {
             registration.stall("/register", 201);
             token.stall("/token", 200);
 
-            OAuthAccessTokenProvider first = impatientProvider("slow-metadata");
-            OAuthAccessTokenProvider second = impatientProvider("slow-registration");
-            OAuthAccessTokenProvider third = impatientProvider("slow-token");
+            OAuthLogin first = impatientProvider("slow-metadata");
+            OAuthLogin second = impatientProvider("slow-registration");
+            OAuthLogin third = impatientProvider("slow-token");
             assertTimeoutPreemptively(Duration.ofSeconds(60), () -> List.<Runnable>of(
                     () -> assertMetadataFailure(first, metadata.endpoint("/mcp")),
                     () -> assertOAuthFailure(second, registration.endpoint("/mcp")),
@@ -390,10 +395,9 @@ class OAuthAccessTokenProviderBoundaryTest {
     }
 
     /** A provider that gives every request two seconds. */
-    private OAuthAccessTokenProvider impatientProvider(String name) throws IOException {
-        return new OAuthAccessTokenProvider(JsonMapper.builder().build(), new RecordingOutput(), messages(),
-                plainCache(name), OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC(),
-                Duration.ofSeconds(2));
+    private OAuthLogin impatientProvider(String name) throws IOException {
+        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), plainCache(name), signIns.callbacks(), OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC(),
+                Duration.ofSeconds(2)), Calls.writing(new RecordingOutput(), messages()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9226")
@@ -401,7 +405,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     @DisplayName("interrupting the thread while waiting for browser callback preserves interrupt status and fails")
     void interruptedBrowserWaitRestoresInterruptFlag() throws IOException {
         try (StubServer server = new StubServer()) {
-            OAuthAccessTokenProvider provider = provider("interrupted", Clock.systemUTC(),
+            OAuthLogin provider = provider("interrupted", Clock.systemUTC(),
                     _ -> Thread.currentThread().interrupt());
 
             boolean restored;
@@ -421,7 +425,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     void callbackQueryIgnoresFlagsAndEmptyKeys() throws IOException {
         try (StubServer server = new StubServer()) {
             server.tokenResponse(200, token("access-query", "refresh-query"));
-            OAuthAccessTokenProvider provider = provider("query-edge", Clock.systemUTC(), uri -> {
+            OAuthLogin provider = provider("query-edge", Clock.systemUTC(), uri -> {
                 Map<String, String> params = parseQuery(uri.getRawQuery());
                 String callbackUrl = params.get("redirect_uri") + "?flag&=empty&code=good-code&state="
                         + URLEncoder.encode(params.get("state"), StandardCharsets.UTF_8);
@@ -475,9 +479,9 @@ class OAuthAccessTokenProviderBoundaryTest {
             when(lockDenied.directory()).thenReturn(tempDir.resolve("denied-cache"));
             when(lockDenied.lock(any(), any(), any())).thenThrow(new SecurityException("lock forbidden"));
             RecordingOutput out1 = new RecordingOutput();
-            OAuthAccessTokenProvider provider1 = new OAuthAccessTokenProvider(
-                    JsonMapper.builder().build(), out1, messages(), lockDenied,
-                    OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC());
+            OAuthLogin provider1 = new OAuthLogin(new OAuthAccessTokenProvider(
+                    JsonMapper.builder().build(), lockDenied, signIns.callbacks(),
+                    OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC()), Calls.writing(out1, messages()));
             assertThat(provider1.login(server.endpoint("/mcp"))).isEqualTo("access-lock-sec");
             assertThat(out1.warnings()).hasSize(1);
             assertThat(out1.warnings().getFirst()).contains("lock forbidden");
@@ -485,9 +489,9 @@ class OAuthAccessTokenProviderBoundaryTest {
             OAuthTokenCache.Locked readUnsupported = mock(OAuthTokenCache.Locked.class);
             when(readUnsupported.read()).thenThrow(new UnsupportedOperationException("read-only fs"));
             RecordingOutput out2 = new RecordingOutput();
-            OAuthAccessTokenProvider provider2 = new OAuthAccessTokenProvider(
-                    JsonMapper.builder().build(), out2, messages(), mockCache(readUnsupported),
-                    OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC());
+            OAuthLogin provider2 = new OAuthLogin(new OAuthAccessTokenProvider(
+                    JsonMapper.builder().build(), mockCache(readUnsupported), signIns.callbacks(),
+                    OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC()), Calls.writing(out2, messages()));
             assertThat(provider2.login(server.endpoint("/mcp"))).isEqualTo("access-read-uoe");
             assertThat(out2.warnings()).hasSize(1);
             assertThat(out2.warnings().getFirst()).contains("read-only fs");
@@ -498,9 +502,9 @@ class OAuthAccessTokenProviderBoundaryTest {
             doThrow(new SecurityException("write blocked")).when(writeUnsupported).write(any());
             server.tokenResponse(200, token("access-write-sec", "refresh-3"));
             RecordingOutput out3 = new RecordingOutput();
-            OAuthAccessTokenProvider provider3 = new OAuthAccessTokenProvider(
-                    JsonMapper.builder().build(), out3, messages(), mockCache(writeUnsupported),
-                    OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC());
+            OAuthLogin provider3 = new OAuthLogin(new OAuthAccessTokenProvider(
+                    JsonMapper.builder().build(), mockCache(writeUnsupported), signIns.callbacks(),
+                    OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC()), Calls.writing(out3, messages()));
             assertThat(provider3.login(server.endpoint("/mcp"))).isEqualTo("access-write-sec");
             assertThat(out3.warnings()).hasSize(1);
             assertThat(out3.warnings().getFirst()).contains("write blocked");
@@ -532,7 +536,7 @@ class OAuthAccessTokenProviderBoundaryTest {
                 server.tokenResponse(200, token("access-norm-" + idx, "refresh-norm"));
                 List<URI> opened = new CopyOnWriteArrayList<>();
 
-                OAuthAccessTokenProvider provider = provider("norm-" + idx++, Clock.systemUTC(), uri -> {
+                OAuthLogin provider = provider("norm-" + idx++, Clock.systemUTC(), uri -> {
                     opened.add(uri);
                     completeCallback(uri);
                 });
@@ -552,10 +556,9 @@ class OAuthAccessTokenProviderBoundaryTest {
                 _ -> new FileProtection.Unprotected());
     }
 
-    private OAuthAccessTokenProvider provider(String name, Clock clock,
+    private OAuthLogin provider(String name, Clock clock,
             OAuthAccessTokenProvider.AuthorizationBrowser browser) throws IOException {
-        return new OAuthAccessTokenProvider(JsonMapper.builder().build(), new RecordingOutput(), messages(),
-                plainCache(name), browser, clock);
+        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), plainCache(name), signIns.callbacks(), browser, clock), Calls.writing(new RecordingOutput(), messages()));
     }
 
     private OAuthTokenCache mockCache(OAuthTokenCache.Locked locked) throws IOException {
@@ -577,13 +580,13 @@ class OAuthAccessTokenProviderBoundaryTest {
         return messages;
     }
 
-    private static void assertMetadataFailure(OAuthAccessTokenProvider provider, URI resource) {
+    private static void assertMetadataFailure(OAuthLogin provider, URI resource) {
         assertThatThrownBy(() -> provider.login(resource))
                 .isInstanceOfSatisfying(FailureException.class,
                         failure -> assertThat(failure.code()).isEqualTo(ClientErrorCode.MCP_OAUTH_METADATA_FAILED));
     }
 
-    private static void assertOAuthFailure(OAuthAccessTokenProvider provider, URI resource) {
+    private static void assertOAuthFailure(OAuthLogin provider, URI resource) {
         assertThatThrownBy(() -> provider.login(resource))
                 .isInstanceOfSatisfying(FailureException.class,
                         failure -> assertThat(failure.code()).isEqualTo(ClientErrorCode.MCP_OAUTH_FAILED));

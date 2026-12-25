@@ -45,6 +45,7 @@ dependencies {
     integrationTestImplementation(testFixtures(project(path)))
     testFixturesApi(testFixtures(project(":ledger-command-line")))
     testFixturesImplementation(project(":ledger-attestation"))
+    testFixturesImplementation(project(":ledger-hook-client"))
     testFixturesImplementation(libs.mcp.sdk)
     testFixturesImplementation("org.springframework.boot:spring-boot-starter-tomcat")
     repositoryScanTestImplementation(libs.archunit)

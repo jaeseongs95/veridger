@@ -23,10 +23,14 @@ import org.springframework.mock.env.MockEnvironment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.commandline.CliMessages;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.Calls;
+import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.commandline.testing.TransferTestServer;
 import org.veridger.commandline.testing.TransferTestServer.Reply;
 import org.veridger.testing.DirectoryLinks;
@@ -46,9 +50,19 @@ class CiUploadClientBoundaryTest {
     @TempDir
     Path tmp;
 
-    private static CiUploadClient client(MockEnvironment env, TestUploadClient chunkUploader) {
+    /** The client with the call whose settings hold the credentials. */
+    private record Uploader(CiUploadClient client, CommandCall call) {
+
+        private String upload(CiUploadClient.Request request) {
+            return client.upload(call, request);
+        }
+    }
+
+    private static Uploader client(MockEnvironment env, TestUploadClient chunkUploader) {
         TransferEndpoint endpoint = new TransferEndpoint(mock(InstallDefaults.class));
-        return new CiUploadClient(endpoint, chunkUploader, new TransferHttp(MAPPER, TransferHttp.client()), MAPPER, env);
+        return new Uploader(
+                new CiUploadClient(endpoint, chunkUploader, new TransferHttp(MAPPER, TransferHttp.client()), MAPPER),
+                Calls.with(env, new RecordingOutput(), mock(CliMessages.class)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9110")
@@ -74,7 +88,7 @@ class CiUploadClientBoundaryTest {
             MockEnvironment env = new MockEnvironment()
                     .withProperty(CiUploadClient.CI_TOKEN_ENV, "   ")
                     .withProperty(CiUploadClient.CI_TOKEN_PROP, " vdu_fallback0123456789 ");
-            CiUploadClient uploader = client(env, chunkUploader);
+            Uploader uploader = client(env, chunkUploader);
             String res1 = uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO", "   ", null,
                     null, "  ", false, false, null, server.url(), OPERATION_KEY));
             assertThat(res1).isEqualTo("{\"state\":\"PUBLISHED\"}");
@@ -100,7 +114,7 @@ class CiUploadClientBoundaryTest {
     void rejectsInvalidOidcTokenFiles() throws Exception {
         Path payload = Files.writeString(tmp.resolve("results.ndjson"), "{}\n");
         TestUploadClient chunkUploader = mock(TestUploadClient.class);
-        CiUploadClient uploader = client(new MockEnvironment().withProperty(CiUploadClient.OIDC_TOKEN_PROP, "  "),
+        Uploader uploader = client(new MockEnvironment().withProperty(CiUploadClient.OIDC_TOKEN_PROP, "  "),
                 chunkUploader);
 
         // Directory instead of regular file -> UNEXPECTED_FILE_TYPE
@@ -131,7 +145,7 @@ class CiUploadClientBoundaryTest {
     void refusesADamagedTokenFile() throws Exception {
         Path payload = Files.writeString(tmp.resolve("results.ndjson"), "{}\n");
         Path token = Files.write(tmp.resolve("damaged.jwt"), new byte[] {'a', '.', (byte) 0xFF, '.', 'c'});
-        CiUploadClient uploader = client(new MockEnvironment(), mock(TestUploadClient.class));
+        Uploader uploader = client(new MockEnvironment(), mock(TestUploadClient.class));
 
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, "{\"access_token\":\"vdc_ok\"}"))) {
             assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO", null, null,
@@ -154,7 +168,7 @@ class CiUploadClientBoundaryTest {
         Files.writeString(tmp.resolve("token.jwt"), "jwt.beside.link");
         Path link = tmp.resolve("link");
         DirectoryLinks.createDirectoryLink(link, outside);
-        CiUploadClient uploader = client(new MockEnvironment(), mock(TestUploadClient.class));
+        Uploader uploader = client(new MockEnvironment(), mock(TestUploadClient.class));
 
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, "{\"access_token\":\"vdc_ok\"}"))) {
             for (Path token : List.of(link.resolve("token.jwt"), link.resolve("..").resolve("token.jwt"))) {
@@ -188,7 +202,7 @@ class CiUploadClientBoundaryTest {
         Path payload = Files.writeString(tmp.resolve("results.ndjson"), "{}\n");
         TestUploadClient chunkUploader = mock(TestUploadClient.class);
         MockEnvironment oidcEnv = new MockEnvironment().withProperty(CiUploadClient.OIDC_TOKEN_PROP, "jwt.part.sig");
-        CiUploadClient uploader = client(oidcEnv, chunkUploader);
+        Uploader uploader = client(oidcEnv, chunkUploader);
 
         AtomicReference<Reply> exchangeReply = new AtomicReference<>(Reply.json(200, "{\"access_token\":\"vdc_ok\"}"));
         AtomicReference<Reply> ingestReply = new AtomicReference<>(Reply.json(200, "{\"ingest_id\":\"ing-1\",\"state\":\"RECEIVED\"}"));
