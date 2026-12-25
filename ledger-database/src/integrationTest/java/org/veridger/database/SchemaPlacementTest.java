@@ -277,7 +277,7 @@ class SchemaPlacementTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9567")
     @Test
-    @DisplayName("a new database gets every shipped file in order, with its digest in the history, the tables and codes of the product in the schema ledger, and that schema as its default; a schema of another program keeps its table of the same name and its row")
+    @DisplayName("a new database gets every shipped file in order, with its digest in the history, the tables and codes of the product in the schema ledger, no credential salt, for the server makes its own, and that schema as its default; a schema of another program keeps its table of the same name and its row")
     void freshDatabasePlacesAllProductTablesInLedgerSchemaAndSetsDefaultSearchPath() {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
             JdbcClient ownerJdbc = JdbcClient.create(db.owner());
@@ -296,6 +296,9 @@ class SchemaPlacementTest {
                     .containsExactlyElementsOf(shipped.stream().map(file -> new Row(file.version(), 1, file.fileName(),
                             Sha256.ofText(file.text()), T0, Outcome.SUCCEEDED)).toList());
             assertThat(ownerJdbc.sql("SELECT COUNT(*) FROM ledger.common_code").query(Integer.class).single()).isEqualTo(43);
+            // a salt that came with the schema would be the same in every installation
+            assertThat(ownerJdbc.sql("SELECT COUNT(*) FROM ledger.admin_session_policy WHERE credential_salt IS NULL")
+                    .query(Integer.class).single()).isEqualTo(1);
             assertThat(tablesIn(ownerJdbc, "neighbour")).containsExactly("project");
             assertThat(neighbour.sql("SELECT title FROM project").query(String.class).list()).containsExactly("Legacy project");
             assertThat(tablesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME)).containsExactlyInAnyOrderElementsOf(

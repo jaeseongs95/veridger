@@ -32,7 +32,7 @@ class ProcStatTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5938")
     @ParameterizedTest
-    @ValueSource(strings = {"42 (java) S 1 2 3", "42 (java) R 1 2 3", "42 (java) T 1 2 3", "42 (Z) S 1 2 3", "", "42 no-parens Z",
+    @ValueSource(strings = {"42 (java) S 1 2 3", "42 (java) R 1 2 3", "42 (java) D 1 2 3", "42 (java) T 1 2 3", "42 (Z) S 1 2 3", "", "42 no-parens Z",
         "42 (java)   ", "42 (java)"})
     @NullSource
     @DisplayName("a living state, a state that is only part of the command name, no parenthesis or no state at all is not zombie or dead")
