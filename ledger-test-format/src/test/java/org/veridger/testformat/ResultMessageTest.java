@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.tests.ingest;
+package org.veridger.testformat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -10,7 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
+import org.veridger.testformat.JUnitXmlReader.XmlCase;
 
 /** The one rule of the message of a result: ledger ids masked, at most 2000 characters, never half a mask or half a character. */
 @VeridgerKind("UNIT")

@@ -14,9 +14,9 @@ import java.util.List;
 import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.veridger.application.tests.ingest.IngestFormatException;
-import org.veridger.application.tests.ingest.IngestProblem;
-import org.veridger.application.tests.ingest.TestFileInput;
+import org.veridger.testformat.IngestFormatException;
+import org.veridger.testformat.IngestProblem;
+import org.veridger.testformat.TestFileInput;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.database.repository.TestIngestRepository;
 

@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.tests.ingest.TestRecord.TestLine;
+import org.veridger.testformat.TestRecord.TestLine;
 import org.veridger.cli.tests.LanguageDiscovery.Discovery;
 import org.veridger.cli.tests.LanguageDiscovery.Run;
 import tools.jackson.databind.JsonNode;

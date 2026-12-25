@@ -37,7 +37,7 @@ import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.application.tests.ingest.IngestLimits;
+import org.veridger.testformat.IngestLimits;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.workrule.WorkRuleAckGate;

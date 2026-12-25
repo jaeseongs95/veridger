@@ -25,7 +25,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.tests.ingest.IngestFormatException;
+import org.veridger.testformat.IngestFormatException;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.UsageException;
@@ -171,7 +171,7 @@ class TestsUploadCommandTest {
         Outcome casesRefused = run(program, new RecordingOutput(), "tests-upload", "plan", cases.toString());
         assertThat(casesRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(casesRefused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
-                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.NOT_RESULTS));
+                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.testformat.IngestProblem.NOT_RESULTS));
         assertThat(casesRefused.refusal().orElseThrow().arguments()).containsExactly(cases.toString(),
                 "a line of a file of results is a test of a manifest, not a result", "2");
         Outcome missingManifest = run(program, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
@@ -186,7 +186,7 @@ class TestsUploadCommandTest {
                 "--operation-key=sync-run-2", resultsAsManifest.toString());
         assertThat(wrongManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(wrongManifest.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
-                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.NOT_MANIFEST));
+                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.testformat.IngestProblem.NOT_MANIFEST));
         assertThat(wrongManifest.refusal().orElseThrow().arguments()).containsExactly(resultsAsManifest.toString(),
                 "a line of a manifest is a result, not a test", "2");
 

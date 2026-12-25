@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.tests.ingest;
+package org.veridger.testformat;
 
 /**
  * Why a file of test results or a test manifest was refused. A refusal names the problem, the line and at most the name of a

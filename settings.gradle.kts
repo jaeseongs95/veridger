@@ -21,7 +21,9 @@ dependencyResolutionManagement {
 // ledger-web holds the request body limit filter that ledger-mcp-server and ledger-admin-web share (servlet code, which
 // ledger-application may not hold).
 // ledger-release holds release signature/checksum verification, SemVer, and the bounded downloader (it needs ledger-files only, no Spring).
+// ledger-test-format holds the readers and the writer of the files of tests, which the server and the client side share (no Spring,
+// no database).
 // ledger-test-platform contains only test code: the support that the tests of every module share (the test database first).
-include("ledger-domain", "ledger-attestation", "ledger-files", "ledger-release", "ledger-web", "ledger-database", "ledger-application",
-    "ledger-mcp-server", "ledger-admin-web", "ledger-cli", "ledger-seed", "ledger-hook-client", "ledger-client-hook",
+include("ledger-domain", "ledger-attestation", "ledger-files", "ledger-release", "ledger-web", "ledger-test-format", "ledger-database",
+    "ledger-application", "ledger-mcp-server", "ledger-admin-web", "ledger-cli", "ledger-seed", "ledger-hook-client", "ledger-client-hook",
     "ledger-test-adapter", "ledger-system-test", "ledger-arch-checks", "ledger-test-platform")

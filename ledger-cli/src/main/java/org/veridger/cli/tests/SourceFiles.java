@@ -23,7 +23,7 @@ import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
-import org.veridger.application.tests.ingest.IngestProblem;
+import org.veridger.testformat.IngestProblem;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliPaths;

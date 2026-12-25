@@ -21,6 +21,7 @@ COPY ledger-attestation ./ledger-attestation
 COPY ledger-files ./ledger-files
 COPY ledger-release ./ledger-release
 COPY ledger-web ./ledger-web
+COPY ledger-test-format ./ledger-test-format
 COPY ledger-database ./ledger-database
 COPY ledger-application ./ledger-application
 COPY ledger-mcp-server ./ledger-mcp-server

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.tests.ingest;
+package org.veridger.testformat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -24,9 +24,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
-import org.veridger.application.tests.ingest.TestRecord.ResultLine;
-import org.veridger.application.tests.ingest.TestRecord.TestLine;
+import org.veridger.testformat.JUnitXmlReader.XmlCase;
+import org.veridger.testformat.TestRecord.ResultLine;
+import org.veridger.testformat.TestRecord.TestLine;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestResultPart;

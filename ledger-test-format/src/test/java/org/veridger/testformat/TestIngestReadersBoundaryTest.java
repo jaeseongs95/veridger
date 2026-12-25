@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.tests.ingest;
+package org.veridger.testformat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,7 +9,6 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,11 +17,10 @@ import java.util.function.IntFunction;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.Test;
-import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
-import org.veridger.application.tests.ingest.TestRecord.ResultLine;
+import org.veridger.testformat.JUnitXmlReader.XmlCase;
+import org.veridger.testformat.TestRecord.ResultLine;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
 
@@ -338,38 +336,5 @@ class TestIngestReadersBoundaryTest {
 
     private static XmlCase passed(String name, String caseId) {
         return new XmlCase(name, List.of(caseId), TestOutcome.PASS, 0, 1L, null, 1L);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1101")
-    @Test
-    void testIngestPropertiesValidatesEveryBoundaryAndProvidesDefaults() {
-        TestIngestProperties defs = TestIngestProperties.defaults();
-        assertThat(defs.budgetBytes()).isEqualTo(DataSize.ofGigabytes(2));
-        assertThat(defs.shardRows()).isEqualTo(10_000);
-
-        DataSize one = DataSize.ofBytes(1);
-        Duration zero = Duration.ZERO;
-        Duration oneHour = Duration.ofHours(1);
-        assertThatThrownBy(() -> new TestIngestProperties(DataSize.ofBytes(0), zero, oneHour, 1, 1, 1))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
-        assertThatThrownBy(() -> new TestIngestProperties(one, Duration.ofSeconds(-1), oneHour, 1, 1, 1))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
-        assertThatThrownBy(() -> new TestIngestProperties(one, zero, zero, 1, 1, 1))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
-        assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 0, 1, 1))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
-        assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 1, 0, 1))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
-        assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 1, 1, 0))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
-        assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 1, 1, 100_001))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
     }
 }

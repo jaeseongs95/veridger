@@ -91,7 +91,7 @@ jobs:
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
           - group: core-server
             modules: "ledger-application ledger-mcp-server"
           - group: cli
@@ -268,7 +268,7 @@ jobs:
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
           - group: core-database
             modules: "ledger-database"
           - group: core-server

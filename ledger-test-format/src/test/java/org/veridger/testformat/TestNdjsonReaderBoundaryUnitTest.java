@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.tests.ingest;
+package org.veridger.testformat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

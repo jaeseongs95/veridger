@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.TreeSet;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.veridger.application.tests.ingest.TestFileInput;
+import org.veridger.testformat.TestFileInput;
 import org.veridger.cli.CliPaths;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.PlainFile;

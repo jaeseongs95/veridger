@@ -17,7 +17,7 @@ dependencies {
         suite("org.junit.platform:junit-platform-launcher")
         suite("org.junit.jupiter:junit-jupiter")
         suite(project(":ledger-domain"))
-        suite(project(":ledger-application"))
+        suite(project(":ledger-test-format"))
         suite(project(":ledger-attestation"))
         // The shared architecture and source rules (package org.veridger.testing) of the test platform.
         suite(project(":ledger-test-platform"))

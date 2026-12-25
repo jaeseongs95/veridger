@@ -23,6 +23,8 @@ dependencies {
     implementation(project(":ledger-files"))
     // Release signature/checksum verification, SemVer, and bounded HTTPS downloader (shared with admin web).
     implementation(project(":ledger-release"))
+    // The files of tests as the server reads them (a manifest, JUnit XML).
+    implementation(project(":ledger-test-format"))
     // The rules of a manifest (kinds, numbers, names) that the JUnit adapter, the static scanner and the other adapters share.
     implementation(project(":ledger-test-adapter"))
     // The MCP Java SDK client of mcp-check (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).

@@ -61,7 +61,7 @@ import org.junit.platform.launcher.TestPlan;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 import org.veridger.adapter.junit5.VeridgerTestExecutionListener.Config;
-import org.veridger.application.tests.ingest.TestRecord.TestLine;
+import org.veridger.testformat.TestRecord.TestLine;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.testing.Waits;

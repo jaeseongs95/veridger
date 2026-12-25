@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.tests.ingest;
+package org.veridger.testformat;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -12,8 +12,8 @@ import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
-import org.veridger.application.tests.ingest.TestRecord.ResultLine;
+import org.veridger.testformat.JUnitXmlReader.XmlCase;
+import org.veridger.testformat.TestRecord.ResultLine;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestResultPart;

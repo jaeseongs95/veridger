@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.tests.ingest;
+package org.veridger.testformat;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -13,8 +13,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.veridger.application.tests.ingest.TestRecord.ResultLine;
-import org.veridger.application.tests.ingest.TestRecord.TestLine;
+import org.veridger.testformat.TestRecord.ResultLine;
+import org.veridger.testformat.TestRecord.TestLine;
 
 /** The lines of a test manifest as text, and what the reader makes of them. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)

@@ -18,6 +18,7 @@ PostgreSQL에는 장부와 추가 전용 이력이 저장되며, CLI가 스키�
 | `ledger-files` | 소유자 전용 POSIX/ACL 파일·폴더 보호, `NOFOLLOW_LINKS` 검사, 핸들 고정 폴더 접근(`PinnedDirectory`: 지원하는 환경에서는 `SecureDirectoryStream`, 그렇지 않으면 `FILE_SHARE_DELETE`를 빼고 모든 핸들에서 리파스 플래그를 검사하는 패키지 비공개 격리 JNA Win32 핸들 경계)입니다. 서버, 관리 웹, CLI, 훅이 함께 씁니다(JDK 기본 기능과 Windows 기본 제공 계정 SID 조회 및 핸들 고정용 격리 JNA 경계) |
 | `ledger-release` | Spring 없이 CLI와 관리 콘솔이 함께 쓰는 릴리스 서명 및 체크섬 검증(SSHSIG와 SHA-256)과 릴리스 파일의 제한된 다운로드. 다른 모듈 가운데 `ledger-files`만 필요로 합니다 |
 | `ledger-web` | MCP 서버와 관리 웹이 함께 쓰는 요청 본문 크기 제한 서블릿 필터입니다. 한도를 넘는 본문(길이를 밝히지 않고 청크로 보낸 본문 포함)을 거부하고, 한도 안의 본문은 메모리에서 다시 읽을 수 있게 넘기며 폼 본문의 매개변수도 함께 넘깁니다. 한도 설정의 허용 범위(`RequestBodyLimit`)도 담습니다(Spring Web MVC와 서블릿 API) |
+| `ledger-test-format` | 시험 파일: 테스트 매니페스트를 읽고 쓰는 코드, JUnit XML을 읽는 코드, 둘의 한도입니다. 서버와 명령줄 도구가 이 코드로 파일을 읽으므로 양쪽이 같은 방식으로 읽습니다. Spring과 데이터베이스가 필요 없습니다 |
 | `ledger-database` | Spring Data JDBC 저장소, 스키마 파일 `V{n}__*.sql`과 그 적용기, 등록된 JDBC 드라이버의 적재기 |
 | `ledger-application` | 응용 서비스: 쓰기 관문, 영수증, 이력, 쓰기와 읽기 연산, 세션 권한 부여 |
 | `ledger-mcp-server` | Spring Boot MCP 서버(`ledger-mcp-server.jar`) |

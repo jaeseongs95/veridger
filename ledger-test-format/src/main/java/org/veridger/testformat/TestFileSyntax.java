@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.tests.ingest;
+package org.veridger.testformat;
 
 /** How a file of test results or a test manifest is written: JUnit XML or the Veridger test manifest v3 (NDJSON). */
 public enum TestFileSyntax {

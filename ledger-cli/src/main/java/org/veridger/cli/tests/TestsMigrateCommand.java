@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
-import org.veridger.application.tests.ingest.IngestLimits;
+import org.veridger.testformat.IngestLimits;
 import org.veridger.application.write.TestCaseMigration.MigrationCase;
 import org.veridger.application.write.TestCaseMigration.RenumberRequest;
 import org.veridger.cli.CliCommand;

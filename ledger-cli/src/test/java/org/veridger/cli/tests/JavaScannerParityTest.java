@@ -30,10 +30,10 @@ import org.veridger.adapter.junit5.VeridgerJUnitDiscovery;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.adapter.junit5.VeridgerTestExecutionListener;
-import org.veridger.application.tests.ingest.TestNdjsonReader;
-import org.veridger.application.tests.ingest.TestRecord;
-import org.veridger.application.tests.ingest.TestRecord.ResultLine;
-import org.veridger.application.tests.ingest.TestRecord.TestLine;
+import org.veridger.testformat.TestNdjsonReader;
+import org.veridger.testformat.TestRecord;
+import org.veridger.testformat.TestRecord.ResultLine;
+import org.veridger.testformat.TestRecord.TestLine;
 
 /**
  * The scan of the Java sources finds the tests that JUnit does: the sources of this test are compiled, and the tests that the

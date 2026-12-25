@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.tests.ingest;
+package org.veridger.testformat;
 
 import java.io.IOException;
 import java.io.StringWriter;
@@ -8,9 +8,9 @@ import java.io.Writer;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.veridger.application.tests.ingest.TestRecord.Header;
-import org.veridger.application.tests.ingest.TestRecord.ResultLine;
-import org.veridger.application.tests.ingest.TestRecord.TestLine;
+import org.veridger.testformat.TestRecord.Header;
+import org.veridger.testformat.TestRecord.ResultLine;
+import org.veridger.testformat.TestRecord.TestLine;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestResultPart;
 import tools.jackson.core.JsonGenerator;

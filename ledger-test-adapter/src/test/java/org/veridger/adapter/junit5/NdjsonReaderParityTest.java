@@ -20,8 +20,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.application.tests.ingest.TestNdjsonReader;
-import org.veridger.application.tests.ingest.TestRecord;
+import org.veridger.testformat.TestNdjsonReader;
+import org.veridger.testformat.TestRecord;
 import tools.jackson.databind.JsonNode;
 
 /**

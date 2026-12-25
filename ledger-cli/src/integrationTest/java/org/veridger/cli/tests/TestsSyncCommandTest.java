@@ -23,7 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.tests.ingest.IngestFormatException;
+import org.veridger.testformat.IngestFormatException;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.CliExtension;
@@ -137,12 +137,12 @@ class TestsSyncCommandTest {
                 "a line has a format_version other than 3; a file of version 2 comes from a test adapter or a ledger-cli before 18.0.0, "
                         + "so update both to 18.0.0 and write the file again", "1");
         assertThat(v2Refused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
-                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.UNKNOWN_FORMAT_VERSION));
+                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.testformat.IngestProblem.UNKNOWN_FORMAT_VERSION));
         Path xml = Files.writeString(tmp.resolve("TEST-acme.xml"), "<testsuite name=\"acme\"/>");
         Outcome xmlRefused = run(program, new RecordingOutput(), "tests-sync", "plan", xml.toString());
         assertThat(xmlRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(xmlRefused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
-                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.WRONG_FORMAT));
+                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.testformat.IngestProblem.WRONG_FORMAT));
         assertThat(xmlRefused.refusal().orElseThrow().arguments()).containsExactly(xml.toString(),
                 "the file is not written in the format that was declared for it", "1");
         assertThat(run(program, new RecordingOutput(), "tests-sync", "plan").exitCode()).isEqualTo(ExitStatus.USAGE.code());

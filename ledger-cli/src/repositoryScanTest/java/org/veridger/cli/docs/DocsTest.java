@@ -808,7 +808,7 @@ class DocsTest {
                 props.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
             }
             assertThat(props.getProperty("tests.problem.UNKNOWN_FORMAT_VERSION")).as(bundleName)
-                    .contains(Integer.toString(org.veridger.application.tests.ingest.TestNdjsonReader.FORMAT_VERSION));
+                    .contains(Integer.toString(org.veridger.testformat.TestNdjsonReader.FORMAT_VERSION));
             if (!path.requireReleaseMark()) {
                 assertThat(props.getProperty("error.UPGRADE_PATH_REFUSED")).as(bundleName)
                         .doesNotContain("mark that a completed migrate")
@@ -825,16 +825,16 @@ class DocsTest {
             String resultSample = jsonLines.get(0) + "\n" + jsonLines.get(2) + "\n";
             var manifestRecords = parseNdjson(manifestSample);
             assertThat(manifestRecords).anySatisfy(r -> assertThat(r).isInstanceOf(
-                    org.veridger.application.tests.ingest.TestRecord.TestLine.class));
+                    org.veridger.testformat.TestRecord.TestLine.class));
             var resultRecords = parseNdjson(resultSample);
             assertThat(resultRecords).anySatisfy(r -> assertThat(r).isInstanceOf(
-                    org.veridger.application.tests.ingest.TestRecord.ResultLine.class));
+                    org.veridger.testformat.TestRecord.ResultLine.class));
         }
     }
 
-    private static List<org.veridger.application.tests.ingest.TestRecord> parseNdjson(String sample) throws IOException {
-        var records = new ArrayList<org.veridger.application.tests.ingest.TestRecord>();
-        int count = org.veridger.application.tests.ingest.TestNdjsonReader.read(
+    private static List<org.veridger.testformat.TestRecord> parseNdjson(String sample) throws IOException {
+        var records = new ArrayList<org.veridger.testformat.TestRecord>();
+        int count = org.veridger.testformat.TestNdjsonReader.read(
                 new java.io.ByteArrayInputStream(sample.getBytes(StandardCharsets.UTF_8)),
                 records::add);
         assertThat(count).isEqualTo(1);

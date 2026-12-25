@@ -8,6 +8,7 @@ dependencies {
     testImplementation(project(":ledger-files"))
     testImplementation(project(":ledger-release"))
     testImplementation(project(":ledger-web"))
+    testImplementation(project(":ledger-test-format"))
     testImplementation(project(":ledger-database"))
     testImplementation(project(":ledger-application"))
     testImplementation(project(":ledger-mcp-server"))
