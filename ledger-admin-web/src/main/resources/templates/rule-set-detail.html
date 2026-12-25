@@ -6,6 +6,7 @@
 <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
 <!--/*@thymesVar id="draftCount" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="draftForm" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
+<!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="drafts" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.DraftItemView>"*/-->
 <!--/*@thymesVar id="filter" type="org.veridger.application.admin.WorkRuleScreens.RuleFilter"*/-->
 <!--/*@thymesVar id="formErrorCode" type="java.lang.Object"*/-->
@@ -126,6 +127,9 @@
 
   <!-- TAB 1: Rules & Drafts -->
   <th:block th:if="${activeTab == 'rules'}">
+    <th:block th:if="${formErrorCode == 'VERSION_CONFLICT'}">
+      <th:block th:replace="~{rule-fragments :: outdatedPage(hint=#{rules.draft.conflictHint}, reloadHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='rules')})}"></th:block>
+    </th:block>
     <th:block th:replace="~{rule-fragments :: ruleFilterForm(actionUrl=@{/rule-sets/{code}(code=${ruleSet.setCode()})}, ruleFilter=${filter}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds}, resetUrl=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='rules')})}"></th:block>
 
     <section class="card">
@@ -148,15 +152,15 @@
           <h3 th:text="${r.title()}">Rule title</h3>
           <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 3)}">Rule body</div>
           <th:block th:if="${ruleSet.state().name() == 'ACTIVE'}">
-            <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, changeKey=${changeDraftKeys[r.ruleId()]}, retireKey=${retireDraftKeys[r.ruleId()]}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+            <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, draftRev=${draftRev}, changeKey=${changeDraftKeys[r.ruleId()]}, retireKey=${retireDraftKeys[r.ruleId()]}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
           </th:block>
         </article>
       </div>
     </section>
 
     <th:block th:if="${ruleSet.state().name() == 'ACTIVE'}">
-      <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, addKey=${addDraftKey}, draft=${draftForm}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
-      <th:block th:replace="~{rule-fragments :: draftsCard(drafts=${drafts}, deleteAction=@{/rule-sets/{code}/drafts/delete(code=${ruleSet.setCode()})}, publishTabHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='publish')})}"></th:block>
+      <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, addKey=${addDraftKey}, draftRev=${draftRev}, draft=${draftForm}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+      <th:block th:replace="~{rule-fragments :: draftsCard(drafts=${drafts}, draftRev=${draftRev}, deleteAction=@{/rule-sets/{code}/drafts/delete(code=${ruleSet.setCode()})}, publishTabHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='publish')})}"></th:block>
     </th:block>
   </th:block>
 
@@ -172,7 +176,7 @@
 
   <!-- TAB 4: Proposals -->
   <th:block th:if="${activeTab == 'proposals'}">
-    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/rule-sets/' + ${ruleSet.setCode()} + '/proposals')}"></th:block>
+    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/rule-sets/' + ${ruleSet.setCode()} + '/proposals', draftRev=${draftRev}, draftsHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='rules')}, reloadHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='proposals')})}"></th:block>
   </th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>

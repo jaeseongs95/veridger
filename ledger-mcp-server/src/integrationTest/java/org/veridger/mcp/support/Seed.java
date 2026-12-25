@@ -7,7 +7,6 @@ import java.util.stream.Stream;
 import org.springframework.util.function.SingletonSupplier;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
@@ -254,11 +253,10 @@ public final class Seed {
     }
 
     private Long stageRuleDraft() {
-        scenario.bean(WorkRuleDraftService.class).saveDraftAsOwner(setCode(),
+        scenario.stageDraft(setCode(),
                 new WorkRuleModels.DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
                         List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10,
-                        "Seed staged draft rule", "Follow the seeded convention in this project."),
-                TestOwners.OWNER);
+                        "Seed staged draft rule", "Follow the seeded convention in this project."));
         return 1L;
     }
 }

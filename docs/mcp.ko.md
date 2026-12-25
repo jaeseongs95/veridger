@@ -32,8 +32,8 @@
 | `ledger_rule_propose` | author | 프로젝트에 새 작업 규칙 추가·기존 규칙 수정·폐기를 제안합니다(`project_id`, `set_code`, `action` `ADD`/`CHANGE`/`RETIRE`, `target_rule_id`, `title`, `body`, `level`, `phases`, `role`, `kind`, `adr_ref`, `source_quote`, `overrides_rule_id`, `reason`). `rule_propose` 권한이 필요하며 직접 게시하지 않습니다 |
 | `ledger_rules_ack` | author | 프로젝트의 현재 게시된 작업 규칙을 이 세션이 확인했음을 기록합니다(`project_id`, `rules_rev`, `rules_sha256`). 프로젝트의 유효한 권한 아무거나 있으면 됩니다(별도 권한 없음) |
 | `ledger_rule_drafts` | reviewer | 프로젝트 자체 규칙 세트의 초안, 열린 제안, 차이 미리보기, 현재 `draft_rev`를 서명 조회합니다(`project_id`, `operationKey` 없음). `rule_publish` 권한이 필요하며 규칙 본문과 제안에 `untrusted_content=true`를 표시합니다 |
-| `ledger_rule_decide` | reviewer | 프로젝트 자체 규칙 세트의 작업 규칙 제안을 수락(초안 반영)하거나 반려합니다(`project_id`, `proposal_id`, `decision` `ACCEPT`/`REJECT`, `expected_version`, `reason`). `rule_publish` 권한이 필요하며 자기 제안 결정(`SAME_SESSION`)과 소유자 전용 재정의 제안은 거부합니다 |
-| `ledger_rules_publish` | reviewer | 프로젝트 자체 규칙 세트의 초안을 게시합니다(`project_id`, `expected_draft_rev`, `reason`). `rule_publish` 권한이 필요하며 같은 세션이 제안한 초안이 포함된 게시(`SAME_SESSION`)를 거부하고 공유·전체 프로젝트 세트는 다루지 않습니다 |
+| `ledger_rule_decide` | reviewer | 프로젝트 자체 규칙 세트의 작업 규칙 제안을 수락(초안 반영)하거나 반려합니다(`project_id`, `proposal_id`, `decision` `ACCEPT`/`REJECT`, `expected_version`, `reason`). `rule_publish` 권한이 필요하며 자기 제안 결정(`SAME_SESSION`), 소유자 전용 재정의 제안, 게시 대기 초안이 이미 있는 규칙의 제안 수락(`DRAFT_EXISTS`, 소유자가 쓴 초안이면 `SESSION_NOT_GRANTED`)은 거부합니다 |
+| `ledger_rules_publish` | reviewer | 프로젝트 자체 규칙 세트의 초안을 게시합니다(`project_id`, `expected_draft_rev`, `reason`). `rule_publish` 권한이 필요하며 `expected_draft_rev`를 읽은 뒤 초안이 바뀌었거나 게시된 경우(`VERSION_CONFLICT`)와 같은 세션이 제안한 초안이 포함된 게시(`SAME_SESSION`)를 거부하고 공유·전체 프로젝트 세트는 다루지 않습니다 |
 
 첨부 도구. 업로드(`artifact_begin`, `artifact_chunk`, `artifact_finish`)에는 활성 쓰기 또는 검수 권한이 필요합니다(읽기 전용 세션은 거부됨). 연결된 첨부를 조회하거나 내려받으려면(`artifact_status`, `artifact_read`) 원래 업로더를 포함해 연결된 프로젝트에 활성 `read` 권한이 필요하며, 아직 어느 프로젝트에도 연결되지 않은 봉인 번들은 업로더가 읽을 수 있습니다. 파일 바이트는 MCP를 거치지 않습니다. `artifact_begin`과 `artifact_read`가 서명된 티켓을 주고, `attachments-upload`와 `attachments-download` CLI 명령이 그 티켓으로 파일을 HTTP로 전송하며 파일별 `uploadId`로 이어서 보냅니다.
 
@@ -349,6 +349,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `RULES_NOT_ACKNOWLEDGED` | `ledger_rules`로 프로젝트의 게시된 작업 규칙을 읽고 현재 `rules_rev`와 `rules_sha256`으로 `ledger_rules_ack`를 호출한 뒤 쓰기를 진행합니다. |
 | `RULES_REV_MISMATCH` | 새 작업 규칙 개정이 게시되었습니다. `ledger_rules`로 최신 개정을 다시 읽고 새 `rules_rev`와 `rules_sha256`을 확인합니다. |
 | `RULES_UNCHECKED` | 누락된 `MUST` / `BEFORE_COMPLETE` 규칙(`rule_id`와 `rule_ver_no`)을 점검 항목에 포함한 통과 검증 기록(`ledger_record_verification`)을 남깁니다. 해당하지 않는 규칙은 결과를 `NA`로 하고 이유를 적습니다. 점검 없이 완료하는 것은 소유자가 관리 웹에서 사유를 적을 때만 됩니다. |
+| `DRAFT_EXISTS` | 제안한 규칙에 게시 대기 초안이 이미 있어 수락하면 그 초안이 사라집니다. 초안과 제안은 그대로 남습니다. 초안을 게시하거나(`ledger_rules_publish`) 소유자가 관리 웹에서 버린 뒤 다시 결정합니다. 초안을 게시하기 전에 만든 제안은 규칙의 옛 판을 바탕으로 하므로 새 제안을 요청합니다. |
 | `RULES_LIMIT` | 게시하거나 세트를 연결하기 전에 세트당 활성 규칙 수(200건) 또는 프로젝트당 정규 적용 크기(65,536바이트) 이하로 줄입니다. |
 | `NO_CHANGE` | 초안이 최신 개정과 동일한 정규 규칙 세트 해시를 만듭니다. 초안을 수정한 뒤 다시 게시합니다. |
 

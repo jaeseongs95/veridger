@@ -25,7 +25,6 @@ import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
-import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.application.write.AdrSaveCommand;
@@ -544,8 +543,8 @@ class HiddenRecordsTest {
      */
     private static String publishedRule(World w) {
         String set = w.s().bean(ProjectRepository.class).findById(ProjectId.of(w.s().otherProject())).orElseThrow().code().value();
-        w.s().bean(WorkRuleDraftService.class).saveDraftAsOwner(set, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Hidden", "Body"), TestOwners.OWNER);
+        w.s().stageDraft(set, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Hidden", "Body"));
         w.s().bean(WorkRulePublishService.class).publishAsOwner(set, Scenario.REASON, null, TestOwners.OWNER);
         return set + "-R-0001";
     }

@@ -51,7 +51,6 @@ import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthConsentService.ProjectGrantSelection;
-import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.attestation.ArgumentsDigest;
@@ -532,9 +531,9 @@ class OAuthServerFlowTest {
     @DisplayName("OAuth 2.1 caller with project Scope.READ accesses tools, MCP work-rules resource, and prompt for granted project only and is refused on uploads and ungranted projects")
     void oauthReadScopeCoversToolsResourcesAndPromptsWithProjectIsolation(Scenario projA) throws Exception {
         Scenario projB = projA.anotherProject();
-        projA.bean(WorkRuleDraftService.class).saveDraftAsOwner(projA.code(), new DraftInput(null,
+        projA.stageDraft(projA.code(), new DraftInput(null,
                 WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL", "SECURITY", null, null, null, 10,
-                "OAuth read-scoped rule", "Only callers with read on projA see this rule."), OWNER);
+                "OAuth read-scoped rule", "Only callers with read on projA see this rule."));
         projA.bean(WorkRulePublishService.class).publishAsOwner(projA.code(), "Publish for OAuth read check", null,
                 OWNER);
 

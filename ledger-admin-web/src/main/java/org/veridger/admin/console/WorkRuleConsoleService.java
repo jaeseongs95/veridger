@@ -61,12 +61,12 @@ public class WorkRuleConsoleService {
         screens.saveProjectDraft(projectId, form, actor, failure);
     }
 
-    public void deleteProjectDraft(String projectId, String ruleId, OwnerIdentity actor,
+    public void deleteProjectDraft(String projectId, String ruleId, long expectedDraftRev, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        screens.deleteProjectDraft(projectId, ruleId, actor, failure);
+        screens.deleteProjectDraft(projectId, ruleId, expectedDraftRev, actor, failure);
     }
 
-    public PublishResult publishProjectSet(String projectId, @Nullable Long expectedDraftRev, @Nullable String reason,
+    public PublishResult publishProjectSet(String projectId, long expectedDraftRev, @Nullable String reason,
             OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         return screens.publishProjectSet(projectId, expectedDraftRev, reason, actor, failure);
@@ -78,8 +78,8 @@ public class WorkRuleConsoleService {
     }
 
     public void decideProjectProposal(String projectId, String proposalId, String decision, @Nullable String reason,
-            long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        screens.decideProjectProposal(projectId, proposalId, decision, reason, expectedVersion, actor, failure);
+            long expectedVersion, long expectedDraftRev, OwnerIdentity actor, FailurePage<PageModel> failure) {
+        screens.decideProjectProposal(projectId, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, failure);
     }
 
     public void linkSetToProject(String projectId, String setCode, @Nullable Integer sortOrder, @Nullable String operationKey,
@@ -130,17 +130,17 @@ public class WorkRuleConsoleService {
         screens.saveSharedDraft(setCode, form, actor, wrapped);
     }
 
-    public void deleteSharedDraft(String setCode, String ruleId, OwnerIdentity actor, HttpServletRequest request,
-            FailurePage<PageModel> failure) {
+    public void deleteSharedDraft(String setCode, String ruleId, long expectedDraftRev, OwnerIdentity actor,
+            HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
-        screens.deleteSharedDraft(setCode, ruleId, actor, wrapped);
+        screens.deleteSharedDraft(setCode, ruleId, expectedDraftRev, actor, wrapped);
     }
 
     /**
      * Publishes a shared rule set; verifies any non-blank inline admin token before locking, and spends the session
      * step-up proof under the work-rule lock when the locked set has {@code all_projects} enabled.
      */
-    public PublishResult publishSharedSet(String setCode, @Nullable Long expectedDraftRev, @Nullable String reason,
+    public PublishResult publishSharedSet(String setCode, long expectedDraftRev, @Nullable String reason,
             @Nullable String reauthToken,
             OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
@@ -156,9 +156,10 @@ public class WorkRuleConsoleService {
     }
 
     public void decideSharedProposal(String setCode, String proposalId, String decision, @Nullable String reason,
-            long expectedVersion, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
+            long expectedVersion, long expectedDraftRev, OwnerIdentity actor, HttpServletRequest request,
+            FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
-        screens.decideSharedProposal(setCode, proposalId, decision, reason, expectedVersion, actor, wrapped);
+        screens.decideSharedProposal(setCode, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, wrapped);
     }
 
     /**

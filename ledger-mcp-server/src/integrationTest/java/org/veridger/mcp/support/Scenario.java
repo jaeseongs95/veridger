@@ -9,6 +9,10 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.application.workrule.WorkRuleDraftService;
+import org.veridger.application.workrule.WorkRuleModels.DraftInput;
+import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import org.springframework.context.ApplicationContext;
@@ -88,6 +92,21 @@ public final class Scenario {
 
     public <T> T bean(Class<T> type) {
         return context.getBean(type);
+    }
+
+    /** The revision of the drafts of a set that its page sends when it is opened now. */
+    public long shownDraftRev(String setCode) {
+        return bean(WorkRuleReadService.class).findSet(setCode).draftRev();
+    }
+
+    /** Saves a draft of a set as the owner whose page shows the drafts as they are now. */
+    public DraftItemView stageDraft(String setCode, DraftInput input) {
+        return bean(WorkRuleDraftService.class).saveDraftAsOwner(setCode, input, shownDraftRev(setCode), TestOwners.OWNER);
+    }
+
+    /** Discards a draft of a set as the owner whose page shows the drafts as they are now. */
+    public void discardDraft(String setCode, String ruleId) {
+        bean(WorkRuleDraftService.class).deleteDraftAsOwner(setCode, ruleId, shownDraftRev(setCode), TestOwners.OWNER);
     }
 
     public Scenario anotherProject() {
