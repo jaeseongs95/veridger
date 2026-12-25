@@ -56,7 +56,7 @@ class TrayNoticeTest {
         StateFolder state = state(home);
         CompletableFuture<Boolean> addressBeforeIcon = new CompletableFuture<>();
         CountDownLatch neverDuringTheTest = new CountDownLatch(1);
-        ResidentLife life = lifeOn(text -> {
+        ResidentLife life = lifeOn(_ -> {
             addressBeforeIcon.complete(Files.exists(state.addressFile()));
             try {
                 neverDuringTheTest.await();
