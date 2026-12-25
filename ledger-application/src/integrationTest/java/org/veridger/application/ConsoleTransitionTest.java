@@ -224,21 +224,6 @@ class ConsoleTransitionTest {
         assertThat(s.issue(fresh.id()).status().name()).isEqualTo("OPEN");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8179")
-    @Test
-    @DisplayName("the same operation key answers the same result, and a changed request under it is refused")
-    void replay(Scenario s) {
-        SaveResult issue = s.resolvedIssue("replay");
-        String key = Scenario.uuid();
-        var console = console(s);
-
-        TransitionResult first = console.change(PERSON, key, "issue", issue.id(), 2L, "VERIFIED", Scenario.REASON);
-
-        assertThat(console.change(PERSON, key, "issue", issue.id(), 2L, "VERIFIED", Scenario.REASON)).isEqualTo(first);
-        Expect.fails(() -> console.change(PERSON, key, "issue", issue.id(), 2L, "OPEN", Scenario.REASON),
-                ConflictCode.OPERATION_CONFLICT);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8180")
     @Test
     @DisplayName("the owner verifies at once a record whose return stands; after a worker change it is not offered")

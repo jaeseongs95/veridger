@@ -20,8 +20,8 @@ import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.application.attachment.SegmentCipher;
 import org.veridger.application.attachment.StorageKeys;
-import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.AttachmentSettings;
+import org.veridger.application.support.EmptiedAttachmentContext;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestTrees;
@@ -31,17 +31,12 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.testing.TestOwners;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-/**
- * and on the check of the attachments. The context is a context of its own (the grace below is not the default), so
- * that the files of these tests are in no other test's folder.
- */
+/** The check of the attachments next to a quarantine that holds the file of a live row, and without its keys. */
 @VeridgerKind("INT")
-@AttachmentContext
-@TestPropertySource(properties = "ledger.attachments.orphan-grace=23h")
+@EmptiedAttachmentContext
 class AttachmentCheckReportTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8013")
@@ -53,7 +48,6 @@ class AttachmentCheckReportTest {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         AttachmentCheck check = s.bean(AttachmentCheck.class);
         AttachmentStore store = s.bean(AttachmentStore.class);
-        store.prepare();
         byte[] body = Uploads.body(300, 7301);
         String live = Uploads.upload(flow, actor, body, 100).attachmentId();
         StorageKey liveKey = Uploads.currentStorage(ctx, live).storageKey();

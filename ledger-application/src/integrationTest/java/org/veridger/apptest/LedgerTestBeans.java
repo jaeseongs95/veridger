@@ -56,6 +56,13 @@ public class LedgerTestBeans {
         return new TestKeyRing();
     }
 
+    /** The key source of the OIDC verifier: no test fetches the keys of an issuer over the network. */
+    @Bean
+    @Primary
+    StubOidcKeys stubOidcKeys() {
+        return new StubOidcKeys();
+    }
+
     /**
      * Signs the plain authors of the service tests with the host key of the context and hands the signed attestation to the real
      * verifier. It is the primary {@link org.veridger.application.gate.AttestationVerifier} of the context; the real one stays a

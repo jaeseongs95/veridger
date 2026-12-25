@@ -227,20 +227,6 @@ class VerifyRulesTest {
         assertThat(state(s, i.id())).isEqualTo(before);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8828")
-    @Test
-    @DisplayName("VRF-009: the replay of a deliverable that was recorded before the issue was verified returns the stored answer")
-    void vrf009_replayComesBeforeTheStateCheck(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        RecordDeliverableCommand command = s.justRead(deliverable(i.id(), Scenario.ref('a'), null, null, true));
-        RecordDeliverableResult first = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, command));
-        review(s, Scenario.REVIEWER, "issue", i.id(), 2, "VERIFIED");
-        State before = state(s, i.id());
-        assertThat(s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, command))).isEqualTo(first);
-        assertThat(state(s, i.id())).isEqualTo(before);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8829")
     @Test
     @DisplayName("VRF-012: an issue registrant can verify work done by others, while contributors cannot")

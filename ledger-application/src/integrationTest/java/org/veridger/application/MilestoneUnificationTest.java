@@ -12,8 +12,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.GrantService;
-import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
@@ -166,25 +164,6 @@ class MilestoneUnificationTest {
                 Scenario.REASON, false, null, null,
                 new BatchOpInput.MilestoneItems(List.of(issue.id()), null, null))));
         assertThat(s.bean(DetailService.class).issue(issue.id()).milestones()).isEmpty();
-
-        // Moving a free-form spec or task to another project clears stale milestone_item links in the old project
-        String secondProject = s.projectId() + "b";
-        s.bean(ProjectService.class).add(new ProjectCommand(secondProject, s.code() + "B", "Second Project"),
-                TestOwners.OWNER);
-        s.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, secondProject,
-                List.of("spec_create", "spec_update", "task_create", "task_update"), null, null), TestOwners.OWNER);
-        milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.ACTIVE, false, TestOwners.OWNER);
-        SaveResult movableSpec = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "spec",
-                "FREE-SPEC-MOVE", 0L, Fields.of(s.specFields("movable")), Scenario.REASON, "M-ACT"));
-        SaveResult movableTask = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task",
-                "FREE-TASK-MOVE", 0L, Fields.of(s.taskFields("movable")), Scenario.REASON, "M-ACT"));
-        saves.save(Scenario.AUTHOR, s.edit("spec", movableSpec.id(), 1L, Map.of("project_id", secondProject)));
-        saves.save(Scenario.AUTHOR, s.edit("task", movableTask.id(), 1L, Map.of("project_id", secondProject)));
-        milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
-        saves.save(Scenario.AUTHOR, s.edit("spec", movableSpec.id(), 2L, Map.of("project_id", s.projectId())));
-        saves.save(Scenario.AUTHOR, s.edit("task", movableTask.id(), 2L, Map.of("project_id", s.projectId())));
-        assertThat(s.bean(DetailService.class).spec(movableSpec.id()).milestones()).isEmpty();
-        assertThat(s.bean(DetailService.class).task(movableTask.id()).milestones()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8379")

@@ -12,6 +12,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -80,6 +81,13 @@ public class McpTestInfrastructure {
         codes.set(new CodeCommand("ISSUE_CATEGORY", "ARC", "구조", "Architecture", null, null, 1, "ACTIVE"), TestOwners.OWNER);
         codes.set(new CodeCommand("ISSUE_CATEGORY", "RETIRED", "폐기", "Retired", null, null, 9, "INACTIVE"), TestOwners.OWNER);
         return new CategoriesSeeded();
+    }
+
+    /** The key source of the OIDC verifier: no test fetches the keys of an issuer over the network. */
+    @Bean
+    @Primary
+    StubOidcKeys stubOidcKeys() {
+        return new StubOidcKeys();
     }
 
     @Bean

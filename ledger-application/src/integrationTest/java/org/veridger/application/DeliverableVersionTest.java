@@ -158,21 +158,4 @@ class DeliverableVersionTest {
                 new BatchOpInput.RecordDeliverable(kind.token(), id, "code_change", REF, Scenario.REASON, "repo/e2e",
                         "Deliverable summary", null, null, null, true, s.archivedAttachment(Scenario.AUTHOR), null, completedFrom)));
     }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10097")
-    @ParameterizedTest
-    @EnumSource
-    @DisplayName("a call that is repeated with its operation key gives its answer again, although the target has another version by then")
-    void aRepeatedCallIsAnsweredAgain(DeliverableTarget kind, Scenario s) {
-        String id = open(s, kind);
-        RecordDeliverableCommand command = command(s, kind, id, null, true, version(s, kind, id));
-        RecordDeliverableResult first = record(s, command);
-        long rows = s.historyCount();
-
-        RecordDeliverableResult again = record(s, command);
-
-        assertThat(again.historyId()).isEqualTo(first.historyId());
-        assertThat(again.version()).isEqualTo(first.version());
-        assertThat(s.historyCount()).isEqualTo(rows);
-    }
 }

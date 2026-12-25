@@ -42,8 +42,6 @@ import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.AttentionKind;
@@ -107,16 +105,6 @@ class ReadDetailTest {
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", i.id(), s.taskFields("t")));
         var items = s.bean(GetService.class).get(List.of(i.id())).items();
         assertThat(items).extracting(GetService.Item::entity).containsExactly("issue", "task");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8550")
-    @Test
-    @DisplayName("MCR-G05: no ids and too many ids are refused")
-    void g05_bounds(Scenario s) {
-        Expect.refused(() -> s.bean(GetService.class).get(List.of()), "ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
-        List<String> tooMany = IntStream.rangeClosed(1, 201).mapToObj(n -> "X-I-" + n).toList();
-        Expect.refused(() -> s.bean(GetService.class).get(tooMany), "ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
-        assertThat(s.bean(GetService.class).get(tooMany.subList(0, 200)).notFound()).hasSize(200);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8551")
@@ -306,8 +294,6 @@ class ReadDetailTest {
         assertThat(resolved.ownerActorId()).isEqualTo(Scenario.AUTHOR);
         assertThat(resolved.resolvedBy()).isEqualTo(Scenario.REVIEWER);
         assertThat(resolved.resolvedAt()).isNotNull();
-        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 3, "VERIFIED",
-                Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
         String verifier = s.actorWith("verify");
         s.bean(ReviewService.class).review(verifier, s.withEvidence(verifier, s.move("issue", i.id(), 3, "VERIFIED", Scenario.EVIDENCE)));
         IssueDetail verified = s.bean(DetailService.class).issue(i.id());

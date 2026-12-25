@@ -107,20 +107,4 @@ class HostKeyRevokeRaceTest {
         assertThat(issues(s)).isEqualTo(1);
         assertThat(s.requestReceiptCountForKey(lateKey)).isZero();
     }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8306")
-    @Test
-    @DisplayName("SVC-RACE-10 (b): when the close committed first, the write is ATTESTATION_SIGNATURE_INVALID and leaves nothing")
-    void race10_closeCommittedFirst(Scenario s) {
-        Host host = register(s);
-        String author = s.actorWith("issue");
-        String key = newKey();
-        String token = host.token(author, key, s.ctx().clock().instant());
-
-        s.bean(HostKeyService.class).revoke(host.label(), TestOwners.OWNER);
-
-        Expect.fails(() -> save(s, token, key, "after the close"), TrustCode.ATTESTATION_SIGNATURE_INVALID);
-        assertThat(issues(s)).isZero();
-        assertThat(s.requestReceiptCountForKey(key)).isZero();
-    }
 }

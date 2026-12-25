@@ -19,6 +19,7 @@ import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.StorageKeys;
+import org.veridger.application.attachment.UploadService;
 import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.BeginFile;
 import org.veridger.application.attachment.UploadCommands.Begun;
@@ -29,6 +30,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.application.support.TestTrees;
 import org.veridger.application.support.Uploads;
+import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -41,7 +43,6 @@ import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -54,25 +55,46 @@ import org.veridger.domain.error.ValidationReason;
  */
 @VeridgerKind("INT")
 @AttachmentContext
-@TestPropertySource(properties = {"ledger.attachments.disk-margin-bytes=1000000GB"})
 class AttachmentDiskMarginTest {
+
+    /** The settings of the fixture with a margin that no disk can keep. */
+    private static AttachmentProperties fullDisk(StoreFixture fixture) {
+        AttachmentProperties current = fixture.properties();
+        return new AttachmentProperties(current.directory(), current.keyDirectory(), Objects.requireNonNull(current.activeKeyId()),
+                current.maxFileBytes(), current.stagingBudgetBytes(), current.attachmentBudgetBytes(), current.maxOpenPerOwner(),
+                DataSize.ofGigabytes(1_000_000), current.uploadTtl(), current.orphanGrace(), current.reaperInterval());
+    }
+
+    private static AttachmentStore fullStore(StoreFixture fixture) {
+        return new AttachmentStore(fullDisk(fixture), fixture.files(), fixture.keys(), fixture.cipher());
+    }
+
+    /** The upload flow of the context over a store whose disk is full. */
+    private static AttachmentFlow fullFlow(Scenario s, StoreFixture fixture) {
+        return new AttachmentFlow(s.bean(UploadService.class), fullStore(fixture), s.bean(AttachmentLocationRepository.class));
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8018")
     @Test
     @DisplayName("ATA-039: a begin with a margin that the disk cannot keep is refused with ARTIFACT_STORAGE_FULL (the three numbers in the details), no row; a caller without an attestation gets the gate's answer, not the disk's")
     void ata039_beginOnAFullDisk(Scenario s) {
         String actor = s.actorWith("issue");
-        AttachmentFlow flow = s.bean(AttachmentFlow.class);
+        StoreFixture fixture = StoreFixture.create();
+        try {
+            AttachmentFlow flow = fullFlow(s, fixture);
 
-        LedgerException full = Expect.failure(() -> flow.begin(actor, Uploads.begin(Uploads.body(600, 51))),
-                ConflictCode.ARTIFACT_STORAGE_FULL);
+            LedgerException full = Expect.failure(() -> flow.begin(actor, Uploads.begin(Uploads.body(600, 51))),
+                    ConflictCode.ARTIFACT_STORAGE_FULL);
 
-        assertThat(full.details()).containsKeys("requestedBytes", "usableBytes", "marginBytes");
-        // 600 plaintext bytes + 32-byte file header + 32-byte chunk overhead = 664 encrypted bytes upper bound
-        assertThat(full.details().get("requestedBytes")).containsExactly("664");
-        assertThat(Long.parseLong(full.details().get("marginBytes").getFirst())).isEqualTo(DataSize.ofGigabytes(1_000_000).toBytes());
-        assertThat(s.uploadStagingCountForOwner(actor)).as("no row").isZero();
-        Expect.fails(() -> flow.begin(null, Uploads.begin(Uploads.body(600, 52))), TrustCode.HOST_ATTESTATION_REQUIRED);
+            assertThat(full.details()).containsKeys("requestedBytes", "usableBytes", "marginBytes");
+            // 600 plaintext bytes + 32-byte file header + 32-byte chunk overhead = 664 encrypted bytes upper bound
+            assertThat(full.details().get("requestedBytes")).containsExactly("664");
+            assertThat(Long.parseLong(full.details().get("marginBytes").getFirst())).isEqualTo(DataSize.ofGigabytes(1_000_000).toBytes());
+            assertThat(s.uploadStagingCountForOwner(actor)).as("no row").isZero();
+            Expect.fails(() -> flow.begin(null, Uploads.begin(Uploads.body(600, 52))), TrustCode.HOST_ATTESTATION_REQUIRED);
+        } finally {
+            fixture.close();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8019")
@@ -80,52 +102,57 @@ class AttachmentDiskMarginTest {
     @DisplayName("on a full disk, an idempotent begin replay succeeds without touching disk, and invalid or over-limit requests fail VALIDATION_FAILED/ARTIFACT_LIMIT without creating the attachment directory")
     void lowDiskIdempotentReplayAndInvalidOrOverLimitBegin(Scenario s) {
         String actor = s.actorWith("issue");
-        AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        AttachmentProperties properties = s.bean(AttachmentProperties.class);
-        Path dir = properties.directory();
-        TestTrees.delete(dir);
-        assertThat(dir).doesNotExist();
+        StoreFixture fixture = StoreFixture.create();
+        try {
+            AttachmentFlow flow = fullFlow(s, fixture);
+            AttachmentProperties properties = fixture.properties();
+            Path dir = properties.directory();
+            TestTrees.delete(dir);
+            assertThat(dir).doesNotExist();
 
-        // 1) Invalid begin fails VALIDATION_FAILED without touching disk or creating directory
-        Expect.refused(() -> flow.begin(actor, new Begin(" ", List.of(), null)), "operationKey", ValidationReason.REQUIRED);
-        assertThat(dir).as("invalid begin must not create attachment directory").doesNotExist();
+            // 1) Invalid begin fails VALIDATION_FAILED without touching disk or creating directory
+            Expect.refused(() -> flow.begin(actor, new Begin(" ", List.of(), null)), "operationKey", ValidationReason.REQUIRED);
+            assertThat(dir).as("invalid begin must not create attachment directory").doesNotExist();
 
-        // 2) Over-limit (100 GB > max-file-bytes) fails ARTIFACT_LIMIT without touching disk or creating directory
-        Begin huge = new Begin("margin-huge-" + Scenario.uuid(),
-                List.of(new BeginFile("huge.bin", "application/octet-stream", 100_000_000_000L, "a".repeat(64))), null);
-        Expect.fails(() -> flow.begin(actor, huge), ConflictCode.ARTIFACT_LIMIT);
-        assertThat(dir).as("over-limit begin must not create attachment directory").doesNotExist();
+            // 2) Over-limit (100 GB > max-file-bytes) fails ARTIFACT_LIMIT without touching disk or creating directory
+            Begin huge = new Begin("margin-huge-" + Scenario.uuid(),
+                    List.of(new BeginFile("huge.bin", "application/octet-stream", 100_000_000_000L, "a".repeat(64))), null);
+            Expect.fails(() -> flow.begin(actor, huge), ConflictCode.ARTIFACT_LIMIT);
+            assertThat(dir).as("over-limit begin must not create attachment directory").doesNotExist();
 
-        // 3) Existing begun bundle replays idempotently on a full disk instead of failing ARTIFACT_STORAGE_FULL
-        String opKey = "margin-replay-" + Scenario.uuid();
-        byte[] body = Uploads.body(512, 55);
-        Begin replayCmd = Uploads.begin(opKey, body);
-        BeginFile declared = Objects.requireNonNull(Objects.requireNonNull(replayCmd.files()).getFirst());
-        String attachmentId = UUID.randomUUID().toString();
-        String uploadId = UUID.randomUUID().toString();
-        Instant now = s.bean(Clock.class).instant().truncatedTo(ChronoUnit.MILLIS);
-        Instant expiresAt = now.plus(properties.uploadTtl());
-        s.ctx().tx(() -> {
-            s.bean(UploadStagingRepository.class).insert(new UploadStaging(
-                    uploadId, attachmentId, 0, AuthorId.of(actor), opKey,
-                    Objects.requireNonNull(declared.fileName()), Objects.requireNonNull(declared.mediaType()),
-                    declared.size(), Sha256.of(declared.sha256()), 0L, 0L, 0L, null, s.bean(StorageKeys.class).next(),
-                    Objects.requireNonNull(properties.activeKeyId()), UploadState.STAGING, expiresAt, now, now));
-            return Boolean.TRUE;
-        });
+            // 3) Existing begun bundle replays idempotently on a full disk instead of failing ARTIFACT_STORAGE_FULL
+            String opKey = "margin-replay-" + Scenario.uuid();
+            byte[] body = Uploads.body(512, 55);
+            Begin replayCmd = Uploads.begin(opKey, body);
+            BeginFile declared = Objects.requireNonNull(Objects.requireNonNull(replayCmd.files()).getFirst());
+            String attachmentId = UUID.randomUUID().toString();
+            String uploadId = UUID.randomUUID().toString();
+            Instant now = s.bean(Clock.class).instant().truncatedTo(ChronoUnit.MILLIS);
+            Instant expiresAt = now.plus(properties.uploadTtl());
+            s.ctx().tx(() -> {
+                s.bean(UploadStagingRepository.class).insert(new UploadStaging(
+                        uploadId, attachmentId, 0, AuthorId.of(actor), opKey,
+                        Objects.requireNonNull(declared.fileName()), Objects.requireNonNull(declared.mediaType()),
+                        declared.size(), Sha256.of(declared.sha256()), 0L, 0L, 0L, null, s.bean(StorageKeys.class).next(),
+                        Objects.requireNonNull(properties.activeKeyId()), UploadState.STAGING, expiresAt, now, now));
+                return Boolean.TRUE;
+            });
 
-        Begun replayed = flow.begin(actor, replayCmd);
-        assertThat(replayed.attachmentId()).isEqualTo(attachmentId);
-        assertThat(replayed.files()).singleElement().satisfies(f -> {
-            assertThat(f.seq()).isZero();
-            assertThat(f.uploadId()).isEqualTo(uploadId);
-        });
-        assertThat(dir).as("idempotent replay must not create attachment directory").doesNotExist();
+            Begun replayed = flow.begin(actor, replayCmd);
+            assertThat(replayed.attachmentId()).isEqualTo(attachmentId);
+            assertThat(replayed.files()).singleElement().satisfies(f -> {
+                assertThat(f.seq()).isZero();
+                assertThat(f.uploadId()).isEqualTo(uploadId);
+            });
+            assertThat(dir).as("idempotent replay must not create attachment directory").doesNotExist();
 
-        // 4) Conflicting payload for the same operationKey fails ARTIFACT_OPERATION_CONFLICT without touching disk
-        Expect.fails(() -> flow.begin(actor, Uploads.begin(opKey, Uploads.body(256, 56))),
-                ConflictCode.ARTIFACT_OPERATION_CONFLICT);
-        assertThat(dir).as("conflicting replay must not create attachment directory").doesNotExist();
+            // 4) Conflicting payload for the same operationKey fails ARTIFACT_OPERATION_CONFLICT without touching disk
+            Expect.fails(() -> flow.begin(actor, Uploads.begin(opKey, Uploads.body(256, 56))),
+                    ConflictCode.ARTIFACT_OPERATION_CONFLICT);
+            assertThat(dir).as("conflicting replay must not create attachment directory").doesNotExist();
+        } finally {
+            fixture.close();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8020")
@@ -134,12 +161,7 @@ class AttachmentDiskMarginTest {
     void ata039_chunkOnAFullDisk() throws Exception {
         StoreFixture fixture = StoreFixture.create();
         try {
-            AttachmentProperties current = fixture.properties();
-            AttachmentProperties full = new AttachmentProperties(current.directory(), current.keyDirectory(),
-                    Objects.requireNonNull(current.activeKeyId()), current.maxFileBytes(), current.stagingBudgetBytes(), current.attachmentBudgetBytes(),
-                    current.maxOpenPerOwner(), DataSize.ofGigabytes(1_000_000), current.uploadTtl(), current.orphanGrace(),
-                    current.reaperInterval());
-            AttachmentStore refusing = new AttachmentStore(full, fixture.files(), fixture.keys(), fixture.cipher());
+            AttachmentStore refusing = fullStore(fixture);
             StorageKey key = fixture.storageKeys().next();
             byte[] chunk = Uploads.body(300, 53);
 

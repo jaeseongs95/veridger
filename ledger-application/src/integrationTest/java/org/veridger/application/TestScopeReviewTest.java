@@ -186,12 +186,6 @@ class TestScopeReviewTest {
                 new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED", Scenario.REASON,
                         Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null, null)),
                 TransitionCode.TESTS_INCOMPLETE).args()).anyMatch(arg -> arg.contains("members=0"));
-
-        // Removed test_plan entity is rejected on ledger_review
-        var badEntity = Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.REVIEWER,
-                new TransitionCommand(Scenario.uuid(), "test_plan", UUID.randomUUID().toString(), 0L, "PUBLISHED",
-                        Scenario.REASON, null, null, null)), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(badEntity).reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7404")

@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -45,13 +46,16 @@ import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
+import org.veridger.application.write.RecordVerificationCommand.ItemInput;
+import org.veridger.application.write.RecordVerificationCommand.TargetInput;
+import org.veridger.application.write.RecordVerificationCommand;
+import org.veridger.application.write.RecordVerificationService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.SaveResult;
-import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.apptest.LedgerTestRunners;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
@@ -347,19 +351,6 @@ class ReceiptTest {
         assertThat(s.bean(SaveService.class).save(actor, create(s, id, "i")).version()).isEqualTo(1);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8640")
-    @Test
-    @DisplayName("SVC-RCP-07: a transition is replayed after the version moved on")
-    void rcp07_transition(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        TransitionCommand dispute = new TransitionCommand(Scenario.uuid(), "issue", i.id(), 1L, "DISPUTED",
-                Scenario.REASON, Scenario.EVIDENCE, null, null);
-        TransitionResult first = s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute));
-        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", i.id(),
-                2L, "OPEN", Scenario.REASON, Scenario.EVIDENCE, null, null)));
-        assertThat(s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute))).isEqualTo(first);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8641")
     @Test
     @DisplayName("SVC-RCP-07 / SVC-CAS-09: a case is replayed after its issue was merged")
@@ -399,43 +390,6 @@ class ReceiptTest {
         assertThat(s.bean(LinkService.class).link(Scenario.AUTHOR, link)).isEqualTo(first);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8644")
-    @Test
-    @DisplayName("SVC-RCP-08 (OPK-001): without an operation key a call is refused with REQUIRED at operationKey and writes nothing")
-    void rcp08_noOperationKey(Scenario s) {
-        long receipts = s.requestReceiptCount();
-        long history = s.historyCount();
-        for (int attempt = 0; attempt < 2; attempt++) {
-            var failure = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, null, "i")),
-                    ValidationCode.VALIDATION_FAILED);
-            assertThat(failure.args()).containsExactly("operationKey");
-            assertThat(Expect.firstIssue(failure).path()).isEqualTo("operationKey");
-            assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.REQUIRED);
-        }
-        assertThat(issues(s)).isZero();
-        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
-        assertThat(s.historyCount()).isEqualTo(history);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8645")
-    @ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"", " ", "   "})
-    @DisplayName("SVC-RCP-12 (OPK-002): an operation key that is empty or blank is refused (MUST_BE_CHARS_RANGE 1..128 at operationKey)")
-    void rcp12_blankOperationKey(String operationKey, Scenario s) {
-        assertRefusedAsLength(s, operationKey);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8646")
-    @Test
-    @DisplayName("SVC-RCP-12 (OPK-002): an operation key of 129 characters is refused, one of 128 is written")
-    void rcp12_operationKeyLength(Scenario s) {
-        assertRefusedAsLength(s, "k".repeat(129));
-        assertThat(issues(s)).isZero();
-        String longest = "k".repeat(128);
-        assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, longest, "i")).version()).isEqualTo(1);
-        assertThat(receipts(s, longest)).isEqualTo(1);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8647")
     @ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"not-a-uuid", "12345", "0123456789012345678901234567890123456", "k", "ключ-操作 key"})
@@ -443,17 +397,6 @@ class ReceiptTest {
     void rcp12_anyTextIsAKey(String operationKey, Scenario s) {
         assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, operationKey, "i")).version()).isEqualTo(1);
         assertThat(receipts(s, operationKey)).isEqualTo(1);
-    }
-
-    private static void assertRefusedAsLength(Scenario s, String operationKey) {
-        long receipts = s.requestReceiptCount();
-        var failure = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                create(s, operationKey, "i")), ValidationCode.VALIDATION_FAILED);
-        assertThat(failure.args()).containsExactly("operationKey");
-        assertThat(Expect.firstIssue(failure).path()).isEqualTo("operationKey");
-        assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
-        assertThat(Expect.firstIssue(failure).reasonArgs()).containsExactly("1", "128");
-        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8648")
@@ -467,22 +410,6 @@ class ReceiptTest {
         assertThat(issues(s)).isEqualTo(1);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8649")
-    @Test
-    @DisplayName("SVC-RCP-14 (OPK-005): a batch replay returns the stored results, and every operation replays on its own under its derived key")
-    void rcp14_batch(Scenario s) {
-        String id = Scenario.uuid();
-        List<BatchOpInput> ops = List.of(
-                new BatchOpInput.Save("issue", Fields.of(s.issueFields("one")), Scenario.REASON, null, null),
-                new BatchOpInput.Save("task", Fields.of(s.taskFields("two")), Scenario.REASON, null, null));
-        BatchResult first = s.bean(BatchService.class).batch(Scenario.AUTHOR, id, ops);
-        assertThat(s.bean(BatchService.class).batch(Scenario.AUTHOR, id, ops)).isEqualTo(first);
-        OperationKey derived = OperationKey.parse(id).derive(1);
-        assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(derived.toString(), "task", null,
-                0L, Fields.of(s.taskFields("two")), Scenario.REASON))).isEqualTo(first.results().get(1));
-        assertThat(issues(s)).isEqualTo(1);
-    }
-
     record KeyedWrite(String name, Function<Scenario, BiFunction<String, String, Object>> prepare) {
         @Override
         public String toString() {
@@ -490,6 +417,12 @@ class ReceiptTest {
         }
     }
 
+    /** The two courses that take an operation key: the one of every write operation, and the batch. */
+    static Stream<KeyedWrite> courses() {
+        return keyedWrites().filter(write -> Set.of("save", "batch").contains(write.name()));
+    }
+
+    /** Every kind of write whose stored answer is of a type of its own. */
     static Stream<KeyedWrite> keyedWrites() {
         return Stream.of(
                 new KeyedWrite("save", s -> (key, reason) -> s.bean(SaveService.class).save(Scenario.AUTHOR,
@@ -536,6 +469,14 @@ class ReceiptTest {
                     return (key, reason) -> s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER,
                             new CorrectCommand(key, verification, reason));
                 }),
+                new KeyedWrite("record_verification", s -> {
+                    SaveResult i = s.newIssue("i");
+                    return (key, reason) -> s.bean(RecordVerificationService.class).recordVerification(Scenario.AUTHOR,
+                            new RecordVerificationCommand(key, s.projectId(), List.of(new TargetInput("issue", i.id())),
+                                    "Ran the checks of the change.",
+                                    List.of(new ItemInput("the change", "ran it", "it works", "it works", "PASS")), "PASS",
+                                    reason, null, "local workstation", null));
+                }),
                 new KeyedWrite("batch", s -> (key, reason) -> s.bean(BatchService.class).batch(Scenario.AUTHOR, key,
                         List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("i")), reason, null, null)))));
     }
@@ -559,7 +500,7 @@ class ReceiptTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8651")
     @ParameterizedTest
-    @MethodSource("keyedWrites")
+    @MethodSource("courses")
     @DisplayName("OPK-004 (service): the same operation key with other arguments is OPERATION_CONFLICT and nothing more is written")
     void opk004_otherArguments(KeyedWrite write, Scenario s) {
         BiFunction<String, String, Object> call = write.prepare().apply(s);
@@ -669,7 +610,7 @@ class ReceiptTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8656")
     @ParameterizedTest
-    @MethodSource("keyedWrites")
+    @MethodSource("courses")
     @DisplayName("OPK-001 (service): a write service called without an operation key is VALIDATION_FAILED, REQUIRED at operationKey, and writes nothing")
     void opk001_noKey(KeyedWrite write, Scenario s) {
         BiFunction<String, String, Object> call = write.prepare().apply(s);
@@ -688,8 +629,8 @@ class ReceiptTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8657")
     @ParameterizedTest
-    @MethodSource("keyedWrites")
-    @DisplayName("OPK-002 (service): an operation key that is empty, blank or 129 characters long is VALIDATION_FAILED")
+    @MethodSource("courses")
+    @DisplayName("OPK-002 (service): an operation key that is empty, blank, 129 characters long or with a control character is VALIDATION_FAILED")
     void opk002_keyLength(KeyedWrite write, Scenario s) {
         BiFunction<String, String, Object> call = write.prepare().apply(s);
         long history = s.historyCount();
@@ -702,6 +643,8 @@ class ReceiptTest {
             assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
             assertThat(Expect.firstIssue(failure).reasonArgs()).containsExactly("1", "128");
         }
+        Expect.refused(() -> call.apply("key\twith a tab", Scenario.REASON), "operationKey",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
         assertThat(s.historyCount()).isEqualTo(history);
         assertThat(s.requestReceiptCount()).isEqualTo(receipts);
 

@@ -2,6 +2,7 @@
 
 package org.veridger.application.oauth;
 
+import java.security.SecureRandom;
 import org.veridger.database.repository.OAuthSettingRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.repository.OwnerAuditQueryRepository;
@@ -53,7 +54,8 @@ class OAuthManualRequestTest {
     private final OAuthClientRepository clients = mock(OAuthClientRepository.class);
     private final LedgerJson json = mock(LedgerJson.class);
     private final OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-    private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), json, audit, Clock.systemUTC(), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
+    private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), json, audit, Clock.systemUTC(), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class),
+                new SecureRandom());
 
     private void refused(@Nullable ManualClientCommand command, String path, ValidationReason reason) {
         assertThatThrownBy(() -> service.registerManualClient(command, OWNER))

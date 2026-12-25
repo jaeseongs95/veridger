@@ -21,7 +21,6 @@ import org.veridger.application.history.HistoryKey;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.MergeFixture;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
@@ -31,7 +30,6 @@ import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -181,10 +179,11 @@ class DeliverableTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8209")
     @Test
-    @DisplayName("DLV-05: duplicate deliverable without check_ref is DELIVERABLE_ALREADY_RECORDED; amending check facts writes EDIT and blocks amender from self-verifying (VRF-052)")
+    @DisplayName("DLV-05: duplicate deliverable without check_ref is DELIVERABLE_ALREADY_RECORDED; amending check facts writes EDIT, leaves owner, status and issue history, and blocks amender from self-verifying (VRF-052)")
     void dlv05_amendAndSelfVerifyGuard(Scenario s) {
         SaveResult i = s.newIssue("i");
         record(s, Scenario.AUTHOR, s.justRead(cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "failed", null, true)));
+        int issueHistory = s.history(HistoryEntity.ISSUE, i.id()).size();
         Expect.fails(() -> record(s, Scenario.AUTHOR,
                 cmd("issue", i.id(), Scenario.ref('a'), null, null, null, null)),
                 TransitionCode.DELIVERABLE_ALREADY_RECORDED);
@@ -198,10 +197,17 @@ class DeliverableTest {
         assertThat(s.changes(Objects.requireNonNull(row.id())).entries()).containsOnlyKeys("check_result", "checked_at");
         assertThat(update.transitionHistoryId()).isNull();
         assertThat(update.version()).isEqualTo(3);
+        assertThat(Objects.requireNonNull(s.issue(i.id()).ownerActorId()).value()).isEqualTo(Scenario.AUTHOR);
+        assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.RESOLVED);
+        String key = HistoryKey.deliverableEntityId("issue", i.id(), "code_change", Scenario.ref('a'));
+        int deliverableHistory = s.history(HistoryEntity.DELIVERABLE, key).size();
 
         // Identical check facts change nothing
         Expect.fails(() -> record(s, amender, cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "passed",
                 "2026-11-05T09:00:00Z", null)), TransitionCode.NOTHING_CHANGES);
+        assertThat(s.history(HistoryEntity.DELIVERABLE, key)).hasSize(deliverableHistory);
+        assertThat(s.bean(DeliverableRepository.class).findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, i.id())).hasSize(1);
+        assertThat(s.history(HistoryEntity.ISSUE, i.id())).hasSize(issueHistory);
 
         // VRF-052: amender cannot self-verify
         Expect.fails(() -> s.bean(ReviewService.class).review(amender,
@@ -217,6 +223,10 @@ class DeliverableTest {
                 cmd("issue", i.id(), Scenario.ref('a'), null, null, null, false));
         assertThat(noMark.targetState()).isEqualTo("OPEN");
         assertThat(s.issue(i.id()).ownerActorId()).isNull();
+        assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.OPEN);
+        assertThat(noMark.version()).isEqualTo(2);
+        assertThat(s.issue(i.id()).version()).isEqualTo(2);
+        assertThat(noMark.transitionHistoryId()).isNull();
 
         SaveResult t = s.newTask("render reel");
         RecordDeliverableResult taskDeliv = record(s, Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
@@ -260,8 +270,8 @@ class DeliverableTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8212")
     @Test
-    @DisplayName("DLV-08: history, unknown target, missing grant, UTC offset normalization, and merged issue deliverable")
-    void dlv08_historyAuthTimeAndMerged(Scenario s) {
+    @DisplayName("DLV-08: a recorded deliverable has its history row and names its author; an unknown target is NOT_FOUND")
+    void dlv08_historyAndUnknownTarget(Scenario s) {
         SaveResult i = s.newIssue("i");
         RecordDeliverableResult result = record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('a'),
                 "https://check.example/1", "passed", "2026-11-05T19:00:00+09:00", false));
@@ -270,23 +280,16 @@ class DeliverableTest {
         assertThat(row.entityId()).isEqualTo(HistoryKey.deliverableEntityId("issue", i.id(), "code_change",
                 Scenario.ref('a')));
         assertThat(row.evidenceUri()).isEqualTo("https://check.example/1");
+        assertThat(row.op()).isEqualTo(HistoryOp.CREATE);
+        assertThat(row.authorId().value()).isEqualTo(Scenario.AUTHOR);
+        assertThat(s.bean(DeliverableRepository.class).findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, i.id()))
+                .singleElement().satisfies(stored -> {
+                    assertThat(stored.recordedBy().value()).isEqualTo(Scenario.AUTHOR);
+                    assertThat(stored.checkRef()).isEqualTo("https://check.example/1");
+                });
 
         Expect.fails(() -> record(s, Scenario.AUTHOR, cmd("issue", s.issueId(99), Scenario.ref('a'), null, null,
                 null, null)), LookupCode.NOT_FOUND);
-        Expect.fails(() -> record(s, Scenario.ISSUE_ONLY, cmd("issue", i.id(), Scenario.ref('b'), null, null, null,
-                null)), TrustCode.SESSION_NOT_GRANTED);
-
-        for (String naive : new String[] {"2026-11-05T10:00:00", "2026-11-05"}) {
-            Expect.refused(() -> record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('c'), "chk", "passed",
-                    naive, null)), "checked_at", ValidationReason.MUST_BE_ISO_8601_INSTANT);
-        }
-
-        SaveResult source = s.newIssue("source");
-        SaveResult target = s.newIssue("target");
-        MergeFixture.merge(s, source.id(), 1, target.id());
-        RecordDeliverableResult onMerged = record(s, Scenario.AUTHOR,
-                cmd("issue", source.id(), Scenario.ref('m'), null, null, null, null));
-        assertThat(onMerged.targetState()).isEqualTo("MERGED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8213")

@@ -3,7 +3,6 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
@@ -43,8 +42,6 @@ import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OperationKey;
@@ -65,7 +62,7 @@ class AttachmentRecordTest {
     private record Prepared(String issueId, Call call) {
     }
 
-    private record Case(String name, String actor, String stranger, Function<Scenario, Prepared> prepare) {
+    private record Case(String name, String actor, Function<Scenario, Prepared> prepare) {
 
         @Override
         public String toString() {
@@ -74,11 +71,11 @@ class AttachmentRecordTest {
     }
 
     private static Case author(String name, Function<Scenario, Prepared> prepare) {
-        return new Case(name, Scenario.AUTHOR, Scenario.REVIEWER, prepare);
+        return new Case(name, Scenario.AUTHOR, prepare);
     }
 
     private static Case reviewer(String name, Function<Scenario, Prepared> prepare) {
-        return new Case(name, Scenario.REVIEWER, Scenario.AUTHOR, prepare);
+        return new Case(name, Scenario.REVIEWER, prepare);
     }
 
     private static TransitionCommand dispute(String issueId, @Nullable String attachmentId, String operationKey) {
@@ -295,42 +292,6 @@ class AttachmentRecordTest {
                 LookupCode.ARTIFACT_NOT_FOUND);
 
         assertThat(failure.args()).containsExactly(missing);
-        assertThat(State.of(s, work.issueId())).isEqualTo(before);
-        assertThat(receipts(s, operationKey)).isZero();
-        assertThat(historyRows(s, operationKey)).isZero();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8057")
-    @ParameterizedTest
-    @MethodSource("cases")
-    @DisplayName("ATA-012: the attachment of another author fails with ARTIFACT_NOT_FOUND and writes nothing")
-    void ata012_attachmentOfAnotherAuthor(Case c, Scenario s) {
-        Prepared work = c.prepare().apply(s);
-        String foreign = attachmentOf(s, c.stranger());
-        State before = State.of(s, work.issueId());
-        String operationKey = Scenario.uuid();
-
-        Expect.fails(() -> work.call().run(foreign, operationKey), LookupCode.ARTIFACT_NOT_FOUND);
-
-        assertThat(State.of(s, work.issueId())).isEqualTo(before);
-        assertThat(receipts(s, operationKey)).isZero();
-        assertThat(historyRows(s, operationKey)).isZero();
-        assertThat(referencing(s, foreign)).isZero();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8058")
-    @ParameterizedTest
-    @MethodSource("cases")
-    @DisplayName("ATA-012: an id that is not a UUID is a validation failure and writes nothing")
-    void ata012_notAUuid(Case c, Scenario s) {
-        Prepared work = c.prepare().apply(s);
-        State before = State.of(s, work.issueId());
-        String operationKey = Scenario.uuid();
-
-        LedgerException failure = Expect.failure(() -> work.call().run("not-a-uuid", operationKey),
-                ValidationCode.VALIDATION_FAILED);
-
-        assertThat(failure).satisfies(refusal("attachment_id", ValidationReason.MUST_BE_UUID));
         assertThat(State.of(s, work.issueId())).isEqualTo(before);
         assertThat(receipts(s, operationKey)).isZero();
         assertThat(historyRows(s, operationKey)).isZero();

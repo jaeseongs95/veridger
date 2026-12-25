@@ -2,6 +2,7 @@
 
 package org.veridger.application.oauth;
 
+import java.security.SecureRandom;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.database.repository.OAuthSettingRepository;
@@ -53,7 +54,8 @@ class OAuthDynamicRequestTest {
         return settings;
     }
 
-    private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), mock(LedgerJson.class), audit, Clock.systemUTC(), settingsOn(), mock(OwnerAuditQueryRepository.class));
+    private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), mock(LedgerJson.class), audit, Clock.systemUTC(), settingsOn(), mock(OwnerAuditQueryRepository.class),
+                new SecureRandom());
 
     private static DcrRequest request(@Nullable String name, @Nullable List<@Nullable String> redirects,
             @Nullable List<@Nullable String> grants, @Nullable List<@Nullable String> responses,

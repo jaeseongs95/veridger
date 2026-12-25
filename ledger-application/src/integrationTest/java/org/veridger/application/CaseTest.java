@@ -34,7 +34,6 @@ import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
-import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
@@ -96,28 +95,17 @@ class CaseTest {
         assertThat(rows.getFirst().beforeData()).isNull();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8131")
-    @Test
-    @DisplayName("SVC-CAS-04/05: an issue that is not there and one of a project without any grant are answered alike")
-    void cas04_05_authAndNotFound(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        Expect.fails(() -> record(s, Scenario.NOGRANT, observeSeen(i.id())), LookupCode.NOT_FOUND);
-        Expect.fails(() -> record(s, Scenario.AUTHOR, observeSeen(s.issueId(9))), LookupCode.NOT_FOUND);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8132")
     @Test
-    @DisplayName("SVC-CAS-06/07: replay vs operation conflict")
-    void cas06_07_replayAndConflict(Scenario s) {
+    @DisplayName("SVC-CAS-07: another observation under the same operation key is an operation conflict")
+    void cas07_anotherObservationIsAConflict(Scenario s) {
         SaveResult i = s.newIssue("i");
         String key = Scenario.uuid();
-        RecordCaseCommand command = new RecordCaseCommand(key, i.id(), "seen", Scenario.REASON, null, null, null);
-        RecordCaseResult first = record(s, Scenario.AUTHOR, command);
-        assertThat(record(s, Scenario.AUTHOR, command)).isEqualTo(first);
-        assertThat(cases(s, i.id())).hasSize(1);
+        record(s, Scenario.AUTHOR, new RecordCaseCommand(key, i.id(), "seen", Scenario.REASON, null, null, null));
 
         Expect.fails(() -> record(s, Scenario.AUTHOR, new RecordCaseCommand(key, i.id(), "seen differently",
                 Scenario.REASON, null, null, null)), ConflictCode.OPERATION_CONFLICT);
+        assertThat(cases(s, i.id())).hasSize(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8133")

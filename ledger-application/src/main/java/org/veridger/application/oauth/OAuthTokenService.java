@@ -20,8 +20,10 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.oauth.OAuthAccessTokenCodec.AccessTokenClaims;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
 import org.veridger.database.repository.OAuthClientRepository;
@@ -122,7 +124,8 @@ public class OAuthTokenService {
     private final OAuthTokenRepository tokens;
     private final OAuthAccessTokenCodec codec;
     private final Clock clock;
-    private final SecureRandom random = new SecureRandom();
+    @Qualifier(LedgerIdConfiguration.RANDOM)
+    private final SecureRandom random;
 
     /** Handles both {@code authorization_code} and {@code refresh_token} grants on {@code POST /oauth/token}. */
     public TokenOutcome exchange(@Nullable TokenRequest request) {

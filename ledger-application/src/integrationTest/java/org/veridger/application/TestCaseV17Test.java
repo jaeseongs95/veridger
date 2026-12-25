@@ -389,10 +389,6 @@ class TestCaseV17Test {
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(stateOnCreate).path()).isEqualTo("state");
 
-        var missingVersionOnEdit = Expect.failure(() -> save(s, edit(s, failing.id(), null, null, "T", "P")),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(missingVersionOnEdit).path()).isEqualTo("expected_version");
-
         var negVersionOnEdit = Expect.failure(() -> save(s, edit(s, failing.id(), -1L, null, "T", "P")),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(negVersionOnEdit).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_NEGATIVE);

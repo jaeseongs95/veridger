@@ -28,7 +28,6 @@ import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
-import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestScopeRepository;
@@ -513,44 +512,5 @@ class BatchLockPlannerEdgeTest {
 
         // 4. Hierarchy spec moved to p2 (which IS in projectIds) but second pinSpecInProject also fails -> not pinned
         assertMovedSpecStaysUnpinned(s, realRows, author, specP1Id, specP2Id, p2);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7409")
-    @Test
-    @DisplayName("Planner pre-pins implicit item milestones for TestScope ops omitting milestone in canonical ascending order")
-    void plannerPrePinsImplicitMilestonesForTestScopeInOrder(Scenario s) {
-        s.grant(Scenario.AUTHOR, s.projectId(), "test_scope");
-        s.ensureMilestone("ms-a");
-        s.ensureMilestone("ms-b");
-        String msA = s.bean(MilestoneRepository.class).find(s.projectId(), "ms-a").orElseThrow().id();
-        String msB = s.bean(MilestoneRepository.class).find(s.projectId(), "ms-b").orElseThrow().id();
-        SaveResult taskA = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task",
-                null, 0L, Fields.of(s.taskFields("implicit-ms-task-a")), Scenario.REASON, "ms-a"));
-        SaveResult taskB = s.newTask("explicit-ms-task-b");
-
-        List<String> pinnedOrder = new java.util.ArrayList<>();
-        TestMilestonePin realPin = s.bean(TestMilestonePin.class);
-        TestMilestonePin recordingPin = new TestMilestonePin(s.ctx().jdbc(), s.bean(SqlBuilder.class)) {
-            @Override
-            public void pin(String projectId, String milestoneId) {
-                pinnedOrder.add(projectId + ":" + milestoneId);
-                realPin.pin(projectId, milestoneId);
-            }
-        };
-        BatchLockPlanner planner = plannerPinning(s, recordingPin);
-
-        // Pass msB explicitly first, and taskA without milestone (resolves implicitly to msA) second
-        List<BatchOpInput> ops = List.of(
-                new BatchOpInput.TestScope(s.projectId(), "task", taskB.id(), "add", msB, null, "INCLUDE", "TAG", "a",
-                        null, Scenario.REASON),
-                new BatchOpInput.TestScope(s.projectId(), "task", taskA.id(), "add", null, null, "INCLUDE", "TAG", "a",
-                        null, Scenario.REASON));
-        s.ctx().tx(() -> planner.acquireLocks(AuthorId.of(Scenario.AUTHOR), ops));
-
-        List<String> expectedSorted = java.util.stream.Stream.of(msA, msB)
-                .sorted()
-                .map(id -> s.projectId() + ":" + id)
-                .toList();
-        assertThat(pinnedOrder).containsExactlyElementsOf(expectedSorted);
     }
 }

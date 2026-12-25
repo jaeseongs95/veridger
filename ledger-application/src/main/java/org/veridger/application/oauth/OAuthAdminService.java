@@ -16,8 +16,10 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.admin.Shown;
 import org.veridger.application.json.LedgerJson;
@@ -131,7 +133,8 @@ public class OAuthAdminService {
     private final Clock clock;
     private final OAuthSettingRepository settings;
     private final OwnerAuditQueryRepository auditQuery;
-    private final SecureRandom random = new SecureRandom();
+    @Qualifier(LedgerIdConfiguration.RANDOM)
+    private final SecureRandom random;
 
     /**
      * Registers a client through RFC 7591 Dynamic Client Registration, if fewer than {@code registrationLimit}

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -372,7 +373,7 @@ class CiServicesAndScreensBoundaryTest {
         IdAllocator ids = mock(IdAllocator.class);
         when(ids.next(Counter.OWNER_AUDIT)).thenReturn(1L, 2L, 3L, 4L);
         OwnerAuditWriter audit = new OwnerAuditWriter(auditRepo, ids, FIXED_CLOCK);
-        CiTokenService service = new CiTokenService(tokens, projects, milestones, audit, FIXED_CLOCK);
+        CiTokenService service = new CiTokenService(tokens, projects, milestones, audit, FIXED_CLOCK, new SecureRandom());
 
         assertThatThrownBy(() -> service.issue(null, ACTOR)).satisfies(refusal("ci_token", ValidationReason.REQUIRED));
         when(projects.existsById(ProjectId.of("MISSING"))).thenReturn(false);
@@ -468,7 +469,7 @@ class CiServicesAndScreensBoundaryTest {
         CiExchangeTokenRepository exchanges = mock(CiExchangeTokenRepository.class);
         TestClock clock = new TestClock(NOW);
         CiOidcExchangeSteps steps = new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges);
-        CiOidcExchangeService service = new CiOidcExchangeService(steps, verifier, clock);
+        CiOidcExchangeService service = new CiOidcExchangeService(steps, verifier, clock, new SecureRandom());
 
         // Blank projectId, bad JWT, blank issuer, empty candidates
         assertThatThrownBy(() -> service.exchange(null, "jwt", null))

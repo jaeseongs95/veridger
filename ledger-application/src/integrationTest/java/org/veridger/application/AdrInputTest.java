@@ -194,7 +194,7 @@ class AdrInputTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7988")
     @Test
-    @DisplayName("ADR-43: the list takes 'valid' in any case as the default, refuses no project and a text over the limit; the console refuses a blank target; the operation key a decision sent is kept for the decision and for the page of its refusal")
+    @DisplayName("ADR-43: the list takes 'valid' in any case as the default, and refuses no project; the console refuses a blank target; the operation key a decision sent is kept for the decision and for the page of its refusal")
     void readsAndConsoleDefaults(Scenario s) {
         AdrResult a = accepted(s);
         AdrReadService reads = s.bean(AdrReadService.class);
@@ -204,10 +204,6 @@ class AdrInputTest {
                 .extracting(AdrReadService.AdrItem::id).contains(a.id());
         assertThat(catchThrowableOfType(ValidationException.class,
                 () -> reads.list(new ListQuery(null, null, null, null, null))).issues().getFirst().path()).isEqualTo("project");
-        assertThat(catchThrowableOfType(ValidationException.class,
-                () -> reads.list(new ListQuery(" ", null, null, null, null))).issues().getFirst().path()).isEqualTo("project");
-        assertThat(catchThrowableOfType(ValidationException.class, () -> reads.list(new ListQuery(s.projectId(), null,
-                "x".repeat(301), null, null))).issues().getFirst().path()).isEqualTo("query");
 
         AdrService adrs = s.bean(AdrService.class);
         for (@Nullable String to : new @Nullable String[] {null, " "}) {

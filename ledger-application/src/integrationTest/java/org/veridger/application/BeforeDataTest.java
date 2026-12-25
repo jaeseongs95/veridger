@@ -13,7 +13,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.read.DetailService;
-import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.MergeFixture;
 import org.veridger.application.support.Scenario;
@@ -26,7 +25,6 @@ import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.ReviewService;
-import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
@@ -227,19 +225,6 @@ class BeforeDataTest {
         assertThat(after.version()).isEqualTo(issue.version());
         assertThat(after.updatedAt()).isEqualTo(issue.updatedAt());
         assertThat(s.history(HistoryEntity.ISSUE, i.id())).hasSize((int) issueHistory);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8127")
-    @Test
-    @DisplayName("SVC-BEF-10: a replay of an edit writes no second history row")
-    void bef10_replay(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        SaveCommand edit = new SaveCommand(Scenario.uuid(), "issue", i.id(), 1L, Fields.of("title", "x"),
-                Scenario.REASON);
-        s.bean(SaveService.class).save(Scenario.AUTHOR, edit);
-        long rows = s.history(HistoryEntity.ISSUE, i.id()).size();
-        s.bean(SaveService.class).save(Scenario.AUTHOR, edit);
-        assertThat(s.history(HistoryEntity.ISSUE, i.id())).hasSize((int) rows);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8128")

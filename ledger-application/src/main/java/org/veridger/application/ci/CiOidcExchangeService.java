@@ -11,7 +11,9 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.ci.CiOidcExchangeSteps.Commit;
 import org.veridger.application.ci.OidcJwtVerifier.ParsedJwt;
 import org.veridger.application.ci.OidcJwtVerifier.VerifiedToken;
@@ -52,19 +54,16 @@ public class CiOidcExchangeService {
     private final CiOidcExchangeSteps steps;
     private final OidcJwtVerifier verifier;
     private final Clock clock;
-    private final SecureRandom random = new SecureRandom();
+    private final SecureRandom random;
     private final ExchangeRateLimiter limiter;
 
-    CiOidcExchangeService(CiOidcExchangeSteps steps, OidcJwtVerifier verifier, Clock clock) {
+    CiOidcExchangeService(CiOidcExchangeSteps steps, OidcJwtVerifier verifier, Clock clock,
+            @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
         this.steps = steps;
         this.verifier = verifier;
         this.clock = clock;
+        this.random = random;
         this.limiter = new ExchangeRateLimiter(clock, RATE_LIMIT_PER_MINUTE, MAX_TRACKED_POLICIES);
-    }
-
-    /** Returns an exchange service sharing the same transactional database steps and clock with {@code customVerifier}. */
-    public CiOidcExchangeService withVerifier(OidcJwtVerifier customVerifier) {
-        return new CiOidcExchangeService(steps, customVerifier, clock);
     }
 
     /**

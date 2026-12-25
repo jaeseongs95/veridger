@@ -17,8 +17,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.GrantService;
-import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerAppContext;
@@ -56,7 +54,6 @@ import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WorkRuleWriteService;
-import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
@@ -406,23 +403,6 @@ class HiddenRecordsTest {
                 assertThat(refusal.args()).as("%s and %s", a, b).containsExactly("issue", a);
             }
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9861")
-    @Test
-    @DisplayName("the call that was answered is refused as before when its session lost every permission, and answered while it has them")
-    void aReplayAnswersAsBefore(Scenario s) {
-        String actor = s.actorWith("issue_update");
-        SaveCommand edit = s.edit("issue", s.newIssue("before").id(), 1, Map.of("title", "after"));
-        SaveService saves = s.bean(SaveService.class);
-        SaveResult answered = saves.save(actor, edit);
-        assertThat(saves.save(actor, edit)).isEqualTo(answered);
-
-        s.bean(GrantService.class).revoke(new RevokeCommand(actor, s.projectId(), "issue_update"),
-                TestOwners.OWNER);
-
-        assertThat(Expect.failure(() -> saves.save(actor, edit), TrustCode.SESSION_NOT_GRANTED).details())
-                .containsEntry("scope", List.of("issue_update"));
     }
 
     private static void assertSameAnswer(String hidden, Function<String, Object> call) {

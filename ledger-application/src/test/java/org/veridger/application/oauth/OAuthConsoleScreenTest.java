@@ -2,6 +2,7 @@
 
 package org.veridger.application.oauth;
 
+import java.security.SecureRandom;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.OAuthSettingRepository;
 import org.veridger.database.repository.OwnerAuditQueryRepository;
@@ -136,7 +137,8 @@ class OAuthConsoleScreenTest {
     @DisplayName("GRX-06: a page of the connections reads one row more than it shows to know whether a next page exists; the next page starts after the last row shown, and the last page has none")
     void grx06_familyPageKnowsTheNextPage() {
         OAuthTokenRepository tokens = mock(OAuthTokenRepository.class);
-        OAuthAdminService service = new OAuthAdminService(mock(OAuthClientRepository.class), tokens, mock(LedgerJson.class), mock(OwnerAuditWriter.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
+        OAuthAdminService service = new OAuthAdminService(mock(OAuthClientRepository.class), tokens, mock(LedgerJson.class), mock(OwnerAuditWriter.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class),
+                new SecureRandom());
         OAuthTokenFamily first = family("f1", "oc_1");
         OAuthTokenFamily second = family("f2", "oc_1");
         OAuthTokenFamily third = family("f3", "oc_1");

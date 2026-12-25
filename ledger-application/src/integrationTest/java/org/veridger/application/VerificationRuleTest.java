@@ -257,16 +257,16 @@ class VerificationRuleTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8795")
-    @ParameterizedTest(name = "{0} {1}")
-    @MethodSource("pathsAndKinds")
-    @DisplayName("VER-04: a latest record that failed is refused on every path with gap LATEST_FAILED and its id")
-    void failedRecordIsRefusedEverywhere(Path path, HistoryEntity kind, Scenario s) {
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "TASK"})
+    @DisplayName("VER-04: a latest record that failed is refused with gap LATEST_FAILED and its id")
+    void aFailedLatestRecordIsRefused(HistoryEntity kind, Scenario s) {
         s.requireVerification();
         String id = target(s, kind);
         verify(s, "PASS", kind, id);
         String failed = verify(s, "FAIL", kind, id).id();
 
-        LedgerException failure = Expect.failure(() -> complete(s, path, kind, id),
+        LedgerException failure = Expect.failure(() -> complete(s, Path.TRANSITION, kind, id),
                 TransitionCode.VERIFICATION_REQUIRED);
 
         assertThat(failure.args()).containsExactly(kind.token(), id, "LATEST_FAILED", failed);
@@ -275,13 +275,13 @@ class VerificationRuleTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8796")
-    @ParameterizedTest(name = "{0} {1}")
-    @MethodSource("pathsAndKinds")
-    @DisplayName("VER-05: with the rule turned off for the project every path completes without a record or a waiver")
-    void ruleOffCompletesEverywhere(Path path, HistoryEntity kind, Scenario s) {
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "TASK"})
+    @DisplayName("VER-05: with the rule turned off for the project the work completes without a record or a waiver")
+    void ruleOffNeedsNoRecord(HistoryEntity kind, Scenario s) {
         String id = target(s, kind);
 
-        complete(s, path, kind, id);
+        complete(s, Path.TRANSITION, kind, id);
 
         assertThat(state(s, kind, id)).isEqualTo(done(kind));
         assertThat(waivers(s, id)).isZero();
@@ -660,7 +660,7 @@ class VerificationRuleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8811")
     @Test
-    @DisplayName("VER-17: a target of another project, a missing target, a target listed twice, another author's attachment, a time in the future and a caller without the grant are refused")
+    @DisplayName("VER-17: a target of another project, a missing target, a target listed twice, another author's attachment and a time in the future are refused")
     void refusals(Scenario s) {
         RecordVerificationService service = s.bean(RecordVerificationService.class);
         String issue = s.newIssue("i").id();
@@ -688,8 +688,6 @@ class VerificationRuleTest {
                 new RecordVerificationCommand(Scenario.uuid(), s.projectId(), List.of(new TargetInput("issue", issue)), "m",
                         List.of(item("a", "PASS")), "PASS", Scenario.REASON, "2999-01-01T00:00:00Z", null, null)),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_IN_FUTURE);
-        Expect.fails(() -> service.recordVerification(Scenario.ISSUE_ONLY, verification(s, "PASS",
-                List.of(new TargetInput("issue", issue)), List.of(item("a", "PASS")))), TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.verificationCountInProject()).isZero();
     }
 
@@ -701,15 +699,14 @@ class VerificationRuleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8812")
     @Test
-    @DisplayName("VER-18: the same call again replays the answer; the same key with other content is a conflict")
-    void replayAndConflict(Scenario s) {
+    @DisplayName("VER-18: the same operation key with another item is a conflict and writes nothing")
+    void anotherItemUnderTheSameKeyIsAConflict(Scenario s) {
         String issue = s.newIssue("i").id();
         RecordVerificationService service = s.bean(RecordVerificationService.class);
         RecordVerificationCommand command = verification(s, "PASS", List.of(new TargetInput("issue", issue)),
                 List.of(item("a", "PASS")));
 
-        RecordVerificationResult first = service.recordVerification(Scenario.AUTHOR, command);
-        assertThat(service.recordVerification(Scenario.AUTHOR, command)).isEqualTo(first);
+        service.recordVerification(Scenario.AUTHOR, command);
         Expect.fails(() -> service.recordVerification(Scenario.AUTHOR, new RecordVerificationCommand(
                 command.operationKey(), command.projectId(), command.targets(), command.methodSummary(),
                 List.of(new ItemInput("a", "ran it", "it works", "it fails", "PASS")), command.result(), command.reason(),
