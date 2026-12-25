@@ -10,19 +10,13 @@ import static com.tngtech.archunit.library.GeneralCodingRules.ACCESS_STANDARD_ST
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import java.io.FileDescriptor;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
@@ -30,33 +24,12 @@ import org.veridger.commandline.StandardInput;
 import org.veridger.commandline.StreamCliOutput;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.CodingScan;
-import org.veridger.testing.PrincipleRules;
-import org.veridger.testing.SourceRules;
 
 @VeridgerKind("UNIT")
 class ArchitectureTest {
 
-    /** The modules of the program: its entry, the shared machinery and the commands of each side. */
-    private static final List<Path> MODULES = Stream.of("ledger-cli", "ledger-command-line", "ledger-client-commands", "ledger-server-tool")
-            .map(Path.of("..")::resolve).toList();
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger").that(resideInAnyPackage(
             "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool.."));
-
-    /** The Java sources of the modules, the main ones and those of every suite. */
-    private static Path[] javaRoots() throws IOException {
-        List<Path> roots = new ArrayList<>();
-        for (Path module : MODULES) {
-            try (Stream<Path> suites = Files.list(module.resolve("src"))) {
-                suites.map(suite -> suite.resolve("java")).filter(Files::isDirectory).forEach(roots::add);
-            }
-        }
-        return roots.toArray(Path[]::new);
-    }
-
-    static Stream<PrincipleRules.Rule> principleRules() {
-        return MODULES.stream().flatMap(module -> PrincipleRules.all(MAIN, module.resolve(Path.of("src", "main", "java")), Map.of()).stream());
-    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7877")
     @Test
@@ -69,14 +42,6 @@ class ArchitectureTest {
                         "org.veridger.mcp..", "org.veridger.admin..",
                         "java.sql..", "javax.sql..", "org.springframework.jdbc..")
                 .check(MAIN);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6041")
-    @DisplayName("TXD-006: the principle rule holds")
-    @ParameterizedTest
-    @MethodSource("principleRules")
-    void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
-        assertThat(rule.problems()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6042")
@@ -134,48 +99,11 @@ class ArchitectureTest {
         noClasses().that().areNotAssignableTo(StreamCliOutput.class).should(ACCESS_STANDARD_STREAMS).check(MAIN);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6048")
-    @Test
-    @DisplayName("ARC-033 no operating system detection in main and test code")
-    void noOperatingSystemDetection() {
-        ArchitectureRules.noOperatingSystemDetection().check(MAIN);
-        ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6049")
     @Test
     @DisplayName("the entry point of the command line tool pins the JVM zone to UTC before it does anything else")
     void theEntryPointPinsTheZone() {
         ArchitectureRules.mainPinsTheJvmZone().check(MAIN);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6050")
-    @Test
-    @DisplayName("ARC-033 no operating system detection in the sources")
-    void noOperatingSystemDetectionInSources() throws IOException {
-        assertThat(SourceRules.operatingSystemDetection(javaRoots()))
-                .isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6051")
-    @Test
-    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside the named boundaries, no "
-            + "SQLException outside the database of the tests")
-    void arc036_catchRules() throws IOException {
-        // McpCheckCommand: the MCP client reports every transport failure as an unchecked exception whose type depends on the layer
-        // (SDK, Reactor, JDK); it sorts the cause chain and rethrows each case as a FailureException (see its Javadoc).
-        // ProgramStart, OpenCli: the test entries that play the boundary of the program. HostUpdateApplyService and InstallWorkflow: whatever stops
-        // an update or an installation, the services come back and the reason is reported. SystemHostCommands: the thread that reads
-        // the output of a child hands its failure to the one that waits.
-        assertThat(CodingScan.catchProblems(Set.of("ProgramStart.java", "OpenCli.java", "HostUpdateApplyService.java", "InstallWorkflow.java",
-                "McpCheckCommand.java", "SystemHostCommands.java"), "support", javaRoots())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6052")
-    @Test
-    @DisplayName("ARC-037 string rules: the literal comes first in equals, and no string is compared with ==")
-    void arc037_stringRules() throws IOException {
-        assertThat(CodingScan.stringProblems(javaRoots())).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6053")

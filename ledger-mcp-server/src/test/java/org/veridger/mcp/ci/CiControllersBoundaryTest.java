@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -139,7 +140,7 @@ class CiControllersBoundaryTest {
         TestSyncService syncService = mock(TestSyncService.class);
         TestIngestService ingestService = mock(TestIngestService.class);
         TestManifestService manifestService = mock(TestManifestService.class);
-        TestIngestTickets ticketIssuer = new TestIngestTickets(FIXED_CLOCK, JsonMapper.builder().build());
+        TestIngestTickets ticketIssuer = new TestIngestTickets(FIXED_CLOCK, JsonMapper.builder().build(), new SecureRandom());
         AttachmentTransferProperties transferProps = new AttachmentTransferProperties("https://mcp.example", false);
 
         when(ciAuth.authenticateBearer("vdc_ok")).thenReturn(Optional.of(CALLER));

@@ -13,6 +13,7 @@ import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServ
 import org.springframework.util.unit.DataSize;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import io.modelcontextprotocol.spec.HttpHeaders;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -157,7 +158,7 @@ class McpRejectionLoggingTest {
                 List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofSeconds(30), 2L, Duration.ZERO);
         BoundedStreamableServerTransportProvider transport = new BoundedStreamableServerTransportProvider(
                 rawMapper, streamable, mcpProps, Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC),
-                mock(OAuthTokenService.class), mock(OAuthEndpointPolicy.class));
+                mock(OAuthTokenService.class), mock(OAuthEndpointPolicy.class), new SecureRandom());
         try {
             String rawSessionId = "secret-session-id-99887766";
             MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");

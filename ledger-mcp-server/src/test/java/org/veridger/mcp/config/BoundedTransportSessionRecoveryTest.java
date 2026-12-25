@@ -23,6 +23,7 @@ import io.modelcontextprotocol.spec.McpStreamableServerSession;
 import io.modelcontextprotocol.spec.McpStreamableServerTransport;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -585,7 +586,7 @@ class BoundedTransportSessionRecoveryTest {
         return fixture.closedAfterTest(new BoundedStreamableServerTransportProvider(rawMapper,
                 TransportFixture.streamable(false, null),
                 TransportFixture.settings(SHARED_SECRET, Duration.ofMinutes(5), 2L), clock, tokenService,
-                endpointPolicy));
+                endpointPolicy, new SecureRandom()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6708")

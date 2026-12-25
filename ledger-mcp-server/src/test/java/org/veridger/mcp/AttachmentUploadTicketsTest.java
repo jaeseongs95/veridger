@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,7 @@ class AttachmentUploadTicketsTest {
         Clock clock = mock(Clock.class);
         when(clock.instant()).thenReturn(now);
         JsonMapper json = JsonMapper.builder().build();
-        AttachmentUploadTickets signer = new AttachmentUploadTickets(clock, json);
+        AttachmentUploadTickets signer = new AttachmentUploadTickets(clock, json, new SecureRandom());
         Instant sessionEnds = now.plusSeconds(600);
 
         var ticket = signer.issue("claude:example", ATTACHMENT, UPLOAD, 12L, SHA, sessionEnds);
@@ -52,8 +53,8 @@ class AttachmentUploadTicketsTest {
         Clock clock = mock(Clock.class);
         when(clock.instant()).thenReturn(Instant.parse("2026-11-10T00:00:00Z"));
         JsonMapper json = JsonMapper.builder().build();
-        AttachmentUploadTickets uploads = new AttachmentUploadTickets(clock, json);
-        AttachmentDownloadTickets downloads = new AttachmentDownloadTickets(clock, json);
+        AttachmentUploadTickets uploads = new AttachmentUploadTickets(clock, json, new SecureRandom());
+        AttachmentDownloadTickets downloads = new AttachmentDownloadTickets(clock, json, new SecureRandom());
 
         var upload = uploads.issue("claude:example", ATTACHMENT, UPLOAD, 1L, SHA, clock.instant().plusSeconds(60));
         var download = downloads.issue("claude:example", ATTACHMENT, 0);

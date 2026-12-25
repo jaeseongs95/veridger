@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application;
+package org.veridger.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -17,10 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.principlefixture.Clean;
-import org.veridger.application.principlefixture.Planted;
-import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.PrincipleRules;
+import org.veridger.principlefixture.Clean;
+import org.veridger.principlefixture.Planted;
 import org.veridger.testing.PrincipleRules.Finding;
 
 /**
@@ -32,7 +30,7 @@ import org.veridger.testing.PrincipleRules.Finding;
 class PrincipleRulesTest {
 
     /** Every class of the fixture, the planted ones and the clean ones. */
-    private static final JavaClasses FIXTURE = ArchitectureRules.classesWithTests("org.veridger.application.principlefixture");
+    private static final JavaClasses FIXTURE = ArchitectureRules.classesWithTests("org.veridger.principlefixture");
     private static final JavaClasses CLEAN = ArchitectureRules.classesOf(Clean.Answer.class, Clean.Mapped.class,
             Clean.Registrations.class, Clean.ReadsOnly.class);
 

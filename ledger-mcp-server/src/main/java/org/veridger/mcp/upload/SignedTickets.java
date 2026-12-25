@@ -33,11 +33,11 @@ final class SignedTickets {
     private final JsonMapper json;
     private final SecretKeySpec key;
 
-    SignedTickets(Clock clock, JsonMapper json) {
+    SignedTickets(Clock clock, JsonMapper json, SecureRandom random) {
         this.clock = clock;
         this.json = json;
         byte[] secret = new byte[32];
-        new SecureRandom().nextBytes(secret);
+        random.nextBytes(secret);
         this.key = new SecretKeySpec(secret, ALGORITHM);
     }
 

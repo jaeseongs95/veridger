@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -29,7 +30,10 @@ import org.veridger.database.validation.ViolationTranslator;
  * from the reason bundles, as for every other failure of input, and the path is the wire name of the field.
  */
 @Component
+@RequiredArgsConstructor
 public class FormErrors {
+
+    private final ViolationTranslator translator;
 
     /**
      * The failure that {@link #raiseIfAny} raises, kept to be raised later: a handler gives it to the page of its refusal (see
@@ -52,10 +56,10 @@ public class FormErrors {
                 Map.of());
     }
 
-    private static ValidationIssue issue(FieldError error, BindingResult errors) {
+    private ValidationIssue issue(FieldError error, BindingResult errors) {
         if (error.contains(ConstraintViolation.class)) {
             ConstraintViolation<?> violation = error.unwrap(ConstraintViolation.class);
-            return new ViolationTranslator().translate(Set.of(violation)).issues().getFirst();
+            return translator.translate(Set.of(violation)).issues().getFirst();
         }
         String path = ViolationTranslator.wireName(error.getField());
         String given = String.valueOf(error.getRejectedValue());

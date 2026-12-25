@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import jakarta.servlet.http.Cookie;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -77,7 +78,7 @@ class OidcReauthSupportBoundaryTest {
     private final OwnerActorResolver owners = mock(OwnerActorResolver.class);
     private final AdminSessionService sessions = mock(AdminSessionService.class);
     private final CorrelatedAuthorizationRequestRepository repository = new CorrelatedAuthorizationRequestRepository(
-            FIXED_CLOCK, new ServerProperties(), JsonMapper.builder().build());
+            FIXED_CLOCK, new ServerProperties(), JsonMapper.builder().build(), new SecureRandom());
     private final OidcReauthSupport support = new OidcReauthSupport(owners, FIXED_CLOCK,
             new StaticListableBeanFactory(Map.of("sessions", sessions)).getBeanProvider(AdminSessionService.class),
             messages(), new FixedLocaleResolver(Locale.ENGLISH));

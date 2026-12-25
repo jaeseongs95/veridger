@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -66,7 +67,7 @@ final class TransportFixture implements AfterEachCallback {
         when(tokens.isFamilyLive(anyString(), any())).thenAnswer(call -> check.get().test(call.getArgument(0)));
         BoundedStreamableServerTransportProvider transport = closedAfterTest(
                 new BoundedStreamableServerTransportProvider(mapper, streamable(disallowDelete, keepAlive),
-                        settings(secret, sessionIdleTimeout, maxSessions), clock, tokens, oauthOn()));
+                        settings(secret, sessionIdleTimeout, maxSessions), clock, tokens, oauthOn(), new SecureRandom()));
         checks.put(transport, check);
         return transport;
     }

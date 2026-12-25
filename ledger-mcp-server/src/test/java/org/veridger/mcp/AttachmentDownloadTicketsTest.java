@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -24,7 +25,7 @@ class AttachmentDownloadTicketsTest {
         Clock clock = mock(Clock.class);
         when(clock.instant()).thenReturn(now);
         JsonMapper json = JsonMapper.builder().build();
-        AttachmentDownloadTickets signer = new AttachmentDownloadTickets(clock, json);
+        AttachmentDownloadTickets signer = new AttachmentDownloadTickets(clock, json, new SecureRandom());
         String id = "fe516cc0-f343-456e-98bf-dfef6fc499c4";
         var ticket = signer.issue("codex:example", id, 12);
         long expiration = now.plusSeconds(300).getEpochSecond();
