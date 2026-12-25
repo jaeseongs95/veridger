@@ -52,11 +52,6 @@ class HostKeyAttestationTest {
         return s.ctx().clock().instant();
     }
 
-    private static LedgerException refused(Scenario s, String text) {
-        SignedAttestationVerifier verifier = s.bean(SignedAttestationVerifier.class);
-        return Expect.failure(() -> verifier.verifyForWrite(text, CALL, KEY), TrustCode.ATTESTATION_SIGNATURE_INVALID);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8293")
     @Test
     @DisplayName("SVC-HKA-01 a token signed by a registered host key proves its author for the tool, operation key and arguments it was signed for")

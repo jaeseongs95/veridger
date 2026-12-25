@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Set;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
-import org.gradle.api.internal.TaskInternal;
 import org.gradle.api.services.BuildServiceRegistration;
 import org.gradle.api.tasks.testing.Test;
 import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions;
@@ -83,8 +82,7 @@ class ConventionPluginsTest {
     }
 
     private boolean isLimited(String suite) {
-        TaskInternal task = (TaskInternal) testTask(suite);
-        return task.getRequiredServices().isServiceRequired(processors().getService());
+        return testTask(suite).getRequiredServices().isServiceRequired(processors().getService());
     }
 
     /** The shared limit, which the tasks that take part register. */

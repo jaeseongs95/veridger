@@ -27,7 +27,6 @@ import org.veridger.mcp.support.KeyRing;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.ReadCase;
-import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
 import org.veridger.mcp.support.SharedSeed;

@@ -34,7 +34,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @McpConfiguredServerTest
 class AttachmentTransferAddressTest {
 
-    private static final String ADDRESS = McpConfiguredServerTest.TRANSFER_URL;
+    private static final String ADDRESS = "https://ledger.example.org";
     private static final byte[] BODY = "evidence of the transfer address".getBytes(StandardCharsets.UTF_8);
 
     /**

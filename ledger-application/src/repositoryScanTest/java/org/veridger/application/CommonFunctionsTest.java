@@ -60,7 +60,7 @@ class CommonFunctionsTest {
                 return true;
             }
             Stream<JavaMethod> ofAnonymousClasses = method.getConstructorCallsFromSelf().stream()
-                    .map(call -> call.getTargetOwner()).filter(JavaClass::isAnonymousClass)
+                    .map(JavaAccess::getTargetOwner).filter(JavaClass::isAnonymousClass)
                     .flatMap(type -> type.getMethods().stream());
             Stream.concat(called.stream().flatMap(target -> target.resolveMember().stream())
                             .filter(JavaMethod.class::isInstance).map(JavaMethod.class::cast), ofAnonymousClasses)
@@ -89,8 +89,8 @@ class CommonFunctionsTest {
                 && !type.getModifiers().contains(JavaModifier.ABSTRACT)).toList();
     }
 
-    private static boolean anyReaches(JavaClass type, Predicate<AccessTarget> targets) {
-        return type.getMethods().stream().anyMatch(method -> reaches(method, targets));
+    private static boolean noneReaches(JavaClass type, Predicate<AccessTarget> targets) {
+        return type.getMethods().stream().noneMatch(method -> reaches(method, targets));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7885")
@@ -134,9 +134,9 @@ class CommonFunctionsTest {
         assertThat(operations).as("one operation for each write command")
                 .hasSameSizeAs(WriteCommand.class.getPermittedSubclasses());
         assertSoftly(softly -> {
-            softly.assertThat(operations).filteredOn(type -> !anyReaches(type, of(WriteGate.class, "authorize")))
+            softly.assertThat(operations).filteredOn(type -> noneReaches(type, of(WriteGate.class, "authorize")))
                     .as("operations that ask for no grant").isEmpty();
-            softly.assertThat(operations).filteredOn(type -> !anyReaches(type, of(HistoryWriter.class, "append")))
+            softly.assertThat(operations).filteredOn(type -> noneReaches(type, of(HistoryWriter.class, "append")))
                     .as("operations without a history").isEmpty();
             softly.assertThat(operations).filteredOn(type -> type.getMethods().stream()
                             .anyMatch(method -> "enforceRulesAck".equals(method.getName()))

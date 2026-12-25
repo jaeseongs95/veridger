@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
@@ -187,24 +186,6 @@ class LedgerMcpPropertiesValidationTest {
     private static final String PUBLIC_URL = "http://127.0.0.1:8765/mcp";
     private static final String AUTHORIZATION_URL = "http://127.0.0.1:8766/oauth/authorize";
 
-    private static LedgerMcpProperties.OAuth oauth(String publicUrl, @Nullable String authorizationUrl,
-            @Nullable Path keyDirectory) {
-        LedgerMcpProperties.OAuth d = TestMcpProperties.oauthOff();
-        return new LedgerMcpProperties.OAuth(true, publicUrl, authorizationUrl, keyDirectory, false,
-                d.dcrMaxClients(), d.accessTokenTtl(), d.refreshTokenTtl(), d.pruneInterval(), d.pruneRetention());
-    }
-
-    private static LedgerMcpProperties.OAuth durations(Duration access, Duration refresh, Duration interval) {
-        LedgerMcpProperties.OAuth d = TestMcpProperties.oauthOff();
-        return new LedgerMcpProperties.OAuth(true, PUBLIC_URL, AUTHORIZATION_URL, KEYS, false,
-                d.dcrMaxClients(), access, refresh, interval, d.pruneRetention());
-    }
-
-    private static LedgerMcpProperties with(LedgerMcpProperties.OAuth oauth) {
-        return new LedgerMcpProperties(TOKEN, List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
-                Duration.ofSeconds(5), Duration.ofMinutes(30), 100L, Duration.ofSeconds(30), oauth);
-    }
-
     private static LedgerMcpProperties withOAuth(boolean enabled, int dcrMaxClients) {
         return withOAuth(enabled, dcrMaxClients, TestMcpProperties.oauthOff().pruneRetention());
     }
@@ -215,8 +196,8 @@ class LedgerMcpPropertiesValidationTest {
 
     private static LedgerMcpProperties withOAuth(boolean enabled, int dcrMaxClients, Duration pruneRetention) {
         LedgerMcpProperties.OAuth defaults = TestMcpProperties.oauthOff();
-        LedgerMcpProperties.OAuth oauth = new LedgerMcpProperties.OAuth(enabled, "http://127.0.0.1:8765/mcp",
-                "http://127.0.0.1:8766/oauth/authorize", KEYS, true, dcrMaxClients,
+        LedgerMcpProperties.OAuth oauth = new LedgerMcpProperties.OAuth(enabled, PUBLIC_URL,
+                AUTHORIZATION_URL, KEYS, true, dcrMaxClients,
                 defaults.accessTokenTtl(), defaults.refreshTokenTtl(), defaults.pruneInterval(), pruneRetention);
         return new LedgerMcpProperties(TOKEN, List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
                 Duration.ofSeconds(5), Duration.ofMinutes(30), 100L, Duration.ofSeconds(30), oauth);

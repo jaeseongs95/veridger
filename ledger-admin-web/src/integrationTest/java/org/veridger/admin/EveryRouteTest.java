@@ -115,9 +115,9 @@ class EveryRouteTest {
         return answers.stream().filter(answer -> which.test(answer.response())).map(answer -> answer.route().toString()).toList();
     }
 
-    private static boolean refused(MockHttpServletResponse response, int status, String code) {
+    private static boolean notRefused(MockHttpServletResponse response, int status, String code) {
         try {
-            return response.getStatus() == status && response.getContentAsString().contains("\"" + code + "\"");
+            return response.getStatus() != status || !response.getContentAsString().contains("\"" + code + "\"");
         } catch (UnsupportedEncodingException impossible) {
             throw new IllegalStateException(impossible);
         }
@@ -136,7 +136,7 @@ class EveryRouteTest {
         List<Answer> pages = answers(routes.stream().filter(route -> !route.writes() && !route.pattern().startsWith("/api/"))
                 .toList(), anonymous, route -> route.ask(anonymous));
 
-        assertThat(named(requests, response -> !refused(response, 401, "UNAUTHORIZED"))).isEqualTo(PUBLIC);
+        assertThat(named(requests, response -> notRefused(response, 401, "UNAUTHORIZED"))).isEqualTo(PUBLIC);
         assertThat(named(pages, response -> response.getStatus() != 302
                 || !Objects.requireNonNull(response.getHeader(HttpHeaders.LOCATION)).endsWith("/login"))).isEqualTo(PUBLIC);
     }
@@ -150,7 +150,7 @@ class EveryRouteTest {
         List<Answer> writes = answers(routes().stream().filter(Route::writes).toList(), owner,
                 route -> route.ask(owner).accept(MediaType.APPLICATION_JSON));
 
-        assertThat(named(writes, response -> !refused(response, 403, "CSRF_REJECTED"))).isEmpty();
+        assertThat(named(writes, response -> notRefused(response, 403, "CSRF_REJECTED"))).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10143")

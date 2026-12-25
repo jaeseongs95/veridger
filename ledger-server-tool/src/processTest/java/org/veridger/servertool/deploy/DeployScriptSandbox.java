@@ -102,7 +102,7 @@ final class DeployScriptSandbox {
     private static final Pattern URL = Pattern.compile("https://[^\\s\"]+");
     /** The place in a script where its functions can be called and nothing of the command line is read yet. */
     private static final Pattern BEFORE_ARGUMENTS = Pattern.compile("(?m)^call :make_stage \\|\\| exit /b 1\\r\\n"
-            + "|^(?=PENDING(?:_OPT)?=$|if \\[ \"\\$#\" -eq 0 \\]; then$)");
+            + "|^(?=PENDING(?:_OPT)?=$|if \\[ \"\\$#\" -eq 0 ]; then$)");
     /** What a Windows program needs to start at all. */
     private static final List<String> WINDOWS_VARIABLES =
             List.of("SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "ProgramData");

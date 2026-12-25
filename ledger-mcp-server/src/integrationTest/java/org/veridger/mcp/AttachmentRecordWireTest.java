@@ -128,10 +128,9 @@ class AttachmentRecordWireTest {
                 .filter(row -> Objects.equals(row.attachmentId(), attachmentId)).toList();
     }
 
-    private static CallToolResult succeeded(McpSession session, Case c, Args call) {
+    private static void succeeded(McpSession session, Case c, Args call) {
         CallToolResult result = session.call(c.tool(), call);
         assertThat(result.isError()).as("%s failed: %s", c.name(), result.content()).isFalse();
-        return result;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1129")

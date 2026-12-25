@@ -27,7 +27,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.domain.rule.ToolContract;
-import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.AttachmentCalls.Begin;
 import org.veridger.mcp.support.AttachmentCalls.Chunk;
 import org.veridger.mcp.support.AttachmentCalls.Finish;
@@ -59,8 +58,8 @@ class AttachmentGateTest {
     private static final String ID = "00000000-0000-0000-0000-000000000001";
     private static final byte[] BODY = "a body that is never stored".getBytes(StandardCharsets.UTF_8);
 
-    /** The call of each tool, as a function of the attestation of the call (null leaves it out). */
-    private static final Map<String, Function<@Nullable String, Object>> CALLS = Map.of(
+    /** The call of each tool, as a function of the attestation of the call. */
+    private static final Map<String, Function<String, Object>> CALLS = Map.of(
             "artifact_begin", author -> Begin.of("gate-key", "a.txt", "text/plain", BODY, author),
             "artifact_chunk", author -> Chunk.of(ID, 0, BODY, author),
             "artifact_finish", author -> new Finish(ID, author),
@@ -80,22 +79,6 @@ class AttachmentGateTest {
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
-    }
-
-    /** Runs the call, which the gate has to refuse with the code, and checks that it left no row and no file. */
-    private static void refused(McpSession session, DataSource dataSource, Environment environment, String tool,
-            @Nullable String attestation, boolean signed, String code) {
-        long rowsBefore = rows(dataSource);
-        List<Path> filesBefore = files(environment);
-        Object call = CALLS.get(tool).apply(attestation);
-
-        CallToolResult result = signed ? session.call(tool, call) : session.callUnsigned(tool, call);
-
-        assertThat(result.isError()).as("%s must be refused with %s", tool, code).isTrue();
-        ToolError error = session.error(result);
-        assertThat(error.code()).isEqualTo(code);
-        assertThat(rows(dataSource)).as("rows after %s", tool).isEqualTo(rowsBefore);
-        assertThat(files(environment)).as("files after %s", tool).isEqualTo(filesBefore);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9632")
@@ -130,7 +113,15 @@ class AttachmentGateTest {
             @Autowired Environment environment) {
         String author = "claude:nogrant" + UUID.randomUUID().toString().substring(0, 8);
 
-        refused(session, dataSource, environment, tool, author, true, "SESSION_NOT_GRANTED");
+        long rowsBefore = rows(dataSource);
+        List<Path> filesBefore = files(environment);
+
+        CallToolResult result = session.call(tool, CALLS.get(tool).apply(author));
+
+        assertThat(result.isError()).as("%s must be refused", tool).isTrue();
+        assertThat(session.error(result).code()).isEqualTo("SESSION_NOT_GRANTED");
+        assertThat(rows(dataSource)).as("rows after %s", tool).isEqualTo(rowsBefore);
+        assertThat(files(environment)).as("files after %s", tool).isEqualTo(filesBefore);
     }
 
     private static String stored(McpSession session, String author, byte[] body) {

@@ -241,13 +241,20 @@ class DeployScriptGuardTest {
     /** The text of a function without what names the script itself: its file, its variables and its private folder. */
     private static String function(String script, String name) {
         String text = Repository.read(script).replace("\r\n", "\n");
-        Pattern function = Pattern.compile(name.equals(ARGUMENTS)
-                ? "(?ms)^set \"PROMPT=A\"$.*? goto :refused\n(?=\n)"
-                : script.endsWith(".cmd") ? "(?ms)^:" + name + "$.*?(?=^:|\\z)" : "(?ms)^" + name + "\\(\\) \\{$.*?^}$");
-        return function.matcher(text).results().map(MatchResult::group).collect(Collectors.joining()).strip()
+        return functionPattern(script, name).matcher(text).results().map(MatchResult::group).collect(Collectors.joining()).strip()
                 .replaceAll("\\bV[IHU]_", "V_")
                 .replaceAll("\\b(?:install|install-hook|veridger-updater)\\.(?:cmd|sh)\\b", "script")
                 .replaceAll("veridger-[a-z-]+-%RANDOM%", "veridger-%RANDOM%");
+    }
+
+    /** A function of a script from the line of its name to its end; the arguments are read by lines that have no name of their own. */
+    private static Pattern functionPattern(String script, String name) {
+        if (name.equals(ARGUMENTS)) {
+            return Pattern.compile("(?ms)^set \"PROMPT=A\"$.*? goto :refused\n(?=\n)");
+        }
+        String opening = script.endsWith(".cmd") ? ":" + name : name + "\\(\\) \\{";
+        String end = script.endsWith(".cmd") ? "(?=^:|\\z)" : "^}$";
+        return Pattern.compile("(?ms)^" + opening + "$.*?" + end);
     }
 
     /** The text of a script without its comments: a check that only a comment names is not made. */

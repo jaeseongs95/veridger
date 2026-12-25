@@ -97,7 +97,7 @@ class WriteSchemaTest {
         assertThat(input(session, "ledger_record_deliverable").properties().get("check_result").allowed())
                 .containsExactly("passed", "failed", "cancelled");
         assertThat(input(session, "ledger_link").properties().get("kind").allowed())
-                .containsExactlyElementsOf(java.util.stream.Stream.concat(FIXED_LINK_KINDS.stream(),
+                .containsExactlyElementsOf(Stream.concat(FIXED_LINK_KINDS.stream(),
                         activeRelationKinds.stream()).toList());
         List<String> activeTestCaseKinds = CodeListing.codes(CodeListing.active(session, reader, "TEST_CASE_KIND"));
         assertThat(activeTestCaseKinds).hasSize(8)

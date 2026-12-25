@@ -54,23 +54,26 @@ class HookRoundTripTest {
 
     @TempDir
     private static Path work;
-    private static Path keys;
 
     @BeforeAll
     static void startTheResidentProgram() throws IOException {
-        keys = work.resolve("keys");
-        HookProcess.start(work, keys);
+        HookProcess.start(work, keys());
     }
 
     @AfterAll
     static void endTheResidentProgram() throws IOException, InterruptedException {
-        HookProcess.stop(work, keys);
+        HookProcess.stop(work, keys());
+    }
+
+    /** The key folder of the hook, one for the whole class. */
+    private static Path keys() {
+        return work.resolve("keys");
     }
 
     private static Args hooked(JsonMapper mapper, String server, String tool, String hostId, Object input) throws IOException {
         String event = mapper.writeValueAsString(Map.of("tool_name", "mcp__" + server + "__" + tool, "tool_input", input,
                 "session_id", hostId));
-        HookProcess.Result run = HookProcess.run(work, keys, event, "claude");
+        HookProcess.Result run = HookProcess.run(work, keys(), event, "claude");
         assertThat(run.exit()).as(run.err()).isZero();
         assertThat(run.err()).isEmpty();
         JsonNode updated = mapper.readTree(run.out()).path("hookSpecificOutput").path("updatedInput");
@@ -80,7 +83,7 @@ class HookRoundTripTest {
 
     /** What the owner reads from the output of the hook command host-key: the block of the host key of this PC. */
     private static KeyBlock printed(String server) throws IOException {
-        HookProcess.Result printed = HookProcess.run(work, keys, "", "host-key", server);
+        HookProcess.Result printed = HookProcess.run(work, keys(), "", "host-key", server);
         assertThat(printed.exit()).as(printed.err()).isZero();
         assertThat(printed.err()).isEmpty();
         return KeyBlock.parse(printed.out());
@@ -96,7 +99,7 @@ class HookRoundTripTest {
         String event = mapper.writeValueAsString(Map.of(
                 "toolCall", Map.of("name", "mcp:" + server + ":" + tool, "args", input),
                 "conversationId", conversation, "rootConversationId", root));
-        HookProcess.Result run = HookProcess.run(work, keys, event, "antigravity");
+        HookProcess.Result run = HookProcess.run(work, keys(), event, "antigravity");
         assertThat(run.exit()).as(run.err()).isZero();
         JsonNode answer = mapper.readTree(run.out());
         assertThat(answer.path("decision").asString()).as("the hook answered %s", run.out()).isEqualTo("allow");
@@ -199,7 +202,7 @@ class HookRoundTripTest {
                 "tool_name", "mcp__" + server + "__ledger_issue_save",
                 "tool_input", Map.of("_hostAttestation", "claude:other-session"),
                 "session_id", hostId));
-        HookProcess.Result denied = HookProcess.run(work, keys, forgedEvent, "claude");
+        HookProcess.Result denied = HookProcess.run(work, keys(), forgedEvent, "claude");
         assertThat(denied.exit()).isZero();
         assertThat(mapper.readTree(denied.out()).path("hookSpecificOutput").path("permissionDecision").asString())
                 .isEqualTo("deny");

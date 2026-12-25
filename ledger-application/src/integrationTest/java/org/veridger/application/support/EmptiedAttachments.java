@@ -2,11 +2,11 @@
 
 package org.veridger.application.support;
 
-import java.util.List;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.jdbc.JdbcTestUtils;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
 
@@ -18,9 +18,7 @@ final class EmptiedAttachments implements BeforeEachCallback {
     public void beforeEach(ExtensionContext context) {
         LedgerAppContext ctx = new LedgerAppContext(SpringExtension.getApplicationContext(context));
         ctx.tx(() -> {
-            for (String table : List.of("attachment_storage", "attachment_file", "upload_staging", "attachment")) {
-                ctx.jdbc().sql("DELETE FROM " + table).update();
-            }
+            JdbcTestUtils.deleteFromTables(ctx.jdbc(), "attachment_storage", "attachment_file", "upload_staging", "attachment");
             return ctx.jdbc().sql("UPDATE upload_quota_gate SET staging_bytes = 0, kept_bytes = 0 WHERE id = 1").update();
         });
         TestTrees.delete(ctx.bean(AttachmentProperties.class).directory());

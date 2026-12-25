@@ -413,10 +413,6 @@ public final class Scenario {
                 "repo/e2e", "Deliverable for " + targetId, null, null, null, true, null, null, versionOf(targetEntity, targetId));
     }
 
-    public RecordDeliverableCommand deliverableCommand(String issueId, String deliverableRef) {
-        return deliverableCommand("issue", issueId, deliverableRef);
-    }
-
     public SaveResult newIssue(String title) {
         return bean(SaveService.class).save(AUTHOR, create("issue", null, issueFields(title)));
     }

@@ -194,7 +194,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
         WorkRuleNoticeEnricher enricher3 = new WorkRuleNoticeEnricher(noticeService3);
         when(noticeService3.forHints(any(), anyCollection(), anyCollection(), anyCollection()))
                 .thenReturn(List.of(new WorkRuleModels.RuleNotice("p1", 1L, null)));
-        assertThat(allNoticeables()).extracting(Object::getClass).as("every answer that can carry a notice")
+        assertThat(allNoticeables().stream().<Class<?>>map(Object::getClass)).as("every answer that can carry a notice")
                 .containsExactlyInAnyOrderElementsOf(noticeableTypes());
         for (Object dto : allNoticeables()) {
             Object noticed = enricher3.enrich(dto, Map.of("ops", List.of(Map.of("fields", "not-a-map"))));

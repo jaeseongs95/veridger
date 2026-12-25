@@ -41,12 +41,6 @@ class DescriptionVersionsTest {
         }
     }
 
-    private static DescriptionVersions versionsOf(String serverVersion) {
-        McpServerProperties server = new McpServerProperties();
-        server.setVersion(serverVersion);
-        return new DescriptionVersions(server, new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6874")
     @Test
     @DisplayName("the marker refuses server settings without a version instead of stamping without one")
@@ -62,7 +56,10 @@ class DescriptionVersionsTest {
     @Test
     @DisplayName("the marker is the product and the version of the server in brackets in front of the description")
     void theMarkerStandsInFrontOfTheDescription() {
-        DescriptionVersions versions = versionsOf("11.1.0");
+        McpServerProperties server = new McpServerProperties();
+        server.setVersion("11.1.0");
+        DescriptionVersions versions = new DescriptionVersions(server,
+                new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH));
 
         assertThat(versions.serverVersion()).isEqualTo("11.1.0");
         assertThat(versions.marker("ledger_get")).isEqualTo("[Veridger 11.1.0] ");

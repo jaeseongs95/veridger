@@ -480,12 +480,12 @@ class UpdateFeatureTest {
     void upd04_ssrfDownloadHostRejected(@TempDir Path tempDir) throws Exception {
         LedgerAdminProperties p = props("https://api.github.com", tempDir.resolve("update"), "4.1.0");
         GitHubReleaseClient client = new GitHubReleaseClient(p, TestHttpClient.shared(), mapper);
-        org.assertj.core.api.Assertions.assertThatThrownBy(
+        assertThatThrownBy(
                 () -> client.downloadBytes(URI.create("https://169.254.169.254/latest/meta-data/"), 1024))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("allowlist");
         // HTTPS API base refuses plaintext HTTP download downgrade even for an allowed host
-        org.assertj.core.api.Assertions.assertThatThrownBy(
+        assertThatThrownBy(
                 () -> client.downloadBytes(URI.create("http://localhost/ledger-cli.jar"), 1024))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("scheme");

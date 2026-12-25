@@ -46,6 +46,11 @@ record McpConnection(McpSyncClient client) implements AutoCloseable {
         return new McpConnection(client);
     }
 
+    /** The tools that the server offers. */
+    List<Tool> tools() {
+        return client.listTools().tools();
+    }
+
     /** Calls a tool with exactly this input, signed or not. */
     CallToolResult send(String tool, Object input) {
         return client.callTool(CallToolRequest.builder(tool)

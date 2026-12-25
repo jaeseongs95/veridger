@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Objects;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -36,10 +35,9 @@ class RecordDeliverableRowsTest {
 
     private static final String CODE_CHANGE = "code_change";
 
-    private static RecordDeliverableCommand command(String issueId, String ref, @Nullable String checkRef,
-            @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone) {
+    private static RecordDeliverableCommand command(String issueId, String ref) {
         return new RecordDeliverableCommand(Scenario.uuid(), "issue", issueId, CODE_CHANGE, ref, Scenario.REASON,
-                "repo/e2e", "Deliverable summary", checkRef, checkResult, checkedAt, markDone);
+                "repo/e2e", "Deliverable summary", null, null, null, null);
     }
 
     private static RecordDeliverableResult record(Scenario s, String actor, RecordDeliverableCommand command) {
@@ -59,8 +57,7 @@ class RecordDeliverableRowsTest {
         assertThat(s.issue(issue.id()).version()).isEqualTo(2);
         int issueHistory = s.history(HistoryEntity.ISSUE, issue.id()).size();
 
-        RecordDeliverableResult second = record(s, Scenario.REVIEWER, command(issue.id(), Scenario.ref('b'), null,
-                null, null, null));
+        RecordDeliverableResult second = record(s, Scenario.REVIEWER, command(issue.id(), Scenario.ref('b')));
 
         assertThat(second.version()).isEqualTo(3);
         assertThat(second.targetState()).isEqualTo("RESOLVED");
@@ -79,15 +76,14 @@ class RecordDeliverableRowsTest {
         SaveResult target = s.newIssue("merge target");
         MergeFixture.merge(s, source.id(), 1, target.id());
 
-        RecordDeliverableResult onMerged = record(s, Scenario.AUTHOR, command(source.id(), Scenario.ref('m'), null,
-                null, null, null));
+        RecordDeliverableResult onMerged = record(s, Scenario.AUTHOR, command(source.id(), Scenario.ref('m')));
 
         assertThat(onMerged.targetState()).isEqualTo("MERGED");
         assertThat(s.issue(source.id()).status()).isEqualTo(IssueStatus.MERGED);
         assertThat(deliverablesOf(s, source.id())).hasSize(1);
 
         SaveResult verified = s.verifiedIssue("verified");
-        Expect.fails(() -> record(s, Scenario.AUTHOR, command(verified.id(), Scenario.ref('v'), null, null, null,
-                null)), TransitionCode.VERIFIED_ENTITY);
+        Expect.fails(() -> record(s, Scenario.AUTHOR, command(verified.id(), Scenario.ref('v'))),
+                TransitionCode.VERIFIED_ENTITY);
     }
 }

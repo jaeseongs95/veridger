@@ -833,11 +833,11 @@ def test_the_suite_and_the_variant_are_set_by_option_or_environment(tmp_path: Pa
     module = f"{UNIT_MODULE}def test_one():\n    pass\n"
     suite = _write(tmp_path, "test_s.py", module)
 
-    def run_in(folder: str, options: tuple[str, ...], variables: dict[str, str] | None = None) -> Outcome:
+    def run_in(folder: str, arguments: tuple[str, ...], environment: dict[str, str] | None = None) -> Outcome:
         """A run in a folder of its own, for each writes its files there."""
         root = tmp_path / folder
         _write(root, "test_s.py", module)
-        return _run(root, *options, env=variables)
+        return _run(root, *arguments, env=environment)
 
     env = {"VERIDGER_SUITE": "from-env", "VERIDGER_VARIANT": "py3.14", "VERIDGER_FRAMEWORK": "nose"}
     named = (

@@ -413,7 +413,7 @@ class PackagedProductSystemTest {
         specBeforeComplete.set(owner.specSnapshot(schema, specId));
 
         String cueSheet = "Cue sheet for the final scene.";
-        String cueSheetAttachment = archiveEvidence("codex", secondHostId, secondAuthor, "cue-sheet.txt", cueSheet);
+        String cueSheetAttachment = archiveCueSheet(secondHostId, secondAuthor, cueSheet);
         JsonNode deliverable = writeAs("codex", secondHostId, secondAuthor, "ledger_record_deliverable", Map.of("target_entity", "spec",
                 "target_id", specId, "kind", "document", "deliverable_ref", "doc:lighting-sheet-v1",
                 "summary", "final lighting cue sheet", "mark_done", true, "expected_version", 1, "reason", REASON,
@@ -654,7 +654,7 @@ class PackagedProductSystemTest {
             // the server looks for a code change of another process every few seconds (ledger.mcp.code-poll-interval); the bound
             // here only ends a run that never gets the notification
             assertThat(changed.await(60, TimeUnit.SECONDS)).as("notifications/tools/list_changed").isTrue();
-            Tool issueSave = watching.client().listTools().tools().stream().filter(tool -> "ledger_issue_save".equals(tool.name()))
+            Tool issueSave = watching.tools().stream().filter(tool -> "ledger_issue_save".equals(tool.name()))
                     .findFirst().orElseThrow();
             assertThat(String.valueOf(issueSave.inputSchema())).contains("UI_UX");
         } finally {
@@ -874,24 +874,24 @@ class PackagedProductSystemTest {
         return writeAs("claude", hostId, author, tool, input);
     }
 
-    private String archiveEvidence(String hookClient, String sessionId, String expectedAuthor, String filename,
-            String text) throws IOException {
+    /** Archives the cue sheet as a file that a session of Codex sends with the attachment commands; answers the attachment. */
+    private String archiveCueSheet(String sessionId, String expectedAuthor, String text) throws IOException {
         McpConnection client = session.get();
-        Path file = Files.writeString(work.resolve(filename), text, StandardCharsets.UTF_8);
+        Path file = Files.writeString(work.resolve("cue-sheet.txt"), text, StandardCharsets.UTF_8);
         JavaProcess.Result prepared = cli(false, null, "attachments-prepare", file.toString());
         assertThat(prepared.exit()).as(prepared.streams()).isZero();
-        JsonNode begun = client.data("artifact_begin", hookedAs(hookClient, sessionId, expectedAuthor,
+        JsonNode begun = client.data("artifact_begin", hookedAs("codex", sessionId, expectedAuthor,
                 "artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
                         "files", List.of(mapper.readTree(prepared.out())))));
         String uploadId = begun.path("files").get(0).path("uploadId").asString();
         String uploadTicket = begun.path("files").get(0).path("uploadTicket").asString();
-        Path ticketFile = Files.writeString(work.resolve(filename + ".ticket"), uploadTicket + "\n", StandardCharsets.UTF_8);
+        Path ticketFile = Files.writeString(work.resolve("cue-sheet.txt.ticket"), uploadTicket + "\n", StandardCharsets.UTF_8);
         JavaProcess.Result sent = cli(false, null, "attachments-send", file.toString(), "--upload-id=" + uploadId,
                 "--upload-ticket-file=" + ticketFile,
                 "--url=" + address());
         assertThat(sent.exit()).as(sent.streams()).isZero();
         String attachmentId = begun.path("attachmentId").asString();
-        JsonNode finished = client.data("artifact_finish", hookedAs(hookClient, sessionId, expectedAuthor,
+        JsonNode finished = client.data("artifact_finish", hookedAs("codex", sessionId, expectedAuthor,
                 "artifact_finish", Map.of("attachmentId", attachmentId)));
         assertThat(finished.path("attachmentId").asString()).isEqualTo(attachmentId);
         return attachmentId;

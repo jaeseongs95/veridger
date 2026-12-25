@@ -94,9 +94,9 @@ class DriverRegisterTest {
                 "--ledger.jdbc.url=" + url).asProcessUser("alice");
     }
 
-    private Outcome register(Cli cli, RecordingOutput output, String jarPath, String className) {
+    private Outcome register(Cli cli, RecordingOutput output, String jarPath) {
         return configured(cli, databaseUrl()).run(root.resolve("secrets"), null, output, "driver-register", "--jar=" + jarPath,
-                "--class=" + className);
+                "--class=" + DRIVER);
     }
 
     private static Outcome register(OpenCli program, RecordingOutput output, String jarPath, String className) {
@@ -123,7 +123,7 @@ class DriverRegisterTest {
         RecordingOutput output = new RecordingOutput();
         Instant before = Instant.now().minus(Duration.ofMinutes(1));
 
-        Outcome result = register(cli, output, jar.toString(), DRIVER);
+        Outcome result = register(cli, output, jar.toString());
 
         assertThat(result.exitCode()).isZero();
         assertThat(result.failure()).isNull();
@@ -265,7 +265,7 @@ class DriverRegisterTest {
     @RequiresPosixPermissions
     @DisplayName("CLI-014/DRV-020 on a POSIX file system the registration file is readable by the owner and the group only (rw-r-----)")
     void theFileIsNotWiderThan0640(Cli cli) throws Exception {
-        Outcome result = register(cli, new RecordingOutput(), jar.toString(), DRIVER);
+        Outcome result = register(cli, new RecordingOutput(), jar.toString());
 
         assertThat(result.exitCode()).isZero();
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file))).isEqualTo("rw-r-----");
@@ -280,7 +280,7 @@ class DriverRegisterTest {
         Path inLoose = OwnerOnlyFiles.copy(PostgresDriverJar.path(), loose.resolve("postgresql.jar")).toRealPath();
         Files.setPosixFilePermissions(loose, PosixFilePermissions.fromString("rwxrwx---"));
 
-        Outcome accepted = register(cli, new RecordingOutput(), inLoose.toString(), DRIVER);
+        Outcome accepted = register(cli, new RecordingOutput(), inLoose.toString());
 
         assertThat(accepted.exitCode()).isZero();
         assertThat(file).exists();

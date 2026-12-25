@@ -20,10 +20,8 @@ import org.springframework.test.context.TestPropertySource;
 @Documented
 @McpServerTest
 @TestPropertySource(properties = {"server.address=0.0.0.0", "ledger.mcp.max-request-size=4KB",
-    McpTestSettings.ATTACHMENTS_TRANSFER_URL + "=" + McpConfiguredServerTest.TRANSFER_URL,
+    McpTestSettings.ATTACHMENTS_TRANSFER_URL + "=https://ledger.example.org",
     McpTestSettings.ATTACHMENTS_MCP_CHUNKS + "=false"})
 @ResourceLock(SharedResources.SERVER_START)
 public @interface McpConfiguredServerTest {
-
-    String TRANSFER_URL = "https://ledger.example.org";
 }

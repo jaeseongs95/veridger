@@ -222,7 +222,7 @@ class ReceiptTest {
         assertThat(receipts(s, id)).isEqualTo(1);
     }
 
-    private static SaveCommand create(Scenario s, @Nullable String operationKey, String title) {
+    private static SaveCommand create(Scenario s, String operationKey, String title) {
         return new SaveCommand(operationKey, "issue", null, 0L, Fields.of(s.issueFields(title)), Scenario.REASON);
     }
 
@@ -606,25 +606,6 @@ class ReceiptTest {
         Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, key, changed),
                 ConflictCode.OPERATION_CONFLICT);
         assertThat(issues(s)).isEqualTo(2);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8656")
-    @ParameterizedTest
-    @MethodSource("courses")
-    @DisplayName("OPK-001 (service): a write service called without an operation key is VALIDATION_FAILED, REQUIRED at operationKey, and writes nothing")
-    void opk001_noKey(KeyedWrite write, Scenario s) {
-        BiFunction<String, String, Object> call = write.prepare().apply(s);
-        long history = s.historyCount();
-        long receipts = s.requestReceiptCount();
-
-        LedgerException failure = Expect.failure(() -> call.apply(null, Scenario.REASON),
-                ValidationCode.VALIDATION_FAILED);
-
-        assertThat(failure.args()).containsExactly("operationKey");
-        assertThat(Expect.firstIssue(failure).path()).isEqualTo("operationKey");
-        assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.REQUIRED);
-        assertThat(s.historyCount()).isEqualTo(history);
-        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8657")

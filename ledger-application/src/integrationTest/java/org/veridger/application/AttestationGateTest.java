@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.AttestationVerifier;
-import org.veridger.application.gate.ToolCall;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -36,7 +35,6 @@ import org.veridger.domain.value.OperationKey;
 @LedgerServiceTest
 class AttestationGateTest {
 
-    private static final ToolCall CALL = new ToolCall.Named("ledger_issue_save");
 
     private static String newOperationKey() {
         return UUID.randomUUID().toString();

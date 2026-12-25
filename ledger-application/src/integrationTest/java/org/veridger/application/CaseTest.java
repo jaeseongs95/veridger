@@ -52,8 +52,8 @@ class CaseTest {
         return new RecordCaseCommand(Scenario.uuid(), issue, "seen", Scenario.REASON, null, null, null);
     }
 
-    private RecordCaseResult record(Scenario s, String actor, RecordCaseCommand command) {
-        return s.bean(RecordCaseService.class).recordCase(actor, s.withEvidence(actor, command));
+    private RecordCaseResult record(Scenario s, RecordCaseCommand command) {
+        return s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, command));
     }
 
     private List<IssueCase> cases(Scenario s, String issue) {
@@ -65,7 +65,7 @@ class CaseTest {
     @DisplayName("SVC-CAS-01: a case keeps every field and the result carries contract keys")
     void cas01_fullCase(Scenario s) {
         SaveResult i = s.newIssue("i");
-        RecordCaseResult result = record(s, Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(),
+        RecordCaseResult result = record(s, new RecordCaseCommand(Scenario.uuid(), i.id(),
                 "observed failure", Scenario.REASON, "log line", "reported quote", "2026-11-05T09:30:00+01:00"));
         assertThat(result.entity()).isEqualTo("issue_case");
         assertThat(result.id()).isEqualTo(i.id() + "|" + result.caseId());
@@ -86,7 +86,7 @@ class CaseTest {
     @DisplayName("SVC-CAS-02: one CREATE history row of the case without before_data")
     void cas02_history(Scenario s) {
         SaveResult i = s.newIssue("i");
-        RecordCaseResult result = record(s, Scenario.AUTHOR, observeSeen(i.id()));
+        RecordCaseResult result = record(s, observeSeen(i.id()));
         List<HistoryEntry> rows = s.history(HistoryEntity.ISSUE_CASE, result.id());
         assertThat(rows).hasSize(1);
         assertThat(rows.getFirst().op()).isEqualTo(HistoryOp.CREATE);
@@ -101,9 +101,9 @@ class CaseTest {
     void cas07_anotherObservationIsAConflict(Scenario s) {
         SaveResult i = s.newIssue("i");
         String key = Scenario.uuid();
-        record(s, Scenario.AUTHOR, new RecordCaseCommand(key, i.id(), "seen", Scenario.REASON, null, null, null));
+        record(s, new RecordCaseCommand(key, i.id(), "seen", Scenario.REASON, null, null, null));
 
-        Expect.fails(() -> record(s, Scenario.AUTHOR, new RecordCaseCommand(key, i.id(), "seen differently",
+        Expect.fails(() -> record(s, new RecordCaseCommand(key, i.id(), "seen differently",
                 Scenario.REASON, null, null, null)), ConflictCode.OPERATION_CONFLICT);
         assertThat(cases(s, i.id())).hasSize(1);
     }
@@ -115,7 +115,7 @@ class CaseTest {
         SaveResult source = s.newIssue("source");
         SaveResult target = s.newIssue("target");
         MergeFixture.merge(s, source.id(), 1, target.id());
-        LedgerException e = Expect.failure(() -> record(s, Scenario.AUTHOR, observeSeen(source.id())),
+        LedgerException e = Expect.failure(() -> record(s, observeSeen(source.id())),
                 TransitionCode.MERGED_ISSUE);
         assertThat(Expect.message(e)).startsWith(source.id() + " was merged into " + target.id());
         assertThat(cases(s, source.id())).isEmpty();
@@ -136,7 +136,7 @@ class CaseTest {
                 .containsEntry("op", List.of("record_case"));
         assertThat(cases(s, live.id())).isEmpty();
 
-        RecordCaseResult added = record(s, Scenario.AUTHOR, observeSeen(live.id()));
+        RecordCaseResult added = record(s, observeSeen(live.id()));
         var corrected = s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
                 added.historyId(), Scenario.REASON));
         assertThat(corrected.corrects()).isEqualTo(added.historyId());
@@ -174,7 +174,7 @@ class CaseTest {
     @DisplayName("SVC-CAS-16: field limits of a case")
     void cas16_limits(Limit limit, Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.ends(() -> record(s, Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(), limit.observation(),
+        Expect.ends(() -> record(s, new RecordCaseCommand(Scenario.uuid(), i.id(), limit.observation(),
                 Scenario.REASON, limit.evidence(), limit.quote(), limit.observedAt())), limit.expected());
     }
 }

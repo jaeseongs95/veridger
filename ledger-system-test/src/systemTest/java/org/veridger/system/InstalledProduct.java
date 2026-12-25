@@ -125,7 +125,7 @@ public final class InstalledProduct implements AutoCloseable {
                 "--app-account=" + database.appUser()));
         Together.run(this::registerHostKey, this::startServers);
         client.set(McpConnection.open(mcpAddress(), agentToken));
-        for (Tool tool : client.get().client().listTools().tools()) {
+        for (Tool tool : client.get().tools()) {
             JsonNode schema = mapper.valueToTree(tool.inputSchema());
             tools.put(tool.name(), Set.copyOf(schema.path("properties").propertyNames()));
         }
@@ -161,8 +161,8 @@ public final class InstalledProduct implements AutoCloseable {
 
     private String registerHostKey() {
         hookStarted = true;
-        succeeded(hook("", "start"));
-        String printed = succeeded(hook("", "host-key", "ledger"));
+        succeeded(hook("start"));
+        String printed = succeeded(hook("host-key", "ledger"));
         return cli("host-key-register", "purpose-pc", printedLine(printed, "public-key: "), printedLine(printed, "fingerprint: "));
     }
 
@@ -247,7 +247,7 @@ public final class InstalledProduct implements AutoCloseable {
                 () -> servers.reversed().forEach(JavaProcess::stop),
                 () -> {
                     if (hookStarted) {
-                        succeeded(hook("", "stop"));
+                        succeeded(hook("stop"));
                     }
                 },
                 this::checkLogs,
@@ -293,9 +293,9 @@ public final class InstalledProduct implements AutoCloseable {
         }
     }
 
-    private JavaProcess.Result hook(String stdin, String... arguments) {
+    private JavaProcess.Result hook(String... arguments) {
         try {
-            return JavaProcess.runHook(runs, work.resolve("hook-home"), work.resolve("keys"), stdin, PROCESS_SECONDS,
+            return JavaProcess.runHook(runs, work.resolve("hook-home"), work.resolve("keys"), "", PROCESS_SECONDS,
                     jar("ledger.hook.jar"), arguments);
         } catch (IOException failure) {
             throw new IllegalStateException("the process of the hook could not be run", failure);

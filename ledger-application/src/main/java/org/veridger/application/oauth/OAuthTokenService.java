@@ -113,7 +113,14 @@ public class OAuthTokenService {
     private record Authenticated(ClientRow client) implements ClientAuthResult {
     }
 
-    private record Failed(OAuthProtocolError error) implements ClientAuthResult {
+    /** What a request gets of a grant: its resource and scopes, or the error the token endpoint answers. */
+    private sealed interface NarrowingResult {
+    }
+
+    private record Narrowed(String audience, String scopes) implements NarrowingResult {
+    }
+
+    private record Failed(OAuthProtocolError error) implements ClientAuthResult, NarrowingResult {
     }
 
     private record BasicPair(String clientId, String clientSecret) {
@@ -294,15 +301,11 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
 
-        Optional<String> targetAudience = resolveTargetAudience(request.resource(), authCode.resourceUri(),
-                policy.expectedResourceUri());
-        if (targetAudience.isEmpty()) {
-            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET);
+        NarrowingResult narrowing = narrow(request, policy, authCode.resourceUri(), authCode.grantedScopes());
+        if (narrowing instanceof Failed(OAuthProtocolError error)) {
+            return new TokenOutcome.Rejected(error);
         }
-        Optional<String> narrowedScopes = OAuthUriPolicy.narrowScopes(request.scope(), authCode.grantedScopes());
-        if (narrowedScopes.isEmpty()) {
-            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE);
-        }
+        Narrowed narrowed = (Narrowed) narrowing;
 
         // the client row first, then the code: a revocation of the client (which locks the client row and then its
         // families) either waits for this exchange and revokes the family it makes, or commits first and this
@@ -323,14 +326,14 @@ public class OAuthTokenService {
         Instant accessExpiresAt = now.plus(policy.accessTokenTtl());
         // the connection lasts as long as it can authenticate: with a refresh token for the refresh-token lifetime,
         // without one only as long as the access token issued here
-        Instant familyExpiresAt = grantsRefresh(narrowedScopes.orElseThrow())
+        Instant familyExpiresAt = grantsRefresh(narrowed.scopes())
                 ? now.plus(policy.refreshTokenTtl()) : accessExpiresAt;
         OAuthTokenFamily family = new OAuthTokenFamily(
                 familyId,
                 client.clientId(),
                 authCode.authorId(),
-                targetAudience.orElseThrow(),
-                narrowedScopes.orElseThrow(),
+                narrowed.audience(),
+                narrowed.scopes(),
                 authCode.ownerIdentity(),
                 now,
                 now,
@@ -340,26 +343,26 @@ public class OAuthTokenService {
                 null);
         tokens.insertFamily(family);
 
-        String rawRefresh = issueRefreshToken(familyId, narrowedScopes.orElseThrow(), now);
+        String rawRefresh = issueRefreshToken(familyId, narrowed.scopes(), now);
 
         String accessJwt = codec.mint(
                 policy.issuer(),
-                targetAudience.orElseThrow(),
+                narrowed.audience(),
                 authCode.authorId(),
                 client.clientId(),
                 familyId,
-                narrowedScopes.orElseThrow(),
+                narrowed.scopes(),
                 now,
                 accessExpiresAt);
 
         OAuthOperationsLog.familyIssued(familyId, client.clientId(), authCode.authorId().value(),
-                narrowedScopes.orElseThrow());
+                narrowed.scopes());
         return new TokenOutcome.Issued(
                 accessJwt,
                 "Bearer",
                 policy.accessTokenTtl().toSeconds(),
                 rawRefresh,
-                narrowedScopes.orElseThrow());
+                narrowed.scopes());
     }
 
     private TokenOutcome exchangeRefreshToken(ClientRow client, TokenRequest request, TokenPolicy policy) {
@@ -390,15 +393,11 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
 
-        Optional<String> targetAudience = resolveTargetAudience(request.resource(), family.resourceUri(),
-                policy.expectedResourceUri());
-        if (targetAudience.isEmpty()) {
-            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET);
+        NarrowingResult narrowing = narrow(request, policy, family.resourceUri(), family.grantedScopes());
+        if (narrowing instanceof Failed(OAuthProtocolError error)) {
+            return new TokenOutcome.Rejected(error);
         }
-        Optional<String> effectiveScopes = OAuthUriPolicy.narrowScopes(request.scope(), family.grantedScopes());
-        if (effectiveScopes.isEmpty()) {
-            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE);
-        }
+        Narrowed narrowed = (Narrowed) narrowing;
 
         if (!tokens.lockLiveFamily(family.familyId(), now)) {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
@@ -410,7 +409,7 @@ public class OAuthTokenService {
         }
         tokens.touchRefreshedFamily(family.familyId(), now);
 
-        String nextRawRefresh = issueRefreshToken(family.familyId(), effectiveScopes.orElseThrow(), now);
+        String nextRawRefresh = issueRefreshToken(family.familyId(), narrowed.scopes(), now);
 
         Instant accessExpiresAt = now.plus(policy.accessTokenTtl());
         if (nextRawRefresh == null) {
@@ -419,11 +418,11 @@ public class OAuthTokenService {
         }
         String accessJwt = codec.mint(
                 policy.issuer(),
-                targetAudience.orElseThrow(),
+                narrowed.audience(),
                 family.authorId(),
                 client.clientId(),
                 family.familyId(),
-                effectiveScopes.orElseThrow(),
+                narrowed.scopes(),
                 now,
                 accessExpiresAt);
 
@@ -433,7 +432,7 @@ public class OAuthTokenService {
                 "Bearer",
                 policy.accessTokenTtl().toSeconds(),
                 nextRawRefresh,
-                effectiveScopes.orElseThrow());
+                narrowed.scopes());
     }
 
     /**
@@ -555,6 +554,20 @@ public class OAuthTokenService {
         } catch (IllegalArgumentException malformedPercent) {
             return Optional.empty();
         }
+    }
+
+    /** The resource and the scopes the request asks for, which may not go beyond those of its grant. */
+    private static NarrowingResult narrow(TokenRequest request, TokenPolicy policy, String boundResource,
+            String grantedScopes) {
+        Optional<String> audience = resolveTargetAudience(request.resource(), boundResource, policy.expectedResourceUri());
+        if (audience.isEmpty()) {
+            return new Failed(OAuthProtocolError.INVALID_TARGET);
+        }
+        Optional<String> scopes = OAuthUriPolicy.narrowScopes(request.scope(), grantedScopes);
+        if (scopes.isEmpty()) {
+            return new Failed(OAuthProtocolError.INVALID_SCOPE);
+        }
+        return new Narrowed(audience.orElseThrow(), scopes.orElseThrow());
     }
 
     private static Optional<String> resolveTargetAudience(@Nullable String requestedResource, String boundResource,

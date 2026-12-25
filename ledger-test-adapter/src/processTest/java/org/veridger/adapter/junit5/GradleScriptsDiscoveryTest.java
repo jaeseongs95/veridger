@@ -331,7 +331,9 @@ class GradleScriptsDiscoveryTest {
             writeTestClass(project.resolve("lib"), "Lower", "SHOP-TC-UNIT-0021", "");
             writeTestClass(project.resolve("other"), "Upper", "SHOP-TC-UNIT-0022", "");
 
-            run(project, Script.INIT, scriptFile, ":a:b:test", ":a_b:test", ":a_b:discover", "veridgerDiscoverTests");
+            Result result = GradleScriptsDiscoveryTest.build(project, Script.INIT, scriptFile, adapterJar(), ":a:b:test", ":a_b:test",
+                    ":a_b:discover", "veridgerDiscoverTests");
+            assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isZero();
         }
 
         @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1595")
@@ -425,12 +427,6 @@ class GradleScriptsDiscoveryTest {
 
     private static String adapterJar() {
         return slashes(Path.of(System.getProperty("veridger.adapter.jar")));
-    }
-
-    private static void run(Path project, Script script, Path scriptFile, String... tasks)
-            throws IOException, InterruptedException {
-        Result result = build(project, script, scriptFile, adapterJar(), tasks);
-        assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isZero();
     }
 
     private static Result build(Path project, Script script, Path scriptFile, String adapterJar, String... tasks)

@@ -53,9 +53,9 @@ class OperationKeyTest {
     private static final String KEY = "operationKey";
     private static final String UNKNOWN_ARGUMENT = "is not a known argument";
 
-    /** A text of exactly this length that no other test uses as a key. */
-    private static String keyOf(int length) {
-        return (UUID.randomUUID() + "x".repeat(length)).substring(0, length);
+    /** A text of 128 characters, the most that a key may have, that no other test uses as a key. */
+    private static String longestKey() {
+        return (UUID.randomUUID() + "x".repeat(128)).substring(0, 128);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0831")
@@ -67,7 +67,7 @@ class OperationKeyTest {
     void aCallSentAgainUnderItsKeyIsWrittenOnce(WriteCase write, McpSession session, ApplicationContext context) {
         Scenario scenario = Scenario.withOwnActors(context);
         Seed seed = Seed.onDemand(session, scenario);
-        String key = keyOf(128);
+        String key = longestKey();
         Args call = write.hasOperationKey() ? write.call(session, seed).with(KEY, key) : write.call(session, seed);
 
         CallToolResult first = session.call(write.tool(), call);

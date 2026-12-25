@@ -84,10 +84,6 @@ class OwnerCommandsTest {
         database.close();
     }
 
-    private Outcome run(Cli cli, RecordingOutput output, String... args) {
-        return cli.withDatabase(database.dataSource()).asProcessUser(USER).run(tmp.resolve("secrets"), null, output, args);
-    }
-
     private Outcome line(String... args) {
         return program.run(new RecordingOutput(), args);
     }
@@ -156,7 +152,8 @@ class OwnerCommandsTest {
     void refusesInvalidProjects(Cli cli, CapturedOutput captured) {
         // the first is refused as the start of the application, whose report is what the owner reads
         Map<String, Outcome> refused = new LinkedHashMap<>();
-        refused.put("invalid id", run(cli, new RecordingOutput(), "project-add", "bad id", "E2E", "title"));
+        refused.put("invalid id", cli.withDatabase(database.dataSource()).asProcessUser(USER).run(tmp.resolve("secrets"), null,
+                new RecordingOutput(), "project-add", "bad id", "E2E", "title"));
         assertThat(captured.getAll()).contains("VALIDATION_FAILED");
         refused.put("invalid code", line("project-add", "e2e", "e2e-lower", "title"));
         refused.put("long title", line("project-add", "e2e", "E2E", "x".repeat(201)));

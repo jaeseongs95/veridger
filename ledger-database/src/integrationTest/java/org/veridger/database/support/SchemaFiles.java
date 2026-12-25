@@ -22,7 +22,6 @@ import org.veridger.database.schema.SchemaProperties;
 import org.veridger.testing.database.TestSchemaServices;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -78,11 +77,11 @@ public final class SchemaFiles {
 
     /**
      * Starts the schema guard as the application starts it, on {@code pool} and {@code clock}, with the schema files of
-     * {@code dir} and without the UTC requirement of the server.
+     * {@code dir} and without the UTC requirement of the server, and stops it again.
      */
-    public static ConfigurableApplicationContext startGuard(DataSource pool, Clock clock, Path dir) {
+    public static void startGuard(DataSource pool, Clock clock, Path dir) {
         String schema = JdbcClient.create(pool).sql("SELECT current_schema()").query(String.class).single();
-        return new SpringApplicationBuilder(LedgerSchemaGuardConfiguration.class).web(WebApplicationType.NONE)
+        new SpringApplicationBuilder(LedgerSchemaGuardConfiguration.class).web(WebApplicationType.NONE)
                 .properties("spring.main.banner-mode=off", "logging.level.root=WARN",
                         "ledger.schema.location=" + dir.toUri(),
                         "ledger.schema.name=" + schema,
@@ -92,6 +91,6 @@ public final class SchemaFiles {
                     context.getBeanFactory().registerSingleton("jdbcClient", JdbcClient.create(pool));
                     context.getBeanFactory().registerSingleton("jdbcTemplate", new JdbcTemplate(pool));
                     context.getBeanFactory().registerSingleton("clock", clock);
-                }).run();
+                }).run().close();
     }
 }
