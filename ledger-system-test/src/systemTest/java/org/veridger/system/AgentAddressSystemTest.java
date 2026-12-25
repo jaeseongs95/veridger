@@ -28,7 +28,9 @@ import tools.jackson.databind.JsonNode;
 class AgentAddressSystemTest {
 
     private static final String PROJECT = "agentaddress";
+    private static final String PROJECT_OF_ANSWERS = "agentanswers";
     private static final String PROJECT_OF_FILES = "agentfiles";
+    private static final String SAVE = "ledger_issue_save";
 
     private final InstalledProduct product;
 
@@ -54,15 +56,42 @@ class AgentAddressSystemTest {
             assertThat(seen.subList(ofTheServer.size(), seen.size())).extracting(Tool::name)
                     .containsExactly("artifact_upload", "artifact_download");
 
-            JsonNode written = agent.data("ledger_issue_save", product.signed(session.vendor(), session.id(), "ledger_issue_save",
-                    Map.of("operationKey", UUID.randomUUID().toString(), "project_id", PROJECT, "title", "Written through the program",
-                            "category", "ARC", "severity", "P2", "symptom", "The agent has no token of the server",
-                            "root_cause", "", "reason", "This step shows who wrote the issue")));
+            JsonNode written = agent.data(SAVE, signed(session, SAVE, issue(PROJECT, "Written through the program")));
 
             assertThat(written.path("author").asString()).isEqualTo(session.vendor() + ":" + session.id());
-            JsonNode read = direct.data("ledger_issue", product.signed(session.vendor(), session.id(), "ledger_issue",
-                    Map.of("id", written.path("id").asString())));
+            JsonNode read = direct.data("ledger_issue", signed(session, "ledger_issue", Map.of("id", written.path("id").asString())));
             assertThat(read.path("title").asString()).isEqualTo("Written through the program");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0121")
+    @Test
+    @DisplayName("a call over the address of the PC gets the answer that the server gives directly, a session without the permission gets the same refusal, and a write that is sent again with its operationKey is stored once")
+    void theAnswersAreThoseOfTheServer() throws Exception {
+        Session writer;
+        Session reader;
+        try (Ledger ledger = Ledger.of(product)) {
+            ledger.project(PROJECT_OF_ANSWERS, Map.of());
+            writer = ledger.session(PROJECT_OF_ANSWERS, List.of("read", "issue_create"));
+            reader = ledger.session(PROJECT_OF_ANSWERS, List.of("read"));
+        }
+        try (McpConnection agent = product.connectThroughTheHook();
+                McpConnection direct = McpConnection.open(product.mcpAddress(), product.agentToken())) {
+            Map<String, Object> sent = issue(PROJECT_OF_ANSWERS, "Sent twice");
+            JsonNode written = agent.envelope(SAVE, signed(writer, SAVE, sent));
+            assertThat(written.path("ok").asBoolean()).as("%s", written).isTrue();
+            assertThat(agent.envelope(SAVE, signed(writer, SAVE, sent))).as("the same write again").isEqualTo(written);
+
+            Map<String, Object> all = Map.of("project", PROJECT_OF_ANSWERS);
+            JsonNode listed = agent.envelope("ledger_issues", signed(writer, "ledger_issues", all));
+            assertThat(listed.path("data").path("items").valueStream().map(item -> item.path("title").asString()))
+                    .containsExactly("Sent twice");
+            assertThat(listed).isEqualTo(direct.envelope("ledger_issues", signed(writer, "ledger_issues", all)));
+
+            Map<String, Object> notPermitted = issue(PROJECT_OF_ANSWERS, "Not permitted");
+            JsonNode refused = agent.envelope(SAVE, signed(reader, SAVE, notPermitted));
+            assertThat(refused.path("error").path("code").asString()).isEqualTo("SESSION_NOT_GRANTED");
+            assertThat(refused).isEqualTo(direct.envelope(SAVE, signed(reader, SAVE, notPermitted)));
         }
     }
 
@@ -86,19 +115,18 @@ class AgentAddressSystemTest {
             Map<String, Object> upload = Map.of("operationKey", UUID.randomUUID().toString(), "files",
                     List.of(first.toString(), second.toString()));
 
-            JsonNode sealed = agent.data("artifact_upload", product.signed(session.vendor(), session.id(), "artifact_upload", upload));
+            JsonNode sealed = agent.data("artifact_upload", signed(session, "artifact_upload", upload));
 
             String attachment = sealed.path("attachmentId").asString();
             assertThat(sealed.path("files").valueStream().map(file -> file.path("fileName").asString()))
                     .containsExactly("large.bin", "근거.md");
-            // the attachment is another one if the server has cleaned up in between, so only the files are compared
-            assertThat(agent.data("artifact_upload", product.signed(session.vendor(), session.id(), "artifact_upload", upload))
-                    .path("files")).as("the same call again").isEqualTo(sealed.path("files"));
-            JsonNode status = direct.data("artifact_status", product.signed(session.vendor(), session.id(), "artifact_status",
+            assertThat(agent.data("artifact_upload", signed(session, "artifact_upload", upload))).as("the same call again")
+                    .isEqualTo(sealed);
+            JsonNode status = direct.data("artifact_status", signed(session, "artifact_status",
                     Map.of("attachmentId", attachment)));
             assertThat(status.path("files")).isEqualTo(sealed.path("files"));
 
-            JsonNode received = agent.data("artifact_download", product.signed(session.vendor(), session.id(), "artifact_download",
+            JsonNode received = agent.data("artifact_download", signed(session, "artifact_download",
                     Map.of("attachmentId", attachment, "folder", folder.toString())));
 
             assertThat(received.path("files").valueStream().map(file -> file.path("path").asString()))
@@ -106,5 +134,15 @@ class AgentAddressSystemTest {
             assertThat(folder.resolve("large.bin")).hasBinaryContent(large);
             assertThat(folder.resolve("근거.md")).hasContent("evidence");
         }
+    }
+
+    private JsonNode signed(Session session, String tool, Map<String, Object> input) {
+        return product.signed(session.vendor(), session.id(), tool, input);
+    }
+
+    private static Map<String, Object> issue(String project, String title) {
+        return Map.of("operationKey", UUID.randomUUID().toString(), "project_id", project, "title", title, "category", "ARC",
+                "severity", "P2", "symptom", "The agent has no token of the server", "root_cause", "",
+                "reason", "This step shows who wrote the issue");
     }
 }

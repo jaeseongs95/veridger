@@ -43,11 +43,16 @@ class PrincipleRulesTest {
 
     /** The main sources of every module that has some. */
     private static List<Path> mainSources() throws IOException {
-        Path root = BuildScriptRulesTest.repoRoot();
-        List<Path> mainSources = SqlRulesTest.parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts"))).stream()
-                .map(module -> root.resolve(module).resolve("src/main/java")).filter(Files::isDirectory).toList();
-        assertThat(mainSources).as("the modules with main code").contains(root.resolve("ledger-test-adapter/src/main/java"));
+        List<Path> mainSources = modules().map(module -> module.resolve("src/main/java")).filter(Files::isDirectory).toList();
+        assertThat(mainSources).as("the modules with main code")
+                .contains(BuildScriptRulesTest.repoRoot().resolve("ledger-test-adapter/src/main/java"));
         return mainSources;
+    }
+
+    /** The folder of every module that settings.gradle.kts includes. */
+    private static Stream<Path> modules() throws IOException {
+        Path root = BuildScriptRulesTest.repoRoot();
+        return SqlRulesTest.parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts"))).stream().map(root::resolve);
     }
 
     static Stream<PrincipleRules.Rule> principleRules() throws IOException {
@@ -112,10 +117,11 @@ class PrincipleRulesTest {
     @Test
     @DisplayName("no class, neither of the product nor of the tests, is given its parts by @Autowired or @Inject")
     void partsComeThroughTheOneConstructor() throws IOException {
-        Pattern injected = Pattern.compile("(?m)^import (?:static )?[\\w.]+\\.(?:Autowired|Inject);");
+        // as an annotation, however it was imported; in a text or a comment the words are allowed
+        Pattern injected = Pattern.compile("(?m)^[^\"*/]*@(?:[\\w.]+\\.)?(?:Autowired|Inject)\\b");
         List<String> problems = new ArrayList<>();
-        for (Path sources : mainSources()) {
-            for (Path file : SourceRules.javaFiles(sources.getParent().getParent())) {
+        for (Path sources : modules().map(module -> module.resolve("src")).filter(Files::isDirectory).toList()) {
+            for (Path file : SourceRules.javaFiles(sources)) {
                 if (injected.matcher(Files.readString(file)).find()) {
                     problems.add(file.toString());
                 }
