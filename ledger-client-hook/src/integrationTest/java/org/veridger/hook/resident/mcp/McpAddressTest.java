@@ -81,21 +81,21 @@ class McpAddressTest {
             response.setStatus(202);
             response.setContentType("application/json");
             response.setHeader("Content-Encoding", "gzip");
-            response.setHeader("Mcp-Session-Id", "session-2");
+            response.setHeader(FakeServer.SESSION_HEADER, "session-2");
             response.setHeader("Set-Cookie", "a=1");
             response.getOutputStream().write(packed);
         });
 
         HttpResponse<byte[]> answer = http.send(agent.request().header("Content-Type", "application/json")
                 .header("Accept", "application/json, text/event-stream").header("Accept-Encoding", "gzip")
-                .header("Mcp-Session-Id", "session-1").header("Cookie", "a=1").POST(BodyPublishers.ofString(CALL)).build(),
+                .header(FakeServer.SESSION_HEADER, "session-1").header("Cookie", "a=1").POST(BodyPublishers.ofString(CALL)).build(),
                 BodyHandlers.ofByteArray());
 
         FakeServer.Received call = server.received().getFirst();
         assertThat(call.method()).isEqualTo("POST");
         assertThat(call.path()).isEqualTo("/mcp");
         assertThat(call.body()).asString(StandardCharsets.UTF_8).isEqualTo(CALL);
-        assertThat(call.headers()).containsEntry("Authorization", "Bearer " + TOKEN).containsEntry("Mcp-Session-Id", "session-1")
+        assertThat(call.headers()).containsEntry("Authorization", "Bearer " + TOKEN).containsEntry(FakeServer.SESSION_HEADER, "session-1")
                 .containsEntry("Content-Type", "application/json").containsEntry("Accept", "application/json, text/event-stream")
                 .containsEntry("Accept-Encoding", "gzip").containsEntry("Host", server.address("/").getAuthority())
                 .doesNotContainKey("Cookie");
@@ -103,7 +103,7 @@ class McpAddressTest {
         assertThat(answer.body()).isEqualTo(packed);
         assertThat(answer.headers().firstValue("Content-Type")).contains("application/json");
         assertThat(answer.headers().firstValue("Content-Encoding")).contains("gzip");
-        assertThat(answer.headers().firstValue("Mcp-Session-Id")).contains("session-2");
+        assertThat(answer.headers().firstValue(FakeServer.SESSION_HEADER)).contains("session-2");
         assertThat(answer.headers().firstValue("Set-Cookie")).isEmpty();
     }
 
@@ -211,27 +211,28 @@ class McpAddressTest {
     @DisplayName("when the answer of the server breaks off, the agent gets the part that came, nothing else, and a connection that ends too early")
     void anAnswerThatBreaksOffIsNoCompleteAnswer() throws Exception {
         CountDownLatch partArrived = new CountDownLatch(1);
-        server.answers((_, response) -> {
-            response.setContentType("application/json");
-            response.getOutputStream().write("{\"part\":".getBytes(StandardCharsets.UTF_8));
-            response.flushBuffer();
-            await(partArrived);
-            throw new ClientAbortException("the server goes away");
-        });
-
-        HttpResponse<InputStream> answer = http.send(agent.request().POST(BodyPublishers.ofString(CALL)).build(),
-                BodyHandlers.ofInputStream());
-
         ByteArrayOutputStream came = new ByteArrayOutputStream();
         boolean complete = true;
-        try (InputStream body = answer.body()) {
-            came.write(body.readNBytes(8));
-            partArrived.countDown();
-            for (int next = body.read(); next >= 0; next = body.read()) {
-                came.write(next);
+        try (FakeServer breaking = FakeServer.ofHttp1()) {
+            breaking.answers((_, response) -> {
+                response.setContentType("application/json");
+                response.getOutputStream().write("{\"part\":".getBytes(StandardCharsets.UTF_8));
+                response.flushBuffer();
+                await(partArrived);
+                throw new ClientAbortException("the server goes away");
+            });
+            agent = program.connect(breaking.address("/mcp"), TOKEN, port);
+            HttpResponse<InputStream> answer = http.send(agent.request().POST(BodyPublishers.ofString(CALL)).build(),
+                    BodyHandlers.ofInputStream());
+            try (InputStream body = answer.body()) {
+                came.write(body.readNBytes(8));
+                partArrived.countDown();
+                for (int next = body.read(); next >= 0; next = body.read()) {
+                    came.write(next);
+                }
+            } catch (IOException brokenOff) {
+                complete = false;
             }
-        } catch (IOException brokenOff) {
-            complete = false;
         }
         assertThat(came.toString(StandardCharsets.UTF_8)).isEqualTo("{\"part\":");
         assertThat(complete).as("the agent takes the answer for complete").isFalse();
@@ -268,7 +269,7 @@ class McpAddressTest {
     private static void hangUpOnEveryCall(ServerSocket socket) {
         while (!socket.isClosed()) {
             try (Socket call = socket.accept()) {
-                call.getInputStream().read();
+                call.getInputStream().skipNBytes(1);
             } catch (IOException closed) {
                 return;
             }

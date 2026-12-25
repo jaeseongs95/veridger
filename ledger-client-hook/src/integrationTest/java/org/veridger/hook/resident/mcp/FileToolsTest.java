@@ -84,7 +84,7 @@ class FileToolsTest {
     private HttpResponse<String> post(String method, Map<String, Object> params) throws IOException, InterruptedException {
         return http.send(agent.request().header("Content-Type", "application/json")
                 .header("Accept", "application/json, text/event-stream").header("Accept-Encoding", "gzip")
-                .header("Mcp-Session-Id", "mcp-session").POST(BodyPublishers.ofString(mapper.writeValueAsString(
+                .header(FakeServer.SESSION_HEADER, "mcp-session").POST(BodyPublishers.ofString(mapper.writeValueAsString(
                         Map.of("jsonrpc", "2.0", "id", 7, "method", method, "params", params)))).build(), BodyHandlers.ofString());
     }
 
@@ -181,7 +181,7 @@ class FileToolsTest {
 
         assertThat(result).isEqualTo(mapper.valueToTree(refusal));
         assertThat(server.received()).hasSize(1);
-        assertThat(server.received().getFirst().headers()).containsEntry("Mcp-Session-Id", "mcp-session");
+        assertThat(server.received().getFirst().headers()).containsEntry(FakeServer.SESSION_HEADER, "mcp-session");
         JsonNode begin = calls().getFirst();
         assertThat(begin.path("name").asString()).isEqualTo("artifact_begin");
         JsonNode declared = begin.path("arguments").path("files").path(0);

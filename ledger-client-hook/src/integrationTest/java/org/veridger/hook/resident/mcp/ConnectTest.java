@@ -131,7 +131,7 @@ class ConnectTest {
     static Stream<Arguments> refused() {
         String allowed = "https://ledger.example.com/mcp";
         return Stream.of(
-                Arguments.argumentSet("http to another computer", "http://ledger.example.com/mcp", List.of(), "token", "https"),
+                Arguments.argumentSet("http to another computer", allowed.replace("https:", "http:"), List.of(), "token", "https"),
                 Arguments.argumentSet("no scheme", "ledger.example.com/mcp", List.of(), "token", "https"),
                 Arguments.argumentSet("no address", "https://ledger example", List.of(), "token", "https"),
                 Arguments.argumentSet("a password", "https://user:password@ledger.example.com/mcp", List.of(), "token", "user name"),

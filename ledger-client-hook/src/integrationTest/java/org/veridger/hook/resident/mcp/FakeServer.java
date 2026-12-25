@@ -24,6 +24,9 @@ import org.springframework.boot.web.server.WebServer;
  */
 final class FakeServer implements AutoCloseable {
 
+    /** The header with the id of an MCP session. */
+    static final String SESSION_HEADER = "Mcp-Session-Id";
+
     /** One request as it came; the names of the headers have any case. */
     record Received(String method, String path, String protocol, Map<String, String> headers, byte[] body) {}
 
@@ -39,10 +42,22 @@ final class FakeServer implements AutoCloseable {
     private final WebServer server;
 
     FakeServer() {
+        this(true);
+    }
+
+    /**
+     * A server that speaks HTTP/1.1 only, for an answer that breaks off: Tomcat ends an answer of HTTP/2 in the regular way, also when
+     * its handler has failed in the middle of it, so nobody can tell that it broke off.
+     */
+    static FakeServer ofHttp1() {
+        return new FakeServer(false);
+    }
+
+    private FakeServer(boolean speaksHttp2) {
         TomcatServletWebServerFactory factory = new TomcatServletWebServerFactory(0);
         factory.setAddress(InetAddress.getLoopbackAddress());
         Http2 http2 = new Http2();
-        http2.setEnabled(true);
+        http2.setEnabled(speaksHttp2);
         factory.setHttp2(http2);
         server = factory.getWebServer(context -> context.addServlet("everything", new Everything()).addMapping("/"));
         server.start();
