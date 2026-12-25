@@ -38,6 +38,14 @@ public class GrantsApiController {
         }
     }
 
+    /** The live grants, ordered by author, project and scope. */
+    public record GrantList(List<Grant> grants) {
+
+        static GrantList of(List<SessionGrant> live) {
+            return new GrantList(live.stream().map(Grant::of).toList());
+        }
+    }
+
     /** One grant per scope; {@code expiresAt} is an ISO-8601 time with {@code Z} or an offset. */
     public record GrantRequest(@Nullable String author, @Nullable String project, @Nullable List<String> scopes,
             @Nullable String expiresAt, @Nullable String note) {
@@ -58,14 +66,14 @@ public class GrantsApiController {
     private final GrantService grants;
 
     @GetMapping("/api/grants")
-    List<Grant> all() {
-        return grants.liveAll().stream().map(Grant::of).toList();
+    GrantList all() {
+        return GrantList.of(grants.liveAll());
     }
 
     /** An author that is named but empty is refused, not read as every author. */
     @GetMapping(path = "/api/grants", params = "author")
-    List<Grant> ofAuthor(@RequestParam("author") String author) {
-        return grants.live(author).stream().map(Grant::of).toList();
+    GrantList ofAuthor(@RequestParam("author") String author) {
+        return GrantList.of(grants.live(author));
     }
 
     @PostMapping("/api/grants")

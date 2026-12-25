@@ -104,7 +104,7 @@ class HostKeysApiTest {
 
         assertThat(stored(label)).containsExactly(text(pair));
         assertThat(audited(label)).containsExactly("HOST_KEY_REGISTERED token:owner");
-        String listed = "$[?(@.label == '" + label + "')]";
+        String listed = "$.hostKeys[?(@.label == '" + label + "')]";
         String all = list(owner).andExpect(jsonPath(listed + ".fingerprint").value(fingerprint(pair)))
                 .andExpect(jsonPath(listed + ".registeredBy").value("token:owner"))
                 .andExpect(jsonPath(listed + ".registeredAt").isNotEmpty())

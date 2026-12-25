@@ -37,6 +37,14 @@ public class HostKeysApiController {
         }
     }
 
+    /** The live keys, ordered by label. */
+    public record HostKeyList(List<LiveHostKey> hostKeys) {
+
+        static HostKeyList of(List<HostKey> live) {
+            return new HostKeyList(live.stream().map(LiveHostKey::of).toList());
+        }
+    }
+
     /**
      * The label of the PC, what its hook command {@code host-key} printed (the public key alone or the three lines) and the
      * fingerprint that the owner read there.
@@ -74,8 +82,8 @@ public class HostKeysApiController {
     private final HostKeyService hostKeys;
 
     @GetMapping("/api/host-keys")
-    List<LiveHostKey> live() {
-        return hostKeys.liveKeys().stream().map(LiveHostKey::of).toList();
+    HostKeyList live() {
+        return HostKeyList.of(hostKeys.liveKeys());
     }
 
     @PostMapping("/api/host-keys")

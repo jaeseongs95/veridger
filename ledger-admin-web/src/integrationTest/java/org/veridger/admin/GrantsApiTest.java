@@ -89,16 +89,16 @@ class GrantsApiTest {
                 endless + " issue_create");
         assertThat(jdbc.sql("SELECT actor FROM owner_audit WHERE operation = 'GRANT_ISSUED' AND subject = :subject")
                 .param("subject", author + "|" + limited).query(String.class).list()).containsExactly("token:owner");
-        list(owner, author).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(3))
-                .andExpect(jsonPath("$[?(@.id == " + stored.id() + ")].project").value(limited))
-                .andExpect(jsonPath("$[?(@.id == " + stored.id() + ")].author").value(author))
-                .andExpect(jsonPath("$[?(@.id == " + stored.id() + ")].scope").value("task_create"))
-                .andExpect(jsonPath("$[?(@.id == " + stored.id() + ")].expiresAt").value("2099-01-01T18:04:05Z"))
-                .andExpect(jsonPath("$[?(@.id == " + stored.id() + ")].note").value("for the release"))
-                .andExpect(jsonPath("$[?(@.expiresAt == null)].project").value(List.of(endless, endless)));
+        list(owner, author).andExpect(status().isOk()).andExpect(jsonPath("$.grants.length()").value(3))
+                .andExpect(jsonPath("$.grants[?(@.id == " + stored.id() + ")].project").value(limited))
+                .andExpect(jsonPath("$.grants[?(@.id == " + stored.id() + ")].author").value(author))
+                .andExpect(jsonPath("$.grants[?(@.id == " + stored.id() + ")].scope").value("task_create"))
+                .andExpect(jsonPath("$.grants[?(@.id == " + stored.id() + ")].expiresAt").value("2099-01-01T18:04:05Z"))
+                .andExpect(jsonPath("$.grants[?(@.id == " + stored.id() + ")].note").value("for the release"))
+                .andExpect(jsonPath("$.grants[?(@.expiresAt == null)].project").value(List.of(endless, endless)));
         owner.perform(owner.get("/api/grants").accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.author == '" + author + "')].id").value(hasSize(3)))
-                .andExpect(jsonPath("$[?(@.author == '" + Seeds.AUTHOR + "')]").isNotEmpty());
+                .andExpect(jsonPath("$.grants[?(@.author == '" + author + "')].id").value(hasSize(3)))
+                .andExpect(jsonPath("$.grants[?(@.author == '" + Seeds.AUTHOR + "')]").isNotEmpty());
     }
 
     @Test
