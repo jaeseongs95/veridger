@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.hook.resident;
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpFilter;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.io.Serial;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Base64;
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
+
+/**
+ * Lets a request through only if it knows the secret of this start of the program (HTTP Basic authentication with the
+ * secret as the password). The loopback address is open to every account of the PC, so this is what keeps another user from calling
+ * the program: the secret is in the address file, which belongs to its owner alone. The comparison takes the same time whatever
+ * the first differing byte is ({@link MessageDigest#isEqual}); a failed request says nothing about the secret and is not logged
+ * with it.
+ */
+@Component
+final class SecretFilter extends HttpFilter {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
+    private static final String CHALLENGE = "Basic realm=\"ledger-client-hook\"";
+    private static final String USER = "hook";
+
+    private final byte[] expected;
+
+    SecretFilter(ResidentSecret secret) {
+        this.expected = ("Basic " + Base64.getEncoder().encodeToString((USER + ":" + secret.value()).getBytes(StandardCharsets.UTF_8)))
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** Whether the value of the header {@code Authorization} is the user of the hook with the secret. */
+    boolean admits(@Nullable String authorization) {
+        return authorization != null && MessageDigest.isEqual(expected, authorization.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Override
+    protected void doFilter(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws IOException, ServletException {
+        if (admits(request.getHeader("Authorization"))) {
+            chain.doFilter(request, response);
+        } else {
+            response.setHeader("WWW-Authenticate", CHALLENGE);
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        }
+    }
+}

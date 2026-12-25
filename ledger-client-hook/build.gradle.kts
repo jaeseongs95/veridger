@@ -1,4 +1,3 @@
-import org.springframework.boot.gradle.tasks.aot.ProcessAot
 import org.veridger.gradle.ConcurrentClasses
 
 // The resident program of the client hook: one executable Spring Boot jar, ledger-hook-resident.jar, started by the light
@@ -12,33 +11,17 @@ plugins {
     id("veridger.timed-process-tests")
     // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-client-hook.jar); version managed at the root.
     id("org.springframework.boot")
+    // Beans made ready at build time: the program starts faster (ResidentLauncher turns it on).
+    id("org.springframework.boot.aot")
 }
 
 val residentJarName = "ledger-hook-resident.jar"
 val clientJarName = "ledger-client-hook.jar"
 
-configurations.implementation {
-    // YAML, unused logging bridges, and Micrometer are excluded so cold CLI startup does not mount or scan unused jars.
-    exclude(group = "org.yaml", module = "snakeyaml")
-    exclude(group = "org.apache.logging.log4j", module = "log4j-to-slf4j")
-    exclude(group = "org.apache.logging.log4j", module = "log4j-api")
-    exclude(group = "org.slf4j", module = "jul-to-slf4j")
-    exclude(group = "io.micrometer", module = "micrometer-observation")
-    exclude(group = "io.micrometer", module = "micrometer-commons")
-}
-
 dependencies {
-    // Declared in class-load frequency order so BOOT-INF/classpath.idx places the hottest nested jars first.
-    implementation("tools.jackson.core:jackson-databind")
-    implementation("tools.jackson.core:jackson-core")
-    implementation("org.springframework:spring-core")
-    implementation("org.springframework:spring-beans")
-    implementation("org.springframework:spring-context")
-    implementation("org.springframework.boot:spring-boot")
-    // Spring Boot core, logging (SLF4J + Logback) and configuration properties binding; no web server, no JDBC, no data access.
-    implementation("org.springframework.boot:spring-boot-starter")
-    // Jackson 3 (tools.jackson) with the JsonMapper that Boot configures (JacksonAutoConfiguration, the settings are
-    // spring.jackson.* in application.properties); the versions come from the Boot BOM (the JDK has no JSON parser).
+    // The embedded Tomcat and Spring MVC: the local server of the resident program.
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    // Jackson 3 (tools.jackson) with the JsonMapper that Boot configures (the settings are spring.jackson.* in application.properties).
     implementation("org.springframework.boot:spring-boot-starter-jackson")
 
     // The attestation token and the Ed25519 key text forms (pure JDK): the hook signs with them, the server verifies
@@ -75,56 +58,11 @@ dependencies {
     repositoryScanTestImplementation(libs.archunit)
 }
 
-val javaToolchains = extensions.getByType<JavaToolchainService>()
-val javaExt = extensions.getByType<JavaPluginExtension>()
-
-val processAot = tasks.register<ProcessAot>("processAot") {
-    group = "build"
-    description = "Generates Spring Boot AOT bean definitions for HookApplication."
-    dependsOn(tasks.classes)
-    applicationMainClass = "org.veridger.hook.Main"
-    classpath(sourceSets.main.get().runtimeClasspath)
-    sourcesOutput = layout.buildDirectory.dir("generated/aotSources")
-    resourcesOutput = layout.buildDirectory.dir("generated/aotResources")
-    classesOutput = layout.buildDirectory.dir("generated/aotClasses")
-    groupId = project.group.toString()
-    artifactId = project.name
-    javaLauncher = javaToolchains.launcherFor(javaExt.toolchain)
-}
-
-val compileAotJava = tasks.register<JavaCompile>("compileAotJava") {
-    group = "build"
-    description = "Compiles generated Spring Boot AOT sources for the hook jar."
-    dependsOn(processAot)
-    source(processAot.flatMap { it.sourcesOutput })
-    classpath = sourceSets.main.get().runtimeClasspath + files(processAot.flatMap { it.classesOutput })
-    destinationDirectory = layout.buildDirectory.dir("classes/java/aot")
-    javaCompiler = javaToolchains.compilerFor(javaExt.toolchain)
-}
-
-val springAotJar = tasks.register<Jar>("springAotJar") {
-    group = "build"
-    description = "Packages compiled Spring Boot AOT classes into a nested library jar for bootJar."
-    archiveBaseName = "spring-aot"
-    archiveVersion = project.version.toString()
-    from(compileAotJava) {
-        exclude("previous-compilation-data.bin")
-    }
-    from(processAot.flatMap { it.classesOutput })
-    from(resources.text.fromString($$"org.veridger.hook.HookLoggingSystem$LogbackConfigurator\n")) {
-        into("META-INF/services")
-        rename { "ch.qos.logback.classic.spi.Configurator" }
-    }
-    isPreserveFileTimestamps = false
-    isReproducibleFileOrder = true
-}
-
 // The resident program lies next to the light client in the plugin folder (ResidentJar.FILE_NAME); the hosts call the light client.
 // The plain jar of the module (classifier "plain", not executable) is not used by anything.
 tasks.bootJar {
     archiveFileName = residentJarName
     includeTools = false
-    classpath(springAotJar)
     // On Windows install-hook holds the folders it writes into through JNA (WindowsPinnedDirectory of ledger-files). Java 25
     // restricts native access unless enabled, so the executable jar declares Enable-Native-Access in its manifest (JEP 472)
     // to avoid stderr warnings when launched with `java -jar`.
@@ -135,7 +73,7 @@ tasks.bootJar {
     // hand-merged jar of the earlier versions (the dependency jars themselves are nested unchanged in BOOT-INF/lib, each with
     // its own META-INF; this copy keeps them in one place that a reader of the jar finds without opening the nested jars).
     // The dependency jars (Jackson, the Spring libraries and the project jar of ledger-attestation) are built before they are read.
-    dependsOn(configurations.runtimeClasspath, springAotJar)
+    dependsOn(configurations.runtimeClasspath)
     val licenseFiles = listOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*-LICENSE")
     configurations.runtimeClasspath.get().filter { it.name.endsWith(".jar") }.forEach { dependency ->
         from(zipTree(dependency)) {

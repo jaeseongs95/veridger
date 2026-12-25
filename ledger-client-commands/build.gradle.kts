@@ -39,16 +39,12 @@ dependencies {
     // The scanner of the Java sources is compared with the discovery and a run of the JUnit adapter, which the test starts.
     testImplementation("org.junit.platform:junit-platform-launcher")
     // The program of the client side as the tests start it (CliExtension), and the test MCP server of mcp-check: the MCP Java SDK server
-    // over Streamable HTTP in an embedded Tomcat. Only a test JVM has it. Boot excludes tomcat-annotations-api and uses the Jakarta
-    // annotations API instead; so does this.
+    // over Streamable HTTP in the embedded Tomcat of Spring Boot. Only a test JVM has it.
     integrationTestImplementation(testFixtures(project(path)))
     testFixturesApi(testFixtures(project(":ledger-command-line")))
     testFixturesImplementation(project(":ledger-attestation"))
     testFixturesImplementation(libs.mcp.sdk)
-    testFixturesImplementation("org.apache.tomcat.embed:tomcat-embed-core") {
-        exclude(group = "org.apache.tomcat", module = "tomcat-annotations-api")
-    }
-    testFixturesImplementation("jakarta.annotation:jakarta.annotation-api")
+    testFixturesImplementation("org.springframework.boot:spring-boot-starter-tomcat")
     repositoryScanTestImplementation(libs.archunit)
 }
 

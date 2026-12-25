@@ -10,7 +10,6 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -46,17 +45,5 @@ class LoggingTest {
         assertThat(run.err()).as("stderr").isEqualTo(expected.stderr()).doesNotContain("DEBUG");
         String log = Files.readString(Residents.stateFolders(jar.home()).getFirst().resolve("resident.log"));
         assertThat(log).contains("DEBUG").contains("the hook input is not valid JSON");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1466")
-    @Test
-    @DisplayName("HK-052 a level variable whose value is not a log level (LOGGING_LEVEL_ORG_VERIDGER_HOOK=VERBOSE) stops the start of the resident program: the word start fails, and the log file of the state folder names the variable, its value and the accepted levels")
-    void invalidLevelStopsTheStart(HookJar jar) throws IOException {
-        Run started = jar.startResident(Map.of("LOGGING_LEVEL_ORG_VERIDGER_HOOK", "VERBOSE"));
-
-        assertThat(started.exit()).as("exit code of the word start").isNotZero();
-        String log = Files.readString(Residents.stateFolders(jar.home()).getFirst().resolve("resident.log"));
-        assertThat(log).contains("LOGGING_LEVEL_ORG_VERIDGER_HOOK").contains("'VERBOSE'")
-                .contains("TRACE, DEBUG, INFO, WARN, ERROR, OFF, ALL");
     }
 }

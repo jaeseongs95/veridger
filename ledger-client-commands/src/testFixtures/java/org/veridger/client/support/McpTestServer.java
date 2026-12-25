@@ -11,24 +11,26 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.apache.catalina.Context;
-import org.apache.catalina.LifecycleException;
-import org.apache.catalina.startup.Tomcat;
-import org.apache.tomcat.util.descriptor.web.FilterDef;
-import org.apache.tomcat.util.descriptor.web.FilterMap;
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
+import org.springframework.boot.web.servlet.ServletRegistrationBean;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
 import org.veridger.attestation.ProductVersion;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * A real MCP server for the {@code mcp-check} tests: the MCP Java SDK server over Streamable HTTP at {@code /mcp}, served by an
- * embedded Tomcat on a free port of the loopback address, in this process. It speaks the protocol the product server speaks
+ * A real MCP server for the {@code mcp-check} tests: the MCP Java SDK server over Streamable HTTP at {@code /mcp}, served by the
+ * embedded Tomcat of Spring Boot on a free port of the loopback address, in this process. It speaks the protocol the product server speaks
  * (the same SDK, the same transport) and lists the tools it is given; a servlet filter answers 401 to every request that does
  * not carry the bearer token. The tool handlers are never called by {@code mcp-check}. Tomcat is a library of the integration
  * tests only: the shipped command line jar holds no servlet class (CLI-002 reads the jar).
@@ -38,15 +40,14 @@ public final class McpTestServer implements AutoCloseable {
 
     private static final String ENDPOINT = "/mcp";
 
-    private final Tomcat tomcat;
+    private final ConfigurableApplicationContext application;
     private final McpSyncServer server;
+
     /**
      * Starts a server that lists these tools and accepts this bearer token.
-     *
-     * @param baseDirectory an empty directory of the test for Tomcat's working files
      */
-    public static McpTestServer start(Path baseDirectory, String bearer, List<String> toolNames) {
-        return start(baseDirectory, bearer, specification -> {
+    public static McpTestServer start(String bearer, List<String> toolNames) {
+        return start(bearer, specification -> {
             for (String name : toolNames) {
                 Tool tool = Tool.builder(name, Map.of("type", "object")).description("test tool " + name).build();
                 specification.toolCall(tool, (_, _) -> CallToolResult.builder().addTextContent("ok").build());
@@ -55,8 +56,7 @@ public final class McpTestServer implements AutoCloseable {
     }
 
     /** Starts a server with caller-supplied tool handlers. */
-    public static McpTestServer start(Path baseDirectory, String bearer,
-            Consumer<McpServer.StreamableSyncSpecification> tools) {
+    public static McpTestServer start(String bearer, Consumer<McpServer.StreamableSyncSpecification> tools) {
         HttpServletStreamableServerTransportProvider transport = HttpServletStreamableServerTransportProvider.builder()
                 .jsonMapper(new JacksonMcpJsonMapper(JsonMapper.builder().build())).mcpEndpoint(ENDPOINT).build();
         McpServer.StreamableSyncSpecification specification = McpServer.sync(transport);
@@ -65,34 +65,22 @@ public final class McpTestServer implements AutoCloseable {
         tools.accept(specification);
         McpSyncServer server = specification.build();
 
-        Tomcat tomcat = new Tomcat();
-        tomcat.setBaseDir(baseDirectory.toString());
-        tomcat.setPort(0);
-        tomcat.getConnector().setProperty("address", "127.0.0.1");
-        Context context = tomcat.addContext("", baseDirectory.toString());
-        org.apache.catalina.Wrapper wrapper = Tomcat.addServlet(context, "mcp", transport);
-        wrapper.setAsyncSupported(true);
-        wrapper.addMapping("/*");
-        addFilter(context, bearerFilter(bearer));
-        try {
-            tomcat.start();
-        } catch (LifecycleException failure) {
-            throw new IllegalStateException("the test MCP server did not start", failure);
-        }
-        return new McpTestServer(tomcat, server);
+        ConfigurableApplicationContext application = new SpringApplicationBuilder(WebServer.class).web(WebApplicationType.SERVLET)
+                .initializers((GenericApplicationContext context) -> {
+                    context.registerBean("mcp", ServletRegistrationBean.class,
+                            () -> new ServletRegistrationBean<>(transport, ENDPOINT));
+                    context.registerBean("bearer", Filter.class, () -> bearerFilter(bearer));
+                })
+                // a name that no settings file has
+                .run("--spring.config.name=mcp-test-server", "--server.address=127.0.0.1", "--server.port=0",
+                        "--spring.main.banner-mode=off");
+        return new McpTestServer(application, server);
     }
 
-    private static void addFilter(Context context, Filter filter) {
-        FilterDef definition = new FilterDef();
-        definition.setFilterName("bearer");
-        definition.setFilter(filter);
-        definition.setAsyncSupported("true");
-        context.addFilterDef(definition);
-        FilterMap mapping = new FilterMap();
-        mapping.setFilterName("bearer");
-        mapping.addURLPattern("/*");
-        context.addFilterMap(mapping);
-    }
+    /** The embedded Tomcat of Spring Boot and nothing else. */
+    @SpringBootConfiguration(proxyBeanMethods = false)
+    @ImportAutoConfiguration(TomcatServletWebServerAutoConfiguration.class)
+    static class WebServer {}
 
     /** The filter of the test server: 401 unless the request carries exactly {@code Authorization: Bearer <token>}. */
     private static Filter bearerFilter(String bearer) {
@@ -113,17 +101,12 @@ public final class McpTestServer implements AutoCloseable {
 
     /** The URL of the MCP endpoint of this server. */
     public String url() {
-        return "http://127.0.0.1:" + tomcat.getConnector().getLocalPort() + ENDPOINT;
+        return "http://127.0.0.1:" + application.getEnvironment().getRequiredProperty("local.server.port") + ENDPOINT;
     }
 
     @Override
     public void close() {
         server.close();
-        try {
-            tomcat.stop();
-            tomcat.destroy();
-        } catch (LifecycleException failure) {
-            throw new IllegalStateException("the test MCP server did not stop", failure);
-        }
+        application.close();
     }
 }

@@ -53,19 +53,19 @@ class ArchitectureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1964")
     @Test
-    @DisplayName("HK-018 no hook class uses Runtime, reflection, foreign-memory, JDBC, web, data access or Lombok API; ProcessBuilder/Process live only in SystemHookAutostart; network APIs live only in resident")
+    @DisplayName("HK-018 no hook class uses Runtime, reflection, foreign-memory, JDBC, data access or Lombok API; ProcessBuilder/Process live only in SystemHookAutostart; the web and network APIs live only in resident")
     void noForbiddenApi() {
         noClasses().that().resideOutsideOfPackage(RESIDENT_PACKAGE).should().dependOnClassesThat()
-                .resideInAnyPackage("java.net..", "javax.net..", "com.sun.net.httpserver..").check(hook);
+                .resideInAnyPackage("java.net..", "javax.net..", "jakarta.servlet..",
+                        "org.springframework.web..", "org.springframework.http..").check(hook);
         // the resident package is the one place of a network API, and it is used there: the rule above is not vacuous for it
         assertThat(hook.stream().anyMatch(type -> "org.veridger.hook.resident".equals(type.getPackageName()))).isTrue();
         noClasses().should().dependOnClassesThat().resideInAnyPackage(
                         "java.sql..", "javax.sql..",
                         "java.lang.reflect..", "java.lang.foreign..", "lombok..",
                         // Spring Boot and the Spring Framework are the frame of the application; what the hook must not reach
-                        // through them is the web, a database and a transaction
-                        "org.springframework.web..", "org.springframework.http..", "org.springframework.jdbc..",
-                        "org.springframework.data..", "org.springframework.transaction..", "org.springframework.boot.web..")
+                        // through them is a database and a transaction
+                        "org.springframework.jdbc..", "org.springframework.data..", "org.springframework.transaction..")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.Runtime")
                 .check(hook);
         noClasses().that().doNotHaveFullyQualifiedName(AUTOSTART_BOUNDARY)

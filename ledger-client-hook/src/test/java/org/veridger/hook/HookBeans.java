@@ -13,4 +13,9 @@ public final class HookBeans {
     public static HookCli cli() {
         return HookContext.bean(HookCli.class);
     }
+
+    /** Runs the resident program in this thread until it ends, and returns its exit code. */
+    public static int runProgram(String... words) {
+        return Main.run(words);
+    }
 }

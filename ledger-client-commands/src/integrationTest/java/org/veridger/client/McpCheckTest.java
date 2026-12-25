@@ -62,11 +62,7 @@ class McpCheckTest {
     }
 
     private McpTestServer server(List<String> tools) {
-        try {
-            return McpTestServer.start(Files.createDirectories(tmp.resolve("tomcat")), TOKEN, tools);
-        } catch (IOException failure) {
-            throw new IllegalStateException(failure);
-        }
+        return McpTestServer.start(TOKEN, tools);
     }
 
     /** The defaults of an installation whose MCP server listens on this port and not on the one of the seed. */

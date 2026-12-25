@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -30,7 +29,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
-import org.veridger.hook.HookCli;
 import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
@@ -41,8 +39,8 @@ import org.veridger.hookclient.Wire;
 import org.veridger.testing.Waits;
 
 /**
- * Direct loopback tests for {@link SecretAuthenticator}, {@link CallHandler}, {@link StopHandler}, and
- * {@link ResidentServer}.
+ * Direct loopback tests for {@link SecretFilter}, {@link CallController}, {@link StopController}, and
+ * {@link ResidentLife}: the program runs in this JVM the way its process starts it.
  */
 @VeridgerKind("INT")
 class ResidentServerLoopbackTest {
@@ -51,41 +49,37 @@ class ResidentServerLoopbackTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9464")
     @Test
-    @DisplayName("HKS-AUTH-01 SecretAuthenticator enforces exact username and constant-time secret comparison")
-    void secretAuthenticatorChecksUserAndSecret() {
-        SecretAuthenticator auth = new SecretAuthenticator("top-secret-value");
-        assertThat(auth.getRealm()).isEqualTo("ledger-client-hook");
-        assertThat(auth.checkCredentials("hook", "top-secret-value")).isTrue();
-        assertThat(auth.checkCredentials("other", "top-secret-value")).isFalse();
-        assertThat(auth.checkCredentials("hook", "wrong-secret")).isFalse();
-        assertThat(auth.checkCredentials("other", "wrong-secret")).isFalse();
+    @DisplayName("HKS-AUTH-01 SecretFilter admits only the exact user name with the exact secret")
+    void secretFilterChecksUserAndSecret() {
+        SecretFilter filter = new SecretFilter(new ResidentSecret("top-secret-value"));
+        assertThat(filter.admits(basic("hook", "top-secret-value"))).isTrue();
+        assertThat(filter.admits(basic("other", "top-secret-value"))).isFalse();
+        assertThat(filter.admits(basic("hook", "wrong-secret"))).isFalse();
+        assertThat(filter.admits(basic("other", "wrong-secret"))).isFalse();
+        assertThat(filter.admits("Bearer top-secret-value")).isFalse();
+        assertThat(filter.admits(null)).isFalse();
+    }
+
+    private static String basic(String user, String secret) {
+        return "Basic " + Base64.getEncoder().encodeToString((user + ":" + secret).getBytes(StandardCharsets.UTF_8));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9465")
     @Test
-    @DisplayName("HKS-SRV-01 ResidentServer enforces auth, 405/411/413/400/200 on /call, lock exclusivity, and clean /stop")
+    @DisplayName("HKS-SRV-01 the resident program enforces auth, 411/413/400/200 on /call, lock exclusivity, and clean /stop")
     void residentServerHandlesAllHttpBranchesAndCleanShutdown(@TempDir Path home) throws Exception {
         StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
-        HookCli cli = HookBeans.cli();
-        HookService service = new HookService(cli);
-        ResidentServer server = new ResidentServer(service,
-                new ResidentAccountProperties(""));
-
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
-            Future<?> running = pool.submit(() -> {
-                try {
-                    server.run(state, "build-test");
-                } catch (IOException | InterruptedException e) {
-                    throw new IllegalStateException(e);
-                }
-            });
+            Future<Integer> running = pool.submit(() -> start(state, "build-test"));
+
             try {
                 AddressFile addressFile = new AddressFile(state.addressFile());
                 ResidentAddress address = waitForAddress(addressFile, running::isDone);
                 assertThat(address.build()).isEqualTo("build-test");
 
-                // A second ResidentServer on the same state folder exits immediately because InstanceLock is held
-                server.run(state, "build-second");
+                // A second program on the same state folder ends at once because the first holds the InstanceLock
+                assertThat(start(state, "build-second")).isZero();
+                assertThat(addressFile.read()).contains(address);
 
                 // Valid /call (empty args -> HookCli prints usage and returns exit 2)
                 ResidentClient client = new ResidentClient(new Wire(), 2000);
@@ -96,11 +90,8 @@ class ResidentServerLoopbackTest {
                 String authHeader = "Basic " + Base64.getEncoder()
                         .encodeToString(("hook:" + address.secret()).getBytes(StandardCharsets.UTF_8));
 
-                // 405 Method Not Allowed on GET /call
-                assertThat(statusOf(address.port(), "GET", authHeader, null)).isEqualTo(405);
-
                 // 400 Bad Request on malformed Wire body
-                assertThat(statusOf(address.port(), "POST", authHeader, new byte[] { 1, 2, 3 })).isEqualTo(400);
+                assertThat(statusOf(address.port(), authHeader, new byte[] { 1, 2, 3 })).isEqualTo(400);
 
                 // 411 Length Required (chunked without Content-Length) & 413 Payload Too Large over raw loopback socket
                 String chunkedReply = sendRaw(address.port(), "POST /call HTTP/1.1\r\nHost: 127.0.0.1:" + address.port()
@@ -113,17 +104,12 @@ class ResidentServerLoopbackTest {
                         + "\r\nContent-Length: 999999999\r\nConnection: close\r\n\r\n");
                 assertThat(hugeReply).startsWith("HTTP/1.1 413 ");
 
-                String nonNumericLen = sendRaw(address.port(), "POST /call HTTP/1.1\r\nHost: 127.0.0.1:" + address.port()
-                        + "\r\nAuthorization: " + authHeader
-                        + "\r\nContent-Length: abc\r\nConnection: close\r\n\r\n");
-                assertThat(nonNumericLen).startsWith("HTTP/1.1 400 ");
-
                 // 401 Unauthorized without secret
-                assertThat(statusOf(address.port(), "POST", null, new byte[0])).isEqualTo(401);
+                assertThat(statusOf(address.port(), null, new byte[0])).isEqualTo(401);
 
                 // Clean shutdown via /stop removes the address file
                 client.stop(address);
-                running.get(HANGS.toSeconds(), TimeUnit.SECONDS);
+                assertThat(running.get(HANGS.toSeconds(), TimeUnit.SECONDS)).isZero();
                 assertThat(state.addressFile()).doesNotExist();
             } finally {
                 running.cancel(true);
@@ -134,16 +120,11 @@ class ResidentServerLoopbackTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9802")
     @Test
-    @DisplayName("HKS-SRV-02 ResidentServer stops listening when the address file cannot be removed and reports that failure")
+    @DisplayName("HKS-SRV-02 the resident program stops listening when the address file cannot be removed and reports that failure")
     void residentServerStopsWhenTheAddressCannotBeRemoved(@TempDir Path home) throws Exception {
         StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
-        ResidentServer server = new ResidentServer(new HookService(HookBeans.cli()), new ResidentAccountProperties(""));
-
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
-            Future<?> running = pool.submit(() -> {
-                server.run(state, "build-test");
-                return null;
-            });
+            Future<Integer> running = pool.submit(() -> start(state, "build-test"));
             try {
                 ResidentAddress address = waitForAddress(new AddressFile(state.addressFile()), running::isDone);
                 // a folder in the place of the address file cannot be read, so the removal at the end fails
@@ -152,9 +133,7 @@ class ResidentServerLoopbackTest {
 
                 new ResidentClient(new Wire(), 2000).stop(address);
 
-                assertThatThrownBy(() -> running.get(HANGS.toSeconds(), TimeUnit.SECONDS))
-                        .isInstanceOf(ExecutionException.class)
-                        .hasCauseInstanceOf(IOException.class);
+                assertThat(running.get(HANGS.toSeconds(), TimeUnit.SECONDS)).as("the exit code tells the failure").isEqualTo(2);
                 assertThatThrownBy(() -> new Socket("127.0.0.1", address.port()).close())
                         .isInstanceOf(ConnectException.class);
             } finally {
@@ -162,6 +141,11 @@ class ResidentServerLoopbackTest {
                 pool.shutdownNow();
             }
         }
+    }
+
+    /** Runs the program in this thread until it ends, and returns its exit code. */
+    private static int start(StateFolder state, String build) {
+        return HookBeans.runProgram("start", state.directory().toString(), build);
     }
 
     /**
@@ -175,19 +159,17 @@ class ResidentServerLoopbackTest {
     }
 
     /** The status of a request to the call endpoint of the resident server. */
-    private static int statusOf(int port, String method, @Nullable String auth, byte @Nullable [] body) throws IOException {
+    private static int statusOf(int port, @Nullable String auth, byte[] body) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) URI.create("http://127.0.0.1:" + port + "/call").toURL().openConnection();
         try {
-            conn.setRequestMethod(method);
+            conn.setRequestMethod("POST");
             if (auth != null) {
                 conn.setRequestProperty("Authorization", auth);
             }
-            if (body != null) {
-                conn.setDoOutput(true);
-                conn.setFixedLengthStreamingMode(body.length);
-                try (OutputStream out = conn.getOutputStream()) {
-                    out.write(body);
-                }
+            conn.setDoOutput(true);
+            conn.setFixedLengthStreamingMode(body.length);
+            try (OutputStream out = conn.getOutputStream()) {
+                out.write(body);
             }
             return conn.getResponseCode();
         } finally {

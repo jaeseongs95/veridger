@@ -52,12 +52,12 @@ final class Residents {
         return live;
     }
 
-    /** The text of the start line of {@code ResidentServer}. */
+    /** The text of the start line of {@code ResidentLife}. */
     static final String START_LINE = "the resident hook program starts";
 
     /**
      * How many resident programs were started for the state folders under this home folder: the start lines of their logs
-     * ({@code ResidentServer} logs one when a program starts, at INFO, and the process tests ask for that level). A program that
+     * ({@code ResidentLife} logs one when a program starts, at INFO, and the process tests ask for that level). A program that
      * is started and finds the state folder taken ends at once but has logged its start line, so it is counted: a second start of
      * a program is never hidden. (The command line of a process is not available on every platform, a log line is.)
      */
