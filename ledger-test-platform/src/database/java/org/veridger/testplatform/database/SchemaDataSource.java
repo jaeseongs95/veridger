@@ -17,10 +17,24 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
 public final class SchemaDataSource extends DelegatingDataSource {
 
     private final String schema;
+    private final boolean autoCommit;
 
-    public SchemaDataSource(DataSource target, String schema) {
+    private SchemaDataSource(DataSource target, String schema, boolean autoCommit) {
         super(target);
         this.schema = schema;
+        this.autoCommit = autoCommit;
+    }
+
+    public static SchemaDataSource of(DataSource target, String schema) {
+        return new SchemaDataSource(target, schema, false);
+    }
+
+    /**
+     * For the tests of the repositories, whose statements they call one by one: a repository opens no transaction, and without one
+     * each statement is committed.
+     */
+    public static SchemaDataSource committing(DataSource target, String schema) {
+        return new SchemaDataSource(target, schema, true);
     }
 
     @Override
@@ -36,7 +50,7 @@ public final class SchemaDataSource extends DelegatingDataSource {
     private Connection withSchema(Connection connection) throws SQLException {
         try {
             connection.setSchema(schema);
-            connection.setAutoCommit(false);
+            connection.setAutoCommit(autoCommit);
             return connection;
         } catch (SQLException | RuntimeException failure) {
             // the connection is not handed out; a failure to close it is added to the reason

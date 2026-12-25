@@ -112,8 +112,8 @@ class TestCaseMigrationTest {
         s.ensureMilestone(CLOSED);
         String testRef = "org.shop.CartTest.adds()";
         String old = earlierCase(s, testRef, MILESTONE, CLOSED);
-        s.bean(TestTagRepository.class).attach(List.of(
-                new TestTagRepository.CaseTag(s.projectId(), old, TestRuns.tag(s, "slow"))));
+        s.ctx().txVoid(() -> s.bean(TestTagRepository.class).attach(List.of(
+                new TestTagRepository.CaseTag(s.projectId(), old, TestRuns.tag(s, "slow")))));
         String other = TestRuns.newCase(s, "other", MILESTONE).id();
         String specId = s.newSpec("the cart adds").id();
         s.ctx().jdbc().sql("INSERT INTO test_case_spec (project_id, case_id, spec_id, linked_by, linked_at) "

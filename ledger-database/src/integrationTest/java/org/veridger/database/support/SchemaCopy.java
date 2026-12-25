@@ -45,12 +45,12 @@ public final class SchemaCopy implements AutoCloseable {
 
     /** The owner account's connections, all in the schema of the tables. */
     public DataSource dataSource() {
-        return new SchemaDataSource(copy.owner(), name());
+        return SchemaDataSource.of(copy.owner(), name());
     }
 
     /** The application account's connections, all in the schema of the tables; the account sees what the test grants it. */
     public DataSource app() {
-        return new SchemaDataSource(copy.app(), name());
+        return SchemaDataSource.of(copy.app(), name());
     }
 
     /** Lets {@code account} see the schema ({@code USAGE}): the step of the DBMS that the grant template leaves to the operator. */

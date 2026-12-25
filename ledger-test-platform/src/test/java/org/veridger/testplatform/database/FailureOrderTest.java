@@ -51,7 +51,7 @@ class FailureOrderTest {
             throw "close".equals(method) ? CLEANUP : REASON;
         }));
 
-        assertThatThrownBy(() -> new SchemaDataSource(pool, "ledger").getConnection()).isSameAs(REASON)
+        assertThatThrownBy(() -> SchemaDataSource.of(pool, "ledger").getConnection()).isSameAs(REASON)
                 .satisfies(failure -> assertThat(failure.getSuppressed()).containsExactly(CLEANUP));
         assertThat(calls).containsExactly("setSchema", "close");
     }

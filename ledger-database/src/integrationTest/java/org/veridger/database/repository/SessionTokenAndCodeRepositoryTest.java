@@ -55,6 +55,7 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.TestSchema;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * Database and boundary tests for {@link SessionTokenStateRepository}, {@link CommonCodeRepository},
@@ -314,7 +315,7 @@ class SessionTokenAndCodeRepositoryTest {
                 });
 
         TestSchema freshSchema = databases.newSchema();
-        SchemaHistoryRepository repo = new SchemaHistoryRepository(JdbcClient.create(freshSchema.dataSource()),
+        SchemaHistoryRepository repo = new SchemaHistoryRepository(TestSql.client(freshSchema.dataSource()),
                 freshSchema.dataSource());
 
         assertThatThrownBy(() -> repo.schemaExists("BadName"))

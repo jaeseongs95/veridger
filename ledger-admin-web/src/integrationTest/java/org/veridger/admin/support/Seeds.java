@@ -6,6 +6,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
@@ -44,6 +45,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.ArchivedAttachment;
+import org.veridger.testplatform.database.TestSql;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -79,6 +81,7 @@ public class Seeds {
     private final ObjectProvider<AttachmentFlow> uploads;
     private final AttachmentRepository archived;
     private final VerificationRepository verifications;
+    private final TestSql jdbc;
     private final WorkRuleDraftService drafts;
     private final WorkRuleReadService rules;
 
@@ -118,7 +121,7 @@ public class Seeds {
         Seeded seeded = new Seeded("adm" + number, "ADM" + number);
         projects.add(new ProjectCommand(seeded.project(), seeded.code(), "Project " + number), TestOwners.OWNER);
         // the tests of other features complete items without verification records; the ones of the rule turn it on again
-        verifications.setVerifyRequired(seeded.project(), false);
+        jdbc.inTransaction(() -> verifications.setVerifyRequired(seeded.project(), false));
         grants.grant(new GrantCommand(AUTHOR, seeded.project(), GrantSets.tokens("issue", "spec", "task", "deliverable"),
                 null, null), TestOwners.OWNER);
         return seeded;
@@ -126,7 +129,7 @@ public class Seeds {
 
     /** Turns on the rule that completions of the project need a passing verification record (the default of a new project). */
     public void requireVerification(Seeded seeded) {
-        verifications.setVerifyRequired(seeded.project(), true);
+        jdbc.inTransaction(() -> verifications.setVerifyRequired(seeded.project(), true));
     }
 
     public String issue(Seeded seeded, String title) {
@@ -369,6 +372,6 @@ public class Seeds {
     }
 
     public String archivedAttachment(String actor) {
-        return ArchivedAttachment.seed(archived, actor);
+        return jdbc.inTransaction(() -> ArchivedAttachment.seed(archived, actor));
     }
 }

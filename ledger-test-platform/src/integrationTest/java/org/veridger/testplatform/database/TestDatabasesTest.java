@@ -63,7 +63,7 @@ class TestDatabasesTest {
                 .mapToInt(MigrationFile::version).max().orElseThrow();
 
         try (ClonedDatabase database = DATABASES.newDatabase()) {
-            JdbcClient owner = TestSql.client(new SchemaDataSource(database.owner(), Objects.requireNonNull(database.schema(), "schema")));
+            JdbcClient owner = TestSql.client(SchemaDataSource.of(database.owner(), Objects.requireNonNull(database.schema(), "schema")));
 
             assertThat(database.schema()).isEqualTo(TestDatabases.SCHEMA);
             assertThat(owner.sql("SELECT max(version) FROM schema_history WHERE outcome = 'SUCCEEDED'").query(Integer.class).single())
@@ -77,8 +77,8 @@ class TestDatabasesTest {
     @DisplayName("two databases are independent: a table and row written in one are absent in the other")
     void databasesAreIndependent() {
         try (ClonedDatabase first = DATABASES.newDatabase(); ClonedDatabase second = DATABASES.newDatabase()) {
-            JdbcClient one = TestSql.client(new SchemaDataSource(first.owner(), Objects.requireNonNull(first.schema(), "schema")));
-            JdbcClient two = TestSql.client(new SchemaDataSource(second.owner(), Objects.requireNonNull(second.schema(), "schema")));
+            JdbcClient one = TestSql.client(SchemaDataSource.of(first.owner(), Objects.requireNonNull(first.schema(), "schema")));
+            JdbcClient two = TestSql.client(SchemaDataSource.of(second.owner(), Objects.requireNonNull(second.schema(), "schema")));
             one.sql("CREATE TABLE probe_only_here (n integer)").update();
             one.sql("""
                     INSERT INTO project (id, code, title, next_issue_no, next_spec_no, next_task_no, version, created_by)
@@ -214,7 +214,7 @@ class TestDatabasesTest {
         int last = newest - 1;
 
         try (ClonedDatabase database = DATABASES.newDatabaseAt(last)) {
-            JdbcClient owner = TestSql.client(new SchemaDataSource(database.owner(), Objects.requireNonNull(database.schema(), "schema")));
+            JdbcClient owner = TestSql.client(SchemaDataSource.of(database.owner(), Objects.requireNonNull(database.schema(), "schema")));
 
             assertThat(owner.sql("SELECT version FROM schema_history WHERE outcome = 'SUCCEEDED' ORDER BY version").query(Integer.class)
                     .list()).containsExactlyElementsOf(IntStream.rangeClosed(1, last).boxed().toList());

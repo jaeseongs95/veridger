@@ -49,7 +49,7 @@ class CorrectOperationEdgeTest {
     /** A history row as an older write stored it; {@code ownerKey} null is a row written before owner_key existed. */
     private static long insertHistory(Scenario s, String entity, String entityId, @Nullable String ownerKey, String op,
             @Nullable String toState, String changesJson, @Nullable String beforeJson) {
-        long nextId = s.bean(IdAllocator.class).next(Counter.HISTORY);
+        long nextId = s.ctx().tx(() -> s.bean(IdAllocator.class).next(Counter.HISTORY));
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, owner_key, op,
                                      to_state, changes, before_data, reason, corrects_id, operation_key)
@@ -203,7 +203,7 @@ class CorrectOperationEdgeTest {
         }
 
         // Self-referencing CORRECT row (cycle guard in originRow, satisfies fk_history_corrects)
-        long selfId = s.bean(IdAllocator.class).next(Counter.HISTORY);
+        long selfId = s.ctx().tx(() -> s.bean(IdAllocator.class).next(Counter.HISTORY));
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op,
                                      changes, reason, corrects_id, operation_key)

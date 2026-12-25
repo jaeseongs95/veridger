@@ -92,9 +92,9 @@ class PasskeyRegistrationTest {
             passkeys.saveOwner(new PasskeyUser(TestPasskeys.USER_ID, "owner", "Owner"));
             return passkeys.owner().orElseThrow();
         });
-        repository.insert(new OwnerPasskey(key.credentialId(), owner.userId(), key.publicKey(), 0, 1, 0, 0, "",
+        jdbc.inTransaction(() -> repository.insert(new OwnerPasskey(key.credentialId(), owner.userId(), key.publicKey(), 0, 1, 0, 0, "",
                 key.attestationObject(TestPasskeys.RP_ID), label, PasskeyService.fingerprint(key.publicKey()), "legacy",
-                Instant.now()));
+                Instant.now())));
     }
 
     private void assertRefused(Browser enrolling, String path, @Nullable String body, String language) throws Exception {

@@ -15,6 +15,7 @@ import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 import org.springframework.context.ApplicationContext;
 
 /**
@@ -66,7 +67,8 @@ public final class Scenario {
         context.getBean(ProjectService.class).add(new ProjectCommand(projectId, code, "Project " + number),
                 TestOwners.OWNER);
         // the tests of other features complete items without verification records; the ones of the rule turn it on again
-        context.getBean(VerificationRepository.class).setVerifyRequired(projectId, false);
+        context.getBean(TestSql.class).inTransaction(
+                () -> context.getBean(VerificationRepository.class).setVerifyRequired(projectId, false));
         grant(actors.author(), "read", "issue", "spec", "task", "deliverable", "verify",
                 "test_sync", "test_upload", "test_scope");
         grant(actors.reviewer(), "read", "deliverable", "verify");
@@ -76,7 +78,8 @@ public final class Scenario {
 
     /** Turns on the rule that completions need a passing verification record (the default of a new project). */
     public void requireVerification() {
-        context.getBean(VerificationRepository.class).setVerifyRequired(projectId, true);
+        context.getBean(TestSql.class).inTransaction(
+                () -> context.getBean(VerificationRepository.class).setVerifyRequired(projectId, true));
     }
 
     public void grant(String author, String... scopes) {

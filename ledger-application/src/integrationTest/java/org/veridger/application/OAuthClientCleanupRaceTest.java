@@ -143,10 +143,10 @@ class OAuthClientCleanupRaceTest {
         Instant now = ctx.bean(TestClock.class).instant();
         String familyId = UUID.randomUUID().toString();
         Instant expired = now.minus(Duration.ofMinutes(90));
-        ctx.bean(OAuthTokenRepository.class).insertFamily(new OAuthTokenFamily(familyId, clientId,
+        ctx.txVoid(() -> ctx.bean(OAuthTokenRepository.class).insertFamily(new OAuthTokenFamily(familyId, clientId,
                 AuthorId.of("oauth:cleanup-race"), OAuthFlows.RESOURCE_URI, "mcp:tools offline_access",
                 OAuthFlows.OWNER.value(), expired.minus(Duration.ofDays(1)), expired.minus(Duration.ofDays(1)), expired,
-                null, null, null));
+                null, null, null)));
         long revokedRows = count(ctx, "SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_REVOKED' "
                 + "AND subject = :id", clientId);
 

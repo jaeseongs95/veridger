@@ -572,7 +572,7 @@ class SchemaMigratorTest {
     void sch006_run014_aLateFileBelowAnAppliedVersionIsRefused() {
         Path all = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", THREE));
         migrator(files(Map.of("V1__one.sql", ONE))).migrate();
-        TestSchemaServices.history(pool).append(succeeded(3, 1, "V3__three.sql", THREE, T0));
+        new SchemaHistoryRepository(TestSql.client(pool), pool).append(succeeded(3, 1, "V3__three.sql", THREE, T0));
         List<Row> before = history();
         assertThat(refusedWith(() -> migrator(all).migrate(), InfrastructureCode.SCHEMA_OUT_OF_ORDER).args())
                 .containsExactly("2", "V2__two.sql", "3");

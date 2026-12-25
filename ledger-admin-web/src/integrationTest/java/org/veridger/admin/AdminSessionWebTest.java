@@ -653,9 +653,9 @@ class AdminSessionWebTest {
     private SoftwarePasskey liveExtraPasskey(String label) {
         SoftwarePasskey key = new SoftwarePasskey();
         PasskeyUser owner = passkeys.owner().orElseThrow();
-        passkeyRows.insert(new OwnerPasskey(key.credentialId(), owner.userId(), key.publicKey(), 0, 1, 0, 0, "",
+        jdbc.inTransaction(() -> passkeyRows.insert(new OwnerPasskey(key.credentialId(), owner.userId(), key.publicKey(), 0, 1, 0, 0, "",
                 key.attestationObject(TestPasskeys.RP_ID), label, PasskeyService.fingerprint(key.publicKey()),
-                "legacy", clock.instant()));
+                "legacy", clock.instant())));
         return key;
     }
 

@@ -88,7 +88,7 @@ class ChangedSinceReadTest {
     /** The values that exist once for the whole server go back to what they are after an installation. */
     @AfterEach
     void restoreTheSettingsOfTheServer(LedgerAppContext ctx) {
-        ctx.bean(DefaultProjectRepository.class).setDefaultProjectId(null);
+        ctx.txVoid(() -> ctx.bean(DefaultProjectRepository.class).setDefaultProjectId(null));
         AdminSessionService sessions = ctx.bean(AdminSessionService.class);
         sessions.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", sessions.currentPolicy().shown(),
                 TestOwners.OWNER);

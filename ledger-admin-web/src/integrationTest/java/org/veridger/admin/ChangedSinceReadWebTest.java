@@ -56,6 +56,7 @@ import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * What a page showed travels with its form to the save: a value that changed after the page was read refuses the form, and the page of
@@ -73,6 +74,7 @@ class ChangedSinceReadWebTest {
     private final AdminSessionService sessions;
     private final ProjectService projects;
     private final DefaultProjectRepository defaultProject;
+    private final TestSql jdbc;
     private final ProjectRepository storedProjects;
     private final OAuthSettingService settings;
     private final OAuthTokenPolicyService tokens;
@@ -94,7 +96,7 @@ class ChangedSinceReadWebTest {
 
     @AfterEach
     void restoreTheSettingsOfTheServer() {
-        defaultProject.setDefaultProjectId(null);
+        jdbc.inTransaction(() -> defaultProject.setDefaultProjectId(null));
         sessions.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", sessions.currentPolicy().shown(),
                 TestOwners.OWNER);
         changeSettings(null);

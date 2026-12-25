@@ -63,6 +63,11 @@ public final class LedgerAppContext {
         bean(SigningAttestationVerifier.class).enroll();
     }
 
+    /** The same for work without a result: a write through a repository, which opens no transaction itself. */
+    public void txVoid(Runnable work) {
+        bean(TransactionTemplate.class).executeWithoutResult(_ -> work.run());
+    }
+
     /** Builds a fixture the first time it is asked for and returns the same one afterward (for a whole test class). */
     public <T> T once(String key, Class<T> type, Supplier<T> build) {
         return bean(LedgerTestFixtures.class).once(key, type, build);

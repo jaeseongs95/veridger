@@ -112,7 +112,7 @@ class StartCheckAccessTest {
         try (SchemaCopy schema = migratedAndGranted()) {
             schema.allowUsage(ACCOUNT);
             String missing = "ledger_absent";
-            DataSource app = new SchemaDataSource(schema.app(), missing);
+            DataSource app = SchemaDataSource.of(schema.app(), missing);
 
             InfrastructureException refused = refusal(TestSchemaServices.verifier(app, properties(missing))::verify);
             assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_HISTORY_MISSING);

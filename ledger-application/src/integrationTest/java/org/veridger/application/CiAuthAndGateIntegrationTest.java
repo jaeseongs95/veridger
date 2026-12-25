@@ -218,7 +218,7 @@ class CiAuthAndGateIntegrationTest {
         CiExchangeToken exchanged = new CiExchangeToken("cx_" + Scenario.uuid(), policy.id(), s.projectId(),
                 Sha256.ofBytes(policy.id().getBytes(StandardCharsets.UTF_8)).hex(), CiExchangeToken.UPLOAD_ONLY, "job:build-1",
                 null, null, now, now.plusSeconds(900), null);
-        s.bean(CiExchangeTokenRepository.class).insert(exchanged);
+        s.ctx().txVoid(() -> s.bean(CiExchangeTokenRepository.class).insert(exchanged));
         CiCaller pipeline = new CiCaller(exchanged.authorId(), exchanged.id(), s.projectId(), null, false, "job:build-1", null,
                 null, true);
         refusedBehind(s, pipeline, milestone,

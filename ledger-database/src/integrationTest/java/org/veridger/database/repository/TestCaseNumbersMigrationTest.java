@@ -54,7 +54,7 @@ class TestCaseNumbersMigrationTest {
         owner = Databases.tablesOf(copy);
         jdbc = TestSql.client(owner);
         String schema = jdbc.sql("SELECT current_schema()").query(String.class).single();
-        app = new SchemaDataSource(copy.app(), schema);
+        app = SchemaDataSource.of(copy.app(), schema);
         migrator = SchemaFiles.migrator(owner, schema, SchemaProperties.DEFAULT_LOCATION, T0);
     }
 

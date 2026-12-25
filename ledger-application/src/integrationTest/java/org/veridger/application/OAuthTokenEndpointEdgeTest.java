@@ -316,7 +316,7 @@ class OAuthTokenEndpointEdgeTest {
 
         TokenOutcome.Issued other = OAuthFlows.issued(ctx, REDIRECT, null);
         String otherFamily = familyOf(ctx, other.accessToken());
-        ctx.bean(OAuthTokenRepository.class).revokeFamily(otherFamily, now, "test", OAuthRevocationReason.TOKEN_REVOKED);
+        ctx.txVoid(() -> ctx.bean(OAuthTokenRepository.class).revokeFamily(otherFamily, now, "test", OAuthRevocationReason.TOKEN_REVOKED));
         assertThat(service.isFamilyLive(otherFamily, ACCESS)).isFalse();
         assertThat(service.authenticateAccessToken(other.accessToken(), POLICY)).isEmpty();
 
@@ -335,12 +335,12 @@ class OAuthTokenEndpointEdgeTest {
         OAuthTokenRepository families = ctx.bean(OAuthTokenRepository.class);
         Instant longAgo = Instant.parse("2001-01-01T00:00:00Z");
         String familyId = UUID.randomUUID().toString();
-        families.insertFamily(new OAuthTokenFamily(familyId, clientId, AuthorId.of("oauth:stored-revoked"),
+        ctx.txVoid(() -> families.insertFamily(new OAuthTokenFamily(familyId, clientId, AuthorId.of("oauth:stored-revoked"),
                 OAuthFlows.RESOURCE_URI, "mcp:tools", OAuthFlows.OWNER.value(), longAgo, longAgo,
-                longAgo.plus(Duration.ofDays(1)), longAgo, "test", OAuthRevocationReason.TOKEN_REVOKED));
+                longAgo.plus(Duration.ofDays(1)), longAgo, "test", OAuthRevocationReason.TOKEN_REVOKED)));
 
         assertThat(family(ctx, familyId).revocationReason()).isEqualTo(OAuthRevocationReason.TOKEN_REVOKED);
-        assertThat(families.pruneExpiredAndRevoked(Instant.parse("2030-01-01T00:00:00Z"), 0))
+        assertThat(ctx.tx(() -> families.pruneExpiredAndRevoked(Instant.parse("2030-01-01T00:00:00Z"), 0)))
                 .isEqualTo(new OAuthTokenRepository.PruneResult(0, 0));
         assertThat(families.findFamily(familyId)).isPresent();
     }

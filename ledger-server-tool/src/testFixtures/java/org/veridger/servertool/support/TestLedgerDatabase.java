@@ -48,7 +48,7 @@ public final class TestLedgerDatabase implements AutoCloseable {
     private TestLedgerDatabase(@Nullable ClonedDatabase copy, @Nullable TestSchema schema) {
         this.copy = copy;
         this.schema = schema;
-        this.dataSource = copy != null ? new SchemaDataSource(copy.owner(), Objects.requireNonNull(copy.schema()))
+        this.dataSource = copy != null ? SchemaDataSource.of(copy.owner(), Objects.requireNonNull(copy.schema()))
                 : Objects.requireNonNull(schema).dataSource();
         this.jdbc = TestSql.client(dataSource);
     }
@@ -103,7 +103,7 @@ public final class TestLedgerDatabase implements AutoCloseable {
                 Objects.requireNonNull(schema).allowUsage(appAccount());
             }
         }
-        return copy != null ? new SchemaDataSource(copy.app(), Objects.requireNonNull(copy.schema()))
+        return copy != null ? SchemaDataSource.of(copy.app(), Objects.requireNonNull(copy.schema()))
                 : TestDatabase.scoped(TestDatabase.shared().appPool(), Objects.requireNonNull(schema).name());
     }
 

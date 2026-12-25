@@ -313,10 +313,10 @@ class MilestoneUnificationTest {
         String readyId2 = "msc:" + s.projectId() + ":release-2";
         String emptyId = "msa:" + s.projectId() + ":empty-3";
         String blockedId = "ms:" + s.projectId() + ":blocked-4";
-        repo.insert(s.projectId(), readyId, "한글/1.0", "Composite UTF-8 ID");
-        repo.insert(s.projectId(), readyId2, "release-2", null);
-        repo.insert(s.projectId(), emptyId, "empty-3", null);
-        repo.insert(s.projectId(), blockedId, "blocked-4", null);
+        s.ctx().txVoid(() -> repo.insert(s.projectId(), readyId, "한글/1.0", "Composite UTF-8 ID"));
+        s.ctx().txVoid(() -> repo.insert(s.projectId(), readyId2, "release-2", null));
+        s.ctx().txVoid(() -> repo.insert(s.projectId(), emptyId, "empty-3", null));
+        s.ctx().txVoid(() -> repo.insert(s.projectId(), blockedId, "blocked-4", null));
 
         // Make readyId and readyId2 READY_TO_CLOSE via MET criteria; keep blockedId with PLANNED criterion
         for (String name : List.of("한글/1.0", "release-2")) {

@@ -64,7 +64,7 @@ class SchemaPlacementTest {
     }
 
     private static SchemaMigrator migrator(DataSource dataSource, String schema) {
-        return TestSchemaServices.migrator(new SchemaDataSource(dataSource, schema), properties(schema),
+        return TestSchemaServices.migrator(SchemaDataSource.of(dataSource, schema), properties(schema),
                 Clock.fixed(T0, java.time.ZoneOffset.UTC));
     }
 
@@ -147,7 +147,7 @@ class SchemaPlacementTest {
     }
 
     private static JdbcClient publicJdbc(ClonedDatabase db) {
-        return TestSql.client(new SchemaDataSource(db.owner(), "public"));
+        return TestSql.client(SchemaDataSource.of(db.owner(), "public"));
     }
 
     private static void seedLegacyProject(JdbcClient publicJdbc) {
@@ -283,7 +283,7 @@ class SchemaPlacementTest {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
             JdbcClient ownerJdbc = TestSql.client(db.owner());
             ownerJdbc.sql("CREATE SCHEMA neighbour").update();
-            JdbcClient neighbour = TestSql.client(new SchemaDataSource(db.owner(), "neighbour"));
+            JdbcClient neighbour = TestSql.client(SchemaDataSource.of(db.owner(), "neighbour"));
             neighbour.sql("CREATE TABLE project (id VARCHAR(20) PRIMARY KEY, code VARCHAR(20), title VARCHAR(50), version INTEGER, "
                     + "created_by VARCHAR(20))").update();
             seedLegacyProject(neighbour);
@@ -293,7 +293,7 @@ class SchemaPlacementTest {
             List<Integer> applied = migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate();
 
             assertThat(applied).containsExactlyElementsOf(shipped.stream().map(MigrationFile::version).toList());
-            assertThat(TestSchemaServices.history(new SchemaDataSource(db.owner(), SchemaProperties.DEFAULT_NAME)).rows())
+            assertThat(TestSchemaServices.history(SchemaDataSource.of(db.owner(), SchemaProperties.DEFAULT_NAME)).rows())
                     .containsExactlyElementsOf(shipped.stream().map(file -> new Row(file.version(), 1, file.fileName(),
                             Sha256.ofText(file.text()), T0, Outcome.SUCCEEDED)).toList());
             assertThat(ownerJdbc.sql("SELECT COUNT(*) FROM ledger.common_code").query(Integer.class).single()).isEqualTo(43);
@@ -337,7 +337,7 @@ class SchemaPlacementTest {
                     .query(String.class).single()).isEqualTo("Legacy project");
             assertThat(tablePrivilegesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME, appUser))
                     .containsAll(movedTableRights);
-            TestSchemaServices.grants(new SchemaDataSource(db.owner(), SchemaProperties.DEFAULT_NAME)).apply(appUser);
+            TestSchemaServices.grants(SchemaDataSource.of(db.owner(), SchemaProperties.DEFAULT_NAME)).apply(appUser);
             assertThat(tablePrivilegesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME, appUser))
                     .containsAll(publicRightsBefore);
             assertThat(databaseDefaultSearchPath(ownerJdbc)).containsExactly("search_path=ledger");

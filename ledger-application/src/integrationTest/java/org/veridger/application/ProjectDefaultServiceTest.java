@@ -240,7 +240,7 @@ class ProjectDefaultServiceTest {
             assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=false'")
                     .param(left).query(Long.class).single()).isZero();
         } finally {
-            s.bean(DefaultProjectRepository.class).setDefaultProjectId(null);
+            s.ctx().txVoid(() -> s.bean(DefaultProjectRepository.class).setDefaultProjectId(null));
         }
     }
 

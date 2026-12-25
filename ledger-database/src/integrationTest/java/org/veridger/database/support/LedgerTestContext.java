@@ -89,7 +89,7 @@ public final class LedgerTestContext implements AutoCloseable {
             ClonedDatabase copy = TestDatabases.shared().newDatabase();
             try {
                 String copySchema = Objects.requireNonNull(copy.schema(), "copy schema");
-                return new LedgerTestContext(new SchemaDataSource(copy.owner(), copySchema), null, copy, copySchema, false);
+                return new LedgerTestContext(SchemaDataSource.committing(copy.owner(), copySchema), null, copy, copySchema, false);
             } catch (RuntimeException e) {
                 copy.close();
                 throw e;
@@ -110,7 +110,7 @@ public final class LedgerTestContext implements AutoCloseable {
         HikariDataSource own = null;
         try {
             own = database.newOwnerPool(zone);
-            return new LedgerTestContext(new SchemaDataSource(own, SCHEMA), own, database, SCHEMA, migrate);
+            return new LedgerTestContext(SchemaDataSource.committing(own, SCHEMA), own, database, SCHEMA, migrate);
         } catch (RuntimeException e) {
             if (own != null) {
                 own.close();
@@ -128,9 +128,9 @@ public final class LedgerTestContext implements AutoCloseable {
         ClonedDatabase copy = TestDatabases.shared().newDatabase();
         try {
             String copySchema = Objects.requireNonNull(copy.schema(), "copy schema");
-            TestSchemaServices.grants(new SchemaDataSource(copy.owner(), copySchema))
+            TestSchemaServices.grants(SchemaDataSource.of(copy.owner(), copySchema))
                     .apply(TestDatabases.shared().settings().appUser());
-            return new LedgerTestContext(new SchemaDataSource(copy.app(), copySchema), null, copy, copySchema, false);
+            return new LedgerTestContext(SchemaDataSource.committing(copy.app(), copySchema), null, copy, copySchema, false);
         } catch (RuntimeException e) {
             copy.close();
             throw e;

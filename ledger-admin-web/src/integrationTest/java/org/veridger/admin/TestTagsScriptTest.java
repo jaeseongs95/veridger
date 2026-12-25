@@ -81,8 +81,8 @@ class TestTagsScriptTest {
 
     /** A tag SLOW of the project, named "Slow test". */
     private void slowTag(Seeded project) {
-        tags.insert(new TestTagRepository.Tag(project.project(), "SLOW", "Slow test", TestTagState.ACTIVE, 0, "user:owner",
-                Instant.parse("2026-12-23T00:00:00Z")));
+        jdbc.inTransaction(() -> tags.insert(new TestTagRepository.Tag(project.project(), "SLOW", "Slow test", TestTagState.ACTIVE, 0, "user:owner",
+                Instant.parse("2026-12-23T00:00:00Z"))));
     }
 
     private void signIn(DevToolsBrowser browser, String language) {
@@ -202,7 +202,7 @@ class TestTagsScriptTest {
         grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync"), null, null), TestOwners.OWNER);
         seeds.milestone(project, "2026.12");
         String caseId = seeds.testCase(project, "MANUAL", "Case with a tag", "2026.12");
-        tags.attach(List.of(new TestTagRepository.CaseTag(project.project(), caseId, "T250")));
+        jdbc.inTransaction(() -> tags.attach(List.of(new TestTagRepository.CaseTag(project.project(), caseId, "T250"))));
         try (DevToolsBrowser browser = chrome.get().page(width, 800)) {
             browser.setViewport(width, 800, mobile);
             signIn(browser, language);

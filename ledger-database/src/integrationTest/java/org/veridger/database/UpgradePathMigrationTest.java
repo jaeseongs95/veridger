@@ -24,6 +24,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.schema.MigrationFile;
@@ -139,7 +140,7 @@ class UpgradePathMigrationTest {
         Target schema = at(databases, 55);
         project(schema.dataSource());
         MigrationFile v56 = SHIPPED.get(55);
-        TestSchemaServices.history(schema.dataSource())
+        new SchemaHistoryRepository(TestSql.client(schema.dataSource()), schema.dataSource())
                 .append(new Row(56, 1, v56.fileName(), v56.digest(), T0, Outcome.FAILED));
         List<String> historyBefore = history(schema.dataSource());
 

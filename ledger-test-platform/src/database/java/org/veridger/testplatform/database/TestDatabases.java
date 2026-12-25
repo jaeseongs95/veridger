@@ -292,7 +292,7 @@ public final class TestDatabases {
         try (HikariDataSource pool = Pools.open(settings, database, settings.user(), settings.ownerPassword().orElse(null), 2,
                 DatabaseSettings.USER_PROPERTY)) {
             if (last >= newestVersion()) {
-                SchemaServices.migrator(new SchemaDataSource(pool, SCHEMA),
+                SchemaServices.migrator(SchemaDataSource.of(pool, SCHEMA),
                         new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, SCHEMA), Clock.systemUTC()).migrate();
                 return;
             }
@@ -302,7 +302,7 @@ public final class TestDatabases {
                         Files.writeString(folder.directory().resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
                     }
                 }
-                SchemaServices.migrator(new SchemaDataSource(pool, SCHEMA),
+                SchemaServices.migrator(SchemaDataSource.of(pool, SCHEMA),
                         new SchemaProperties(folder.directory().toUri().toString(), true, SCHEMA), Clock.systemUTC()).migrate();
             }
         } catch (IOException e) {

@@ -215,12 +215,14 @@ class AdminSessionPruneTest {
             int tokens) {
         AdminSessionRepository repository = ctx.bean(AdminSessionRepository.class);
         String id = UUID.randomUUID().toString();
-        repository.insertFamily(new FamilyRow(id, OWNER.value(), name, AdminSignInMethod.PASSKEY, null, CLIENT,
+        ctx.txVoid(() -> repository.insertFamily(new FamilyRow(id, OWNER.value(), name, AdminSignInMethod.PASSKEY, null, CLIENT,
                 hash(CLIENT), created, created, expires, revoked, revoked == null ? null : OWNER.value(),
-                revoked == null ? null : AdminSessionRevocationReason.REVOKED));
-        for (int t = 0; t < tokens; t++) {
-            repository.insertToken(new TokenRow(hash(id + "#" + t), id, created, null));
-        }
+                revoked == null ? null : AdminSessionRevocationReason.REVOKED)));
+        ctx.txVoid(() -> {
+            for (int t = 0; t < tokens; t++) {
+                repository.insertToken(new TokenRow(hash(id + "#" + t), id, created, null));
+            }
+        });
         return id;
     }
 

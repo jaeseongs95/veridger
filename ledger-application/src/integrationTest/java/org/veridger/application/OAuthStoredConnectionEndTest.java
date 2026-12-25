@@ -53,15 +53,15 @@ class OAuthStoredConnectionEndTest {
         Stored stored = new Stored(UUID.randomUUID().toString(), UUID.randomUUID().toString(),
                 UUID.randomUUID().toString(), refreshed);
         for (String familyId : new String[] {stored.withoutRefresh(), stored.rotatedOnly(), stored.refreshable()}) {
-            tokens.insertFamily(new OAuthTokenFamily(familyId, clientId,
+            ctx.txVoid(() -> tokens.insertFamily(new OAuthTokenFamily(familyId, clientId,
                     AuthorId.of("oauth:stored-" + familyId.substring(0, 8)), OAuthFlows.RESOURCE_URI,
                     familyId.equals(stored.withoutRefresh()) ? "mcp:tools" : "mcp:tools offline_access",
-                    "passkey:owner", created, refreshed, created.plus(REFRESH), null, null, null));
+                    "passkey:owner", created, refreshed, created.plus(REFRESH), null, null, null)));
         }
-        tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("rotated-" + UUID.randomUUID()).hex(),
-                stored.rotatedOnly(), created, refreshed));
-        tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("unused-" + UUID.randomUUID()).hex(),
-                stored.refreshable(), refreshed, null));
+        ctx.txVoid(() -> tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("rotated-" + UUID.randomUUID()).hex(),
+                stored.rotatedOnly(), created, refreshed)));
+        ctx.txVoid(() -> tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("unused-" + UUID.randomUUID()).hex(),
+                stored.refreshable(), refreshed, null)));
         return stored;
     }
 
