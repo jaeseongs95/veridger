@@ -49,8 +49,8 @@ public class GrantsApiController {
     }
 
     /** One grant per scope; {@code expiresAt} is an ISO-8601 time with {@code Z} or an offset. */
-    public record GrantRequest(@Nullable String author, @Nullable String project, @Nullable List<String> scopes,
-            @Nullable String expiresAt, @Nullable String note) {
+    public record GrantRequest(@Nullable String author, @LedgerField("project_id") @Nullable String project,
+            @Nullable List<String> scopes, @Nullable String expiresAt, @LedgerField("grant_note") @Nullable String note) {
     }
 
     /** The ids of the new grants in the order of the scopes; a scope that was named twice has one. */
@@ -61,7 +61,8 @@ public class GrantsApiController {
      * All live grants of the author, those of one project, or the one of a scope of it. Only an absent field widens what is
      * revoked: a blank one is refused, so that a value that got lost does not take every grant of the author.
      */
-    public record RevokeRequest(@Nullable String author, @Nullable String project, @Nullable String scope) {
+    public record RevokeRequest(@Nullable String author, @LedgerField("project_id") @Nullable String project,
+            @Nullable String scope) {
 
         RevokeCommand command() {
             return new RevokeCommand(author, notBlank("project", project), notBlank("scope", scope));

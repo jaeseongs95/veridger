@@ -171,7 +171,7 @@ class HostKeysApiTest {
             for (String key : List.of(secret, "-----BEGIN PRIVATE KEY-----\n" + secret + "\n-----END PRIVATE KEY-----\n",
                     "server: ledger\npublic-key: " + secret + "\nfingerprint: " + fingerprint(pair) + "\n")) {
                 String answer = register(owner, label, key, fingerprint(pair)).andExpect(status().isBadRequest())
-                        .andExpect(jsonPath("$.errors[0].path").value("public_key"))
+                        .andExpect(jsonPath("$.errors[0].path").value("publicKey"))
                         .andReturn().getResponse().getContentAsString();
                 assertThat(answer).doesNotContain(secret);
             }

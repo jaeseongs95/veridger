@@ -2,6 +2,7 @@
 
 package org.veridger.application.admin;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -93,8 +94,15 @@ public class CommonCodeService {
         }
     }
 
-    /** The code as stored and the revision after the call. */
-    public record CodeResult(CommonCode code, long revision) {
+    /** The version of the row of a code that was just added. */
+    private static final long FIRST_VERSION = 0L;
+
+    /** The code as stored, the version of its row (what the next change of it names) and the revision after the call. */
+    public record CodeResult(CommonCode code, long version, long revision) {
+    }
+
+    /** A code with the version of its row: what a caller that changes it later hands back. */
+    public record ListedCode(CommonCode code, long version) {
     }
 
     private final CommonCodeRepository codes;
@@ -150,6 +158,19 @@ public class CommonCodeService {
             throw Rows.versionConflict("common_code", subject, version, existing.version());
         }
         return write(existing, command, group, code, confirmed, actor);
+    }
+
+    /**
+     * As {@link #set(CodeCommand, Long, Confirmations, OwnerIdentity)} for a caller that changes a code that exists: without the
+     * version that it read, the change is refused and never taken for an addition.
+     *
+     * @throws ValidationException VALIDATION_FAILED on {@code version} when it is missing
+     */
+    public CodeResult change(CodeCommand command, @Nullable Long version, Confirmations confirmed, OwnerIdentity actor) {
+        if (version == null) {
+            throw ValidationException.invalid("version", ValidationReason.REQUIRED);
+        }
+        return set(command, version, confirmed, actor);
     }
 
     private CodeResult write(@Nullable VersionedCode existing, CodeCommand command, CodeGroup group, CodeValue code,
@@ -235,7 +256,7 @@ public class CommonCodeService {
         revision.bump();
         audit.record(actor, OwnerAction.CODE_SET, group.name() + "/" + code.value(),
                 "added state=" + state.name() + attributeDetail(created.attributes().changedFrom(CodeAttributes.NONE)));
-        return new CodeResult(created, revision.current());
+        return new CodeResult(created, FIRST_VERSION, revision.current());
     }
 
     /** Changes the code that exists, if that changes anything, by an update that is conditional on the version read. */
@@ -252,7 +273,7 @@ public class CommonCodeService {
                 checkedAttributes(command, current));
         if (Objects.equals(wanted, current)) {
             // the code is what the owner asked for already: nothing to write, no revision, no audit row
-            return new CodeResult(wanted, revision.current());
+            return new CodeResult(wanted, row.version(), revision.current());
         }
         requireDirectionNotInUse(current, wanted);
         boolean operationalChanged = operationalAttributeChanged(current, wanted);
@@ -279,7 +300,7 @@ public class CommonCodeService {
         audit.record(actor, OwnerAction.CODE_SET, subject,
                 "changed state=" + state.name() + attributeDetail(wanted.attributes().changedFrom(current.attributes()))
                         + impactDetail);
-        return new CodeResult(wanted, revision.current());
+        return new CodeResult(wanted, row.version() + 1, revision.current());
     }
 
     private static boolean operationalAttributeChanged(CommonCode current, CommonCode wanted) {
@@ -361,6 +382,20 @@ public class CommonCodeService {
     @Transactional(readOnly = true)
     public List<CommonCode> list(CodeGroup group) {
         return codes.catalog(group).entries();
+    }
+
+    /**
+     * The codes of one group, or of every group when {@code group} is null, retired ones included: the groups in the order of
+     * {@link CodeGroup}, the codes of a group in their order of display.
+     *
+     * @throws ValidationException VALIDATION_FAILED on {@code group} when there is no such group
+     */
+    @Transactional(readOnly = true)
+    public List<ListedCode> listed(@Nullable String group) {
+        List<CodeGroup> groups = group == null ? List.of(CodeGroup.values())
+                : List.of(Tokens.parse("group", group, CodeGroup.values()));
+        return codes.versioned(groups).stream().sorted(Comparator.comparing(row -> row.code().group()))
+                .map(row -> new ListedCode(row.code(), row.version())).toList();
     }
 
     /** The code revision: it moves whenever a code is changed, so a reader of the codes can tell when to read them again. */

@@ -174,7 +174,7 @@ class OAuthApiTest {
                 {"clientName": "Refused %s", "redirectUris": ["http://127.0.0.1:41000/cb"], "authMethod": "password"}
                 """.formatted(name)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.errors[0].path").value("auth_method"))
+                .andExpect(jsonPath("$.errors[0].path").value("authMethod"))
                 .andExpect(jsonPath("$.errors[0].allowed.length()").value(3));
 
         assertThat(jdbc.sql("SELECT client_name FROM oauth_client WHERE client_name LIKE :name").param("name", "%" + name)
@@ -326,7 +326,7 @@ class OAuthApiTest {
         patchSettings("{\"opState\": \"OFF\"}").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].path").value("shown"));
         patchSettings(change("ON", OAuthSettingService.shown(settings.readStored()))).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors[0].path").value("op_state"));
+                .andExpect(jsonPath("$.errors[0].path").value("opState"));
 
         assertThat(settings.readStored().opState()).isEqualTo(OAuthOperationalState.ON);
         assertThat(settings.readStored().dcrMaxClients()).isEqualTo(44);

@@ -28,6 +28,7 @@ import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
+import org.veridger.web.RequestBodyLimit;
 
 /**
  * The admin web's request size filter: its refusal ({@link AdminCode#PAYLOAD_TOO_LARGE}), the parameters of a chunked form that
@@ -134,6 +135,21 @@ class RequestSizeFilterUnitTest {
         HttpServletRequest wrapped = Objects.requireNonNull(seen.get());
         assertThat(wrapped.getParameter("_csrf")).isEqualTo("token-value");
         assertThat(wrapped.getParameter("name")).isEqualTo("hello world");
+        assertThat(resolved.get()).isNull();
+    }
+
+    @Test
+    @DisplayName("with the largest limit that can be configured, a route that takes a rule document keeps that limit and still answers")
+    void theHigherLimitStaysWithinTheRange() throws Exception {
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
+        AtomicReference<@Nullable HttpServletRequest> seen = new AtomicReference<>();
+        MockHttpServletRequest importing = chunkedRequest("application/json", "{}".getBytes(StandardCharsets.UTF_8));
+        importing.setRequestURI("/api/rule-sets/TEAM/imports");
+
+        filter(RequestBodyLimit.MAX_BYTES, resolved).doFilter(importing, new MockHttpServletResponse(),
+                (req, _) -> seen.set((HttpServletRequest) req));
+
+        assertThat(seen.get()).isNotNull();
         assertThat(resolved.get()).isNull();
     }
 

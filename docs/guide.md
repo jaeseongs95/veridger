@@ -23,6 +23,7 @@ for a client is stated in the release notes ([1.0.0](release-notes/1.0.0.md), [1
 | [README](../README.md) | Get an overview, see the admin console and quality badges, and get started. |
 | [User guide](user-guide.md) | Navigate projects, milestones, specifications, issues, tasks, release criteria, and history. |
 | [Administrator guide](administration.md) | Manage owner authentication, session permissions, attachments, and update settings. |
+| [Management API](admin-api.md) | Script the work of the owner over HTTP: codes, projects, session grants, host keys, OAuth, and work rules. |
 | [Test client adapters](test-adapters.md) | Emit Veridger test manifest v3 and result files from JUnit 5, Maven, Gradle, Jest, Vitest, and pytest. |
 | [Agent integration](client-hooks.md) | Connect an MCP client, install the host hook, register the host key of the PC, and verify the connection. |
 | [Remote MCP clients with OAuth](remote-mcp-clients.md) | Turn on OAuth, register and approve a remote MCP client, revoke it, replace the signing key, and solve connection problems. |

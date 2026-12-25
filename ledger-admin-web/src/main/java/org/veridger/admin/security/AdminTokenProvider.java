@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import org.veridger.admin.app.LedgerAdminProperties;
+import org.veridger.admin.app.SignInMethod;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.value.Sha256;
@@ -18,8 +19,9 @@ import org.springframework.security.oauth2.server.resource.authentication.Bearer
 import org.springframework.stereotype.Component;
 
 /**
- * The one provider of the admin token: the {@code Authorization: Bearer} header of the read-only JSON endpoints and, only when
- * {@code ledger.admin.sign-in=token}, the login form of the application's own page end here. Presented and expected tokens are
+ * The one provider of the admin token: the {@code Authorization: Bearer} header of the JSON endpoints and, only when
+ * {@code ledger.admin.sign-in=token}, the login form of the application's own page end here. The header reads; it also writes
+ * when the owner signs in with the same token, who can do everything with it already. Presented and expected tokens are
  * hashed first (the shared SHA-256 of the domain) and the digests are
  * compared with {@link MessageDigest#isEqual}, which takes the same time whatever the input is. The token of the
  * MCP agents is refused with its own code. When the global budget of checks is used up the comparison is delayed, never
@@ -33,16 +35,20 @@ public final class AdminTokenProvider implements AuthenticationProvider {
     public static final String OWNER_AUTHORITY = "ROLE_OWNER";
 
     /**
-     * The authority of the admin token as a bearer header: it reads the JSON endpoints under {@code /api} and nothing else,
-     * so it is not the browser owner session.
+     * The authority of the admin token as a bearer header: it reads the JSON endpoints under {@code /api} and no page, so it is
+     * not the browser owner session.
      */
     public static final String API_READ_AUTHORITY = "ROLE_API_READ";
+
+    /** What the bearer header has beside it only when {@code ledger.admin.sign-in=token}: it writes under {@code /api}. */
+    public static final String API_WRITE_AUTHORITY = "ROLE_API_WRITE";
 
     /** The shortest token that is accepted as the secret of the owner. */
     static final int MIN_TOKEN_LENGTH = LedgerAdminProperties.MIN_TOKEN_LENGTH;
 
     private final byte[] expected;
     private final byte[] agent;
+    private final boolean signsIn;
     private final LoginAttempts attempts;
     private final LoginDelay delays;
 
@@ -68,6 +74,7 @@ public final class AdminTokenProvider implements AuthenticationProvider {
         if (MessageDigest.isEqual(agent, expected)) {
             throw new IllegalArgumentException("ledger.admin.agent-token must differ from ledger.admin.token");
         }
+        this.signsIn = properties.effectiveSignIn() == SignInMethod.TOKEN;
         this.attempts = attempts;
         this.delays = delays;
     }
@@ -87,11 +94,11 @@ public final class AdminTokenProvider implements AuthenticationProvider {
             throw new AdminAuthenticationException(AdminCode.UNAUTHORIZED);
         }
         attempts.succeeded();
-        // the header reads the JSON endpoints only; the login form (ledger.admin.sign-in=token) is the owner, whose writes
-        // still need the approval of a passkey
-        String authority = authentication instanceof BearerTokenAuthenticationToken ? API_READ_AUTHORITY : OWNER_AUTHORITY;
+        if (authentication instanceof BearerTokenAuthenticationToken) {
+            return signsIn ? BearerOwnerAuthentication.writing() : BearerOwnerAuthentication.reading();
+        }
         return UsernamePasswordAuthenticationToken.authenticated("owner", null,
-                List.of(new SimpleGrantedAuthority(authority)));
+                List.of(new SimpleGrantedAuthority(OWNER_AUTHORITY)));
     }
 
     /**

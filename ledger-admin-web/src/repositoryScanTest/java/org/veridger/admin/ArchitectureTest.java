@@ -133,6 +133,9 @@ class ArchitectureTest {
                                 .and().areAnnotatedWith(org.springframework.stereotype.Controller.class).should()
                                 .dependOnClassesThat().haveFullyQualifiedName(
                                         "org.springframework.security.core.Authentication")),
+                new Rule("the administration API takes the owner identity from the argument resolver too",
+                        noClasses().that().resideInAPackage("org.veridger.admin.api..").should().dependOnClassesThat()
+                                .haveFullyQualifiedName("org.springframework.security.core.Authentication")),
                 new Rule("3.8 the filters and the security handlers write no response body",
                         noClasses().that().resideInAnyPackage("org.veridger.admin.security..", "org.veridger.admin.web..")
                                 .should().callMethodWhere(WRITES_A_BODY)));

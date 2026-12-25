@@ -2,13 +2,13 @@
 
 package org.veridger.servertool.code;
 
-import java.util.Arrays;
 import java.util.List;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.admin.CommonCodeService.ListedCode;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
@@ -17,7 +17,6 @@ import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.rule.CodeGroup;
-import org.veridger.domain.value.Tokens;
 import org.veridger.servertool.ServerCommand;
 import org.veridger.servertool.database.CliLedger;
 import org.veridger.servertool.database.DatabaseBeans;
@@ -45,16 +44,12 @@ public class CodesCommand implements Command {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         CliLedger target = DatabaseBeans.require(ledger);
-        List<CodeGroup> groups = target.call(() -> operands.isEmpty() ? Arrays.asList(CodeGroup.values())
-                : List.of(Tokens.parse("group", operands.getFirst(), CodeGroup.values())));
-        for (CodeGroup group : groups) {
-            List<CommonCode> codes = target.call(() -> target.codes().list(group));
-            for (CommonCode code : codes) {
-                // a relation kind also says how a relation of it keeps its two ends; the other groups have no direction
-                String key = group == CodeGroup.RELATION_KIND ? "codes.line.relation" : "codes.line";
-                output.info(messages.get(key, group.name(), code.code().value(), code.state().name(),
-                        String.valueOf(code.sortOrder()), code.nameKo(), code.nameEn(), code.direction().name()));
-            }
+        for (ListedCode listed : target.call(() -> target.codes().listed(operands.isEmpty() ? null : operands.getFirst()))) {
+            CommonCode code = listed.code();
+            // a relation kind also says how a relation of it keeps its two ends; the other groups have no direction
+            String key = code.group() == CodeGroup.RELATION_KIND ? "codes.line.relation" : "codes.line";
+            output.info(messages.get(key, code.group().name(), code.code().value(), code.state().name(),
+                    String.valueOf(code.sortOrder()), code.nameKo(), code.nameEn(), code.direction().name()));
         }
     }
 }

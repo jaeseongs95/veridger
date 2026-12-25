@@ -50,7 +50,7 @@
 | `ledger.mcp.oauth.refresh-token-ttl` | MCP 서버 | 승인한 연결(토큰 계열)이 소유자 승인 시점부터 유지되는 시간, 기본 30d, `ledger.mcp.oauth.access-token-ttl`보다 길어야 합니다. 갱신해도 늘어나지 않으며, 지나면 클라이언트가 다시 동의를 요청합니다. 리프레시 토큰이 없는 연결(`offline_access` 없음)은 액세스 토큰이 유효한 동안만 유지됩니다. 소유자가 관리 웹 `/oauth` 화면에서 토큰 유효 시간을 저장하면(`oauth_token_policy`, 5m–365d) MCP 서버가 재시작 없이 최대 5초 이내에 새 설정을 읽어 새로 발급되거나 갱신되는 토큰부터 이 설정보다 우선 적용합니다 |
 | `ledger.mcp.oauth.prune-interval` | MCP 서버 | 만료되거나 해지된 인가 코드와 토큰 계열(그리고 쓰이지 않는 동적 등록 클라이언트)을 정리하는 주기, 기본 15m, 양수. 매 실행(첫 실행은 시작 시)마다, 쓰지 않은 리프레시 토큰이 없는 연결을 마지막 액세스 토큰이 만료될 때 끝냅니다 |
 | `ledger.mcp.oauth.prune-retention` | MCP 서버 | 만료되거나 해지된 코드와 토큰 계열을 정리 전까지 보관하는 기간이자, 쓰이지 않는 동적 등록 클라이언트를 삭제하기 전에 지나야 하는 기간, 기본 7d, 15m 이상 |
-| `ledger.admin.token` | 관리 웹 | 관리 토큰, 16자 이상(비밀): `/api` 아래 읽기 전용 JSON 엔드포인트의 bearer입니다. `ledger.admin.sign-in=token`이면 로그인 페이지의 비밀번호이기도 합니다 |
+| `ledger.admin.token` | 관리 웹 | 관리 토큰, 16자 이상(비밀): `/api` 아래 [관리 API](admin-api.ko.md)의 bearer이며 읽기만 합니다. `ledger.admin.sign-in=token`이면 쓰기도 하고 로그인 페이지의 비밀번호이기도 합니다 |
 | `ledger.admin.agent-token` | 관리 웹 | 필수: 에이전트의 bearer 토큰으로 `ledger.mcp.token`과 같은 값이어야 하고 `ledger.admin.token`과는 달라야 합니다. 관리 웹은 이 토큰을 `AGENT_TOKEN_FORBIDDEN`으로 거절합니다(비밀) |
 | `ledger.admin.allowed-hosts` | 관리 웹 | 허용하는 `Host` 값(DNS 리바인딩 방어), 기본 `127.0.0.1`과 `localhost` |
 | `ledger.admin.driver-file` | 관리 웹 | 드라이버 화면이 기록하는 드라이버 등록 파일, 기본 `/etc/veridger/driver-state/jdbc-driver.yaml` |

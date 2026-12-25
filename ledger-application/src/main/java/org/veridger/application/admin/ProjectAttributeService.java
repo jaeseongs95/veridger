@@ -73,6 +73,10 @@ public class ProjectAttributeService {
         }
     }
 
+    /** The attributes in effect of a project with the version of the project: what a caller that changes them later hands back. */
+    public record VersionedAttributes(long version, ProjectAttributes attributes) {
+    }
+
     private static final int DEFAULT_MULTI_MAX = 10;
     private static final int DEFAULT_SORT_ORDER = 100;
 
@@ -97,6 +101,38 @@ public class ProjectAttributeService {
         return new ProjectAttributes(id.value(), attrs.definitions(), attrs.values(id.value()));
     }
 
+    /**
+     * The attributes in effect of one project with the version of the project. The version is read first: a change in between
+     * leaves a version that is older than the values, which refuses the next change, and never a newer one.
+     *
+     * @throws LookupException NOT_FOUND when there is no such project
+     */
+    @Transactional(readOnly = true)
+    public VersionedAttributes read(String projectId) {
+        Project project = existing(projectId);
+        return new VersionedAttributes(project.version(), of(project.id().value()));
+    }
+
+    /**
+     * As {@link #set} for a caller that changes what it read: without the version that it read, the change is refused.
+     *
+     * @return the attributes and the version after the change
+     * @throws ValidationException VALIDATION_FAILED on {@code version} when it is missing
+     */
+    public VersionedAttributes change(String projectId, List<ProjectAttrInput> inputs, @Nullable Long version,
+            OwnerIdentity actor) {
+        if (version == null) {
+            throw ValidationException.invalid("version", ValidationReason.REQUIRED);
+        }
+        set(projectId, inputs, version, actor);
+        return read(projectId);
+    }
+
+    private Project existing(String projectId) {
+        return projects.findById(ProjectId.of(projectId))
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId)));
+    }
+
     /** The attributes in effect of every project, by project id; a project without stored values has the defaults. */
     @Transactional(readOnly = true)
     public Map<String, ProjectAttributes> all(List<String> projectIds) {
@@ -118,8 +154,7 @@ public class ProjectAttributeService {
      */
     public boolean set(String projectId, @Nullable List<ProjectAttrInput> inputs, @Nullable Long version,
             OwnerIdentity actor) {
-        Project project = projects.findById(ProjectId.of(projectId))
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId)));
+        Project project = existing(projectId);
         ValuesPlan plan = plan(project.id().value(), inputs, false);
         if (!plan.changes()) {
             return false;
