@@ -3,7 +3,7 @@
 **English** | [한국어](admin-api.ko.md) · [Documentation Index](guide.md)
 
 The admin web answers JSON below `/api`, so that a script does what the owner does in the [admin console](administration.md#admin-web) or
-with the commands of [`ledger-cli`](administration.md#ledger-cli). This reference describes the authentication, the rules that every
+with the commands of [`ledger-server-tool`](administration.md#ledger-server-tool). This reference describes the authentication, the rules that every
 endpoint shares, and the endpoints. The changes of this API follow the [compatibility rules](compatibility.md#version-numbers).
 
 ## Authentication
@@ -56,7 +56,7 @@ answer is `403` with the code `REAUTH_REQUIRED`.
   Without it the answer is `400`. When the record changed after you read it, the answer is `409` and nothing is saved: read it again
   and decide again.
 - **Secrets.** A secret that the server makes is in one answer only, the one of the request that made it. The API does not issue the
-  one-time codes that register a passkey; `ledger-cli passkey-code` does.
+  one-time codes that register a passkey; `ledger-server-tool passkey-code` does.
 - **Size.** A request larger than `ledger.admin.max-request-size` (64 KB by default) is refused with `413` and the code
   `PAYLOAD_TOO_LARGE`. The endpoints that take a [rule document](#work-rules) accept more.
 
@@ -260,7 +260,7 @@ These requests do what the commands `host-key-list`, `host-key-register` and `ho
 
 ## OAuth
 
-These endpoints do what the `oauth-*` commands of `ledger-cli` do.
+These endpoints do what the `oauth-*` commands of `ledger-server-tool` do.
 
 | Request | Command | Body | Answer |
 |---|---|---|---|
@@ -308,7 +308,7 @@ again and decide again. `ON` is refused with `400`; set it on the `/oauth` page.
 
 ## Work rules
 
-These endpoints do what the `rules-publish`, `rules-export`, `rules-import` and `rule-set` commands of `ledger-cli` do.
+These endpoints do what the `rules-publish`, `rules-export`, `rules-import` and `rule-set` commands of `ledger-server-tool` do.
 
 | Request | Command | Body | Answer |
 |---|---|---|---|

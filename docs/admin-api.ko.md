@@ -2,7 +2,7 @@
 
 [English](admin-api.md) | **한국어** · [문서 목차](guide.ko.md)
 
-관리 웹은 `/api` 아래에서 JSON으로 답합니다. 소유자가 [관리 화면](administration.ko.md#관리-웹)이나 [`ledger-cli`](administration.ko.md#ledger-cli)
+관리 웹은 `/api` 아래에서 JSON으로 답합니다. 소유자가 [관리 화면](administration.ko.md#관리-웹)이나 [`ledger-server-tool`](administration.ko.md#ledger-server-tool)
 명령으로 하는 일을 스크립트로 할 수 있습니다. 이 문서는 인증, 모든 API에 공통인 규칙, API 목록을 설명합니다. 이 API의 변경은
 [호환성 규칙](compatibility.ko.md#버전-번호)을 따릅니다.
 
@@ -52,7 +52,7 @@ curl --header @header.txt --header "Accept: application/json" "http://localhost:
 - **충돌.** 읽은 내용에 기대는 변경은 읽은 값을 요구합니다. `version`, `expectedDraftRev`, `expectedName`, `shown`입니다. 없으면 `400`입니다.
   읽은 뒤에 기록이 바뀌었으면 `409`로 답하고 아무것도 저장하지 않습니다. 다시 읽고 다시 정합니다.
 - **비밀.** 서버가 만든 비밀은 그것을 만든 요청의 답에 한 번만 나옵니다. 패스키를 등록하는 일회용 코드는 이 API가 아니라
-  `ledger-cli passkey-code`가 발급합니다.
+  `ledger-server-tool passkey-code`가 발급합니다.
 - **크기.** `ledger.admin.max-request-size`(기본 64 KB)보다 큰 요청은 `413`과 코드 `PAYLOAD_TOO_LARGE`로 거절합니다.
   [규칙 문서](#작업-규칙)를 받는 API는 더 큰 요청을 받습니다.
 
@@ -256,7 +256,7 @@ curl --header @header.txt --header "Accept: application/json" "http://localhost:
 
 ## OAuth
 
-이 API는 `ledger-cli`의 `oauth-*` 명령이 하는 일을 합니다.
+이 API는 `ledger-server-tool`의 `oauth-*` 명령이 하는 일을 합니다.
 
 | 요청 | 명령 | 본문 | 답 |
 |---|---|---|---|
@@ -304,7 +304,7 @@ curl --header @header.txt --header "Accept: application/json" "http://localhost:
 
 ## 작업 규칙
 
-이 API는 `ledger-cli`의 `rules-publish`, `rules-export`, `rules-import`, `rule-set` 명령이 하는 일을 합니다.
+이 API는 `ledger-server-tool`의 `rules-publish`, `rules-export`, `rules-import`, `rule-set` 명령이 하는 일을 합니다.
 
 | 요청 | 명령 | 본문 | 답 |
 |---|---|---|---|
