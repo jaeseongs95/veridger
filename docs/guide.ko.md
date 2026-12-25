@@ -48,6 +48,7 @@
 - <a id="postgresql-스키마-자동-업데이트"></a>[PostgreSQL 스키마 자동 업데이트](installation.ko.md#postgresql-스키마-자동-업데이트)
 - <a id="첫-설정"></a>[첫 설정](installation.ko.md#첫-설정)
 - <a id="설치-뒤"></a>[설치 뒤](installation.ko.md#설치-뒤)
+- <a id="ledger-server-tool"></a>[ledger-server-tool](administration.ko.md#ledger-server-tool)
 - <a id="ledger-cli"></a>[ledger-cli](administration.ko.md#ledger-cli)
 - <a id="관리-웹"></a>[관리 웹](administration.ko.md#관리-웹)
 - <a id="클라이언트-훅"></a>[클라이언트 훅](client-hooks.ko.md#클라이언트-훅)

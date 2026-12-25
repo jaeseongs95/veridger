@@ -52,6 +52,7 @@ for a client is stated in the release notes ([1.0.0](release-notes/1.0.0.md), [1
 - <a id="automatic-postgresql-schema-updates"></a>[Automatic PostgreSQL schema updates](installation.md#automatic-postgresql-schema-updates)
 - <a id="first-setup"></a>[First setup](installation.md#first-setup)
 - <a id="after-the-installation"></a>[After the installation](installation.md#after-the-installation)
+- <a id="ledger-server-tool"></a>[ledger-server-tool](administration.md#ledger-server-tool)
 - <a id="ledger-cli"></a>[ledger-cli](administration.md#ledger-cli)
 - <a id="admin-web"></a>[Admin web](administration.md#admin-web)
 - <a id="client-hooks"></a>[Client hooks](client-hooks.md#client-hooks)

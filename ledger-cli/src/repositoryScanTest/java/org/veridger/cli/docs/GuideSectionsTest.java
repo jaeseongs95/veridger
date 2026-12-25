@@ -92,10 +92,10 @@ class GuideSectionsTest {
             assertThat(guide).contains(fragment);
         }
         // rotation, the key backup kept apart from the data backup, and the check after a restore
-        assertThat(guide).contains(english ? "To rotate: `ledger-cli attachments-key-create`" : "교체는 `l");
+        assertThat(guide).contains(english ? "To rotate: `ledger-server-tool attachments-key-create`" : "교체는 `l");
         assertThat(guide).contains(english
                 ? "Back up the attachment directory with the database, and the key directory separately"
                 : "첨부 폴더는 데이터베이스와 함께 백업하고, 키 폴더는 별도의 접근 통제를 갖춘 다른 매체에 따로 백업하며 같은 백업에 넣지 않습니다");
-        assertThat(guide).contains(english ? "`ledger-cli attachments-check`: it has to report no missing" : "복원 뒤 `ledger-cli attachments-check`를 실행하면");
+        assertThat(guide).contains(english ? "`ledger-server-tool attachments-check`: it has to report no missing" : "복원 뒤 `ledger-server-tool attachments-check`를 실행하면");
     }
 }

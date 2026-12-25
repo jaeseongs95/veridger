@@ -5,7 +5,7 @@
 ## 설정
 
 설정은 Spring Boot 속성입니다. 파일, 명령줄(`--name=value`), 비밀 저장소로 줄 수 있습니다. 비밀은 파일이나 환경 변수에 넣지 않습니다.
-`ledger-cli secret-set <name>`은 숨김 입력으로 비밀을 받아 비밀 디렉터리 안에서 그 이름의 용도에 맞는 폴더의 파일 하나로 저장하며, 프로세스들은 이 폴더를 Spring 설정 트리로 읽습니다.
+`ledger-server-tool secret-set <name>`은 숨김 입력으로 비밀을 받아 비밀 디렉터리 안에서 그 이름의 용도에 맞는 폴더의 파일 하나로 저장하며, 프로세스들은 이 폴더를 Spring 설정 트리로 읽습니다.
 비밀은 그 속성 이름으로 저장하며, 제품의 비밀 이름이 아닌 이름은 거절합니다(`UNKNOWN_SECRET_NAME`). 저장된 비밀을 출력하는 명령은 없습니다.
 
 비밀 디렉터리(`<settings folder>/secrets`)에는 용도마다 폴더가 하나씩 있고, 각 프로세스는 자기에게 필요한 폴더만 읽어 들입니다. 그래서 MCP 서버의 설정에는 관리 웹의 비밀이 들어오지 않고,
@@ -13,7 +13,7 @@
 
 | 비밀(파일 이름이 속성 이름) | 읽는 곳 | 비밀 디렉터리의 폴더 |
 |---|---|---|
-| `ledger.jdbc.password` | MCP 서버, 관리 웹, `ledger-cli` | `common` |
+| `ledger.jdbc.password` | MCP 서버, 관리 웹, `ledger-server-tool` | `common` |
 | `ledger.admin.token`, `ledger.admin.agent-token`, `spring.security.oauth2.client.registration.<id>.client-secret`(OpenID Connect) | 관리 웹 | `admin` |
 | `ledger.mcp.token` | MCP 서버, `ledger-cli mcp-check` | `mcp` |
 
@@ -44,7 +44,7 @@
 | `ledger.mcp.oauth.public-url` | MCP 서버 | OAuth를 켜면 필수입니다. 클라이언트가 접근하는 `/mcp`의 주소이며 예를 들어 `https://mcp.example.com/mcp`입니다. 토큰을 발급하는 대상인 보호 리소스이고, 그 `scheme://host[:port]`가 발급자(issuer)이며 그 아래에서 `/.well-known/*`와 `/oauth/*`를 제공합니다. `https`를 쓰며 평문 `http`는 루프백 호스트(`localhost`, `127.0.0.0/8`, `[::1]`)에만 허용합니다. 사용자 정보, 쿼리, 프래그먼트는 쓸 수 없고, 경로가 없는 주소는 `/mcp`를 뜻합니다 |
 | `ledger.mcp.oauth.authorization-url` | MCP 서버 | OAuth를 켜면 필수입니다. 소유자의 브라우저가 접근하는 관리 웹 `/oauth/authorize`의 주소이며 예를 들어 `https://admin.example.com/oauth/authorize`입니다. `https` 규칙은 같고, 경로가 없는 주소에는 `/oauth/authorize`를 붙입니다 |
 | `ledger.mcp.oauth.key-directory` | MCP 서버 | OAuth를 켜면 필수입니다. `Ed25519` 서명 키 파일(`<key-id>.ed25519`)을 두는 폴더입니다. 서버가 시작할 때 서비스 계정만 읽을 수 있게 만들고(링크나 다른 계정이 읽을 수 있는 폴더는 `OAUTH_KEY_STORAGE_UNSAFE`로 거부), 키가 하나도 없으면 새 키를 만듭니다. `ledger.attachments.directory`와 비밀 디렉터리 밖에 두고, 데이터베이스를 담은 어떤 백업에도 넣지 않습니다. 잃어버린 키는 다음 시작에서 새 키로 바뀝니다 |
-| `ledger.mcp.oauth.dcr-enabled` | MCP 서버 | MCP 서버에 닿는 누구나 `POST /oauth/register`(동적 클라이언트 등록, RFC 7591)로 클라이언트를 등록할 수 있는지 여부, 기본 false. 꺼져 있으면 이 경로는 `404`로 답하고 메타데이터에 `registration_endpoint`가 없습니다. 소유자는 `/oauth` 화면이나 `ledger-cli oauth-client-add`로 클라이언트를 등록합니다 |
+| `ledger.mcp.oauth.dcr-enabled` | MCP 서버 | MCP 서버에 닿는 누구나 `POST /oauth/register`(동적 클라이언트 등록, RFC 7591)로 클라이언트를 등록할 수 있는지 여부, 기본 false. 꺼져 있으면 이 경로는 `404`로 답하고 메타데이터에 `registration_endpoint`가 없습니다. 소유자는 `/oauth` 화면이나 `ledger-server-tool oauth-client-add`로 클라이언트를 등록합니다 |
 | `ledger.mcp.oauth.dcr-max-clients` | MCP 서버 | 동시에 살아 있을(해지되지 않은) 수 있는 동적 등록 클라이언트의 최대 수, 1부터 10000까지, 기본 100. 넘는 등록은 `503`과 `temporarily_unavailable`로 답합니다. 소유자가 등록한 클라이언트는 세지 않습니다 |
 | `ledger.mcp.oauth.access-token-ttl` | MCP 서버 | 액세스 토큰을 받아들이는 시간, 기본 15m, 양수. 사용 중지된 서명 키는 데이터베이스 정책 덮어쓰기 여부와 관계없이 24h와 이 설정 중 더 긴 시간 동안 자신이 서명한 토큰을 계속 검증합니다. 소유자가 관리 웹 `/oauth` 화면에서 토큰 유효 시간을 저장하면(`oauth_token_policy`, 1m–24h) MCP 서버가 재시작 없이 최대 5초 이내에 새 설정을 읽어 우선 적용하며, 사용 중지된 서명 키와 기존 무-리프레시 연결은 상한 보존 창(24h와 이 설정 중 더 긴 값)을 유지해 TTL을 줄여도 이미 발급된 토큰이 소급 무효화되지 않습니다 |
 | `ledger.mcp.oauth.refresh-token-ttl` | MCP 서버 | 승인한 연결(토큰 계열)이 소유자 승인 시점부터 유지되는 시간, 기본 30d, `ledger.mcp.oauth.access-token-ttl`보다 길어야 합니다. 갱신해도 늘어나지 않으며, 지나면 클라이언트가 다시 동의를 요청합니다. 리프레시 토큰이 없는 연결(`offline_access` 없음)은 액세스 토큰이 유효한 동안만 유지됩니다. 소유자가 관리 웹 `/oauth` 화면에서 토큰 유효 시간을 저장하면(`oauth_token_policy`, 5m–365d) MCP 서버가 재시작 없이 최대 5초 이내에 새 설정을 읽어 새로 발급되거나 갱신되는 토큰부터 이 설정보다 우선 적용합니다 |
@@ -86,16 +86,16 @@
 | `ledger.attachments.reaper-interval` | MCP 서버 | 만료된 업로드를 지우는 주기, 기본 1m |
 | `ledger.attachments.transfer.url` | MCP 서버 | 파일 전송에 쓸 이 서버의 주소, `https://<host>`(또는 `http://localhost:<port>`)이며 사용자 정보, 경로, 쿼리, 프래그먼트가 없어야 합니다. `artifact_begin`과 `artifact_read`가 클라이언트에 `transferUrl`로 주므로 `ledger-cli attachments-upload send`와 `attachments-download`에 `--url`이 필요 없습니다. 설치 프로그램은 `--mcp-host=<name>`이 있으면 `mcp.yaml`에 `https://<name>`을 씁니다. 옵션 없이 설치했거나 다른 주소를 쓰려면 `local.yaml`에 설정합니다. 설정하지 않으면 `transferUrl`은 `null`입니다 |
 | `ledger.attachments.transfer.mcp-chunks` | MCP 서버 | `artifact_chunk`가 파일 바이트를 받는지 여부, 기본 `false`입니다. 꺼져 있으면 도구는 `ARTIFACT_MCP_CHUNK_DISABLED`로 답하고 아무것도 저장하지 않으며 파일은 `ledger-cli attachments-upload`로 보냅니다. 서버로 가는 HTTP 경로가 없는 클라이언트를 위해 소유자만 `local.yaml`에서 `true`로 설정하며 MCP 서버를 재시작합니다 |
-| `ledger.secrets.home` | `ledger-cli` | 설정, 드라이버 등록, 드라이버 jar, 비밀 디렉터리를 담는 설치 디렉터리, 기본값은 Linux에서 `/etc/veridger`, Windows에서 `C:/ProgramData/veridger/etc`로, 그 호스트의 설치 프로그램이 두는 곳입니다 |
-| `ledger.secrets.directory` | `ledger-cli` | 비밀 디렉터리(폴더 `common`, `admin`, `mcp`를 담으며 그 자체는 설정 트리가 아닙니다), 기본값은 `ledger.secrets.home` 아래 `secrets`(Linux에서 `/etc/veridger/secrets`) |
-| `ledger.secrets.instance` | `ledger-cli` | 기본 경로가 따르는 인스턴스 이름, 기본 `veridger` |
-| `ledger.cli.driver.directory` | `ledger-cli` | `driver-register`가 jar를 가져오는 디렉터리, 기본값은 `ledger.secrets.home` 아래 `drivers`(Linux에서 `/etc/veridger/drivers`) |
-| `ledger.cli.driver.file` | `ledger-cli` | `driver-register`가 기록하는 등록 파일, 기본값은 `ledger.secrets.home` 아래의 `driver-state/jdbc-driver.yaml`(Linux에서 `/etc/veridger/driver-state/jdbc-driver.yaml`) |
+| `ledger.secrets.home` | `ledger-server-tool`, `ledger-cli` | 설정, 드라이버 등록, 드라이버 jar, 비밀 디렉터리를 담는 설치 디렉터리, 기본값은 Linux에서 `/etc/veridger`, Windows에서 `C:/ProgramData/veridger/etc`로, 그 호스트의 설치 프로그램이 두는 곳입니다 |
+| `ledger.secrets.directory` | `ledger-server-tool`, `ledger-cli` | 비밀 디렉터리(폴더 `common`, `admin`, `mcp`를 담으며 그 자체는 설정 트리가 아닙니다), 기본값은 `ledger.secrets.home` 아래 `secrets`(Linux에서 `/etc/veridger/secrets`) |
+| `ledger.secrets.instance` | `ledger-server-tool`, `ledger-cli` | 기본 경로가 따르는 인스턴스 이름, 기본 `veridger` |
+| `ledger.cli.driver.directory` | `ledger-server-tool` | `driver-register`가 jar를 가져오는 디렉터리, 기본값은 `ledger.secrets.home` 아래 `drivers`(Linux에서 `/etc/veridger/drivers`) |
+| `ledger.cli.driver.file` | `ledger-server-tool` | `driver-register`가 기록하는 등록 파일, 기본값은 `ledger.secrets.home` 아래의 `driver-state/jdbc-driver.yaml`(Linux에서 `/etc/veridger/driver-state/jdbc-driver.yaml`) |
 
 서버는 루프백에서만 수신합니다(MCP `127.0.0.1:8765`, 관리 웹 `127.0.0.1:8865`). 두 서버의 코드에 고정되어 있어 주소를 바꾸는 설정은 없습니다. 외부에
 공개하려면 운영자가 고른 역방향 프록시(HTTPS를 종단함)를 같은 호스트에 두고, 그 프록시가 넘기는 호스트 이름 하나를 서비스의 허용 호스트에
 적습니다(`--mcp-host`, `--admin-host`). 관리 웹은 루프백 주소에서 온 `X-Forwarded-For`와 `X-Forwarded-Proto`만 신뢰합니다.
-서버는 드라이버 등록 파일과 비밀 디렉터리를 `spring.config.import`로 읽으며 설치기가 이를 서비스 정의에 넣습니다(설치 참조). `ledger-cli`는 기본으로 읽습니다.
+서버는 드라이버 등록 파일과 비밀 디렉터리를 `spring.config.import`로 읽으며 설치기가 이를 서비스 정의에 넣습니다(설치 참조). `ledger-server-tool`은 기본으로 읽습니다.
 
 ### 첨부 저장 경로 선택
 
@@ -123,25 +123,25 @@ Docker Engine과 Compose v2 기반 Linux 컨테이너 배포는 [Docker 및 Comp
   따릅니다. 인스턴스는 `--name=<name>`이 다른 이름을 주지 않으면 `veridger`이고, 서비스는 `<name>`과 `<name>-admin`입니다(기본값은 `veridger`와
   `veridger-admin`). Linux 사용자(`--service-account=<account>`로 다른 계정을 주지 않은 경우), 디렉터리(`/opt/<name>`, `/etc/<name>`, Windows는 `C:\ProgramData\<name>`), WinSW id가 이름을 따르므로, 두 번째
   인스턴스에는 자기 `--name=<name>`과 자기 포트만 있으면 됩니다.
-- **데이터베이스 계정 둘.** 설치 전에 원하는 PostgreSQL 도구로 만들어 둡니다(계정 생성은 제품에 속하지 않습니다). 앱 계정은 두 서버와 `ledger-cli`의
+- **데이터베이스 계정 둘.** 설치 전에 원하는 PostgreSQL 도구로 만들어 둡니다(계정 생성은 제품에 속하지 않습니다). 앱 계정은 두 서버와 `ledger-server-tool`의
   소유자 명령이 함께 쓰며, `migrate`가 `ledger-database/src/main/resources/db-templates/dml-grants.sql`의 최소 권한을 부여합니다(DDL 없음, 이력에
   `UPDATE`와 `DELETE` 없음, 큰 동기화 뒤 플래너 통계를 갱신하도록 `test_case`, `test_case_milestone`, `test_case_state`에만 `MAINTAIN`).
   DDL 계정은 `migrate`와 `setup`에만 쓰며(장부 스키마를 배치하고 기본 `search_path`를 맞추기 위해 데이터베이스 소유자여야 함),
   비밀번호는 숨김 입력으로 받고 저장하지 않습니다. 데이터베이스의 세션 시간대는 UTC여야 합니다. `migrate --app-account=<account>`가
   앱 계정에 스키마 사용 권한과 표 권한을 함께 주고, `setup`이 이를 확인합니다(첫 설정 참조).
 - **PostgreSQL 버전.** 이 저장소의 CI는 PostgreSQL 18에서 검증하며, 모듈 시험에는 18 이상이 필요합니다. 18보다 낮은 서버이면
-  두 서버와 데이터베이스를 쓰는 모든 `ledger-cli` 명령이 데이터베이스를 바꾸기 전에 거부합니다(`DATABASE_VERSION_TOO_OLD`).
-- **jar와 드라이버.** `./gradlew assemble`로 jar를 빌드하고(jar만 만듭니다. `./gradlew build`는 시험까지 실행하며 시험에는 별도의 PostgreSQL이 필요합니다. 빌드와 시험 참조), 호스트에 필요한 jar 세 개를 한 디렉터리에 모읍니다.
+  두 서버와 데이터베이스를 쓰는 모든 명령이 데이터베이스를 바꾸기 전에 거부합니다(`DATABASE_VERSION_TOO_OLD`).
+- **jar와 드라이버.** `./gradlew assemble`로 jar를 빌드하고(jar만 만듭니다. `./gradlew build`는 시험까지 실행하며 시험에는 별도의 PostgreSQL이 필요합니다. 빌드와 시험 참조), 호스트에 필요한 jar 네 개를 한 디렉터리에 모읍니다.
   PostgreSQL JDBC 드라이버는 직접 구하며 그 클래스를 지정합니다. 제품에 동봉되어 있지 않습니다.
 
 ```sh
 mkdir dist
-cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-server.jar ledger-admin-web/build/libs/ledger-admin-web.jar dist/
+cp ledger-server-tool/build/libs/ledger-server-tool.jar ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-server.jar ledger-admin-web/build/libs/ledger-admin-web.jar dist/
 ```
 
 - **설치기가 하는 일.** 설치 스크립트(`deploy/install.sh`, `deploy/install.cmd`)는 기본 시스템 도구만 쓰는 얇은 pre-jar 부트스트랩입니다. Java를 찾고, 필요하면
   HTTPS로 릴리스 파일을 내려받고, `SHA256SUMS`의 Ed25519 서명과 릴리스 줄을 검증한 뒤, 비공개 스테이징 디렉터리(Linux `umask 077`, Windows `icacls.exe`)에
-  복사하고 그 안에서 모든 SHA-256 해시(Windows에서는 `certutil.exe`로 WinSW 2.12.0 해시 포함)를 다시 검증한 다음 `ledger-cli.jar install`로 직접 넘깁니다.
+  복사하고 그 안에서 모든 SHA-256 해시(Windows에서는 `certutil.exe`로 WinSW 2.12.0 해시 포함)를 다시 검증한 다음 `ledger-server-tool.jar install`로 직접 넘깁니다.
   전체 설치 트랜잭션은 Java가 수행합니다. 옵션 검증(`render-deploy --check`), 폴더와 소유자·모드·ACL 생성(`prepare-host`), jar와 드라이버 jar 복사, 서비스 정의와
   설정 기록(`application.yaml`과 서비스별 파일 하나씩이 한 디렉터리에 놓입니다. 운영자의 설정은 그곳의 `local.yaml`에 두며, 마지막에 읽고 교체하지 않습니다),
   Linux 서비스 사용자 생성(`useradd`)과 Java 실행 확인(`runuser`), 비밀 저장(앱 계정 데이터베이스 비밀번호 숨김 입력, 한 번 표시되는 `ledger.admin.token`과
@@ -161,11 +161,11 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
 |---|---|
 | `--name=<name>` | 인스턴스 이름, 기본값 `veridger`: 소문자, 숫자, 하이픈, 23자 이내, `-admin`으로 끝나지 않음. Java가 무엇이든 만들기 전에 검증합니다 |
 | `--java=<path>` | Java 25 런타임. 기본값은 시스템 폴더(`/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin`, `/usr/bin`, `/sbin`, `/bin`)의 `java`이며(설치기와 호스트 업데이터는 시작할 때의 `PATH`와 관계없이 모든 프로그램을 이 폴더에서 실행하고 임시 파일은 `/tmp` 아래에 둡니다), 서비스 사용자도 실행하므로 모든 계정이 실행할 수 있는 경로(`/home` 아래가 아닌 곳)여야 하고, 스크립트가 서비스 사용자를 만든 직후, 다른 것을 만들기 전에 이를 확인합니다 |
-| `--jars=<dir>` | 선택: jar 세 개가 있는 디렉터리. 생략하면 릴리스 jar를 내려받고 `SHA256SUMS`의 서명과 모든 해시를 검증합니다(릴리스 검증 참조). `SHA256SUMS` 또는 `SHA256SUMS.sig`가 있는 디렉터리도 같은 방식으로 검증하며, 직접 빌드한 jar 디렉터리에는 둘 다 없으므로 그대로 사용합니다 |
+| `--jars=<dir>` | 선택: jar 네 개가 있는 디렉터리. 생략하면 릴리스 jar를 내려받고 `SHA256SUMS`의 서명과 모든 해시를 검증합니다(릴리스 검증 참조). `SHA256SUMS` 또는 `SHA256SUMS.sig`가 있는 디렉터리도 같은 방식으로 검증하며, 직접 빌드한 jar 디렉터리에는 둘 다 없으므로 그대로 사용합니다 |
 | `--pg-dump=<path>` | 선택. 호스트에 설치된 `pg_dump` 절대 경로를 지정하여 PostgreSQL 스키마 자동 업데이트를 활성화합니다 |
 | `--updater=<file>` | 선택. 스테이징하고 설치할 호스트 업데이터 스크립트 경로(기본값은 설치기 옆이나 `--jars` 안의 사본) |
 | `--service-account=<account>` | 선택. 두 서비스를 실행하고 그 폴더, 비밀, 키의 권한을 받는 계정 하나입니다. 기본값은 Linux에서 인스턴스와 이름이 같은 시스템 사용자, Windows에서 `NT AUTHORITY\LocalService`입니다. Linux에서는 시스템 사용자 이름이면 됩니다(영문자, 숫자, `_`, `-`로 31자까지. 사용자가 없으면 사용자와 그룹을 만듭니다). Windows에서는 `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService`, `LocalSystem` 가운데 하나이며, 다른 계정은 설치기가 비밀번호를 받을 방법이 없으므로 아무것도 바꾸기 전에 거절합니다([Windows 설치기의 알려진 한계](#windows-설치기의-알려진-한계) 참조). 첫 설치 때 정하고 이후 실행마다 같은 값을 줍니다. 설치된 계정과 다른 계정은 거절합니다 |
-| `--non-interactive` | 선택. 대화형 질의 없이 `ledger-cli.jar install`을 실행하며, 필수 값이 빠지면 묻지 않고 실패합니다 |
+| `--non-interactive` | 선택. 대화형 질의 없이 `ledger-server-tool.jar install`을 실행하며, 필수 값이 빠지면 묻지 않고 실패합니다 |
 | `--version=<tag>` | 선택: `--jars` 생략 시 내려받을 릴리스 태그(`vX.Y.Z` 또는 `latest`), 기본값은 스크립트가 속한 릴리스입니다(릴리스의 설치기는 그 릴리스에 고정되며, `latest`는 직접 지정해야 하고 같은 방식으로 검증합니다) |
 | `--repo=<owner/name>` | 선택: `--jars` 생략 시 릴리스를 내려받을 GitHub 저장소, 기본값 `jaeseongs95/veridger` |
 | `--driver-jar=<file>` | JDBC 드라이버 jar |
@@ -232,14 +232,18 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   올린 기존 호스트는 install을 한 번 다시 실행해야 업데이터가 서명을 검증합니다. 업그레이드한 뒤 실행하고, 옛 설치의 업데이트
   버튼에 기대지 마십시오. 서명된 `SHA256SUMS`가 업데이터를 나열하면 설치기는 반드시 내려받아야 하고 해시가 맞아야 하며, 검증된
   릴리스를 쓸 때 설치기 옆의 복사본도 `SHA256SUMS`와 대조합니다.
+- **`ledger-server-tool.jar`.** 18.1.0부터 릴리스에는 서버 명령을 담은 이 jar가 있으며, 18.1.0 이상의 설치기와 호스트 업데이터가
+  다른 jar와 같은 폴더에 놓습니다. 18.0.0의 업데이터는 자신이 아는 jar 세 개만 설치하므로, 18.0.0에서 업데이트 화면으로 올리면 이 jar는
+  빠집니다. 다음 업데이트나 설치기 실행이 jar를 놓을 때까지 `ledger-cli.jar`가 같은 명령을 실행합니다. 18.0.0으로 직접 되돌릴 때는
+  `ledger-server-tool.jar`를 지웁니다.
 - **버전 하한.** 호스트 업데이터는 설치된 버전보다 새롭지 않은 릴리스를 거부합니다. 설치된 버전은 jar 폴더의 `.installed-version`에서,
   없으면 설치된 jar의 매니페스트에서 읽습니다. `X.Y.Z` 버전을 담지 않은 버전 파일이나 매니페스트를 읽을 수 없는 jar는 업데이트를
-  멈춥니다. 알 수 없는 하한을 하한 없음으로 취급하지 않습니다. `ledger-cli.jar install`은 업데이터를 설치할 때 버전을 기록하며 버전을
+  멈춥니다. 알 수 없는 하한을 하한 없음으로 취급하지 않습니다. `ledger-server-tool.jar install`은 업데이터를 설치할 때 버전을 기록하며 버전을
   읽을 수 없으면 멈춥니다. `install.sh`와 `veridger-updater.sh`는 별도의 스크립트 런타임을 요구하지 않습니다. 업데이터는 스키마
   업데이트의 데이터베이스 백업과 마이그레이션을 각각 4시간 15분, 2시간 15분의 시간 제한으로 실행하고(데이터베이스 명령의 제한보다 15분 김),
   Linux 업데이터의 systemd 유닛은 7시간을 허용합니다. 그래서 긴 백업은 유닛의 종료가 아니라 업데이터의 롤백으로 끝납니다.
 - **서비스가 쓸 수 있는 폴더.** 두 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)는 인자와 비링크 경로를 검증한 뒤
-  `ledger-cli.jar host-update apply`로 직접 넘기는 얇은 실행기입니다. 서비스 계정이 업데이트 폴더(Windows의 `etc\update`와 그 아래
+  `ledger-server-tool.jar host-update apply`로 직접 넘기는 얇은 실행기입니다. 서비스 계정이 업데이트 폴더(Windows의 `etc\update`와 그 아래
   `etc\update\staged`)를 수정할 수 있으므로 `host-update apply`는 실행 내내 고정 디렉터리 핸들(Windows에서는 `FILE_SHARE_DELETE` 없이,
   Linux에서는 링크를 따라가지 않는 파일 기술자로)로 `etc`, `lib`, 업데이트 디렉터리를 열어 두어 실행 중 이름 변경·삭제·링크나 정션
   치환을 막습니다. 서비스가 쓸 수 있는 업데이트 디렉터리 안의 `SHA256SUMS`는 신뢰하지 않고, 고정 Ed25519 키로 HTTPS에서 받은 `SHA256SUMS`와
@@ -321,7 +325,7 @@ https://github.com/winsw/winsw/releases/tag/v2.12.0 , 64비트 Windows에서는 
 |---|---|
 | `--java <java-exe>` | 필수(위치 기반 호출에서는 맨 처음 인자인 `--java <java-exe>`, 이름 지정 플래그 호출에서는 `--jars=<dir>`·`--non-interactive`와 함께 `--java=<java-exe>`). 설치기를 실행하고 서비스를 등록할 `java.exe`입니다. `PATH`에서 Java를 찾지 않습니다. 공백이 있는 경로는 따옴표로 감쌉니다(거부되는 경로 참조) |
 | `[--stdin]` | 선택이며 `--java <java-exe>` 바로 다음에만 줄 수 있음. 비밀번호를 터미널 대신 표준 입력에서 읽음(먼저 앱 계정의 비밀번호, 아직 저장되어 있지 않을 때만, 그다음 DDL 계정의 비밀번호). `install.sh --stdin`과 같으며 나머지 인자의 순서는 그대로임 |
-| `<jars-dir>` | jar 세 개가 있는 디렉터리 |
+| `<jars-dir>` | jar 네 개가 있는 디렉터리 |
 | `<winsw-exe>` | WinSW 2.12.0의 실행 파일(위 참조) |
 | `<driver-jar>` | JDBC 드라이버 jar |
 | `<driver-class>` | 드라이버 클래스 |
@@ -345,7 +349,7 @@ deploy\install.cmd --java "C:\Program Files\Java\jdk-25\bin\java.exe" dist <wins
 
 경로는 거부되는 문자나 재분석 지점(파일 및 모든 상위 폴더)이 없고 절대 드라이브 경로에 실제로 존재하는 `java.exe` 파일이어야 하며, `install.cmd`가 스테이징 전에 먼저 검사합니다. 기본 배치 도구는 지역화된 ACL 주체 이름을 해석하지 않으므로, 관리자만 바꿀 수 있는 위치(예: 사용자 프로필이나 누구나 쓸 수 있는 폴더가 아닌 `C:\Program Files` 아래)에 JDK를 설치하는 것은 운영자의 책임입니다.
 
-설치기는 어떤 jar도 실행하기 전에 스테이징 폴더(관리자 권한이면 `%SystemRoot%`, 아니면 `%LOCALAPPDATA%` 안)를 만들어 `icacls.exe`로 상속을 끊고 SYSTEM과 Administrators(비관리자 실행 시 현재 사용자 SID 포함)만 허용하도록 보호합니다(`mkdir`와 `icacls.exe` 사이에는 잠깐 상위 폴더의 권한이 적용되므로, 파일은 보호가 끝난 뒤 그 안에 새로 만든 폴더에 둡니다). 이어서 재분석 지점을 따라가지 않고 릴리스 파일(jar, 호스트 업데이터, `SHA256SUMS`와 그 서명), WinSW, JDBC 드라이버를 복사하고, 그 폴더 안에서 서명(`OpenSSH\ssh-keygen.exe`)과 WinSW 2.12.0을 포함한 모든 해시(`certutil.exe`)를 검증한 뒤 검증된 사본만 `ledger-cli.jar install`로 넘깁니다. 성공하든 실패하든 끝날 때 그 폴더를 지웁니다. 서비스는 `prepare-host`가 SYSTEM과 Administrators로 권한을 제한한 `C:\ProgramData\<name>`에서 그 사본을 씁니다.
+설치기는 어떤 jar도 실행하기 전에 스테이징 폴더(관리자 권한이면 `%SystemRoot%`, 아니면 `%LOCALAPPDATA%` 안)를 만들어 `icacls.exe`로 상속을 끊고 SYSTEM과 Administrators(비관리자 실행 시 현재 사용자 SID 포함)만 허용하도록 보호합니다(`mkdir`와 `icacls.exe` 사이에는 잠깐 상위 폴더의 권한이 적용되므로, 파일은 보호가 끝난 뒤 그 안에 새로 만든 폴더에 둡니다). 이어서 재분석 지점을 따라가지 않고 릴리스 파일(jar, 호스트 업데이터, `SHA256SUMS`와 그 서명), WinSW, JDBC 드라이버를 복사하고, 그 폴더 안에서 서명(`OpenSSH\ssh-keygen.exe`)과 WinSW 2.12.0을 포함한 모든 해시(`certutil.exe`)를 검증한 뒤 검증된 사본만 `ledger-server-tool.jar install`로 넘깁니다. 성공하든 실패하든 끝날 때 그 폴더를 지웁니다. 서비스는 `prepare-host`가 SYSTEM과 Administrators로 권한을 제한한 `C:\ProgramData\<name>`에서 그 사본을 씁니다.
 
 JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보증하지 않으며, 출처는 운영자가 책임집니다. 설치기는 링크나 정션인 드라이버와, 파일 이름에 글자·숫자·`. _ + -` 이외의 문자가 있는 드라이버를 거부하고, 설치하는 사본의 SHA-256을 출력합니다(`The JDBC driver <name> that is installed has SHA-256 <digest>.`). 이 값을 드라이버 배포처가 알려 주는 SHA-256과, 또는 믿을 수 있는 컴퓨터에서 배포처로부터 HTTPS로 내려받은 사본에 `Get-FileHash -Algorithm SHA256 <file>`로 구한 값과 비교합니다. 다르면 제거하고 올바른 파일로 다시 설치합니다.
 
@@ -374,19 +378,19 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 `prepare-host`는 폴더를 SYSTEM과 Administrators 외 모든 계정에게 닫고 같은 단계에서 LocalService에 필요한 접근을 줍니다(Java가 ACL로 하며 `icacls`는 쓰지 않습니다).
 jar는 읽고 실행하고, 설정, 로그, 데이터는 바꿀 수 있습니다. 비밀은 설치한 사용자의 것입니다. 비밀 폴더, 그 아래의 용도별 폴더, 키 폴더 `attachment-keys`, 그 안에 만드는 비밀은 설치한 사용자(전체)와
 LocalService(읽기만)의 ACL로 만들어지고 다른 누구에게도 접근이 없으므로, 서비스는 읽을 수 있고 에이전트가 실행되는 계정은 읽을 수 없습니다.
-LocalService에 넘기는 것은 없으므로(설치한 사용자가 소유자로 남고, 소유권을 가져오는 권한도 쓰지 않습니다) `ledger-cli`의 소유자 명령은 설치한 사용자에게 계속 동작하고, 설치기를 다시
+LocalService에 넘기는 것은 없으므로(설치한 사용자가 소유자로 남고, 소유권을 가져오는 권한도 쓰지 않습니다) `ledger-server-tool`의 소유자 명령은 설치한 사용자에게 계속 동작하고, 설치기를 다시
 실행해도 모든 것이 그대로입니다. 같은 사용자로 다시 실행합니다(개인판은 사용자가 한 사람입니다). 소유자 작업은 관리 웹에서도 합니다(관리 웹 절 참고: 패스키 또는
 OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합니다). 개인 PC에서는 관리 웹을 `http://localhost:8865`로 엽니다(포트는 `--admin-port=<n>`입니다). 관리 웹은
 `Secure` 세션 쿠키를 설정하는데, 주요 브라우저는 `localhost`를 보안 컨텍스트로 취급하므로 이를 받아들이고, 패스키도 `localhost`에서는 HTTPS 없이 동작합니다.
 
 ### 첫 설정
 
-설치 스크립트는 `setup`을 호출하며, 업그레이드한 뒤나 직접 준비한 데이터베이스에서는 운영자가 직접 실행합니다. 새 장부는 처음에 담을 데이터가 필요하므로 `ledger-cli`는
+설치 스크립트는 `setup`을 호출하며, 업그레이드한 뒤나 직접 준비한 데이터베이스에서는 운영자가 직접 실행합니다. 새 장부는 처음에 담을 데이터가 필요하므로 `ledger-server-tool`은
 시드 번들을 함께 가지고 있습니다. 시드 번들은 `ledger-seed/src/main/resources/org/veridger/seed`의 텍스트 파일 `issue-categories.tsv`와 `install-defaults.properties`이며,
-빌드가 이 파일을 그대로 `ledger-cli.jar`에 넣습니다. `ledger-cli`는 명령이 처음 필요로 할 때 클래스패스에서 이 파일을 읽고 모든 줄을 검사합니다. 파일이 없거나
+빌드가 이 파일을 그대로 `ledger-server-tool.jar`에 넣습니다. `ledger-server-tool`은 명령이 처음 필요로 할 때 클래스패스에서 이 파일을 읽고 모든 줄을 검사합니다. 파일이 없거나
 잘못된 줄이 있으면 데이터베이스를 건드리기 전에 `SEED_UNAVAILABLE`로 멈춥니다. 시드에는 기본 이슈 분류 14개(코드, 한국어·영어 이름과 설명)와 설치 기본값(인스턴스
 이름과 두 포트)이 들어 있으며, 비밀값은 없습니다. 시드를 읽는 데에는 데이터베이스 드라이버도 임시 파일도 필요하지 않습니다. 장부는 언제나 운영자가 설치한 데이터베이스
-시스템에 저장되며, `ledger-cli.jar`에는 JDBC 드라이버가 없습니다. H2 드라이버나 H2의 JDBC URL을 등록하려 하면 `driver-register`와 관리 웹의 드라이버 화면이
+시스템에 저장되며, `ledger-server-tool.jar`에는 JDBC 드라이버가 없습니다. H2 드라이버나 H2의 JDBC URL을 등록하려 하면 `driver-register`와 관리 웹의 드라이버 화면이
 거절합니다.
 
 `setup [--owner-account=<account>] [--app-account=<account>] [--stdin]`은 `migrate`의 옵션을 그대로 받고, 다음 네 가지를 이 순서로 합니다.
@@ -406,10 +410,10 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 ### 설치 뒤
 
 1. `ledger-cli mcp-check`로 MCP 서버를 확인합니다. 등록된 드라이버가 없으면 MCP 서버는 이유를 밝히고 멈추며, 관리 웹은 로그인 화면만 제공하는 설정 모드로 시작합니다.
-   그 화면이 `ledger-cli driver-register`로 드라이버를 등록하라고 알려 줍니다(데이터베이스가 없으면 로그인에 쓸 패스키가 없으므로 관리 웹의 드라이버 화면은 콘솔 화면입니다).
+   그 화면이 `ledger-server-tool driver-register`로 드라이버를 등록하라고 알려 줍니다(데이터베이스가 없으면 로그인에 쓸 패스키가 없으므로 관리 웹의 드라이버 화면은 콘솔 화면입니다).
 2. 소유자 쪽 설정을 합니다. `project-add`, `code-set`을 실행합니다. Linux에서는
-   `ledger-cli`를 서비스 사용자로 실행합니다. 예: `sudo -u <name> java -jar /opt/<name>/ledger-cli.jar --ledger.secrets.instance=<name> project-add ...`.
-3. 클라이언트 훅을 설치합니다(클라이언트 훅 참조). 클라이언트 PC마다 `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger`를 실행합니다(마지막 낱말은 호스트가 이 MCP 서버를 부르는 이름입니다). 이 명령이 PC 계정의 호스트 키를 만들고 세 줄을 출력합니다. 그 세 줄을 `project-add`를 실행한 것과 같은 방식으로 이 서버에 등록합니다: `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`, 여기서 `<fingerprint>`는 PC가 보여 준 값입니다. 키를 등록하기 전에는 그 PC의 쓰기와 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID`를 반환합니다.
+   `ledger-server-tool`을 서비스 사용자로 실행합니다. 예: `sudo -u <name> java -jar /opt/<name>/ledger-server-tool.jar --ledger.secrets.instance=<name> project-add ...`.
+3. 클라이언트 훅을 설치합니다(클라이언트 훅 참조). 클라이언트 PC마다 `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger`를 실행합니다(마지막 낱말은 호스트가 이 MCP 서버를 부르는 이름입니다). 이 명령이 PC 계정의 호스트 키를 만들고 세 줄을 출력합니다. 그 세 줄을 `project-add`를 실행한 것과 같은 방식으로 이 서버에 등록합니다: `java -jar ledger-server-tool.jar host-key-register work-pc "<the three lines>" <fingerprint>`, 여기서 `<fingerprint>`는 PC가 보여 준 값입니다. 키를 등록하기 전에는 그 PC의 쓰기와 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID`를 반환합니다.
 4. `grant` 또는 관리 웹의 부여 화면에서 세션 권한을 바로 부여합니다. 호스트 키는 PC를 증명하고, 각 세션이 무엇을 할 수 있는지는 부여가 정합니다.
 
 클라이언트가 아직 평문 `<vendor>:<session-id>`를 보내는 서버(서명 형식 이전의 훅)를 업그레이드할 때는 서버를 먼저 갱신하고(`migrate`가 호스트 키를 담는 스키마를 적용합니다), 이어서 훅 JAR를 갱신한 다음, 위와 같이 PC마다 호스트 키를 등록합니다. 그 전까지 옛 훅은 `ATTESTATION_UNSIGNED`로 거절됩니다. 기존 이력과 부여는 바뀌지 않습니다. PC와 서버 사이 시계 차이의 허용 범위는 `ledger.attestation.window`(기본 5분)입니다.
@@ -422,5 +426,5 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 그 일로 행을 더하지 않습니다. 데이터베이스는 인코딩이 UTF-8인 PostgreSQL이어야 합니다. `migrate`는 아무것도 바꾸기 전에 연결의 제품 이름과 버전을 점검하고 탐침 질의로 인코딩을 확인합니다.
 
 장부는 Flyway를 쓰지 않습니다. 위에서 설명한 대로 시도와 그 해시를 직접 기록합니다. 또 서버가 시작할 때가 아니라 이 명시적인 명령으로 마이그레이션하는 까닭은 서버가 DDL 계정의 비밀번호를
-갖지 않기 때문입니다. 서버는 시작할 때 스키마를 확인만 하고, 적용하지 않은 파일이 있으면 시작을 거부하며 `ledger-cli migrate`를 알려 줍니다. 그래서
+갖지 않기 때문입니다. 서버는 시작할 때 스키마를 확인만 하고, 적용하지 않은 파일이 있으면 시작을 거부하며 `ledger-server-tool migrate`를 알려 줍니다. 그래서
 서버가 침해되어도 스키마는 바뀌지 않습니다.

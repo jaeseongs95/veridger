@@ -29,7 +29,7 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 ### 업데이트와 마이그레이션 절차
 
 - 같은 메이저 버전의 업데이트는 **업데이트** 화면에서 검증된 릴리스를 준비합니다. 호스트 설정과 마이그레이션 자격 증명은 [PostgreSQL 스키마 자동 업데이트](installation.ko.md#postgresql-스키마-자동-업데이트)에 따라 구성합니다.
-- 대상 릴리스에서 스키마가 바뀌면 얇은 호스트 업데이터가 `ledger-cli.jar host-update apply`를 실행해 두 서비스를 중지하고 PostgreSQL 덤프를 만든 뒤 미적용 스키마와 앱 계정 권한을 적용합니다. 처리 결과, 설치 버전, 두 서비스의 상태를 확인합니다.
+- 대상 릴리스에서 스키마가 바뀌면 얇은 호스트 업데이터가 `ledger-server-tool.jar host-update apply`를 실행해 두 서비스를 중지하고 PostgreSQL 덤프를 만든 뒤 미적용 스키마와 앱 계정 권한을 적용합니다. 처리 결과, 설치 버전, 두 서비스의 상태를 확인합니다.
 - 메이저 버전을 올릴 때는 대상 릴리스 노트의 절차를 따릅니다. 새 주 버전은 직전 주 버전의 마지막 릴리스에서만 업그레이드합니다(18.x는 17.0.2, 스키마 버전 `V56`에서: 업그레이드마다 먼저 백업). [업그레이드 경로](compatibility.ko.md#업그레이드-경로)를 참조합니다. 1.x 설치는 업그레이드할 수 없습니다.
 - 행을 새 구조로 옮기는 스키마 버전을 적용하기 전에 `migrate`는 읽기 전용 데이터 점검을 실행합니다. 그 버전이 버리거나 다른 프로젝트를 가리키게 남길 행을 점검이 찾으면 `migrate`는 그 버전을 시작하기 전에 `SCHEMA_DATA_CONFLICT`로 멈추고 아무것도 바꾸지 않습니다. 이 점검이 있는 스키마 버전은 여섯입니다. 예전 릴리스 버전을 마일스톤으로 합치는 버전(`V32`, 12.x 데이터베이스에서 올릴 때), 마일스톤 연결·출시 기준을 같은 프로젝트의 마일스톤에만 묶는 버전(`V33`), 마일스톤에 순서를 주고 출시 기준에는 마일스톤 ID만 남기는 버전(`V36`), 마일스톤의 시험 계획을 마일스톤에 연결되는 프로젝트의 시험 케이스로 다시 만드는 버전(`V56`, 17.x의 `migrate`가 적용), 시험 케이스의 별칭을 그 프로젝트로 묶고 종류·제목·목적이 공백만이 아니도록 요구하는 버전(`V59`), 시험 케이스의 태그를 이름이 200자까지인 프로젝트의 기록으로 만드는 버전(`V64`)입니다. 이 릴리스로의 업그레이드는 `V56`에서 시작하므로 이 가운데 그 데이터에 실행되는 것은 `V59`와 `V64`뿐이며, 나머지는 [업그레이드 경로](compatibility.ko.md#업그레이드-경로)의 릴리스에서 실행됩니다. 이 릴리스의 첫 버전인 `V57`을 적용하기 전에 `migrate`는 17.x의 `migrate`가 끝났는지도 확인합니다. 아직 번호가 없는 시험 케이스가 있으면 `UPGRADE_UNFINISHED`로 멈추고 아무것도 바꾸지 않습니다.
   점검부터 그 버전이 끝날 때까지 `migrate`는 점검이 읽는 테이블에 쓰기를 막는 잠금을 걸므로, 아직 돌고 있는 서비스가 그 사이에 행을 넣을 수 없고 그 버전이 끝나기를 기다립니다.
@@ -43,7 +43,7 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 
 ### 다른 버전에 걸린 기준 연결 복원
 
-12.x 장부는 출시 기준을 자기 마일스톤이 아닌 다른 버전에도 연결할 수 있었습니다. 마일스톤에는 이런 연결을 담을 곳이 없어 마일스톤 업그레이드가 옮기지 않습니다. 13.0.0~14.0.0은 이 연결을 기록 없이 버렸고, 14.2.2는 운영자가 해당 연결을 버릴지 보존할지 정하고 각 결정을 장부 이력에 남길 때까지 멈춥니다. 15.0.0부터는 `ledger-cli criterion-version-links`로 이런 연결을 읽기 전용 보관 표에 보존합니다. 관리 웹의 기준 화면과 `ledger_criterion`(`archived_version_links`)이 보관한 연결을 보여 줍니다. 보관한 연결은 보여 주기만 합니다. 그 기준은 해당 마일스톤의 준비도에 들어가지 않고, 그 마일스톤의 규칙도 적용되지 않습니다.
+12.x 장부는 출시 기준을 자기 마일스톤이 아닌 다른 버전에도 연결할 수 있었습니다. 마일스톤에는 이런 연결을 담을 곳이 없어 마일스톤 업그레이드가 옮기지 않습니다. 13.0.0~14.0.0은 이 연결을 기록 없이 버렸고, 14.2.2는 운영자가 해당 연결을 버릴지 보존할지 정하고 각 결정을 장부 이력에 남길 때까지 멈춥니다. 15.0.0부터는 `ledger-server-tool criterion-version-links`로 이런 연결을 읽기 전용 보관 표에 보존합니다. 관리 웹의 기준 화면과 `ledger_criterion`(`archived_version_links`)이 보관한 연결을 보여 줍니다. 보관한 연결은 보여 주기만 합니다. 그 기준은 해당 마일스톤의 준비도에 들어가지 않고, 그 마일스톤의 규칙도 적용되지 않습니다.
 
 `18.0.0`에서 `criterion-version-links`는 **장부 이력만** 읽습니다. 마일스톤 업그레이드 때 보존을 기록한 이력 행과, 기준을 버전에 연결한 뒤 되돌리지 않은 12.x 이력 행을 읽습니다. 12.x 관리 콘솔은 이력 행 없이 이런 연결을 바꿨으므로 두 번째 종류에는 빠진 연결이 있을 수 있으며, 명령은 이를 나열할 때 경고를 출력합니다. 이전 `--source`, `--backup-url`, `--backup-account`, `--backup-schema` 옵션은 제거되었습니다.
 
@@ -52,15 +52,15 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 1. 장부 이력에서 연결 목록을 보고 각 연결의 마일스톤을 확인합니다. 아무것도 쓰지 않습니다.
 
    ```
-   ledger-cli criterion-version-links list
+   ledger-server-tool criterion-version-links list
    ```
 
    `--project=<id>`는 한 프로젝트만 처리합니다.
 2. 복원을 시험 실행한 뒤 실제로 실행합니다. 보관 표는 소유자 계정만 쓸 수 있으므로 복원에는 `--owner-account`가 필요하며, 비밀번호는 화면에 표시되지 않는 입력으로 받거나 `--stdin`으로 표준 입력에서 읽고 저장하지 않습니다.
 
    ```
-   ledger-cli criterion-version-links restore --dry-run
-   ledger-cli criterion-version-links restore --owner-account=<ddl-account>
+   ledger-server-tool criterion-version-links restore --dry-run
+   ledger-server-tool criterion-version-links restore --owner-account=<ddl-account>
    ```
 
 3. 남은 연결을 포기하려면 `discard`를 실행합니다(선택적으로 `--dry-run`, `--project=<id>` 사용). 연결마다 포기로 기록하고 그 밖에는 바꾸지 않습니다.
@@ -76,7 +76,7 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 - **데이터 백업.** 데이터베이스, 첨부 폴더(`ledger.attachments.directory`), 인스턴스 기동에 필요한 설정과 비밀 값을 일관되게 백업하되, 첨부 키 폴더와 OAuth 서명 키 폴더(`ledger.mcp.oauth.key-directory`)는 넣지 않습니다. 서명 키는 백업할 필요가 없습니다. 폴더에 키가 없으면 서버가 시작할 때 새 키를 만들고, 데이터베이스의 공개 키가 이미 발급한 토큰을 계속 검증하므로 연결이 이어집니다. 데이터베이스를 담은 어떤 백업에도 서명 키 폴더를 넣지 않습니다. 설치기는 키 폴더를 설정 폴더 안(`<settings folder>/attachment-keys`)에 두므로, 설정 폴더를 통째로 복사하지 않습니다. 설정 폴더에서는 정확히 `application.yaml`, `mcp.yaml`, `admin.yaml`, `local.yaml`과 `secrets`, `drivers`, `driver-state` 폴더만 백업합니다. `update` 폴더에는 준비 중인 업데이트만 있으며 시작에 필요하지 않습니다. 쓰기를 멈춘 상태에서 백업하거나 같은 시점의 일관된 사본을 확보할 수 있는 방식을 사용합니다. 설치 버전, 스키마 버전, `ledger.attachments.active-key-id` 값(설정 폴더의 `local.yaml`에 있음)을 백업과 함께 기록합니다. 이 값은 키가 아니라 키 id입니다.
 - **키 백업.** 첨부 키 폴더(키마다 키 id를 이름으로 하는 32바이트 파일 하나)를 별도의 접근 통제를 갖춘 별도 매체에 복사합니다. 저장 위치와 자격 증명이 다르고, 키를 복원하는 사람만 읽을 수 있어야 합니다. 키 폴더를 데이터베이스나 첨부 파일과 같은 백업 세트, 압축 파일, 매체에 넣지 않습니다.
 - **암호화.** 두 백업을 모두 저장 시 암호화하고, 키 백업을 복호화하는 비밀 값은 데이터 백업과 떨어뜨려 둡니다. 호스트의 디스크도 암호화합니다. 호스트 디스크의 사본에는 키 폴더가 데이터와 함께 들어 있으며, 이를 보호하는 것은 디스크 암호화뿐입니다.
-- **키 변경.** `ledger-cli attachments-key-create` 뒤에는 `active-key-id`를 새 키로 바꾸기 전에 새 키 파일을 키 백업에 복사합니다. 그러지 않으면 백업된 어떤 키로도 읽을 수 없는 파일이 데이터 백업에 담길 수 있습니다. 보관 중인 데이터 백업 중 어느 하나라도 어떤 키로 쓴 파일을 담고 있으면, `attachments-rekey`로 현재 파일을 다른 키로 다시 쓴 뒤에도 그 키 파일을 키 백업에 남깁니다.
+- **키 변경.** `ledger-server-tool attachments-key-create` 뒤에는 `active-key-id`를 새 키로 바꾸기 전에 새 키 파일을 키 백업에 복사합니다. 그러지 않으면 백업된 어떤 키로도 읽을 수 없는 파일이 데이터 백업에 담길 수 있습니다. 보관 중인 데이터 백업 중 어느 하나라도 어떤 키로 쓴 파일을 담고 있으면, `attachments-rekey`로 현재 파일을 다른 키로 다시 쓴 뒤에도 그 키 파일을 키 백업에 남깁니다.
 
 스키마 업데이트가 만드는 덤프는 데이터베이스만 담습니다. 첨부 폴더는 데이터 백업에, 키 폴더는 키 백업에 포함합니다.
 
@@ -85,7 +85,7 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 1. 호환되는 실행 파일과 설정(`ledger.attachments.active-key-id`가 든 `local.yaml` 포함)을 갖춘 격리 인스턴스에 데이터 백업을 복구합니다.
 2. 별도 매체의 키 백업을 `ledger.attachments.key-directory`에 복구하고, 설치기가 그 폴더에 주는 것과 같은 권한을 둡니다([설치](installation.ko.md) 참고). 활성 키와 복구한 첨부가 쓰는 모든 키가 있어야 합니다.
 3. 두 서비스를 시작합니다. 키 파일이 없으면 시작이 `ARTIFACT_KEY_MISSING`으로 멈추고 키 id를 알립니다(키는 알리지 않습니다). 그 파일을 키 백업에서 복구하고 다시 시작합니다.
-4. `ledger-cli attachments-check`를 실행합니다.
+4. `ledger-server-tool attachments-check`를 실행합니다.
 
 확인: 두 서비스가 기동하고 복구한 기록을 읽을 수 있는지, `attachments-check`가 누락·손상 0건을 알리는지 확인합니다. [첨부 저장소와 점검](mcp.ko.md#첨부)
 
@@ -100,9 +100,9 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 | 17.0.2나 그 이전 릴리스의 `migrate`가 `V52`에서 `SCHEMA_MIGRATION_FAILED`로 멈춤 | `common_code`에 사용자 정의 `RELATION_KIND` 코드 `issue_rule`이 있는지 확인합니다. `V52`는 검사 `ck_cc_no_issue_rule`로 그 이름을 예약하며 데이터 점검이 없으므로, 그런 코드가 있으면 `SCHEMA_DATA_CONFLICT`로 멈추는 대신 그 버전이 실패하고 되돌려집니다. 한 데이터베이스 트랜잭션 안에서 코드 이름을 바꿉니다: 기존 `issue_rule` 행의 모든 열을 새 코드로 복사해 `common_code`에 넣고, 일치하는 `project_attr` 행이 있으면 한 문장에서 `val_code`와 `val_key`를 함께 새 코드로 바꾼 뒤, `issue_relation`의 `relation_kind`를 새 코드로 갱신하고, `common_code`에서 옛 `issue_rule` 행을 삭제한 다음 커밋합니다(추가 전용 `history`에는 옛 코드 값이 그대로 남습니다). 그런 다음 `migrate`를 다시 실행합니다. |
 | `migrate`가 `UPGRADE_PATH_REFUSED`로 멈춤 | 장부 데이터가 있는 데이터베이스가 직전 주 버전의 마지막 릴리스(`17.0.2`, `V56`) 스키마 버전보다 낮습니다. 메시지에 그 스키마 버전과 릴리스가 나옵니다. 아무것도 바뀌지 않았습니다. 데이터베이스를 백업하고 그 릴리스를 설치해 그 `migrate`를 한 번 실행한 뒤, 이 릴리스를 설치하고 `migrate`를 다시 실행합니다. [업그레이드 경로](compatibility.ko.md#업그레이드-경로)를 참고합니다. |
 | `migrate`가 `UPGRADE_UNFINISHED`(로그에서는 `SCHEMA_UPGRADE_UNFINISHED`)로 멈춤 | 데이터베이스가 `V56`이고 아직 번호를 받지 못한 시험 케이스가 있습니다. `17.0.2`의 `migrate`가 중간에 멈춘 것입니다. 메시지에 그 수와 릴리스가 나옵니다. 아무것도 바뀌지 않았습니다. 데이터베이스를 백업하고 `17.0.2`를 설치해 그 `ledger-cli migrate`를 끝까지 실행한 뒤, 이 릴리스를 설치하고 `migrate`를 다시 실행합니다. [업그레이드 경로](compatibility.ko.md#업그레이드-경로)를 참고합니다. |
-| 서비스나 `ledger-cli` 명령이 `DATABASE_VERSION_TOO_OLD`로 멈춤 | PostgreSQL 서버가 18보다 낮은 버전입니다. 메시지에 서버의 버전이 나오며, 데이터베이스는 바뀌지 않았습니다. 설치기는 실패한 `driver-register`나 `setup` 단계 아래에 이 메시지를 보여 줍니다. 데이터베이스를 백업하고 `pg_upgrade`나 덤프와 복원으로 서버를 PostgreSQL 18 이상으로 올린 뒤, 명령을 다시 실행하거나 서비스를 다시 시작합니다. |
-| 서비스가 시작할 때 `SCHEMA_TABLE_NOT_GRANTED`로 멈춤 | 메시지가 가리키는 테이블은 스키마 버전이 추가했거나 다시 만든 테이블이며 앱 계정이 아직 읽을 수 없습니다. `ledger-cli migrate --app-account=<account>`를 실행한 뒤 서비스를 다시 시작합니다. |
-| 서비스나 소유자 명령이 `SCHEMA_NOT_USABLE`로 멈춤 | 메시지에 계정과 스키마가 나옵니다. 스키마와 그 이력은 있지만 그 계정이 스키마를 쓸 수 없습니다(예: 권한을 복구하지 않은 복원, 권한 회수). `ledger-cli migrate --app-account=<account>`를 실행해 스키마 사용 권한과 표 권한을 주고, 첫 설정이 끝나지 않았다면 `ledger-cli setup`을 다시 실행한 뒤 서비스를 다시 시작합니다. |
+| 서비스나 `ledger-server-tool` 명령이 `DATABASE_VERSION_TOO_OLD`로 멈춤 | PostgreSQL 서버가 18보다 낮은 버전입니다. 메시지에 서버의 버전이 나오며, 데이터베이스는 바뀌지 않았습니다. 설치기는 실패한 `driver-register`나 `setup` 단계 아래에 이 메시지를 보여 줍니다. 데이터베이스를 백업하고 `pg_upgrade`나 덤프와 복원으로 서버를 PostgreSQL 18 이상으로 올린 뒤, 명령을 다시 실행하거나 서비스를 다시 시작합니다. |
+| 서비스가 시작할 때 `SCHEMA_TABLE_NOT_GRANTED`로 멈춤 | 메시지가 가리키는 테이블은 스키마 버전이 추가했거나 다시 만든 테이블이며 앱 계정이 아직 읽을 수 없습니다. `ledger-server-tool migrate --app-account=<account>`를 실행한 뒤 서비스를 다시 시작합니다. |
+| 서비스나 소유자 명령이 `SCHEMA_NOT_USABLE`로 멈춤 | 메시지에 계정과 스키마가 나옵니다. 스키마와 그 이력은 있지만 그 계정이 스키마를 쓸 수 없습니다(예: 권한을 복구하지 않은 복원, 권한 회수). `ledger-server-tool migrate --app-account=<account>`를 실행해 스키마 사용 권한과 표 권한을 주고, 첫 설정이 끝나지 않았다면 `ledger-server-tool setup`을 다시 실행한 뒤 서비스를 다시 시작합니다. |
 | 서비스가 `SCHEMA_PENDING`을 보고 | 설치한 실행 파일 버전과 마이그레이션 이력을 확인합니다. 해당 릴리스의 문서에 따라 스키마 소유자 계정으로 마이그레이션하고 앱 계정 권한을 적용합니다. 적용된 스크립트와 체크섬은 보존합니다. |
 | 읽기·쓰기나 `ledger_whoami`가 `HOST_ATTESTATION_REQUIRED`로 거절됨 | [에이전트 연결 확인](client-hooks.ko.md#연결-확인) 단계에 따라 훅 동작과 세션 식별을 확인합니다. |
 | 읽기·쓰기나 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID` 또는 `ATTESTATION_UNSIGNED`로 거절됨 | 클라이언트 PC의 호스트 키가 이 서버에 등록되지 않았거나, 폐기되었거나, 다른 서버 이름으로 만든 키이거나, 옛 훅이 평문 작성자를 보낸 경우입니다. `host-key-list`를 훅 명령 `host-key <server>`의 출력과 비교하고 [에이전트 연결 확인](client-hooks.ko.md#연결-확인) 단계를 따릅니다. |

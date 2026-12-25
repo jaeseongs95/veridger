@@ -22,8 +22,8 @@ The jar is not committed to the repository. `./gradlew :ledger-client-hook:assem
 
 1. Configure Claude Code's MCP client to authenticate with the server's `ledger.mcp.token` Bearer token, or connect it [through the resident program](../../docs/client-hooks.md#connect-through-the-resident-program), which keeps that token out of its settings.
 2. On this PC, run `java -jar lib/ledger-client-hook.jar host-key ledger`; the last word is the name that Claude Code uses for the MCP server (`ledger` in `mcp__ledger__...`). The hook creates one Ed25519 host key for this PC account and that server name and prints the lines `server:`, `public-key:` and `fingerprint:`. The private key stays in `~/.veridger/host-keys` (`LEDGER_HOOK_KEY_DIR` selects another absolute path), owner-only; a server with another name gets its own key.
-3. The owner registers the key on the server: `ledger-cli host-key-register work-pc "<the three lines>" <fingerprint>`. Until then every attested call and `ledger_whoami` of this PC returns `ATTESTATION_SIGNATURE_INVALID`, and a hook of an older version that sends the plain author gets `ATTESTATION_UNSIGNED`.
-4. In the admin console (`/grants`) or with `ledger-cli grant`, grant project scopes to `claude:<session_id>`. The key belongs to the PC, not to the session: every session of this PC signs with it, no per-session key registration or per-session Bearer token is needed, and `grant` decides what each session may do.
+3. The owner registers the key on the server: `ledger-server-tool host-key-register work-pc "<the three lines>" <fingerprint>`. Until then every attested call and `ledger_whoami` of this PC returns `ATTESTATION_SIGNATURE_INVALID`, and a hook of an older version that sends the plain author gets `ATTESTATION_UNSIGNED`.
+4. In the admin console (`/grants`) or with `ledger-server-tool grant`, grant project scopes to `claude:<session_id>`. The key belongs to the PC, not to the session: every session of this PC signs with it, no per-session key registration or per-session Bearer token is needed, and `grant` decides what each session may do.
 
 ## The resident program
 

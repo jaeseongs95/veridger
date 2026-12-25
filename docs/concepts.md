@@ -14,7 +14,7 @@
   connection in the admin web and names its author `oauth:<name>`, the access token proves that author on every request, and the
   client sends no `_hostAttestation`. Its reads and writes are bound to that author and its grants like any other session; a host attestation
   cannot name an `oauth:` author. See [remote MCP clients](remote-mcp-clients.md).
-- **Reads and writes need a live grant.** The owner grants an author a scope on a project with `ledger-cli grant` (or on the grants page of
+- **Reads and writes need a live grant.** The owner grants an author a scope on a project with `ledger-server-tool grant` (or on the grants page of
   the admin web). Reading a project and its records requires the `read` scope on that project; only `ledger_whoami` is callable without a project grant, and write or review scopes do not grant read access on their own. Broad read queries omit unauthorized projects, direct lookups hide unauthorized IDs as `NOT_FOUND` or `not_found`, and cross-project links to unauthorized projects are omitted. Creation and editing are separate scopes, for example `issue_create` and `issue_update`. Specifications, tasks,
   release criteria, deliverables and milestones have corresponding scopes. Author-side state changes and relationships require
   the owning record's update scope. Independent review requires `verify`. Moves, links and issue merges across projects require
