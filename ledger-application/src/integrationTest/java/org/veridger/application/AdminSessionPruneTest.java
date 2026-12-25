@@ -65,7 +65,8 @@ class AdminSessionPruneTest {
         jdbc.sql("DELETE FROM admin_session_token WHERE family_id IN (SELECT family_id FROM admin_session_family)").update();
         jdbc.sql("DELETE FROM admin_session_family WHERE family_id NOT IN (SELECT family_id FROM admin_session_token)")
                 .update();
-        ctx.bean(AdminSessionService.class).updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", OWNER);
+        AdminSessionService sessions = ctx.bean(AdminSessionService.class);
+        sessions.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", sessions.currentPolicy().shown(), OWNER);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7968")

@@ -18,6 +18,7 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.GrantService.SyncCommand;
 import org.veridger.application.admin.GrantService.SyncResult;
+import org.veridger.application.admin.Shown;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.stereotype.Controller;
@@ -44,10 +45,12 @@ public class GrantsController {
 
     /**
      * Issues project grants using split host/sessionId UI fields or a combined {@code <host>:<session_id>} author;
-     * {@code returnTo} is the list page the form was sent from.
+     * {@code shownAlias} is the {@link Shown} of the alias that the form was filled from, {@code returnTo} the list page it was
+     * sent from.
      */
     public record AuthorGrantForm(@Nullable String author, @Nullable String host, @Nullable String customHost, @Nullable String sessionId, @Nullable String project,
-            @Nullable List<String> scopes, @Nullable String expiresAt, @Nullable String note, @Nullable String alias, @Nullable String returnTo) {
+            @Nullable List<String> scopes, @Nullable String expiresAt, @Nullable String note, @Nullable String alias,
+            @Nullable String shownAlias, @Nullable String returnTo) {
 
         public @Nullable String resolvedAuthor() {
             return SessionAuthorInput.resolve(host, customHost, sessionId, author);
@@ -83,8 +86,8 @@ public class GrantsController {
             @Nullable String shownGrants, @Nullable String returnTo) {
     }
 
-    /** Gives a session another name. */
-    public record AliasForm(@Nullable String author, @Nullable String alias, @Nullable String returnTo) {
+    /** Gives a session another name; {@code shownAlias} is the {@link Shown} of the one that the form was filled from. */
+    public record AliasForm(@Nullable String author, @Nullable String alias, @Nullable String shownAlias, @Nullable String returnTo) {
     }
 
     /** Deletes the latest generation of a session once {@code confirmName} is its name. */
@@ -114,7 +117,7 @@ public class GrantsController {
 
     /** The inputs of the forms by the wire path of the failure; the page holds all forms, so each has input names of its own. */
     private static final Map<String, String> AUTHOR_INPUTS = Map.of("session_alias", "authorAlias", "expires_at",
-            "authorExpiresAt", "grant_note", "authorNote");
+            "authorExpiresAt", "grant_note", "authorNote", "project", "authorProject");
     private static final Map<String, String> SYNC_INPUTS = Map.of("expires_at", "syncExpiresAt", "grant_note", "syncNote");
     private static final Map<String, String> ALIAS_INPUTS = Map.of("session_alias", "alias");
     private static final Map<String, String> PRESET_INPUTS = Map.of("name", "presetName", "description",
@@ -145,7 +148,8 @@ public class GrantsController {
         GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
         String author = form.resolvedAuthor();
         grants.grant(new GrantCommand(author, form.project(), form.scopes(), form.expiresAt(), form.note()),
-                form.alias(), shown.narrowing(), actor, recovery(request, shown, AUTHOR_INPUTS, "authorGrantForm", form));
+                form.alias(), form.shownAlias(), shown.narrowing(), actor,
+                recovery(request, shown, AUTHOR_INPUTS, "authorGrantForm", form));
         flash.addFlashAttribute("flashKey", "flash.grantIssued");
         flash.addFlashAttribute("focusTarget", GrantPages.editButton(form.project()));
         return redirect(shown.selecting(author));
@@ -155,7 +159,7 @@ public class GrantsController {
     String rename(@ModelAttribute AliasForm form, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
-        grants.rename(form.author(), form.alias(), shown.narrowing(), actor,
+        grants.rename(form.author(), form.alias(), form.shownAlias(), shown.narrowing(), actor,
                 recovery(request, shown, ALIAS_INPUTS, "aliasForm", form));
         flash.addFlashAttribute("flashKey", "flash.sessionAliasSaved");
         flash.addFlashAttribute("focusTarget", GrantPages.ALIAS_BUTTON);

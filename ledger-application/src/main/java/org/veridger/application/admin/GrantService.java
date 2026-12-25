@@ -107,7 +107,27 @@ public class GrantService {
      */
     public List<Long> grant(GrantCommand command, OwnerIdentity actor) {
         Plan plan = plan(command);
-        return issueAll(plan, actor);
+        projectPinner.pin(plan.project());
+        return issueAll(plan, sessions.lockLatest(plan.author()), actor);
+    }
+
+    /**
+     * Issues the first grants of the session on the project. A session that holds live grants there is refused: the form that sends
+     * this never showed them, and issuing them anew would replace their expiry and note. They are changed with
+     * {@link #syncProjectScopes}, whose form shows them.
+     *
+     * @return the latest generation of the session as it was before the grant, locked; null when there was none
+     * @throws ValidationException PROJECT_HAS_GRANTS when the session holds a live grant on the project
+     */
+    public @Nullable LedgerSession grantFirst(GrantCommand command, OwnerIdentity actor) {
+        Plan plan = plan(command);
+        projectPinner.pin(plan.project());
+        LedgerSession latest = sessions.lockLatest(plan.author());
+        if (!state.findLive(plan.author(), plan.project(), plan.now()).isEmpty()) {
+            throw ValidationException.invalid("project", ValidationReason.PROJECT_HAS_GRANTS);
+        }
+        issueAll(plan, latest, actor);
+        return latest;
     }
 
     /** What a grant call asks for, checked: the author, the project, the scopes in the order given, the expiry and the time. */
@@ -133,14 +153,14 @@ public class GrantService {
     }
 
     /**
-     * Pins the project row first (the first lock of the order of the locks, which serializes concurrent multi-scope grants of
-     * one project and keeps the unique key of the live grant from deadlocking with a revocation), then closes the live grants of
-     * the same key in {@link LockOrder} before the number of {@code Counter.SESSION_GRANT} is taken, then inserts the new ones
-     * in the order the caller gave, so that the ids returned keep it.
+     * The caller has pinned the project row first (the first lock of the order of the locks, which serializes concurrent
+     * multi-scope grants of one project and keeps the unique key of the live grant from deadlocking with a revocation) and then
+     * locked the {@code latest} generation of the session. Closes the live grants of the same key in {@link LockOrder} before the
+     * number of {@code Counter.SESSION_GRANT} is taken, then inserts the new ones in the order the caller gave, so that the ids
+     * returned keep it.
      */
-    private List<Long> insertGrants(Plan plan) {
-        projectPinner.pin(plan.project());
-        long sessionNo = activeSession(plan.author(), sessions.lockLatest(plan.author()));
+    private List<Long> insertGrants(Plan plan, @Nullable LedgerSession latest) {
+        long sessionNo = activeSession(plan.author(), latest);
         for (Scope scope : plan.scopes().stream().sorted(LockOrder.SCOPE).toList()) {
             closeLive(plan.author(), plan.project(), scope, plan.now());
         }
@@ -151,8 +171,8 @@ public class GrantService {
         return issued;
     }
 
-    private List<Long> issueAll(Plan plan, OwnerIdentity actor) {
-        List<Long> issued = insertGrants(plan);
+    private List<Long> issueAll(Plan plan, @Nullable LedgerSession latest, OwnerIdentity actor) {
+        List<Long> issued = insertGrants(plan, latest);
         recordIssued(plan.author(), plan.project(), plan.scopes(), expiryText(plan.expiresAt()), issued, actor);
         return issued;
     }

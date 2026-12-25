@@ -573,6 +573,7 @@ class OAuthAdminWebFlowTest {
                         "clientId", clientId,
                         "clientName", "Gemini Connector v2",
                         "redirectUrisText", "https://oauth-redirect.googleusercontent.com/r/*",
+                        "shown", OAuthAdminService.shown(oauthAdmin.findClient(clientId).orElseThrow()),
                         "returnTo", "/oauth?clients=all&limit=25"), csrf))
                 .andExpect(redirectedUrl("/oauth?clients=all&limit=25"));
 

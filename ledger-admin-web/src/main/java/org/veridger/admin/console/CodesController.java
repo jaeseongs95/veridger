@@ -14,6 +14,7 @@ import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
+import org.veridger.application.admin.CommonCodeService.Confirmations;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.rule.CodeAttributeSlot;
@@ -60,13 +61,15 @@ public class CodesController {
      * The form; {@code confirmReactivation} is the checkbox that confirms making a retired code active again, and
      * {@code confirmImpact} confirms changing a declared operational attribute slot of an existing code. A state that
      * is left empty is ACTIVE. The direction is for a code of the group RELATION_KIND; left empty, a new code is CANONICAL and
-     * an existing code keeps the direction it has.
+     * an existing code keeps the direction it has. {@code version} is the version of the code that the form was filled from; a form
+     * that adds a code has none.
      */
     public record CodeForm(@Nullable CodeGroup group, @Nullable String code,
             @NotBlank(message = "{reason.REQUIRED}") @Nullable String nameKo,
             @Nullable String nameEn, @Nullable String descriptionKo, @Nullable String descriptionEn,
             @Nullable Integer sortOrder, @Nullable CodeState state, @Nullable CodeDirection direction,
-            @Nullable String confirmReactivation, @Nullable List<String> atrb, @Nullable String confirmImpact) {
+            @Nullable String confirmReactivation, @Nullable List<String> atrb, @Nullable String confirmImpact,
+            @Nullable Long version) {
 
         /** The value typed for one attribute column (1 to 10), or null when the form sent none. */
         public @Nullable String attribute(int slot) {
@@ -79,9 +82,9 @@ public class CodesController {
                     token(state), token(direction), atrb);
         }
 
-        /** Whether the checkbox that confirms making a retired code active again is ticked. */
-        boolean confirmsReactivation() {
-            return confirmReactivation != null;
+        /** Which of the two confirmations are ticked. */
+        Confirmations confirmations() {
+            return new Confirmations(confirmReactivation != null, confirmsImpact());
         }
 
         /** Whether the checkbox that confirms changing an operational attribute is ticked. */
@@ -106,7 +109,7 @@ public class CodesController {
     @PostMapping("/codes")
     String set(@Valid @ModelAttribute CodeForm form, BindingResult errors, OwnerIdentity actor,
             HttpServletRequest request, RedirectAttributes flash) {
-        screens.set(form.command(), form.confirmsReactivation(), form.confirmsImpact(), actor, form,
+        screens.set(form.command(), form.version(), form.confirmations(), actor, form,
                 pages.failureAfter(request, "codes", CODE_INPUTS, forms.pending(errors)));
         return FlashKeys.redirect(flash, "flash.codeSaved", "/codes");
     }

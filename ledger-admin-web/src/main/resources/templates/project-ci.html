@@ -12,6 +12,8 @@
 <!--/*@thymesVar id="policyRulesText" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="projectId" type="java.lang.String"*/-->
 <!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
+<!--/*@thymesVar id="refusedPolicyId" type="java.lang.String"*/-->
+<!--/*@thymesVar id="refusedVersion" type="java.lang.String"*/-->
 <!--/*@thymesVar id="returnTo" type="java.lang.String"*/-->
 <!--/*@thymesVar id="stepUpMethod" type="java.lang.String"*/-->
 <!--/*@thymesVar id="stepUpVerified" type="java.lang.Boolean"*/-->
@@ -329,14 +331,16 @@
               <div class="action-btn-group">
                 <form th:if="${p.state().name() == 'ACTIVE'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}">
                   <input type="hidden" name="policyId" th:value="${p.id()}">
-                  <input type="hidden" name="version" th:value="${p.version()}">
+                  <input type="hidden" name="version"
+                         th:value="${refusedPolicyId != null and refusedPolicyId == p.id() ? refusedVersion : p.version()}">
                   <input type="hidden" name="state" value="PAUSED">
                   <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{ci.oidc.pause}: ${p.label()}|"
                           th:text="#{ci.oidc.pause}">Pause</button>
                 </form>
                 <form th:if="${p.state().name() == 'PAUSED'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}">
                   <input type="hidden" name="policyId" th:value="${p.id()}">
-                  <input type="hidden" name="version" th:value="${p.version()}">
+                  <input type="hidden" name="version"
+                         th:value="${refusedPolicyId != null and refusedPolicyId == p.id() ? refusedVersion : p.version()}">
                   <input type="hidden" name="state" value="ACTIVE">
                   <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{ci.oidc.activate}: ${p.label()}|"
                           th:text="#{ci.oidc.activate}">Activate</button>
@@ -344,7 +348,8 @@
                 <form th:if="${p.state().name() != 'REVOKED'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}"
                       th:attr="data-confirm-title=#{confirm.oidcTrust.title},data-confirm-body=#{confirm.oidcTrust.body(${p.label()})},data-confirm-submit=#{confirm.oidcTrust.submit}">
                   <input type="hidden" name="policyId" th:value="${p.id()}">
-                  <input type="hidden" name="version" th:value="${p.version()}">
+                  <input type="hidden" name="version"
+                         th:value="${refusedPolicyId != null and refusedPolicyId == p.id() ? refusedVersion : p.version()}">
                   <input type="hidden" name="state" value="REVOKED">
                   <button type="submit" class="secondary danger-outline btn-sm"
                           th:attr="aria-label=#{confirm.oidcTrust.actionNamed(${p.label()})}"

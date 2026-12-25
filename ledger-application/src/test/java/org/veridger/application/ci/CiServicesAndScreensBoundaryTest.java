@@ -6,8 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.veridger.apptest.Refusals.failedWith;
@@ -178,7 +180,15 @@ class CiServicesAndScreensBoundaryTest {
         when(trustService.update(eq("tp_1"), any(), eq(2L), eq(ACTOR))).thenReturn(pol);
         TrustPolicyInput updateBlankVersion = new TrustPolicyInput("tp_1", " ", "Main", "https://idp.example",
                 "veridger:demo", "repo:acme/*", "k=v~=x", false, false, null, null, "active");
-        screens.saveTrustPolicy("DEMO", updateBlankVersion, "https://mcp.example", ACTOR, VERIFIED, captureFailure);
+        assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", updateBlankVersion, "https://mcp.example", ACTOR, VERIFIED,
+                captureFailure)).satisfies(refusal("version", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "PAUSED", " ", "https://mcp.example", ACTOR, VERIFIED,
+                captureFailure)).satisfies(refusal("version", ValidationReason.REQUIRED));
+        verify(trustService, never()).update(any(), any(), anyLong(), any());
+        verify(trustService, never()).setState(any(), any(), anyLong(), any());
+        TrustPolicyInput update = new TrustPolicyInput("tp_1", "2", "Main", "https://idp.example",
+                "veridger:demo", "repo:acme/*", "k=v~=x", false, false, null, null, "active");
+        screens.saveTrustPolicy("DEMO", update, "https://mcp.example", ACTOR, VERIFIED, captureFailure);
         verify(trustService).update(eq("tp_1"), any(), eq(2L), eq(ACTOR));
 
         TrustPolicyInput updateBadVersion = new TrustPolicyInput("tp_1", "bad", "Main", "https://idp.example",

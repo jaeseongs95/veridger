@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.write.Rows;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
@@ -17,6 +18,8 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -100,6 +103,12 @@ public class CommonCodeService {
     private final LinkRepository links;
     private final ProjectAttrRepository projectAttrs;
 
+    /** What the owner confirmed in the form: that a retired code becomes active, and that an operational attribute changes. */
+    public record Confirmations(boolean reactivation, boolean impact) {
+
+        static final Confirmations ALL = new Confirmations(true, true);
+    }
+
     /**
      * Sets the code and, when that changes anything, records who did it in the owner's audit trail. A code that does not exist
      * is created ({@link #create}, the one place that creates a row); a code that exists is changed by an update that is
@@ -112,35 +121,47 @@ public class CommonCodeService {
      *         another action created the code at the same moment
      */
     public CodeResult set(CodeCommand command, OwnerIdentity actor) {
-        return set(command, true, true, actor);
-    }
-
-    /**
-     * Same as {@link #set(CodeCommand, OwnerIdentity)}, requiring explicit confirmation ({@code confirmReactivation})
-     * inside the transaction before reactivating an {@code INACTIVE} code to {@code ACTIVE}.
-     */
-    public CodeResult set(CodeCommand command, boolean confirmReactivation, OwnerIdentity actor) {
-        return set(command, confirmReactivation, true, actor);
-    }
-
-    /**
-     * Same as {@link #set(CodeCommand, boolean, OwnerIdentity)}, also requiring explicit confirmation ({@code confirmImpact})
-     * inside the transaction whenever a declared operational attribute slot of an existing code is changed.
-     */
-    public CodeResult set(CodeCommand command, boolean confirmReactivation, boolean confirmImpact,
-            OwnerIdentity actor) {
         CodeGroup group = Tokens.parse("group", command.group(), CodeGroup.values());
         CodeValue code = codeOf(group, command);
+        return write(codes.findVersioned(group, code).orElse(null), command, group, code, Confirmations.ALL, actor);
+    }
+
+    /**
+     * As {@link #set(CodeCommand, OwnerIdentity)} for a form that a page filled: {@code version} is the version of the code that
+     * the page showed, or null when the form adds a code. Reactivating an {@code INACTIVE} code and changing a declared
+     * operational attribute slot of an existing code need their confirmation.
+     *
+     * @throws ConflictException VERSION_CONFLICT when the code was changed after the page showed it; DUPLICATE_KEY when a form
+     *         that adds a code names one that exists
+     * @throws LookupException NOT_FOUND when {@code version} is given for a code that does not exist
+     */
+    public CodeResult set(CodeCommand command, @Nullable Long version, Confirmations confirmed, OwnerIdentity actor) {
+        CodeGroup group = Tokens.parse("group", command.group(), CodeGroup.values());
+        CodeValue code = codeOf(group, command);
+        String subject = group.name() + "/" + code.value();
+        VersionedCode existing = codes.findVersioned(group, code).orElse(null);
+        if (version == null && existing != null) {
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("common code " + subject));
+        }
+        if (version != null && existing == null) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("common_code", subject));
+        }
+        if (version != null && version != existing.version()) {
+            throw Rows.versionConflict("common_code", subject, version, existing.version());
+        }
+        return write(existing, command, group, code, confirmed, actor);
+    }
+
+    private CodeResult write(@Nullable VersionedCode existing, CodeCommand command, CodeGroup group, CodeValue code,
+            Confirmations confirmed, OwnerIdentity actor) {
         CodeState state = stateOf(command);
-        return codes.findVersioned(group, code)
-                .map(existing -> {
-                    if (!confirmReactivation && existing.code().state() == CodeState.INACTIVE
-                            && state == CodeState.ACTIVE) {
-                        throw ValidationException.invalid("confirm_reactivation", ValidationReason.REQUIRED);
-                    }
-                    return change(existing, command, state, confirmImpact, actor);
-                })
-                .orElseGet(() -> create(command, group, code, state, actor));
+        if (existing == null) {
+            return create(command, group, code, state, actor);
+        }
+        if (!confirmed.reactivation() && existing.code().state() == CodeState.INACTIVE && state == CodeState.ACTIVE) {
+            throw ValidationException.invalid("confirm_reactivation", ValidationReason.REQUIRED);
+        }
+        return change(existing, command, state, confirmed.impact(), actor);
     }
 
     /**

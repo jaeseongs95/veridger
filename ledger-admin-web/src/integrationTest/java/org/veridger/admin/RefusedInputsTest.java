@@ -119,7 +119,7 @@ class RefusedInputsTest {
                 "nameKo", "거절", "sortOrder", "1", "state", "NOPE"), status().isBadRequest())))
                 .extracting(RefusedInput::id).containsExactly("state");
         String lifetimes = refused(owner, "/oauth", "/oauth/token-policy", Form.of("accessTokenTtl", "6h",
-                "refreshTokenTtl", "6h"), status().isBadRequest());
+                "refreshTokenTtl", "6h", "shown", owner.shown("/oauth", "/oauth/token-policy")), status().isBadRequest());
         assertThat(RefusedInput.of(lifetimes)).isNotEmpty();
         assertThat(lifetimes).doesNotContainPattern("class=\"field-error\"[^>]*role=\"alert\"")
                 .containsOnlyOnce("<div class=\"alert-title\">Could not save the form</div>");
@@ -145,7 +145,7 @@ class RefusedInputsTest {
         assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/sync", Form.of("author", author, "project",
                 project.project(), "scopes", "issue_create", "expiresAt", "soon"), status().isBadRequest())))
                 .extracting(RefusedInput::id).containsExactly("edit-scopes-expires");
-        assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/author", Form.of("author", author, "alias", "Named",
+        assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/author", Form.of("author", author, "alias", "Named", "shownAlias", Form.UNNAMED,
                 "project", project.project(), "scopes", "task_create", "expiresAt", "soon"), status().isBadRequest())))
                 .extracting(RefusedInput::id).containsExactly("enrolled-expires");
         assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/presets", Form.of("name", " ", "scopes", "read"),

@@ -2,6 +2,8 @@
 
 package org.veridger.system.purpose;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -68,9 +70,14 @@ record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
         owner.send("/projects", "/projects/verification", List.of(new Input("id", project), new Input("required", "false")));
     }
 
+    /** Gives the session its first permissions on the project; the form says which name of the session its page showed. */
     void grant(Session session, String project, List<String> scopes) {
+        String page = owner.page("/grants?q=" + session.author() + "&session=" + session.author());
+        Matcher listed = Pattern.compile("data-shown-alias=\"([^\"]*)\"").matcher(page);
+        Matcher unlisted = Pattern.compile("name=\"shownAlias\"[^>]* data-none=\"([^\"]*)\"").matcher(page);
+        assertThat(unlisted.find()).as("the page has the form that adds permissions").isTrue();
         List<Input> inputs = new ArrayList<>(List.of(new Input("author", session.author()), new Input("project", project),
-                new Input("alias", session.author())));
+                new Input("alias", session.author()), new Input("shownAlias", listed.find() ? listed.group(1) : unlisted.group(1))));
         scopes.forEach(scope -> inputs.add(new Input("scopes", scope)));
         owner.send("/grants", "/grants/author", inputs);
     }

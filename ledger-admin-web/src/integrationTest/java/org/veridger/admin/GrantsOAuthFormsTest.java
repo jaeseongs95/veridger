@@ -31,6 +31,7 @@ import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.SessionAliasService;
+import org.veridger.application.admin.Shown;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -66,13 +67,13 @@ class GrantsOAuthFormsTest {
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/grants");
 
-        owner.perform(owner.form("/grants/author", Form.of("author", author, "alias", "Form one", "project",
+        owner.perform(owner.form("/grants/author", Form.of("author", author, "alias", "Form one", "shownAlias", Form.UNNAMED, "project",
                         project.project(), "scopes", "issue_create", "returnTo", page), csrf))
                 .andExpect(redirectedUrl("/grants?host=" + host + "&status=granted&sort=recent&session=" + author
                         + "&limit=25"))
                 .andExpect(flash().attribute("focusTarget", "edit-scopes-" + project.project()));
         String selected = "/grants?host=" + host + "&session=" + author + "&limit=25";
-        FlashMap renamed = owner.perform(owner.form("/grants/alias", Form.of("author", author, "alias", "Form one again",
+        FlashMap renamed = owner.perform(owner.form("/grants/alias", Form.of("author", author, "alias", "Form one again", "shownAlias", Shown.of("Form one"),
                         "returnTo", selected), csrf))
                 .andExpect(redirectedUrl(selected)).andExpect(flash().attribute("focusTarget", "session-alias-edit"))
                 .andReturn().getFlashMap();
@@ -92,11 +93,12 @@ class GrantsOAuthFormsTest {
         for (String other : List.of("https://evil.example/grants?host=" + host, "//evil.example/grants",
                 "/grants/../oauth?host=" + host, "/grantsx?host=" + host, "/grants?host=" + host + "&next=//evil.example",
                 "/grants?host=" + host + "#top")) {
-            owner.perform(owner.form("/grants/alias", Form.of("author", author, "alias", "Form one", "returnTo", other),
+            owner.perform(owner.form("/grants/alias", Form.of("author", author, "alias", "Form one", "shownAlias",
+                            Shown.of(aliases.sessionsFor(List.of(author)).getLast().alias()), "returnTo", other),
                             csrf))
                     .andExpect(redirectedUrl("/grants?limit=50"));
         }
-        owner.perform(owner.form("/grants/author", Form.of("author", author, "project", project.project(), "scopes",
+        owner.perform(owner.form("/grants/author", Form.of("author", author, "project", seeds.project().project(), "scopes",
                         "task_create", "returnTo", "//evil.example/grants"), csrf))
                 .andExpect(redirectedUrl("/grants?session=" + author + "&limit=50"));
         assertThat(aliases.sessionsFor(List.of(author))).extracting(LedgerSession::alias).containsOnly("Form one");
@@ -110,7 +112,7 @@ class GrantsOAuthFormsTest {
         String host = "gof" + SEQUENCE.incrementAndGet();
         String author = host + ":named";
         aliases.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), "Typed name",
-                TestOwners.OWNER);
+                Shown.of((Object) null), TestOwners.OWNER);
         String unnamed = host + ":unnamed";
         String selected = "/grants?host=" + host + "&session=" + author + "&limit=25";
         Browser owner = Browser.signedIn(mvc);
@@ -130,14 +132,15 @@ class GrantsOAuthFormsTest {
         String withoutName = host + ":without-name";
         grants.grant(new GrantCommand(withoutName, project.project(), List.of("issue_create"), null, null), TestOwners.OWNER);
         owner.perform(owner.form("/grants/author", Form.of("author", withoutName, "alias", "", "project",
-                project.project(), "scopes", "task_create", "returnTo", selected), csrf))
+                seeds.project().project(), "scopes", "task_create", "returnTo", selected), csrf))
                 .andExpect(status().isBadRequest());
         assertThat(grants.live(withoutName)).as("a listed session without a name needs one too").hasSize(1);
-        owner.perform(owner.form("/grants/author", Form.of("author", author, "project", project.project(), "scopes",
+        String shownGrants = seeds.shownGrants(author);
+        owner.perform(owner.form("/grants/author", Form.of("author", author, "project", seeds.project().project(), "scopes",
                 "task_create", "returnTo", selected), csrf)).andExpect(status().is3xxRedirection());
         assertThat(grants.live(author)).as("a named session keeps its name without the field").hasSize(2);
         owner.perform(owner.form("/grants/sync", Form.of("author", author, "project", project.project(), "scopes",
-                "issue_create", "shownGrants", seeds.shownGrants(author), "returnTo", selected), csrf))
+                "issue_create", "shownGrants", shownGrants, "returnTo", selected), csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(owner.perform(owner.get(selected)).andReturn().getResponse().getContentAsString())
                 .contains("Typed name");
@@ -163,7 +166,7 @@ class GrantsOAuthFormsTest {
                 "Typed name"), null).accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden());
         owner.perform(owner.form("/grants/session/delete", Form.of("author", author, "sessionNo", "2", "confirmName",
                 "Typed name"), csrf)).andExpect(status().isConflict());
-        assertThat(grants.live(author)).hasSize(1);
+        assertThat(grants.live(author)).hasSize(2);
 
         owner.perform(owner.form("/grants/session/delete", Form.of("author", author, "sessionNo", "1", "confirmName",
                         "  Typed name ", "returnTo", selected), csrf))

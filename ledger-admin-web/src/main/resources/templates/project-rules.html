@@ -16,7 +16,6 @@
 <!--/*@thymesVar id="kinds" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
 <!--/*@thymesVar id="levels" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
 <!--/*@thymesVar id="linkSetKey" type="java.lang.String"*/-->
-<!--/*@thymesVar id="linkedSetOrderCsv" type="java.lang.String"*/-->
 <!--/*@thymesVar id="linkedSets" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.LinkedSetView>"*/-->
 <!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
 <!--/*@thymesVar id="overriddenIds" type="java.util.Set<java.lang.String>"*/-->
@@ -31,6 +30,7 @@
 <!--/*@thymesVar id="revisions" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.SetRevView>"*/-->
 <!--/*@thymesVar id="roles" type="java.util.List<org.veridger.domain.workrule.WorkRuleRole>"*/-->
 <!--/*@thymesVar id="ruleGroups" type="java.util.List<org.veridger.application.admin.WorkRuleScreens.RuleGroup>"*/-->
+<!--/*@thymesVar id="setOrderForm" type="org.veridger.application.admin.WorkRuleScreens.SetOrderForm"*/-->
 <!--/*@thymesVar id="snapshot" type="org.veridger.application.workrule.WorkRuleModels.RulesSnapshot"*/-->
 <!--/*@thymesVar id="toRev" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="violations" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleViolationView>"*/-->
@@ -162,7 +162,8 @@
             th:action="@{/projects/{id}/rules/sets/reorder(id=${project.id()})}" class="form-wide">
         <div class="form-field">
           <label for="reorder-codes" th:text="#{rules.linkedSets.reorderLabel}">Set order (comma-separated codes)</label>
-          <input id="reorder-codes" name="orderedCodes" type="text" required th:value="${linkedSetOrderCsv}">
+          <input id="reorder-codes" name="orderedCodes" type="text" required th:value="${setOrderForm.orderedCodes()}">
+          <input type="hidden" name="shown" th:value="${setOrderForm.shown()}">
         </div>
         <button type="submit" class="secondary btn-sm" th:text="#{rules.linkedSets.reorderBtn}">Update order</button>
       </form>

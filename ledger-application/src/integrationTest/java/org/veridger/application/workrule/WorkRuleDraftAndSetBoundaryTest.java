@@ -17,6 +17,7 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.application.support.LinkedSetOrder;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.WorkRuleContext;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
@@ -388,19 +389,20 @@ class WorkRuleDraftAndSetBoundaryTest {
 
         // reorderLinkedSets boundaries: unknown project, null list, duplicate, unknown set, mismatched set, unpublished no-bump
         sets.linkSharedSet(s.projectId(), setB, 20, TestOwners.OWNER);
-        assertThatThrownBy(() -> sets.reorderLinkedSets("no-such-proj", List.of(setA, setB), TestOwners.OWNER))
+        String shown = LinkedSetOrder.shown(s.bean(WorkRuleReadService.class), s.projectId());
+        assertThatThrownBy(() -> sets.reorderLinkedSets("no-such-proj", List.of(setA, setB), "not compared", TestOwners.OWNER))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "project", "no-such-proj"));
-        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), null, TestOwners.OWNER))
+        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), null, shown, TestOwners.OWNER))
                 .satisfies(refusal("set_codes", ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of(setA, setA), TestOwners.OWNER))
+        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of(setA, setA), shown, TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.LISTED_TWICE));
-        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of("NOSUCHSET"), TestOwners.OWNER))
+        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of("NOSUCHSET"), shown, TestOwners.OWNER))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "work_rule_set", "NOSUCHSET"));
-        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of(setA), TestOwners.OWNER))
+        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of(setA), shown, TestOwners.OWNER))
                 .satisfies(refusal("set_codes", ValidationReason.UNKNOWN_VALUE, setA));
         // Reordering unpublished sets produces no head bump
-        assertThat(sets.reorderLinkedSets(s.projectId(), List.of(setB, setA), TestOwners.OWNER)).isEmpty();
+        assertThat(sets.reorderLinkedSets(s.projectId(), List.of(setB, setA), shown, TestOwners.OWNER)).isEmpty();
 
         // publishAsOwner boundaries: retired set, unknown set (both null and non-null expectedDraftRev)
         assertThatThrownBy(() -> publish.publishAsOwner(setRet, PUBLISH_REASON, null, TestOwners.OWNER))
@@ -418,7 +420,8 @@ class WorkRuleDraftAndSetBoundaryTest {
                         null, null, ruleA.ruleId(), 10, "Rule B", "Body B"));
         publish.publishAsOwner(setB, PUBLISH_REASON, null, TestOwners.OWNER);
         // Reordering published sets bumps head
-        assertThat(sets.reorderLinkedSets(s.projectId(), List.of(setA, setB), TestOwners.OWNER)).isPresent();
+        assertThat(sets.reorderLinkedSets(s.projectId(), List.of(setA, setB),
+                LinkedSetOrder.shown(s.bean(WorkRuleReadService.class), s.projectId()), TestOwners.OWNER)).isPresent();
 
         s.stageDraft(setA,
                 new DraftInput(ruleA.ruleId(), WorkRuleDraftAction.CHANGE, "MUST", List.of("GENERAL"), "ALL", "PROCESS",

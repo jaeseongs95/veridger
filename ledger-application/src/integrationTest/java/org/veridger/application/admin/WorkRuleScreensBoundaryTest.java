@@ -19,8 +19,11 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
 import org.veridger.application.admin.WorkRuleScreens.DraftForm;
+import org.veridger.application.admin.WorkRuleScreens.RenameSetForm;
 import org.veridger.application.admin.WorkRuleScreens.RuleFilter;
 import org.veridger.application.admin.WorkRuleScreens.RuleGroup;
+import org.veridger.application.admin.WorkRuleScreens.SetOrderForm;
+import org.veridger.application.support.LinkedSetOrder;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.WorkRuleContext;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
@@ -117,9 +120,10 @@ class WorkRuleScreensBoundaryTest {
             screens.linkSetToProject(s.projectId(), setB, 20, Scenario.uuid(), TestOwners.OWNER, fail);
 
             // Reorder with null CSV -> fails validation; reorder with valid CSV (with blanks/spaces) -> succeeds
-            assertThatThrownBy(() -> screens.reorderProjectSets(s.projectId(), null, TestOwners.OWNER, fail))
+            assertThatThrownBy(() -> screens.reorderProjectSets(s.projectId(), new SetOrderForm(null, LinkedSetOrder.shown(read, s.projectId())), TestOwners.OWNER, fail))
                     .satisfies(refusal("set_codes", ValidationReason.UNKNOWN_VALUE, ""));
-            screens.reorderProjectSets(s.projectId(), " " + setB + " , , " + setA + " ", TestOwners.OWNER, fail);
+            screens.reorderProjectSets(s.projectId(), new SetOrderForm(" " + setB + " , , " + setA + " ", LinkedSetOrder.shown(read, s.projectId())),
+                    TestOwners.OWNER, fail);
             assertThat(read.linkedSetsOfProject(s.projectId())).extracting(LinkedSetView::setCode).containsExactly(setB, setA);
 
             // Project rules: one overriding sharedA1 + one plain; also create & delete a draft through screens
@@ -259,7 +263,8 @@ class WorkRuleScreensBoundaryTest {
         assertThat(unpubDetail.attributes()).containsKey("togglePreview");
 
         // Rename shared set
-        screens.renameSharedSet(sharedCode, "Renamed Shared", TestOwners.OWNER, fail);
+        screens.renameSharedSet(sharedCode, new RenameSetForm("Renamed Shared", Shown.of(read.findSet(sharedCode).name())),
+                TestOwners.OWNER, fail);
         assertThat(read.findSet(sharedCode).name()).isEqualTo("Renamed Shared");
 
         // Save invalid draft -> triggers failure callback populating draftForm on sharedSetDetailPage

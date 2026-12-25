@@ -35,6 +35,7 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.SessionAliasService;
+import org.veridger.application.admin.Shown;
 import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationCommand.ItemInput;
 import org.veridger.application.write.RecordVerificationCommand.TargetInput;
@@ -279,7 +280,7 @@ class FourPagesUiScriptTest {
         Seeded project = seeds.project();
         String host = "uip" + SEQUENCE.incrementAndGet();
         aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue_create"), null, null), "Alias One",
-                TestOwners.OWNER);
+                Shown.of((Object) null), TestOwners.OWNER);
         Browser owner = Browser.signedIn(mvc);
         String html = render(owner, "/grants?host=" + host);
 
@@ -414,7 +415,7 @@ class FourPagesUiScriptTest {
         seeds.requireVerification(project);
         String host = "cur" + SEQUENCE.incrementAndGet();
         aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue_create", "verification_record"), null, null),
-                "Cursor Session", TestOwners.OWNER);
+                "Cursor Session", Shown.of((Object) null), TestOwners.OWNER);
         String task = seeds.task(project, "Cursor task");
         verifications.recordVerification(host + ":s1", new RecordVerificationCommand(UUID.randomUUID().toString(),
                 project.project(), List.of(new TargetInput("task", task)), "Checked.",

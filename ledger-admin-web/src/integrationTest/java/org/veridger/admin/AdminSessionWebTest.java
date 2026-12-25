@@ -94,7 +94,7 @@ class AdminSessionWebTest {
     @AfterEach
     void restoreDefaultPolicy() {
         sessionService.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes",
-                OwnerIdentity.of("test:cleanup"));
+                sessionService.currentPolicy().shown(), OwnerIdentity.of("test:cleanup"));
         jdbc.sql("UPDATE admin_session_family SET revoked_at = :at, revoked_by = 'cleanup', "
                 + "revocation_reason = 'REVOKED_ALL' WHERE revoked_at IS NULL")
                 .param("at", java.sql.Timestamp.from(clock.instant())).update();
@@ -117,19 +117,25 @@ class AdminSessionWebTest {
 
         // Invalid policy inputs recover inline with 400
         String csrf = csrfOf(browser, "/sessions", CHROME_WIN);
-        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "0", "ttlUnit", "days"), csrf),
+        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "0", "ttlUnit", "days",
+                        "shown", sessionService.currentPolicy().shown()), csrf),
                 CHROME_WIN)).andExpect(status().isBadRequest());
-        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "abc", "ttlUnit", "hours"), csrf),
+        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "abc", "ttlUnit", "hours",
+                        "shown", sessionService.currentPolicy().shown()), csrf),
                 CHROME_WIN)).andExpect(status().isBadRequest());
-        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "31", "ttlUnit", "days"), csrf),
+        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "31", "ttlUnit", "days",
+                        "shown", sessionService.currentPolicy().shown()), csrf),
                 CHROME_WIN)).andExpect(status().isBadRequest());
-        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "", "ttlUnit", "minutes"), csrf),
+        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "", "ttlUnit", "minutes",
+                        "shown", sessionService.currentPolicy().shown()), csrf),
                 CHROME_WIN)).andExpect(status().isBadRequest());
-        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "2", "ttlUnit", "weeks"), csrf),
+        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "2", "ttlUnit", "weeks",
+                        "shown", sessionService.currentPolicy().shown()), csrf),
                 CHROME_WIN)).andExpect(status().isBadRequest());
 
         // Valid policy update persists and redirects
-        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "2", "ttlUnit", "hours"), csrf),
+        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "2", "ttlUnit", "hours",
+                        "shown", sessionService.currentPolicy().shown()), csrf),
                 CHROME_WIN)).andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/sessions")));
         assertThat(sessionService.currentPolicy().ttlMinutes()).isEqualTo(120);
@@ -174,7 +180,8 @@ class AdminSessionWebTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.authenticated").value(true))
                 .andExpect(jsonPath("$.signIn").value("PASSKEY"));
         String restoredCsrf = csrfOf(restarted, "/sessions", CHROME_WIN);
-        restarted.perform(withUa(restarted.form("/sessions/policy", Form.of("ttlValue", "1", "ttlUnit", "days"),
+        restarted.perform(withUa(restarted.form("/sessions/policy", Form.of("ttlValue", "1", "ttlUnit", "days",
+                        "shown", sessionService.currentPolicy().shown()),
                 restoredCsrf), CHROME_WIN)).andExpect(status().is3xxRedirection());
         assertThat(sessionService.currentPolicy().updatedBy()).isEqualTo("passkey:owner");
 
@@ -311,7 +318,8 @@ class AdminSessionWebTest {
         SignedInState sessionB = signInWithPasskey(FIREFOX_LINUX);
         String csrfB = csrfOf(sessionB.browser(), "/sessions", FIREFOX_LINUX);
         sessionB.browser().perform(withUa(
-                sessionB.browser().form("/sessions/policy", Form.of("ttlValue", "15", "ttlUnit", "minutes"), csrfB),
+                sessionB.browser().form("/sessions/policy", Form.of("ttlValue", "15", "ttlUnit", "minutes",
+                        "shown", sessionService.currentPolicy().shown()), csrfB),
                 FIREFOX_LINUX)).andExpect(status().is3xxRedirection());
 
         // SessionA fails both via active HttpSession and via persistent cookie
@@ -319,7 +327,8 @@ class AdminSessionWebTest {
 
         // Restore policy to 1 day, sign in C and D, test single revoke of C from D
         sessionB.browser().perform(withUa(
-                sessionB.browser().form("/sessions/policy", Form.of("ttlValue", "1", "ttlUnit", "days"),
+                sessionB.browser().form("/sessions/policy", Form.of("ttlValue", "1", "ttlUnit", "days",
+                        "shown", sessionService.currentPolicy().shown()),
                         csrfOf(sessionB.browser(), "/sessions", FIREFOX_LINUX)),
                 FIREFOX_LINUX)).andExpect(status().is3xxRedirection());
 
@@ -463,7 +472,8 @@ class AdminSessionWebTest {
         String csrf = csrfOf(browser, "/sessions", CHROME_WIN);
 
         MvcResult lowered = browser.perform(withUa(browser.form("/sessions/policy",
-                Form.of("ttlValue", "15", "ttlUnit", "minutes"), csrf), CHROME_WIN)
+                Form.of("ttlValue", "15", "ttlUnit", "minutes",
+                        "shown", sessionService.currentPolicy().shown()), csrf), CHROME_WIN)
                 .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, signedIn.authToken())))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login?logout")))
@@ -497,7 +507,8 @@ class AdminSessionWebTest {
         String csrf = csrfOf(browser, "/sessions", CHROME_WIN);
 
         MvcResult lowered = browser.perform(withUa(browser.form("/sessions/policy",
-                Form.of("ttlValue", "15", "ttlUnit", "minutes"), csrf), CHROME_WIN)
+                Form.of("ttlValue", "15", "ttlUnit", "minutes",
+                        "shown", sessionService.currentPolicy().shown()), csrf), CHROME_WIN)
                 .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, signedIn.authToken())))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/sessions")))
@@ -547,14 +558,16 @@ class AdminSessionWebTest {
         clock.advance(Duration.ofMinutes(20));
 
         caller.browser().perform(withUa(caller.browser().form("/sessions/policy",
-                Form.of("ttlValue", "15", "ttlUnit", "minutes"), csrfOf(caller.browser(), "/sessions", CHROME_WIN)),
+                Form.of("ttlValue", "15", "ttlUnit", "minutes",
+                        "shown", sessionService.currentPolicy().shown()), csrfOf(caller.browser(), "/sessions", CHROME_WIN)),
                 CHROME_WIN).cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, caller.authToken())))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login?logout")));
 
         SignedInState raiser = signInWithPasskey(FIREFOX_LINUX);
         raiser.browser().perform(withUa(raiser.browser().form("/sessions/policy",
-                Form.of("ttlValue", "1", "ttlUnit", "days"), csrfOf(raiser.browser(), "/sessions", FIREFOX_LINUX)),
+                Form.of("ttlValue", "1", "ttlUnit", "days",
+                        "shown", sessionService.currentPolicy().shown()), csrfOf(raiser.browser(), "/sessions", FIREFOX_LINUX)),
                 FIREFOX_LINUX)).andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/sessions")));
         assertThat(sessionService.currentPolicy().ttlMinutes()).isEqualTo(1440);

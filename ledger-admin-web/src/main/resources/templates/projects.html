@@ -3,6 +3,7 @@
 <!--/*@thymesVar id="activeProjectCount" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="attributeFields" type="java.util.List<org.veridger.application.admin.ProjectScreens.AttributeField>"*/-->
 <!--/*@thymesVar id="attributeHeaders" type="java.util.List<org.veridger.domain.model.ProjectAttrDef>"*/-->
+<!--/*@thymesVar id="defaultShown" type="java.lang.String"*/-->
 <!--/*@thymesVar id="editForm" type="org.veridger.application.admin.ProjectService.EditCommand"*/-->
 <!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
@@ -96,6 +97,7 @@
               <input type="hidden" name="id" th:value="${p.id()}">
               <input type="hidden" name="version" th:value="${p.version()}">
               <input type="hidden" name="primary" th:value="${!p.defaultProject()}">
+              <input type="hidden" name="shown" th:value="${defaultShown}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:disabled="${!p.active() and !p.defaultProject()}"
                       th:attr="aria-pressed=${p.defaultProject()},title=${!p.active() and !p.defaultProject()} ? #{projects.default.inactiveHint} : (${p.defaultProject()} ? #{projects.default.clear} : #{projects.default.set})">

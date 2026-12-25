@@ -9,6 +9,11 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum ConflictCode implements ErrorCode {
     VERSION_CONFLICT("error.VERSION_CONFLICT"),
+    /**
+     * A value without a version was changed after the page that was sent showed it; nothing was saved, and the owner looks at the
+     * value again and decides again. Arguments: entity type, entity id.
+     */
+    CHANGED_SINCE_READ("error.CHANGED_SINCE_READ"),
     OPERATION_CONFLICT("error.OPERATION_CONFLICT"),
     DUPLICATE_KEY("error.DUPLICATE_KEY"),
     /**

@@ -20,6 +20,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.admin.Shown;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
@@ -133,6 +134,18 @@ public class WorkRuleSetService {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawCode);
         String name = WorkRuleText.requiredSetName(rawName);
         lockShared(code);
+        return rename(code, name, actor);
+    }
+
+    /** Renames a {@code SHARED} rule set that still has the name the page showed ({@code shown} is its {@link Shown}). */
+    public RuleSetView renameSharedSet(String rawCode, String rawName, @Nullable String shown, OwnerIdentity actor) {
+        WorkRuleSetCode code = WorkRuleSetCode.of(rawCode);
+        String name = WorkRuleText.requiredSetName(rawName);
+        Shown.require(shown, Shown.of(lockShared(code).name()), "work_rule_set", code.value());
+        return rename(code, name, actor);
+    }
+
+    private RuleSetView rename(WorkRuleSetCode code, String name, OwnerIdentity actor) {
         mut.updateSetName(code.value(), name);
         audit.record(actor, OwnerAction.RULE_SET_EDIT, code.value(), "action=rename, name=" + name);
         return currentView(code);
@@ -216,10 +229,11 @@ public class WorkRuleSetService {
 
     /**
      * Reorders the linked shared sets of {@code projectId}. Advances the project head by +1 whenever the effective
-     * published composition changes.
+     * published composition changes. The sets and their order have to be those that the page showed: {@code shown} is the
+     * {@link Shown} of the codes and of the order numbers.
      */
     public Optional<AffectedProjectRev> reorderLinkedSets(String rawProjectId, @Nullable List<String> orderedSetCodes,
-            OwnerIdentity actor) {
+            @Nullable String shown, OwnerIdentity actor) {
         ProjectId projectId = ProjectId.of(rawProjectId);
         requireProject(projectId);
         if (orderedSetCodes == null) {
@@ -240,6 +254,8 @@ public class WorkRuleSetService {
         }
         lockHead(projectId);
         List<LinkedSetRow> existing = read.linkedSetsOfProject(projectId.value());
+        Shown.require(shown, Shown.of(existing.stream().map(LinkedSetRow::setCode).toList(),
+                existing.stream().map(LinkedSetRow::sortOrder).toList()), "work_rule_set_order", projectId.value());
         Set<String> existingCodes = new LinkedHashSet<>();
         for (LinkedSetRow link : existing) {
             existingCodes.add(link.setCode());

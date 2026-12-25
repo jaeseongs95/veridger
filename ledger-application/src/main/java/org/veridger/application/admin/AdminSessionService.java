@@ -91,6 +91,11 @@ public class AdminSessionService {
     static final OwnerIdentity SERVER = OwnerIdentity.of(SIGN_IN_REVOKER);
 
     public record SessionPolicy(int ttlMinutes, @Nullable String updatedBy, @Nullable Instant updatedAt) {
+
+        /** The {@link Shown} of the lifetime, for the form that changes it. */
+        public String shown() {
+            return Shown.of(ttlMinutes);
+        }
     }
 
     /**
@@ -181,14 +186,20 @@ public class AdminSessionService {
         return toPolicy(repository.readPolicy());
     }
 
-    public SessionPolicy updatePolicy(int value, @Nullable String unit, OwnerIdentity actor) {
+    /**
+     * Sets the lifetime of the sessions, when it is still the one that the page showed ({@code shown}, see
+     * {@link SessionPolicy#shown}).
+     */
+    public SessionPolicy updatePolicy(int value, @Nullable String unit, @Nullable String shown, OwnerIdentity actor) {
         int multiplier = unitMultiplier(unit);
         long totalMinutes = (long) value * multiplier;
         // the first write: the audit counter, before the policy row and the family rows (the order of the locks above);
         // a refusal below rolls the audit row back with the rest
         audit.record(actor, OwnerAction.SESSION_POLICY_SET, "admin-session", "ttlMinutes=" + totalMinutes);
         Instant now = clock.instant();
-        int inForce = repository.readPolicy().ttlMinutes();
+        SessionPolicy current = toPolicy(repository.readPolicy());
+        Shown.require(shown, current.shown(), "admin-session-policy", "1");
+        int inForce = current.ttlMinutes();
         if (!repository.updatePolicyIf(inForce, totalMinutes, actor.value(), now)) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("admin-session-policy", "1"));
         }

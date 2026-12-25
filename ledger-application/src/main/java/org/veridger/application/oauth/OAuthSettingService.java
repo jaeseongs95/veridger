@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.admin.Shown;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.OAuthSettingRepository;
 import org.veridger.database.repository.OAuthSettingRepository.SettingRow;
@@ -88,6 +89,12 @@ public class OAuthSettingService {
         return toDomain(repository.read());
     }
 
+    /** The {@link Shown} of the stored values that the settings form changes. */
+    public static String shown(OAuthSetting stored) {
+        return Shown.of(stored.opState(), stored.dcrEnabledFlag(), stored.dcrMaxClients(), stored.pruneRetentionSec(),
+                stored.dcrRedirectHosts());
+    }
+
     @Transactional(readOnly = true)
     public EffectiveSetting resolveEffective(YamlCeiling ceiling) {
         Objects.requireNonNull(ceiling, "ceiling");
@@ -110,9 +117,11 @@ public class OAuthSettingService {
 
     /**
      * Updates {@code oauth_setting} within {@code ceiling}, refusing any attempt to exceed what {@code local.yaml}
-     * allows, and writes {@link OwnerAction#OAUTH_SETTING_SET} to {@code owner_audit}.
+     * allows, and writes {@link OwnerAction#OAUTH_SETTING_SET} to {@code owner_audit}. The stored values have to be those that
+     * the page showed ({@code shown}, see {@link #shown(OAuthSetting)}).
      */
-    public OAuthSetting update(@Nullable UpdateSettingCommand command, YamlCeiling ceiling, OwnerIdentity actor) {
+    public OAuthSetting update(@Nullable UpdateSettingCommand command, @Nullable String shown, YamlCeiling ceiling,
+            OwnerIdentity actor) {
         Objects.requireNonNull(ceiling, "ceiling");
         Objects.requireNonNull(actor, "actor");
         if (command == null || command.opState() == null) {
@@ -167,6 +176,7 @@ public class OAuthSettingService {
 
         OAuthSetting saved = audit.recordFirst(actor, OwnerAction.OAUTH_SETTING_SET, "oauth-setting", () -> {
             SettingRow before = repository.read();
+            Shown.require(shown, shown(toDomain(before)), "oauth-setting", "1");
             repository.update(command.opState(), finalDcrEnabled, dcrMax, finalPruneSec, hostsJson, actor.value(),
                     now);
             OAuthSetting updated = new OAuthSetting(command.opState(), finalDcrEnabled, dcrMax, finalPruneSec,

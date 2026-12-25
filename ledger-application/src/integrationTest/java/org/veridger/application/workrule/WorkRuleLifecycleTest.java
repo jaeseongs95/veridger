@@ -15,6 +15,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.application.support.LinkedSetOrder;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.WorkRuleContext;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
@@ -217,7 +218,7 @@ class WorkRuleLifecycleTest {
         sets.linkSharedSet(betaId, extra, 20, TestOwners.OWNER);
         assertThat(read.readRules(betaId, null, null, false, null, "json", null, null).composition())
                 .extracting(WorkRuleModels.CompositionEntry::setCode).containsExactly(demo, extra);
-        var reordered = sets.reorderLinkedSets(betaId, List.of(extra, demo), TestOwners.OWNER);
+        var reordered = sets.reorderLinkedSets(betaId, List.of(extra, demo), LinkedSetOrder.shown(read, betaId), TestOwners.OWNER);
         assertThat(reordered).isPresent();
         assertThat(read.readRules(betaId, null, null, false, null, "json", null, null).composition())
                 .extracting(WorkRuleModels.CompositionEntry::setCode).containsExactly(extra, demo);

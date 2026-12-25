@@ -15,7 +15,9 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
 import org.veridger.application.admin.WorkRuleScreens.DraftForm;
+import org.veridger.application.admin.WorkRuleScreens.RenameSetForm;
 import org.veridger.application.admin.WorkRuleScreens.RuleFilter;
+import org.veridger.application.admin.WorkRuleScreens.SetOrderForm;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
 import org.veridger.application.workrule.WorkRuleModels.RevertResult;
@@ -107,8 +109,9 @@ public class WorkRulesController {
 
     @PostMapping("/projects/{id}/rules/sets/reorder")
     String reorderSets(@PathVariable("id") String id, @RequestParam("orderedCodes") String orderedCodes,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.reorderProjectSets(id, orderedCodes, actor, pages.failure(request, PROJECT_VIEW));
+            @RequestParam(name = "shown", required = false) String shown, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        rules.reorderProjectSets(id, new SetOrderForm(orderedCodes, shown), actor, pages.failure(request, PROJECT_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.setsReordered", "/projects/{id}/rules?tab=rules");
     }
 
@@ -136,8 +139,10 @@ public class WorkRulesController {
 
     @PostMapping("/rule-sets/{code}/rename")
     String renameSharedSet(@PathVariable("code") String code, @RequestParam("name") String name,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.renameSharedSet(code, name, actor, request, pages.failure(request, SET_DETAIL_VIEW));
+            @RequestParam(name = "shown", required = false) String shown, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        rules.renameSharedSet(code, new RenameSetForm(name, shown), actor, request,
+                pages.failure(request, SET_DETAIL_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.setRenamed", "/rule-sets/{code}");
     }
 

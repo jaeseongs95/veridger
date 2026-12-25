@@ -64,7 +64,8 @@ class OAuthTokenPolicyWebTest {
         // 3. Invalid update (refresh <= access) is rejected with aria-invalid and does not touch DB.
         String invalidHtml = owner.perform(owner.form("/oauth/token-policy", Form.of(
                         "accessTokenTtl", "6h",
-                        "refreshTokenTtl", "6h"), csrfToken))
+                        "refreshTokenTtl", "6h",
+                        "shown", owner.shown("/oauth", "/oauth/token-policy")), csrfToken))
                 .andExpect(status().isBadRequest())
                 .andReturn().getResponse().getContentAsString();
         assertThat(invalidHtml).contains("aria-invalid=\"true\"");
@@ -74,7 +75,8 @@ class OAuthTokenPolicyWebTest {
         // 4. Valid update persists DB override and writes OAUTH_TTL_SET owner audit row.
         owner.perform(owner.form("/oauth/token-policy", Form.of(
                         "accessTokenTtl", "2h",
-                        "refreshTokenTtl", "45d"), csrfToken))
+                        "refreshTokenTtl", "45d",
+                        "shown", owner.shown("/oauth", "/oauth/token-policy")), csrfToken))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/oauth?limit=50"));
 
@@ -90,7 +92,8 @@ class OAuthTokenPolicyWebTest {
         String updatedHtml = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(updatedHtml).contains("Database override");
-        owner.perform(owner.form("/oauth/token-policy/reset", Form.of("returnTo", "/oauth?limit=50"), csrfToken))
+        owner.perform(owner.form("/oauth/token-policy/reset", Form.of("returnTo", "/oauth?limit=50",
+                        "shown", Browser.shownIn(updatedHtml, "/oauth/token-policy/reset")), csrfToken))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/oauth?limit=50"));
 

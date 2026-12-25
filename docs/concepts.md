@@ -75,6 +75,9 @@
 - **Optimistic locking.** Edits and transitions carry `expected_version`; a stale version is `VERSION_CONFLICT`. The same holds for a
   deliverable that amends a recorded one or completes its target (`mark_done=true`), which carries the version of the target, and for a
   milestone whose name, description, order or status changes. A deliverable that is only added, and links, need no version.
+  The forms of the admin web send what their page showed: the version of the row, or a fingerprint of the shown values where the page
+  has no version. When the values changed after the page was read, the form is refused (`VERSION_CONFLICT` or `CHANGED_SINCE_READ`)
+  and nothing is saved.
 - **Projects and ids.** An issue belongs to a project and gets the id `<CODE>-I-0001`, `<CODE>-I-0002`, and so on (imported 1.x rows
   keep `<CODE>-D-0001`). A specification without an id gets `<CODE>-S-0001`, and a task without an id gets `<CODE>-T-0001`. An id that
   a caller chooses for a specification, task or milestone criterion is 1 to 120 characters without whitespace, in any case and with any

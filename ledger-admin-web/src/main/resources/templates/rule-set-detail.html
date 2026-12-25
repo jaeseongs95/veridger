@@ -27,6 +27,7 @@
 <!--/*@thymesVar id="revDiff" type="org.veridger.application.workrule.WorkRuleModels.RuleChanges"*/-->
 <!--/*@thymesVar id="revisions" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.SetRevView>"*/-->
 <!--/*@thymesVar id="roles" type="java.util.List<org.veridger.domain.workrule.WorkRuleRole>"*/-->
+<!--/*@thymesVar id="renameSetForm" type="org.veridger.application.admin.WorkRuleScreens.RenameSetForm"*/-->
 <!--/*@thymesVar id="ruleSet" type="org.veridger.application.workrule.WorkRuleModels.RuleSetView"*/-->
 <!--/*@thymesVar id="rules" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleItemView>"*/-->
 <!--/*@thymesVar id="toRev" type="java.lang.Long"*/-->
@@ -56,13 +57,14 @@
 
   <!-- Shared set settings: Rename, Linked Projects, and All-Projects Global Toggle (with preview + re-auth) -->
   <section class="card" th:if="${ruleSet.state().name() == 'ACTIVE'}">
-    <details class="disclosure" th:open="${formErrorCode == 'REAUTH_REQUIRED' or formErrorCode == 'UNAUTHORIZED' or formErrorCode == 'RULES_LIMIT'}">
+    <details class="disclosure" th:open="${formErrorCode == 'REAUTH_REQUIRED' or formErrorCode == 'UNAUTHORIZED' or formErrorCode == 'RULES_LIMIT' or formErrorCode == 'CHANGED_SINCE_READ'}">
       <summary th:text="#{rules.sets.settings}">Set settings &amp; global scope</summary>
 
       <form method="post" th:action="@{/rule-sets/{code}/rename(code=${ruleSet.setCode()})}" class="form-wide">
         <div class="form-field">
           <label for="rename-set-name" th:text="#{rules.sets.name}">Set name</label>
-          <input id="rename-set-name" name="name" type="text" required maxlength="200" th:value="${ruleSet.name()}">
+          <input id="rename-set-name" name="name" type="text" required maxlength="200" th:value="${renameSetForm.name()}">
+          <input type="hidden" name="shown" th:value="${renameSetForm.shown()}">
         </div>
         <button type="submit" class="secondary btn-sm" th:text="#{rules.sets.renameBtn}">Rename set</button>
       </form>

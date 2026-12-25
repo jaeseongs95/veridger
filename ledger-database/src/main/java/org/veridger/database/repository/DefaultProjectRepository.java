@@ -28,6 +28,11 @@ public class DefaultProjectRepository {
                 .optional();
     }
 
+    /** Locks the singleton row until the transaction ends, so that the default that is read next stays the one until then. */
+    public void lock() {
+        jdbc.sql("UPDATE default_project SET project_id = project_id WHERE id = 1").update();
+    }
+
     /** Updates the singleton default project pointer ({@code null} clears it). */
     public void setDefaultProjectId(@Nullable String projectId) {
         jdbc.sql("UPDATE default_project SET project_id = :projectId WHERE id = 1")

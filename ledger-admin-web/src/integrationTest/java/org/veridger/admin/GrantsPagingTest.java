@@ -46,6 +46,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.Shown;
 
 /**
  * the grants list reads and shows the sessions one keyset page at a time, with the
@@ -87,7 +88,7 @@ class GrantsPagingTest {
 
     /** Grants {@code issue} to {@code author} on {@code project} under the name {@code alias}. */
     private void grantNamed(String author, String alias, Seeded project) {
-        aliases.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), alias, TestOwners.OWNER);
+        aliases.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), alias, Shown.of((Object) null), TestOwners.OWNER);
     }
 
     private static MockHttpServletRequestBuilder request(Browser browser, String... parameters) {
@@ -388,12 +389,12 @@ class GrantsPagingTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, containsString("/login")));
 
         Browser browser = Browser.signedIn(mvc);
-        browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "project",
+        browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "shownAlias", Form.UNNAMED, "project",
                 project.project(), "scopes", "issue_create"), null).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
         assertThat(grants.live(author)).isEmpty();
 
-        browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "project",
+        browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "shownAlias", Form.UNNAMED, "project",
                 project.project(), "scopes", "issue_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, "/grants?session=" + author + "&limit=50"));

@@ -216,7 +216,8 @@ class AttachmentsPageTest {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
 
-        browser.perform(browser.form("/attachments/storage/new", Form.of("name", "Bad Name"), csrf))
+        browser.perform(browser.form("/attachments/storage/new", Form.of("name", "Bad Name",
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                 .andExpect(status().is3xxRedirection());
         String refused = page(browser, "en");
 
@@ -244,7 +245,8 @@ class AttachmentsPageTest {
         String csrf = browser.csrfOf("/attachments");
         int before = uploadPolicy.manifestLimitKiB();
         try {
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
             String refused = page(browser, "en");
             String limitCard = card(refused, "attachment-limit");
@@ -255,12 +257,14 @@ class AttachmentsPageTest {
             assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(before);
             assertThat(card(page(browser, "ko"), "attachment-limit")).as("the range is written the same way in both sentences")
                     .contains("허용 범위: 16–10240 KiB.</p>").doesNotContain("16~10240");
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(card(page(browser, "ko"), "attachment-limit"))
                     .contains("파일 목록 크기 한도는 16–10240 KiB로 입력해 주세요.").doesNotContain("16~10240");
 
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "64"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "64",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
             String saved = page(browser, "en");
             assertThat(card(saved, "attachment-limit")).contains(
@@ -268,7 +272,8 @@ class AttachmentsPageTest {
                     "The file list size limit was saved.", "value=\"64\"").doesNotContain("aria-invalid");
             assertThat(saved).contains("id=\"attachment-current-limit\">64 KiB<");
         } finally {
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", Integer.toString(before)),
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", Integer.toString(before),
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")),
                     csrf)).andExpect(status().is3xxRedirection());
         }
     }

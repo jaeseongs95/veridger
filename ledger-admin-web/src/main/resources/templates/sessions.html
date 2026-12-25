@@ -41,6 +41,7 @@
       <th:block th:replace="~{fragments :: time(${policy.updatedAt()})}"></th:block>
     </p>
     <form method="post" th:action="@{/sessions/policy}" class="form-inline" id="session-policy-form">
+      <input type="hidden" name="shown" th:value="${policyForm.shown()}">
       <div class="form-field">
         <label for="session-ttl-value" th:text="#{sessions.policy.value}">Duration</label>
         <input id="session-ttl-value" name="ttlValue" type="number" inputmode="numeric" min="1" max="43200" step="1" required

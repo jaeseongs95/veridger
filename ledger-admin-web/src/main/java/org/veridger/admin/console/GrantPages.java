@@ -18,6 +18,7 @@ import org.veridger.application.admin.ListedSession;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
+import org.veridger.application.admin.Shown;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.model.LedgerSession;
@@ -86,6 +87,11 @@ public class GrantPages {
             String alias = session.alias();
             return alias == null ? session.author() : alias;
         }
+
+        /** The {@link Shown} of its alias, for the forms that change it. */
+        public String shownAlias() {
+            return Shown.of(session.alias());
+        }
     }
 
     private final GrantsUiProperties uiProperties;
@@ -147,6 +153,7 @@ public class GrantPages {
         model.put("statuses", List.of(SessionListStatus.values()));
         model.put("sorts", List.of(SessionListSort.values()));
         model.put("sizes", Paging.SIZES);
+        model.put("noAliasShown", Shown.of((@Nullable Object) null));
         return model;
     }
 }

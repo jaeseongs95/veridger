@@ -75,7 +75,7 @@ class OAuthAdminAndDcrHardeningTest {
 
     private static void resetSettings(OAuthSettingService settings) {
         settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
-                FULL_CEILING, OWNER);
+                OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8391")
@@ -86,42 +86,42 @@ class OAuthAdminAndDcrHardeningTest {
         try {
             assertThatThrownBy(() -> settings.update(
                     new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
-                    DISABLED_CEILING, OWNER))
+                    OAuthSettingService.shown(settings.readStored()), DISABLED_CEILING, OWNER))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_SETTING_ABOVE_CONFIG));
 
             assertThatThrownBy(() -> settings.update(
                     new UpdateSettingCommand(OAuthOperationalState.ON, true, null, null, List.of()),
-                    new YamlCeiling(true, false, 50, Duration.ofDays(7)), OWNER))
+                    OAuthSettingService.shown(settings.readStored()), new YamlCeiling(true, false, 50, Duration.ofDays(7)), OWNER))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_SETTING_ABOVE_CONFIG));
 
             assertThatThrownBy(() -> settings.update(
                     new UpdateSettingCommand(OAuthOperationalState.ON, true, 51, null, List.of()),
-                    FULL_CEILING, OWNER))
+                    OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_SETTING_ABOVE_CONFIG));
 
             assertThatThrownBy(() -> settings.update(
                     new UpdateSettingCommand(OAuthOperationalState.ON, true, 10, "8d", List.of()),
-                    FULL_CEILING, OWNER))
+                    OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_SETTING_ABOVE_CONFIG));
 
             assertThatThrownBy(() -> settings.update(
                     new UpdateSettingCommand(OAuthOperationalState.ON, true, 10, "10m", List.of()),
-                    FULL_CEILING, OWNER))
+                    OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OUT_OF_RANGE));
 
             assertThatThrownBy(() -> settings.update(
                     new UpdateSettingCommand(OAuthOperationalState.ON, true, 10, "1d", List.of("*.example.com")),
-                    FULL_CEILING, OWNER))
+                    OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_REDIRECT_HOST_INVALID));
 
             settings.update(new UpdateSettingCommand(OAuthOperationalState.PAUSED, false, 20, "2d",
-                    List.of("App.Example.Test")), FULL_CEILING, OWNER);
+                    List.of("App.Example.Test")), OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER);
             EffectiveSetting effective = settings.resolveEffective(FULL_CEILING);
             assertThat(effective.opState()).isEqualTo(OAuthOperationalState.PAUSED);
             assertThat(effective.dcrEnabled()).isFalse();
@@ -167,7 +167,7 @@ class OAuthAdminAndDcrHardeningTest {
 
             // Allow remote-app.example.test -> DCR registration and authorize succeed
             settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, true, 50, "7d",
-                    List.of("remote-app.example.test")), FULL_CEILING, OWNER);
+                    List.of("remote-app.example.test")), OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER);
             DcrOutcome allowedRegister = admin.registerDynamicClient(
                     new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), 100);
             assertThat(allowedRegister).isInstanceOf(DcrOutcome.Registered.class);
@@ -177,7 +177,7 @@ class OAuthAdminAndDcrHardeningTest {
 
             // Removing the host immediately blocks /oauth/authorize for the existing DCR client
             settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, true, 50, "7d", List.of()),
-                    FULL_CEILING, OWNER);
+                    OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER);
             assertThatThrownBy(() -> consent.validateAuthorizeRequest(OAuthFlows.query(dcrId, remoteCallback, null)))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_DCR_HOST_NOT_ALLOWED));

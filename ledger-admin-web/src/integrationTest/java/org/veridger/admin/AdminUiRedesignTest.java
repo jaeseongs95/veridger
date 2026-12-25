@@ -540,7 +540,8 @@ class AdminUiRedesignTest {
                 .query(Long.class).single();
         String csrf = browser.csrfOf("/projects");
         browser.perform(browser.form("/projects/default",
-                Form.of("id", primary.project(), "primary", "true", "version", Long.toString(version)), csrf))
+                Form.of("id", primary.project(), "primary", "true", "version", Long.toString(version),
+                        "shown", browser.shown("/projects", "/projects/default")), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/projects"));
 
@@ -576,7 +577,8 @@ class AdminUiRedesignTest {
         long nextVersion = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", primary.project())
                 .query(Long.class).single();
         browser.perform(browser.form("/projects/default",
-                Form.of("id", primary.project(), "primary", "false", "version", Long.toString(nextVersion)),
+                Form.of("id", primary.project(), "primary", "false", "version", Long.toString(nextVersion),
+                        "shown", browser.shown("/projects", "/projects/default")),
                 browser.csrfOf("/projects")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/projects"));
