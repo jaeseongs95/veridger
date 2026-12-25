@@ -241,6 +241,8 @@ public enum ValidationReason {
     WORK_RULE_NA_REASON_REQUIRED("reason.WORK_RULE_NA_REASON_REQUIRED"),
     /** An inactive project cannot be selected as the default project. */
     PROJECT_INACTIVE("reason.PROJECT_INACTIVE"),
+    /** The session holds live grants on the project: they are changed with the editor of its permissions, not granted anew. */
+    PROJECT_HAS_GRANTS("reason.PROJECT_HAS_GRANTS"),
     /**
      * {0} = the code point ({@code U+XXXX}) of a control, format (bidirectional, zero-width), surrogate, unassigned or private-use
      * character, or of a line break or tab in a field of one line: the one reason of every human-entered text field.

@@ -34,7 +34,7 @@ class SessionAliasServiceTest {
         SessionAliasService aliases = new SessionAliasService(sessions, grants, mock(OwnerAuditWriter.class));
         GrantCommand command = new GrantCommand(null, "P1", List.of("read"), null, null);
 
-        assertThatThrownBy(() -> aliases.grant(command, name, TestOwners.OWNER))
+        assertThatThrownBy(() -> aliases.grant(command, name, null, TestOwners.OWNER))
                 .satisfies(refusal("author", ValidationReason.REQUIRED));
         verifyNoInteractions(sessions, grants);
     }
