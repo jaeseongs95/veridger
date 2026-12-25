@@ -49,9 +49,6 @@ import org.veridger.mcp.support.CodeListing;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.McpTestSettings;
-import org.veridger.mcp.support.RawHttp;
-import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.ReadCase;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
@@ -63,7 +60,7 @@ import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
-/** MCR cases common to all 21 read tools: schemas, the removed SQL tools, the bearer. */
+/** MCR cases common to all 21 read tools: schemas, the removed SQL tools. */
 @VeridgerKind("INT")
 @McpServerTest
 @Execution(ExecutionMode.CONCURRENT)
@@ -825,11 +822,10 @@ class ReadContractTest {
     @DisplayName("MCR-001: author_id is declared by ledger_history only, as the filter of MCR-H05; no write tool and "
             + "no attachment tool declares it any more (it was the ignored deprecated key of the write tools)")
     void authorIdIsOnlyTheHistoryFilter(McpSession session) {
+        Map<String, SchemaView> inputs = session.inputs();
         List<String> declaring = ToolNames.all().stream()
-                .filter(tool -> SchemaView.of(session.mapper(), session.tool(tool).inputSchema()).properties()
-                        .containsKey("author_id"))
-                .toList();
-        SchemaView history = SchemaView.of(session.mapper(), session.tool("ledger_history").inputSchema());
+                .filter(tool -> inputs.get(tool).properties().containsKey("author_id")).toList();
+        SchemaView history = inputs.get("ledger_history");
 
         assertThat(declaring).containsExactly("ledger_history");
         assertThat(history.properties().get("author_id").description()).isEqualTo("Filter history by author ID.");
@@ -883,31 +879,5 @@ class ReadContractTest {
         assertThat(kinds).filteredOn(row -> "CANONICAL".equals(row.direction())).extracting(ReadOutputs.CodeRow::code)
                 .contains("same_site", "same_family", "same_work_unit", "regression_of");
         assertThat(severities).extracting(ReadOutputs.CodeRow::direction).containsOnly("CANONICAL");
-    }
-
-    /** A request to a read tool with a bearer that must not be accepted. */
-    private record Unauthorized(String tool, String bearer, List<Header> headers) {
-
-        @Override
-        public String toString() {
-            return tool + " with " + bearer;
-        }
-    }
-
-    static Stream<Unauthorized> unauthorizedRequests() {
-        return ToolNames.read().flatMap(tool -> Stream.of(
-                new Unauthorized(tool, "no bearer", List.of()),
-                new Unauthorized(tool, "a wrong bearer", List.of(Header.bearer(McpTestSettings.TOKEN + "x")))));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1136")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("unauthorizedRequests")
-    @DisplayName("MCR-013: without a bearer or with a wrong one every read tool is HTTP 401")
-    void aReadToolNeedsTheBearer(Unauthorized request, RawHttp http) {
-        RawHttp.Reply reply = http.callToolWithoutSession(request.tool(), new Calls.Nothing(),
-                request.headers().toArray(new Header[0]));
-
-        assertThat(reply.status()).isEqualTo(401);
     }
 }

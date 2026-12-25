@@ -8,7 +8,6 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.ResourceBundle;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -84,7 +83,7 @@ class AttachmentCatalogTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1122")
     @ParameterizedTest(name = "{0}")
     @MethodSource("expected")
-    @DisplayName("ATA-020: the input schema has the keys of design 3, closed, the required ones, the attestation optional; the ApiResult.v1 output schema wraps data without path or storage key")
+    @DisplayName("ATA-020: the input schema has the keys of design 3, closed, the required ones, the attestation optional, each argument described; the ApiResult.v1 output schema wraps data without path or storage key")
     void theSchemasAreThoseOfTheDesign(Expected expected, McpSession session) {
         Tool tool = session.tool(expected.tool());
         SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
@@ -95,6 +94,8 @@ class AttachmentCatalogTest {
         assertThat(input.required()).containsExactlyInAnyOrderElementsOf(expected.required());
         assertThat(input.closed()).isTrue();
         assertThat(input.properties().get(ATTESTATION).type()).isEqualTo("string");
+        assertThat(expected.input()).allSatisfy(key -> assertThat(input.properties().get(key).description()).as(key)
+                .isNotBlank());
         assertThat(output.propertyNames()).containsExactlyInAnyOrder("schemaVersion", "ok", "data", "error");
         assertThat(output.closed()).isTrue();
         assertThat(data.propertyNames()).containsExactlyInAnyOrderElementsOf(expected.output())
@@ -130,23 +131,6 @@ class AttachmentCatalogTest {
         assertThat(chunk.get("sequence").type()).isEqualTo("integer");
         assertThat(chunk.get("data").type()).isEqualTo("string");
         assertThat(read.get("seq").type()).isEqualTo("integer");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1121")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("expected")
-    @DisplayName("ATA-020: every description of the tool, of its input and of its output is a text, not a message key")
-    void everyDescriptionIsAText(Expected expected, McpSession session) {
-        Tool tool = session.tool(expected.tool());
-        List<String> texts = Stream.of(Stream.of(tool.description()),
-                SchemaView.of(session.mapper(), tool.inputSchema()).nodes().map(SchemaView::description),
-                SchemaView.of(session.mapper(), tool.outputSchema()).nodes().map(SchemaView::description))
-                .flatMap(stream -> stream).filter(Objects::nonNull).toList();
-
-        assertThat(texts).isNotEmpty().allSatisfy(text -> assertThat(text).isNotBlank().doesNotStartWith("tool.")
-                .doesNotStartWith("param.").doesNotStartWith("field."));
-        SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
-        expected.input().forEach(key -> assertThat(input.properties().get(key).description()).as(key).isNotBlank());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0918")

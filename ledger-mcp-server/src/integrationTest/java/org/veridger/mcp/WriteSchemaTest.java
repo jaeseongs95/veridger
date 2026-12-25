@@ -104,8 +104,9 @@ class WriteSchemaTest {
     @DisplayName("MCW-002 / MCW-PRN-01: no object of a write schema is a map of free keys: since the batch binds the fields "
             + "of a save as the same record as ledger_save, the fields of a batch operation list their keys too")
     void noObjectIsAMapOfFreeKeys(McpSession session) {
+        Map<String, SchemaView> inputs = session.inputs();
         List<String> withOpenObject = ToolNames.WRITE.stream()
-                .filter(tool -> input(session, tool).nodes().anyMatch(node -> "object".equals(node.type())
+                .filter(tool -> inputs.get(tool).nodes().anyMatch(node -> "object".equals(node.type())
                         && node.properties().isEmpty()))
                 .toList();
 
@@ -295,12 +296,13 @@ class WriteSchemaTest {
             + "as enumeration and description, and no write tool takes a raw query parameter")
     void saveParametersAndBatchFieldsCarryTheActiveCodes(McpSession session, Scenario scenario) {
         String reader = scenario.actorWith("reader", "read");
-        SchemaView issueSave = input(session, "ledger_issue_save");
+        Map<String, SchemaView> inputs = session.inputs();
+        SchemaView issueSave = inputs.get("ledger_issue_save");
         List<CodeRow> categories = CodeListing.active(session, reader, "ISSUE_CATEGORY");
         List<CodeRow> severities = CodeListing.active(session, reader, "ISSUE_SEVERITY");
 
         assertThat(ToolNames.WRITE).allSatisfy(tool ->
-                assertThat(input(session, tool).propertyNames()).doesNotContain("query", "sql"));
+                assertThat(inputs.get(tool).propertyNames()).doesNotContain("query", "sql"));
         assertThat(issueSave.at("category").orElseThrow().allowed()).isEqualTo(CodeListing.codes(categories))
                 .containsExactly("ARC");
         assertThat(issueSave.at("severity").orElseThrow().allowed()).isEqualTo(CodeListing.codes(severities))

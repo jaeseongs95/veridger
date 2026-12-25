@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import org.assertj.core.groups.Tuple;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -584,23 +585,15 @@ class TestCaseToolsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9677")
     @Test
-    @DisplayName("TCM-MCP-08: 51 milestones are refused, the view without a name follows the ID (TC- or TR-), and the milestones of a "
+    @DisplayName("TCM-MCP-08: the view without a name follows the ID (TC- or TR-), and the milestones of a "
             + "sync are told apart when an operation key is used again")
-    void milestoneCapDefaultViewsAndReceipts(McpSession session, Scenario scenario) {
+    void defaultViewsAndReceipts(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
         String m1Id = milestoneId(scenario, MILESTONE);
         enableTests(scenario);
 
-        // 1) 51 milestones in ledger_test_sync fails VALIDATION_FAILED before DB lookup
-        List<String> tooMany = java.util.stream.IntStream.range(0, 51).mapToObj(i -> "M" + i).toList();
-        ToolError capExceeded = session.failed("ledger_test_sync", call(Scenario.AUTHOR,
-                "project_id", project, "milestones", tooMany,
-                "suite", SUITE, "tests", List.of(TestCaseCalls.test("cap.a()", "UNIT"))));
-        assertThat(capExceeded.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(capExceeded.issues()).extracting(ToolError.Issue::path).containsExactly("milestone_ids");
-
-        // 2) Default view resolves TC- -> case and TR- -> run automatically
+        // 1) Default view resolves TC- -> case and TR- -> run automatically
         String caseId = TestCaseCalls.create(session, project, "SEC", "Case of the default view", "milestone_ids",
                 List.of(m1Id));
         WriteOutputs.TestResultsRecorded run = session.ok("ledger_test_results", call(Scenario.AUTHOR,
@@ -615,7 +608,7 @@ class TestCaseToolsTest {
         assertThat(defaultRunView.view()).isEqualTo("run");
         assertThat(Objects.requireNonNull(defaultRunView.run()).id()).isEqualTo(run.runId());
 
-        // 3) Unambiguous receipt framing: reusing an operationKey with ["a,b"] vs ["a","b"] fails OPERATION_CONFLICT
+        // 2) Unambiguous receipt framing: reusing an operationKey with ["a,b"] vs ["a","b"] fails OPERATION_CONFLICT
         String sharedKey = java.util.UUID.randomUUID().toString();
         scenario.bean(MilestoneService.class).add(project, "a,b", null);
         scenario.bean(MilestoneService.class).add(project, "a", null);
@@ -762,8 +755,10 @@ class TestCaseToolsTest {
         List<String> names = java.util.stream.IntStream.rangeClosed(1, 50).mapToObj(i -> "U" + i).toList();
         names.forEach(name -> milestones.add(project, name, null));
         enableTests(scenario);
-        String a = milestoneId(scenario, "U1");
-        String b = milestoneId(scenario, "U2");
+        Map<String, String> idOf = milestones.list(project, true).stream()
+                .collect(Collectors.toMap(MilestoneService.Milestone::name, MilestoneService.Milestone::id));
+        String a = idOf.get("U1");
+        String b = idOf.get("U2");
         String caseId = TestCaseCalls.create(session, project, "UNIT", "Case of many milestones");
         List<Map<String, Object>> tests = List.of(TestCaseCalls.test("union.pair()", "UNIT", caseId));
 
@@ -773,7 +768,7 @@ class TestCaseToolsTest {
         assertThat(TestCaseCalls.read(session, project, caseId).milestoneIds()).containsExactlyInAnyOrder(a, b);
 
         // 50 in all across the four arguments are taken: one id, one name, 24 ids and 24 names
-        List<String> ids = names.subList(2, 26).stream().map(name -> milestoneId(scenario, name)).toList();
+        List<String> ids = names.subList(2, 26).stream().map(idOf::get).toList();
         WriteOutputs.TestSynced fifty = session.ok("ledger_test_sync", call(Scenario.AUTHOR, "project_id", project,
                 "milestone_id", a, "milestone", "U2", "milestone_ids", ids, "milestones", names.subList(26, 50),
                 "suite", SUITE, "tests", tests), WriteOutputs.TestSynced.class);

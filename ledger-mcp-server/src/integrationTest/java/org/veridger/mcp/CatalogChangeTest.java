@@ -4,27 +4,40 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
+import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.application.admin.CommonCodeService;
+import org.veridger.mcp.catalog.ToolCatalog;
+import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.CodeChanges;
 import org.veridger.mcp.support.CodeListing;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
+import org.veridger.mcp.support.McpTestSettings;
+import org.veridger.mcp.support.RawHttp;
+import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.SharedResources;
+import org.veridger.mcp.support.SseStream;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.Waits;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -43,7 +56,11 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @ResourceLock(SharedResources.SERVER_START)
 class CatalogChangeTest {
 
-    private static final Duration THREE_POLLS = Duration.ofMillis(1500);
+    private static final Duration DEADLINE = Duration.ofSeconds(30);
+    private static final Header BEARER = Header.bearer(McpTestSettings.TOKEN);
+
+    private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(15)).build();
 
     private static SchemaView issueSaveField(McpSession session, String path) {
         return SchemaView.of(session.mapper(), session.tool("ledger_issue_save").inputSchema()).at(path).orElseThrow();
@@ -51,6 +68,49 @@ class CatalogChangeTest {
 
     private static CommonCodeService codes(ApplicationContext context) {
         return context.getBean(CommonCodeService.class);
+    }
+
+    /** Looks at the codes three times, as the poll of the server does, without waiting for its interval. */
+    private static void lookThreeTimes(ApplicationContext context) {
+        ToolCatalog catalog = context.getBean(ToolCatalog.class);
+        for (int look = 0; look < 3; look++) {
+            catalog.refreshIfChanged();
+        }
+    }
+
+    /**
+     * The data that a session hears on its listening stream while {@code action} runs and the server then looks at the codes
+     * three times. The server sends a notice of changed tools before the look returns, so a last notification of the test, which
+     * comes after everything that was sent before it, ends the listening: nothing is waited for that does not come.
+     */
+    private List<String> heardDuring(ApplicationContext context, RawHttp raw, Runnable action) throws InterruptedException {
+        BoundedStreamableServerTransportProvider transport = context
+                .getBean(BoundedStreamableServerTransportProvider.class);
+        int port = context.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
+        // a change that another test left is announced before the stream opens
+        lookThreeTimes(context);
+        String sessionId = raw.openSession(BEARER);
+        try {
+            BlockingQueue<String> lines = SseStream.listen(http, port, sessionId, McpTestSettings.TOKEN, DEADLINE);
+            Waits.untilOrFail("the listening stream of the session", DEADLINE, () -> transport.hasListeningStream(sessionId));
+
+            action.run();
+            lookThreeTimes(context);
+            transport.notifyClients(McpSchema.METHOD_NOTIFICATION_MESSAGE, Map.of("marker", "the-last-one")).block();
+
+            List<String> heard = new ArrayList<>();
+            String line = lines.poll(DEADLINE.toSeconds(), TimeUnit.SECONDS);
+            while (line != null && !SseStream.END.equals(line) && !line.contains("the-last-one")) {
+                if (line.startsWith("data:")) {
+                    heard.add(line);
+                }
+                line = lines.poll(DEADLINE.toSeconds(), TimeUnit.SECONDS);
+            }
+            assertThat(line).as("the last notification of the test").isNotNull().contains("the-last-one");
+            return heard;
+        } finally {
+            raw.delete("/mcp", BEARER, Header.session(sessionId));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0770")
@@ -179,16 +239,17 @@ class CatalogChangeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0778")
     @Test
-    @DisplayName("MCC-006: without a change there is no notification for three polls, and a write does not cause one")
-    void noChangeNoNotification(McpSession session, Scenario scenario) {
-        session.drainListChanges(THREE_POLLS);
-        session.awaitNoListChange(THREE_POLLS);
+    @DisplayName("MCC-006: without a change there is no notification when the server looks at the codes three times, and a write does not cause one")
+    void noChangeNoNotification(McpSession session, Scenario scenario, ApplicationContext context, RawHttp raw)
+            throws InterruptedException {
+        List<String> heard = heardDuring(context, raw, () -> {
+            lookThreeTimes(context);
+            WriteOutputs.Saved saved = session.ok("ledger_issue_save",
+                    Calls.IssueSave.create(scenario.projectId(), "a write", Scenario.AUTHOR), WriteOutputs.Saved.class);
+            assertThat(saved.version()).isEqualTo(1L);
+        });
 
-        WriteOutputs.Saved saved = session.ok("ledger_issue_save",
-                Calls.IssueSave.create(scenario.projectId(), "a write", Scenario.AUTHOR), WriteOutputs.Saved.class);
-        assertThat(saved.version()).isEqualTo(1L);
-
-        session.awaitNoListChange(THREE_POLLS);
+        assertThat(heard).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0771")
@@ -227,15 +288,16 @@ class CatalogChangeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0776")
     @Test
     @DisplayName("MCC-009: a code change whose transaction rolls back is not announced")
-    void aRolledBackChangeIsNotAnnounced(McpSession session, ApplicationContext context) {
+    void aRolledBackChangeIsNotAnnounced(McpSession session, ApplicationContext context, RawHttp raw)
+            throws InterruptedException {
         TransactionTemplate transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
 
-        transaction.executeWithoutResult(status -> {
+        List<String> heard = heardDuring(context, raw, () -> transaction.executeWithoutResult(status -> {
             codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "NEVER_COMMITTED"), TestOwners.OWNER);
             status.setRollbackOnly();
-        });
+        }));
 
-        session.awaitNoListChange(THREE_POLLS);
+        assertThat(heard).isEmpty();
         assertThat(issueSaveField(session, "category").allowed()).doesNotContain("NEVER_COMMITTED");
     }
 

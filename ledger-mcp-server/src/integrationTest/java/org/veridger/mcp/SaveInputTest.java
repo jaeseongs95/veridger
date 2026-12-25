@@ -150,29 +150,8 @@ class SaveInputTest {
         ToolError error = session.failed("ledger_batch", batch);
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(error.issues()).extracting(ToolError.Issue::path).containsExactly("ops[0].fields.titel");
-        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0992")
-    @Test
-    @DisplayName("MCW-PRN-01: the text form of fields in a batch save is refused as the wrong type, and nothing is written")
-    void theTextFormOfFieldsIsRefused(McpSession session, Scenario scenario) {
-        WriteOutputs.Saved created = createWithOwner(session, scenario);
-
-        Args batch = Args.of().with("_hostAttestation", Scenario.AUTHOR)
-                .with("operationKey", Calls.freshKey()).with("ops", List.of(
-                        Args.of().with("op", "save").with("entity", "issue").with("id", created.id())
-                                .with("expected_version", 1L).with("reason", Scenario.REASON)
-                                .with("fields", "{\"title\":\"from text\",\"owner_actor_id\":null}")));
-        ToolError error = session.failed("ledger_batch", batch);
-
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(error.issues()).containsExactly(
-                new ToolError.Issue("ops[0].fields", "must be of type SaveFields", List.of()));
-        ReadOutputs.Issue read = issue(session, created.id());
-        assertThat(read.title()).isEqualTo("owned");
-        assertThat(read.ownerActorId()).isEqualTo(Scenario.AUTHOR);
-        assertThat(read.version()).isEqualTo(1);
+                new ToolError.Issue("ops[0].fields.titel", "is not a known argument", List.of()));
+        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
     }
 }

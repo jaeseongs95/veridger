@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
@@ -386,20 +387,19 @@ class AttachmentRecordWireTest {
     @Test
     @DisplayName("The six record tools accept attachment_id; review source metadata is optional and save/link have no attachment")
     void theSchemaDeclaresAttachmentId(McpSession session) {
+        Map<String, SchemaView> inputs = session.inputs();
         for (String tool : TOOLS_WITH_ID) {
-            SchemaView schema = SchemaView.of(session.mapper(), session.tool(tool).inputSchema());
+            SchemaView schema = inputs.get(tool);
             SchemaView property = schema.properties().get("attachment_id");
             assertThat(property).as("attachment_id of %s", tool).isNotNull();
             assertThat(property.type()).isEqualTo("string");
             assertThat(schema.required()).doesNotContain("attachment_id");
             assertThat(property.description()).contains("attachment").doesNotStartWith("param.");
         }
-        SchemaView review = SchemaView.of(session.mapper(), session.tool("ledger_review").inputSchema());
-        assertThat(review.required()).doesNotContain("evidence_uri");
+        assertThat(inputs.get("ledger_review").required()).doesNotContain("evidence_uri");
         for (String tool : List.of("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
                 "ledger_link")) {
-            assertThat(SchemaView.of(session.mapper(), session.tool(tool).inputSchema()).properties())
-                    .doesNotContainKey("attachment_id");
+            assertThat(inputs.get(tool).properties()).doesNotContainKey("attachment_id");
         }
     }
 

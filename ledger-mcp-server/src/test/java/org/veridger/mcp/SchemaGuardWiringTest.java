@@ -42,8 +42,8 @@ class SchemaGuardWiringTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6585")
     @Test
-    @DisplayName("SCH-010: the guard is made with the context, not after it: a schema that is not up to date fails the creation of its bean, so no web server of the application is started")
-    void sch010_theGuardFailsTheContextWhileItIsStarting() {
+    @DisplayName("SCH-010: the configuration of the guard makes the guard itself a bean, which checks the schema while the context is made and not after it")
+    void sch010_theGuardIsMadeWithTheContext() {
         Import imports = LedgerSchemaGuardConfiguration.class.getAnnotation(Import.class);
         assertThat(imports.value()).contains(SchemaGuard.class);
         assertThat(InitializingBean.class).isAssignableFrom(SchemaGuard.class);

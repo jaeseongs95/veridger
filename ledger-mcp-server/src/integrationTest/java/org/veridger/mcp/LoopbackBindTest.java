@@ -19,6 +19,10 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -131,7 +135,7 @@ class LoopbackBindTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0599")
     @Test
     @DisplayName("PCS-012 / MCC-017: with server.address=0.0.0.0 the server accepts a connection on 127.0.0.1 and refuses one on every other address of this host (skipped, an assumption, when the host has no other IPv4 address)")
-    void pcs012_onlyLoopbackAccepts() throws IOException {
+    void pcs012_onlyLoopbackAccepts() throws IOException, InterruptedException {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(LoopbackOnly.address(), port), 2000);
             assertThat(socket.isConnected()).isTrue();
@@ -146,12 +150,25 @@ class LoopbackBindTest {
                 && !address.isLinkLocalAddress()).toList();
         assumeFalse(others.isEmpty(), "this host has no IPv4 address besides loopback: the refusal on another address cannot be tried");
 
-        for (InetAddress other : others) {
-            assertThatThrownBy(() -> {
-                try (Socket socket = new Socket()) {
-                    socket.connect(new InetSocketAddress(other, port), 2000);
-                }
-            }).as("a connection to %s", other).isInstanceOf(IOException.class);
+        List<Callable<InetAddress>> connections = others.stream().map(this::connectionTo).toList();
+        // all at once: Windows tries a refused connection again for about as long as the time limit, one address after the other
+        // would take that long each
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            assertThat(pool.invokeAll(connections)).allSatisfy(attempt -> {
+                assertThat(attempt.state()).as("an address of %s that is not loopback was refused", others)
+                        .isEqualTo(Future.State.FAILED);
+                assertThat(attempt.exceptionNow()).isInstanceOf(IOException.class);
+            });
         }
+    }
+
+    /** Connects to the port of the server on the address, and answers the address when the server accepted. */
+    private Callable<InetAddress> connectionTo(InetAddress address) {
+        return () -> {
+            try (Socket socket = new Socket()) {
+                socket.connect(new InetSocketAddress(address, port), 2000);
+            }
+            return address;
+        };
     }
 }

@@ -27,16 +27,14 @@ import org.veridger.mcp.tool.AttachmentOutputs;
 
 /**
  * for a sealed attachment {@code artifact_read} answers a plan for the local client (the file, its size and
- * digest and a download ticket) and never the content; the fields of the old paging are refused; and the guard on the size of
- * a page stays where the pages are read, {@code artifact_download_chunk} ({@code AttachmentDownloadChunkTest} ATA-055 holds the
- * bounds one by one).
+ * digest and a download ticket) and never the content, and the fields of the old paging are refused. The guard on the
+ * size of a page is where the pages are read, {@code artifact_download_chunk} ({@link AttachmentDownloadChunkTest}).
  */
 @VeridgerKind("INT")
 @McpServerTest
 class AttachmentReadPlanTest {
 
     private static final String EVIDENCE = "Integration test evidence";
-    private static final int PAGE_LIMIT = 262_144;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0749")
     @Test
@@ -87,29 +85,5 @@ class AttachmentReadPlanTest {
             assertThat(error.issues()).extracting(ToolError.Issue::path).containsExactly(field.getKey());
             assertThat(error.message() + error.details()).doesNotContain(EVIDENCE);
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0747")
-    @Test
-    @DisplayName("the size guard stays on the page reads: with the ticket of the plan, artifact_download_chunk gives a page of at most 262144 bytes and refuses 262145 at maxBytes")
-    void r2Blocking2_theGuardIsOnThePageRead(McpSession session, Scenario scenario) {
-        String author = scenario.actorWith("r2-guard", "issue");
-        String attachmentId = Ledger.uploadEvidence(session, author);
-        String ticket = session.ok("artifact_read", Read.of(attachmentId, author), AttachmentOutputs.Download.class)
-                .downloadTicket();
-
-        Map<String, Object> within = new LinkedHashMap<>();
-        within.put("downloadTicket", ticket);
-        within.put("offsetBytes", 0);
-        within.put("maxBytes", PAGE_LIMIT);
-        AttachmentOutputs.DownloadChunk page = session.ok("artifact_download_chunk", within,
-                AttachmentOutputs.DownloadChunk.class);
-        assertThat(Base64.getDecoder().decode(page.data())).isEqualTo(EVIDENCE.getBytes(StandardCharsets.UTF_8));
-
-        Map<String, Object> beyond = new LinkedHashMap<>(within);
-        beyond.put("maxBytes", PAGE_LIMIT + 1);
-        ToolError refused = session.failed("artifact_download_chunk", beyond);
-        assertThat(refused.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(refused.issues()).extracting(ToolError.Issue::path).containsExactly("maxBytes");
     }
 }
