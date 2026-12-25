@@ -98,9 +98,14 @@ public final class HostUpdateCommand implements Command {
     private final HostAccounts accounts;
     private final HostDatabaseUpdate.PosixFileWriter posix;
 
-    @Autowired
+    /** The command that {@code main} runs without the application context, which has no bean to give. */
     public HostUpdateCommand(CliOutput output) {
-        this(output, StandardInput::ofProcess, new SystemHostAccounts(), HostDatabaseUpdate::writePinned);
+        this(output, new SystemHostAccounts());
+    }
+
+    @Autowired
+    HostUpdateCommand(CliOutput output, HostAccounts accounts) {
+        this(output, StandardInput::ofProcess, accounts, HostDatabaseUpdate::writePinned);
     }
 
     @Override

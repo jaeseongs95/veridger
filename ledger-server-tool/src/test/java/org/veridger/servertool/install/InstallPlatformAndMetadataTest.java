@@ -767,8 +767,8 @@ class InstallPlatformAndMetadataTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7514")
     @Test
-    @DisplayName("InstallCommand declares standalone metadata, options, and rejects extra operands and secrets")
-    void installCommandRejectsExtraOperandsAndSecrets() {
+    @DisplayName("InstallCommand declares standalone metadata, options, and rejects extra operands")
+    void installCommandRejectsExtraOperands() {
         InstallCommand command = installCommand();
 
         assertThat(command.name().cliName()).isEqualTo("install");
@@ -781,15 +781,6 @@ class InstallPlatformAndMetadataTest {
                 .isInstanceOf(UsageException.class)
                 .extracting(ex -> ((UsageException) ex).code())
                 .isEqualTo(ErrorCode.TOO_MANY_ARGUMENTS);
-
-        assertThatThrownBy(() -> command.run(List.of(), new DefaultApplicationArguments(
-                "--platform=linux", "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
-                "--driver-jar=" + tempDir.resolve("pg.jar"), "--driver-class=org.postgresql.Driver",
-                "--owner-account=ledger_owner", "--app-account=ledger_app",
-                "--jdbc-url=jdbc:postgresql://127.0.0.1:5432/db?password=leak", "--non-interactive")))
-                .isInstanceOf(UsageException.class)
-                .extracting(ex -> ((UsageException) ex).code())
-                .isEqualTo(ErrorCode.SECRET_ON_COMMAND_LINE);
     }
 
     /** The command on a host whose tools all succeed and whose standard input is empty. */

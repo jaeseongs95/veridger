@@ -187,20 +187,22 @@ class DriverRegisterTest {
     @Test
     @DisplayName("CLI-014/DRV-004 a class that is not in the jar, a class that is no java.sql.Driver, and a blank class are refused (exit 1; the blank one as a usage error) and nothing is stored; the reason is in the log, the text is the fixed one of the admin web (changed by cli2: one text for the three cases, ADM-060)")
     void refusesWrongClasses(Cli cli, CapturedOutput captured) {
-        for (String className : List.of(PostgresDriverJar.MISSING_CLASS, PostgresDriverJar.NOT_A_DRIVER_CLASS,
-                "java.lang.String")) {
-            Outcome result = register(cli, new RecordingOutput(), jar.toString(), className);
+        try (OpenCli program = open(cli)) {
+            for (String className : List.of(PostgresDriverJar.MISSING_CLASS, PostgresDriverJar.NOT_A_DRIVER_CLASS,
+                    "java.lang.String")) {
+                Outcome result = register(program, new RecordingOutput(), jar.toString(), className);
 
-            assertThat(result.exitCode()).as(className).isEqualTo(ExitStatus.FAILURE.code());
-            assertThat(result.code()).as(className).contains(ServerErrorCode.DRIVER_INVALID);
-            assertThat(file).as(className).doesNotExist();
+                assertThat(result.exitCode()).as(className).isEqualTo(ExitStatus.FAILURE.code());
+                assertThat(result.code()).as(className).contains(ServerErrorCode.DRIVER_INVALID);
+                assertThat(file).as(className).doesNotExist();
+            }
+            assertThat(captured.getAll()).contains("was refused by the loader");
+
+            Outcome blank = register(program, new RecordingOutput(), jar.toString(), " ");
+
+            assertThat(blank.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+            assertThat(blank.code()).contains(ErrorCode.MISSING_OPTION_VALUE);
         }
-        assertThat(captured.getAll()).contains("was refused by the loader");
-
-        Outcome blank = register(cli, new RecordingOutput(), jar.toString(), " ");
-
-        assertThat(blank.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(blank.code()).contains(ErrorCode.MISSING_OPTION_VALUE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8967")

@@ -28,6 +28,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.ExitStatus;
+import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
@@ -58,12 +59,9 @@ class SecretSetCommandTest {
 
     static Stream<Refusal> usageErrors() {
         return Stream.of(
-                new Refusal("no argument", new String[0], ErrorCode.MISSING_COMMAND),
                 new Refusal("secret-get", new String[] { "secret-get", NAME }, ErrorCode.UNKNOWN_COMMAND),
                 new Refusal("secret-show", new String[] { "secret-show", NAME }, ErrorCode.UNKNOWN_COMMAND),
                 new Refusal("secret-list", new String[] { "secret-list", NAME }, ErrorCode.UNKNOWN_COMMAND),
-                new Refusal("category-add", new String[] { "category-add", NAME }, ErrorCode.UNKNOWN_COMMAND),
-                new Refusal("SECRET-SET", new String[] { "SECRET-SET", NAME }, ErrorCode.UNKNOWN_COMMAND),
                 new Refusal("secret-set without a name", new String[] { "secret-set" }, ErrorCode.MISSING_ARGUMENT),
                 new Refusal("secret-set with a surplus argument", new String[] { "secret-set", NAME, "extra" },
                         ErrorCode.TOO_MANY_ARGUMENTS),
@@ -95,13 +93,12 @@ class SecretSetCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9063")
     @Test
     @RequiresOwnerOnlyStorage
-    @DisplayName("SEC-001 secret-set stores the hidden input, prints only the name and path, and clears the char array")
-    void sec001_secretSetStoresAndPrintsNameAndPathOnly(Cli cli) throws IOException {
+    @DisplayName("SEC-001 / SEC-003 secret-set stores the hidden input, prints only the name and path (the value is in no output and no log), and clears the char array")
+    void sec001_secretSetStoresAndPrintsNameAndPathOnly(Cli cli, CapturedOutput captured) throws IOException {
         char[] typed = VALUE.toCharArray();
         ScriptedSecretInput input = new ScriptedSecretInput(typed);
-        RecordingOutput output = new RecordingOutput();
 
-        Outcome result = cli.run(directory(), input, output, "secret-set", NAME);
+        Outcome result = cli.run(directory(), input, null, "secret-set", NAME);
 
         Path file = folder().resolve(NAME);
         assertThat(result.exitCode()).isZero();
@@ -109,21 +106,8 @@ class SecretSetCommandTest {
         assertThat(Files.readString(file)).isEqualTo(VALUE);
         assertThat(input.reads()).isEqualTo(1);
         assertThat(input.lastPrompt()).contains(NAME);
-        assertThat(output.info()).contains(NAME).contains(file.toString()).doesNotContain(VALUE);
+        assertThat(captured.getAll()).contains(NAME).contains(file.toString()).doesNotContain(VALUE);
         assertThat(allZero(typed)).as("the char array is wiped after use").isTrue();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9064")
-    @Test
-    @RequiresOwnerOnlyStorage
-    @DisplayName("SEC-003 the value never reaches the console output or the log, on success")
-    void sec003_valueIsNotEchoedOnSuccess(Cli cli, CapturedOutput captured) {
-        ScriptedSecretInput input = new ScriptedSecretInput(VALUE.toCharArray());
-
-        Outcome result = cli.run(directory(), input, null, "secret-set", NAME);
-
-        assertThat(result.exitCode()).isZero();
-        assertThat(captured.getAll()).contains(NAME).doesNotContain(VALUE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9065")
@@ -263,23 +247,21 @@ class SecretSetCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9073")
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("usageErrors")
-    @DisplayName("SEC-004 / CLI-001 / CLI-029 read-back, unknown commands, wrong argument counts and an unknown option of secret-set (--force) are usage errors (exit 2) with the usage text, before any prompt")
-    void usageErrorsExitWithTwoAndPrintTheUsage(Refusal refusal, Cli cli, CapturedOutput captured) {
-        ScriptedSecretInput input = new ScriptedSecretInput(VALUE.toCharArray());
+    @DisplayName("SEC-004 / CLI-001 / CLI-029 read-back, wrong argument counts and an unknown option of secret-set (--force) are usage errors (exit 2) with the usage text, before any prompt")
+    void usageErrorsExitWithTwoAndPrintTheUsage(Refusal refusal, OpenCli program) {
         RecordingOutput output = new RecordingOutput();
 
-        Outcome result = cli.run(directory(), input, output, refusal.line());
+        // a prompt would be refused as NO_CONSOLE: this program has no terminal
+        Outcome result = program.run(output, refusal.line());
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(result.code()).contains(refusal.code());
-        assertThat(input.reads()).isZero();
         assertThat(output.info()).isEmpty();
-        if (refusal.code() == ErrorCode.MISSING_COMMAND || refusal.code() == ErrorCode.UNKNOWN_COMMAND) {
-            assertThat(captured.getAll()).contains(COMMAND_NAMES);
+        if (refusal.code() == ErrorCode.UNKNOWN_COMMAND) {
+            assertThat(program.report(result)).contains(COMMAND_NAMES);
         } else {
             // FUP-USG-01: the command is known, so its usage line is shown and the other commands are not
-            assertThat(captured.getAll()).contains("secret-set <").doesNotContain("token-generate <");
+            assertThat(program.report(result)).contains("secret-set <").doesNotContain("token-generate <");
         }
-        assertThat(Files.exists(directory())).isFalse();
     }
 }

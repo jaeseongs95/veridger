@@ -40,32 +40,6 @@ class SingleHostTest {
 
     private static final String LOOPBACK = "    allowed-hosts:\n      - '127.0.0.1'\n      - 'localhost'\n";
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6322")
-    @Test
-    @DisplayName("PCS-021 no public name: the allowed hosts of both services are the two loopback names, and no passkey block is written")
-    void pcs021_noName() {
-        List<RenderedFile> files = DeployTestBeans.render(plain());
-
-        assertThat(file(files, "/etc/veridger/mcp.yaml")).contains(LOOPBACK).doesNotContain("example.org");
-        assertThat(file(files, "/etc/veridger/admin.yaml")).contains(LOOPBACK + "    driver-file:")
-                .doesNotContain("passkey:");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6323")
-    @Test
-    @DisplayName("PCS-021 one name for each service: the loopback names first, then that name once; the name of the other service is never in the settings of a service")
-    void pcs021_oneNameForEachService() {
-        Map<String, String> values = plain();
-        values.put(DeployOptions.MCP_HOST, "mcp.example.org");
-        values.put(DeployOptions.ADMIN_HOST, "admin.example.org");
-        List<RenderedFile> files = DeployTestBeans.render(values);
-
-        assertThat(file(files, "/etc/veridger/mcp.yaml")).contains(LOOPBACK + "      - 'mcp.example.org'\n")
-                .doesNotContain("admin.example.org");
-        assertThat(file(files, "/etc/veridger/admin.yaml")).contains(LOOPBACK + "      - 'admin.example.org'\n")
-                .doesNotContain("mcp.example.org");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6324")
     @Test
     @DisplayName("PCS-021 --mcp-host without --admin-host: the MCP server allows its name, the admin web keeps the loopback names")
@@ -78,17 +52,6 @@ class SingleHostTest {
         assertThat(file(files, "/etc/veridger/admin.yaml")).contains(LOOPBACK + "    driver-file:");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6325")
-    @Test
-    @DisplayName("PCS-022 --admin-host: the relying party id of the passkeys is the name and the one origin is https:// that name")
-    void pcs022_thePasskeyOfTheAdminName() {
-        Map<String, String> values = plain();
-        values.put(DeployOptions.ADMIN_HOST, "admin.example.org");
-
-        assertThat(file(DeployTestBeans.render(values), "/etc/veridger/admin.yaml")).contains(
-                "    passkey:\n      rp-id: 'admin.example.org'\n      origins:\n        - 'https://admin.example.org'\n");
-    }
-
     static Stream<Arguments> badNames() {
         return Stream.of(
                 Arguments.of(DeployOptions.MCP_HOST, "a.example.org,b.example.org"), Arguments.of(DeployOptions.MCP_HOST, "a.example.org,"),
@@ -97,6 +60,8 @@ class SingleHostTest {
                 Arguments.of(DeployOptions.MCP_HOST, "a b"), Arguments.of(DeployOptions.MCP_HOST, "a.example.org:443"),
                 Arguments.of(DeployOptions.MCP_HOST, "x".repeat(254)), Arguments.of(DeployOptions.MCP_HOST, "a$b.example.org"),
                 Arguments.of(DeployOptions.MCP_HOST, "a%b.example.org"),
+                Arguments.of(DeployOptions.MCP_HOST, "mcp_host.example.org"), Arguments.of(DeployOptions.MCP_HOST, "mcp.example.org/x"),
+                Arguments.of(DeployOptions.MCP_HOST, "-mcp.example.org"), Arguments.of(DeployOptions.MCP_HOST, "mcp.example.org\nx"),
                 Arguments.of(DeployOptions.ADMIN_HOST, "admin.example.org,a.example.org"), Arguments.of(DeployOptions.ADMIN_HOST, ""),
                 Arguments.of(DeployOptions.ADMIN_HOST, "admin.example.org,"),
                 // the same name in both options: a name is served by one of the services

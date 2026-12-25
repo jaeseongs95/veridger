@@ -31,7 +31,7 @@ public final class LedgerCliApplication {
     }
 
     /** Runs the command line and returns the exit code; {@code output} takes what is said before an application has started. */
-    private static int run(String[] args, CliOutput output) {
+    static int run(String[] args, CliOutput output) {
         return Side.of(args).map(side -> switch (side) {
             case CLIENT -> ClientApplication.run(args);
             case SERVER -> ServerToolApplication.run(args, output);

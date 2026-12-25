@@ -16,6 +16,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ProgramExtension.Program;
+import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.commandline.testing.StoredSecrets;
@@ -63,20 +64,18 @@ class OutputSecrecyTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9033")
     @Test
-    @DisplayName("CLI-012 a command that is refused (no driver, a usage error, an unreachable MCP server) prints no password, no DSN password and no token, with and without --debug")
+    @DisplayName("CLI-012 a command that is refused (no driver, a usage error, an unreachable MCP server) prints no password, no DSN password and no token, also with --debug")
     void refusalsAndDebugLogsHoldNoSecret(Program program, CapturedOutput captured) {
         RecordingOutput output = new RecordingOutput();
-        List<String[]> lines = List.of(new String[] { "migrate" }, new String[] { "grants" }, new String[] { "setup" },
-                new String[] { "setup", "--debug" },
-                new String[] { "project-add", "only-one-operand" },
-                new String[] { "mcp-check", "--url=http://127.0.0.1:1/mcp" },
-                new String[] { "mcp-check", "--url=http://127.0.0.1:1/mcp", "--debug" },
-                new String[] { "migrate", "--debug" }, new String[] { "driver-register", "--jar=" + tmp.resolve("none.jar"),
-                    "--class=" + PostgresDriverJar.DRIVER_CLASS, "--ledger.cli.driver.directory=" + tmp, "--debug" });
+        // the log of --debug holds what the log without it does, and more
+        List<String[]> lines = List.of(new String[] { "migrate" }, new String[] { "setup" },
+                new String[] { "project-add", "only-one-operand" }, new String[] { "mcp-check", "--url=http://127.0.0.1:1/mcp" },
+                new String[] { "driver-register", "--jar=" + tmp.resolve("none.jar"),
+                    "--class=" + PostgresDriverJar.DRIVER_CLASS, "--ledger.cli.driver.directory=" + tmp });
 
         for (String[] line : lines) {
             Outcome result = program.run(tmp.resolve("secrets"), output,
-                    Stream.concat(Stream.of(line), Stream.of(withSecrets())).toArray(String[]::new));
+                    Stream.concat(Stream.of(line), Stream.of("--debug", withSecrets())).toArray(String[]::new));
 
             assertThat(result.exitCode()).as(String.join(" ", line)).isNotZero();
         }
@@ -89,13 +88,11 @@ class OutputSecrecyTest {
     @DisplayName("CLI-012 commands that succeed on a database (project-add, grants, codes) print no secret either")
     void successfulCommandsHoldNoSecret(Cli cli, CapturedOutput captured) {
         RecordingOutput output = new RecordingOutput();
-        try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
-            for (String[] line : List.of(new String[] { "project-add", "e2e", "E2E", "End-to-end test project" },
-                    new String[] { "codes" }, new String[] { "grants" })) {
-                Outcome result = cli.withArguments(withSecrets()).withDatabase(database.dataSource()).asProcessUser("alice")
-                        .run(tmp.resolve("secrets"), null, output, line);
-
-                assertThat(result.exitCode()).as(String.join(" ", line)).isZero();
+        try (TestLedgerDatabase database = TestLedgerDatabase.migrated();
+                OpenCli program = cli.withArguments(withSecrets()).withDatabase(database.dataSource()).asProcessUser("alice")
+                        .open(tmp.resolve("secrets"), null, output, "project-add", "e2e", "E2E", "End-to-end test project")) {
+            for (String command : List.of("codes", "grants")) {
+                assertThat(program.run(output, command).exitCode()).as(command).isZero();
             }
         }
 

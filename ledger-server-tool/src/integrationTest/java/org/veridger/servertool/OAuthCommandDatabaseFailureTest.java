@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ExitStatus;
+import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.servertool.support.CliExtension;
@@ -35,16 +36,17 @@ class OAuthCommandDatabaseFailureTest {
     @Test
     @DisplayName("OCV-11: oauth-client-list and oauth-client-add on a ledger whose oauth_client table the database no longer has fail with DATABASE_FAILED (exit 1), print no client and write no owner audit row")
     void aDatabaseFailureOfAnOAuthCommandIsDatabaseFailed(Cli cli) {
-        try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
+        try (TestLedgerDatabase database = TestLedgerDatabase.migrated();
+                OpenCli program = cli.withDatabase(database.dataSource()).asProcessUser("ops")
+                        .open(tmp.resolve("secrets"), null, new RecordingOutput(), "oauth-client-list")) {
             JdbcClient jdbc = JdbcClient.create(database.dataSource());
-            Cli runner = cli.withDatabase(database.dataSource()).asProcessUser("ops");
             long audits = jdbc.sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
             jdbc.sql("DROP TABLE oauth_client CASCADE").update();
 
             RecordingOutput listed = new RecordingOutput();
-            Outcome list = runner.run(tmp.resolve("l"), null, listed, "oauth-client-list");
+            Outcome list = program.run(listed, "oauth-client-list");
             RecordingOutput added = new RecordingOutput();
-            Outcome add = runner.run(tmp.resolve("a"), null, added, "oauth-client-add", "Gone",
+            Outcome add = program.run(added, "oauth-client-add", "Gone",
                     "https://client.example.test/cb");
 
             for (Outcome failed : new Outcome[] {list, add}) {

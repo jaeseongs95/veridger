@@ -39,10 +39,14 @@ public final class InstallCommand implements Command {
     private final InstallPrompts prompts;
     private final Function<InstallPlatform.Kind, InstallWorkflow> workflowFactory;
 
-    @Autowired
+    /** The command that {@code main} runs without the application context, which has no bean to give. */
     public InstallCommand(CliOutput output) {
-        this(output, StandardInput::ofProcess, new SystemHostCommands(), InstallOptions.DefaultsSource.packaged(),
-                new StandardEnvironment());
+        this(output, new SystemHostCommands());
+    }
+
+    @Autowired
+    InstallCommand(CliOutput output, HostCommands commands) {
+        this(output, StandardInput::ofProcess, commands, InstallOptions.DefaultsSource.packaged(), new StandardEnvironment());
     }
 
     InstallCommand(CliOutput output, Supplier<InputStream> standardInput, HostCommands commands,

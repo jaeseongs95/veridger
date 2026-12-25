@@ -135,10 +135,10 @@ class RenderDeployCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9193")
     @Test
     @DisplayName("INS-032 a personal PC or a Windows server: the WinSW configurations and the settings are written below the root, a drive letter becomes a directory")
-    void ins032_writesTheWindowsFiles(Cli cli) throws IOException {
+    void ins032_writesTheWindowsFiles(OpenCli program) throws IOException {
         Path root = tmp.resolve("root");
 
-        Outcome result = run(cli, new RecordingOutput(), root, WINDOWS);
+        Outcome result = run(program, new RecordingOutput(), root, WINDOWS);
 
         assertThat(result.exitCode()).isZero();
         Path home = root.resolve("C").resolve("ProgramData").resolve("veridger");
@@ -150,10 +150,10 @@ class RenderDeployCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9194")
     @Test
     @DisplayName("INS-040 --name writes the files of that instance: the units and the settings carry the name and no file or path names the default instance")
-    void ins040_aNamedInstanceIsWrittenUnderItsName(Cli cli) throws IOException {
+    void ins040_aNamedInstanceIsWrittenUnderItsName(OpenCli program) throws IOException {
         Path root = tmp.resolve("root");
 
-        Outcome result = run(cli, new RecordingOutput(), root, new String[] { "--platform=windows",
+        Outcome result = run(program, new RecordingOutput(), root, new String[] { "--platform=windows",
                 "--java=C:/Program Files/Java/jdk-25/bin/java.exe", "--jdbc-url=jdbc:postgresql://localhost:5432/ledger",
                 "--app-account=ledger_app", "--name=acme-test", "--home=C:/ProgramData/acme-test" });
 
@@ -315,10 +315,10 @@ class RenderDeployCommandTest {
                 Arguments.of(new String[] { JAVA, "--jdbc-url=jdbc:postgresql://h/db?password=x", ACCOUNT }, ErrorCode.SECRET_ON_COMMAND_LINE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, "--app-account=a;b" }, ServerErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--platform=macos" }, ServerErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
+                Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--platform=Linux" }, ServerErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--mcp-port=80" }, ServerErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--mcp-port=+8765" }, ServerErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--admin-port=08865" }, ServerErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
-                Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--force" }, ErrorCode.UNKNOWN_OPTION, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--schema" }, ErrorCode.MISSING_OPTION_VALUE, ExitStatus.USAGE),
                 // PCS-002: the options of the site and of the certificate no longer exist
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--tls-key=/etc/ssl/k.pem" }, ErrorCode.UNKNOWN_OPTION, ExitStatus.USAGE),
@@ -332,15 +332,15 @@ class RenderDeployCommandTest {
     @ParameterizedTest
     @MethodSource("refusals")
     @DisplayName("INS-020 a refused command line writes nothing and prints no value")
-    void ins020_aRefusalWritesNothing(String[] options, ErrorKey code, ExitStatus status, Cli cli, CapturedOutput captured) {
+    void ins020_aRefusalWritesNothing(String[] options, ErrorKey code, ExitStatus status, OpenCli program, CapturedOutput captured) {
         Path root = tmp.resolve("root");
 
-        Outcome result = run(cli, new RecordingOutput(), root, options);
+        Outcome result = run(program, new RecordingOutput(), root, options);
 
         assertThat(result.exitCode()).isEqualTo(status.code());
         assertThat(result.code()).contains(code);
         assertThat(Files.exists(root)).isFalse();
-        assertThat(captured.getAll()).doesNotContain("password=x");
+        assertThat(captured.getAll() + program.report(result)).doesNotContain("password=x");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9202")

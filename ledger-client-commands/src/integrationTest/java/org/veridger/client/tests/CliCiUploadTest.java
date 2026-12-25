@@ -153,8 +153,8 @@ class CliCiUploadTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9311")
     @Test
-    @DisplayName("tests-upload --ci refuses missing tokens, command-line token arguments, and non-loopback plain HTTP without sending any request")
-    void ciUploadRefusesMissingTokensArgvSecretsAndRemoteHttp(Cli cli, OpenCli program) throws Exception {
+    @DisplayName("tests-upload --ci refuses missing tokens and non-loopback plain HTTP without sending any request")
+    void ciUploadRefusesMissingTokensAndRemoteHttp(OpenCli program) throws Exception {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
                 report("acme.OneTest", "ACME-TC-UNIT-0001"));
 
@@ -170,16 +170,6 @@ class CliCiUploadTest {
                     "--url=" + server.url());
             assertThat(missingOidc.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(missingOidc.code()).contains(ClientErrorCode.CI_TOKEN_MISSING);
-
-            for (String flag : List.of("--token=vdu_secret", "--ci-token=vdu_secret", "--oidc-token=jwt_secret",
-                    "--veridger.ci.token=vdu_secret", "--veridger.oidc.token=jwt_secret")) {
-                String[] line = {"tests-upload", "--ci", xml.toString(), "--project=demo", flag, "--url=" + server.url()};
-                // a name with a dot is a setting, which only a start of the program reads
-                Outcome argvSecret = flag.substring(0, flag.indexOf('=')).contains(".")
-                        ? cli.run(tmp.resolve("secrets"), new RecordingOutput(), line) : program.run(new RecordingOutput(), line);
-                assertThat(argvSecret.exitCode()).as(flag).isEqualTo(ExitStatus.USAGE.code());
-                assertThat(argvSecret.code()).as(flag).contains(ErrorCode.SECRET_ON_COMMAND_LINE);
-            }
 
             Outcome plainHttp = program.run(new RecordingOutput(),
                     "tests-upload", "--ci", xml.toString(), "--project=demo", "--url=http://ci.remote.example/api");

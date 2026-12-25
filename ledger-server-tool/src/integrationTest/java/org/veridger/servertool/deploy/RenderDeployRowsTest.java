@@ -24,10 +24,10 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.testing.EnglishMessages;
+import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.servertool.support.CliExtension;
-import org.veridger.servertool.support.CliExtension.Cli;
 
 /**
  * (the command {@code render-deploy --root} for one public name, the exit code and the files) and SEC-011 (what the
@@ -50,12 +50,12 @@ class RenderDeployRowsTest {
     @TempDir
     Path tmp;
 
-    private Outcome render(Cli cli, Path root, String... more) {
+    private Outcome render(OpenCli program, Path root, String... more) {
         java.util.ArrayList<String> args = new java.util.ArrayList<>(List.of("render-deploy"));
         args.addAll(List.of(LINUX));
         args.addAll(List.of(more));
         args.add("--root=" + root);
-        return cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), args.toArray(String[]::new));
+        return program.run(new RecordingOutput(), args.toArray(String[]::new));
     }
 
     private static List<Path> files(Path root) throws IOException {
@@ -71,12 +71,12 @@ class RenderDeployRowsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9203")
     @Test
     @DisplayName("render-deploy --root with --mcp-host=mcp.example.org and no --admin-host exits 0: mcp.yaml allows the loopback names and the name, admin.yaml the loopback names only, the units are those of a run without the option, and no site is written (an option of a site is refused)")
-    void reh4Opt01_oneNameWithoutAnAdminName(Cli cli) throws IOException {
+    void reh4Opt01_oneNameWithoutAnAdminName(OpenCli program) throws IOException {
         Path plain = tmp.resolve("plain");
         Path named = tmp.resolve("named");
 
-        Outcome without = render(cli, plain);
-        Outcome with = render(cli, named, "--mcp-host=mcp.example.org");
+        Outcome without = render(program, plain);
+        Outcome with = render(program, named, "--mcp-host=mcp.example.org");
 
         assertThat(without.exitCode()).isZero();
         assertThat(with.exitCode()).isZero();
@@ -92,7 +92,7 @@ class RenderDeployRowsTest {
                 "etc/systemd/system/veridger-admin.service", "etc/systemd/system/veridger.service",
                 "etc/veridger/admin.yaml", "etc/veridger/application.yaml", "etc/veridger/mcp.yaml");
         // the option of an own certificate and a site is no longer an option of the command
-        Outcome site = render(cli, tmp.resolve("site"), "--mcp-host=mcp.example.org", "--nginx-conf=/etc/nginx/conf.d/veridger.conf");
+        Outcome site = render(program, tmp.resolve("site"), "--mcp-host=mcp.example.org", "--nginx-conf=/etc/nginx/conf.d/veridger.conf");
         assertThat(site.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(site.code()).contains(ErrorCode.UNKNOWN_OPTION);
         assertThat(tmp.resolve("site")).doesNotExist();

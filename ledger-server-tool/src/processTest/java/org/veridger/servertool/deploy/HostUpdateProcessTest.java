@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -20,6 +19,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.tools.ToolProvider;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -64,20 +64,24 @@ class HostUpdateProcessTest {
     private static final Pattern PID = Pattern.compile("child (\\w+) (\\d+)");
 
     @TempDir
+    static Path classes;
+
+    @TempDir
     Path dir;
 
     /**
-     * The command of the child, compiled here once: a launch of the source file would compile it inside the child, within the
+     * The child is compiled here, once for the class: a launch of the source file would compile it inside the child, within the
      * limit of the test, and on a loaded machine the child could be ended before it printed a line.
      */
-    private List<String> child(String mode) throws IOException {
-        Path source = dir.resolve("Child.java");
-        if (!Files.exists(source)) {
-            Files.copy(new ByteArrayInputStream(CHILD.getBytes(StandardCharsets.UTF_8)), source);
-            int compiled = ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", dir.toString(), source.toString());
-            assertThat(compiled).as("the child compiles").isZero();
-        }
-        return List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp", dir.toString(), "Child", mode);
+    @BeforeAll
+    static void compileTheChild() throws IOException {
+        Path source = Files.writeString(classes.resolve("Child.java"), CHILD, StandardCharsets.UTF_8);
+        int compiled = ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", classes.toString(), source.toString());
+        assertThat(compiled).as("the child compiles").isZero();
+    }
+
+    private static List<String> child(String mode) {
+        return List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp", classes.toString(), "Child", mode);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1519")
@@ -89,7 +93,7 @@ class HostUpdateProcessTest {
         assertThat(Files.readString(log)).contains("child ok");
 
         Path failed = dir.resolve("migration.log");
-        assertThatThrownBy(() -> HostUpdateProcess.migrate(child("fail"), dir, dir.resolve("Child.java"), failed,
+        assertThatThrownBy(() -> HostUpdateProcess.migrate(child("fail"), dir, classes.resolve("Child.java"), failed,
                 Duration.ofMinutes(2))).isInstanceOf(IOException.class).hasMessage("Database migration failed (see " + failed + ")");
     }
 

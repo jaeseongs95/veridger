@@ -9,12 +9,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -23,10 +21,10 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.ExitStatus;
+import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.servertool.support.CliExtension;
-import org.veridger.servertool.support.CliExtension.Cli;
 
 /**
  * SET-007, SET-009 and SET-018 (the part of the defaults of an installation): {@code install-default <name>} prints one default of the
@@ -37,9 +35,6 @@ import org.veridger.servertool.support.CliExtension.Cli;
 @ExtendWith(CliExtension.class)
 class InstallDefaultCommandTest {
 
-    @TempDir
-    Path tmp;
-
     static Stream<Arguments> defaults() {
         return Stream.of(Arguments.of("instance-name", "veridger"), Arguments.of("mcp-port", "8765"),
                 Arguments.of("admin-port", "8865"));
@@ -48,15 +43,14 @@ class InstallDefaultCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8993")
     @ParameterizedTest
     @MethodSource("defaults")
-    @DisplayName("SET-007 / SET-018 install-default <name> prints the value of the bundle on one line and nothing else, without a driver and without a database bean")
-    void printsTheDefault(String name, String value, Cli cli) {
+    @DisplayName("SET-007 / SET-018 install-default <name> prints the value of the bundle on one line and nothing else, without a driver")
+    void printsTheDefault(String name, String value, OpenCli program) {
         RecordingOutput output = new RecordingOutput();
 
-        Outcome result = cli.run(tmp.resolve("secrets"), null, output, "install-default", name);
+        Outcome result = program.run(output, "install-default", name);
 
         assertThat(result.exitCode()).isZero();
         assertThat(output.info()).isEqualTo(value);
-        assertThat(Objects.requireNonNull(result.context()).containsBean("dataSource")).isFalse();
     }
 
     static Stream<Arguments> refusals() {
@@ -71,10 +65,10 @@ class InstallDefaultCommandTest {
     @ParameterizedTest
     @MethodSource("refusals")
     @DisplayName("SET-007 an unknown name, no name, a second name and an option are usage errors (exit 2) and print nothing")
-    void refusesAWrongCommandLine(String[] line, ErrorKey code, Cli cli) {
+    void refusesAWrongCommandLine(String[] line, ErrorKey code, OpenCli program) {
         RecordingOutput output = new RecordingOutput();
 
-        Outcome result = cli.run(tmp.resolve("secrets"), null, output, line);
+        Outcome result = program.run(output, line);
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(result.code()).contains(code);

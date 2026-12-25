@@ -80,16 +80,17 @@ class MilestoneTermsDocsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6159")
     @Test
-    @DisplayName("no README and no document of docs/ describes the work of a project per version (the milestones replaced the versions)")
+    @DisplayName("no README and no document of docs/ describes the work of a project per version, in any wording (the milestones replaced the versions)")
     void noDocumentKeepsTheProjectVersions() {
         List<String> documents = documents();
 
         assertThat(documents).contains("docs/administration.md", "docs/administration.ko.md");
         for (String document : documents) {
-            String text = Repository.read(document).toLowerCase(Locale.ROOT);
+            String text = Repository.read(document);
             for (String phrase : RETIRED) {
-                assertThat(text).as("%s says '%s'", document, phrase).doesNotContain(phrase);
+                assertThat(text.toLowerCase(Locale.ROOT)).as("%s says '%s'", document, phrase).doesNotContain(phrase);
             }
+            assertThat(projectVersionPhrases(text)).as("%s words the project versions", document).isEmpty();
         }
     }
 
@@ -118,16 +119,6 @@ class MilestoneTermsDocsTest {
                 "- One file per version, named with the version in Semantic Versioning form (`2.0.0`).",
                 "스키마 버전과 행 버전을 확인합니다. 프로젝트는 마일스톤을 관리합니다.")) {
             assertThat(projectVersionPhrases(sentence)).as(sentence).isEmpty();
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6162")
-    @Test
-    @DisplayName("no README and no document of docs/ words the project versions in any form")
-    void noDocumentWordsTheProjectVersions() {
-        for (String document : documents()) {
-            assertThat(projectVersionPhrases(Repository.read(document))).as("%s words the project versions", document)
-                    .isEmpty();
         }
     }
 }

@@ -175,6 +175,7 @@ class DeployRendererTest {
         assertThat(mcp.getProperty("ledger.mcp.allowed-hosts[0]")).isEqualTo("127.0.0.1");
         assertThat(mcp.getProperty("ledger.mcp.allowed-hosts[1]")).isEqualTo("localhost");
         assertThat(mcp.getProperty("ledger.mcp.allowed-hosts[2]")).isEqualTo("mcp.example.org");
+        assertThat(mcp.getProperty("ledger.mcp.allowed-hosts[3]")).as("the name of the admin web is not in it").isNull();
 
         EnumerablePropertySource<?> admin = yaml(file(files, "/etc/veridger/admin.yaml"));
         assertThat(admin.getProperty("server.port")).isEqualTo(8865);
@@ -206,8 +207,12 @@ class DeployRendererTest {
         assertThat(shared.getProperty("ledger.schema.name")).isEqualTo("ledger");
         assertThat(List.of(yaml(file(files, "/etc/veridger/mcp.yaml")).getPropertyNames())).containsExactlyInAnyOrder(
                 "server.port", "ledger.mcp.allowed-hosts[0]", "ledger.mcp.allowed-hosts[1]");
-        assertThat(List.of(yaml(file(files, "/etc/veridger/admin.yaml")).getPropertyNames()))
+        EnumerablePropertySource<?> admin = yaml(file(files, "/etc/veridger/admin.yaml"));
+        assertThat(List.of(admin.getPropertyNames()))
                 .as("no public admin host: the admin web derives localhost for its passkeys").noneMatch(name -> name.contains("passkey"));
+        assertThat(admin.getProperty("ledger.admin.allowed-hosts[0]")).isEqualTo("127.0.0.1");
+        assertThat(admin.getProperty("ledger.admin.allowed-hosts[1]")).isEqualTo("localhost");
+        assertThat(admin.getProperty("ledger.admin.allowed-hosts[2]")).isNull();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6286")
@@ -272,6 +277,7 @@ class DeployRendererTest {
                 Arguments.of(DeployOptions.JAVA, "/usr/bin/java$HOME"), Arguments.of(DeployOptions.JAVA, "/usr/%h/java"),
                 Arguments.of(DeployOptions.JAVA, "/usr/bin/'java'"), Arguments.of(DeployOptions.JAVA, "/usr/bin/./java"),
                 Arguments.of(DeployOptions.JAVA, "/usr/bin\\java"), Arguments.of(DeployOptions.JAVA, "/"),
+                Arguments.of(DeployOptions.JAVA, "/opt/a\"b/java"), Arguments.of(DeployOptions.JAVA, "/opt/a;b/java"),
                 Arguments.of(DeployOptions.JDBC_URL, "postgresql://h/db"), Arguments.of(DeployOptions.JDBC_URL, "jdbc:postgresql://h/db?password=x"),
                 Arguments.of(DeployOptions.JDBC_URL, "jdbc:postgresql://h/db?PassWord=x"),
                 Arguments.of(DeployOptions.JDBC_URL, "jdbc:postgresql://h/db'\nx: y"), Arguments.of(DeployOptions.JDBC_URL, "jdbc:p://h/${x}"),
@@ -281,10 +287,6 @@ class DeployRendererTest {
                 Arguments.of(DeployOptions.SCHEMA, "Ledger"), Arguments.of(DeployOptions.SCHEMA, "led-ger"),
                 Arguments.of(DeployOptions.MCP_PORT, "80"), Arguments.of(DeployOptions.MCP_PORT, "70000"),
                 Arguments.of(DeployOptions.MCP_PORT, "abc"), Arguments.of(DeployOptions.ADMIN_PORT, "8765"),
-                Arguments.of(DeployOptions.MCP_HOST, "Mcp.Example.org"), Arguments.of(DeployOptions.MCP_HOST, "mcp_host.example.org"),
-                Arguments.of(DeployOptions.MCP_HOST, "mcp.example.org/x"), Arguments.of(DeployOptions.MCP_HOST, "mcp.example.org:443"),
-                Arguments.of(DeployOptions.MCP_HOST, "-mcp.example.org"), Arguments.of(DeployOptions.MCP_HOST, "mcp.example.org\nx"),
-                Arguments.of(DeployOptions.ADMIN_HOST, "mcp.example.org"),
                 Arguments.of(DeployOptions.PLATFORM, "macos"), Arguments.of(DeployOptions.PLATFORM, "Linux"),
                 Arguments.of(DeployOptions.HOME, "/opt/x"));
     }
@@ -303,27 +305,16 @@ class DeployRendererTest {
         });
     }
 
-    static Stream<Arguments> unsafeWindowsValues() {
-        return Stream.of(
-                Arguments.of(DeployOptions.HOME, "/opt/x"), Arguments.of(DeployOptions.HOME, "C:/Program Files/x"),
-                Arguments.of(DeployOptions.HOME, "C:\\ProgramData\\x"), Arguments.of(DeployOptions.HOME, "C:/x/../y"),
-                Arguments.of(DeployOptions.HOME, "C:/x$y"), Arguments.of(DeployOptions.HOME, "C:"),
-                Arguments.of(DeployOptions.JAVA, "/usr/bin/java"), Arguments.of(DeployOptions.JAVA, "C:/Program Files/<x>/java.exe"),
-                Arguments.of(DeployOptions.JAVA, "C:/Program Files/a&b/java.exe"), Arguments.of(DeployOptions.JAVA, "C:/a\"b/java.exe"),
-                Arguments.of(DeployOptions.JAVA, "C:/a\nb/java.exe"));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6290")
-    @ParameterizedTest
-    @MethodSource("unsafeWindowsValues")
-    @DisplayName("INS-032 on Windows the home and the Java path are refused when they are not plain drive paths (a space is allowed only in the Java path)")
-    void ins032_unsafeWindowsValuesAreRefused(String option, String value) {
+    @Test
+    @DisplayName("INS-032 on Windows the Java path of a Linux host is refused (the characters and the home: PathCharactersTest)")
+    void ins032_aLinuxJavaPathIsRefusedOnWindows() {
         Map<String, String> values = personalPc();
-        values.put(option, value);
+        values.put(DeployOptions.JAVA, "/usr/bin/java");
 
         assertThatThrownBy(() -> DeployTestBeans.parameters(values)).isInstanceOfSatisfying(UsageException.class, e -> {
             assertThat(e.code()).isEqualTo(ServerErrorCode.INVALID_DEPLOY_VALUE);
-            assertThat(e.arguments()).containsExactly(option);
+            assertThat(e.arguments()).containsExactly(DeployOptions.JAVA);
         });
     }
 

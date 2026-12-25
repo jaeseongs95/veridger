@@ -121,7 +121,7 @@ class PathCharactersTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6320")
     @Test
-    @DisplayName("a Linux Java path may have parentheses and letters outside ASCII too, and the unit file holds them unchanged; a space or a systemd specifier is still refused")
+    @DisplayName("a Linux Java path may have parentheses and letters outside ASCII too, and the unit file holds them unchanged (what is refused: DeployRendererTest)")
     void linuxPaths() {
         Map<String, String> values = new HashMap<>();
         values.put(DeployOptions.JAVA, "/opt/자바 (25)".replace(' ', '-') + "/bin/java");
@@ -132,13 +132,6 @@ class PathCharactersTest {
 
         assertThat(file(files, "/etc/systemd/system/veridger.service"))
                 .contains("ExecStart=/opt/자바-(25)/bin/java -Duser.timezone=UTC");
-        for (String bad : List.of("/opt/java 25/bin/java", "/opt/%h/java", "/opt/$HOME/java", "/opt/a\"b/java", "/opt/a;b/java")) {
-            Map<String, String> refused = new HashMap<>(values);
-            refused.put(DeployOptions.JAVA, bad);
-            assertThatThrownBy(() -> DeployTestBeans.parameters(refused)).as(bad)
-                    .isInstanceOfSatisfying(UsageException.class,
-                            e -> assertThat(e.arguments()).containsExactly(DeployOptions.JAVA));
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6321")

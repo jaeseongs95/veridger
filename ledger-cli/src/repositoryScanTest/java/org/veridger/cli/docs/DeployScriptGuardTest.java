@@ -5,12 +5,18 @@ package org.veridger.cli.docs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -43,6 +49,9 @@ class DeployScriptGuardTest {
             Pattern.compile("\\bTC-[A-Z0-9_]+-[0-9]{4,}\\b"),
             Pattern.compile("\\bWave [0-9]+\\b"),
             Pattern.compile("\\bSEC-[0-9]+\\b"));
+
+    /** The lines of a Windows script that refuse an argument which the command interpreter would not keep as text. */
+    private static final String ARGUMENTS = "refusal of special characters";
 
     private static final Pattern COMMENT = Pattern.compile("\\s*(?:#|::|@?rem(?:\\s|$))", Pattern.CASE_INSENSITIVE);
 
@@ -199,6 +208,46 @@ class DeployScriptGuardTest {
                 .contains("tasks: \":ledger-client-commands:processTest :ledger-server-tool:processTest :ledger-cli:processTest\"", "\n          VERIDGER_DISPOSABLE_HOST: \"true\"\n");
         assertThat(Repository.read("ledger-server-tool/src/processTest/java/org/veridger/servertool/deploy/DeployScriptSandbox.java"))
                 .contains("DISPOSABLE_HOST = \"VERIDGER_DISPOSABLE_HOST\"", "\"true\".equals(System.getenv(DISPOSABLE_HOST))");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7900")
+    @ParameterizedTest
+    @MethodSource("sharedFunctions")
+    @DisplayName("a function that several deploy scripts carry has the same text in each, so what the tests of one script show holds for all")
+    void sharedFunctionsHaveTheSameText(String function, List<String> scripts) {
+        Map<String, String> texts = new TreeMap<>();
+        for (String script : scripts) {
+            texts.put(script, function(script, function));
+        }
+        assertThat(texts.values()).as("%s in %s", function, texts).doesNotContain("").containsOnly(texts.values().iterator().next());
+    }
+
+    static Stream<Arguments> sharedFunctions() {
+        List<String> windows = List.of("deploy/install.cmd", "deploy/install-hook.cmd");
+        List<String> posix = List.of("deploy/install.sh", "deploy/install-hook.sh");
+        return Stream.of(
+                Stream.of("make_stage", "protect_stage", "fetch", "verify_sig_and_tag", "read_manifest", "manifest_entry",
+                        "malformed_line", "check_path", "link_loop", "check_value", "check_repo", "check_tag", "is_sha256")
+                        .map(function -> Arguments.of(function, windows)),
+                Stream.of(ARGUMENTS, "option", "missing")
+                        .map(function -> Arguments.of(function, List.of("deploy/install.cmd", "deploy/install-hook.cmd",
+                                "deploy/veridger-updater.cmd"))),
+                Stream.of("is_release_tag", "compute_sha256", "sums_entry", "verify_sha256_entry", "verify_release_version",
+                        "check_no_symlink_ancestors", "copy_regular_no_link").map(function -> Arguments.of(function, posix)),
+                Stream.of(Arguments.of("is_repo", List.of("deploy/install.sh", "deploy/install-hook.sh",
+                        "deploy/veridger-updater.sh")))).flatMap(functions -> functions);
+    }
+
+    /** The text of a function without what names the script itself: its file, its variables and its private folder. */
+    private static String function(String script, String name) {
+        String text = Repository.read(script).replace("\r\n", "\n");
+        Pattern function = Pattern.compile(name.equals(ARGUMENTS)
+                ? "(?ms)^set \"PROMPT=A\"$.*? goto :refused\n(?=\n)"
+                : script.endsWith(".cmd") ? "(?ms)^:" + name + "$.*?(?=^:|\\z)" : "(?ms)^" + name + "\\(\\) \\{$.*?^}$");
+        return function.matcher(text).results().map(MatchResult::group).collect(Collectors.joining()).strip()
+                .replaceAll("\\bV[IHU]_", "V_")
+                .replaceAll("\\b(?:install|install-hook|veridger-updater)\\.(?:cmd|sh)\\b", "script")
+                .replaceAll("veridger-[a-z-]+-%RANDOM%", "veridger-%RANDOM%");
     }
 
     /** The text of a script without its comments: a check that only a comment names is not made. */

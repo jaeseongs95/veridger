@@ -71,20 +71,6 @@ class DriverWiringTest {
         assertThat(captured.getAll()).contains("driver-register").contains("missing-driver.jar");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8976")
-    @Test
-    @RequiresPosixPermissions
-    @DisplayName("CLI-028 secret-set still works when no driver is registered: exit 0, the secret is stored")
-    void secretSetWorksWithoutADriver(Cli cli) throws IOException {
-        ScriptedSecretInput input = new ScriptedSecretInput(PASSWORD.toCharArray());
-
-        Outcome result = cli.run(secrets(), input, new RecordingOutput(), "secret-set", PASSWORD_NAME);
-
-        assertThat(result.exitCode()).isZero();
-        assertThat(result.failure()).isNull();
-        assertThat(Files.readString(secrets().resolve("common").resolve(PASSWORD_NAME))).isEqualTo(PASSWORD);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8977")
     @Test
     @RequiresPosixPermissions

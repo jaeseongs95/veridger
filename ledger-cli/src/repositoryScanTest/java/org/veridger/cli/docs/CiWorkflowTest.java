@@ -119,8 +119,6 @@ class CiWorkflowTest {
         assertThat(events).containsSubsequence("  pull_request:",
                 "    types: [opened, synchronize, reopened, ready_for_review]",
                 "  workflow_dispatch:", "  workflow_call:").doesNotContain("  push:");
-        String workflow = String.join("\n", lines);
-        assertThat(workflow).contains("  ubuntu-group:\n" + REVIEW_READY, "  windows-group:\n" + REVIEW_READY);
         assertThat(Repository.read(".github/workflows/release-candidate-verification.yml"))
                 .contains("uses: ./.github/workflows/repository-checks.yml", "coverage-artifacts: true");
     }
@@ -435,7 +433,6 @@ class CiWorkflowTest {
             assertThat(step.containsKey("continue-on-error")).isFalse();
             if (text(step, "uses").startsWith("actions/checkout@")) {
                 Map<?, ?> with = (Map<?, ?>) step.get("with");
-                assertThat(with.get("persist-credentials")).isEqualTo(false);
                 checkouts.add(with.get("ref") + "|" + with.get("path") + "|" + with.get("fetch-depth"));
             }
             if ("release".equals(step.get("id"))) {

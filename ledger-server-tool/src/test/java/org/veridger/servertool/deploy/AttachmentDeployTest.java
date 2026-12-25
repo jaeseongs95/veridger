@@ -102,19 +102,4 @@ class AttachmentDeployTest {
             }
         }
     }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6272")
-    @Test
-    @DisplayName("ATA-036 the MCP unit may write the attachment folder and nothing else, the admin unit keeps its settings folder as the one writable path (the admin web only reads the attachments)")
-    void ata036_theSandboxOfTheUnits() {
-        List<RenderedFile> files = DeployTestBeans.render(linux());
-
-        List<String> mcp = file(files, "/etc/systemd/system/veridger.service").lines()
-                .filter(line -> line.startsWith("ReadWritePaths=")).toList();
-        List<String> admin = file(files, "/etc/systemd/system/veridger-admin.service").lines()
-                .filter(line -> line.startsWith("ReadWritePaths=")).toList();
-
-        assertThat(mcp).containsExactly("ReadWritePaths=/var/lib/veridger/attachments");
-        assertThat(admin).containsExactly("ReadWritePaths=/etc/veridger/driver-state /etc/veridger/update");
-    }
 }

@@ -24,8 +24,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore;
@@ -208,28 +206,21 @@ class AttachmentCommandsTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9104")
-    @ParameterizedTest
-    @ValueSource(strings = { "attachments-check", "attachments-key-create" })
-    @DisplayName("ATA-035 without ledger.attachments.directory a command of the attachments is the usage error ATTACHMENTS_NOT_CONFIGURED (exit 2), not a bean error, and changes nothing")
-    void ata008_withoutTheSettingsTheCommandIsRefused(String command, Cli cli) {
-        Outcome result = cli.withDatabase(database.dataSource()).asProcessUser(USER).run(tmp.resolve("secrets"), null,
-                new RecordingOutput(), command);
-
-        assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(result.code()).contains(ServerErrorCode.ATTACHMENTS_NOT_CONFIGURED);
-        assertThat(result.refusal().orElseThrow()).isInstanceOf(UsageException.class);
-        assertThat(fixture.keyFileNames()).containsExactly(fixture.keyId());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9105")
     @Test
-    @DisplayName("ATA-035 attachments-rekey without the settings is the usage error ATTACHMENTS_NOT_CONFIGURED (exit 2)")
-    void ata031_rekeyWithoutTheSettingsIsRefused(Cli cli) {
-        Outcome result = cli.withDatabase(database.dataSource()).asProcessUser(USER).run(tmp.resolve("secrets"), null,
-                new RecordingOutput(), "attachments-rekey", "--from=" + fixture.keyId());
+    @DisplayName("ATA-035 without ledger.attachments.directory a command of the attachments is the usage error ATTACHMENTS_NOT_CONFIGURED (exit 2), not a bean error, and changes nothing")
+    void ata008_withoutTheSettingsTheCommandIsRefused(Cli cli) {
+        try (OpenCli program = cli.withDatabase(database.dataSource()).asProcessUser(USER)
+                .open(tmp.resolve("secrets"), null, new RecordingOutput(), "grants")) {
+            for (String[] line : List.of(new String[] { "attachments-check" }, new String[] { "attachments-key-create" },
+                    new String[] { "attachments-rekey", "--from=" + fixture.keyId() })) {
+                Outcome result = program.run(new RecordingOutput(), line);
 
-        assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(result.code()).contains(ServerErrorCode.ATTACHMENTS_NOT_CONFIGURED);
+                assertThat(result.exitCode()).as(line[0]).isEqualTo(ExitStatus.USAGE.code());
+                assertThat(result.code()).as(line[0]).contains(ServerErrorCode.ATTACHMENTS_NOT_CONFIGURED);
+                assertThat(result.refusal().orElseThrow()).as(line[0]).isInstanceOf(UsageException.class);
+            }
+        }
+        assertThat(fixture.keyFileNames()).containsExactly(fixture.keyId());
     }
 
     // ATA-022 ------------------------------------------------------------------------------------------------

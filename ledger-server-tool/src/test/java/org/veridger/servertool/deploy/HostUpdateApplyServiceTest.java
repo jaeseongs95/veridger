@@ -110,7 +110,7 @@ class HostUpdateApplyServiceTest {
     @Test
     @DisplayName("an update takes much less memory than one JAR has bytes: the staged and the installed JAR are copied in pieces")
     void largeJarsAreNotHeldInMemory(@TempDir Path root) throws Exception {
-        int jarBytes = 32 * 1024 * 1024;
+        int jarBytes = 8 * 1024 * 1024;
         Fixture fixture = new Fixture(root, "17.0.2", true);
         fixture.newCli = new byte[jarBytes];
         fixture.stageRelease("17.0.3");

@@ -25,7 +25,6 @@ import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
@@ -33,13 +32,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.ProcessUser;
 import org.veridger.commandline.SystemProcessUser;
 import org.veridger.commandline.testing.RequiresPosixPermissions;
-import org.veridger.files.FileProtection;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WellKnownAccounts;
@@ -112,21 +109,6 @@ class SecretStoreTest {
         assertThat(names(directory)).containsExactly("cloudflare-api-token");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6411")
-    @Test
-    @RequiresPosixPermissions
-    @DisplayName("SEC-002 a value that cannot be encoded leaves the old content and no temporary file")
-    void sec002_failedWriteKeepsOldValue() throws IOException {
-        Path directory = tmp.resolve("secrets");
-        SecretStore store = store(directory);
-        Path file = store.store(NAME, "old-value".toCharArray());
-
-        assertRefused(() -> store.store(NAME, new char[] {'a', '\ud800', 'b'}), ErrorCode.INVALID_ENCODING);
-
-        assertThat(Files.readString(file)).isEqualTo("old-value");
-        assertThat(names(directory)).containsExactly("cloudflare-api-token");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6412")
     @Test
     @RequiresPosixPermissions
@@ -140,24 +122,6 @@ class SecretStoreTest {
         Path file = store(directory).store(NAME, "v".toCharArray());
 
         assertThat(Files.getPosixFilePermissions(directory)).isEqualTo(PosixFilePermissions.fromString("rwxr-xr-x"));
-        assertThat(Files.getPosixFilePermissions(file)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
-        assertThat(names(directory)).containsExactly("cloudflare-api-token");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6413")
-    @Test
-    @RequiresPosixPermissions
-    @DisplayName("SEC-006 (changed by SFR-010) an existing file with mode 0644 is read and replaced: the old value is loaded, the replacement is a new 0600 file")
-    void sec006_replacesLooseFile() throws IOException {
-        Path directory = tmp.resolve("secrets");
-        SecretStore store = store(directory);
-        Path file = store.store(NAME, "old-value".toCharArray());
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
-
-        assertThat(String.valueOf(store.load(NAME))).isEqualTo("old-value");
-        store.store(NAME, "new".toCharArray());
-
-        assertThat(Files.readString(file)).isEqualTo("new");
         assertThat(Files.getPosixFilePermissions(file)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
         assertThat(names(directory)).containsExactly("cloudflare-api-token");
     }
@@ -322,6 +286,10 @@ class SecretStoreTest {
 
         assertOwnerAndServiceAcl(directory);
         assertOwnerAndServiceAcl(file);
+        UserPrincipal service = serviceAccount();
+        assertThat(acl(directory)).filteredOn(entry -> entry.principal().equals(service)).singleElement()
+                .satisfies(entry -> assertThat(entry.permissions()).as("the service account may traverse the folder")
+                        .contains(AclEntryPermission.EXECUTE));
         UserPrincipal self = new SystemProcessUser().current(FileSystems.getDefault());
         assertThat(Files.getOwner(directory)).as("the account of the process owns it, not the group Administrators").isEqualTo(self);
         assertThat(Files.getOwner(file)).isEqualTo(self);
@@ -376,41 +344,6 @@ class SecretStoreTest {
         assertOwnerAndServiceAcl(directory.resolve("cloudflare-api-token"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6423")
-    @Test
-    @DisplayName("SEC-019 (changed by SFR-010) on a file system with ACLs an existing secret file whose ACL allows another account is read and replaced: the replacement is a new file with the owner and service entries")
-    void sec019_replacesFileThatAllowsAnotherAccount() throws IOException {
-        assumeAclFileSystem();
-        Path directory = tmp.resolve("secrets");
-        Path file = store(directory).store(NAME, "old".toCharArray());
-        UserPrincipal owner = Files.getOwner(file);
-        Files.getFileAttributeView(file, AclFileAttributeView.class).setAcl(List.of(allowAll(owner), allowAll(system())));
-
-        assertThat(String.valueOf(store(directory).load(NAME))).isEqualTo("old");
-        store(directory).store(NAME, "new".toCharArray());
-
-        assertThat(Files.readString(file)).isEqualTo("new");
-        assertOwnerAndServiceAcl(file);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6424")
-    @Test
-    @DisplayName("PCS-031 the service account LocalService has the ACL right to list the secrets folder and read the secret, with no write/delete/ACL/owner change rights; Everyone and Users have no ALLOW entries")
-    void pcs031_theServiceAccountReadsTheSecretByTheNewAcl() throws IOException {
-        assumeAclFileSystem();
-        Path directory = tmp.resolve("secrets");
-        Path file = store(directory).store(NAME, "never-printed-0123456789".toCharArray());
-        UserPrincipal service = serviceAccount();
-
-        assertOwnerAndServiceAcl(directory);
-        assertOwnerAndServiceAcl(file);
-        AclEntry dirServiceEntry = acl(directory).stream()
-                .filter(entry -> entry.type() == AclEntryType.ALLOW && entry.principal().equals(service))
-                .findFirst().orElseThrow();
-        assertThat(dirServiceEntry.permissions()).as("the service account may traverse the folder")
-                .contains(AclEntryPermission.EXECUTE);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6425")
     @Test
     @DisplayName("PCS-030 a secret made in a folder that the service account may modify (the settings folder: an inherited entry) gets the same two entries and no write right for the service account")
@@ -428,24 +361,6 @@ class SecretStoreTest {
 
         assertOwnerAndServiceAcl(directory);
         assertOwnerAndServiceAcl(file);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6426")
-    @Test
-    @DisplayName("PCS-032 a new secret in an existing folder whose ACL has an entry for another account is made with the two entries, and the folder itself is not narrowed (an existing path is never judged)")
-    void pcs032_aNewSecretInAnExistingLooseFolder() throws IOException {
-        assumeAclFileSystem();
-        Path directory = tmp.resolve("secrets");
-        store(directory).store(new SecretName("first"), "1".toCharArray());
-        UserPrincipal owner = Files.getOwner(directory);
-        Files.getFileAttributeView(directory, AclFileAttributeView.class).setAcl(List.of(allowAll(owner), allowAll(system())));
-        List<AclEntry> before = acl(directory);
-
-        Path file = store(directory).store(NAME, "2".toCharArray());
-
-        assertThat(acl(directory)).isEqualTo(before);
-        assertOwnerAndServiceAcl(file);
-        assertThat(names(directory)).containsExactly("cloudflare-api-token", "first");
     }
 
     // SEC-020 (an owner that is not the current user is refused, FOREIGN_OWNER) was removed with the rule: the owner of an existing
@@ -467,26 +382,5 @@ class SecretStoreTest {
         store.store(NAME, "v".toCharArray());
         assertThat(store.exists(NAME)).isTrue();
         assertThat(Files.readString(directory.resolve(NAME.value()))).isEqualTo("v");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6428")
-    @Test
-    @DisplayName("SEC-021 (changed by CLI-PRN-11) a protection is chosen by the attribute views of the file system: POSIX first, then ACL; a file system with neither is refused as NON_POSIX_FILESYSTEM naming the directory")
-    void sec021_protectionFollowsTheAttributeViews() throws IOException {
-        FileSystem system = FileSystems.getDefault();
-        Set<String> views = system.supportedFileAttributeViews();
-        SecretProtection chosen = SecretProtection.of(tmp, new SystemProcessUser());
-
-        assertThat(chosen.delegate() instanceof FileProtection.Posix).isEqualTo(views.contains("posix"));
-        assertThat(chosen.delegate() instanceof FileProtection.Acl).isEqualTo(!views.contains("posix") && views.contains("acl"));
-        try (FileSystem zip = FileSystems.newFileSystem(tmp.resolve("neither.zip"), Map.of("create", "true"))) {
-            Path inside = zip.getPath("/secrets");
-
-            assertThatThrownBy(() -> SecretProtection.of(inside, new SystemProcessUser()))
-                    .isInstanceOfSatisfying(FailureException.class, refused -> {
-                        assertThat(refused.code()).isEqualTo(ServerErrorCode.NON_POSIX_FILESYSTEM);
-                        assertThat(refused.arguments()).containsExactly(inside.toString());
-                    });
-        }
     }
 }

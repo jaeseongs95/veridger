@@ -686,6 +686,7 @@ class HostDatabaseUpdateTest {
     @ParameterizedTest
     @ValueSource(strings = {
         "ledger.attachments.active-key-id: '   '\n",
+        "ledger.attachments.active-key-id: '   '\n---\nledger.admin.sign-in: token\n",
         "ledger.admin.sign-in: token\n---\nledger.mcp.oauth.enabled: false\n",
         "# --- comment header\nledger.admin.sign-in: token\n...\n",
         "{ledger.admin.sign-in: token}\n"
@@ -883,7 +884,6 @@ class HostDatabaseUpdateTest {
             }
         };
     }
-
 
     private static void writeAttachmentSettings(Path path, Path attachmentDir, Path keyDir) throws IOException {
         Files.writeString(path, """
