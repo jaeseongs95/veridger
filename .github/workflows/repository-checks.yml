@@ -20,8 +20,66 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
 jobs:
+  # The modules are compiled once, before any test: a commit that does not compile stops here, and no group is started. The
+  # groups of both systems restore the compiled classes from the build cache of this job and run only their tests.
+  build:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: build the modules and their tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+      NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+      NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Configure Gradle Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      # The build cache starts empty: the restored Gradle home may hold test results of an earlier run, and a group must never
+      # take the result of a test from another run or another system.
+      - name: Compile the modules and their tests
+        run: |
+          set -euo pipefail
+          rm -rf "$HOME/.gradle/caches/build-cache-1"
+          ./gradlew --no-daemon --parallel --max-workers=4 \
+            classes testClasses testFixturesClasses integrationTestClasses processTestClasses repositoryScanTestClasses systemTestClasses
+
+      - name: Upload the compiled modules
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: compiled-modules
+          path: ~/.gradle/caches/build-cache-1
+          # the folder lies under the hidden folder .gradle
+          include-hidden-files: true
+          # the entries of the build cache are compressed already
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
   ubuntu-group:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: build
     name: check group ${{ matrix.group }} (ubuntu-latest, JDK 25, PostgreSQL 18)
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -130,6 +188,12 @@ jobs:
           # configuration and the build of build-logic; the action saves it only encrypted, with this key.
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      - name: Download the compiled modules
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: compiled-modules
+          path: ~/.gradle/caches/build-cache-1
+
       - name: Provision test PostgreSQL roles and database
         env:
           PGPASSWORD: ci_postgres_root_pw
@@ -183,6 +247,7 @@ jobs:
 
   windows-group:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: build
     name: check group ${{ matrix.group }} (windows-latest, JDK 25, PostgreSQL 18)
     runs-on: windows-latest
     timeout-minutes: 60
@@ -278,6 +343,12 @@ jobs:
           # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
           # configuration and the build of build-logic; the action saves it only encrypted, with this key.
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Download the compiled modules
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: compiled-modules
+          path: ~/.gradle/caches/build-cache-1
 
       - name: Disable Windows Defender real-time scanning for CI runner
         shell: pwsh
