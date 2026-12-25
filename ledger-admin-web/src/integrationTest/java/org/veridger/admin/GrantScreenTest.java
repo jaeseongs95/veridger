@@ -25,13 +25,13 @@ import org.veridger.application.admin.SessionAliasService;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.testing.TestOwners;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.Shown;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * ADM-064 to ADM-076 (v4.0.0 direct session grants): the grant screen issues, syncs, and revokes scopes directly for
@@ -49,7 +49,7 @@ class GrantScreenTest {
 
     private final GrantService grants;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private final SessionAliasService aliases;
 

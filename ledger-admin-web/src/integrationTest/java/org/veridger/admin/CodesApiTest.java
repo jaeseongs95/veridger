@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -27,6 +26,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The common codes of the administration API: the list, the addition and the change of a code. What every route of the API has in
@@ -39,7 +39,7 @@ class CodesApiTest {
 
     private final MockMvc mvc;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     /** A code of a name of its own. */
     private static String code() {

@@ -25,7 +25,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CodeRevisionRepository;
@@ -68,6 +67,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * REPO-023, REPO-024, REPO-038 and SCH-014: the application runs on a least-privilege account (the owner applies
@@ -115,7 +115,7 @@ class DmlAccountTest {
     @Test
     void repo023_theApplicationAccountHoldsTheRightsOfTheTemplate() {
         Map<String, Set<String>> held = new HashMap<>();
-        JdbcClient.create(shared.dataSource()).sql("""
+        TestSql.client(shared.dataSource()).sql("""
                 SELECT t.relname, a.privilege_type
                 FROM pg_class t JOIN pg_namespace n ON n.oid = t.relnamespace, aclexplode(t.relacl) a
                 WHERE n.nspname = current_schema() AND a.grantee IN (0, (SELECT oid FROM pg_roles WHERE rolname = :account))

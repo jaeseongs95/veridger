@@ -20,7 +20,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -37,6 +36,7 @@ import org.veridger.application.admin.MilestoneService;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -122,7 +122,7 @@ class MilestoneDialogScriptTest {
     private final MockMvc mvc;
     private final Seeds seeds;
     private final MilestoneService milestones;
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
     @RegisterExtension

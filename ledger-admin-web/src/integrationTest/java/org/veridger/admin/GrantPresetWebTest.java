@@ -19,7 +19,6 @@ import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -42,6 +41,7 @@ import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.rule.ProvidedPreset;
 import org.veridger.domain.rule.Scope;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * End-to-end MockMvc verification of custom session permission presets ({@code /grants/presets*}) and OAuth consent
@@ -67,7 +67,7 @@ class GrantPresetWebTest {
 
     private final OAuthAdminService oauthAdmin;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7686")
     @Test

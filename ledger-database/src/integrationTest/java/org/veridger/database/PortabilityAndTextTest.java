@@ -24,6 +24,7 @@ import org.veridger.domain.value.Patch;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * REPO-031, REPO-032 and REPO-033. REPO-037 (the statements are understood by a second DBMS) needs a second DBMS and nothing
@@ -70,7 +71,7 @@ class PortabilityAndTextTest {
     void noColumnHoldsAnEmptyString() {
         Seed seed = new Seed(ctx);
         seed.issue(seed.project(), 1, "scan host", LedgerTestContext.START);
-        JdbcClient jdbc = JdbcClient.create(ctx.pool());
+        JdbcClient jdbc = TestSql.client(ctx.pool());
         Set<String> textColumns = jdbc.sql("SELECT LOWER(table_name) || '.' || LOWER(column_name) FROM "
                 + "information_schema.columns WHERE LOWER(data_type) IN ('character varying', 'text', "
                 + "'character large object', 'clob', 'varchar') AND table_schema = CURRENT_SCHEMA")

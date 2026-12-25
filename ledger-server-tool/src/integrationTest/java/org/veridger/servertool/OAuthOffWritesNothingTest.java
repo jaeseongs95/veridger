@@ -20,6 +20,7 @@ import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.servertool.support.CliExtension;
 import org.veridger.servertool.support.CliExtension.Cli;
 import org.veridger.servertool.support.TestLedgerDatabase;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * OCV-10: the owner commands of {@code ledger-cli} that are not OAuth commands write nothing of OAuth. A freshly
@@ -56,7 +57,7 @@ class OAuthOffWritesNothingTest {
     @DisplayName("OCV-10: project-add, grant, revoke, grants, oauth-client-list and oauth-grant-list on a fresh ledger succeed and leave every OAuth table empty, the OAuth counters at 0 and no OAuth owner audit row")
     void ownerCommandsWriteNothingOfOAuth(Cli cli) {
         try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
-            JdbcClient jdbc = JdbcClient.create(database.dataSource());
+            JdbcClient jdbc = TestSql.client(database.dataSource());
             Map<String, Long> untouched = new TreeMap<>();
             OAUTH_TABLES.forEach(table -> untouched.put(table, 0L));
             untouched.put("OAUTH_SIGNING_KEY", 0L);

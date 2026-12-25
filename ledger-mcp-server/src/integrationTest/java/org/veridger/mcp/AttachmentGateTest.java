@@ -41,9 +41,9 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.springframework.core.env.Environment;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * ATA-018: the five attachment tools go through the write gate of the ledger like the write tools. A call without an attestation, a
@@ -73,7 +73,7 @@ class AttachmentGateTest {
     private final AttachmentDownloadTickets tickets;
 
     private long rows() {
-        return JdbcClient.create(dataSource)
+        return TestSql.client(dataSource)
                 .sql("SELECT (SELECT COUNT(*) FROM upload_staging) + (SELECT COUNT(*) FROM attachment)")
                 .query(Long.class).single();
     }

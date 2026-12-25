@@ -19,7 +19,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
@@ -57,6 +56,7 @@ import org.veridger.testing.TestOwners;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -91,7 +91,7 @@ class WorkRulesWebTest {
     private final GrantService grants;
     private final ProjectService projects;
     private final OAuthAdminService oauthAdmin;
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
     @RegisterExtension

@@ -178,7 +178,7 @@ class FlakyWindowQueryPlanTest {
     /** The runs and results of {@link #takesPart} in the milestone {@code ms-<project>}: every second run is of CI. */
     private static List<String> seedManyRuns(LedgerTestContext ctx, Project project) {
         String pid = project.id().value();
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         List<String> ids = seedCases(ctx, project, "ms-" + pid, CASES);
         jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, "
                 + "expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, flaky_count, "
@@ -223,7 +223,7 @@ class FlakyWindowQueryPlanTest {
         int old = LAST_OLD - LAST_DENSE;
         int sparse = CASES - LAST_OLD;
         String msId = "ms-" + pid;
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         Map<String, Integer> expected = expectedFlaky(ids, window, includeCi);
         ctx.spy().clear();
         long resultsBefore = rowsRead(jdbc, "test_result");

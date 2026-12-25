@@ -22,7 +22,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -53,6 +52,7 @@ import org.veridger.domain.model.PasskeyUser;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.SoftwarePasskey;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * End-to-end MockMvc verification for persistent admin session expiration, transparent pre-expiry session
@@ -70,7 +70,7 @@ class AdminSessionWebTest {
 
     private final MockMvc mvc;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private final MutableClock clock;
 

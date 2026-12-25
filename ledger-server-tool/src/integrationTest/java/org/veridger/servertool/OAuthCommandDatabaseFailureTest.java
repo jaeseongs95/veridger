@@ -19,6 +19,7 @@ import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.servertool.support.CliExtension;
 import org.veridger.servertool.support.CliExtension.Cli;
 import org.veridger.servertool.support.TestLedgerDatabase;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * OCV-11: an OAuth owner command whose statement the database refuses (here the table of the OAuth clients is gone
@@ -39,7 +40,7 @@ class OAuthCommandDatabaseFailureTest {
         try (TestLedgerDatabase database = TestLedgerDatabase.migrated();
                 OpenCli program = cli.withDatabase(database.dataSource()).asProcessUser("ops")
                         .open(tmp.resolve("secrets"), null, new RecordingOutput(), "oauth-client-list")) {
-            JdbcClient jdbc = JdbcClient.create(database.dataSource());
+            JdbcClient jdbc = TestSql.client(database.dataSource());
             long audits = jdbc.sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
             jdbc.sql("DROP TABLE oauth_client CASCADE").update();
 

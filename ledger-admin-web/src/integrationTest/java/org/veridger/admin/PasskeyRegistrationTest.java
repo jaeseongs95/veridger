@@ -31,12 +31,12 @@ import org.veridger.testing.SoftwarePasskey;
 import org.veridger.testing.TestOwners;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The registration of the one passkey of the owner (PSK-ENR-04, PSK-ENR-06 to PSK-ENR-09, SEC-AW-01), in a context whose
@@ -52,7 +52,7 @@ class PasskeyRegistrationTest {
 
     private final MockMvc mvc;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private final PasskeyService passkeys;
 

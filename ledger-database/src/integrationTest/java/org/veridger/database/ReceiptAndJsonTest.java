@@ -35,9 +35,9 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.json.JsonMapper;
 
 /** REPO-017, REPO-041 (receipts) and REPO-019 (JSON text columns). */
@@ -207,7 +207,7 @@ class ReceiptAndJsonTest {
         long id = ctx.tx(() -> ctx.bean(IdAllocator.class).next(Counter.HISTORY));
         ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(entry(id, issue, JsonDocument.EMPTY_OBJECT, null)));
         assertThat(ctx.bean(HistoryRepository.class).findById(id).orElseThrow().beforeData()).isNull();
-        assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM history WHERE id = :id AND before_data "
+        assertThat(TestSql.client(ctx.pool()).sql("SELECT COUNT(*) FROM history WHERE id = :id AND before_data "
                 + "IS NULL").param("id", id).query(Integer.class).single()).isEqualTo(1);
     }
 }

@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.BeanCreationException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
@@ -31,6 +30,7 @@ import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.support.TestClock;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * SCH-010: an application with the startup guard ({@link LedgerSchemaGuardConfiguration}, which the MCP server and the admin
@@ -80,7 +80,7 @@ class SchemaGuardRefusalTest {
     }
 
     private List<String> tables() {
-        return JdbcClient.create(pool).sql("SELECT table_name FROM information_schema.tables WHERE table_schema = :schema "
+        return TestSql.client(pool).sql("SELECT table_name FROM information_schema.tables WHERE table_schema = :schema "
                 + "ORDER BY table_name").param("schema", schema).query((rs, _) -> rs.getString(1)).list();
     }
 
@@ -95,7 +95,7 @@ class SchemaGuardRefusalTest {
     void sch010_pendingFileRefusesTheStartAndWritesNothing() {
         Path two = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
         migrator(two).migrate();
-        JdbcClient.create(pool).sql("INSERT INTO code_revision (id, revision) VALUES (1, 42)").update();
+        TestSql.client(pool).sql("INSERT INTO code_revision (id, revision) VALUES (1, 42)").update();
         List<Row> historyBefore = history();
         List<String> tablesBefore = tables();
         Path three = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", THREE));
@@ -105,9 +105,9 @@ class SchemaGuardRefusalTest {
 
         assertThat(history()).isEqualTo(historyBefore);
         assertThat(tables()).isEqualTo(tablesBefore).doesNotContain("t_three");
-        assertThat(JdbcClient.create(pool).sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single())
+        assertThat(TestSql.client(pool).sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single())
                 .isEqualTo(42L);
-        assertThat(JdbcClient.create(pool).sql("SELECT COUNT(*) FROM code_revision").query(Integer.class).single()).isEqualTo(1);
+        assertThat(TestSql.client(pool).sql("SELECT COUNT(*) FROM code_revision").query(Integer.class).single()).isEqualTo(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0099")

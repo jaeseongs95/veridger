@@ -25,7 +25,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -44,6 +43,7 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The OAuth part of the management API: clients, connections, signing keys and the stored settings, asked by the signed-in owner.
@@ -57,7 +57,7 @@ class OAuthApiTest {
     private static final YamlCeiling CEILING = new YamlCeiling(true, true, 100, OAuthSettingService.DEFAULT_PRUNE_RETENTION);
 
     private final MockMvc mvc;
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
     private final Clock clock;
     private final OAuthAdminService oauth;
     private final OAuthSettingService settings;

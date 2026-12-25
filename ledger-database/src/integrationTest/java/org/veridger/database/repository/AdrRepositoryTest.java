@@ -183,7 +183,7 @@ class AdrRepositoryTest {
         Project project = seed.project();
         var issue = seed.issue(project, 1, "An issue", T0);
         Adr adr = insert(project, "Linked", AdrStatus.PROPOSED, null);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         CountDownLatch added = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger holder = new AtomicInteger();

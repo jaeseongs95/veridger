@@ -33,4 +33,10 @@ public class ClonedDataSourceConfiguration {
         }
         return new SchemaDataSource(ledgerTestDatabase.newOwnerPool(zone), schema);
     }
+
+    /** The statements of the tests themselves. */
+    @Bean
+    TestSql testSql(DataSource dataSource) {
+        return new TestSql(TestSql.client(dataSource));
+    }
 }

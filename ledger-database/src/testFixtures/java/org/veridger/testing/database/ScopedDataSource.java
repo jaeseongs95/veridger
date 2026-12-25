@@ -10,8 +10,8 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
 
 /**
  * A {@link DataSource} whose connections all use one schema of the test database, over a pool that many schemas share
- * (the connections of a test JVM are few). The schema is chosen with JDBC {@code Connection.setSchema}, as the product
- * does for its pool ({@code HikariConfig.setSchema}, see {@code DriverDataSources}). It closes nothing: the pool belongs to whoever
+ * (the connections of a test JVM are few). The schema is chosen with JDBC {@code Connection.setSchema} and
+ * then nothing is committed but by a transaction, as in the pool of the product ({@code DriverDataSources}). It closes nothing: the pool belongs to whoever
  * opened it.
  */
 final class ScopedDataSource extends DelegatingDataSource {
@@ -38,6 +38,7 @@ final class ScopedDataSource extends DelegatingDataSource {
     private Connection withSchema(Connection connection) throws SQLException {
         try {
             connection.setSchema(schema);
+            connection.setAutoCommit(false);
             return connection;
         } catch (SQLException | RuntimeException failure) {
             // the connection is not handed out; a failure to close it is added to the reason

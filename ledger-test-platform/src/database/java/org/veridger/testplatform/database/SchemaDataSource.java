@@ -9,8 +9,9 @@ import org.jspecify.annotations.NullMarked;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 
 /**
- * A {@link DataSource} whose connections all use one schema, chosen with JDBC {@code Connection.setSchema} as the product does for its
- * pool ({@code HikariConfig.setSchema}).
+ * A {@link DataSource} for product code, over a pool of the tests. Its connections are like those of the pool of the product: all use
+ * one schema, chosen with JDBC {@code Connection.setSchema}, and then nothing is committed but by a transaction. So a write that lacks
+ * its transaction is lost in a test as it is in the product. The pool puts the auto-commit mode back when a connection returns.
  */
 @NullMarked
 public final class SchemaDataSource extends DelegatingDataSource {
@@ -35,6 +36,7 @@ public final class SchemaDataSource extends DelegatingDataSource {
     private Connection withSchema(Connection connection) throws SQLException {
         try {
             connection.setSchema(schema);
+            connection.setAutoCommit(false);
             return connection;
         } catch (SQLException | RuntimeException failure) {
             // the connection is not handed out; a failure to close it is added to the reason

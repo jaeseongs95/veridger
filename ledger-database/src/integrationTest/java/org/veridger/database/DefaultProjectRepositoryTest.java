@@ -11,6 +11,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.support.SchemaCopy;
+import org.veridger.testplatform.database.TestSql;
 
 /** The one row of the default project in a new installation, which {@link DefaultProjectRepository} reads as an active project only. */
 @VeridgerKind("INT")
@@ -21,7 +22,7 @@ class DefaultProjectRepositoryTest {
     @DisplayName("a new installation has no default project; it is set, replaced and cleared, and an inactive project is not given as the default")
     void theDefaultProjectIsSetReplacedAndCleared() {
         try (SchemaCopy schema = SchemaCopy.latest()) {
-            JdbcClient jdbc = JdbcClient.create(schema.dataSource());
+            JdbcClient jdbc = TestSql.client(schema.dataSource());
             jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('p1', 'P1', 'First', 1, 'user:owner')")
                     .update();
             jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('p2', 'P2', 'Second', 1, 'user:owner')")

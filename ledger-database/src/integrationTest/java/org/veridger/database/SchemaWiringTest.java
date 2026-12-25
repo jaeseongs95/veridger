@@ -29,6 +29,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * SCH-031: the schema services are components found by the scan of their configuration (not {@code @Bean} methods), and
@@ -40,7 +41,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class SchemaWiringTest {
 
     private static ApplicationContextRunner runner(DataSource pool, Class<?> configuration) {
-        String schema = JdbcClient.create(pool).sql("SELECT current_schema()").query(String.class).single();
+        String schema = TestSql.client(pool).sql("SELECT current_schema()").query(String.class).single();
         return new ApplicationContextRunner().withUserConfiguration(configuration)
                 // the pool belongs to the test, which runs several contexts on it: a context must not close it with itself
                 .withBean(DataSource.class, () -> pool, definition -> definition.setDestroyMethodName(""))

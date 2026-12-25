@@ -21,7 +21,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextImpl;
@@ -41,6 +40,7 @@ import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * OAUTH-WEB-01 to 05: verifies the OAuth 2.1 browser authorization entry, {@code OWNER_AUTHORITY} isolation (blocking
@@ -62,7 +62,7 @@ class OAuthAdminWebFlowTest {
 
     private final Seeds seeds;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7778")
     @Test

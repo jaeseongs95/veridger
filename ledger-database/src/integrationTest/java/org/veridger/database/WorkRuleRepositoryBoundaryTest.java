@@ -48,6 +48,7 @@ import org.veridger.domain.workrule.WorkRuleProposalTarget;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * Direct PostgreSQL boundary tests for {@link WorkRuleReadRepository} and {@link WorkRuleMutationRepository},
@@ -68,7 +69,7 @@ class WorkRuleRepositoryBoundaryTest {
         WorkRuleMutationRepository mut = ctx.bean(WorkRuleMutationRepository.class);
         WorkRuleAckRepository ackRepo = ctx.bean(WorkRuleAckRepository.class);
         HistoryRepository history = ctx.bean(HistoryRepository.class);
-        JdbcClient jdbc = JdbcClient.create(ctx.pool());
+        JdbcClient jdbc = TestSql.client(ctx.pool());
 
         Seed seed = new Seed(ctx);
         Project project = seed.project();

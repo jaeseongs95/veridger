@@ -28,4 +28,10 @@ public class EmptyDatabaseConfiguration {
     DataSource dataSource(ClonedDatabase ledgerTestDatabase) {
         return new SchemaDataSource(ledgerTestDatabase.owner(), TestDatabases.SCHEMA);
     }
+
+    /** The statements of the tests themselves. */
+    @Bean
+    TestSql testSql(DataSource dataSource) {
+        return new TestSql(TestSql.client(dataSource));
+    }
 }

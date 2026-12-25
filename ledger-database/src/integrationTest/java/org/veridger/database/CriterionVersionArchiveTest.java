@@ -19,6 +19,7 @@ import org.veridger.database.repository.CriterionVersionArchiveRepository.Source
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.SchemaCopy;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * CVL-04: the read-only archive of the 12.x links of a release criterion to another version and the history reads that fill it.
@@ -60,7 +61,7 @@ class CriterionVersionArchiveTest {
     @DisplayName("CVL-04: the archive repository inserts a row with every value, reads it back by project and by criterion, tells whether a row of a key exists (case of the name included), and reads the criterion LINK / UNLINK history rows in order, of one project or of all; audited() and auditedSubjects() find an audit row only of its operation and exact subject")
     void theArchiveRepositoryReadsAndWritesWhatItIsGiven() {
         try (SchemaCopy schema = SchemaCopy.latest()) {
-            JdbcClient jdbc = JdbcClient.create(schema.dataSource());
+            JdbcClient jdbc = TestSql.client(schema.dataSource());
             seedLedger(jdbc);
             CriterionVersionArchiveRepository archive = new CriterionVersionArchiveRepository(jdbc);
             Archived kept = new Archived("alpha", "ALPHA-C-1", "2.0", "v-2", "v-2", SourceKind.HISTORY_KEEP, 41L,

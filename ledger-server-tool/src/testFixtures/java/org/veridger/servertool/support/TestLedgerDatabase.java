@@ -19,6 +19,7 @@ import org.veridger.testing.database.TestSchema;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
 import org.veridger.testplatform.database.TestDatabases;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * Local PostgreSQL instance used as the ledger database for a CLI test, in one of three forms:
@@ -49,7 +50,7 @@ public final class TestLedgerDatabase implements AutoCloseable {
         this.schema = schema;
         this.dataSource = copy != null ? new SchemaDataSource(copy.owner(), Objects.requireNonNull(copy.schema()))
                 : Objects.requireNonNull(schema).dataSource();
-        this.jdbc = JdbcClient.create(dataSource);
+        this.jdbc = TestSql.client(dataSource);
     }
 
     /** A new database with the whole ledger schema, copied from the migrated template. */
@@ -86,7 +87,7 @@ public final class TestLedgerDatabase implements AutoCloseable {
      * database or the schema.
      */
     public JdbcTemplate asAppAccount() {
-        return new JdbcTemplate(applicationDataSource(true));
+        return TestSql.template(applicationDataSource(true));
     }
 
     /**

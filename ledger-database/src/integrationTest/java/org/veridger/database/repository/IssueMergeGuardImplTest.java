@@ -35,7 +35,7 @@ class IssueMergeGuardImplTest {
     @BeforeEach
     void setUp(LedgerTestContext context) {
         ctx = context;
-        jdbc = ctx.bean(JdbcClient.class);
+        jdbc = ctx.jdbc();
         guard = new IssueMergeGuardImpl(jdbc);
         Seed seed = new Seed(ctx);
         Project project = seed.project();

@@ -39,6 +39,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.VisibleText;
 import org.veridger.testplatform.database.ClonedDatabase;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The upgrade over V59 on a database that holds test cases: its data checks refuse the rows that its keys and its constraint
@@ -62,7 +63,7 @@ class AliasProjectKeysMigrationTest {
     void aLedgerOfTwoProjectsBeforeTheFile(Databases databases) {
         ClonedDatabase copy = databases.newDatabaseAt(BEFORE);
         owner = Databases.tablesOf(copy);
-        jdbc = JdbcClient.create(owner);
+        jdbc = TestSql.client(owner);
         migrator = SchemaFiles.migrator(owner, jdbc.sql("SELECT current_schema()").query(String.class).single(),
                 SchemaProperties.DEFAULT_LOCATION, T0);
         for (String project : List.of("a", "b")) {

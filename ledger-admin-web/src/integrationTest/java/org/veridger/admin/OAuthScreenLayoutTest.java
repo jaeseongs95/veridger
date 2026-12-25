@@ -20,7 +20,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpHeaders;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StreamUtils;
@@ -36,6 +35,7 @@ import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.domain.rule.Scope;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * ODX-02 to ODX-05: the layout of the consent page with many projects (a closed group per project, the decision always
@@ -62,7 +62,7 @@ class OAuthScreenLayoutTest {
 
     private final Seeds seeds;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7797")
     @Test

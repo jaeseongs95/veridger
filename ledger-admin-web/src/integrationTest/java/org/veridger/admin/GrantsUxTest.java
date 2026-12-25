@@ -25,13 +25,13 @@ import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.ProvidedPreset;
 import org.springframework.http.HttpHeaders;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.Shown;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * Verifies the v4.0.0 session-centric /grants access console: direct 1-step session grants without keys/tokens,
@@ -52,7 +52,7 @@ class GrantsUxTest {
 
     private final GrantService grants;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private static String author(String prefix) {
         return "agent:" + prefix + "-" + SEQUENCE.incrementAndGet();

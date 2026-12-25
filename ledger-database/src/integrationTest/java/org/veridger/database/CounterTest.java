@@ -29,6 +29,7 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.value.ProjectCode;
+import org.veridger.testplatform.database.TestSql;
 
 /** REPO-009 and REPO-011: a counter hands out the number after the last one, and issues a rolled back number again. */
 @VeridgerKind("INT")
@@ -65,7 +66,7 @@ class CounterTest {
     }
 
     private long issueCounter(Project project) {
-        return JdbcClient.create(ctx.pool()).sql("SELECT next_issue_no FROM project WHERE code = :code")
+        return TestSql.client(ctx.pool()).sql("SELECT next_issue_no FROM project WHERE code = :code")
                 .param("code", project.code().value()).query(Long.class).single();
     }
 
@@ -81,7 +82,7 @@ class CounterTest {
         assertThat(next).isEqualTo(before + 1);
 
         InfrastructureException missing = catchThrowableOfType(InfrastructureException.class, () -> ctx.tx(() -> {
-            ctx.bean(JdbcClient.class).sql("DELETE FROM id_counter WHERE name = 'HISTORY'").update();
+            ctx.jdbc().sql("DELETE FROM id_counter WHERE name = 'HISTORY'").update();
             ids.hold(Counter.HISTORY);
             return ids.next(Counter.HISTORY);
         }));
@@ -89,7 +90,7 @@ class CounterTest {
     }
 
     private long taskCounter(Project project) {
-        return JdbcClient.create(ctx.pool()).sql("SELECT next_task_no FROM project WHERE code = :code")
+        return TestSql.client(ctx.pool()).sql("SELECT next_task_no FROM project WHERE code = :code")
                 .param("code", project.code().value()).query(Long.class).single();
     }
 
@@ -156,7 +157,7 @@ class CounterTest {
      * lock, and the other transaction would wait for this one without an end, so that is a failure at once.
      */
     private IdAllocator allocatorWithHook(Runnable afterUpdate) {
-        JdbcClient real = ctx.bean(JdbcClient.class);
+        JdbcClient real = ctx.jdbc();
         JdbcClient wrapped = (JdbcClient) Proxy.newProxyInstance(JdbcClient.class.getClassLoader(),
                 new Class<?>[] {JdbcClient.class}, (_, method, args) -> {
                     Object result = invoke(method, real, args);

@@ -44,11 +44,11 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * ADM-041, DRV-015, DRV-016, ADM-063: the driver page of the console. It was a page of the setup mode; the setup mode now
@@ -81,7 +81,7 @@ class DriverPageTest {
 
     private final MockMvc mvc;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private Optional<String> registrationText() throws IOException {
         return Files.exists(DriverFolders.REGISTRATION) ? Optional.of(Files.readString(DriverFolders.REGISTRATION)) : Optional.empty();

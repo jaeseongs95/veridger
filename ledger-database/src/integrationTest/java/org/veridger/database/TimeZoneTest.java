@@ -148,6 +148,7 @@ import org.veridger.domain.workrule.WorkRuleProposalTarget;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * REPO-029, REPO-030, SVC-TZ-01, SVC-TZ-02, SCH-019: every time value is UTC whatever the zone of the database session says, and
@@ -166,7 +167,7 @@ class TimeZoneTest {
     }
 
     private LocalDateTime rawWall(LedgerTestContext ctx, String sql, Object... values) {
-        return JdbcClient.create(ctx.pool()).sql(sql).params(values)
+        return TestSql.client(ctx.pool()).sql(sql).params(values)
                 .query((rs, _) -> rs.getObject(1, LocalDateTime.class)).single();
     }
 
@@ -409,7 +410,7 @@ class TimeZoneTest {
                     I.plusSeconds(35), null, 0);
             runs.insertRun(ci);
             runs.applyResults(p, milestone, ci, results, 2, I.plusSeconds(61));
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, "
                     + "pattern_kind, pattern, created_by, created_at) VALUES (:p, 'TASK', 'T', 1, :m, 'INCLUDE', 'TAG', 'K', "
                     + "'claude:a', :at)").param("p", p).param("m", milestone)
@@ -577,7 +578,7 @@ class TimeZoneTest {
                     List.of(org.veridger.domain.model.ProjectAttrValue.ofText("release_note", "yes")),
                     org.veridger.domain.value.AuthorId.OWNER, I.plusSeconds(31));
         });
-        assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM issue").query(Integer.class).single())
+        assertThat(TestSql.client(ctx.pool()).sql("SELECT COUNT(*) FROM issue").query(Integer.class).single())
                 .isEqualTo(1);
     }
 

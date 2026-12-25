@@ -12,7 +12,6 @@ import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.util.MultiValueMap;
@@ -29,6 +28,7 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The forms that come back after a refusal: the input to change is marked and names the sentence that tells what is wrong with it.
@@ -44,7 +44,7 @@ class RefusedInputsTest {
     private final Seeds seeds;
     private final GrantService grants;
     private final ProjectAttributeService attributes;
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9767")
     @Test

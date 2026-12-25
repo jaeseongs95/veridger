@@ -36,8 +36,8 @@ public final class DriverDataSources {
      * ({@link #requireConfiguredProduct}); a pool that fails the check is closed.
      *
      * @param schema the schema every connection uses. It need not exist yet (the migrator creates it through this pool):
-     *               the pool names it with
-     *               {@code Connection.setSchema} ({@code HikariConfig.setSchema}), which on PostgreSQL is
+     *               a connection names it with
+     *               {@code Connection.setSchema} ({@link RegisteredDriverDataSource}), which on PostgreSQL is
      *               {@code SET SESSION search_path} and takes a schema that is not there yet; PostgreSQL's documentation says
      *               "The first schema in the search path that exists is the default location for creating new objects"
      *               (<a href="https://www.postgresql.org/docs/current/ddl-schemas.html">https://www.postgresql.org/docs/current/ddl-schemas.html</a>)
@@ -48,14 +48,14 @@ public final class DriverDataSources {
         // a registration written by hand cannot make the embedded database the ledger database either
         EmbeddedDatabaseRefusal.require(properties.url(), registered.driver().getClass().getName());
         registered.requireAccepts(properties.url());
-        // before the first connection, which the folding of the schema name below opens
+        // before the first connection
         SqlBuilder.requirePostgreSqlUrl(properties.url());
-        SimpleDriverDataSource simple = new SimpleDriverDataSource(registered.driver(), properties.url());
-        simple.setUsername(properties.username());
-        simple.setPassword(properties.password());
+        RegisteredDriverDataSource connections = new RegisteredDriverDataSource(registered.driver(), properties.url(),
+                properties.username(), properties.password(), schema);
+        requireConnection(connections);
         HikariConfig config = new HikariConfig();
         config.setPoolName("ledger");
-        config.setDataSource(simple);
+        config.setDataSource(connections);
         config.setMaximumPoolSize(properties.poolSize());
         config.setConnectionTimeout(properties.connectionTimeoutMs());
         config.setIdleTimeout(properties.idleTimeoutMs());
@@ -65,7 +65,9 @@ public final class DriverDataSources {
         // JDBC standard name and not left to the default of the server, which a server or a driver setting can change.
         // A service that needs another isolation level declares it on its @Transactional method.
         config.setTransactionIsolation("TRANSACTION_READ_COMMITTED");
-        config.setSchema(foldedSchema(simple, schema));
+        // nothing is written but in a transaction: a write that has none is rolled back when its connection returns to the pool,
+        // and is not committed statement by statement
+        config.setAutoCommit(false);
         // principle 3.9: the one place that makes the pool; only @Bean methods call this factory (the one of
         // LedgerDataSourceConfiguration, and the one of a command line tool that has a second data source), and the
         // container closes what they return (destroyMethod = "close")
@@ -102,7 +104,7 @@ public final class DriverDataSources {
      * (the owner account). A second data source is genuinely needed here (principle 3.9): the point of the check is to connect as
      * the application account, which the ledger data source of the run, connected as the owner account, cannot do. It is called
      * from the {@code @Bean} method of the one holder ({@code ApplicationAccountAccess}), holds no pool and no open connection
-     * ({@link ApplicationAccountDataSource} connects at each call), so there is nothing for the container to close.
+     * ({@link RegisteredDriverDataSource} connects at each call), so there is nothing for the container to close.
      *
      * @param application the settings of the application account ({@code ledger.jdbc.*} without the owner account of the run)
      * @param schema      the schema every connection uses
@@ -113,13 +115,14 @@ public final class DriverDataSources {
         EmbeddedDatabaseRefusal.require(application.url(), registered.driver().getClass().getName());
         registered.requireAccepts(application.url());
         SqlBuilder.requirePostgreSqlUrl(application.url());
-        return new ApplicationAccountDataSource(registered.driver(), application.url(), application.username(),
+        return new RegisteredDriverDataSource(registered.driver(), application.url(), application.username(),
                 application.password(), schema);
     }
 
-    private static String foldedSchema(SimpleDriverDataSource simple, String schema) {
+    /** Fails with DRIVER_INVALID unless a connection can be made, before the pool tries. */
+    private static void requireConnection(DataSource connections) {
         try {
-            return SchemaHistoryRepository.inspect(simple, metaData -> SchemaHistoryRepository.fold(metaData, schema));
+            SchemaHistoryRepository.inspect(connections, DatabaseMetaData::getDatabaseProductName);
         } catch (DataAccessException | InfrastructureException e) {
             // a refused connection (Spring DataAccessException) or an unreadable metadata (INTERNAL_ERROR); the message of a
             // driver may name the server and the account, so it stays with the cause and out of the text of the failure

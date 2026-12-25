@@ -58,6 +58,7 @@ import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.TestRunId;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * End-to-end MockMvc tests for the "Tests" console: 3-tab navigation (Cases, Tags,
@@ -89,7 +90,7 @@ class TestsConsoleTest {
     private final TestRunRepository runs;
     private final TestIngestRepository ingests;
     private final IdAllocator ids;
-    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private Seeded testsProject(boolean gateOn) {
         Seeded project = seeds.project();

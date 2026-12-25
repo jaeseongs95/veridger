@@ -29,6 +29,7 @@ import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.time.UtcTime;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The upgrade over V61 on a database that holds test scopes: selectors by test name or source path become selectors by case number
@@ -51,7 +52,7 @@ class TestCaseNumbersMigrationTest {
     void aLedgerBeforeTheFile(Databases databases) {
         ClonedDatabase copy = databases.newDatabaseAt(BEFORE);
         owner = Databases.tablesOf(copy);
-        jdbc = JdbcClient.create(owner);
+        jdbc = TestSql.client(owner);
         String schema = jdbc.sql("SELECT current_schema()").query(String.class).single();
         app = new SchemaDataSource(copy.app(), schema);
         migrator = SchemaFiles.migrator(owner, schema, SchemaProperties.DEFAULT_LOCATION, T0);
@@ -159,7 +160,7 @@ class TestCaseNumbersMigrationTest {
 
         migrator.migrate();
 
-        JdbcClient application = JdbcClient.create(app);
+        JdbcClient application = TestSql.client(app);
         assertThat(application.sql("SELECT pattern FROM test_selector WHERE owner_id = 'by-name'").query(String.class).list())
                 .containsExactly("a-2");
         assertThat(application.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, "

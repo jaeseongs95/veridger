@@ -16,7 +16,6 @@ import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -27,6 +26,7 @@ import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.application.admin.GrantService;
 import org.veridger.domain.model.SessionGrant;
+import org.veridger.testplatform.database.TestSql;
 
 /** The session grants of the JSON API: listing, granting and revoking, each with the result of its command. */
 @VeridgerKind("INT")
@@ -42,7 +42,7 @@ class GrantsApiTest {
 
     private final GrantService grants;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private static String newAuthor() {
         return "agent:grants-api-" + SEQUENCE.incrementAndGet();

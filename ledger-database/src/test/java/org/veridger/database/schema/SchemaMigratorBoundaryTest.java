@@ -92,7 +92,7 @@ class SchemaMigratorBoundaryTest {
 
         assertThatThrownBy(newMigrator(refusedRepo, refusing, dir, mock(SqlBuilder.class), mockUtf8Encodings())::migrate)
                 .isSameAs(conflict);
-        verify(refusedRepo, never()).append(any());
+        verify(refusing, never()).recordFailure(any(), anyInt(), any());
 
         SchemaHistoryRepository erroredRepo = mock(SchemaHistoryRepository.class);
         SchemaFileApplier erroring = mock(SchemaFileApplier.class);
@@ -107,7 +107,7 @@ class SchemaMigratorBoundaryTest {
                     assertThat(e.args()).containsExactly("1", "V1__unit.sql");
                     assertThat(e.getCause()).hasMessageContaining("check failed");
                 });
-        verify(erroredRepo).append(new Row(1, 1, "V1__unit.sql", digest, T0, Outcome.FAILED));
+        verify(erroring).recordFailure(any(MigrationFile.class), eq(1), eq(T0));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6532")
@@ -188,7 +188,7 @@ class SchemaMigratorBoundaryTest {
         SchemaFileApplier applier = mock(SchemaFileApplier.class);
         when(repoPeerCreated.tableExists()).thenReturn(false, true);
         doThrow(new DataAccessResourceFailureException("duplicate relation"))
-                .when(repoPeerCreated).createTable();
+                .when(applier).createHistory();
         when(repoPeerCreated.rows()).thenReturn(List.of());
 
         SchemaMigrator okMigrator = newMigrator(repoPeerCreated, applier, dir, mock(SqlBuilder.class),
@@ -196,11 +196,12 @@ class SchemaMigratorBoundaryTest {
         assertThat(okMigrator.migrate()).containsExactly(1);
 
         SchemaHistoryRepository repoMissing = mock(SchemaHistoryRepository.class);
+        SchemaFileApplier refusing = mock(SchemaFileApplier.class);
         when(repoMissing.tableExists()).thenReturn(false, false);
         doThrow(new DataAccessResourceFailureException("cannot create table"))
-                .when(repoMissing).createTable();
+                .when(refusing).createHistory();
 
-        SchemaMigrator failingMigrator = newMigrator(repoMissing, applier, dir, mock(SqlBuilder.class),
+        SchemaMigrator failingMigrator = newMigrator(repoMissing, refusing, dir, mock(SqlBuilder.class),
                 mockUtf8Encodings());
         assertThatThrownBy(failingMigrator::migrate)
                 .isInstanceOfSatisfying(InfrastructureException.class, e -> {
@@ -254,7 +255,7 @@ class SchemaMigratorBoundaryTest {
                     assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_MIGRATION_FAILED);
                     assertThat(e.args()).containsExactly("1", "V1__unit.sql");
                 });
-        verify(repoExistingClaim, never()).append(any());
+        verify(applierDup, never()).recordFailure(any(), anyInt(), any());
 
         // Case 2: TransactionException during apply records a FAILED row and throws SCHEMA_MIGRATION_FAILED
         SchemaHistoryRepository repoTxFail = mock(SchemaHistoryRepository.class);
@@ -271,6 +272,6 @@ class SchemaMigratorBoundaryTest {
                     assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_MIGRATION_FAILED);
                     assertThat(e.getCause()).isInstanceOf(CannotCreateTransactionException.class);
                 });
-        verify(repoTxFail).append(new Row(1, 1, "V1__unit.sql", digest, T0, Outcome.FAILED));
+        verify(applierTxFail).recordFailure(any(MigrationFile.class), eq(1), eq(T0));
     }
 }

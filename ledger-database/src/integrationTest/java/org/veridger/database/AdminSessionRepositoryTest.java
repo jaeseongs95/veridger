@@ -87,7 +87,7 @@ class AdminSessionRepositoryTest {
     @Test
     @DisplayName("ASB-KDF-03: the salt of the installation is empty until it is set, is set only while it is empty, and is then kept; a full token digest fits the binding of a family")
     void credentialSaltIsSetOnce() {
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         String before = repo.readCredentialSalt().orElse(null);
         try {
             ctx.tx(() -> jdbc.sql("UPDATE admin_session_policy SET credential_salt = NULL WHERE id = 1").update());

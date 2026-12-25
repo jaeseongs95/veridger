@@ -23,6 +23,7 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.testplatform.database.TestSql;
 
 /** The upgrade that ends the waivers of test cases ({@code V68__no_case_waivers.sql}). */
 @VeridgerKind("INT")
@@ -76,7 +77,7 @@ class CaseWaiverRemovalMigrationTest {
     @DisplayName("cases that an approved waiver let pass count by their results again, the scope that decided waivers is closed and the history stays")
     void waivedCasesCountByTheirResults() {
         try (SchemaCopy schema = SchemaCopy.at(67)) {
-            JdbcClient jdbc = JdbcClient.create(schema.dataSource());
+            JdbcClient jdbc = TestSql.client(schema.dataSource());
             jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('P1', 'P1', 'One', 1, 'user:owner')")
                     .update();
             jdbc.sql("INSERT INTO milestone (id, project_id, name) VALUES ('M1', 'P1', 'Spring')").update();

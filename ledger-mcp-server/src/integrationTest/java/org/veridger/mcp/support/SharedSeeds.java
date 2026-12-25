@@ -5,8 +5,8 @@ package org.veridger.mcp.support;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.springframework.context.ApplicationContext;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.util.function.SingletonSupplier;
+import org.veridger.testplatform.database.TestSql;
 
 /** Holds the {@link SharedSeed} of one application context (a bean of it, so another context has a seed in its own database). */
 public final class SharedSeeds {
@@ -54,7 +54,7 @@ public final class SharedSeeds {
     }
 
     private Written written(String project) {
-        return context.getBean(JdbcClient.class).sql("""
+        return context.getBean(TestSql.class).sql("""
                         SELECT (SELECT COUNT(*) FROM history WHERE project_id = :project) AS history_rows,
                                (SELECT COUNT(*) FROM request_receipt
                                  WHERE author_id LIKE '%-' || :project OR author_id = :ungranted) AS receipts

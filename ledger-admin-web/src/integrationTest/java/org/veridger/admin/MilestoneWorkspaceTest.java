@@ -32,7 +32,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -60,6 +59,7 @@ import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 @VeridgerKind("INT")
 @AdminTest
@@ -79,7 +79,7 @@ class MilestoneWorkspaceTest {
     private final RecordDeliverableService deliverables;
     private final HistoryQueryRepository history;
     private final OwnerAuditRepository audits;
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
     private final ProjectService projects;
     private final ProjectAttributeService attributes;
     private final TestSyncService testSync;

@@ -13,7 +13,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestTagRepository.CaseTag;
@@ -43,7 +42,7 @@ class TestTagRepositoryTest {
         Project created = new Seed(context).project();
         project = created.id().value();
         other = new Seed(context).project().id().value();
-        cases = new TestCaseRows(context.bean(JdbcClient.class), created, T0).cases(3);
+        cases = new TestCaseRows(context.jdbc(), created, T0).cases(3);
     }
 
     private Tag tag(String code, String name, TestTagState state) {

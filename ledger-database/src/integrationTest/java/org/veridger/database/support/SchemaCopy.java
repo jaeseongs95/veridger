@@ -13,6 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
 import org.veridger.testplatform.database.TestDatabases;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The tables of a test in a database of its own, copied from a template: those of every shipped schema file ({@link #latest()}), or
@@ -76,7 +77,7 @@ public final class SchemaCopy implements AutoCloseable {
     private void change(String right, String table, String account) {
         String grantee = requireName(account);
         DataSource owner = copy.owner();
-        JdbcClient jdbc = JdbcClient.create(owner);
+        JdbcClient jdbc = TestSql.client(owner);
         new TransactionTemplate(new DataSourceTransactionManager(owner)).executeWithoutResult(_ -> {
             jdbc.sql("SELECT set_config('ledger.right', ?, true) || set_config('ledger.schema', ?, true) "
                     + "|| set_config('ledger.table', ?, true) || set_config('ledger.grantee', lower(?), true)")

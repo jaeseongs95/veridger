@@ -189,7 +189,7 @@ class SessionTokenAndCodeRepositoryTest {
     void commonCodeRepositoryHandlesTransactionsOptimisticLockingAndCacheFallbacks() {
         CommonCodeRepository codes = ctx.bean(CommonCodeRepository.class);
         CodeRevisionRepository revisions = ctx.bean(CodeRevisionRepository.class);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         CodeValue codeValue = CodeValue.of("bnd_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8));
         CommonCode initial = new CommonCode(CodeGroup.RELATION_KIND, codeValue, "초기", "Initial",
                 "설명", "Desc", 500, CodeState.ACTIVE, CodeDirection.GIVEN, AuthorId.of("user:owner"));
@@ -347,7 +347,7 @@ class SessionTokenAndCodeRepositoryTest {
     void receiptCompletionFinishAllCoversBatchErrorPaths() {
         ReceiptRepository receipts = ctx.bean(ReceiptRepository.class);
         ReceiptCompletionRepository completion = ctx.bean(ReceiptCompletionRepository.class);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         AuthorId author = AuthorId.of("codex:rcpt-" + UUID.randomUUID().toString().substring(0, 8));
         Sha256 hash = Sha256.ofText("receipt-payload");
 

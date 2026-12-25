@@ -20,6 +20,7 @@ import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.TestSql;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
@@ -80,7 +81,7 @@ public final class SchemaFiles {
      * {@code dir} and without the UTC requirement of the server, and stops it again.
      */
     public static void startGuard(DataSource pool, Clock clock, Path dir) {
-        String schema = JdbcClient.create(pool).sql("SELECT current_schema()").query(String.class).single();
+        String schema = TestSql.client(pool).sql("SELECT current_schema()").query(String.class).single();
         new SpringApplicationBuilder(LedgerSchemaGuardConfiguration.class).web(WebApplicationType.NONE)
                 .properties("spring.main.banner-mode=off", "logging.level.root=WARN",
                         "ledger.schema.location=" + dir.toUri(),

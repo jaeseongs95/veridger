@@ -16,6 +16,7 @@ import org.veridger.database.support.SchemaCopy;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.rule.Scope;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * {@link GrantPresetRepository} on a new installation: what it writes and reads, the version that a
@@ -31,7 +32,7 @@ class GrantPresetRepositoryTest {
     @DisplayName("grant presets are written, read, changed and deleted: names are found without regard to case, a stale version changes nothing, a deleted preset takes its scopes with it and leaves the grants of the authors")
     void presetsAreWrittenReadChangedAndDeleted() {
         try (SchemaCopy schema = SchemaCopy.latest()) {
-            JdbcClient jdbc = JdbcClient.create(schema.dataSource());
+            JdbcClient jdbc = TestSql.client(schema.dataSource());
             jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('P1', 'P1', 'One', 1, 'user:owner')")
                     .update();
             jdbc.sql("INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, active_key, session_no) "

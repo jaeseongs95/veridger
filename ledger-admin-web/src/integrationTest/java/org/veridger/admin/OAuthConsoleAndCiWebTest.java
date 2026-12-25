@@ -24,7 +24,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -55,6 +54,7 @@ import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * End-to-end integration tests for the expanded 7-tab {@code /oauth} console, {@code consentId} CSRF/replay binding,
@@ -78,7 +78,7 @@ class OAuthConsoleAndCiWebTest {
 
     private final Seeds seeds;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private final Clock clock;
 
