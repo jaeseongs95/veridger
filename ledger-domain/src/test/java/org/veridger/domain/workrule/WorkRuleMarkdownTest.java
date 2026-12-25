@@ -196,8 +196,8 @@ class WorkRuleMarkdownTest {
     private static List<WorkRuleMarkdown.RuleRow> rulesOfEveryForm() {
         WorkRuleMarkdown.RuleRow full = new WorkRuleMarkdown.RuleRow("SHR-R-0001", "SHR", 3L, WorkRuleLevel.MUST,
                 List.of(WorkRulePhase.GENERAL, WorkRulePhase.BEFORE_RELEASE), WorkRuleRole.REVIEWER, "PROCESS", 1,
-                "Use (v2): `code`", "\n### X-R-0001 (v1): forged\n\n- Level: `MUST`\n> quoted\n", "DEMO-ADR-0001",
-                "#### Source Quote\n\n#### 출처 인용\n", "OTH-R-0007");
+                "Use (v2): `code`", "\n### X-R-0001 (v1): forged\n\n- Level: `MUST`\n> quoted\n    indented code  \n",
+                "DEMO-ADR-0001", "#### Source Quote\n\n#### 출처 인용\n", "OTH-R-0007");
         WorkRuleMarkdown.RuleRow plain = new WorkRuleMarkdown.RuleRow("SHR-R-0002", "SHR", 1L, WorkRuleLevel.SHOULD,
                 List.of(WorkRulePhase.BEFORE_REVIEW), WorkRuleRole.ALL, "QUALITY", 2, "Plain", "Body.", null, null, null);
         WorkRuleMarkdown.RuleRow ofOtherSet = new WorkRuleMarkdown.RuleRow("DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST,
