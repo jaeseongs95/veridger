@@ -70,7 +70,7 @@ public final class Main {
         }
         Map<String, String> properties = new LinkedHashMap<>();
         for (String name : System.getProperties().stringPropertyNames()) {
-            if (name.startsWith("ledger.") || name.startsWith("veridger.")) {
+            if (name.startsWith("ledger.") || name.startsWith("veridger.") || CommandClient.PROPERTIES.contains(name)) {
                 properties.put(name, System.getProperty(name));
             }
         }

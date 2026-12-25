@@ -27,6 +27,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
@@ -49,7 +50,8 @@ class McpCheckCommandUnitTest {
 
     private static McpCheckCommand command() {
         return new McpCheckCommand(new InstallDefaults(new PackagedSeed()),
-                new JacksonMcpJsonMapper(JsonMapper.builder().build()), mock(OAuthAccessTokenProvider.class), _ -> Optional.empty());
+                new JacksonMcpJsonMapper(JsonMapper.builder().build()), mock(OAuthAccessTokenProvider.class), _ -> Optional.empty(),
+                HttpConnections.ofThisProcess());
     }
 
     private static CommandCall callWith(Map<String, Object> settings, List<String> lines) {

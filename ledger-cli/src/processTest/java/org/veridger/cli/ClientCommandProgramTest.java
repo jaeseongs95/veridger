@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.MessageFormat;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
@@ -24,7 +25,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.cli.PrivateServer.RefusingProxy;
 import org.veridger.client.ClientCommand;
 import org.veridger.cli.InstalledCli.Run;
 import org.veridger.hookclient.ResidentAddress;
@@ -53,6 +56,7 @@ class ClientCommandProgramTest {
         cli.endTheProgram();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1632")
     @Test
     @DisplayName("ledger-cli.jar starts the resident program where none runs, and the program works in the folder of the command; the next command and the word start of the hook find the same program, because both jars carry the same build")
     void theJarStartsTheProgramOfTheHook() throws Exception {
@@ -68,6 +72,7 @@ class ClientCommandProgramTest {
         assertThat(cli.program()).isEqualTo(started);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1633")
     @Test
     @DisplayName("a refused command says its reason and its usage in the language of the caller on the standard error and nothing else, and ends with the exit code of the refusal")
     void aRefusalIsTheReasonAndTheUsage() throws Exception {
@@ -79,6 +84,7 @@ class ClientCommandProgramTest {
                 korean.getProperty(ClientCommand.ATTACHMENTS_PREPARE.usageKey()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1634")
     @Test
     @DisplayName("--debug has no effect on a command that the resident program runs, which the command says; the failure of the command follows, and neither the output nor the log of the program has a token of the call")
     void debugIsToldToHaveNoEffectAndTokensStayOutOfTheLog() throws Exception {
@@ -94,6 +100,7 @@ class ClientCommandProgramTest {
         assertThat(failed.err() + cli.logOfTheProgram()).doesNotContain("token-of-the-call");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1635")
     @Test
     @DisplayName("mcp-check --oauth prints the address of the sign-in while it waits; the browser comes back to the resident program, which takes the redirect of this sign-in only, and the address is closed again when the sign-in has ended")
     void aSignInComesBackToTheResidentProgram() throws Exception {
@@ -120,6 +127,37 @@ class ClientCommandProgramTest {
             assertThat(command.exitValue()).as("the server is no MCP server").isEqualTo(1);
             assertThat(statusOf(browser, redirect, "code=the-code&state=" + state)).isEqualTo(401);
             assertThat(cli.logOfTheProgram()).doesNotContain(SignInServer.ACCESS_TOKEN, "the-code");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1639")
+    @Test
+    @DisplayName("the trust store and the proxy that are given to the Java of ledger-cli hold for that command: it reaches a server with a private certificate and goes through the proxy; the next command without them ends as before, and the log of the program has no password of the store")
+    void theTrustStoreAndTheProxyAreThoseOfTheCommand() throws Exception {
+        try (PrivateServer server = new PrivateServer(cli.folder().resolve("private.p12")); RefusingProxy proxy = new RefusingProxy()) {
+            Files.writeString(cli.folder().resolve("staging.json"), """
+                    {"ingest_id":"0f5f1d3a-7a64-4a7e-9d53-2f0f6a3f7c11","size":1,"sha256":"%s","ticket":"ticket.signature"}
+                    """.formatted("0".repeat(64)));
+            String address = "https://" + server.authority();
+            String trust = "-Djavax.net.ssl.trustStore=private.p12 -Djavax.net.ssl.trustStorePassword=" + PrivateServer.PASSWORD;
+            for (List<String> line : List.of(List.of("tests-status", "--staging=staging.json", "--url=" + address),
+                    List.of("mcp-check", "--url=" + address + "/mcp"), List.of("mcp-check", "--oauth", "--url=" + address + "/mcp"))) {
+                String[] words = line.toArray(String[]::new);
+
+                Run trusting = cli.run(Map.of("JAVA_TOOL_OPTIONS", trust, "LEDGER_MCP_TOKEN", "a-token"), words);
+                assertThat(server.newPaths()).as("%s: %s", line, trusting.err()).isNotEmpty();
+                Run after = cli.run(Map.of("LEDGER_MCP_TOKEN", "a-token"), words);
+                assertThat(after.exit()).isEqualTo(1);
+                assertThat(server.newPaths()).as("%s: %s", line, after.err()).isEmpty();
+            }
+
+            Run unknown = cli.run(Map.of(), "tests-status", "--staging=staging.json", "--url=" + address);
+            assertThat(unknown.err()).containsExactly(MessageFormat.format(korean.getProperty("error.ATTACHMENTS_TRANSFER_FAILED"),
+                    address, "SSLHandshakeException"));
+            cli.run(Map.of("JAVA_TOOL_OPTIONS", "-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + proxy.port()
+                    + " -Dhttp.nonProxyHosts="), "tests-status", "--staging=staging.json", "--url=" + address);
+            assertThat(proxy.asked()).isEqualTo("CONNECT " + server.authority() + " HTTP/1.1");
+            assertThat(cli.logOfTheProgram()).doesNotContain(PrivateServer.PASSWORD);
         }
     }
 
