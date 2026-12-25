@@ -68,6 +68,7 @@ class TestNdjsonReaderBoundaryUnitTest {
             IngestFormatException refused = ManifestText.refusal(headerOf(bad));
             assertThat(refused.problem()).as(bad).isEqualTo(IngestProblem.BAD_FIELD);
             assertThat(refused.line()).isEqualTo(1L);
+            assertThat(refused.field()).as(bad).contains("tool");
         }
     }
 

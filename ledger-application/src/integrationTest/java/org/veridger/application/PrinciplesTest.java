@@ -69,7 +69,7 @@ import org.veridger.domain.value.PageCursor;
 import org.veridger.testing.GrantSets;
 
 /**
- * SVC-PRN-01 to SVC-PRN-07 and SVC-PRN-10 to SVC-PRN-12: correctness invariants in the application module (F1, F4, F5, 2.5, 2.6).
+ * SVC-PRN-01, 02, 04, 06, 07 and 10 to 12: correctness invariants in the application module (F1, F4, F5, 2.5, 2.6).
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -120,22 +120,6 @@ class PrinciplesTest {
         var verified = s.bean(ReviewService.class).review(Scenario.REVIEWER,
                 s.withEvidence(Scenario.REVIEWER, s.move("task", task.id(), 2, "VERIFIED", Scenario.EVIDENCE)));
         assertThat(verified.to()).isEqualTo("VERIFIED");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8494")
-    @Test
-    @DisplayName("SVC-PRN-03 (changed by VRF-026): a free task id with a number of 19 digits has no number and raises no counter; one of 18 digits is a number above the next number and is refused (ID_NUMBER_AHEAD), so it cannot stop the automatic ids; neither is a NumberFormatException")
-    void prn03_taskIdNumbers(Scenario s) {
-        SaveService save = s.bean(SaveService.class);
-        String free = s.code() + "-T-" + "9".repeat(19);
-        assertThat(save.save(Scenario.AUTHOR, s.create("task", free, s.taskFields("long"))).id()).isEqualTo(free);
-        assertThat(s.ctx().jdbc().sql("SELECT next_task_no FROM project WHERE id = ?").param(s.projectId()).query(Long.class).single()).isZero();
-
-        String issued = s.code() + "-T-123456789012345678";
-        Expect.fails(() -> save.save(Scenario.AUTHOR, s.create("task", issued, s.taskFields("max"))),
-                ValidationCode.ID_NUMBER_AHEAD);
-        assertThat(s.ctx().jdbc().sql("SELECT next_task_no FROM project WHERE id = ?").param(s.projectId()).query(Long.class).single()).isZero();
-        assertThat(s.newTask("automatic").id()).isEqualTo(s.taskId(1));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8495")

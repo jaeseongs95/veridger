@@ -392,7 +392,6 @@ class AdminSessionLockOrderTest {
                 () -> ctx.tx(() -> repository.pruneExpiredAndRevoked(cutoff, 200)), () -> sessions.revokeAll(OWNER));
 
         assertThat(met.first().deletedFamilies()).isGreaterThanOrEqualTo(3);
-        assertThat(met.second()).isGreaterThanOrEqualTo(0);
         assertThat(repository.findFamily(low)).isEmpty();
         assertThat(repository.findFamily(middle)).isEmpty();
         assertThat(repository.findFamily(high)).isEmpty();

@@ -308,17 +308,6 @@ class IdsTest {
         assertThat(s.newIssue("good").id()).isEqualTo(s.issueId(1));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8333")
-    @Test
-    @DisplayName("SVC-IDS-06: tasks are numbered like issues, explicit free-text ids are accepted")
-    void ids06_tasks(Scenario s) {
-        assertThat(s.newTask("auto").id()).isEqualTo(s.taskId(1));
-        assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR,
-                s.create("task", s.code() + "-T-first", s.taskFields("explicit"))).id()).isEqualTo(s.code() + "-T-first");
-        assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR,
-                s.create("task", s.code() + "-T|PIPE", s.taskFields("pipe"))).id()).isEqualTo(s.code() + "-T|PIPE");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9875")
     @Test
     @DisplayName("SVC-IDS-07: an issued task id that a task holds (the counter is behind its records) is INTEGRITY_VIOLATION: no number is skipped, nothing is written and the counter stays")

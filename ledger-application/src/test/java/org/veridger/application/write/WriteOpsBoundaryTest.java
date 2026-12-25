@@ -259,7 +259,8 @@ class WriteOpsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1064")
     @Test
-    @DisplayName("RecordVerificationOperation validates blank ruleId, NA without actual, head rev 0, non-rule items, and inapplicable rules")
+    @DisplayName("RecordVerificationOperation validates blank ruleId, NA without actual, head rev 0, non-rule items, and "
+            + "inapplicable rules, and stores the version of an applicable rule with its item")
     void recordVerificationOperationCoversRuleValidationAndStampingBranches() {
         WriteGate gate = mock(WriteGate.class);
         Rows rows = mock(Rows.class);
@@ -320,5 +321,9 @@ class WriteOpsBoundaryTest {
                 new Reason("verified with active rule"), new OperationKey("op-v3"));
         WriteResult.RecordVerificationResult recorded = op.prepare(mixedInapplicable).execute().apply(ctxRev2);
         assertThat(recorded.result()).isEqualTo("PASS");
+        verify(verifications).insert(any(), any(), eq(List.of(
+                new VerificationRepository.Item(1, "general check", null, null, "ok", CheckOutcome.PASS, null, null),
+                new VerificationRepository.Item(2, "rule check", null, null, "n/a reason", CheckOutcome.NA, "CORE-R-0001", 3L))),
+                any());
     }
 }

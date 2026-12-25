@@ -8,6 +8,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.veridger.apptest.Refusals.refusal;
@@ -43,6 +45,7 @@ import org.veridger.application.oauth.OAuthScreens.ConsentSubmission;
 import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
 import org.veridger.application.oauth.OAuthScreens.SettingInput;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
+import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -259,10 +262,21 @@ class OAuthScreensAndPolicyBoundaryTest {
                 "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
                 .satisfies(refusal("dcrMaxClients", ValidationReason.NOT_AN_INTEGER))
                 .hasCauseInstanceOf(NumberFormatException.class);
+        clearInvocations(settingService);
         for (String boolToken : List.of("true", "1", "on", "false", "0", "off")) {
             screens.updateSetting(new SettingInput("ON", boolToken, "10", "1h", "a.example\n , \nb.example"),
                     CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
         }
+        ArgumentCaptor<UpdateSettingCommand> updates = ArgumentCaptor.forClass(UpdateSettingCommand.class);
+        verify(settingService, times(6)).update(updates.capture(), eq(CEILING), eq(ACTOR));
+        assertThat(updates.getAllValues()).as("the words for on, then the words for off")
+                .extracting(UpdateSettingCommand::dcrEnabled).containsExactly(true, true, true, false, false, false);
+        assertThat(updates.getAllValues()).allSatisfy(update -> {
+            assertThat(update.opState()).isEqualTo(OAuthOperationalState.ON);
+            assertThat(update.dcrMaxClients()).isEqualTo(10);
+            assertThat(update.pruneRetentionText()).isEqualTo("1h");
+            assertThat(update.dcrRedirectHosts()).containsExactly("a.example", "b.example");
+        });
 
         // retireKey validation: null/blank keyId & mismatched confirmKeyId
         assertThatThrownBy(() -> screens.retireKey(null, "k1", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,

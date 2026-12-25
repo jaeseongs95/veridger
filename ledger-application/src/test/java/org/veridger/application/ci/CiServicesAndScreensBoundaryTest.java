@@ -505,6 +505,9 @@ class CiServicesAndScreensBoundaryTest {
         ExchangeResult maxTtl = service.exchange("DEMO", "good", 99_999);
         assertThat(maxTtl.expiresInSeconds()).isEqualTo(CiOidcExchangeService.MAX_TTL_SECONDS);
 
+        assertThat(service.exchange("DEMO", "good", null).expiresInSeconds()).as("no requested lifetime")
+                .isEqualTo(CiOidcExchangeService.DEFAULT_TTL_SECONDS);
+
         // Mid-flight policy pause between HTTP verification and commitExchange rejects cleanly
         PolicyRow pausedRow = new PolicyRow("tp_up", "DEMO", "Up", "https://idp.example", "aud",
                 "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, OidcTrustState.PAUSED, 1L, ACTOR.value(), NOW,

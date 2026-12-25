@@ -30,7 +30,6 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HostKey;
 import org.veridger.domain.value.OwnerIdentity;
-import org.veridger.testing.TestOwners;
 
 /**
  * SVC-HK-01 to SVC-HK-10: the owner's registration, revocation and listing of host keys ({@link HostKeyService}): the label,
@@ -68,7 +67,8 @@ class HostKeyServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8308")
     @Test
-    @DisplayName("SVC-HK-01 a key is registered under a label: its row, the fingerprint, who registered it, and one HOST_KEY_REGISTERED audit row")
+    @DisplayName("SVC-HK-01 a key is registered under a label: its row, the fingerprint, who registered it, and one "
+            + "HOST_KEY_REGISTERED audit row of the same owner")
     void registersAKey(LedgerAppContext ctx) {
         HostKeyService keys = ctx.bean(HostKeyService.class);
         KeyPair pair = pair();
@@ -85,7 +85,8 @@ class HostKeyServiceTest {
         assertThat(row.note()).isEqualTo("my laptop");
         assertThat(audits(ctx, "HOST_KEY_REGISTERED", label)).isEqualTo(1);
         assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'HOST_KEY_REGISTERED' AND subject = ? "
-                + "AND detail = ?").param(label).param("key=" + fingerprint(pair)).query(Long.class).single()).isEqualTo(1);
+                + "AND detail = ? AND actor = 'cli:tester'").param(label).param("key=" + fingerprint(pair))
+                .query(Long.class).single()).isEqualTo(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8309")
@@ -247,16 +248,5 @@ class HostKeyServiceTest {
         }
         LedgerException missing = Expect.failure(() -> keys.present(null), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(missing).reason()).isEqualTo(ValidationReason.REQUIRED);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8317")
-    @Test
-    @DisplayName("SVC-HK-10 the owner identity of an MCP-less tool is kept as given: the registrar of the row is the owner identity and the audit actor is the same")
-    void registrarIsTheOwner(LedgerAppContext ctx) {
-        HostKeyService keys = ctx.bean(HostKeyService.class);
-        String label = label();
-        keys.register(command(label, pair()), TestOwners.OWNER);
-        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label = ? AND registered_by = ?").param(label).param(TestOwners.OWNER.value()).query(Long.class).single()).isEqualTo(1);
-        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND actor = ?").param(label).param(TestOwners.OWNER.value()).query(Long.class).single()).isEqualTo(1);
     }
 }

@@ -199,26 +199,25 @@ class OAuthConsentEdgeTest {
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         String challenge = OAuthFlows.challenge();
 
-        for (String state : List.of("a".repeat(1500), "b".repeat(OAuthConsentService.MAX_STATE_LENGTH))) {
-            AuthorizeQuery authorize = query(clientId, "code", state, challenge, OAuthFlows.RESOURCE_URI, null);
-            assertThat(consent.validateAuthorizeRequest(authorize).state()).isEqualTo(state);
+        String state = "b".repeat(4096);
+        AuthorizeQuery authorize = query(clientId, "code", state, challenge, OAuthFlows.RESOURCE_URI, null);
+        assertThat(consent.validateAuthorizeRequest(authorize).state()).isEqualTo(state);
 
-            // the consent page stores the request first: the pending consent keeps the whole state too
-            String consentId = consent.createPendingConsent(authorize, OAuthFlows.OWNER).consentId();
-            ApprovalHandoff handoff = consent.approveWithConsent(new ApproveCommand(authorize, null, List.of(), null),
-                    consentId, OAuthFlows.OWNER);
-            String redirect = consent.completeHandoff(handoff.rawHandoff(), OAuthFlows.OWNER).locationUri();
-            assertThat(OAuthFlows.queryParams(redirect))
-                    .containsEntry("state", state)
-                    .containsKey("code");
+        // the consent page stores the request first: the pending consent keeps the whole state too
+        String consentId = consent.createPendingConsent(authorize, OAuthFlows.OWNER).consentId();
+        ApprovalHandoff handoff = consent.approveWithConsent(new ApproveCommand(authorize, null, List.of(), null),
+                consentId, OAuthFlows.OWNER);
+        String redirect = consent.completeHandoff(handoff.rawHandoff(), OAuthFlows.OWNER).locationUri();
+        assertThat(OAuthFlows.queryParams(redirect))
+                .containsEntry("state", state)
+                .containsKey("code");
 
-            String denied = consent.deny(authorize).locationUri();
-            assertThat(OAuthFlows.queryParams(denied))
-                    .containsEntry("error", "access_denied")
-                    .containsEntry("state", state);
-        }
+        String denied = consent.deny(authorize).locationUri();
+        assertThat(OAuthFlows.queryParams(denied))
+                .containsEntry("error", "access_denied")
+                .containsEntry("state", state);
 
-        String tooLong = "c".repeat(OAuthConsentService.MAX_STATE_LENGTH + 1);
+        String tooLong = "c".repeat(4097);
         AuthorizeQuery rejected = query(clientId, "code", tooLong, challenge, OAuthFlows.RESOURCE_URI, null);
         assertThat(Expect.firstIssue(Expect.failure(() -> consent.validateAuthorizeRequest(rejected),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
@@ -312,7 +311,8 @@ class OAuthConsentEdgeTest {
         Expect.fails(() -> admin.updateManualClient(
                 new UpdateManualClientCommand(clientId, "After Revoke", List.of(updatedPattern)), OAuthFlows.OWNER),
                 LookupCode.NOT_FOUND);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_EDITED'")
-                .query(Long.class).single()).isEqualTo(1L);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_EDITED' "
+                + "AND subject IN (:cid, :dcr)").param("cid", clientId).param("dcr", dcrId).query(Long.class).single())
+                .as("the refused edits left no audit row").isEqualTo(1L);
     }
 }

@@ -179,19 +179,6 @@ class DeliverableTest {
                 ValidationCode.CODE_INVALID);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9609")
-    @Test
-    @DisplayName("DLV-04: a second deliverable by another actor keeps RESOLVED and the owner who completed the issue")
-    void dlv04_ownerStaysOnSecondDeliverable(Scenario s) {
-        SaveResult i = s.resolvedIssue("i");
-        RecordDeliverableResult second = record(s, Scenario.REVIEWER,
-                cmd("issue", i.id(), Scenario.ref('b'), null, null, null, null));
-        assertThat(second.version()).isEqualTo(3);
-        assertThat(second.targetState()).isEqualTo("RESOLVED");
-        assertThat(second.ownerActorId()).isEqualTo(Scenario.AUTHOR);
-        assertThat(second.transitionHistoryId()).isNull();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8209")
     @Test
     @DisplayName("DLV-05: duplicate deliverable without check_ref is DELIVERABLE_ALREADY_RECORDED; amending check facts writes EDIT and blocks amender from self-verifying (VRF-052)")

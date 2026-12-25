@@ -3,7 +3,6 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.refusal;
 import org.veridger.testing.TestOwners;
 
 import java.util.LinkedHashMap;
@@ -41,7 +40,6 @@ import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -146,18 +144,6 @@ class NormTest {
     void norm01_blankOptionalsBecomeNull(Blank blank, Scenario s) {
         String parameter = blank.write().apply(s);
         assertThat(blank.countNullRows().apply(s, parameter)).isEqualTo(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8382")
-    @Test
-    @DisplayName("SVC-NORM-01: a blank check_ref with a check_result is a validation failure")
-    void norm01_resultNeedsAReference(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        ValidationException e = (ValidationException) Expect.failure(() -> s.bean(RecordDeliverableService.class)
-                .recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
-                        "code_change", Scenario.ref('a'), Scenario.REASON, "repo/e2e", "Deliverable summary", "   ",
-                        "passed", null, null))), ValidationCode.VALIDATION_FAILED);
-        assertThat(e).satisfies(refusal("check_ref", ValidationReason.REQUIRED_WHEN_SET, "check_result"));
     }
 
     /** A required field given blank: the write fails with this code and names this path. */

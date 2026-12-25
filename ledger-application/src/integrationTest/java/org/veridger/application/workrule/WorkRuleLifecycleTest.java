@@ -33,7 +33,6 @@ import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.workrule.RulesEnforce;
-import org.veridger.domain.workrule.WorkRuleCanonical;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleMarkdown;
 import org.veridger.domain.workrule.WorkRuleSetState;
@@ -408,6 +407,5 @@ class WorkRuleLifecycleTest {
         assertThatThrownBy(() -> publish.publishAsOwner(manySet, PUBLISH_REASON, null, TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_LIMIT));
-        assertThat(WorkRuleCanonical.BYTE_ORDER).isNotNull();
     }
 }

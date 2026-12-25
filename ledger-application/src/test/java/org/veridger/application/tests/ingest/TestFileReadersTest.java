@@ -296,11 +296,9 @@ class TestFileReadersTest {
         assertThat(refusal("<html><body/></html>").problem()).isEqualTo(IngestProblem.NOT_JUNIT);
         assertThat(refusal("<testsuite><testcase classname=\"c\"/></testsuite>").problem()).isEqualTo(IngestProblem.BAD_FIELD);
 
-        StringBuilder many = new StringBuilder("<testsuite>");
-        for (int i = 0; i <= IngestLimits.MAX_CASES; i++) {
-            many.append("<testcase name=\"t").append(i).append("\"/>");
-        }
-        assertThat(refusal(many.append("</testsuite>").toString()).problem()).isEqualTo(IngestProblem.TOO_MANY_CASES);
+        // one name again and again: the merger holds one test, so only the limit of the reader can refuse the file
+        String many = "<testsuite>" + "<testcase name=\"t\"/>".repeat(IngestLimits.MAX_CASES + 1) + "</testsuite>";
+        assertThat(refusal(many).problem()).isEqualTo(IngestProblem.TOO_MANY_CASES);
 
         List<XmlCase> cases = new ArrayList<>();
         JUnitXmlReader.read(utf8("<testsuite><testcase name=\"t\"><failure>" + "x".repeat(200_000)
@@ -312,14 +310,18 @@ class TestFileReadersTest {
     @Test
     @DisplayName("TCM-ING-06 a gzip bomb stops at the expansion limit, a file over 64 MiB is refused, and a gzip file within the limits reads like the plain one")
     void compression() throws IOException {
-        byte[] bomb = gzip(new byte[20 * 1024 * 1024]);
-        assertThat(bomb.length).isLessThan(100_000);
+        // it starts like an XML file, so its syntax is known and only the limit can stop it
+        byte[] expanded = new byte[1024 * 1024];
+        expanded[0] = '<';
+        byte[] bomb = gzip(expanded);
+        assertThat(bomb.length * (long) IngestLimits.MAX_EXPANSION_RATIO).as("the limit is below what the bomb expands to")
+                .isLessThan(expanded.length);
         assertThatThrownBy(() -> {
             try (TestFileInput.Opened opened = TestFileInput.open(new ByteArrayInputStream(bomb), bomb.length)) {
                 opened.content().transferTo(OutputSink.INSTANCE);
             }
-        }).isInstanceOfSatisfying(IngestFormatException.class, e -> assertThat(e.problem())
-                .isIn(IngestProblem.EXPANDS_TOO_MUCH, IngestProblem.UNKNOWN_SYNTAX));
+        }).isInstanceOfSatisfying(IngestFormatException.class,
+                e -> assertThat(e.problem()).isEqualTo(IngestProblem.EXPANDS_TOO_MUCH));
 
         assertThatThrownBy(() -> TestFileInput.open(InputStream.nullInputStream(), IngestLimits.MAX_FILE_BYTES + 1))
                 .isInstanceOfSatisfying(IngestFormatException.class,

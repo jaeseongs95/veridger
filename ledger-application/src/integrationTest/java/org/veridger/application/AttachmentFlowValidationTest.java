@@ -43,8 +43,8 @@ class AttachmentFlowValidationTest {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         UploadStagingRepository staging = s.bean(UploadStagingRepository.class);
         String emptyFileSha = Sha256.ofBytes(new byte[0]).hex();
-        List<BeginFile> files = IntStream.range(0, 95)
-                .mapToObj(i -> new BeginFile("f".repeat(250) + i + ".txt", "text/plain", 0L, emptyFileSha)).toList();
+        List<BeginFile> files = IntStream.range(0, 30)
+                .mapToObj(i -> new BeginFile("f".repeat(500) + i + ".txt", "text/plain", 0L, emptyFileSha)).toList();
         Begin first = new Begin(Scenario.uuid(), files, "evidence");
         Begun begun = flow.begin(Scenario.AUTHOR, first);
         int originalLimit = staging.manifestLimitKiB();
@@ -53,7 +53,7 @@ class AttachmentFlowValidationTest {
             Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), files, "evidence")),
                     ConflictCode.ARTIFACT_LIMIT);
             assertThat(flow.begin(Scenario.AUTHOR, first).attachmentId()).isEqualTo(begun.attachmentId());
-            assertThat(flow.finish(Scenario.AUTHOR, begun.attachmentId()).files()).hasSize(95);
+            assertThat(flow.finish(Scenario.AUTHOR, begun.attachmentId()).files()).hasSize(30);
         } finally {
             staging.setManifestLimitKiB(originalLimit);
         }

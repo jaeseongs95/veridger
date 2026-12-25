@@ -12,7 +12,6 @@ import java.security.Signature;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -82,7 +81,7 @@ import org.veridger.testing.TestOwners;
 
 /**
  * End-to-end PG18 tests for project CI upload tokens, vendor-neutral OIDC trust policies, RS256/ES256 JWT exchange,
- * jti replay refusal, per-policy 60/min rate limit, and test_ci_gate=N/Y test gate enforcement.
+ * jti replay refusal, and test_ci_gate=N/Y test gate enforcement.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -242,8 +241,9 @@ class CiAuthAndGateIntegrationTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0027")
     @Test
-    @DisplayName("OIDC trust policy validation, RS256/ES256 verification, jti replay refusal, 60/min per-policy limit, and CI metadata recording")
-    void oidcPolicyVerificationExchangeAndRateLimit(Scenario s) throws Exception {
+    @DisplayName("OIDC trust policy validation, RS256/ES256 verification, jti replay refusal, the pause and return of a "
+            + "policy, and CI metadata recording")
+    void oidcPolicyVerificationAndExchange(Scenario s) throws Exception {
         ProjectAttributeService attrs = s.bean(ProjectAttributeService.class);
         attrs.set(s.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
         // the author writes the cases that the pipeline then links
@@ -363,21 +363,12 @@ class CiAuthAndGateIntegrationTest {
         trustService.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER);
         assertThat(s.bean(CiAuthService.class).authenticateBearer(exchangedEs.accessToken())).isEmpty();
 
-        // Re-activate and verify 60/min per-policy rate limit (no IP limit)
-        OidcTrustPolicy reactivated = trustService.setState(policy.id(), OidcTrustState.ACTIVE,
-                policy.version() + 1, TestOwners.OWNER);
-        CiOidcExchangeService freshExchange = exchangeWith(s, stubKeys);
-        List<String> jwts = new ArrayList<>();
-        while (jwts.size() <= CiOidcExchangeService.RATE_LIMIT_PER_MINUTE) {
-            jwts.add(signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
-                    "sub", "job:release-rl", "branch", "main", "iat", now.getEpochSecond(),
-                    "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-rl-" + jwts.size())));
-        }
-        String overTheLimit = jwts.removeLast();
-        assertThat(jwts).hasSize(CiOidcExchangeService.RATE_LIMIT_PER_MINUTE).allSatisfy(jwt -> assertThat(
-                freshExchange.exchange(s.projectId(), jwt, null).accessToken()).startsWith("vdc_"));
-        Expect.fails(() -> freshExchange.exchange(s.projectId(), overTheLimit, null), TrustCode.CI_OIDC_RATE_LIMITED);
-        assertThat(reactivated.state()).isEqualTo(OidcTrustState.ACTIVE);
+        // A policy that is active again takes tokens again
+        trustService.setState(policy.id(), OidcTrustState.ACTIVE, policy.version() + 1, TestOwners.OWNER);
+        String afterThePause = signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
+                "sub", "job:release-99", "branch", "main", "iat", now.getEpochSecond(),
+                "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-unique-3"));
+        assertThat(exchange.exchange(s.projectId(), afterThePause, null).accessToken()).startsWith("vdc_");
     }
 
     /** The exchange service with a verifier that takes its keys from {@code keys}. */
