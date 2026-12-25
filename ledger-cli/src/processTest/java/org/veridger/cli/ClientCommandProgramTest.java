@@ -10,6 +10,7 @@ import java.net.URLDecoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,6 +21,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,13 @@ import org.veridger.hookclient.ResidentAddress;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ClientCommandProgramTest {
 
+    /**
+     * A name beyond ASCII that a command line of this machine can hold: on Windows the start program of Java takes its arguments in
+     * the code page of the system.
+     */
+    private static final String RESULT = Stream.of("결과.ndjson", "résultat.ndjson")
+            .filter(Charset.forName(System.getProperty("sun.jnu.encoding")).newEncoder()::canEncode).findFirst().orElseThrow();
+
     private final InstalledCli cli;
     private final Properties korean = Bundles.KOREAN.load();
     private final Run first;
@@ -48,7 +57,7 @@ class ClientCommandProgramTest {
                 <property name="veridger.case_id" value="SHOP-TC-UNIT-0001"/></properties></testcase></testsuite>
                 """);
         // the program inherits the option, so a sign-in of the test opens no browser on the desktop of the person who runs it
-        first = cli.run(Map.of("JAVA_TOOL_OPTIONS", "-Djava.awt.headless=true"), "tests-convert", "junit.xml", "--out=결과.ndjson");
+        first = cli.run(Map.of("JAVA_TOOL_OPTIONS", "-Djava.awt.headless=true"), "tests-convert", "junit.xml", "--out=" + RESULT);
     }
 
     @AfterAll
@@ -64,7 +73,7 @@ class ClientCommandProgramTest {
 
         assertThat(first.exit()).as(first.toString()).isZero();
         assertThat(first.out()).hasSize(1);
-        assertThat(cli.folder().resolve("결과.ndjson")).content().contains("SHOP-TC-UNIT-0001");
+        assertThat(cli.folder().resolve(RESULT)).content().contains("SHOP-TC-UNIT-0001");
         Run second = cli.run(Map.of(), "attachments-prepare", "junit.xml");
         assertThat(second.exit()).isZero();
         assertThat(second.err()).isEmpty();

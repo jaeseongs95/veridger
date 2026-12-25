@@ -36,8 +36,8 @@ final class PrivateServer implements AutoCloseable {
     PrivateServer(Path store) throws IOException, InterruptedException {
         Process keytool = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(), "-genkeypair",
                 "-alias", "server", "-keyalg", "EC", "-dname", "CN=localhost", "-ext", "san=dns:localhost", "-storetype", "PKCS12",
-                "-storepass", PASSWORD, "-keystore", store.toString()).redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+                "-storepass", PASSWORD, "-keystore", store.getFileName().toString()).directory(store.getParent().toFile())
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
         assertThat(keytool.waitFor(120, TimeUnit.SECONDS)).as("keytool ends").isTrue();
         assertThat(keytool.exitValue()).as("the exit code of keytool").isZero();
         server = HttpsServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
