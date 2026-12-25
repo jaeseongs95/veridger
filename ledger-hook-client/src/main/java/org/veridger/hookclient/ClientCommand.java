@@ -95,7 +95,7 @@ public final class ClientCommand {
                 // the answer of the hook is known: no program is started or asked for it
                 return 0;
             }
-            HookAnswer answer = hook.call(call, began);
+            HookAnswer answer = isOfAHost(arguments) ? hook.call(call, began) : callOfAPerson(call);
             out.write(answer.stdout(), 0, answer.stdout().length);
             out.flush();
             err.write(answer.stderr(), 0, answer.stderr().length);
@@ -115,13 +115,22 @@ public final class ClientCommand {
         return EXIT_FAILED;
     }
 
+    /** No host waits for the answer, so a program that is not there gets the time to start that the word {@code start} gives it. */
+    private HookAnswer callOfAPerson(HookCall call) throws ResidentException, IOException {
+        hook.start();
+        return hook.call(call);
+    }
+
+    private static boolean isOfAHost(String[] arguments) {
+        return arguments.length == 1 && HookCall.HOST_WORDS.contains(arguments[0]);
+    }
+
     /**
      * Whether the command has an input: the event of a host, or the token of {@code connect}. Any other command that a person
      * types would wait for the end of the terminal.
      */
     private static boolean hasInput(String[] arguments) {
-        return arguments.length == 1 && HookCall.HOST_WORDS.contains(arguments[0])
-                || arguments.length > 1 && HookCall.CONNECT.equals(arguments[0]);
+        return isOfAHost(arguments) || arguments.length > 1 && HookCall.CONNECT.equals(arguments[0]);
     }
 
     private static byte[] readBounded(InputStream in, int limit) throws IOException {
