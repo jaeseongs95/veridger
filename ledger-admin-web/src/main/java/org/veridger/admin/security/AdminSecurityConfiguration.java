@@ -66,8 +66,9 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * any other Host with 403, before anything else runs: the guard against DNS rebinding), the sign-in the owner chose
  * ({@code ledger.admin.sign-in}: the admin token with {@code formLogin} of the application's own page, OpenID Connect
  * {@code oauth2Login} for the one e-mail address of the owner, or a passkey with {@code webAuthn}), the one-time code of the owner's shell ({@code oneTimeTokenLogin}) that reaches the registration of a
- * passkey, the admin token as the bearer of the read-only JSON endpoints, the CSRF token with the session cookie of Spring
- * Boot ({@code SameSite=Strict}), a new session id after the sign-in (fixation protection), the delay after many failed attempts and
+ * passkey, the admin token as the bearer of the JSON endpoints below {@code /api} (it reads, and it writes only when the owner
+ * signs in with that token), the CSRF token with the session cookie of Spring
+ * Boot ({@code SameSite=Strict}; a bearer request has no cookie to protect, so Spring Security asks it for no CSRF token), a new session id after the sign-in (fixation protection), the delay after many failed attempts and
  * the headers (CSP and the rest). Once signed in as the owner, console mutations are authorized by the authenticated session
  * and CSRF token without redundant per-write passkey re-approval.
  *
@@ -157,7 +158,8 @@ public class AdminSecurityConfiguration {
                                     OwnerAccounts.ENROLL_AUTHORITY)
                             .requestMatchers(HttpMethod.GET, "/api/**")
                             .hasAnyAuthority(AdminTokenProvider.OWNER_AUTHORITY, AdminTokenProvider.API_READ_AUTHORITY)
-                            .requestMatchers("/api/**").hasAuthority(AdminTokenProvider.OWNER_AUTHORITY)
+                            .requestMatchers("/api/**")
+                            .hasAnyAuthority(AdminTokenProvider.OWNER_AUTHORITY, AdminTokenProvider.API_WRITE_AUTHORITY)
                             .requestMatchers(HttpMethod.DELETE, "/webauthn/register/**").denyAll()
                             // a passkey is registered only in the enrolment session of a one-time code, whatever the owner
                             // signed in with; the filters of the framework answer these paths before this rule is asked, so

@@ -13,7 +13,8 @@ import org.veridger.domain.error.AdminException;
  * {@code verifiedAt} describe the session when the request started (for the page); {@link #requireAndConsume()} is the
  * one gate of every sensitive action: it spends the session's proof, so one re-authentication authorizes exactly one
  * sensitive action. The proof is bound to the owner's active sign-in method ({@code passkey}, {@code token}, or
- * {@code oidc}) and is valid for a short window only.
+ * {@code oidc}) and is valid for a short window only. A request that carries the credential of the sign-in itself is its own
+ * proof, for one action as well.
  */
 public record StepUpState(boolean verified, String signInMethod, @Nullable Instant verifiedAt, Proof proof) {
 

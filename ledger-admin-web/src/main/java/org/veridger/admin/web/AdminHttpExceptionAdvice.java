@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.veridger.admin.api.RequestFields;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -36,6 +37,7 @@ import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.DispatcherServlet;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
@@ -51,7 +53,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * status. When a POST form handler registered an HTML recovery target via {@link #recoverHtml} and the failure is a 4xx
  * client error, it gets that form page again, with the inline error banner and the preserved user input. Everything else
  * gets the problem detail. The page can only be rendered inside the dispatcher: a failure that a filter hands over
- * before the dispatcher runs is always a problem detail. A standard Spring exception that a navigation meets gets the
+ * before the dispatcher runs is always a problem detail. A refused input of the administration API is named as its request names
+ * it ({@link RequestFields}). A standard Spring exception that a navigation meets gets the
  * page before it reaches this class ({@link NavigationErrorPages}).
  */
 @RestControllerAdvice
@@ -107,7 +110,9 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(LedgerException.class)
-    Object ledger(LedgerException failure, HttpServletRequest request) {
+    Object ledger(LedgerException refusal, HttpServletRequest request) {
+        LedgerException failure = refusal instanceof ValidationException invalid
+                ? RequestFields.named(invalid, request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE)) : refusal;
         ProblemDetail problem = problems.problem(failure, locales.resolveLocale(request));
         if (failure instanceof InfrastructureException infrastructure
                 && infrastructure.code() != InfrastructureCode.DRIVER_INVALID

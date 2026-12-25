@@ -23,7 +23,7 @@ import org.springframework.web.method.support.ModelAndViewContainer;
  * Resolves a controller argument of the type {@link OwnerIdentity}: who is signed in, as the identity that an owner
  * operation is recorded under: {@code passkey:owner} for a passkey sign-in, {@code oidc:<issuer>#<subject>} for an OpenID Connect
  * sign-in (a subject is only unique inside its issuer), {@code code:enroll} for the enrolment sign-in with the one-time code of
- * the owner's shell (which may register a passkey and nothing else) and {@code token:owner} for the admin token (read only).
+ * the owner's shell (which may register a passkey and nothing else) and {@code token:owner} for the admin token.
  * Never the fixed role name.
  *
  * <p>An identity that is longer than the audit trail holds is refused, not cut: two long identities that differ only after
