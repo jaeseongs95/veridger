@@ -53,10 +53,10 @@ public class SessionKeyStateRepository {
 
     /** Closes one live key; false when it is already closed or does not exist. */
     public boolean close(long id, Instant now) {
-        return jdbc.sql("UPDATE session_key SET " + EndTime.set("revoked_at", "registered_at", "now")
+        return jdbc.sql("UPDATE session_key SET " + EndTime.REVOKED_SINCE_REGISTERED
                 + ", active_key = :closed, fingerprint_key = :closed "
                 + "WHERE id = :id AND revoked_at IS NULL")
-                .param("now", UtcTime.toDb(now))
+                .param("at", UtcTime.toDb(now))
                 .param("closed", SessionPublicKey.closedKey(id))
                 .param("id", id)
                 .update() == 1;

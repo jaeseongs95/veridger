@@ -88,7 +88,7 @@ public class CiTokenRepository {
     }
 
     public boolean revoke(String id, Instant revokedAt, String revokedBy) {
-        return jdbc.sql("UPDATE test_ci_token SET " + EndTime.set("revoked_at", "created_at", "at")
+        return jdbc.sql("UPDATE test_ci_token SET " + EndTime.REVOKED_SINCE_CREATED
                 + ", revoked_by = :by "
                 + "WHERE id = :id AND revoked_at IS NULL")
                 .param("at", UtcTime.toDb(revokedAt))
