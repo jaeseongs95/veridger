@@ -30,6 +30,7 @@ import org.veridger.client.support.CliExtension;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.EnglishMessages;
 import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
@@ -185,7 +186,7 @@ class TestsUploadCommandTest {
         assertThat(wrongManifest.refusal().orElseThrow().arguments()).containsExactly(resultsAsManifest.toString(),
                 "a line of a manifest is a result, not a test", "2");
 
-        assertThatThrownBy(() -> TestStagingFile.read("bad\u0000path", mapper))
+        assertThatThrownBy(() -> TestStagingFile.read(Calls.silent(), "bad\u0000path", mapper))
                 .isInstanceOfSatisfying(UsageException.class, e -> {
                     assertThat(e.code()).isEqualTo(ClientErrorCode.TESTS_STAGING_INVALID);
                     assertThat(e.getCause()).isInstanceOf(InvalidPathException.class);

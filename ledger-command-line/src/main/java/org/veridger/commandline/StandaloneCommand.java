@@ -7,6 +7,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.core.env.StandardEnvironment;
 import org.veridger.domain.rule.Deprecations;
 
 /**
@@ -34,7 +35,8 @@ public final class StandaloneCommand {
         return report(messages, List.of(command.name()), output, () -> {
             ApplicationArguments arguments = new DefaultApplicationArguments(args);
             CliRunner.refuseSecrets(arguments);
-            CliRunner.dispatch(command, arguments, output, messages, Deprecations.PRODUCT);
+            CommandCall call = CommandCall.ofThisProcess(new StandardEnvironment(), StandardInput.ofProcess(), output, messages);
+            CliRunner.dispatch(command, arguments, call, Deprecations.PRODUCT);
         });
     }
 
@@ -62,13 +64,23 @@ public final class StandaloneCommand {
             work.run();
             return ExitStatus.SUCCESS.code();
         } catch (CliException refusal) {
-            CliErrorTranslator translator = new CliErrorTranslator(messages, List.copyOf(commands));
-            CliErrorTranslator.Report report = translator.translate(refusal);
-            output.warn(report.description());
-            if (report.action() != null) {
-                output.warn(report.action());
-            }
-            return new CliExitCodeMapper(translator).getExitCode(refusal);
+            return report(refusal, messages, commands, output);
         }
+    }
+
+    /**
+     * Writes a refusal to the warning stream of the output.
+     *
+     * @param commands the names of the commands of the program, in the order of the usage text
+     * @return the exit code of the refusal ({@link ExitStatus})
+     */
+    public static int report(CliException refusal, CliMessages messages, List<? extends CommandName> commands, CliOutput output) {
+        CliErrorTranslator translator = new CliErrorTranslator(messages, List.copyOf(commands));
+        CliErrorTranslator.Report report = translator.translate(refusal);
+        output.warn(report.description());
+        if (report.action() != null) {
+            output.warn(report.action());
+        }
+        return new CliExitCodeMapper(translator).getExitCode(refusal);
     }
 }

@@ -13,6 +13,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
@@ -210,7 +212,7 @@ class WindowsIsolatedProcessEdgeTest {
         FakeKernel32 nullThreadHandle = new FakeKernel32();
         nullThreadHandle.threadHandle = Pointer.NULL;
         try (WindowsIsolatedProcess.StartedProcess started = WindowsIsolatedProcess.spawn(
-                nullThreadHandle, List.of("java"), work, logFile)) {
+                nullThreadHandle, List.of("java"), Map.of(), work, logFile)) {
             assertThat(nullThreadHandle.closedHandles).containsExactly(LOG_HANDLE_ID, NUL_HANDLE_ID);
             assertThat(started.isAlive()).isTrue();
         }
@@ -225,10 +227,11 @@ class WindowsIsolatedProcessEdgeTest {
         FakeKernel32 kernel = new FakeKernel32();
 
         WindowsIsolatedProcess.StartedProcess started = WindowsIsolatedProcess.spawn(
-                kernel, List.of("java", "-jar", "resident app.jar"), work, logFile);
+                kernel, List.of("java", "-jar", "resident app.jar"), Map.of("b", "2", "A", "1"), work, logFile);
 
         assertThat(kernel.capturedCommandLine).isEqualTo("java -jar \"resident app.jar\"");
         assertThat(kernel.capturedWorkDir).isEqualTo(work.toAbsolutePath().normalize().toString());
+        assertThat(kernel.capturedEnvironment).as("sorted by name without regard to case").containsExactly("A=1", "b=2");
         assertThat(kernel.standardHandles).containsExactly(NUL_HANDLE_ID, LOG_HANDLE_ID, LOG_HANDLE_ID);
         assertThat(kernel.closedHandles).containsExactly(THREAD_HANDLE_ID, LOG_HANDLE_ID, NUL_HANDLE_ID);
 
@@ -280,7 +283,7 @@ class WindowsIsolatedProcessEdgeTest {
         // CloseHandle failure on StartedProcess.close() throws IllegalStateException with IOException cause
         FakeKernel32 closeFailKernel = new FakeKernel32();
         WindowsIsolatedProcess.StartedProcess failingClose = WindowsIsolatedProcess.spawn(
-                closeFailKernel, List.of("java"), work, logFile);
+                closeFailKernel, List.of("java"), Map.of(), work, logFile);
         closeFailKernel.failCloseHandles.add(PROCESS_HANDLE_ID);
         assertThatThrownBy(failingClose::close)
                 .isInstanceOf(IllegalStateException.class)
@@ -291,7 +294,7 @@ class WindowsIsolatedProcessEdgeTest {
     /** Spawns a process where the call must fail; a process it starts after all is closed again. */
     private static void spawnExpectingFailure(List<String> command, Path workingDirectory, Path logFile)
             throws IOException {
-        try (var _ = WindowsIsolatedProcess.spawn(command, workingDirectory, logFile)) {
+        try (var _ = WindowsIsolatedProcess.spawn(command, System.getenv(), workingDirectory, logFile)) {
             throw new AssertionError("spawn started a process instead of failing");
         }
     }
@@ -299,7 +302,7 @@ class WindowsIsolatedProcessEdgeTest {
     /** Spawns through the fake kernel where the call must fail; a process it starts after all is closed again. */
     private static void spawnExpectingFailure(FakeKernel32 kernel, List<String> command, Path workingDirectory,
             Path logFile) throws IOException {
-        try (var _ = WindowsIsolatedProcess.spawn(kernel, command, workingDirectory, logFile)) {
+        try (var _ = WindowsIsolatedProcess.spawn(kernel, command, Map.of(), workingDirectory, logFile)) {
             throw new AssertionError("spawn started a process instead of failing");
         }
     }
@@ -339,6 +342,7 @@ class WindowsIsolatedProcessEdgeTest {
         long attributeList;
         @Nullable String capturedCommandLine;
         @Nullable String capturedWorkDir;
+        List<String> capturedEnvironment = List.of();
         List<Long> standardHandles = List.of();
 
         @Override
@@ -438,8 +442,9 @@ class WindowsIsolatedProcessEdgeTest {
             assertThat(lpProcessAttributes).isNull();
             assertThat(lpThreadAttributes).isNull();
             assertThat(bInheritHandles).as("the handles of the list are inherited").isEqualTo(1);
-            assertThat(dwCreationFlags).as("EXTENDED_STARTUPINFO_PRESENT and CREATE_NO_WINDOW").isEqualTo(0x08080000);
-            assertThat(lpEnvironment).as("the environment of the caller").isNull();
+            assertThat(dwCreationFlags).as("EXTENDED_STARTUPINFO_PRESENT, CREATE_NO_WINDOW and CREATE_UNICODE_ENVIRONMENT")
+                    .isEqualTo(0x08080400);
+            capturedEnvironment = variables(Objects.requireNonNull(lpEnvironment, "the environment of the call"));
             capturedCommandLine = lpCommandLine.getWideString(0);
             capturedWorkDir = lpCurrentDirectory.getWideString(0);
             standardHandles = List.of(handleAt(lpStartupInfo, 0), handleAt(lpStartupInfo, 1), handleAt(lpStartupInfo, 2));
@@ -453,6 +458,17 @@ class WindowsIsolatedProcessEdgeTest {
             lpProcessInformation.setInt(2L * Native.POINTER_SIZE, 4242);
             lpProcessInformation.setInt(2L * Native.POINTER_SIZE + Integer.BYTES, 4243);
             return 1;
+        }
+
+        /** The texts of the block up to the empty one that ends it. */
+        private static List<String> variables(Pointer block) {
+            List<String> variables = new ArrayList<>();
+            long offset = 0;
+            for (String text = block.getWideString(offset); !text.isEmpty(); text = block.getWideString(offset)) {
+                variables.add(text);
+                offset += (text.length() + 1L) * Native.WCHAR_SIZE;
+            }
+            return variables;
         }
 
         /** The pointer at this place from {@code hStdInput} on. */

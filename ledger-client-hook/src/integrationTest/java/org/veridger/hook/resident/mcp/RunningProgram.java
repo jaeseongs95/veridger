@@ -4,7 +4,10 @@ package org.veridger.hook.resident.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -23,6 +26,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.veridger.hook.HookBeans;
 import org.veridger.hookclient.AddressFile;
+import org.veridger.hookclient.ClientEnvironment;
+import org.veridger.hookclient.CommandClient;
+import org.veridger.hookclient.CommandRequest;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
 import org.veridger.hookclient.ResidentAddress;
@@ -53,15 +59,21 @@ final class RunningProgram implements AutoCloseable {
     private final ResidentClient client = new ResidentClient(new Wire(), (int) HANGS.toMillis());
     private final Future<Integer> end;
     private final ResidentAddress address;
+    private final StateFolder state;
 
     private RunningProgram(StateFolder state) throws IOException, InterruptedException {
-        // the home folder of the test (see state) and not the one of this PC, whose keys no test touches
-        Path home = state.directory().resolve("../../..").normalize();
+        this.state = state;
+        Path home = home();
         end = pool.submit(() -> HookBeans.runProgram("start", state.directory().toString(), "build-test",
                 "--ledger.hook.user-home=" + home, "--ledger.hook.key-dir=" + home.resolve("keys")));
         AddressFile file = new AddressFile(state.addressFile());
         Waits.untilOrFail("the address of the program", HANGS, () -> end.isDone() || file.read().isPresent());
         address = file.read().orElseThrow(() -> new AssertionError("the program ended without an address"));
+    }
+
+    /** The home folder of the test (see state) and not the one of this PC, whose keys no test touches. */
+    private Path home() {
+        return state.directory().resolve("../../..").normalize();
     }
 
     /** The state folder of the tests in this home folder. */
@@ -110,6 +122,17 @@ final class RunningProgram implements AutoCloseable {
         List<String> lines = printed.lines().toList();
         return new Agent(URI.create(lines.getFirst().substring("url: ".length())),
                 lines.getLast().substring("header: Authorization: Bearer ".length()));
+    }
+
+    /** What {@code mcp-check} says of this server on its standard error, run as {@code ledger-cli} has it run. */
+    String check(URI server) {
+        ByteArrayOutputStream errors = new ByteArrayOutputStream();
+        CommandRequest request = new CommandRequest(List.of("mcp-check", "--url=" + server), state.directory().toString(), "en", Map.of(),
+                Map.of("ledger.secrets.directory", state.directory().resolve("none").toString()), "");
+        new CommandClient(new ClientEnvironment(home().toString(), null, home().resolve("keys").toString(), Path.of("no-java"),
+                state.directory(), Path.of("no-jar"))).run(request, new PrintStream(OutputStream.nullOutputStream(), true,
+                StandardCharsets.UTF_8), new PrintStream(errors, true, StandardCharsets.UTF_8));
+        return errors.toString(StandardCharsets.UTF_8);
     }
 
     /** A port of the loopback address that nothing listens on. */

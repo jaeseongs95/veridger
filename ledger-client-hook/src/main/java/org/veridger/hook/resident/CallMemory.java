@@ -13,8 +13,8 @@ import lombok.Getter;
  * its share, from the length it declares, before a byte of its body is read, and gives it back when it is answered. The share of
  * a call is {@link #EXPANSION} times its length (the body, the decoded call, what the hook builds from the input and the answer),
  * counted in mebibytes; the budget is three quarters of the largest heap of the program. A call waits while the budget is taken
- * by others; past its wait it is answered as busy. The largest call the wire allows fits in the budget of the heap the launcher
- * gives the program.
+ * by others; past its wait it is answered as busy. The largest call the wire allows fits in the budget of a heap of 512 MiB; in a
+ * smaller one it takes the whole budget.
  */
 final class CallMemory {
 

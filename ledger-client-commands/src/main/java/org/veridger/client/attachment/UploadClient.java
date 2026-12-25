@@ -21,6 +21,7 @@ import org.veridger.client.ClientErrorCode;
 import org.veridger.client.attachment.AttachmentsUploadCommand.BundleSent;
 import org.veridger.client.attachment.AttachmentsUploadCommand.FileSent;
 import org.veridger.client.attachment.Staging.StagedFile;
+import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.UsageException;
 import org.veridger.domain.rule.TransferLimits;
@@ -61,8 +62,12 @@ public class UploadClient {
     private final TransferEndpoint endpoint;
     private final TransferHttp transfer;
 
-    /** Sends {@code file} to the staged {@code uploadId} at {@code urlOption} (or the default local server). */
-    public Outcome send(Path file, String uploadId, String ticket, @Nullable String urlOption) {
+    /**
+     * Sends {@code file} to the staged {@code uploadId} at {@code urlOption} (or the default local server).
+     *
+     * @param output where a notice goes about an interruption whose place the server does not tell
+     */
+    public Outcome send(Path file, String uploadId, String ticket, @Nullable String urlOption, CliOutput output) {
         PreparedFile.Measure local = PreparedFile.measure(file);
         URI base = endpoint.resolve(urlOption);
         UploadStatusPayload status = readStatus(base, uploadId, ticket);
@@ -78,7 +83,7 @@ public class UploadClient {
                     "does not match declared size/sha256 on server; prepare and begin a new upload");
         }
         long sequence = status.sequence() == null ? 0L : status.sequence();
-        return sendAndVerify(base, ticket, file, uploadId, attachmentId, seq, local, received, sequence);
+        return sendAndVerify(base, ticket, file, uploadId, attachmentId, seq, local, received, sequence, output);
     }
 
     /** Checks the staged manifest before sending any data and resumes files at their server offsets. */
@@ -126,7 +131,7 @@ public class UploadClient {
     }
 
     private Outcome sendAndVerify(URI base, String ticket, Path file, String uploadId,
-            String attachmentId, int seq, PreparedFile.Measure local, long offset, long sequence) {
+            String attachmentId, int seq, PreparedFile.Measure local, long offset, long sequence, CliOutput output) {
         Position acknowledged = new Position(offset, sequence);
         try {
             sendChunks(file, local, offset, sequence, (seqNo, received, data) -> {
@@ -140,7 +145,7 @@ public class UploadClient {
                 throw interrupted;
             }
             LOG.debug("Chunk upload interrupted for {}; probing server status.", uploadId, interrupted);
-            return stopped(base, ticket, uploadId, local.size(), interrupted.code().name(), acknowledged);
+            return stopped(base, ticket, uploadId, local.size(), interrupted.code().name(), acknowledged, output);
         }
     }
 
@@ -198,7 +203,7 @@ public class UploadClient {
      * acknowledged chunks in this run, so the position a rerun resumes from is never lost.
      */
     private Outcome stopped(URI base, String ticket, String uploadId, long size, String causeCode,
-            Position acknowledged) {
+            Position acknowledged, CliOutput output) {
         try {
             UploadStatusPayload status = readStatus(base, uploadId, ticket);
             long received = status.received() == null ? 0L : status.received();
@@ -209,8 +214,9 @@ public class UploadClient {
             }
             return new Stopped(causeCode, received, nextSeq);
         } catch (FailureException probeFailed) {
-            LOG.warn("The status of upload {} could not be read after the interruption; it stands where the server last "
-                    + "acknowledged a chunk.", uploadId, probeFailed);
+            LOG.debug("The status of upload {} could not be read.", uploadId, probeFailed);
+            output.warn("The status of upload " + uploadId + " could not be read after the interruption; it stands where the "
+                    + "server last acknowledged a chunk.");
             return new Stopped(causeCode, acknowledged.received, acknowledged.nextSequence);
         }
     }

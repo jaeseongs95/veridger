@@ -14,6 +14,7 @@ import java.security.MessageDigest;
 import java.util.Base64;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import org.veridger.hook.resident.command.SignInAccess;
 import org.veridger.hook.resident.mcp.AgentAccess;
 
 /**
@@ -23,7 +24,12 @@ import org.veridger.hook.resident.mcp.AgentAccess;
  * the first differing byte is ({@link MessageDigest#isEqual}); a failed request says nothing about the secret and is not logged
  * with it.
  *
- * <p>The MCP address of the agents is the one path with another secret: {@link AgentAccess} decides on it.
+ * <p>A page in a browser of this PC can send requests to the loopback address too, and the browser names the page in the header
+ * {@code Origin}. The clients of this program are no browsers, so a request with that header is refused.
+ *
+ * <p>Two paths are not for those clients. The MCP address of the agents has another secret: {@link AgentAccess} decides on it. The
+ * redirect address of a sign-in is for the browser, which knows none: it is open while a sign-in waits, and
+ * {@link SignInAccess} knows it.
  */
 @Component
 final class SecretFilter extends HttpFilter {
@@ -35,9 +41,11 @@ final class SecretFilter extends HttpFilter {
 
     private final byte[] expected;
     private final transient AgentAccess agents;
+    private final transient SignInAccess signIns;
 
-    SecretFilter(ResidentSecret secret, AgentAccess agents) {
+    SecretFilter(ResidentSecret secret, AgentAccess agents, SignInAccess signIns) {
         this.agents = agents;
+        this.signIns = signIns;
         this.expected = ("Basic " + Base64.getEncoder().encodeToString((USER + ":" + secret.value()).getBytes(StandardCharsets.UTF_8)))
                 .getBytes(StandardCharsets.UTF_8);
     }
@@ -54,6 +62,10 @@ final class SecretFilter extends HttpFilter {
             if (agents.admits(request, response)) {
                 chain.doFilter(request, response);
             }
+        } else if (signIns.awaits(request)) {
+            chain.doFilter(request, response);
+        } else if (request.getHeader("Origin") != null) {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         } else if (admits(request.getHeader("Authorization"))) {
             chain.doFilter(request, response);
         } else {

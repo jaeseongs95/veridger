@@ -138,7 +138,7 @@ final class TimingRig implements AutoCloseable {
 
     /** The host call client, with the budget of a host call on the clock of the rig. */
     HookClient hook() {
-        return new HookClient(jar, finder, client, launcher, processes, HookClient.CALL_BUDGET_MILLIS, ticker);
+        return new HookClient(jar, finder, client, launcher, HookClient.CALL_BUDGET_MILLIS, ticker);
     }
 
     /** What the programs that are started from now on do. */

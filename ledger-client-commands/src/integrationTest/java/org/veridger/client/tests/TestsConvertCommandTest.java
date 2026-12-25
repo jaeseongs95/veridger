@@ -26,6 +26,7 @@ import org.veridger.commandline.CliException;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.EnglishMessages;
 import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
@@ -284,18 +285,18 @@ class TestsConvertCommandTest {
 
         for (String operand : List.of(inside.resolve("linked/reports/TEST-outside.xml").toString(),
                 inside.resolve("linked/reports") + "/*.xml")) {
-            assertThatThrownBy(() -> TestFileSet.expand(List.of(operand))).as(operand)
+            assertThatThrownBy(() -> TestFileSet.expand(Calls.silent(), List.of(operand))).as(operand)
                     .isInstanceOfSatisfying(UsageException.class, e -> {
                         assertThat(e.code()).isEqualTo(ClientErrorCode.TESTS_NO_FILES);
                         assertThat(e.getCause()).isInstanceOf(IOException.class);
                     });
         }
-        assertThat(TestFileSet.expand(List.of(inside + "/**/*.xml")))
+        assertThat(TestFileSet.expand(Calls.silent(), List.of(inside + "/**/*.xml")))
                 .containsExactly(inside.resolve("sub/TEST-inside.xml").toAbsolutePath().normalize());
 
         // built as text: Windows refuses to make a Path of a name with a colon at all ('/' separates on every system)
         for (String refused : List.of(tmp + "/CONIN$", tmp + "/report.xml:stream", tmp + "/COM¹.xml", "C:drive-relative.xml")) {
-            assertThatThrownBy(() -> TestFileSet.expand(List.of(refused))).as(refused)
+            assertThatThrownBy(() -> TestFileSet.expand(Calls.silent(), List.of(refused))).as(refused)
                     .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.getCause())
                             .isInstanceOf(InvalidPathException.class));
         }

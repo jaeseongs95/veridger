@@ -17,9 +17,8 @@ import org.veridger.client.attachment.PreparedFile;
 import org.veridger.client.attachment.TestUploadClient;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.CliPaths;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.UsageException;
@@ -46,8 +45,6 @@ public class TestsSyncCommand implements Command {
 
     private final TestUploadClient client;
     private final JsonMapper json;
-    private final CliOutput output;
-    private final CliMessages messages;
 
     @Override
     public ClientCommand name() {
@@ -60,7 +57,7 @@ public class TestsSyncCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (operands.isEmpty() || operands.size() == 1) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -68,22 +65,22 @@ public class TestsSyncCommand implements Command {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         String mode = operands.getFirst();
-        Path file = CliPaths.input(operands.get(1), ErrorCode.INVALID_OPTION_VALUE);
+        Path file = call.input(operands.get(1), ErrorCode.INVALID_OPTION_VALUE);
         if ("plan".equals(mode)) {
             if (arguments.containsOption(STAGING) || arguments.containsOption(URL)) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
-            output.info(json.writeValueAsString(plan(file)));
+            call.output().info(json.writeValueAsString(plan(file, call.messages())));
         } else if ("send".equals(mode)) {
-            TestUploadClient.Staging staging = TestStagingFile.read(CliOptions.required(arguments, STAGING), json);
-            output.info(json.writeValueAsString(client.send(file, staging, CliOptions.valueOrNull(arguments, URL))));
+            TestUploadClient.Staging staging = TestStagingFile.read(call, CliOptions.required(arguments, STAGING), json);
+            call.output().info(json.writeValueAsString(client.send(file, staging, CliOptions.valueOrNull(arguments, URL))));
         } else {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
     }
 
     /** Reads the whole manifest as the server will, so a manifest the server would refuse is refused here first. */
-    private Plan plan(Path file) {
+    private Plan plan(Path file, CliMessages messages) {
         ManifestCounts counts = readManifest(file, messages);
         PreparedFile.Measure measure = PreparedFile.measure(file);
         return new Plan(file.toString(), measure.size(), measure.sha256(), counts.suite, counts.tests, counts.cases,
