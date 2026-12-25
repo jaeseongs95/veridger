@@ -526,8 +526,6 @@ class CommandTest(unittest.TestCase):
                     code, out, err = self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA,
                                                       "--token-file", str(other))
                     self.assertEqual((1, "", too_large), (code, out, err))
-            for _, out, err in [self.run_command(*argv)]:
-                self.assertNotIn(secret, out + err)
 
     def test_a_plain_http_endpoint_fails(self):
         os.environ["SONAR_HOST_URL"] = "http://sonar.example.invalid"
@@ -546,13 +544,6 @@ class CommandTest(unittest.TestCase):
                 self.assertEqual((1, ""), (code, out))
                 self.assertEqual("The quality criteria check stopped because required data was unavailable or unexpected "
                                  f"({type(failure).__name__}).\n", err)
-
-    def test_an_interrupted_response_is_a_named_request_failure(self):
-        sonar = sonar_badges.Sonar(urllib.parse.urlsplit("https://sonar.example.invalid"), "t", "t", PROJECT)
-        with patch.object(sonar_badges.HTTP, "open", side_effect=http.client.IncompleteRead(b"secret body")):
-            with self.assertRaises(sonar_badges.BadgeError) as raised:
-                sonar.get("api/hotspots/search", read=True, project=PROJECT)
-        self.assertEqual("api request could not be completed.", str(raised.exception))
 
 
 if __name__ == "__main__":

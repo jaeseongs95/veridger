@@ -3,46 +3,26 @@
 package org.veridger.files;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClasses;
-import java.nio.file.Path;
-import java.util.Map;
 import java.util.Set;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.CodingScan;
-import org.veridger.testing.ModuleSources;
-import org.veridger.testing.PrincipleRules;
-import org.veridger.testing.SourceRules;
 
-/** The file protection module that the server, the CLI and the hook share: plain JDK code and one native boundary class. */
+/**
+ * The file protection module that the server, the CLI and the hook share: plain JDK code and one native boundary class. The rules
+ * that every module keeps are checked for all of them in {@code ledger-arch-checks}.
+ */
 @VeridgerKind("UNIT")
 class FilesArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.files");
-    private static final Path[] SOURCES = ModuleSources.allJavaRoots();
-    static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(MAIN, ModuleSources.MAIN_JAVA, Map.of()).stream();
-    }
-
-    @ParameterizedTest
-    @MethodSource("principleRules")
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2335")
-    @DisplayName("the principle rules hold in the main code")
-    void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
-        assertThat(rule.problems()).isEmpty();
-    }
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2339")
@@ -88,34 +68,5 @@ class FilesArchitectureTest {
                 .should().dependOnClassesThat().haveNameMatching(pinnedBoundary).check(MAIN);
         classes().that().haveFullyQualifiedName("org.veridger.files.WindowsAccountNames").should().notBePublic().check(MAIN);
         classes().that().haveFullyQualifiedName("org.veridger.files.WindowsPinnedDirectory").should().notBePublic().check(MAIN);
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2332")
-    @DisplayName("no mutable static state")
-    void noMutableStatics() {
-        fields().that().areStatic().should().beFinal().check(MAIN);
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2337")
-    @DisplayName("ARC-033 no operating system detection in the main code and the code of every test suite")
-    void noOperatingSystemDetection() {
-        ArchitectureRules.noOperatingSystemDetection().check(MAIN);
-        assertThat(SourceRules.operatingSystemDetection(SOURCES)).isEmpty();
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2333")
-    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch, in the main code and the code of every test suite")
-    void catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of(), null, SOURCES)).isEmpty();
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2330")
-    @DisplayName("ARC-037 string rules: literal first in equals, no == on strings")
-    void stringRules() {
-        assertThat(CodingScan.stringProblems(SOURCES)).isEmpty();
     }
 }

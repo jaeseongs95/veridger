@@ -5,7 +5,6 @@ package org.veridger.hook;
 import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 
@@ -15,24 +14,16 @@ import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import java.nio.file.Path;
-import java.util.Set;
 import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.CodingScan;
-import org.veridger.testing.SourceRules;
-import org.veridger.testing.TestSources;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.testing.PrincipleRules;
-import java.util.Map;
-import java.util.stream.Stream;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * HK-018 (code side): no reflection, web or data access in any hook class; the network only in the {@code resident} package;
  * ProcessBuilder/Process only in SystemHookAutostart; the process (System) only in Main.
+ * The rules that every module keeps are checked for all of them in {@code ledger-arch-checks}.
  */
 @VeridgerKind("UNIT")
 class ArchitectureTest {
@@ -41,20 +32,6 @@ class ArchitectureTest {
     private static final String AUTOSTART_BOUNDARY = "org.veridger.hook.install.SystemHookAutostart";
 
     private static final JavaClasses hook = ArchitectureRules.productionClasses("org.veridger.hook");
-
-    /** Principle rule allow list for this module (key to reason). The hook module allows nothing. */
-    private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of();
-
-    static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(hook, Path.of("src", "main", "java"), PRINCIPLE_ALLOWED).stream();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2940")
-    @ParameterizedTest
-    @MethodSource("principleRules")
-    void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
-        assertThat(rule.problems()).isEmpty();
-    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1964")
     @Test
@@ -121,37 +98,6 @@ class ArchitectureTest {
                 .should().accessField(System.class, "out")
                 .orShould().accessField(System.class, "err")
                 .check(hook);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1974")
-    @Test
-    @DisplayName("ARC-033 no operating system detection in main and test code")
-    void noOperatingSystemDetection() {
-        ArchitectureRules.noOperatingSystemDetection().check(hook);
-        ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(hook);
-        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots()))
-                .isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1976")
-    @Test
-    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch")
-    void arc036_catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of(), null, TestSources.mainAndTestJavaRoots())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1971")
-    @Test
-    @DisplayName("ARC-037 string rules: literal first in equals, no == on strings")
-    void arc037_stringRules() {
-        assertThat(CodingScan.stringProblems(TestSources.mainAndTestJavaRoots())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1967")
-    @Test
-    @DisplayName("HK-018 no mutable static state")
-    void noMutableStatics() {
-        fields().that().areStatic().should().beFinal().check(hook);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6797")

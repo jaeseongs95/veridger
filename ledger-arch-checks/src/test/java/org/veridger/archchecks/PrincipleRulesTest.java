@@ -8,9 +8,12 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,6 +22,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.PrincipleRules;
+import org.veridger.testing.SourceRules;
 
 /**
  * The rules that hold in the main code of every module, whatever the module does. They are applied here once, to every module that
@@ -36,12 +40,35 @@ class PrincipleRulesTest {
                             + "Optional<NamingStrategy>; an override cannot change the type of a parameter"),
             PrincipleRules.NO_EMBEDDED_PROFILE, Map.of("PrincipleRules.java", "the rule itself names the text that it looks for"));
 
-    static Stream<PrincipleRules.Rule> principleRules() throws IOException {
+    /** The main sources of every module that has some. */
+    private static List<Path> mainSources() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
         List<Path> mainSources = SqlRulesTest.parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts"))).stream()
                 .map(module -> root.resolve(module).resolve("src/main/java")).filter(Files::isDirectory).toList();
         assertThat(mainSources).as("the modules with main code").contains(root.resolve("ledger-test-adapter/src/main/java"));
-        return PrincipleRules.all(ALL_MAIN, mainSources, ALLOWED).stream();
+        return mainSources;
+    }
+
+    static Stream<PrincipleRules.Rule> principleRules() throws IOException {
+        return PrincipleRules.all(ALL_MAIN, mainSources(), ALLOWED).stream();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7901")
+    @Test
+    @DisplayName("the rules read the compiled class of every main source file, so a module that is missing in the dependencies of this module is found")
+    void theClassesOfEveryModuleAreRead() throws IOException {
+        List<String> unread = new ArrayList<>();
+        for (Path sources : mainSources()) {
+            for (Path file : SourceRules.javaFiles(sources)) {
+                String type = file.getFileName().toString().replace(".java", "");
+                String packageName = StreamSupport.stream(sources.relativize(file.getParent()).spliterator(), false)
+                        .map(Path::toString).collect(Collectors.joining("."));
+                if (!"package-info".equals(type) && !ALL_MAIN.contain(packageName + "." + type)) {
+                    unread.add(file.toString());
+                }
+            }
+        }
+        assertThat(unread).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7890")

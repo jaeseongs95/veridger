@@ -262,42 +262,50 @@ class SqlRulesTest {
         assertThat(problems).isEmpty();
     }
 
-    /** The boundaries that may catch a broad type; each names its reason at the catch. The names from OpenCli on are code of the tests. */
-    private static final Set<String> BROAD_BOUNDARIES = Set.of("BoundedStreamableServerTransportProvider.java", "HostUpdateApplyService.java",
-            "InstallWorkflow.java", "McpCheckCommand.java", "SystemHostCommands.java", "ToolResults.java", "UpdateService.java",
-            "OpenCli.java", "PackagedProductSystemTest.java", "ProgramStart.java", "SharedInstallation.java", "TestDatabase.java",
-            "TestDatabases.java");
+    /** The files of each module that may catch a broad type, tests and fixtures included; each names its reason at the catch. */
+    private static final Map<String, Set<String>> BROAD_BOUNDARIES = Map.of(
+            "ledger-admin-web", Set.of("UpdateService.java"),
+            "ledger-client-commands", Set.of("McpCheckCommand.java"),
+            "ledger-command-line", Set.of("OpenCli.java", "ProgramStart.java"),
+            "ledger-database", Set.of("TestDatabase.java"),
+            "ledger-mcp-server", Set.of("BoundedStreamableServerTransportProvider.java", "ToolResults.java"),
+            "ledger-server-tool", Set.of("HostUpdateApplyService.java", "InstallWorkflow.java", "SystemHostCommands.java"),
+            "ledger-system-test", Set.of("PackagedProductSystemTest.java", "SharedInstallation.java"),
+            "ledger-test-platform", Set.of("TestDatabases.java"));
 
     /**
-     * What the code of the tests may do besides: the classes that speak JDBC themselves, as the driver boundary of the product does,
-     * and the process whose closed input is no failure, because its exit code is what the test judges.
+     * What the code of the tests of a module may do besides: the classes that speak JDBC themselves, as the driver boundary of the
+     * product does, and the process whose closed input is no failure, because its exit code is what the test judges.
      */
-    private static final List<String> ACCEPTED_IN_TESTS = List.of("OwnerDatabase.java: catches SQLException",
-            "TestDatabase.java: catches SQLException", "TestDatabases.java: catches SQLException",
-            "TestLedgerDatabase.java: catches SQLException", "JavaProcess.java: empty catch block");
+    private static final Map<String, Set<String>> ACCEPTED_IN_TESTS = Map.of(
+            "ledger-database", Set.of("TestDatabase.java: catches SQLException"),
+            "ledger-server-tool", Set.of("TestLedgerDatabase.java: catches SQLException"),
+            "ledger-system-test", Set.of("OwnerDatabase.java: catches SQLException", "JavaProcess.java: empty catch block"),
+            "ledger-test-platform", Set.of("TestDatabases.java: catches SQLException"));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1704")
     @Test
     @DisplayName("Every source set of every module in settings.gradle.kts, the main code and the tests, passes the shared CodingScan string and catch rules")
     void theSourcesOfEveryModulePassCodingScan() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
-        List<Path> roots = new ArrayList<>();
+        List<String> problems = new ArrayList<>();
         for (String module : parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts")))) {
-            List<Path> found = javaRoots(root.resolve(module));
-            assertThat(found).as("the Java sources of %s", module).isNotEmpty();
-            roots.addAll(found);
+            Path[] sources = javaRoots(root.resolve(module));
+            assertThat(sources).as("the Java sources of %s", module).isNotEmpty();
+            Set<String> accepted = ACCEPTED_IN_TESTS.getOrDefault(module, Set.of());
+            // the one driver boundary of the product is a package of the database module
+            String driverBoundary = "ledger-database".equals(module) ? "driver" : null;
+            CodingScan.catchProblems(BROAD_BOUNDARIES.getOrDefault(module, Set.of()), driverBoundary, sources).stream()
+                    .filter(problem -> accepted.stream().noneMatch(problem::contains)).forEach(problems::add);
+            problems.addAll(CodingScan.stringProblems(sources));
         }
-        Path[] sources = roots.toArray(Path[]::new);
-
-        assertThat(CodingScan.catchProblems(BROAD_BOUNDARIES, "driver", sources))
-                .filteredOn(problem -> ACCEPTED_IN_TESTS.stream().noneMatch(problem::contains)).isEmpty();
-        assertThat(CodingScan.stringProblems(sources)).isEmpty();
+        assertThat(problems).isEmpty();
     }
 
     /** {@code src/<source set>/java} of every source set of the module. */
-    private static List<Path> javaRoots(Path module) throws IOException {
+    private static Path[] javaRoots(Path module) throws IOException {
         try (Stream<Path> sourceSets = Files.list(module.resolve("src"))) {
-            return sourceSets.map(sourceSet -> sourceSet.resolve("java")).filter(Files::isDirectory).sorted().toList();
+            return sourceSets.map(sourceSet -> sourceSet.resolve("java")).filter(Files::isDirectory).sorted().toArray(Path[]::new);
         }
     }
 

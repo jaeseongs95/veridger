@@ -4,48 +4,24 @@ package org.veridger.hookclient;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
-import java.nio.file.Path;
-import java.util.Map;
-import java.util.Set;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.CodingScan;
-import org.veridger.testing.PrincipleRules;
-import org.veridger.testing.SourceRules;
-import org.veridger.testing.TestSources;
 
 /**
  * The light client that a host starts for every tool call uses {@code java.base}, the file protection of {@code ledger-files}
  * and, in its Windows process boundary only, JNA. It uses nothing else: no Spring, no Jackson, no logging library, no module of
  * the JDK beyond {@code java.base} (the loaded classes of a real call are checked by the process test of the hook module).
+ * The rules that every module keeps are checked for all of them in {@code ledger-arch-checks}.
  */
 @VeridgerKind("UNIT")
 class ArchitectureTest {
 
     private static final JavaClasses classes = ArchitectureRules.productionClasses("org.veridger.hookclient");
-
-    /** Principle rule allow list for this module (key to reason): nothing. */
-    private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of();
-
-    static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(classes, Path.of("src", "main", "java"), PRINCIPLE_ALLOWED).stream();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2947")
-    @ParameterizedTest
-    @MethodSource("principleRules")
-    void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
-        assertThat(rule.problems()).isEmpty();
-    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2371")
     @Test
@@ -116,30 +92,5 @@ class ArchitectureTest {
     @DisplayName("the limits of the standard input, the request and the answer of a hook call are declared in Wire and nowhere else")
     void limitsOnlyInWire() {
         fields().that().haveNameMatching("MAX_(STDIN|REQUEST|ANSWER).*").should().beDeclaredIn(Wire.class).check(classes);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2370")
-    @Test
-    @DisplayName("ARC-033 no operating system detection in main and test code; the kind of the file system and the permissions of a file are asked and made in ledger-files only")
-    void noOperatingSystemDetection() {
-        ArchitectureRules.noOperatingSystemDetection().check(classes);
-        ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(classes);
-        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots()))
-                .isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2366")
-    @Test
-    @DisplayName("ARC-036 catch rules: no empty catch and no broad catch, the native boundary included")
-    void catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of(), null, TestSources.mainAndTestJavaRoots())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2362")
-    @Test
-    @DisplayName("ARC-037 string rules: literal first in equals, no == on strings")
-    void stringRules() {
-        assertThat(CodingScan.stringProblems(TestSources.mainAndTestJavaRoots()))
-                .isEmpty();
     }
 }
