@@ -29,6 +29,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.reauth.StepUpReauthResolver;
 import org.veridger.admin.support.AdminRoutes;
 import org.veridger.admin.support.AdminRoutes.Route;
@@ -37,6 +38,7 @@ import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.application.admin.StepUpState;
+import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ErrorCode;
@@ -72,6 +74,9 @@ class ApiWithTheAdminTokenTest {
 
     @Autowired
     private StepUpReauthResolver stepUps;
+
+    @Autowired
+    private LedgerAdminProperties settings;
 
     /** Sends a request through the security chain; {@code handler} gets it when the chain lets it through. */
     private MockHttpServletResponse send(MockHttpServletRequestBuilder request, Consumer<HttpServletRequest> handler)
@@ -146,6 +151,34 @@ class ApiWithTheAdminTokenTest {
     }
 
     @Test
+    @DisplayName("the three routes below /api that take a rule document accept the largest one, also when every character of it is two bytes in JSON, and refuse a larger body with 413; every other route that reads a body keeps the configured limit")
+    void onlyTheDocumentRoutesTakeALargeBody() throws Exception {
+        long configured = settings.maxRequestSize().toBytes();
+        String document = "{\"noSuchField\": \"" + "\\n".repeat(WorkRuleDraftService.MAX_IMPORT_BYTES) + "\"}";
+        String tooLarge = " ".repeat(Math.toIntExact(configured + 2L * WorkRuleDraftService.MAX_IMPORT_BYTES + 1));
+        List<String> large = new ArrayList<>();
+
+        for (Route route : AdminRoutes.all(mapping)) {
+            if (route.ofTheApi() && route.readsFields()) {
+                int answered = statusOf(route, document);
+                if (answered != 413) {
+                    large.add(route.toString());
+                    assertThat(answered).as("%s read the whole body", route).isEqualTo(400);
+                }
+                assertThat(statusOf(route, tooLarge)).as("%s above its limit", route).isEqualTo(413);
+            }
+        }
+
+        assertThat(large).containsExactlyInAnyOrder("POST /api/rule-sets/{setCode}/imports",
+                "POST /api/rule-sets/{setCode}/imports/preview", "POST /api/projects/{projectId}/rules/export/check");
+    }
+
+    private int statusOf(Route route, String body) throws Exception {
+        return mvc.perform(bearer(route, AdminTestSettings.TOKEN).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andReturn().getResponse().getStatus();
+    }
+
+    @Test
     @DisplayName("a refused value is named as the request names it and not as the ledger does: in another spelling (nameKo), under another name (id of a project) and inside an object (attributes.atrb01); a field that the caller made up is repeated as written")
     void aRefusedFieldHasTheNameOfTheRequest() throws Exception {
         assertThat(refusedField("/api/codes", "{\"group\": \"PROJECT_KIND\", \"code\": \"named\"}")).isEqualTo("nameKo");
@@ -156,6 +189,8 @@ class ApiWithTheAdminTokenTest {
                 .isEqualTo("id");
         assertThat(refusedField("/api/projects", "{\"id\": \"named\", \"code\": \"NAMED\"}")).isEqualTo("title");
         assertThat(refusedField("/api/projects", "{\"project_id\": \"named\"}")).isEqualTo("project_id");
+        assertThat(refusedField("/api/grants", """
+                {"author": "claude:named", "project": "not an id", "scopes": ["read"]}""")).isEqualTo("project");
     }
 
     /** The first field that the answer to a refused addition names; its sentence starts with the same name. */

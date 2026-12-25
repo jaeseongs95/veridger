@@ -70,10 +70,10 @@ public abstract class BoundedBodyFilter extends OncePerRequestFilter {
     }
 
     /**
-     * The limit of the current request: the configured one unless a server raises it. It is asked only for a body that declares no
+     * The limit of {@code request}: the configured one unless a server raises it. It is asked only for a body that declares no
      * length or a length above the configured limit, and must be between the configured limit and {@link RequestBodyLimit#MAX_BYTES}.
      */
-    protected long limit() {
+    protected long limit(HttpServletRequest request) {
         return maxBytes;
     }
 
@@ -100,7 +100,7 @@ public abstract class BoundedBodyFilter extends OncePerRequestFilter {
             return;
         }
         long declared = request.getContentLengthLong();
-        if (declared > maxBytes && declared > checkedLimit()) {
+        if (declared > maxBytes && declared > checkedLimit(request)) {
             errors.resolveException(request, response, null, tooLarge());
             return;
         }
@@ -108,7 +108,7 @@ public abstract class BoundedBodyFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        long limit = checkedLimit();
+        long limit = checkedLimit(request);
         byte[] body = request.getInputStream().readNBytes(Math.toIntExact(limit + 1));
         if (body.length > limit) {
             errors.resolveException(request, response, null, tooLarge());
@@ -131,8 +131,8 @@ public abstract class BoundedBodyFilter extends OncePerRequestFilter {
         chain.doFilter(new BufferedBodyRequest(request, body, charset, form), response);
     }
 
-    private long checkedLimit() {
-        long limit = limit();
+    private long checkedLimit(HttpServletRequest request) {
+        long limit = limit(request);
         if (limit < maxBytes || limit > RequestBodyLimit.MAX_BYTES) {
             throw new IllegalStateException("the limit of a request must be between " + maxBytes + "B and "
                     + RequestBodyLimit.MAX_BYTES + "B, not " + limit + "B");
