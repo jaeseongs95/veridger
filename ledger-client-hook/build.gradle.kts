@@ -101,6 +101,10 @@ dependencies {
     add("hookClientJar", project(mapOf("path" to ":ledger-hook-client", "configuration" to "hookClientJar")))
 }
 
+// The jar of the resident program for ledger-cli.jar, which carries the same file: the two then have the same build (ResidentJar).
+val residentJar = configurations.consumable("residentJar")
+artifacts.add(residentJar.name, tasks.bootJar)
+
 // Plugin directories for the three hosts: manifests and README of clients/<client> plus lib/<both jars>.
 // build/client-plugins/<client> is what the installation copies to the host's plugin location.
 val stagedClients = listOf("claude", "codex", "antigravity")

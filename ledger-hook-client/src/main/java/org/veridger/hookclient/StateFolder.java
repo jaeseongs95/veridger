@@ -58,6 +58,14 @@ public record StateFolder(Path directory) {
         }
     }
 
+    /**
+     * The folder of the program that {@code ledger-cli} starts for its commands while the program of this folder is of a release
+     * that takes none (before 18.1.0). It goes with those releases in 19.0.0.
+     */
+    StateFolder ofCommands() {
+        return new StateFolder(directory.resolveSibling(directory.getFileName() + "-commands"));
+    }
+
     /** The address file: where the program is and the secret that calls it ({@link AddressFile}). */
     public Path addressFile() {
         return directory.resolve("address");

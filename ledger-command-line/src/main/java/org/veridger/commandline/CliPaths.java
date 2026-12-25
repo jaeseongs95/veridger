@@ -38,22 +38,4 @@ public final class CliPaths {
             throw new UsageException(code, refused, raw);
         }
     }
-
-    /**
-     * A file that the command reads: {@link #given}, and every folder above it an existing plain folder, never a symbolic link or
-     * a reparse point ({@link PathGuards#requirePlainDirectories}). The file itself is opened without following links by its
-     * reader.
-     */
-    public static Path input(String raw, ErrorKey code) {
-        Path path = given(raw, code);
-        Path parent = path.getParent();
-        if (parent != null) {
-            try {
-                PathGuards.requirePlainDirectories(parent, true);
-            } catch (IOException refused) {
-                throw new UsageException(code, refused, raw);
-            }
-        }
-        return path;
-    }
 }

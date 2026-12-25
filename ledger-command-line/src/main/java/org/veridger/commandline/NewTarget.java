@@ -22,8 +22,8 @@ public final class NewTarget {
      *
      * @throws UsageException when the target cannot be written there ({@code TESTS_OUT_INVALID})
      */
-    public static Path checked(String raw) {
-        Path target = CliPaths.given(raw, ErrorCode.TESTS_OUT_INVALID);
+    public static Path checked(CommandCall call, String raw) {
+        Path target = call.path(raw, ErrorCode.TESTS_OUT_INVALID);
         Path parent = target.getParent();
         if (parent == null) {
             throw new UsageException(ErrorCode.TESTS_OUT_INVALID, raw);

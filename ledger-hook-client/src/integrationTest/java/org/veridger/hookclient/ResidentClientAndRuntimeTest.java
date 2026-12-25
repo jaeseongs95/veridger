@@ -303,7 +303,7 @@ class ResidentClientAndRuntimeTest {
                 processes, addressFile, ResidentLauncher.GONE_WAIT_MILLIS, ticker, _ -> {
                     throw new AssertionError("the hook client started a resident program while one answers");
                 });
-        HookClient hookClient = new HookClient(jar, finder, client, launcher, processes, HookClient.CALL_BUDGET_MILLIS, ticker);
+        HookClient hookClient = new HookClient(jar, finder, client, launcher, HookClient.CALL_BUDGET_MILLIS, ticker);
 
         ClientCommand command = new ClientCommand(hookClient, 1024, ticker::nanoTime);
         ByteArrayOutputStream stdout = new ByteArrayOutputStream();

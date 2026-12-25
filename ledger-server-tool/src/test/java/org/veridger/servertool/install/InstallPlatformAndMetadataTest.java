@@ -41,6 +41,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.commandline.testing.SwappedFile;
 import org.veridger.files.FileKind;
@@ -777,7 +778,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(ServerCommand.INSTALL.usesDatabase()).isFalse();
         assertThat(command.options()).containsAll(InstallOptions.NAMES);
 
-        assertThatThrownBy(() -> command.run(List.of("unexpected"), new DefaultApplicationArguments("install", "unexpected")))
+        assertThatThrownBy(() -> command.run(List.of("unexpected"), new DefaultApplicationArguments("install", "unexpected"), Calls.silent()))
                 .isInstanceOf(UsageException.class)
                 .extracting(ex -> ((UsageException) ex).code())
                 .isEqualTo(ErrorCode.TOO_MANY_ARGUMENTS);

@@ -71,7 +71,7 @@ class HookClientCallBudgetTest {
     }
 
     private static HookClient hook(TimingRig rig) {
-        return new HookClient(rig.jar, rig.finder, rig.client, rig.launcher, rig.processes, 1_500, rig.ticker);
+        return new HookClient(rig.jar, rig.finder, rig.client, rig.launcher, 1_500, rig.ticker);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1409")

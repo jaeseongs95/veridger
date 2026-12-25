@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import org.veridger.hookclient.AddressFile;
+import org.veridger.hookclient.ResidentAddress;
+import org.veridger.hookclient.StateFolder;
+import org.veridger.testing.ChildEnvironment;
+
+/**
+ * The built {@code ledger-cli.jar} on a PC of its own: the home folder and the key folder are in the folder of the test, so the
+ * resident program that the first command starts is the test's own.
+ *
+ * @param folder the folder that the commands are started in
+ */
+record InstalledCli(Path home, Path keys, Path folder) {
+
+    private static final Path CLI = Path.of(System.getProperty("ledger.test.cli-jar"));
+    private static final Path HOOK = Path.of(System.getProperty("ledger.test.hook-jar"));
+
+    /** What a command wrote and how it ended. */
+    record Run(int exit, List<String> out, List<String> err) {
+    }
+
+    static InstalledCli in(Path directory) throws IOException {
+        return new InstalledCli(Files.createDirectories(directory.resolve("home")), Files.createDirectories(directory.resolve("keys")),
+                Files.createDirectories(directory.resolve("작업 폴더")));
+    }
+
+    /** Runs a command to its end. */
+    Run run(Map<String, String> variables, String... arguments) throws IOException, InterruptedException {
+        return run(CLI, variables, arguments);
+    }
+
+    /** The word of the light client of the hook, whose plugin holds the same resident program. */
+    Run hook(String word) throws IOException, InterruptedException {
+        return run(HOOK, Map.of(), word);
+    }
+
+    private Run run(Path jar, Map<String, String> variables, String... arguments) throws IOException, InterruptedException {
+        Path out = Files.createTempFile(home, "out", ".txt");
+        Path err = Files.createTempFile(home, "err", ".txt");
+        Process process = builder(jar, variables, arguments).redirectOutput(out.toFile()).redirectError(err.toFile()).start();
+        process.getOutputStream().close();
+        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the command ends").isTrue();
+        return new Run(process.exitValue(), Files.readAllLines(out), Files.readAllLines(err));
+    }
+
+    /** The process of a command of {@code ledger-cli}, which speaks Korean. */
+    ProcessBuilder builder(Map<String, String> variables, String... arguments) {
+        return builder(CLI, variables, arguments);
+    }
+
+    private ProcessBuilder builder(Path jar, Map<String, String> variables, String... arguments) {
+        List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Duser.home=" + home, "-Duser.language=ko", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
+                "-Dledger.secrets.home=" + home.resolve("no-installation"), "-jar", jar.toString()));
+        command.addAll(List.of(arguments));
+        ProcessBuilder builder = new ProcessBuilder(command).directory(folder.toFile());
+        ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
+        ChildEnvironment.put(builder.environment(), "LEDGER_HOOK_KEY_DIR", keys.toString());
+        ChildEnvironment.putAll(builder.environment(), variables);
+        return builder;
+    }
+
+    private StateFolder state() {
+        return StateFolder.locate(home.toString(), keys.toString());
+    }
+
+    /** The resident program that runs. */
+    ResidentAddress program() throws IOException {
+        return new AddressFile(state().addressFile()).read().orElseThrow(() -> new AssertionError("no resident program runs"));
+    }
+
+    String logOfTheProgram() throws IOException {
+        return Files.readString(state().logFile(), StandardCharsets.UTF_8);
+    }
+
+    /** Ends the resident program. */
+    void endTheProgram() throws IOException, InterruptedException {
+        assertThat(hook("stop").exit()).as("the resident program ends").isZero();
+    }
+}

@@ -20,7 +20,9 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.ErrorCode;
+import org.veridger.commandline.NewTarget;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.testing.DirectoryLinks;
 
 /** The operands of the {@code tests-} commands are held to the rules of a path as a whole, the part with wildcards included. */
@@ -36,7 +38,7 @@ class TestFileSetTest {
             "foo/CON:*.xml", "foo/NUL .*.xml", "foo/*/NUL"})
     @DisplayName("a glob with a drive-relative, network, device or stream form anywhere in it is refused, not taken for a glob without a match")
     void refusesUnsafeGlobs(String glob) {
-        assertThatThrownBy(() -> TestFileSet.expand(List.of(glob))).isInstanceOfSatisfying(UsageException.class, refused -> {
+        assertThatThrownBy(() -> TestFileSet.expand(Calls.silent(), List.of(glob))).isInstanceOfSatisfying(UsageException.class, refused -> {
             assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_NO_FILES);
             assertThat(refused.arguments()).containsExactly(glob);
             assertThat(refused.getCause()).isInstanceOf(InvalidPathException.class);
@@ -54,7 +56,7 @@ class TestFileSetTest {
         DirectoryLinks.createDirectoryLink(work.resolve("link"), outside);
 
         for (String operand : List.of(work + "/link/../*.xml", work + "/link/../sibling.xml")) {
-            assertThatThrownBy(() -> TestFileSet.expand(List.of(operand))).as(operand)
+            assertThatThrownBy(() -> TestFileSet.expand(Calls.silent(), List.of(operand))).as(operand)
                     .isInstanceOfSatisfying(UsageException.class, refused -> {
                         assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_NO_FILES);
                         assertThat(refused.arguments()).containsExactly(operand);
@@ -62,12 +64,12 @@ class TestFileSetTest {
                     });
         }
         String behindTheLink = work + "/link/*.xml";
-        assertThatThrownBy(() -> TestFileSet.expand(List.of(behindTheLink)))
+        assertThatThrownBy(() -> TestFileSet.expand(Calls.silent(), List.of(behindTheLink)))
                 .isInstanceOfSatisfying(UsageException.class, refused -> {
                     assertThat(refused.arguments()).containsExactly(behindTheLink);
                     assertThat(refused.getCause()).isInstanceOf(IOException.class);
                 });
-        assertThat(TestFileSet.expand(List.of(work + "/../work/*.xml"))).containsExactly(work.resolve("sibling.xml"));
+        assertThat(TestFileSet.expand(Calls.silent(), List.of(work + "/../work/*.xml"))).containsExactly(work.resolve("sibling.xml"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7682")
@@ -77,7 +79,7 @@ class TestFileSetTest {
         Path outside = Files.createDirectories(tmp.resolve("outside/inner"));
         DirectoryLinks.createDirectoryLink(tmp.resolve("link"), outside);
 
-        assertThatThrownBy(() -> TestsConvertCommand.target(tmp + "/link/../out.ndjson"))
+        assertThatThrownBy(() -> NewTarget.checked(Calls.silent(), tmp + "/link/../out.ndjson"))
                 .isInstanceOfSatisfying(UsageException.class,
                         refused -> assertThat(refused.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
     }
@@ -88,7 +90,7 @@ class TestFileSetTest {
     void aGlobAtTheRootSearchesTheRoot() {
         Path fileSystemRoot = tmp.toAbsolutePath().getRoot();
         String nothing = fileSystemRoot.toString().replace('\\', '/') + "veridger-no-such-file-*.xml";
-        assertThatThrownBy(() -> TestFileSet.expand(List.of(nothing))).isInstanceOfSatisfying(UsageException.class, refused -> {
+        assertThatThrownBy(() -> TestFileSet.expand(Calls.silent(), List.of(nothing))).isInstanceOfSatisfying(UsageException.class, refused -> {
             assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_NO_FILES);
             assertThat(refused.getCause()).as("the folder is read, and holds no such file").isNull();
         });

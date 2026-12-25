@@ -4,6 +4,7 @@ package org.veridger.hook.resident.mcp;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import lombok.RequiredArgsConstructor;
@@ -59,6 +60,11 @@ public final class ServerConnections {
     /** The connection, or empty if this PC has none. */
     Optional<ServerConnection> current() {
         return Optional.ofNullable(current);
+    }
+
+    /** The token of the connection when it is one with exactly this MCP address. */
+    public Optional<String> tokenOf(URI server) {
+        return current().filter(connection -> Objects.equals(connection.server(), server)).map(ServerConnection::token);
     }
 
     /**

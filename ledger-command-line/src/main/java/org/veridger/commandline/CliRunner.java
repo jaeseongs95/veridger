@@ -9,7 +9,6 @@ import java.util.Optional;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 import org.veridger.domain.rule.Deprecations;
 
@@ -24,7 +23,7 @@ import org.veridger.domain.rule.Deprecations;
  * deprecated it, the major version that removes it and its replacement.
  */
 @Component
-public class CliRunner implements ApplicationRunner {
+public class CliRunner {
 
     /**
      * The two options of Spring Boot itself that have no dot ({@code --debug}, {@code --trace}); see
@@ -33,8 +32,6 @@ public class CliRunner implements ApplicationRunner {
     private static final Set<String> BOOT_FLAGS = Set.of("debug", "trace");
 
     private final Map<String, Command> commands = new HashMap<>();
-    private final CliOutput output;
-    private final CliMessages messages;
     private final Deprecations deprecations;
 
     /**
@@ -42,14 +39,12 @@ public class CliRunner implements ApplicationRunner {
      * are of needs its command: one that has none stops the start and names the command.
      */
     @Autowired
-    CliRunner(List<Command> available, CliOutput output, CliMessages messages) {
-        this(available, output, messages, Deprecations.PRODUCT);
+    CliRunner(List<Command> available) {
+        this(available, Deprecations.PRODUCT);
     }
 
     /** The same with another list of deprecations than the one of this release (the tests of the warning). */
-    CliRunner(List<Command> available, CliOutput output, CliMessages messages, Deprecations deprecations) {
-        this.output = output;
-        this.messages = messages;
+    CliRunner(List<Command> available, Deprecations deprecations) {
         this.deprecations = deprecations;
         for (Command command : available) {
             commands.put(command.name().cliName(), command);
@@ -65,13 +60,13 @@ public class CliRunner implements ApplicationRunner {
         }
     }
 
-    @Override
-    public void run(ApplicationArguments arguments) {
+    /** Runs the command that this command line names, for the program that the call is of. */
+    public void run(ApplicationArguments arguments, CommandCall call) {
         refuseSecrets(arguments);
         String word = commandWord(arguments).orElseThrow(() -> new UsageException(ErrorCode.MISSING_COMMAND));
         Command target = Optional.ofNullable(commands.get(word))
                 .orElseThrow(() -> new UsageException(ErrorCode.UNKNOWN_COMMAND));
-        dispatch(target, arguments, output, messages, deprecations);
+        dispatch(target, arguments, call, deprecations);
     }
 
     /** The word of the command line that names the command, if there is one: the first one that is no option. */
@@ -83,8 +78,7 @@ public class CliRunner implements ApplicationRunner {
      * Runs the command that the first operand named: refuses an option it does not declare, warns of what is deprecated, and
      * hands it the operands after its name. The runner and {@link StandaloneCommand} share it.
      */
-    static void dispatch(Command target, ApplicationArguments arguments, CliOutput output, CliMessages messages,
-            Deprecations deprecations) {
+    static void dispatch(Command target, ApplicationArguments arguments, CommandCall call, Deprecations deprecations) {
         List<String> operands = arguments.getNonOptionArgs();
         CommandName command = target.name();
         try {
@@ -93,8 +87,8 @@ public class CliRunner implements ApplicationRunner {
                     throw new UsageException(ErrorCode.UNKNOWN_OPTION);
                 }
             }
-            warnDeprecated(command, arguments, output, messages, deprecations);
-            target.run(operands.subList(1, operands.size()), arguments);
+            warnDeprecated(command, arguments, call, deprecations);
+            target.run(operands.subList(1, operands.size()), arguments, call);
         } catch (UsageException refusal) {
             // from here on the command is known: the report shows its usage line only (no word and an unknown word, above,
             // are the only refusals without a command: there the user has to choose one, so the whole list is shown)
@@ -103,8 +97,10 @@ public class CliRunner implements ApplicationRunner {
     }
 
     /** A warning for the command and for each of its options (in the order of their names) that is deprecated. */
-    private static void warnDeprecated(CommandName command, ApplicationArguments arguments, CliOutput output,
-            CliMessages messages, Deprecations deprecations) {
+    private static void warnDeprecated(CommandName command, ApplicationArguments arguments, CommandCall call,
+            Deprecations deprecations) {
+        CliOutput output = call.output();
+        CliMessages messages = call.messages();
         String name = command.cliName();
         deprecations.cliCommand(name).ifPresent(deprecated -> output.warn(messages.get("deprecated.cli-command", name,
                 deprecated.since(), Integer.toString(deprecated.removedIn()), deprecated.replacement())));

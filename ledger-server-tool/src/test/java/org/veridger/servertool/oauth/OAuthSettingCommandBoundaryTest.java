@@ -20,6 +20,7 @@ import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.domain.model.OAuthSetting;
 import org.veridger.domain.rule.OAuthOperationalState;
@@ -81,7 +82,7 @@ class OAuthSettingCommandBoundaryTest {
 
         // 1. Default all-null setting
         when(settingService.readStored()).thenReturn(OAuthSetting.defaults());
-        command.run(List.of(), new DefaultApplicationArguments());
+        command.run(List.of(), new DefaultApplicationArguments(), Calls.silent());
         assertThat(output.info()).endsWith(" ON config config config loopback-only - -");
 
         // 2. Populated setting with dcrEnabledFlag = 1 ("on")
@@ -89,7 +90,7 @@ class OAuthSettingCommandBoundaryTest {
         OAuthSettingCommand cmdOn = new OAuthSettingCommand(providerOf(ledger), outOn, messages);
         when(settingService.readStored()).thenReturn(new OAuthSetting(OAuthOperationalState.ON, 1, 25, 3600,
                 List.of("app.example", "ui.example"), "passkey:owner", NOW));
-        cmdOn.run(List.of(), new DefaultApplicationArguments());
+        cmdOn.run(List.of(), new DefaultApplicationArguments(), Calls.silent());
         assertThat(outOn.info()).endsWith(" ON on 25 3600s app.example,ui.example passkey:owner " + NOW);
 
         // 3. Populated setting with dcrEnabledFlag = 0 ("off")
@@ -97,7 +98,7 @@ class OAuthSettingCommandBoundaryTest {
         OAuthSettingCommand cmdOff = new OAuthSettingCommand(providerOf(ledger), outOff, messages);
         when(settingService.readStored()).thenReturn(new OAuthSetting(OAuthOperationalState.PAUSED, 0, 10, 900,
                 List.of(), "cli:ops", NOW));
-        cmdOff.run(List.of(), new DefaultApplicationArguments());
+        cmdOff.run(List.of(), new DefaultApplicationArguments(), Calls.silent());
         assertThat(outOff.info()).endsWith(" PAUSED off 10 900s loopback-only cli:ops " + NOW);
 
         // 4. Local state narrowing via --state=paused
@@ -105,14 +106,14 @@ class OAuthSettingCommandBoundaryTest {
         OAuthSettingCommand cmdUpdate = new OAuthSettingCommand(providerOf(ledger), outUpdate, messages);
         when(settingService.narrowOperationalState(OAuthOperationalState.PAUSED, OwnerIdentity.of("cli:ops")))
                 .thenReturn(new OAuthSetting(OAuthOperationalState.PAUSED, null, null, null, List.of(), "cli:ops", NOW));
-        cmdUpdate.run(List.of(), new DefaultApplicationArguments("--state=paused"));
+        cmdUpdate.run(List.of(), new DefaultApplicationArguments("--state=paused"), Calls.silent());
         assertThat(outUpdate.info()).contains("PAUSED");
 
         // 5. Rejects extra operands and unknown state values
-        assertThatThrownBy(() -> command.run(List.of("extra"), new DefaultApplicationArguments()))
+        assertThatThrownBy(() -> command.run(List.of("extra"), new DefaultApplicationArguments(), Calls.silent()))
                 .isInstanceOf(UsageException.class)
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.TOO_MANY_ARGUMENTS);
-        assertThatThrownBy(() -> command.run(List.of(), new DefaultApplicationArguments("--state=BOGUS")))
+        assertThatThrownBy(() -> command.run(List.of(), new DefaultApplicationArguments("--state=BOGUS"), Calls.silent()))
                 .isInstanceOf(UsageException.class)
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE);
     }

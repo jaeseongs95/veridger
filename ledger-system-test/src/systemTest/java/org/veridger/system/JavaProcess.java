@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -121,6 +122,17 @@ final class JavaProcess {
         List<String> options = new ArrayList<>(HOOK_OPTIONS);
         options.add("-Duser.home=" + home);
         return run(work, options, Map.of("LEDGER_HOOK_KEY_DIR", keys.toString()), stdin, seconds, jar, arguments);
+    }
+
+    /**
+     * Runs {@code ledger-cli} on the PC of the hook: a command of the client side goes to the resident program of this home folder and
+     * these keys, or starts it.
+     */
+    static Result runCli(Path work, Path home, Path keys, Map<String, String> environment, @Nullable String stdin, int seconds, Path jar,
+            String... arguments) throws IOException {
+        Map<String, String> all = new HashMap<>(environment);
+        all.put("LEDGER_HOOK_KEY_DIR", keys.toString());
+        return run(work, List.of("-Duser.home=" + home), all, stdin, seconds, jar, arguments);
     }
 
     /**
