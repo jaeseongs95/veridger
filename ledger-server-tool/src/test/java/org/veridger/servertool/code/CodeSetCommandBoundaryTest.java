@@ -61,7 +61,7 @@ class CodeSetCommandBoundaryTest {
         });
         CommonCode saved = new CommonCode(CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "웹", "Web",
                 null, null, 1, CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER);
-        when(codes.set(any(), any())).thenReturn(new CodeResult(saved, 1L));
+        when(codes.set(any(), any())).thenReturn(new CodeResult(saved, 0L, 1L));
         when(messages.get(anyString(), any(String[].class))).thenReturn("saved");
 
         CodeSetCommand command = new CodeSetCommand(provider, output, messages);

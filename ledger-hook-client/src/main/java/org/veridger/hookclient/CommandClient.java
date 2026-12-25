@@ -134,7 +134,7 @@ public final class CommandClient {
                 launcher.awaitEndOf(refused, Deadline.none());
             }
             return alone ? launcher.ensureRunning(HookClient.START_COMMAND_DEADLINE_MILLIS)
-                    : launcher.ensureRunningBesideAnother(HookClient.START_COMMAND_DEADLINE_MILLIS);
+                    : launcher.ensureRunningBesideAnother();
         }
     }
 

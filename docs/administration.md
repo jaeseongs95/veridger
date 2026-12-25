@@ -194,7 +194,8 @@ the service account of the installation and never as root.
   encrypted and authenticated cookie (a key made at random when the admin web starts, a life of 5 minutes, sent only to the
   callback path) that the callback reads and deletes, so any number of sign-ins may be started at once. A restart ends the
   sign-ins in progress, which are then started again; where the cookies are `Secure` (the default) its name starts with
-  `__Secure-`. The admin token `ledger.admin.token` also stays the bearer of the read-only JSON endpoints. Once signed in, owner
+  `__Secure-`. The admin token `ledger.admin.token` is also the bearer of the [management API](admin-api.md): with
+  `ledger.admin.sign-in=token` it reads and writes there, otherwise it only reads. Once signed in, owner
   changes apply directly under session and CSRF protection without per-action passkey re-approval. The agents' token is refused, so an agent that holds the MCP token cannot grant itself
   anything. Credential checks (passkey, one-time code, token) are slowed down once more than a budget of them arrive within a window
   (`ledger.admin.lockout.*`); nothing is ever locked, because a lock that anybody can trigger with wrong credentials locks the owner out as

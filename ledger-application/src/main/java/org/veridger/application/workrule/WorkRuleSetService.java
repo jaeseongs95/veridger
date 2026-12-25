@@ -139,11 +139,11 @@ public class WorkRuleSetService {
     }
 
     /** Renames a {@code SHARED} rule set that still has the name the page showed ({@code shown} is its {@link Shown}). */
-    public RuleSetView renameSharedSet(String rawCode, String rawName, @Nullable String shown, OwnerIdentity actor) {
+    public void renameSharedSet(String rawCode, String rawName, @Nullable String shown, OwnerIdentity actor) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawCode);
         String name = WorkRuleText.requiredSetName(rawName);
         Shown.require(shown, Shown.of(lockShared(code).name()), "work_rule_set", code.value());
-        return rename(code, name, actor);
+        rename(code, name, actor);
     }
 
     /** Renames a {@code SHARED} rule set that still has the name that the caller read ({@code expectedName}). */

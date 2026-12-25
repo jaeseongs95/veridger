@@ -48,10 +48,10 @@ public class ProjectService {
      * attribute that is not given has its default).
      */
     public record ProjectCommand(@NotNull(message = "{reason.REQUIRED}") @Nullable String id,
-            @NotNull(message = "{reason.REQUIRED}") @Nullable String code, String title, @Nullable String displayName,
+            @NotNull(message = "{reason.REQUIRED}") @Nullable String code, @Nullable String title, @Nullable String displayName,
             List<ProjectAttrInput> attributes) {
 
-        public ProjectCommand(@Nullable String id, @Nullable String code, String title, @Nullable String displayName,
+        public ProjectCommand(@Nullable String id, @Nullable String code, @Nullable String title, @Nullable String displayName,
                 @Nullable List<ProjectAttrInput> attributes) {
             this.id = id;
             this.code = code;
@@ -60,11 +60,11 @@ public class ProjectService {
             this.attributes = attributes == null ? List.of() : List.copyOf(attributes);
         }
 
-        public ProjectCommand(@Nullable String id, @Nullable String code, String title, @Nullable String displayName) {
+        public ProjectCommand(@Nullable String id, @Nullable String code, @Nullable String title, @Nullable String displayName) {
             this(id, code, title, displayName, null);
         }
 
-        public ProjectCommand(@Nullable String id, @Nullable String code, String title) {
+        public ProjectCommand(@Nullable String id, @Nullable String code, @Nullable String title) {
             this(id, code, title, null, null);
         }
     }
@@ -150,7 +150,7 @@ public class ProjectService {
     public Project add(@Valid ProjectCommand command, OwnerIdentity actor) {
         ProjectId id = ProjectId.of(command.id());
         ProjectCode code = ProjectCode.of(command.code());
-        Project project = Project.open(id, code, command.title(), command.displayName());
+        Project project = Project.open(id, code, TextRule.PROJECT_TITLE.required(command.title()), command.displayName());
         if (projects.existsById(id) || projects.findByCode(code).isPresent()) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project " + id.value()));
         }

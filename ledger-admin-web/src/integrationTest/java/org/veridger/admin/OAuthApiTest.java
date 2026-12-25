@@ -129,10 +129,10 @@ class OAuthApiTest {
                 .param("id", familyId).query(Integer.class).single() == 1;
     }
 
-    private List<String> audits(String operation, String text) {
+    private List<@Nullable String> audits(String operation, String text) {
         return jdbc.sql("SELECT actor || ' ' || subject || ' ' || COALESCE(detail, '') FROM owner_audit "
                         + "WHERE operation = :operation").param("operation", operation).query(String.class).list().stream()
-                .filter(row -> row.contains(text)).toList();
+                .filter(row -> row != null && row.contains(text)).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10204")
@@ -174,7 +174,7 @@ class OAuthApiTest {
                 {"clientName": "Refused %s", "redirectUris": ["http://127.0.0.1:41000/cb"], "authMethod": "password"}
                 """.formatted(name)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.errors[0].path").value("auth_method"))
+                .andExpect(jsonPath("$.errors[0].path").value("authMethod"))
                 .andExpect(jsonPath("$.errors[0].allowed.length()").value(3));
 
         assertThat(jdbc.sql("SELECT client_name FROM oauth_client WHERE client_name LIKE :name").param("name", "%" + name)
@@ -217,9 +217,8 @@ class OAuthApiTest {
 
     /** The connections that the pages of two give, following the cursors to the end. */
     private List<String> connectionsOf(String clientId) throws Exception {
-        List<String> found = new ArrayList<>();
         String page = body(read("/api/oauth-grants?limit=2&clientId={client}", clientId).andExpect(status().isOk()));
-        found.addAll(JsonPath.<List<String>>read(page, "$.grants[*].familyId"));
+        List<String> found = new ArrayList<>(JsonPath.<List<String>>read(page, "$.grants[*].familyId"));
         String next = JsonPath.read(page, "$.nextCursor");
         while (next != null) {
             page = body(read("/api/oauth-grants?limit=2&clientId={client}&cursor={cursor}", clientId, next)
@@ -326,7 +325,7 @@ class OAuthApiTest {
         patchSettings("{\"opState\": \"OFF\"}").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].path").value("shown"));
         patchSettings(change("ON", OAuthSettingService.shown(settings.readStored()))).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors[0].path").value("op_state"));
+                .andExpect(jsonPath("$.errors[0].path").value("opState"));
 
         assertThat(settings.readStored().opState()).isEqualTo(OAuthOperationalState.ON);
         assertThat(settings.readStored().dcrMaxClients()).isEqualTo(44);

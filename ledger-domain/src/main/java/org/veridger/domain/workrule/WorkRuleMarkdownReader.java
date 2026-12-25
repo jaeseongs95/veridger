@@ -98,10 +98,9 @@ final class WorkRuleMarkdownReader {
     /** The text of a block quote, which has one line at least. */
     private String quoted() {
         List<String> text = new ArrayList<>();
-        text.add(between(WorkRuleMarkdown.QUOTE, ""));
-        while (next < end && lines[next].startsWith(WorkRuleMarkdown.QUOTE)) {
+        do {
             text.add(between(WorkRuleMarkdown.QUOTE, ""));
-        }
+        } while (next < end && lines[next].startsWith(WorkRuleMarkdown.QUOTE));
         return String.join("\n", text);
     }
 

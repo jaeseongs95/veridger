@@ -50,7 +50,7 @@ public class ProjectRulesApiController {
 
     @GetMapping("/api/projects/{projectId}/rules/export")
     RulesExport export(@PathVariable("projectId") String projectId,
-            @RequestParam(name = "lang", required = false) @Nullable String lang) {
+            @RequestParam(name = "lang", required = false) String lang) {
         return rules.exportRules(projectId, lang);
     }
 

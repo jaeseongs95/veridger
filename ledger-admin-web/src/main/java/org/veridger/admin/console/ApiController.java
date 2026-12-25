@@ -13,8 +13,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The read-only JSON of the admin: who is signed in and the overview. A client reads with the admin token as
- * {@code Authorization: Bearer}; the browser pages use the session. There is no endpoint that changes the ledger.
+ * The JSON that the pages of the console and a client read: who is signed in and the overview. A client reads with the admin
+ * token as {@code Authorization: Bearer}; the browser pages use the session. The endpoints that administer the ledger are in the
+ * package {@code org.veridger.admin.api}.
  */
 @RestController
 @RequiredArgsConstructor

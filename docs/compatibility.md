@@ -13,12 +13,12 @@ A release is `MAJOR.MINOR.PATCH`.
 | Part | Raised when | What it may contain |
 |---|---|---|
 | Major | the contract changes in a way that an existing user must act on | breaking changes, removals of deprecated parts, a new minimum upgrade path, a new form of the client proof |
-| Minor | something is added | new tools, arguments, commands and settings; deprecations; fixes |
+| Minor | something is added | new tools, arguments, commands, settings and endpoints or fields of the management API; deprecations; fixes |
 | Patch | something is fixed | fixes only; no change of the contract |
 
 The contract is what a user or a client depends on: the MCP tools with their arguments and results, the error codes, the commands
-and options of `ledger-cli` and `ledger-server-tool`, the settings, the schema that `migrate` leaves, the form of `_hostAttestation` and the transfer protocol
-of attachments. A breaking change is made only in a major version and is listed in the section "Upgrading & Breaking Changes" of its
+and options of `ledger-cli` and `ledger-server-tool`, the [management API](admin-api.md) with its addresses, fields and status codes, the settings, the
+schema that `migrate` leaves, the form of `_hostAttestation` and the transfer protocol of attachments. A breaking change is made only in a major version and is listed in the section "Upgrading & Breaking Changes" of its
 release note (see [the release note format](RELEASE_NOTES_FORMAT.md)).
 
 ## Upgrade path

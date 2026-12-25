@@ -60,9 +60,9 @@ public class OAuthGrantsApiController {
     private final OAuthAdminService oauth;
 
     @GetMapping("/api/oauth-grants")
-    GrantPage list(@RequestParam(name = "clientId", required = false) @Nullable String clientId,
-            @RequestParam(name = "cursor", required = false) @Nullable String cursor,
-            @RequestParam(name = "limit", required = false) @Nullable Integer limit) {
+    GrantPage list(@RequestParam(name = "clientId", required = false) String clientId,
+            @RequestParam(name = "cursor", required = false) String cursor,
+            @RequestParam(name = "limit", required = false) Integer limit) {
         return GrantPage.of(oauth.familyPageFiltered(new ConnectionFilter(true, clientId, null, null, null),
                 OAuthListCursor.after(cursor), Paging.limitOf(limit)));
     }

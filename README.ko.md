@@ -29,7 +29,7 @@ Veridger는 AI 에이전트와 운영자가 함께 쓰는 작업 장부입니다
 ## 문서
 
 - [사용자 가이드](docs/user-guide.ko.md) · [관리자 가이드](docs/administration.ko.md) · [에이전트 연동](docs/client-hooks.ko.md)
-- [실전 활용 가이드](docs/workflows.ko.md) · [MCP 레퍼런스](docs/mcp.ko.md) · [아키텍처](docs/architecture.ko.md)
+- [실전 활용 가이드](docs/workflows.ko.md) · [MCP 레퍼런스](docs/mcp.ko.md) · [관리 API](docs/admin-api.ko.md) · [아키텍처](docs/architecture.ko.md)
 - [운영 및 장애 대응](docs/operations.ko.md) · [호환성과 지원](docs/compatibility.ko.md) · [문서 목차](docs/guide.ko.md#목차) · [릴리스 노트](docs/release-notes/)
 
 ## 라이선스

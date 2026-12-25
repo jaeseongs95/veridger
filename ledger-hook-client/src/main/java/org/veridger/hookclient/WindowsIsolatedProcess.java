@@ -2,14 +2,12 @@
 
 package org.veridger.hookclient;
 
-import com.sun.jna.IntegerType;
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import java.io.IOException;
-import java.io.Serial;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -120,21 +118,6 @@ final class WindowsIsolatedProcess {
         }
     }
 
-    /** Pointer-sized unsigned Win32 integer type ({@code SIZE_T} / {@code DWORD_PTR}). */
-    public static final class SizeT extends IntegerType {
-
-        @Serial
-        private static final long serialVersionUID = 1L;
-
-        public SizeT() {
-            this(0L);
-        }
-
-        public SizeT(long value) {
-            super(Native.POINTER_SIZE, value, true);
-        }
-    }
-
     /** Whether the Win32 {@code kernel32} boundary is available on this host. */
     static boolean isSupported() {
         return Functions.KERNEL32 != null;
@@ -216,8 +199,8 @@ final class WindowsIsolatedProcess {
                 handles.setPointer(Native.POINTER_SIZE, hLog);
                 attributes.keep(handles);
                 if (kernel.UpdateProcThreadAttribute(
-                        attrList, 0, new SizeT(PROC_THREAD_ATTRIBUTE_HANDLE_LIST), handles,
-                        new SizeT(handles.size()), Pointer.NULL, Pointer.NULL) == 0) {
+                        attrList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles,
+                        handles.size(), Pointer.NULL, Pointer.NULL) == 0) {
                     throw failure("UpdateProcThreadAttribute", Native.getLastError());
                 }
 
@@ -461,9 +444,9 @@ final class WindowsIsolatedProcess {
         int UpdateProcThreadAttribute(
                 Pointer lpAttributeList,
                 int dwFlags,
-                SizeT attribute,
+                long attribute,
                 Pointer lpValue,
-                SizeT cbSize,
+                long cbSize,
                 @Nullable Pointer lpPreviousValue,
                 @Nullable Pointer lpReturnSize);
 

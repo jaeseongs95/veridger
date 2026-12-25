@@ -399,15 +399,15 @@ class WindowsIsolatedProcessEdgeTest {
         public int UpdateProcThreadAttribute(
                 Pointer lpAttributeList,
                 int dwFlags,
-                WindowsIsolatedProcess.SizeT attribute,
+                long attribute,
                 Pointer lpValue,
-                WindowsIsolatedProcess.SizeT cbSize,
+                long cbSize,
                 @Nullable Pointer lpPreviousValue,
                 @Nullable Pointer lpReturnSize) {
             assertThat(Pointer.nativeValue(lpAttributeList)).as("the initialized list").isEqualTo(attributeList);
             assertThat(dwFlags).isZero();
-            assertThat(attribute.longValue()).as("PROC_THREAD_ATTRIBUTE_HANDLE_LIST").isEqualTo(0x00020002L);
-            assertThat(cbSize.longValue()).as("two handles").isEqualTo(2L * Native.POINTER_SIZE);
+            assertThat(attribute).as("PROC_THREAD_ATTRIBUTE_HANDLE_LIST").isEqualTo(0x00020002L);
+            assertThat(cbSize).as("two handles").isEqualTo(2L * Native.POINTER_SIZE);
             assertThat(Pointer.nativeValue(lpValue.getPointer(0))).as("the first handle inherited").isEqualTo(NUL_HANDLE_ID);
             assertThat(Pointer.nativeValue(lpValue.getPointer(Native.POINTER_SIZE))).as("the second one").isEqualTo(LOG_HANDLE_ID);
             assertThat(lpPreviousValue).isNull();

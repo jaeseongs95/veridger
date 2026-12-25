@@ -10,6 +10,7 @@ import java.security.KeyPair;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -79,12 +80,12 @@ class HostKeysApiTest {
     }
 
     /** Every row of the label, closed ones included. */
-    private List<String> stored(String label) {
+    private List<@Nullable String> stored(String label) {
         return jdbc.sql("SELECT public_key FROM host_key WHERE label = :label").param("label", label).query(String.class)
                 .list();
     }
 
-    private List<String> audited(String label) {
+    private List<@Nullable String> audited(String label) {
         return jdbc.sql("SELECT operation || ' ' || actor FROM owner_audit WHERE subject = :label ORDER BY id")
                 .param("label", label).query(String.class).list();
     }
@@ -171,7 +172,7 @@ class HostKeysApiTest {
             for (String key : List.of(secret, "-----BEGIN PRIVATE KEY-----\n" + secret + "\n-----END PRIVATE KEY-----\n",
                     "server: ledger\npublic-key: " + secret + "\nfingerprint: " + fingerprint(pair) + "\n")) {
                 String answer = register(owner, label, key, fingerprint(pair)).andExpect(status().isBadRequest())
-                        .andExpect(jsonPath("$.errors[0].path").value("public_key"))
+                        .andExpect(jsonPath("$.errors[0].path").value("publicKey"))
                         .andReturn().getResponse().getContentAsString();
                 assertThat(answer).doesNotContain(secret);
             }

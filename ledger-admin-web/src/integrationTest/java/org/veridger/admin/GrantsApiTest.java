@@ -144,9 +144,9 @@ class GrantsApiTest {
         for (Bad bad : List.of(
                 new Bad("\"read\", \"everything\"", "", "scopes"),
                 new Bad("", "", "scopes"),
-                new Bad("\"read\"", ", \"expiresAt\": \"2099-01-01T00:00:00\"", "expires_at"),
-                new Bad("\"read\"", ", \"expiresAt\": \"2001-01-01T00:00:00Z\"", "expires_at"),
-                new Bad("\"read\"", ", \"expiresAt\": \"\"", "expires_at"))) {
+                new Bad("\"read\"", ", \"expiresAt\": \"2099-01-01T00:00:00\"", "expiresAt"),
+                new Bad("\"read\"", ", \"expiresAt\": \"2001-01-01T00:00:00Z\"", "expiresAt"),
+                new Bad("\"read\"", ", \"expiresAt\": \"\"", "expiresAt"))) {
             post(owner, "/api/grants", grant(author, project, bad.scopes(), bad.more()))
                     .andExpect(status().isBadRequest())
                     .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
