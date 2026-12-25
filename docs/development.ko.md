@@ -135,7 +135,7 @@ JVM이 인식하는 프로세서 수(`-Pledger.test.activeProcessorCount`)를 �
 `gradle.properties`는 Gradle 구성 캐시, 빌드 캐시, 병렬 실행을 켭니다(`org.gradle.configuration-cache`, `org.gradle.caching`,
 `org.gradle.parallel`). IDE 동기화의 모델 생성도 병렬로 합니다(`org.gradle.tooling.parallel`). Gradle 데몬과 파일 감시는 기본값 그대로 두며, 데몬 없이 실행하려면 명령에 `--no-daemon`을 붙입니다. 아무것도 바꾸지 않고 `./gradlew build`를 두 번째로 실행하면
 구성을 다시 쓰고, 입력이 바뀐 태스크만 실행합니다. 시험 데이터베이스를 쓰는 모듈(`ledger-database`, `ledger-application`, `ledger-mcp-server`,
-`ledger-admin-web`, `ledger-cli`, `ledger-system-test`, `ledger-test-platform`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
+`ledger-admin-web`, `ledger-server-tool`, `ledger-cli`, `ledger-system-test`, `ledger-test-platform`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
 매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 자기만의 데이터베이스나 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(모든 모듈의 소형 시험, `repositoryScanTest`, 데이터베이스 시험이 없는 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. `processTest`도 데이터베이스를 쓰지 않으며 함께 돕니다. `ledger-system-test`의 `systemTest`와 그다음의 `timedProcessTest`만 이번 실행의 다른 시험 태스크가 모두 끝나기를 기다립니다. 기계의 제한(워커 수,
 시험 JVM, 힙, 프로세서)은 저장소 설정이 아니므로, 위 속성과 함께 예를 들어 `--max-workers=1`처럼 명령 인자로 줍니다.
 
@@ -166,7 +166,7 @@ IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없
 ## 구성
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-release`, `ledger-web`, `ledger-test-format`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-test-adapter`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다. `ledger-test-platform`은 시험 코드 전용으로, 모든 모듈의 시험이 함께 쓰는 지원 코드를 담습니다. 기본 부분은 제품 모듈에 의존하지 않으며 공유 아키텍처·소스 규칙과, 다시 쓴 시험을 장부 시험 사례에 계속 연결하는 `ledger-test-adapter`의 `@VeridgerCase` 표지를 제공합니다. 기능 `database`는 템플릿 시험 데이터베이스와 그 복제본을 담으며 통합 시험만 사용합니다. 어떤 main 코드도 이 모듈에 의존하지 않습니다.
+  `ledger-command-line`, `ledger-client-commands`, `ledger-server-tool`, `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-test-adapter`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다. `ledger-test-platform`은 시험 코드 전용으로, 모든 모듈의 시험이 함께 쓰는 지원 코드를 담습니다. 기본 부분은 제품 모듈에 의존하지 않으며 공유 아키텍처·소스 규칙과, 다시 쓴 시험을 장부 시험 사례에 계속 연결하는 `ledger-test-adapter`의 `@VeridgerCase` 표지를 제공합니다. 기능 `database`는 템플릿 시험 데이터베이스와 그 복제본을 담으며 통합 시험만 사용합니다. 어떤 main 코드도 이 모듈에 의존하지 않습니다.
 - `adapters/`: Gradle(`adapters/gradle`), Maven(`adapters/maven`), Jest·Vitest(`adapters/js`), pytest(`adapters/pytest`)용 파일 전용 테스트 클라이언트 어댑터 래퍼와 플러그인입니다.
 - `clients/claude`, `clients/codex`, `clients/antigravity`: 클라이언트별 플러그인의 매니페스트와 README이며, 빌드가 훅의 두 jar와 함께
   `ledger-client-hook/build/client-plugins`에 모읍니다.

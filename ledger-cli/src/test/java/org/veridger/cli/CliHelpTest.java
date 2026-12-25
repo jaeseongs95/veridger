@@ -5,12 +5,12 @@ package org.veridger.cli;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -21,8 +21,12 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.support.PropertiesLoaderUtils;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.commandline.CliHelp;
+import org.veridger.commandline.CommandName;
+import org.veridger.servertool.ServerCommand;
 
 /**
  * CLH-03 to CLH-06: what {@link CliHelp} answers in the process of the test (the answer of the real entry point, in a JVM of
@@ -32,19 +36,11 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class CliHelpTest {
 
     private static final CliHelp.Program PROGRAM = new CliHelp.Program("ledger-cli", null, List.of(CliCommand.values()),
-            List.of("messages"));
+            LedgerCliApplication.program().basenames());
 
     @AfterEach
     void resetLocale() {
         LocaleContextHolder.resetLocaleContext();
-    }
-
-    private static Properties bundle(String name) throws IOException {
-        Properties properties = new Properties();
-        try (var stream = new ClassPathResource(name).getInputStream()) {
-            properties.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
-        }
-        return properties;
     }
 
     /** The lines that {@link CliHelp#answer} gave, or null when it answered nothing. */
@@ -72,27 +68,27 @@ class CliHelpTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("everyCommand")
     @DisplayName("CLH-03 a help word in front is answered with the header and the line of every command, in the order of the commands, in English")
-    void aHelpWordListsEveryCommand(String[] args) throws IOException {
+    void aHelpWordListsEveryCommand(String[] args) {
         LocaleContextHolder.setLocale(Locale.ENGLISH);
 
-        assertThat(answer(PROGRAM, args)).containsExactlyElementsOf(usage(bundle("messages.properties"), CliCommand.values()));
+        assertThat(answer(PROGRAM, args)).containsExactlyElementsOf(usage(Bundles.ENGLISH.load(), CliCommand.values()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6229")
     @Test
     @DisplayName("CLH-03 the same in Korean: the Korean header and the Korean line of every command")
-    void aHelpWordListsEveryCommandInKorean() throws IOException {
+    void aHelpWordListsEveryCommandInKorean() {
         LocaleContextHolder.setLocale(Locale.KOREAN);
 
-        assertThat(answer(PROGRAM, "--help")).containsExactlyElementsOf(usage(bundle("messages_ko.properties"), CliCommand.values()));
+        assertThat(answer(PROGRAM, "--help")).containsExactlyElementsOf(usage(Bundles.KOREAN.load(), CliCommand.values()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6230")
     @Test
     @DisplayName("CLH-04 a command followed by --help is answered with the header and the line of that command only")
-    void aCommandWithHelpShowsItsLine() throws IOException {
+    void aCommandWithHelpShowsItsLine() {
         LocaleContextHolder.setLocale(Locale.ENGLISH);
-        Properties english = bundle("messages.properties");
+        Properties english = Bundles.ENGLISH.load();
 
         assertThat(answer(PROGRAM, "migrate", "--help")).containsExactlyElementsOf(usage(english, CliCommand.MIGRATE));
         assertThat(answer(PROGRAM, "grant", "claude:a", "--help")).containsExactlyElementsOf(usage(english, CliCommand.GRANT));
@@ -122,7 +118,7 @@ class CliHelpTest {
     void theVersion() {
         LocaleContextHolder.setLocale(Locale.ENGLISH);
 
-        assertThat(answer(new CliHelp.Program("ledger-cli", "15.0.0", List.of(CliCommand.values()), List.of("messages")),
+        assertThat(answer(new CliHelp.Program("ledger-cli", "15.0.0", List.of(CliCommand.values()), PROGRAM.basenames()),
                 "--version")).containsExactly("ledger-cli 15.0.0");
         assertThat(answer(PROGRAM, "--version"))
                 .containsExactly("ledger-cli (version unknown: not started from its release jar)");
@@ -135,12 +131,12 @@ class CliHelpTest {
     @DisplayName("CLH-06 the usage text without a command is the general header only, and the program keeps copies of its lists")
     void theTextWithoutACommandAndTheCopies() {
         assertThat(CliHelp.usageText(key -> "<" + key + ">", List.of())).isEqualTo("<usage.header>");
-        List<CommandName> commands = new ArrayList<>(List.of(CliCommand.MIGRATE));
+        List<CommandName> commands = new ArrayList<>(List.of(ServerCommand.MIGRATE));
         List<String> basenames = new ArrayList<>(List.of("messages"));
         CliHelp.Program program = new CliHelp.Program("p", null, commands, basenames);
         commands.clear();
         basenames.clear();
-        assertThat(program.commands()).isEqualTo(List.of(CliCommand.MIGRATE));
+        assertThat(program.commands()).isEqualTo(List.of(ServerCommand.MIGRATE));
         assertThat(program.basenames()).containsExactly("messages");
     }
 
@@ -148,12 +144,20 @@ class CliHelpTest {
     @Test
     @DisplayName("CLH-06 the help of ledger-cli reads the bundles of spring.messages.basename of the application and lists every command")
     void theProgramOfTheTool() throws IOException {
-        Properties application = bundle("application.properties");
-
         CliHelp.Program program = LedgerCliApplication.program();
 
         assertThat(program.name()).isEqualTo("ledger-cli");
-        assertThat(program.basenames()).containsExactly(application.getProperty("spring.messages.basename").split(","));
+        assertThat(program.basenames()).containsExactlyInAnyOrderElementsOf(basenames(List.of("client-tool.properties", "application.properties")));
         assertThat(program.commands()).isEqualTo(List.of(CliCommand.values()));
+    }
+
+    /** The bundles that the settings files of these applications name, each once. */
+    private static Set<String> basenames(List<String> settings) throws IOException {
+        Set<String> names = new HashSet<>();
+        for (String file : settings) {
+            names.addAll(List.of(PropertiesLoaderUtils.loadProperties(new ClassPathResource(file))
+                    .getProperty("spring.messages.basename").split(",")));
+        }
+        return names;
     }
 }

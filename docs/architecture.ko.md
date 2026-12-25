@@ -23,8 +23,11 @@ PostgreSQL에는 장부와 추가 전용 이력이 저장되며, CLI가 스키�
 | `ledger-application` | 응용 서비스: 쓰기 관문, 영수증, 이력, 쓰기와 읽기 연산, 세션 권한 부여 |
 | `ledger-mcp-server` | Spring Boot MCP 서버(`ledger-mcp-server.jar`) |
 | `ledger-admin-web` | 소유자용 Spring Boot 관리 웹(`ledger-admin-web.jar`) |
-| `ledger-cli` | 소유자용 명령줄 도구(`ledger-cli.jar`)와 배포·설치·호스트 업데이트용 주입 가능 호스트 명령 경계(`HostCommands` / `SystemHostCommands`) |
-| `ledger-seed` | 새 설치의 시드 번들 읽기 코드. `ledger-cli.jar`가 클래스패스 리소스로 담은 텍스트 파일 두 개에서 기본 이슈 분류와 설치 기본값을 읽고 모든 줄을 검사합니다. `ledger-cli`만 사용합니다 |
+| `ledger-command-line` | 두 쪽의 명령줄이 함께 쓰는 코드. 명령 실행기, 옵션, 종료 코드, 메시지, 출력 |
+| `ledger-client-commands` | 에이전트와 소스가 있는 컴퓨터에서 도는 클라이언트 쪽 명령. 첨부 전송, 시험 파일, `mcp-check`입니다. 서버에는 HTTP로만 접속하며, 구조 시험이 이 모듈이 서버 모듈과 데이터베이스를 참조하지 않게 지킵니다 |
+| `ledger-server-tool` | 서버 쪽 명령. 장부 데이터베이스에 하는 소유자의 작업, 설치, 호스트 업데이트, 첨부 관리와 주입 가능 호스트 명령 경계(`HostCommands` / `SystemHostCommands`) |
+| `ledger-cli` | 프로그램 `ledger-cli.jar`. 명령줄을 그 명령이 있는 쪽에 넘깁니다 |
+| `ledger-seed` | 새 설치의 시드 번들 읽기 코드. 클래스패스 리소스로 담은 텍스트 파일 두 개에서 기본 이슈 분류와 설치 기본값을 읽고 모든 줄을 검사합니다. 명령줄 모듈만 사용합니다 |
 | `ledger-hook-client` | 훅의 가벼운 클라이언트(`ledger-client-hook.jar`), 통신 형식, 상태 폴더, 주소 파일. 코드가 쓰는 JDK 모듈은 `java.base`뿐이고, jar에는 `ledger-files`와 JNA의 클래스도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르는 호출은 클라이언트와 `ledger-files`의 클래스만 불러오며 JNA 클래스는 불러오지 않습니다. 클라이언트 코드에서 JNA는 Windows에서 물려줄 핸들 목록을 명시해 상주 프로그램을 띄우는 격리 경계 안에만 있습니다(`ledger-files`의 JNA 경계는 그 모듈 행 참조). `kernel32`가 없는 호스트만 그 경계를 지원하지 않는 호스트로 보며, 그 밖의 네이티브 연결 실패는 오류입니다 |
 | `ledger-client-hook` | 훅의 상주 프로그램(`ledger-hook-resident.jar`, Spring Boot 애플리케이션)과 기능 탐지 기반 사용자 자동 시작 스케줄러 경계(`HookAutostart` / `SystemHookAutostart`) |
 | `ledger-test-adapter` | Veridger 테스트 매니페스트 v3와 결과 NDJSON 파일을 쓰는 파일 전용 JUnit 5 / JUnit Platform 테스트 클라이언트 어댑터(`ledger-test-adapter.jar`, Java 25, 런타임 의존성 없음) |

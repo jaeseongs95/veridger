@@ -5,9 +5,6 @@ package org.veridger.cli.docs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.UncheckedIOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -30,16 +27,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.attestation.ProductVersion;
-import org.veridger.cli.CliCommand;
-import org.veridger.cli.deploy.DeployLayout;
-import org.veridger.cli.deploy.RenderDeployCommand;
-import org.veridger.cli.seed.InstallDefaults;
-import org.veridger.cli.seed.PackagedSeed;
-import org.veridger.domain.rule.ToolContract;
-import org.springframework.core.io.ClassPathResource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.attestation.ProductVersion;
+import org.veridger.cli.Bundles;
+import org.veridger.cli.CliCommand;
+import org.veridger.commandline.InstallDefaults;
+import org.veridger.commandline.PackagedSeed;
+import org.veridger.domain.rule.ToolContract;
+import org.veridger.servertool.deploy.DeployLayout;
+import org.veridger.servertool.deploy.RenderDeployCommand;
 
 /**
  * DOC-001 to DOC-029 (and the documentation part of ARC-031): the READMEs, the release note format and the release notes
@@ -90,12 +87,7 @@ class DocsTest {
 
     /** The syntax of a command: the text of its usage line before the three spaces that start the description. */
     private static String syntaxOf(String command) {
-        Properties bundle = new Properties();
-        try (InputStream stream = new ClassPathResource("messages.properties").getInputStream()) {
-            bundle.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            throw new UncheckedIOException("messages.properties cannot be read", e);
-        }
+        Properties bundle = Bundles.ENGLISH.load();
         String usage = bundle.getProperty(CliCommand.parse(command).orElseThrow().usageKey());
         return usage.substring(0, usage.indexOf("   "));
     }
@@ -802,15 +794,12 @@ class DocsTest {
             }
         }
 
-        for (String bundleName : List.of("messages.properties", "messages_ko.properties")) {
-            Properties props = new Properties();
-            try (InputStream stream = new ClassPathResource(bundleName).getInputStream()) {
-                props.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
-            }
-            assertThat(props.getProperty("tests.problem.UNKNOWN_FORMAT_VERSION")).as(bundleName)
+        for (Bundles bundleName : Bundles.values()) {
+            Properties props = bundleName.load();
+            assertThat(props.getProperty("tests.problem.UNKNOWN_FORMAT_VERSION")).as(bundleName.name())
                     .contains(Integer.toString(org.veridger.testformat.TestNdjsonReader.FORMAT_VERSION));
             if (!path.requireReleaseMark()) {
-                assertThat(props.getProperty("error.UPGRADE_PATH_REFUSED")).as(bundleName)
+                assertThat(props.getProperty("error.UPGRADE_PATH_REFUSED")).as(bundleName.name())
                         .doesNotContain("mark that a completed migrate")
                         .doesNotContain("남기는 표지가 없습니다");
             }

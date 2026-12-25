@@ -1,0 +1,440 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.servertool.deploy;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.FilterOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.PipedInputStream;
+import java.io.PipedOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.servertool.deploy.HostCommands.CommandResult;
+import org.veridger.servertool.deploy.HostCommands.CommandSpec;
+import org.veridger.testing.Waits;
+
+@VeridgerKind("UNIT")
+class SystemHostCommandsTest {
+
+    private final SystemHostCommands commands = new SystemHostCommands();
+
+    private static String javaExecutable() {
+        return ProcessHandle.current().info().command().orElseThrow();
+    }
+
+    private static List<String> childCommand(String mode, String... extra) {
+        String classpath = System.getProperty("java.class.path");
+        var args = new java.util.ArrayList<>(List.of(javaExecutable(), "-cp", classpath, SampleChild.class.getName(), mode));
+        args.addAll(List.of(extra));
+        return args;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7417")
+    @Test
+    @DisplayName("captures stdout, stderr and exit code for normal and failing child processes")
+    void capturesStreamsAndExitCodes(@TempDir Path temp) throws IOException, InterruptedException {
+        CommandResult ok = commands.run(CommandSpec.forJava(
+                childCommand("echo"), temp, Duration.ofSeconds(15), 4096));
+        assertThat(ok.succeeded()).isTrue();
+        assertThat(ok.timedOut()).isFalse();
+        assertThat(ok.exitCode()).isZero();
+        assertThat(ok.stdout()).isEqualTo("stdout-line");
+        assertThat(ok.stderr()).isEqualTo("stderr-line");
+
+        CommandResult fail = commands.run(CommandSpec.forJava(
+                childCommand("fail"), temp, Duration.ofSeconds(15), 4096));
+        assertThat(fail.succeeded()).isFalse();
+        assertThat(fail.timedOut()).isFalse();
+        assertThat(fail.exitCode()).isEqualTo(7);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7418")
+    @Test
+    @DisplayName("truncates output strictly at maxOutputBytes while draining remaining bytes")
+    void truncatesBoundedOutput(@TempDir Path temp) throws IOException, InterruptedException {
+        CommandResult bounded = commands.run(CommandSpec.forJava(
+                childCommand("flood"), temp, Duration.ofSeconds(15), 32));
+        assertThat(bounded.succeeded()).isTrue();
+        assertThat(bounded.stdout().getBytes(StandardCharsets.UTF_8)).hasSize(32);
+
+        CommandResult discarded = commands.run(CommandSpec.forJava(
+                childCommand("flood"), temp, Duration.ofSeconds(15), 0));
+        assertThat(discarded.succeeded()).isTrue();
+        assertThat(discarded.stdout()).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7419")
+    @Test
+    @DisplayName("captures large concurrent stdout and stderr floods without corruption or race")
+    void handlesConcurrentLargeStdoutAndStderrFlood(@TempDir Path temp) throws IOException, InterruptedException {
+        CommandResult result = commands.run(CommandSpec.forJava(
+                childCommand("flood-both"), temp, Duration.ofSeconds(60), 65_536));
+        assertThat(result.succeeded())
+                .as("exitCode=%d timedOut=%s", result.exitCode(), result.timedOut())
+                .isTrue();
+        assertThat(result.stdout()).hasSize(65_536).isEqualTo("O".repeat(65_536));
+        assertThat(result.stderr()).hasSize(65_536).isEqualTo("E".repeat(65_536));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7420")
+    @Test
+    @DisplayName("drains concurrent 256 KB pipe floods deterministically without child JVM startup timing")
+    void drainsConcurrentLargePipeFloodsDeterministically() throws IOException {
+        int totalBytes = 256 * 1024;
+        int keepBytes = 65_536;
+        PipedInputStream stdoutIn = new PipedInputStream(8192);
+        PipedOutputStream stdoutOut = new PipedOutputStream(stdoutIn);
+        PipedInputStream stderrIn = new PipedInputStream(8192);
+        PipedOutputStream stderrOut = new PipedOutputStream(stderrIn);
+
+        SystemHostCommands.DrainTask stdout = SystemHostCommands.startDrainer("pipe-stdout", stdoutIn, keepBytes);
+        SystemHostCommands.DrainTask stderr = SystemHostCommands.startDrainer("pipe-stderr", stderrIn, keepBytes);
+        CompletableFuture<Void> writeOut = CompletableFuture.runAsync(() -> writeRepeated(stdoutOut, (byte) 'O', totalBytes));
+        CompletableFuture<Void> writeErr = CompletableFuture.runAsync(() -> writeRepeated(stderrOut, (byte) 'E', totalBytes));
+        CompletableFuture.allOf(writeOut, writeErr).join();
+
+        SystemHostCommands.finishDrainers(stdout, stderr, Duration.ofSeconds(10), null);
+
+        assertThat(SystemHostCommands.decodeDone(stdout.output())).isEqualTo("O".repeat(keepBytes));
+        assertThat(SystemHostCommands.decodeDone(stderr.output())).isEqualTo("E".repeat(keepBytes));
+    }
+
+    private static void writeRepeated(PipedOutputStream out, byte value, int totalBytes) {
+        byte[] chunk = new byte[1024];
+        java.util.Arrays.fill(chunk, value);
+        try (PipedOutputStream stream = out) {
+            for (int written = 0; written < totalBytes; written += chunk.length) {
+                stream.write(chunk, 0, Math.min(chunk.length, totalBytes - written));
+            }
+            stream.flush();
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7421")
+    @Test
+    @DisplayName("cancels and closes stuck drainers after grace while preserving primary exception and isolating buffers")
+    void cancelsAndClosesStuckStreamsAfterGraceWithoutRace() {
+        BlockingInputStream stdoutStream = new BlockingInputStream();
+        BlockingInputStream stderrStream = new BlockingInputStream();
+        IOException primary = new IOException("primary failure");
+        SystemHostCommands.DrainTask stdout = SystemHostCommands.startDrainer("test-stdout", stdoutStream, 4096);
+        SystemHostCommands.DrainTask stderr = SystemHostCommands.startDrainer("test-stderr", stderrStream, 4096);
+
+        SystemHostCommands.finishDrainers(stdout, stderr, Duration.ofMillis(50), primary);
+
+        assertThat(stdoutStream.closed.get()).isTrue();
+        assertThat(stderrStream.closed.get()).isTrue();
+        assertThat(stdout.output().isCancelled()).isTrue();
+        assertThat(stderr.output().isCancelled()).isTrue();
+        assertThat(SystemHostCommands.decodeDone(stdout.output())).isEmpty();
+        assertThat(SystemHostCommands.decodeDone(stderr.output())).isEmpty();
+        assertThat(primary.getSuppressed()).hasSize(2);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7422")
+    @Test
+    @DisplayName("strips inherited environment prefixes case-insensitively and applies overrides")
+    void sanitizesEnvironmentCaseInsensitively(@TempDir Path temp) throws IOException, InterruptedException {
+        CommandSpec spec = new CommandSpec(
+                childCommand("env", "VERIDGER_TEST_OVERRIDE"),
+                temp,
+                Map.of("VERIDGER_TEST_OVERRIDE", "override-value"),
+                Set.of("path"),
+                Duration.ofSeconds(15),
+                4096,
+                null,
+                null);
+        CommandResult result = commands.run(spec);
+        assertThat(result.succeeded()).isTrue();
+        assertThat(result.stdout()).isEqualTo("pathCount=0;override=override-value");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7423")
+    @Test
+    @DisplayName("redirects merged output to logFile and reads standard input from stdinFile")
+    void redirectsLogAndStdinFiles(@TempDir Path temp) throws IOException, InterruptedException {
+        Path logFile = temp.resolve("child.log");
+        Path stdinFile = Files.writeString(temp.resolve("input.txt"), "secret-input");
+        CommandSpec spec = CommandSpec.forMigration(
+                childCommand("stdin"), temp, stdinFile, Duration.ofSeconds(15), 4096, logFile);
+        CommandResult result = commands.run(spec);
+        assertThat(result.succeeded()).isTrue();
+        assertThat(result.stdout()).isEmpty();
+        assertThat(result.stderr()).isEmpty();
+        assertThat(Files.readString(logFile, StandardCharsets.UTF_8)).contains("secret-input").contains("stderr-stdin");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7424")
+    @Test
+    @DisplayName("terminates child and descendant processes when timeout expires")
+    void terminatesProcessTreeOnTimeout(@TempDir Path temp) throws IOException, InterruptedException {
+        Path grandchildPidFile = temp.resolve("grandchild.pid");
+        CommandResult result = commands.run(
+                CommandSpec.forJava(childCommand("spawn-and-hang", grandchildPidFile.toString()), temp,
+                        Duration.ofSeconds(15), 4096),
+                (_, _) -> {
+                    Waits.untilOrFail("grandchild pid file", Duration.ofSeconds(15),
+                            () -> Files.isRegularFile(grandchildPidFile) && Files.size(grandchildPidFile) > 0);
+                    return false;
+                });
+        assertThat(result.timedOut()).isTrue();
+        assertThat(result.succeeded()).isFalse();
+        assertThat(result.exitCode()).isEqualTo(-1);
+        assertThat(grandchildPidFile).isRegularFile();
+        long pid = Long.parseLong(Files.readString(grandchildPidFile, StandardCharsets.UTF_8).strip());
+        var grandchild = ProcessHandle.of(pid);
+        if (grandchild.isPresent()) {
+            CompletableFuture<ProcessHandle> exited = grandchild.orElseThrow().onExit();
+            exited.orTimeout(5, TimeUnit.SECONDS).join();
+            assertThat(grandchild.orElseThrow().isAlive()).isFalse();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7425")
+    @Test
+    @DisplayName("CommandSpec rejects invalid arguments, environment names, timeout and maxOutputBytes")
+    void validatesCommandSpec(@TempDir Path temp) {
+        assertThatThrownBy(() -> CommandSpec.forJava(List.of(), temp, Duration.ofSeconds(1), 10))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> CommandSpec.forJava(List.of("   "), temp, Duration.ofSeconds(1), 10))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> CommandSpec.forJava(List.of("java", "a\0b"), temp, Duration.ofSeconds(1), 10))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new CommandSpec(List.of("java"), temp, Map.of("A=B", "1"), Set.of(),
+                Duration.ofSeconds(1), 10, null, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> CommandSpec.forJava(List.of("java"), temp, Duration.ZERO, 10))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> CommandSpec.forJava(List.of("java"), temp, Duration.ofSeconds(1), -1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new CommandSpec(List.of("java"), temp, Map.of("Mode", "1", "MODE", "2"), Set.of(),
+                Duration.ofSeconds(1), 10, null, null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("environment variable is given twice in different case: ");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7426")
+    @Test
+    @DisplayName("a standard input that cannot be closed fails the run with that failure, and the child is ended")
+    void aStandardInputThatCannotBeClosedEndsTheChild(@TempDir Path temp) throws IOException {
+        Process child = new ProcessBuilder(childCommand("hang")).directory(temp.toFile()).start();
+        IOException closeFailure = new IOException("close failure");
+        try {
+            assertThatThrownBy(() -> SystemHostCommands.awaitExit(new UnclosableInput(child, closeFailure),
+                    Duration.ofSeconds(30), true, Process::waitFor)).isSameAs(closeFailure);
+            assertThat(child.isAlive()).isFalse();
+        } finally {
+            child.destroyForcibly();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7427")
+    @Test
+    @DisplayName("a failure of the wait that is no I/O failure ends the child as well and stays the failure")
+    void anUncheckedFailureOfTheWaitEndsTheChild(@TempDir Path temp) throws IOException {
+        Process child = new ProcessBuilder(childCommand("hang")).directory(temp.toFile()).start();
+        IllegalStateException waitFailure = new IllegalStateException("wait failure");
+        try {
+            assertThatThrownBy(() -> SystemHostCommands.awaitExit(child, Duration.ofSeconds(30), true, (_, _) -> {
+                throw waitFailure;
+            })).isSameAs(waitFailure);
+            assertThat(child.isAlive()).isFalse();
+        } finally {
+            child.destroyForcibly();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7428")
+    @Test
+    @DisplayName("when both streams of a child cannot be read, the failure of the standard output carries the one of the error output")
+    void bothDrainFailuresAreReported() {
+        IOException stdout = new IOException("stdout failure");
+        IOException stderr = new IOException("stderr failure");
+        assertThat(SystemHostCommands.drainFailure(stdout, stderr)).isSameAs(stdout);
+        assertThat(stdout.getSuppressed()).containsExactly(stderr);
+        assertThat(SystemHostCommands.drainFailure(null, stderr)).isSameAs(stderr);
+    }
+
+    /** The child, except that its standard input fails to close. */
+    @RequiredArgsConstructor
+    private static final class UnclosableInput extends Process {
+
+        private final Process child;
+        private final IOException closeFailure;
+
+        @Override
+        public OutputStream getOutputStream() {
+            return new FilterOutputStream(child.getOutputStream()) {
+                @Override
+                public void close() throws IOException {
+                    throw closeFailure;
+                }
+            };
+        }
+
+        @Override
+        public InputStream getInputStream() {
+            return child.getInputStream();
+        }
+
+        @Override
+        public InputStream getErrorStream() {
+            return child.getErrorStream();
+        }
+
+        @Override
+        public int waitFor() throws InterruptedException {
+            return child.waitFor();
+        }
+
+        /** The wait of the process itself: the inherited one asks for the exit code, which is there before the process ended. */
+        @Override
+        public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException {
+            return child.waitFor(timeout, unit);
+        }
+
+        @Override
+        public int exitValue() {
+            return child.exitValue();
+        }
+
+        @Override
+        public void destroy() {
+            child.destroy();
+        }
+
+        @Override
+        public ProcessHandle toHandle() {
+            return child.toHandle();
+        }
+    }
+
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    public static final class SampleChild {
+
+        @FunctionalInterface
+        private interface ChildMode {
+            void run(String[] args) throws IOException, InterruptedException;
+        }
+
+        private static final Map<String, ChildMode> MODES = Map.of(
+                "echo", ignored -> {
+                    System.out.print("stdout-line");
+                    System.err.print("stderr-line");
+                },
+                "fail", ignored -> System.exit(7),
+                "flood", ignored -> {
+                    String block = "X".repeat(1024);
+                    for (int i = 0; i < 128; i++) {
+                        System.out.print(block);
+                    }
+                },
+                "flood-both", ignored -> {
+                    Thread stderrWriter = Thread.ofPlatform().start(() -> {
+                        String errBlock = "E".repeat(1024);
+                        for (int i = 0; i < 256; i++) {
+                            System.err.print(errBlock);
+                        }
+                        System.err.flush();
+                    });
+                    String outBlock = "O".repeat(1024);
+                    for (int i = 0; i < 256; i++) {
+                        System.out.print(outBlock);
+                    }
+                    System.out.flush();
+                    stderrWriter.join();
+                },
+                "env", args -> {
+                    long pathCount = System.getenv().keySet().stream()
+                            .filter(key -> key.toUpperCase(java.util.Locale.ROOT).startsWith("PATH"))
+                            .count();
+                    System.out.print("pathCount=" + pathCount + ";override=" + System.getenv(args[1]));
+                },
+                "stdin", ignored -> {
+                    StringBuilder buffer = new StringBuilder();
+                    try (var reader = new InputStreamReader(System.in, StandardCharsets.UTF_8)) {
+                        char[] chunk = new char[1024];
+                        int read;
+                        while ((read = reader.read(chunk)) >= 0) {
+                            buffer.append(chunk, 0, read);
+                        }
+                    }
+                    String input = buffer.toString();
+                    System.out.print(input);
+                    System.err.print("stderr-stdin");
+                },
+                "spawn-and-hang", args -> {
+                    Path pidFile = Path.of(args[1]);
+                    Process grandchild = new ProcessBuilder(
+                            ProcessHandle.current().info().command().orElseThrow(),
+                            "-cp", System.getProperty("java.class.path"),
+                            SampleChild.class.getName(), "hang")
+                            .start();
+                    Path tmpPid = pidFile.resolveSibling(pidFile.getFileName() + ".tmp");
+                    Files.writeString(tmpPid, Long.toString(grandchild.pid()), StandardCharsets.UTF_8);
+                    Files.move(tmpPid, pidFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                    new CountDownLatch(1).await();
+                },
+                "hang", ignored -> new CountDownLatch(1).await());
+
+        static void main(String[] args) throws IOException, InterruptedException {
+            ChildMode mode = MODES.get(args[0]);
+            if (mode != null) {
+                mode.run(args);
+            }
+        }
+    }
+
+    private static final class BlockingInputStream extends InputStream {
+
+        private final CountDownLatch release = new CountDownLatch(1);
+        private final AtomicBoolean closed = new AtomicBoolean();
+
+        @Override
+        public int read() {
+            return read(new byte[1], 0, 1);
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) {
+            try {
+                release.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return -1;
+            }
+            b[off] = 'Z';
+            return 1;
+        }
+
+        @Override
+        public void close() throws IOException {
+            closed.set(true);
+            release.countDown();
+            throw new IOException("close failure");
+        }
+    }
+}

@@ -6,21 +6,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.cli.support.CliExtension;
-import org.veridger.cli.support.CliExtension.Cli;
-import org.veridger.cli.support.CliExtension.Outcome;
-import org.veridger.cli.support.PostgresDriverJar;
-import org.veridger.cli.support.RecordingOutput;
-import org.veridger.cli.support.StoredSecrets;
-import org.veridger.cli.support.TestLedgerDatabase;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.cli.ProgramExtension.Program;
+import org.veridger.commandline.testing.Outcome;
+import org.veridger.commandline.testing.RecordingOutput;
+import org.veridger.commandline.testing.StoredSecrets;
+import org.veridger.servertool.support.CliExtension;
+import org.veridger.servertool.support.CliExtension.Cli;
+import org.veridger.servertool.support.PostgresDriverJar;
+import org.veridger.servertool.support.TestLedgerDatabase;
 
 /**
  * CLI-012: no command prints or logs a secret. The database password and the bearer token are in the secret store, and the
@@ -29,7 +31,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * what the commands printed are then searched for the three secrets.
  */
 @VeridgerKind("INT")
-@ExtendWith({ OutputCaptureExtension.class, CliExtension.class })
+@ExtendWith({ OutputCaptureExtension.class, CliExtension.class, ProgramExtension.class })
 class OutputSecrecyTest {
 
     private static final String PASSWORD = "Db-Password-4711-unique";
@@ -40,7 +42,8 @@ class OutputSecrecyTest {
     @TempDir
     Path tmp;
 
-    private Cli withSecrets(Cli cli) {
+    /** Stores the secrets and returns the option that names the installation with them. */
+    private String withSecrets() {
         Path secrets = tmp.resolve("secrets");
         StoredSecrets.store(secrets, "common", "ledger.jdbc.password", PASSWORD);
         StoredSecrets.store(secrets, "mcp", "ledger.mcp.token", TOKEN);
@@ -48,7 +51,7 @@ class OutputSecrecyTest {
         Path home = tmp.resolve("home");
         StoredSecrets.settings(home, "ledger.jdbc.url: \"jdbc:postgresql://db.example/ledger?user=ledger&password=" + DSN_PASSWORD
                 + "\"\n");
-        return cli.withArguments("--ledger.secrets.home=" + home.toString().replace('\\', '/'));
+        return "--ledger.secrets.home=" + home.toString().replace('\\', '/');
     }
 
     private static void assertNoSecret(CapturedOutput captured, RecordingOutput output) {
@@ -61,7 +64,7 @@ class OutputSecrecyTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9033")
     @Test
     @DisplayName("CLI-012 a command that is refused (no driver, a usage error, an unreachable MCP server) prints no password, no DSN password and no token, with and without --debug")
-    void refusalsAndDebugLogsHoldNoSecret(Cli cli, CapturedOutput captured) {
+    void refusalsAndDebugLogsHoldNoSecret(Program program, CapturedOutput captured) {
         RecordingOutput output = new RecordingOutput();
         List<String[]> lines = List.of(new String[] { "migrate" }, new String[] { "grants" }, new String[] { "setup" },
                 new String[] { "setup", "--debug" },
@@ -72,7 +75,8 @@ class OutputSecrecyTest {
                     "--class=" + PostgresDriverJar.DRIVER_CLASS, "--ledger.cli.driver.directory=" + tmp, "--debug" });
 
         for (String[] line : lines) {
-            Outcome result = withSecrets(cli).run(tmp.resolve("secrets"), null, output, line);
+            Outcome result = program.run(tmp.resolve("secrets"), output,
+                    Stream.concat(Stream.of(line), Stream.of(withSecrets())).toArray(String[]::new));
 
             assertThat(result.exitCode()).as(String.join(" ", line)).isNotZero();
         }
@@ -88,7 +92,7 @@ class OutputSecrecyTest {
         try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
             for (String[] line : List.of(new String[] { "project-add", "e2e", "E2E", "End-to-end test project" },
                     new String[] { "codes" }, new String[] { "grants" })) {
-                Outcome result = withSecrets(cli).withDatabase(database.dataSource()).asProcessUser("alice")
+                Outcome result = cli.withArguments(withSecrets()).withDatabase(database.dataSource()).asProcessUser("alice")
                         .run(tmp.resolve("secrets"), null, output, line);
 
                 assertThat(result.exitCode()).as(String.join(" ", line)).isZero();

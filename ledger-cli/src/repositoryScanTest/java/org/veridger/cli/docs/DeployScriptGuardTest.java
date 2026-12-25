@@ -196,8 +196,8 @@ class DeployScriptGuardTest {
     void theWindowsChecksRunTheTestsOfTheScripts() {
         String workflow = Repository.read(".github/workflows/repository-checks.yml");
         assertThat(workflow.substring(workflow.indexOf("\n  windows-group:"), workflow.indexOf("\n  licenses:")))
-                .contains("tasks: \":ledger-cli:processTest\"", "\n          VERIDGER_DISPOSABLE_HOST: \"true\"\n");
-        assertThat(Repository.read("ledger-cli/src/processTest/java/org/veridger/cli/deploy/DeployScriptSandbox.java"))
+                .contains("tasks: \":ledger-client-commands:processTest :ledger-server-tool:processTest :ledger-cli:processTest\"", "\n          VERIDGER_DISPOSABLE_HOST: \"true\"\n");
+        assertThat(Repository.read("ledger-server-tool/src/processTest/java/org/veridger/servertool/deploy/DeployScriptSandbox.java"))
                 .contains("DISPOSABLE_HOST = \"VERIDGER_DISPOSABLE_HOST\"", "\"true\".equals(System.getenv(DISPOSABLE_HOST))");
     }
 

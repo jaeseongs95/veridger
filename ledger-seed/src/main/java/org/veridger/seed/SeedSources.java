@@ -20,7 +20,7 @@ import lombok.NoArgsConstructor;
 import org.veridger.domain.value.VisibleText;
 
 /**
- * The two text files of the seed (written in {@code ledger-cli/src/seed}, packed as class path resources), checked: a bad line is
+ * The two text files of the seed (class path resources of this module), checked: a bad line is
  * refused with a message that names the file and the line, so no seed is ever taken from a half-valid source. The bytes are
  * read by {@link SeedBundle}; this class decodes them as strict UTF-8 and checks every line. A line of spaces and tabs only is
  * an empty line; a line of any other character that does not show is a bad line, never skipped. The texts are read in Unicode NFC,

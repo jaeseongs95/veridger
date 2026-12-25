@@ -95,7 +95,7 @@ jobs:
           - group: core-server
             modules: "ledger-application ledger-mcp-server"
           - group: cli
-            modules: "ledger-cli ledger-client-hook"
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli ledger-client-hook"
           - group: web
             modules: "ledger-admin-web"
           - group: system
@@ -260,7 +260,7 @@ jobs:
       # and the packaged system test.
       # The command line process tests run installers and updaters under real cmd.exe and PowerShell.
       # Because they are the longest Windows suite, they have a dedicated runner.
-      # Their classes run four at a time in one test JVM (see ledger-cli/build.gradle.kts).
+      # Their classes run four at a time in one test JVM (see ledger-server-tool/build.gradle.kts).
       # The client hook also has a dedicated runner.
       # Its process tests wait for every other test in the build because they enforce a real hook timeout.
       # Running them beside the command line suite would make them wait for all command line tests.
@@ -274,11 +274,11 @@ jobs:
           - group: core-server
             modules: "ledger-application ledger-mcp-server"
           - group: cli
-            modules: "ledger-cli"
-            tasks: ":ledger-cli:check -x :ledger-cli:processTest"
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
+            tasks: ":ledger-command-line:check :ledger-client-commands:check :ledger-server-tool:check :ledger-cli:check -x :ledger-client-commands:processTest -x :ledger-server-tool:processTest -x :ledger-cli:processTest"
           - group: cli-process
-            modules: "ledger-cli"
-            tasks: ":ledger-cli:processTest"
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
+            tasks: ":ledger-client-commands:processTest :ledger-server-tool:processTest :ledger-cli:processTest"
           - group: hook
             modules: "ledger-client-hook"
           - group: web

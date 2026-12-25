@@ -58,7 +58,7 @@ class ArchitectureTest {
                         "org.springframework..", "tools.jackson..", "com.fasterxml..", "org.slf4j..", "ch.qos..",
                         "org.apache..", "lombok..", "org.veridger.domain..", "org.veridger.database..",
                         "org.veridger.application..", "org.veridger.attestation..", "org.veridger.hook..",
-                        "org.veridger.cli..", "org.veridger.mcp..")
+                        "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..", "org.veridger.mcp..")
                 .check(classes);
         noClasses().that().haveNameNotMatching(jnaBoundary)
                 .should().dependOnClassesThat().resideInAnyPackage("com.sun..").check(classes);

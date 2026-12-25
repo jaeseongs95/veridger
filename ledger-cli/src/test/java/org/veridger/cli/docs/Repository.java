@@ -23,7 +23,7 @@ import lombok.NoArgsConstructor;
 final class Repository {
 
     private static final Path ROOT = Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root"),
-            "ledger.docs.root is set by the test task of ledger-cli"));
+            "ledger.docs.root is set by the test task of the module"));
 
     static Path resolve(String relative) {
         return ROOT.resolve(relative);

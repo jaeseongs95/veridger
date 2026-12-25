@@ -63,10 +63,11 @@ public final class ArchitectureRules {
     /**
      * Leaves out the classes of every source set but main ({@code build/classes/java/<source set>}): ArchUnit's own option knows the
      * built-in test source set only, and the test suites by size (integrationTest, processTest, repositoryScanTest) are not production
-     * code either. Classes in jars (the other modules) are kept.
+     * code either, nor are the test fixtures of a module, in its build folder or in the jar that another module gets. Classes in the
+     * other jars (the main code of the other modules) are kept.
      */
     private static final ImportOption NO_OTHER_SOURCE_SET = location -> !location.matches(
-            java.util.regex.Pattern.compile(".*/build/classes/[^/]+/(?!main/)[^/]+/.*"));
+            java.util.regex.Pattern.compile(".*/build/classes/[^/]+/(?!main/)[^/]+/.*|.*-test-fixtures\\.jar!/.*"));
 
     /** ARC-001: Lombok writes code while javac runs, and no class file refers to it, for it is on no runtime classpath. */
     public static ArchRule noLombok() {

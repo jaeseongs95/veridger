@@ -5,7 +5,6 @@ package org.veridger.cli;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,9 +15,10 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.ClassPathResource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.commandline.ExitStatus;
+import org.veridger.servertool.ServerCommand;
 import org.veridger.testing.ChildJvm;
 
 /**
@@ -48,14 +48,6 @@ class HelpEntryPointTest {
                 Files.readString(err, StandardCharsets.UTF_8));
     }
 
-    private static Properties bundle(String name) throws IOException {
-        Properties properties = new Properties();
-        try (var stream = new ClassPathResource(name).getInputStream()) {
-            properties.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
-        }
-        return properties;
-    }
-
     private static List<String> usage(Properties messages, CliCommand... commands) {
         List<String> lines = new ArrayList<>(List.of(messages.getProperty("usage.header")));
         for (CliCommand command : commands) {
@@ -71,7 +63,7 @@ class HelpEntryPointTest {
         Run result = run("en", "--help");
 
         assertThat(result.err()).isEmpty();
-        assertThat(result.out()).containsExactlyElementsOf(usage(bundle("messages.properties"), CliCommand.values()));
+        assertThat(result.out()).containsExactlyElementsOf(usage(Bundles.ENGLISH.load(), CliCommand.values()));
         assertThat(result.exit()).as(String.join("\n", result.out())).isZero();
     }
 
@@ -81,7 +73,7 @@ class HelpEntryPointTest {
     void koreanHelp() throws Exception {
         Run korean = run("ko", "--help");
         assertThat(korean.exit()).isZero();
-        assertThat(korean.out()).containsExactlyElementsOf(usage(bundle("messages_ko.properties"), CliCommand.values()));
+        assertThat(korean.out()).containsExactlyElementsOf(usage(Bundles.KOREAN.load(), CliCommand.values()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0179")
@@ -91,19 +83,19 @@ class HelpEntryPointTest {
         Run unknown = run("en", "no-such-command", "--help");
         assertThat(unknown.exit()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(String.join("\n", unknown.out()) + unknown.err()).contains("Unknown command.")
-                .contains(bundle("messages.properties").getProperty("usage.header"));
+                .contains(Bundles.ENGLISH.load().getProperty("usage.header"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1482")
     @Test
     @DisplayName("host-update runs on the commands, messages and exit codes of the tool: a wrong command line is exit 2 with the localized reason and its usage line, a failed step is exit 1 with the report and creates no backup")
     void hostUpdateUsesTheExitCodesAndTheMessagesOfTheTool() throws Exception {
-        Properties korean = bundle("messages_ko.properties");
+        Properties korean = Bundles.KOREAN.load();
 
         Run positional = run("ko", "host-update", "backup", tmp.resolve("lib").toString(), tmp.resolve("backup").toString());
         assertThat(positional.exit()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(positional.err()).contains(korean.getProperty("error.TOO_MANY_ARGUMENTS"))
-                .contains(korean.getProperty(CliCommand.HOST_UPDATE.usageKey()));
+                .contains(korean.getProperty(ServerCommand.HOST_UPDATE.usageKey()));
 
         Run failed = run("en", "host-update", "backup", "--lib=" + tmp.resolve("never-provisioned"),
                 "--backup=" + tmp.resolve("backup"));

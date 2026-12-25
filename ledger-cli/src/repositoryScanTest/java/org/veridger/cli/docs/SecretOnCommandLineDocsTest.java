@@ -8,7 +8,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
-
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -41,8 +40,10 @@ class SecretOnCommandLineDocsTest {
         files.addAll(Repository.files("clients", ".md"));
         files.addAll(Repository.files("deploy", ".sh"));
         files.addAll(Repository.files("deploy", ".cmd"));
-        files.addAll(Repository.files("ledger-cli/src/main", ".java"));
-        files.addAll(Repository.files("ledger-cli/src/main", ".properties"));
+        for (String module : List.of("ledger-cli", "ledger-command-line", "ledger-client-commands", "ledger-server-tool")) {
+            files.addAll(Repository.files(module + "/src/main", ".java"));
+            files.addAll(Repository.files(module + "/src/main", ".properties"));
+        }
         return files;
     }
 

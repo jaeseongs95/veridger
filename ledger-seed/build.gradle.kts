@@ -1,5 +1,5 @@
 // The seed: the initial data of a new installation (the default issue categories and the installation defaults). Its two text files
-// are written in ledger-cli/src/seed and packed into ledger-cli.jar as class path resources; this module reads and checks them
+// are class path resources of this module, which reads and checks them
 // (SeedBundle, SeedSources) and digests the codes with ledger-attestation, which holds the one SHA-256 helper (Sha256Hex) of the
 // product. It needs no database driver and no temporary file.
 plugins {

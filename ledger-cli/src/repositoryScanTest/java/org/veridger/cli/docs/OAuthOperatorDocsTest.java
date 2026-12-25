@@ -5,9 +5,6 @@ package org.veridger.cli.docs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -23,9 +20,9 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.springframework.core.io.ClassPathResource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.cli.Bundles;
 import org.veridger.cli.docs.Markdown.Table;
 
 /**
@@ -191,11 +188,7 @@ class OAuthOperatorDocsTest {
             + "[::1] or localhost, without a fragment, 1 to 10) and no custom scheme; no document says a custom scheme is "
             + "allowed, and the guide says it is not accepted")
     void odx09_redirectRuleMatchesTheCode(Language language) throws IOException {
-        Properties messages = new Properties();
-        String bundle = language == Language.KO ? "messages_ko.properties" : "messages.properties";
-        try (InputStream stream = new ClassPathResource(bundle).getInputStream()) {
-            messages.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
-        }
+        Properties messages = (language == Language.KO ? Bundles.KOREAN : Bundles.ENGLISH).load();
         String usage = messages.getProperty("usage.oauth-client-add");
         // the whole rule in one sentence: how many, https, http on each of the three loopback hosts, and no fragment
         assertThat(usage).contains(language == Language.KO
