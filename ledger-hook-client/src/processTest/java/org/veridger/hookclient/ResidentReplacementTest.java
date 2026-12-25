@@ -63,7 +63,7 @@ class ResidentReplacementTest {
 
         ResidentLauncher launcher(ResidentLauncher.ProcessControl processes) {
             return new ResidentLauncher(setup.state(), setup.environment(), setup.jar(), setup.finder(), setup.client(), processes,
-                    setup.addressFile(), 100);
+                    setup.addressFile(), 100, Ticker.SYSTEM, null);
         }
 
         /**
@@ -243,7 +243,7 @@ class ResidentReplacementTest {
     void endedHolderCopyIsPrunedByPureNioBackoff(@TempDir Path dir) throws Exception {
         Parts parts = Parts.in(dir);
         ResidentProcess processes = parts.setup().processes();
-        ResidentRuntime runtime = new ResidentRuntime(parts.setup().home(), parts.setup().files());
+        ResidentRuntime runtime = new ResidentRuntime(parts.setup().home(), parts.setup().files(), Ticker.SYSTEM);
         Path buildDir = Files.createDirectories(parts.copyFolder("held"));
         Path held = Files.write(buildDir.resolve(ResidentJar.FILE_NAME), new byte[64]);
         Process holder = new ProcessBuilder(ClientSetup.currentJava().toString(),

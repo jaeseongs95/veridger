@@ -11,9 +11,11 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
+import java.net.ProxySelector;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -39,7 +41,7 @@ class HealthProbeDeadlineTest {
     void aStalledHealthAnswerIsNotHealthy() throws IOException {
         try (TransferTestServer server = TransferTestServer.start(
                 _ -> Reply.stalled("{\"status\":\"UP\"".getBytes(StandardCharsets.UTF_8)));
-                SystemHostUpdateHealthProbe probe = new SystemHostUpdateHealthProbe(LIMIT)) {
+                SystemHostUpdateHealthProbe probe = probe(LIMIT)) {
             HostUpdateHealthProbe.ProbeResult result = assertTimeoutPreemptively(HANG,
                     () -> probe.probe(URI.create(server.url()).getPort()));
             assertThat(result.up()).isFalse();
@@ -51,12 +53,19 @@ class HealthProbeDeadlineTest {
     @DisplayName("a health answer whose Content-Length is no length is not healthy, not an unexpected failure")
     void anInvalidHealthAnswerIsNotHealthy() throws IOException {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
-                SystemHostUpdateHealthProbe probe = new SystemHostUpdateHealthProbe(HANG)) {
+                SystemHostUpdateHealthProbe probe = probe(HANG)) {
             CompletableFuture<Void> answered = CompletableFuture.runAsync(() -> answerOnce(server));
             HostUpdateHealthProbe.ProbeResult result = assertTimeoutPreemptively(HANG, () -> probe.probe(server.getLocalPort()));
             assertThat(result.up()).isFalse();
             answered.join();
         }
+    }
+
+    /** A probe on a client as the product makes it, with this limit for the connection and for the whole answer. */
+    private static SystemHostUpdateHealthProbe probe(Duration timeout) {
+        HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).proxy(ProxySelector.of(null))
+                .connectTimeout(timeout).build();
+        return new SystemHostUpdateHealthProbe(client, timeout);
     }
 
     private static void answerOnce(ServerSocket server) {

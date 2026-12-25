@@ -66,7 +66,7 @@ final class RunningProgram implements AutoCloseable {
         Path home = home();
         end = pool.submit(() -> HookBeans.runProgram("start", state.directory().toString(), "build-test",
                 "--ledger.hook.user-home=" + home, "--ledger.hook.key-dir=" + home.resolve("keys")));
-        AddressFile file = new AddressFile(state.addressFile());
+        AddressFile file = AddressFile.of(state.addressFile());
         Waits.untilOrFail("the address of the program", HANGS, () -> end.isDone() || file.read().isPresent());
         address = file.read().orElseThrow(() -> new AssertionError("the program ended without an address"));
     }

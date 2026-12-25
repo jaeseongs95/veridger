@@ -134,7 +134,7 @@ class HookClientRecoveryTest {
         // HTTP 500, are forcibly destroyed and cleaned up. The first one is waited for before that, as long as in the product, on
         // a clock that jumps over the wait
         HookClient waiting = new HookClient(setup.jar(), setup.finder(), setup.client(),
-                setup.launcher(new SkippingTicker(ResidentLauncher.GONE_WAIT_MILLIS)));
+                setup.launcher(new SkippingTicker(ResidentLauncher.GONE_WAIT_MILLIS)), HookClient.CALL_BUDGET_MILLIS, Ticker.SYSTEM);
         for (int status : new int[] {200, 500}) {
             HookClient client = status == 200 ? waiting : HookClient.of(setup.environment());
             try (SleepingProcess stubborn = new SleepingProcess(SleepingProcess.UNTIL_ENDED);
@@ -159,8 +159,8 @@ class HookClientRecoveryTest {
             }
         };
         ResidentLauncher launcher = new ResidentLauncher(setup.state(), setup.environment(), setup.jar(), setup.finder(),
-                setup.client(), unkillable, setup.addressFile(), 40L);
-        return new HookClient(setup.jar(), setup.finder(), setup.client(), launcher);
+                setup.client(), unkillable, setup.addressFile(), 40L, Ticker.SYSTEM, null);
+        return new HookClient(setup.jar(), setup.finder(), setup.client(), launcher, HookClient.CALL_BUDGET_MILLIS, Ticker.SYSTEM);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1418")
@@ -174,7 +174,8 @@ class HookClientRecoveryTest {
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
-        int exit = new ClientCommand(clientOfAnUnkillableProgram(setup, destroyCalls)).run(new String[] { "stop" },
+        int exit = new ClientCommand(clientOfAnUnkillableProgram(setup, destroyCalls), Wire.MAX_STDIN_BYTES, System::nanoTime).run(
+                new String[] { "stop" },
                 new ByteArrayInputStream(new byte[0]),
                 new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8));

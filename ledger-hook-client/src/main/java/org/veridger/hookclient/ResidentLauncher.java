@@ -78,14 +78,11 @@ public final class ResidentLauncher {
     /** The starter of a unit test; {@code null}: the program is a process of the operating system ({@link #spawn}). */
     private final @Nullable Starter starter;
 
-    public ResidentLauncher(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
+    /** The launcher of a client: it starts processes of the operating system and waits on the clock of the JVM. */
+    static ResidentLauncher of(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
             ResidentClient client, ResidentProcess processes, AddressFile addressFile) {
-        this(state, environment, jar, finder, client, processes, addressFile, GONE_WAIT_MILLIS);
-    }
-
-    ResidentLauncher(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
-            ResidentClient client, ProcessControl processes, AddressFile addressFile, long goneWaitMillis) {
-        this(state, environment, jar, finder, client, processes, addressFile, goneWaitMillis, Ticker.SYSTEM, null);
+        return new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile, GONE_WAIT_MILLIS,
+                Ticker.SYSTEM, null);
     }
 
     /**

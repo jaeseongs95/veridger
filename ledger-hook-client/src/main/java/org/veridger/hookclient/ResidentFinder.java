@@ -35,14 +35,6 @@ public final class ResidentFinder {
     /** Whether a live program is usable whatever its build. */
     private final boolean ofAnyBuild;
 
-    ResidentFinder(AddressFile addressFile, ResidentLauncher.ProcessControl processes) {
-        this(addressFile, processes, false);
-    }
-
-    public ResidentFinder(AddressFile addressFile, ResidentProcess processes) {
-        this(addressFile, processes, false);
-    }
-
     /** A finder for {@code ledger-cli}, which has its commands run by the program that is there and replaces none. */
     static ResidentFinder ofAnyBuild(AddressFile addressFile, ResidentProcess processes) {
         return new ResidentFinder(addressFile, processes, true);

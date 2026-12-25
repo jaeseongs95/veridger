@@ -29,33 +29,25 @@ public final class SystemHostUpdateHealthProbe implements HostUpdateHealthProbe 
     private static final int MAX_PORT = 65_535;
 
     private final HttpClient httpClient;
-    private final boolean ownsClient;
     private final Duration requestTimeout;
 
-    /** Creates a probe that owns a direct, non-redirecting loopback {@link HttpClient}. */
+    /** Creates a probe on a direct, non-redirecting loopback {@link HttpClient}. */
     public static SystemHostUpdateHealthProbe defaultProbe() {
-        return new SystemHostUpdateHealthProbe(DEFAULT_TIMEOUT);
-    }
-
-    /** Creates a probe that owns an {@link HttpClient} with the given connect and request timeout. */
-    public SystemHostUpdateHealthProbe(Duration timeout) {
-        this.requestTimeout = requirePositive(timeout);
-        this.httpClient = HttpClient.newBuilder()
+        HttpClient client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .proxy(ProxySelector.of(null))
-                .connectTimeout(this.requestTimeout)
+                .connectTimeout(DEFAULT_TIMEOUT)
                 .build();
-        this.ownsClient = true;
+        return new SystemHostUpdateHealthProbe(client, DEFAULT_TIMEOUT);
     }
 
-    /** Creates a probe backed by a caller-owned {@link HttpClient} configured with {@link HttpClient.Redirect#NEVER}. */
-    public SystemHostUpdateHealthProbe(HttpClient httpClient, Duration timeout) {
+    /** Creates a probe on an {@link HttpClient} configured with {@link HttpClient.Redirect#NEVER}; {@link #close} closes it. */
+    SystemHostUpdateHealthProbe(HttpClient httpClient, Duration timeout) {
         Objects.requireNonNull(httpClient, "httpClient");
         if (httpClient.followRedirects() != HttpClient.Redirect.NEVER) {
             throw new IllegalArgumentException("httpClient must use Redirect.NEVER");
         }
         this.httpClient = httpClient;
-        this.ownsClient = false;
         this.requestTimeout = requirePositive(timeout);
     }
 
@@ -95,9 +87,7 @@ public final class SystemHostUpdateHealthProbe implements HostUpdateHealthProbe 
 
     @Override
     public void close() {
-        if (ownsClient) {
-            httpClient.close();
-        }
+        httpClient.close();
     }
 
     private static String readBoundedUtf8(InputStream body) throws IOException {

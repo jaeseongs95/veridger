@@ -47,15 +47,6 @@ public final class ClientCommand {
      */
     private final LongSupplier began;
 
-    /** A command whose host call begins when it runs ({@link System#nanoTime}). */
-    public ClientCommand(HookClient hook) {
-        this(hook, Wire.MAX_STDIN_BYTES);
-    }
-
-    ClientCommand(HookClient hook, int maxStdinBytes) {
-        this(hook, maxStdinBytes, System::nanoTime);
-    }
-
     /**
      * When the process of this client started, on the clock of {@link System#nanoTime}: the start of a JVM takes a part of the
      * 10 seconds of a hook too, under load a second or more, and the budget of the host call is to cover it.

@@ -80,7 +80,7 @@ record InstalledCli(Path home, Path keys, Path folder) {
 
     /** The resident program that runs. */
     ResidentAddress program() throws IOException {
-        return new AddressFile(state().addressFile()).read().orElseThrow(() -> new AssertionError("no resident program runs"));
+        return AddressFile.of(state().addressFile()).read().orElseThrow(() -> new AssertionError("no resident program runs"));
     }
 
     String logOfTheProgram() throws IOException {

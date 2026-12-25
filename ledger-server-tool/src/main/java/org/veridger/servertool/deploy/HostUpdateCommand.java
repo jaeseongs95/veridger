@@ -17,9 +17,7 @@ import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
-import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.CliPaths;
@@ -48,7 +46,6 @@ import org.veridger.servertool.secret.StdinSecretInput;
  * anything is read or written. A step that fails is HOST_UPDATE_FAILED with the reason of the step (the updaters show the text
  * after {@code host-update: } as the reason of a failed update).
  */
-@Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class HostUpdateCommand implements Command {
 
@@ -99,14 +96,9 @@ public final class HostUpdateCommand implements Command {
     private final HostAccounts accounts;
     private final HostDatabaseUpdate.PosixFileWriter posix;
 
-    /** The command that {@code main} runs without the application context, which has no bean to give. */
-    public HostUpdateCommand(CliOutput output) {
-        this(output, new SystemHostAccounts());
-    }
-
-    @Autowired
-    HostUpdateCommand(CliOutput output, HostAccounts accounts) {
-        this(output, StandardInput::ofProcess, accounts, HostDatabaseUpdate::writePinned);
+    /** The command on the standard input of the process and the accounts of this host. */
+    public static HostUpdateCommand create(CliOutput output) {
+        return new HostUpdateCommand(output, StandardInput::ofProcess, new SystemHostAccounts(), HostDatabaseUpdate::writePinned);
     }
 
     @Override

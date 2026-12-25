@@ -44,21 +44,14 @@ public final class StateFile {
     private final Path file;
     private final long moveWaitLimitMillis;
     private final Move move;
+    /** The pause between the tries of a replacement or of a read. */
     private final Ticker ticker;
     /** What reads the text of the file; a seam for the tests of the read of a file that is being replaced. */
     private final Load load;
 
-    public StateFile(Path file) {
-        this(file, MOVE_WAIT_LIMIT_MILLIS, StateFile::replace);
-    }
-
-    StateFile(Path file, long moveWaitLimitMillis, Move move) {
-        this(file, moveWaitLimitMillis, move, Ticker.SYSTEM);
-    }
-
-    /** @param ticker the pause between the tries of a replacement or of a read */
-    StateFile(Path file, long moveWaitLimitMillis, Move move, Ticker ticker) {
-        this(file, moveWaitLimitMillis, move, ticker, new FileText());
+    /** The file at this path, with the waits of the product. */
+    public static StateFile of(Path file) {
+        return new StateFile(file, MOVE_WAIT_LIMIT_MILLIS, StateFile::replace, Ticker.SYSTEM, new FileText());
     }
 
     /** The one step that puts the new file over the old one; a seam for the tests of the wait. */
@@ -78,7 +71,7 @@ public final class StateFile {
     }
 
     /** The text of the file as UTF-8 (a class of its own, not a method reference: no bootstrap in the cold path of a call). */
-    private static final class FileText implements Load {
+    static final class FileText implements Load {
         @Override
         public String text(Path file) throws IOException {
             return Files.readString(file, StandardCharsets.UTF_8);

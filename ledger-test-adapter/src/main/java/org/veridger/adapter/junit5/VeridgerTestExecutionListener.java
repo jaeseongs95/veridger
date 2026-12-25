@@ -200,19 +200,16 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
     /** Constructor with explicit configuration and deterministic clock for testing. */
     public VeridgerTestExecutionListener(Config config, LongSupplier nanoClock) {
-        this(config, nanoClock, ManifestFormat.MAX_TESTS);
+        this(config, Settings.SYSTEM, nanoClock, ManifestFormat.MAX_TESTS, new AtomicReference<>());
     }
 
-    VeridgerTestExecutionListener(Config config, LongSupplier nanoClock, int maxTests) {
-        this(config, Settings.SYSTEM, nanoClock, maxTests, new AtomicReference<>());
-    }
-
-    /** A listener that reads {@code settings} at the start of each test plan, as the default one reads the JVM. */
-    VeridgerTestExecutionListener(Settings settings, LongSupplier nanoClock) {
-        this(null, settings, nanoClock, ManifestFormat.MAX_TESTS, new AtomicReference<>());
-    }
-
-    private VeridgerTestExecutionListener(@Nullable Config config, Settings settings, LongSupplier nanoClock, int maxTests,
+    /**
+     * What both public constructors come to.
+     *
+     * @param config   the fixed configuration; null: {@code settings} are read at the start of each test plan
+     * @param settings where the configuration is read when none is fixed
+     */
+    VeridgerTestExecutionListener(@Nullable Config config, Settings settings, LongSupplier nanoClock, int maxTests,
             AtomicReference<@Nullable FinishedPlan> finishedPlan) {
         if (maxTests < 1 || maxTests > ManifestFormat.MAX_TESTS) {
             throw new IllegalArgumentException("maxTests out of range: " + maxTests);

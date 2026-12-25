@@ -126,8 +126,12 @@ class ReleaseDownloaderTest {
     }
 
     private static ReleaseDownloader loopbackDownloader(int maxRedirects) {
-        return new ReleaseDownloader(Set.of("127.0.0.1"), false, maxRedirects,
-                Duration.ofSeconds(5), Duration.ofSeconds(5));
+        return new ReleaseDownloader(directClient(), Set.of("127.0.0.1"), false, maxRedirects, Duration.ofSeconds(5));
+    }
+
+    /** A client that follows no redirect, as the downloader asks for; the downloader closes it. */
+    private static HttpClient directClient() {
+        return HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
     }
 
     private static void sendFixed(com.sun.net.httpserver.HttpExchange ex, byte[] body) throws IOException {
@@ -174,8 +178,8 @@ class ReleaseDownloaderTest {
     @Test
     @DisplayName("A body that keeps arriving slowly is given up at the time limit of the whole download and leaves no file")
     void limitsTheTimeOfTheWholeBody(@TempDir Path dir) {
-        try (ReleaseDownloader downloader = new ReleaseDownloader(Set.of("127.0.0.1"), false, 1,
-                Duration.ofSeconds(5), Duration.ofMillis(600))) {
+        try (ReleaseDownloader downloader = new ReleaseDownloader(directClient(), Set.of("127.0.0.1"), false, 1,
+                Duration.ofMillis(600))) {
             URI slow = URI.create(baseUrl + "/trickle");
             assertDownloadReason(() -> downloader.downloadBytes(slow, 10_000), Reason.TIMEOUT);
             assertDownloadReason(() -> downloader.downloadToFile(slow, dir.resolve("slow.jar"), 10_000), Reason.TIMEOUT);
@@ -456,32 +460,25 @@ class ReleaseDownloaderTest {
     @Test
     @DisplayName("Validates constructor and method arguments strictly")
     void validatesConfigurationArguments() {
+        HttpClient unreachable = new StubFixedResponseClient(500, Map.of(), new byte[0]);
         assertThatThrownBy(() -> {
-            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of(), true, 1, Duration.ofSeconds(1),
+            try (ReleaseDownloader _ = new ReleaseDownloader(unreachable, Set.of(), true, 1, Duration.ofSeconds(1))) {
+                throw new AssertionError("expected IllegalArgumentException");
+            }
+        }).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> {
+            try (ReleaseDownloader _ = new ReleaseDownloader(unreachable, Set.of("  "), true, 1, Duration.ofSeconds(1))) {
+                throw new AssertionError("expected IllegalArgumentException");
+            }
+        }).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> {
+            try (ReleaseDownloader _ = new ReleaseDownloader(unreachable, Set.of("github.com"), true, -1,
                     Duration.ofSeconds(1))) {
                 throw new AssertionError("expected IllegalArgumentException");
             }
         }).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> {
-            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of("  "), true, 1, Duration.ofSeconds(1),
-                    Duration.ofSeconds(1))) {
-                throw new AssertionError("expected IllegalArgumentException");
-            }
-        }).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> {
-            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of("github.com"), true, -1, Duration.ofSeconds(1),
-                    Duration.ofSeconds(1))) {
-                throw new AssertionError("expected IllegalArgumentException");
-            }
-        }).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> {
-            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of("github.com"), true, 1, Duration.ZERO,
-                    Duration.ofSeconds(1))) {
-                throw new AssertionError("expected IllegalArgumentException");
-            }
-        }).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> {
-            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of("github.com"), true, 1, Duration.ofSeconds(1),
+            try (ReleaseDownloader _ = new ReleaseDownloader(unreachable, Set.of("github.com"), true, 1,
                     Duration.ofSeconds(-1))) {
                 throw new AssertionError("expected IllegalArgumentException");
             }

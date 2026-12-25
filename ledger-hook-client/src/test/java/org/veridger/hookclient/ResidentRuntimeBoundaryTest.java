@@ -38,7 +38,7 @@ class ResidentRuntimeBoundaryTest {
     void installMissingSourceJarFailsAndCleansPartialFile() throws IOException {
         OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(
                 home, ProcessAccount.name().orElse(""));
-        ResidentRuntime runtime = new ResidentRuntime(home, files);
+        ResidentRuntime runtime = new ResidentRuntime(home, files, Ticker.SYSTEM);
         ResidentJar missing = new ResidentJar(home.resolve("does-not-exist.jar"), "build-missing");
 
         assertThatThrownBy(() -> runtime.install(missing))
@@ -57,7 +57,7 @@ class ResidentRuntimeBoundaryTest {
     void pruneOtherBuildsCountsUnremovableBuildsAndDeletesRemovableOnes() throws IOException {
         OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(
                 home, ProcessAccount.name().orElse(""));
-        ResidentRuntime runtime = new ResidentRuntime(home, files);
+        ResidentRuntime runtime = new ResidentRuntime(home, files, Ticker.SYSTEM);
         Path sourceDir = Files.createDirectories(home.resolve("plugin"));
         Path sourceJar = sourceDir.resolve(ResidentJar.FILE_NAME);
         Files.writeString(sourceJar, "jar-bytes", StandardCharsets.UTF_8);
@@ -83,7 +83,7 @@ class ResidentRuntimeBoundaryTest {
     void linkAndJunctionDefenseInInstallAndPrune() throws IOException {
         OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(
                 home, ProcessAccount.name().orElse(""));
-        ResidentRuntime runtime = new ResidentRuntime(home, files);
+        ResidentRuntime runtime = new ResidentRuntime(home, files, Ticker.SYSTEM);
         Path sourceDir = Files.createDirectories(home.resolve("plugin"));
         Path sourceJar = sourceDir.resolve(ResidentJar.FILE_NAME);
         Files.writeString(sourceJar, "jar-bytes", StandardCharsets.UTF_8);
@@ -117,12 +117,12 @@ class ResidentRuntimeBoundaryTest {
         Path realHome = Files.createDirectory(home.resolve("real-home"));
         Path linkedHome = home.resolve("linked-home");
         DirectoryLinks.createDirectoryLink(linkedHome, realHome);
-        ResidentRuntime throughLinkedHome = new ResidentRuntime(linkedHome, files);
+        ResidentRuntime throughLinkedHome = new ResidentRuntime(linkedHome, files, Ticker.SYSTEM);
         assertThat(throughLinkedHome.install(new ResidentJar(sourceJar, "build-a"))).hasContent("jar-bytes");
 
         Path user = Files.createDirectory(home.resolve("user"));
         DirectoryLinks.createDirectoryLink(user.resolve(".veridger"), realHome.resolve(".veridger"));
-        ResidentRuntime linkedState = new ResidentRuntime(user, files);
+        ResidentRuntime linkedState = new ResidentRuntime(user, files, Ticker.SYSTEM);
         for (String build : new String[] {"build-a", "build-b"}) {
             assertThatThrownBy(() -> linkedState.install(new ResidentJar(sourceJar, build))).isInstanceOf(FileSystemException.class)
                     .hasMessageContaining("symbolic link or reparse point");
@@ -149,7 +149,7 @@ class ResidentRuntimeBoundaryTest {
             return false;
         });
         OwnerOnlyFiles files = new OwnerOnlyFiles(new FileProtection.Unprotected());
-        Path installed = new ResidentRuntime(racing.wrap(home), files).install(new ResidentJar(sourceJar, "build-raced"));
+        Path installed = new ResidentRuntime(racing.wrap(home), files, Ticker.SYSTEM).install(new ResidentJar(sourceJar, "build-raced"));
         assertThat(FaultFileSystem.real(installed)).isEqualTo(copy);
         assertThat(copy).hasContent("of the other client");
         try (Stream<Path> entries = Files.list(folder)) {
@@ -158,7 +158,7 @@ class ResidentRuntimeBoundaryTest {
 
         FaultFileSystem failing = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.MOVE, _ -> true)
                 .failing(Operation.DELETE, _ -> true);
-        ResidentRuntime failed = new ResidentRuntime(failing.wrap(home), files);
+        ResidentRuntime failed = new ResidentRuntime(failing.wrap(home), files, Ticker.SYSTEM);
         assertThatThrownBy(() -> failed.install(new ResidentJar(sourceJar, "build-failed")))
                 .hasMessage("simulated MOVE failure")
                 .satisfies(failure -> assertThat(failure.getSuppressed()).extracting(Throwable::getMessage)
@@ -171,7 +171,7 @@ class ResidentRuntimeBoundaryTest {
     void pruneOtherBuildsHandlesNonDirectoryRootStrayFilesDeleteFailureAndDisappearingEntries() throws IOException {
         OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(
                 home, ProcessAccount.name().orElse(""));
-        ResidentRuntime runtime = new ResidentRuntime(home, files);
+        ResidentRuntime runtime = new ResidentRuntime(home, files, Ticker.SYSTEM);
 
         // Missing runtime root -> 0
         assertThat(runtime.pruneOtherBuilds("build-keep")).isZero();
@@ -196,40 +196,40 @@ class ResidentRuntimeBoundaryTest {
         Path keepMe = Files.writeString(rootPath.resolve("keep-me.txt"), "safe", StandardCharsets.UTF_8);
         ResidentRuntime symRootRuntime = new ResidentRuntime(
                 new FaultFileSystem(FileSystems.getDefault()).links(rootPath::equals).wrap(home),
-                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+                new OwnerOnlyFiles(new FileProtection.Unprotected()), Ticker.SYSTEM);
         assertThat(symRootRuntime.pruneOtherBuilds("build-keep")).isZero();
         assertThat(keepMe).exists();
 
         ResidentRuntime otherRootRuntime = new ResidentRuntime(
                 new FaultFileSystem(FileSystems.getDefault()).others(rootPath::equals).wrap(home),
-                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+                new OwnerOnlyFiles(new FileProtection.Unprotected()), Ticker.SYSTEM);
         assertThat(otherRootRuntime.pruneOtherBuilds("build-keep")).isZero();
         assertThat(keepMe).exists();
 
         // Non-directory entry whose delete fails is counted as kept (1)
         ResidentRuntime failDelRuntime = new ResidentRuntime(
                 new FaultFileSystem(FileSystems.getDefault()).failing(Operation.DELETE, _ -> true).wrap(home),
-                new OwnerOnlyFiles(new FileProtection.Unprotected()), new FakeTicker(), 50L);
+                new OwnerOnlyFiles(new FileProtection.Unprotected()), new FakeTicker());
         assertThat(failDelRuntime.pruneOtherBuilds("build-keep")).isEqualTo(1);
         assertThat(keepMe).exists();
 
         // Entry that disappears between directory listing and attribute read is treated as already removed
         ResidentRuntime vanishedRuntime = new ResidentRuntime(
                 new FaultFileSystem(FileSystems.getDefault()).vanished(keepMe::equals).wrap(home),
-                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+                new OwnerOnlyFiles(new FileProtection.Unprotected()), Ticker.SYSTEM);
         assertThat(vanishedRuntime.pruneOtherBuilds("build-keep")).isZero();
 
         // Symbolic-link and reparse/other child entries are unlinked directly without descending
         ResidentRuntime symEntryRuntime = new ResidentRuntime(
                 new FaultFileSystem(FileSystems.getDefault()).links(keepMe::equals).wrap(home),
-                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+                new OwnerOnlyFiles(new FileProtection.Unprotected()), Ticker.SYSTEM);
         assertThat(symEntryRuntime.pruneOtherBuilds("build-keep")).isZero();
         assertThat(keepMe).doesNotExist();
 
         Path otherEntry = Files.writeString(rootPath.resolve("other-entry"), "other", StandardCharsets.UTF_8);
         ResidentRuntime otherEntryRuntime = new ResidentRuntime(
                 new FaultFileSystem(FileSystems.getDefault()).others(otherEntry::equals).wrap(home),
-                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+                new OwnerOnlyFiles(new FileProtection.Unprotected()), Ticker.SYSTEM);
         assertThat(otherEntryRuntime.pruneOtherBuilds("build-keep")).isZero();
         assertThat(otherEntry).doesNotExist();
     }
@@ -248,21 +248,21 @@ class ResidentRuntimeBoundaryTest {
         // Root reported as symbolic link -> FileSystemException
         ResidentRuntime rootLinkRuntime = new ResidentRuntime(
                 new FaultFileSystem(FileSystems.getDefault()).links(rootPath::equals).wrap(home),
-                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+                new OwnerOnlyFiles(new FileProtection.Unprotected()), Ticker.SYSTEM);
         assertThatThrownBy(() -> rootLinkRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
                 .isInstanceOf(FileSystemException.class);
 
         // Copy reported as symbolic link -> isPlainRegularFile returns false, rejectLinkOrReparse throws
         ResidentRuntime copyLinkRuntime = new ResidentRuntime(
                 new FaultFileSystem(FileSystems.getDefault()).links(copyPath::equals).wrap(home),
-                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+                new OwnerOnlyFiles(new FileProtection.Unprotected()), Ticker.SYSTEM);
         assertThatThrownBy(() -> copyLinkRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
                 .isInstanceOf(FileSystemException.class);
 
         // Copy reported as reparse/other -> isPlainRegularFile returns false, rejectLinkOrReparse throws
         ResidentRuntime copyOtherRuntime = new ResidentRuntime(
                 new FaultFileSystem(FileSystems.getDefault()).others(copyPath::equals).wrap(home),
-                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+                new OwnerOnlyFiles(new FileProtection.Unprotected()), Ticker.SYSTEM);
         assertThatThrownBy(() -> copyOtherRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
                 .isInstanceOf(FileSystemException.class);
 
@@ -271,7 +271,7 @@ class ResidentRuntimeBoundaryTest {
         Files.createDirectory(copyPath);
         OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(
                 home, ProcessAccount.name().orElse(""));
-        ResidentRuntime realRuntime = new ResidentRuntime(home, files);
+        ResidentRuntime realRuntime = new ResidentRuntime(home, files, Ticker.SYSTEM);
         assertThatThrownBy(() -> realRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
                 .isInstanceOf(IOException.class);
         assertThat(copyPath).isDirectory();

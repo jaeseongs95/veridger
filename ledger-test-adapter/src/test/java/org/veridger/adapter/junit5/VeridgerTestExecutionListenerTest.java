@@ -30,6 +30,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -648,8 +649,8 @@ class VeridgerTestExecutionListenerTest {
                 VeridgerTestExecutionListener.ENV_VARIANT, "windows",
                 VeridgerTestExecutionListener.ENV_SOURCE_ROOTS, "custom-src"));
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(
-                (property, variable) -> settings.containsKey(property) ? settings.get(property) : settings.get(variable),
-                () -> 0L);
+                null, (property, variable) -> settings.containsKey(property) ? settings.get(property) : settings.get(variable),
+                () -> 0L, ManifestFormat.MAX_TESTS, new AtomicReference<>());
 
         run(listener, OutcomesTestCase.class);
 
@@ -692,8 +693,8 @@ class VeridgerTestExecutionListenerTest {
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> new Config(null, null, null, null, null, "win/dows", null, null, null));
         assertThatIllegalArgumentException().isThrownBy(
-                () -> new VeridgerTestExecutionListener(defaults, () -> 0L, ManifestFormat.MAX_TESTS + 1));
-        assertThatIllegalArgumentException().isThrownBy(() -> new VeridgerTestExecutionListener(defaults, () -> 0L, 0));
+                () -> listener(defaults, ManifestFormat.MAX_TESTS + 1));
+        assertThatIllegalArgumentException().isThrownBy(() -> listener(defaults, 0));
     }
 
     /** A failure whose message is read only when the test lets it: the listener reads it while it records the result. */
@@ -772,7 +773,7 @@ class VeridgerTestExecutionListenerTest {
 
         Path results = ManifestFiles.write(tmp.resolve("results.ndjson"));
         ManifestFiles.write(manifest);
-        VeridgerTestExecutionListener full = new VeridgerTestExecutionListener(config(manifest, results), () -> 0L, 2);
+        VeridgerTestExecutionListener full = listener(config(manifest, results), 2);
         assertThatThrownBy(() -> full.testPlanExecutionStarted(plan)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("exceeds limit 2");
         assertThatThrownBy(() -> full.testPlanExecutionFinished(plan)).isInstanceOf(IllegalStateException.class)
@@ -808,6 +809,12 @@ class VeridgerTestExecutionListenerTest {
 
     private VeridgerTestExecutionListener listener(@Nullable Path manifest, Path results) {
         return new VeridgerTestExecutionListener(config(manifest, results), () -> 0L);
+    }
+
+    /** A listener that takes at most {@code maxTests} tests. */
+    private static VeridgerTestExecutionListener listener(Config config, int maxTests) {
+        return new VeridgerTestExecutionListener(config, VeridgerTestExecutionListener.Settings.SYSTEM, () -> 0L, maxTests,
+                new AtomicReference<>());
     }
 
     private static void run(VeridgerTestExecutionListener listener, Class<?>... suites) {
