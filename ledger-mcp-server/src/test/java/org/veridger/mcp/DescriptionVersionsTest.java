@@ -20,6 +20,7 @@ import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.rule.Deprecations;
 import org.veridger.mcp.catalog.DescriptionVersions;
 
 /**
@@ -48,7 +49,7 @@ class DescriptionVersionsTest {
         McpServerProperties unversioned = mock(McpServerProperties.class);
         MessageSourceAccessor messages = new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH);
 
-        assertThatThrownBy(() -> new DescriptionVersions(unversioned, messages))
+        assertThatThrownBy(() -> new DescriptionVersions(unversioned.getVersion(), Deprecations.PRODUCT, messages))
                 .isInstanceOf(NullPointerException.class).hasMessage("serverVersion");
     }
 
@@ -58,7 +59,7 @@ class DescriptionVersionsTest {
     void theMarkerStandsInFrontOfTheDescription() {
         McpServerProperties server = new McpServerProperties();
         server.setVersion("11.1.0");
-        DescriptionVersions versions = new DescriptionVersions(server,
+        DescriptionVersions versions = new DescriptionVersions(server.getVersion(), Deprecations.PRODUCT,
                 new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH));
 
         assertThat(versions.serverVersion()).isEqualTo("11.1.0");
