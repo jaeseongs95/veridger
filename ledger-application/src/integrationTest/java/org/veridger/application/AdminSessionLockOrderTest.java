@@ -168,19 +168,10 @@ class AdminSessionLockOrderTest {
     /**
      * Runs {@code first} and then {@code second} while a second connection holds the audit counter, so that both wait for it in
      * this order, and lets the counter go. An operation that fails (a deadlock, for one) fails the test.
-     *
-     * <p>The holder locks the counter row without writing it ({@code FOR UPDATE}), so the row keeps its version: the first
-     * operation waits for the holder while it holds the tuple lock of that version, and the second one waits for that tuple
-     * lock, that is for the first operation. When the holder commits, the first one writes the row it waited for and the
-     * second one then waits for the first one's commit, so they run in the order they queued. A holder that wrote the row
-     * would leave a new version at its commit: both waiters would let the old version go and race for the new one, and
-     * either could win.
      */
     private static void queueOnTheAuditCounter(LedgerAppContext ctx, Runnable first, Runnable second)
             throws Exception {
-        HeldTransaction<Integer> counter = HeldTransaction.start(ctx, () -> ctx.jdbc()
-                .sql("SELECT name FROM id_counter WHERE name = 'OWNER_AUDIT' FOR UPDATE").query(String.class).list().size());
-        counter.commitBeforeBoth(Executors.callable(first, Boolean.TRUE), Executors.callable(second, Boolean.TRUE));
+        OwnerAuditRows.holdCounter(ctx).commitBeforeBoth(Executors.callable(first, Boolean.TRUE), Executors.callable(second, Boolean.TRUE));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7961")

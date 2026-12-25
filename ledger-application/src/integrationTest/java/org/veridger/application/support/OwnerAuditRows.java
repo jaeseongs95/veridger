@@ -17,9 +17,12 @@ public final class OwnerAuditRows {
                 .param("operation", operation).query((row, _) -> row.getString(1)).list();
     }
 
-    /** Holds the row of the counter {@code OWNER_AUDIT}, which it writes without changing its number. */
+    /**
+     * Holds the row of the counter {@code OWNER_AUDIT} without writing it, so that operations that wait for it get it in the order
+     * in which they came ({@link HeldTransaction#commitBeforeBoth}).
+     */
     public static HeldTransaction<Integer> holdCounter(LedgerAppContext ctx) {
         return HeldTransaction.start(ctx, () -> ctx.jdbc()
-                .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
+                .sql("SELECT name FROM id_counter WHERE name = 'OWNER_AUDIT' FOR UPDATE").query(String.class).list().size());
     }
 }

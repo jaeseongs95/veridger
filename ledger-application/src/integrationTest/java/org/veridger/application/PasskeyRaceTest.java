@@ -17,11 +17,11 @@ import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.IssuedCode;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
 import org.veridger.application.support.Expect;
-import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.HeldTransaction.Met;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.LegacyPasskeys;
+import org.veridger.application.support.OwnerAuditRows;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LookupCode;
@@ -66,9 +66,7 @@ class PasskeyRaceTest {
 
     /** Runs the two calls while a second connection holds the audit counter, the second one queued behind the first. */
     private static <A, B> Met<A, B> runTogether(LedgerAppContext ctx, Callable<A> first, Callable<B> second) throws Exception {
-        return HeldTransaction.start(ctx, () -> ctx.jdbc()
-                .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update())
-                .commitBeforeBoth(first, second);
+        return OwnerAuditRows.holdCounter(ctx).commitBeforeBoth(first, second);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8471")
