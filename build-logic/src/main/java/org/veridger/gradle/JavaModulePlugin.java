@@ -187,10 +187,10 @@ public class JavaModulePlugin implements Plugin<Project> {
     static final int PROCESS_FORKS = 2;
 
     /**
-     * The test tasks with a thread for each processor that run at the same time. More than one, because a test JVM uses one processor
-     * alone while it starts and while its last class ends; the rest of the machine is for the tasks that wait for a database or a process.
+     * The test tasks with a thread for each processor that run at the same time. One uses the whole machine. With more of them the
+     * processes of low priority get no processor: the ones of closed browser pages do not end then, and their memory adds up.
      */
-    static final int PROCESSOR_TASKS = 3;
+    static final int PROCESSOR_TASKS = 1;
 
     private static void configureTest(Project project, Test test) {
         test.useJUnitPlatform();
