@@ -53,7 +53,12 @@ val residentJar = configurations.create("residentJar") {
     isCanBeConsumed = false
     isCanBeResolved = true
 }
+val bootLoader = configurations.create("bootLoader") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
 dependencies {
+    add(bootLoader.name, "org.springframework.boot:spring-boot-loader:${libs.versions.springBoot.get()}")
     add(start.implementationConfigurationName, project(":ledger-hook-client"))
     add(hookClientJar.name, project(mapOf("path" to ":ledger-hook-client", "configuration" to "hookClientJar")))
     add(residentJar.name, project(mapOf("path" to ":ledger-client-hook", "configuration" to "residentJar")))
@@ -62,6 +67,10 @@ dependencies {
 tasks.bootJar {
     archiveFileName = "ledger-cli.jar"
     from(start.output)
+    // bootJar puts the launcher into the jar only while the launcher is its Main-Class: the same files, as the plugin takes them
+    from(zipTree(bootLoader.elements.map { it.single() })) {
+        include("org/**/*.class", "META-INF/services/**")
+    }
     from(zipTree(hookClientJar.elements.map { it.single() })) {
         exclude("META-INF/**")
     }
