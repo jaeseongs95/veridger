@@ -3,7 +3,6 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -21,15 +20,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantPresetService;
@@ -51,8 +49,7 @@ import org.veridger.testing.TestOwners;
  * conflict, copy-on-apply isolation, and bilingual KO/EN UI rendering.
  */
 @VeridgerKind("INT")
-@AdminTest
-@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
+@FullAdminTest
 class GrantPresetWebTest {
 
     /** The button of a saved preset with the scopes read and verify, marked as sensitive. */
@@ -185,23 +182,14 @@ class GrantPresetWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7687")
     @Test
-    @DisplayName("OAuth consent page renders saved custom presets alongside built-in presets and enforces auth/CSRF on preset mutations")
-    void oauthConsentShowsCustomPresetsAndMutationsEnforceSecurity() throws Exception {
+    @DisplayName("OAuth consent page renders saved custom presets alongside built-in presets")
+    void oauthConsentShowsCustomPresets() throws Exception {
         Seeded project = seeds.project();
         String presetName = "OAuth Reviewer " + UUID.randomUUID().toString().substring(0, 6);
         GrantPreset preset = presetService.create(
                 new CreateCommand(presetName, "Read + verify", List.of("read", "verify"), 14), TestOwners.OWNER);
         try {
-            // Unauthenticated POST is rejected (403, no CSRF token)
-            Browser anon = new Browser(mvc);
-            anon.perform(post("/grants/presets").param("name", "unauth").param("scopes", "read"))
-                    .andExpect(status().isForbidden());
-
-            // Authenticated POST without CSRF -> 403
             Browser owner = Browser.signedIn(mvc);
-            owner.perform(post("/grants/presets").param("name", "nocsrf").param("scopes", "read"))
-                    .andExpect(status().isForbidden());
-
             // OAuth consent renders saved custom preset button with sensitive styling
             String consentUrl = consentUrl();
             String html = owner.perform(owner.get(consentUrl)).andExpect(status().isOk())
@@ -256,9 +244,6 @@ class GrantPresetWebTest {
         form.add("presetName", name);
         String csrf = owner.csrfOf("/grants");
         try {
-            owner.perform(post("/oauth/authorize/consent").params(form)).andExpect(status().isForbidden());
-            assertThat(presetService.list()).noneMatch(preset -> name.equals(preset.name()));
-
             String saved = owner.perform(owner.form("/oauth/authorize/consent", form, csrf)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
 

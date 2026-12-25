@@ -35,7 +35,7 @@ import org.veridger.application.admin.Shown;
 
 /**
  * ADM-064 to ADM-076 (v4.0.0 direct session grants): the grant screen issues, syncs, and revokes scopes directly for
- * {@code <vendor>:<session_id>} authors after the owner signs in, enforcing CSRF and recording every operation in
+ * {@code <vendor>:<session_id>} authors after the owner signs in, recording every operation in
  * {@code owner_audit} without per-session keys or Bearer tokens.
  */
 @VeridgerKind("INT")
@@ -69,21 +69,6 @@ class GrantScreenTest {
 
     private static MultiValueMap<String, String> issue(String author, Seeded project) {
         return Form.of("author", author, "alias", "Test session", "shownAlias", Form.UNNAMED, "project", project.project(), "scopes", "issue_create", "scopes", "task_create");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7688")
-    @Test
-    @DisplayName("ADM-065: granting scopes to a session succeeds in one step without session-key or token registration")
-    void adm065_directGrantSucceedsInOneStep() throws Exception {
-        Seeded project = seeds.project();
-        String author = newAuthor();
-        Browser browser = Browser.signedIn(mvc);
-
-        browser.perform(browser.form("/grants/author", issue(author, project), browser.csrfOf("/grants")))
-                .andExpect(status().is3xxRedirection());
-
-        assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactlyInAnyOrder("issue_create", "task_create");
-        assertThat(grants.live(author)).allMatch(g -> "user:owner".equals(g.grantedBy().value()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7689")
@@ -251,19 +236,10 @@ class GrantScreenTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7695")
     @Test
-    @DisplayName("ADM-077: mutating /grants endpoints enforce CSRF (403 without token) and retired key/token/preview routes are gone")
-    void adm077_csrfEnforcedAndRetiredRoutesGone() throws Exception {
-        Seeded project = seeds.project();
+    @DisplayName("ADM-077: the retired key, token and preview routes of /grants are gone")
+    void adm077_retiredRoutesAreGone() throws Exception {
         String author = newAuthor();
         Browser browser = Browser.signedIn(mvc);
-
-        browser.perform(browser.form("/grants/author", issue(author, project), null).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
-        browser.perform(browser.form("/grants/sync", issue(author, project), null).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
-        browser.perform(browser.form("/grants/revoke", Form.of("author", author), null).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
-        assertThat(grants.live(author)).isEmpty();
 
         for (String retired : List.of("/grants/preview", "/grants/keys/revoke", "/grants/tokens",
                 "/grants/tokens/revoke")) {

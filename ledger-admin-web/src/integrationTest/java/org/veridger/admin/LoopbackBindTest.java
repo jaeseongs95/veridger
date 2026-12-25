@@ -23,24 +23,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.veridger.admin.app.LoopbackOnly;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.admin.support.AdminTestInfrastructure;
-import org.veridger.admin.support.AdminTestSettings;
-import org.veridger.testing.database.TestDatabaseScanFilter;
-import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.web.server.ConfigurableWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
-import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.mock.env.MockEnvironment;
-import org.springframework.test.context.ContextConfiguration;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -48,17 +40,10 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * PCS-011, PCS-012: the admin web listens on loopback ({@code 127.0.0.1}) only, whatever {@code server.address} says. The application
  * of this class is started with {@code server.address=0.0.0.0} (the setting that would open it to the network) and still refuses every
  * connection to an address of this host that is not loopback; the customizer is last in order, so a setting that is applied at the
- * order of the Spring Boot customizers cannot win. {@link SecureCookieDefaultTest} has the same settings in the same order, so
- * both classes use one application.
+ * order of the Spring Boot customizers cannot win.
  */
 @VeridgerKind("INT")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
-@SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
-            AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG,
-            AdminTestSettings.NO_JMX, "server.address=0.0.0.0"})
-@TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import(AdminTestInfrastructure.class)
+@AdminServerTest
 class LoopbackBindTest {
 
     @LocalServerPort

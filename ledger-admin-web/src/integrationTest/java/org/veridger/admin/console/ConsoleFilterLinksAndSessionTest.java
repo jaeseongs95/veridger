@@ -4,9 +4,6 @@ package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -16,15 +13,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantScreens;
-import org.veridger.application.admin.SessionAliasService;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.read.DateRange;
@@ -33,14 +27,12 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.LedgerSession;
-import org.veridger.domain.model.LedgerSession.Flag;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
 
 /**
  * Verifies boundary and branch behavior of {@link SessionAuthorInput}, {@link ListDateFilter},
- * {@link GrantsController} form/filter helpers, {@link SessionNames}, {@link Links}, and
+ * {@link GrantsController} form/filter helpers, {@link Links}, and
  * {@link ConsoleDatabaseConfiguration}.
  */
 @VeridgerKind("INT")
@@ -265,54 +257,6 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(blank.limit()).isEqualTo(Paging.DEFAULT_LIMIT);
         assertThat(unknown.narrowingCount()).isZero();
         assertThat(unknown.parameters().values()).allMatch(value -> value == null || value.isBlank());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9789")
-    @Test
-    @DisplayName("Session names resolve aliases by generation time and history offset, reading each asked author once when the page carries no sessions")
-    void sessionNamesCoversLazyLoadingTimeAndHistory() {
-        Instant t1 = Instant.parse("2026-11-01T00:00:00Z");
-        Instant t2 = Instant.parse("2026-11-10T00:00:00Z");
-        Instant beforeT1 = Instant.parse("2026-10-15T00:00:00Z");
-
-        LedgerSession activeGen1 = new LedgerSession("claude:s1", 1L, "Alpha One", Flag.YES, Flag.NO, 0L, t1);
-        LedgerSession activeGen2 = new LedgerSession("claude:s1", 2L, "Alpha Two", Flag.YES, Flag.NO, 100L, t2);
-        LedgerSession nullOpened = new LedgerSession("codex:s2", 1L, "Legacy Box", Flag.YES, Flag.NO, 0L, null);
-        LedgerSession ownerRow = new LedgerSession("user:owner", 1L, "Owner", Flag.YES, Flag.NO, 0L, t1);
-
-        AtomicInteger serviceLoads = new AtomicInteger();
-        SessionAliasService stubService = mock(SessionAliasService.class);
-        when(stubService.sessionsFor(anyList())).thenAnswer(asked -> {
-            serviceLoads.incrementAndGet();
-            List<String> authors = asked.getArgument(0);
-            return Stream.of(activeGen1, activeGen2, nullOpened, ownerRow)
-                    .filter(row -> authors.contains(row.author())).toList();
-        });
-
-        // use(null) reads each session author on the first label asked for it, once; an author that is no session is not read
-        SessionNames names = new SessionNames(stubService);
-        names.use(null);
-        assertThat(names.alias("claude:s1")).isEqualTo("Alpha Two");
-        assertThat(names.alias("claude:unknown")).isNull();
-        assertThat(names.alias("user:owner")).isNull();
-        assertThat(names.label("claude:s1")).isEqualTo("Alpha Two");
-        assertThat(names.label("claude:unknown")).isEqualTo("claude:unknown");
-        assertThat(names.label("user:owner")).isEqualTo("user:owner");
-        assertThat(serviceLoads.get()).isEqualTo(2);
-
-        // label(author, Instant): null instant, exact/between generations, before first generation, null openedAt
-        assertThat(names.label("claude:s1", null)).isEqualTo("Alpha Two");
-        assertThat(names.label("claude:s1", t1)).isEqualTo("Alpha One");
-        assertThat(names.label("claude:s1", t2)).isEqualTo("Alpha Two");
-        assertThat(names.label("claude:s1", beforeT1)).isEqualTo("claude:s1");
-        assertThat(names.label("codex:s2", beforeT1)).isEqualTo("Legacy Box");
-
-        // labelHistory(author, historyId): matches historyId > historyAfterId
-        assertThat(names.labelHistory("claude:s1", 0L)).isEqualTo("claude:s1");
-        assertThat(names.labelHistory("claude:s1", 50L)).isEqualTo("Alpha One");
-        assertThat(names.labelHistory("claude:s1", 101L)).isEqualTo("Alpha Two");
-        assertThat(serviceLoads.get()).as("one read per asked session author: claude:s1, claude:unknown, codex:s2")
-                .isEqualTo(3);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7948")

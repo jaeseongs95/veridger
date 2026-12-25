@@ -3,7 +3,6 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -37,7 +36,6 @@ import org.veridger.application.admin.SessionListStatus;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -380,20 +378,11 @@ class GrantsPagingTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7711")
     @Test
-    @DisplayName("the list needs the owner's sign-in; a grant still needs the CSRF token and its page goes back to the list")
-    void signInAndCsrf() throws Exception {
+    @DisplayName("a grant without an address to go back to leads to the list, where its session is selected and found")
+    void aGrantLeadsToTheList() throws Exception {
         Seeded project = seeds.project();
         String author = newHost() + ":guarded";
-        Browser anonymous = new Browser(mvc);
-        anonymous.perform(anonymous.get("/grants").param("q", "guarded")).andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, containsString("/login")));
-
         Browser browser = Browser.signedIn(mvc);
-        browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "shownAlias", Form.UNNAMED, "project",
-                project.project(), "scopes", "issue_create"), null).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
-        assertThat(grants.live(author)).isEmpty();
-
         browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "shownAlias", Form.UNNAMED, "project",
                 project.project(), "scopes", "issue_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection())

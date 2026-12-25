@@ -22,16 +22,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
@@ -60,8 +59,7 @@ import tools.jackson.databind.json.JsonMapper;
  * gave it, and a form the scripts let through is stopped and recorded.
  */
 @VeridgerKind("INT")
-@AdminTest
-@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
+@FullAdminTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class GrantsOAuthScriptTest {
 

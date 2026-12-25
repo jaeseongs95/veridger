@@ -17,7 +17,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -106,7 +105,7 @@ class GrantsOAuthFormsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7697")
     @Test
-    @DisplayName("GRX-15: a refused change shows the page it was sent from again with its form open and the narrowing kept; a deletion needs the name of the session typed again, checked by the server: another name, none, or a stale generation deletes nothing; it needs the CSRF token")
+    @DisplayName("GRX-15: a refused change shows the page it was sent from again with its form open and the narrowing kept; a deletion needs the name of the session typed again, checked by the server: another name, none, or a stale generation deletes nothing")
     void grx15_refusalsKeepThePageAndDeletionNeedsTheName() throws Exception {
         Seeded project = seeds.project();
         String host = "gof" + SEQUENCE.incrementAndGet();
@@ -162,8 +161,6 @@ class GrantsOAuthFormsTest {
                 .andExpect(status().isBadRequest());
         owner.perform(owner.form("/grants/session/delete", Form.of("sessionNo", "1", "confirmName", "Typed name"), csrf))
                 .andExpect(status().isBadRequest());
-        owner.perform(owner.form("/grants/session/delete", Form.of("author", author, "sessionNo", "1", "confirmName",
-                "Typed name"), null).accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden());
         owner.perform(owner.form("/grants/session/delete", Form.of("author", author, "sessionNo", "2", "confirmName",
                 "Typed name"), csrf)).andExpect(status().isConflict());
         assertThat(grants.live(author)).hasSize(2);

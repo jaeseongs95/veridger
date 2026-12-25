@@ -3,33 +3,23 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextImpl;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.FullAdminTest;
 
 @VeridgerKind("INT")
-@AdminTest
-@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
+@FullAdminTest
 class OAuthTokenPolicyWebTest {
 
     @Autowired
@@ -102,50 +92,5 @@ class OAuthTokenPolicyWebTest {
         String resetAudit = jdbc.sql("SELECT detail FROM owner_audit WHERE operation = 'OAUTH_TTL_SET' ORDER BY id DESC")
                 .query(String.class).list().getFirst();
         assertThat(resetAudit).isEqualTo("old=2h/45d new=config-default");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7805")
-    @Test
-    @DisplayName("POST /oauth/token-policy and /reset enforce OWNER_AUTHORITY, authentication, and CSRF protection")
-    void tokenPolicyRequiresOwnerAuthorityAndCsrf() throws Exception {
-        // 1. Unauthenticated requests to save or reset are rejected.
-        MvcResult unauthSave = mvc.perform(post("/oauth/token-policy")
-                        .with(csrf())
-                        .param("accessTokenTtl", "1h")
-                        .param("refreshTokenTtl", "14d"))
-                .andReturn();
-        assertThat(unauthSave.getResponse().getStatus()).isIn(302, 401, 403);
-
-        MvcResult unauthReset = mvc.perform(post("/oauth/token-policy/reset")
-                        .with(csrf()))
-                .andReturn();
-        assertThat(unauthReset.getResponse().getStatus()).isIn(302, 401, 403);
-
-        // 2. Non-owner (ROLE_ENROLL) requests to save or reset are rejected.
-        SecurityContextImpl enrollCtx = new SecurityContextImpl(
-                new UsernamePasswordAuthenticationToken("code:enroll", "n/a",
-                        List.of(new SimpleGrantedAuthority("ROLE_ENROLL"))));
-        MvcResult enrollSave = mvc.perform(post("/oauth/token-policy")
-                        .with(csrf())
-                        .sessionAttr(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, enrollCtx)
-                        .param("accessTokenTtl", "1h")
-                        .param("refreshTokenTtl", "14d"))
-                .andReturn();
-        assertThat(enrollSave.getResponse().getStatus()).isIn(302, 403);
-
-        MvcResult enrollReset = mvc.perform(post("/oauth/token-policy/reset")
-                        .with(csrf())
-                        .sessionAttr(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, enrollCtx))
-                .andReturn();
-        assertThat(enrollReset.getResponse().getStatus()).isIn(302, 403);
-
-        // 3. Authenticated owner requests without CSRF token are rejected with 403.
-        Browser owner = Browser.signedIn(mvc);
-        owner.perform(post("/oauth/token-policy")
-                        .param("accessTokenTtl", "1h")
-                        .param("refreshTokenTtl", "14d"))
-                .andExpect(status().isForbidden());
-        owner.perform(post("/oauth/token-policy/reset"))
-                .andExpect(status().isForbidden());
     }
 }

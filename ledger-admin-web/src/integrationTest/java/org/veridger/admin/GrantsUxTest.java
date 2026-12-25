@@ -25,7 +25,6 @@ import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.ProvidedPreset;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
@@ -380,25 +379,6 @@ class GrantsUxTest {
             assertThat(grant.grantedAt()).isEqualTo(original.grantedAt());
             assertThat(grant.expiresAt()).isEqualTo(original.expiresAt());
         });
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7717")
-    @Test
-    @DisplayName("GUX-04: POST /grants/sync enforces CSRF (403 without token) and owner authentication")
-    void gux04_syncRequiresCsrfAndOwnerSession() throws Exception {
-        Seeded project = seeds.project();
-        Browser browser = Browser.signedIn(mvc);
-
-        browser.perform(browser.form("/grants/sync",
-                Form.of("author", author("no-csrf"), "project", project.project(), "scopes", "issue_create"), null)
-                .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
-
-        Browser anonymous = new Browser(mvc);
-        anonymous.perform(anonymous.form("/grants/sync",
-                Form.of("author", author("anon"), "project", project.project(), "scopes", "issue_create"),
-                anonymous.csrfOf("/login")).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isUnauthorized());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7718")

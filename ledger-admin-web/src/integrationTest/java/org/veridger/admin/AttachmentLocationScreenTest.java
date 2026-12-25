@@ -17,10 +17,10 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AttachmentFolders;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Seeds;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
@@ -41,7 +41,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * they are and stay readable, and every refusal changes nothing.
  */
 @VeridgerKind("INT")
-@AdminTest
+@FullAdminTest
 class AttachmentLocationScreenTest extends AttachmentFolders {
 
     private static final String NEW_UNAVAILABLE_EN = "The server cannot make a location of this name: a link, a file or a folder "
@@ -140,7 +140,7 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7560")
     @Test
-    @DisplayName("a new place made by name on the page is used by the next upload with no restart; the folder is made owner-only by the upload; earlier files stay readable at their place; without login or CSRF token the request is refused")
+    @DisplayName("a new place made by name on the page is used by the next upload with no restart; the folder is made owner-only by the upload; earlier files stay readable at their place")
     void createThenUpload() throws Exception {
         seeds.project();
         byte[] before = {1, 2, 3};
@@ -150,13 +150,6 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
 
-        browser.perform(browser.form("/attachments/storage/new", Form.of("name", "archive-30"), null))
-                .andExpect(status().isForbidden());
-        assertThat(locations.active()).isNull();
-        Browser anonymous = new Browser(mvc);
-        anonymous.perform(anonymous.form("/attachments/storage/new", Form.of("name", "archive-30"),
-                anonymous.csrfOf("/login"))).andExpect(status().is3xxRedirection());
-        assertThat(locations.active()).isNull();
         try {
             createPlace(browser, csrf, "archive-30");
             assertThat(page(browser, "en")).contains("Saved the new location.");

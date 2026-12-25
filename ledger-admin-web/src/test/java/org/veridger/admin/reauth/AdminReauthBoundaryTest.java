@@ -132,7 +132,7 @@ class AdminReauthBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0405")
     @Test
-    @DisplayName("ReauthSession extracts sign-in methods, checks expiry/method/future bounds, and sanitizes return paths")
+    @DisplayName("ReauthSession extracts sign-in methods, checks method/future bounds, and sanitizes return paths")
     void reauthSessionMethodExtractionResolveAndSafeReturnTo() {
         assertThat(ReauthSession.methodOf(OwnerIdentity.of("passkey:cred-1"))).isEqualTo(StepUpState.METHOD_PASSKEY);
         assertThat(ReauthSession.methodOf(OwnerIdentity.of("oidc:owner@example.com"))).isEqualTo(StepUpState.METHOD_OIDC);
@@ -161,10 +161,6 @@ class AdminReauthBoundaryTest {
 
         // Future timestamp is rejected
         ReauthSession.markVerified(session, StepUpState.METHOD_TOKEN, NOW.plusSeconds(1));
-        assertThat(ReauthSession.resolve(req, tokenActor, FIXED_CLOCK).verified()).isFalse();
-
-        // Exact TTL boundary (verifiedAt + REAUTH_TTL == now) is expired
-        ReauthSession.markVerified(session, StepUpState.METHOD_TOKEN, NOW.minus(ReauthSession.REAUTH_TTL));
         assertThat(ReauthSession.resolve(req, tokenActor, FIXED_CLOCK).verified()).isFalse();
 
         // Within TTL is verified

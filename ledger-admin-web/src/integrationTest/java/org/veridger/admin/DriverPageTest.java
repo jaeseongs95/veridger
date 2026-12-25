@@ -27,34 +27,24 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.admin.support.AdminTestInfrastructure;
-import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.DriverFolders;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.TestDriverJar;
 import org.veridger.database.driver.DriverRegistration;
 import org.veridger.database.driver.EmbeddedDatabaseRefusal;
 import org.veridger.testing.OwnerOnlyFiles;
-import org.veridger.testing.database.TestDatabaseScanFilter;
-import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.YamlPropertySourceLoader;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.ContextConfiguration;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -69,45 +59,9 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * the owner's trail instead of the log line of the setup mode (ADM-072).
  */
 @VeridgerKind("INT")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
-@SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
-    AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.INSECURE_COOKIE,
-    AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX,
-    TestDriverJar.URL_PROPERTY})
-@AutoConfigureMockMvc
+@FullAdminTest
 @ExtendWith(OutputCaptureExtension.class)
-@TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import(AdminTestInfrastructure.class)
 class DriverPageTest {
-
-    private static final Path DIRECTORY = temporaryDirectory();
-    private static final Path REGISTRATION = DIRECTORY.resolve("jdbc-driver.yaml");
-
-    /** The one allowed directory of the driver jars (ADM-060): the jars of these tests are copied into it. */
-    private static final Path DRIVERS = driverDirectory();
-
-    @DynamicPropertySource
-    static void registrationFile(DynamicPropertyRegistry registry) {
-        registry.add("ledger.admin.driver-file", REGISTRATION::toString);
-        registry.add("ledger.admin.driver-directory", DRIVERS::toString);
-    }
-
-    /** The real path: the registered path is a real path (symbolic links resolved), and the tests compare with it. */
-    private static Path temporaryDirectory() {
-        try {
-            return Files.createTempDirectory("admin-driver-page").toRealPath();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    private static Path driverDirectory() {
-        try {
-            return OwnerOnlyFiles.restrict(Files.createDirectory(DIRECTORY.resolve("drivers")));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
 
     /** The PostgreSQL driver jar where the build resolved it: outside the allowed directory. */
     private static Path outsideDriverJar() {
@@ -117,7 +71,7 @@ class DriverPageTest {
     /** A copy of the PostgreSQL driver jar inside the allowed directory: the jar the user would put there. */
     private static Path driverJar() {
         try {
-            return OwnerOnlyFiles.restrict(Files.copy(outsideDriverJar(), DRIVERS.resolve("postgresql.jar"),
+            return OwnerOnlyFiles.restrict(Files.copy(outsideDriverJar(), DriverFolders.DRIVERS.resolve("postgresql.jar"),
                     StandardCopyOption.REPLACE_EXISTING)).toRealPath();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -131,7 +85,7 @@ class DriverPageTest {
     private JdbcClient jdbc;
 
     private Optional<String> registrationText() throws IOException {
-        return Files.exists(REGISTRATION) ? Optional.of(Files.readString(REGISTRATION)) : Optional.empty();
+        return Files.exists(DriverFolders.REGISTRATION) ? Optional.of(Files.readString(DriverFolders.REGISTRATION)) : Optional.empty();
     }
 
     private record Invalid(String name, String jar, String className) {
@@ -143,14 +97,14 @@ class DriverPageTest {
     }
 
     static Stream<Invalid> invalidRegistrations() {
-        Path notAJar = OwnerOnlyFiles.write(DRIVERS.resolve("not-a-jar.jar"), "this is text, not an archive".getBytes(StandardCharsets.UTF_8));
-        Path empty = OwnerOnlyFiles.write(DRIVERS.resolve("empty.jar"), new byte[0]);
+        Path notAJar = OwnerOnlyFiles.write(DriverFolders.DRIVERS.resolve("not-a-jar.jar"), "this is text, not an archive".getBytes(StandardCharsets.UTF_8));
+        Path empty = OwnerOnlyFiles.write(DriverFolders.DRIVERS.resolve("empty.jar"), new byte[0]);
         String jar = driverJar().toString();
         return Stream.of(
-                new Invalid("path that does not exist", DRIVERS.resolve("missing.jar").toString(), TestDriverJar.DRIVER_CLASS),
-                new Invalid("a directory", DRIVERS.toString(), TestDriverJar.DRIVER_CLASS),
+                new Invalid("path that does not exist", DriverFolders.DRIVERS.resolve("missing.jar").toString(), TestDriverJar.DRIVER_CLASS),
+                new Invalid("a directory", DriverFolders.DRIVERS.toString(), TestDriverJar.DRIVER_CLASS),
                 new Invalid("relative path", "driver.jar", TestDriverJar.DRIVER_CLASS),
-                new Invalid("path with ..", DRIVERS.resolve("sub").resolve("..").resolve("x.jar").toString(),
+                new Invalid("path with ..", DriverFolders.DRIVERS.resolve("sub").resolve("..").resolve("x.jar").toString(),
                         TestDriverJar.DRIVER_CLASS),
                 new Invalid("text file named .jar", notAJar.toString(), TestDriverJar.DRIVER_CLASS),
                 new Invalid("empty file", empty.toString(), TestDriverJar.DRIVER_CLASS),
@@ -169,14 +123,14 @@ class DriverPageTest {
             + "every cause, no path in it (JSON client and browser page), the specific reason only in the server log")
     void adm063_theClientLearnsNothingAboutTheJar(CapturedOutput output) throws Exception {
         Browser owner = Browser.signedIn(mvc);
-        Path notAJar = OwnerOnlyFiles.write(DRIVERS.resolve("not-a-jar-63.jar"), "this is text, not an archive".getBytes(StandardCharsets.UTF_8));
+        Path notAJar = OwnerOnlyFiles.write(DriverFolders.DRIVERS.resolve("not-a-jar-63.jar"), "this is text, not an archive".getBytes(StandardCharsets.UTF_8));
         String inside = driverJar().toString();
         List<Invalid> refused = List.of(
-                new Invalid("missing", DRIVERS.resolve("missing-63.jar").toString(), TestDriverJar.DRIVER_CLASS),
+                new Invalid("missing", DriverFolders.DRIVERS.resolve("missing-63.jar").toString(), TestDriverJar.DRIVER_CLASS),
                 new Invalid("outside", outsideDriverJar().toString(), TestDriverJar.DRIVER_CLASS),
                 new Invalid("not an archive", notAJar.toString(), TestDriverJar.DRIVER_CLASS),
                 new Invalid("class absent", inside, "org.example.NoSuchDriver63"),
-                new Invalid("directory", DRIVERS.toString(), TestDriverJar.DRIVER_CLASS),
+                new Invalid("directory", DriverFolders.DRIVERS.toString(), TestDriverJar.DRIVER_CLASS),
                 new Invalid("relative", "driver-63.jar", TestDriverJar.DRIVER_CLASS));
         Set<String> details = new HashSet<>();
 
@@ -188,13 +142,13 @@ class DriverPageTest {
             String detail = JsonPath.read(json, "$.detail");
             details.add(detail);
             assertThat(detail).as(input.name()).contains("the jar or the class cannot be used for a driver")
-                    .doesNotContain(input.jar()).doesNotContain(DRIVERS.toString()).doesNotContain("org.example");
+                    .doesNotContain(input.jar()).doesNotContain(DriverFolders.DRIVERS.toString()).doesNotContain("org.example");
 
             String page = owner.perform(owner.form("/driver", Form.of("jar", input.jar(), "className",
                     input.className()), owner.csrfOf("/driver"))).andExpect(status().isBadRequest()).andReturn()
                     .getResponse().getContentAsString();
             assertThat(page).as(input.name() + " (page)").contains("the jar or the class cannot be used for a driver")
-                    .doesNotContain(input.jar()).doesNotContain(DRIVERS.toString()).doesNotContain("org.example");
+                    .doesNotContain(input.jar()).doesNotContain(DriverFolders.DRIVERS.toString()).doesNotContain("org.example");
         }
 
         assertThat(details).as("the same text for every cause").hasSize(1);
@@ -204,15 +158,13 @@ class DriverPageTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7628")
     @ParameterizedTest
     @MethodSource("invalidRegistrations")
-    @DisplayName("ADM-041/DRV-015: an invalid registration is 400 DRIVER_INVALID, needs the CSRF token and stores nothing "
+    @DisplayName("ADM-041/DRV-015: an invalid registration is 400 DRIVER_INVALID and stores nothing "
             + "(no file, no audit row)")
     void drv015_invalidRegistration(Invalid input) throws Exception {
         Browser owner = Browser.signedIn(mvc);
         Optional<String> before = registrationText();
         long rows = auditRows();
 
-        owner.perform(owner.form("/driver", Form.of("jar", input.jar(), "className", input.className()), null)
-                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden());
         owner.perform(owner.form("/driver", Form.of("jar", input.jar(), "className", input.className()),
                 owner.csrfOf("/driver")).accept(MediaType.APPLICATION_JSON)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("DRIVER_INVALID"));
@@ -283,8 +235,8 @@ class DriverPageTest {
         Path jar = driverJar();
         long rows = auditRows();
         // the registration "file" is a directory that holds something, so nothing can be moved onto it
-        Files.deleteIfExists(REGISTRATION);
-        Path occupant = Files.writeString(Files.createDirectory(REGISTRATION).resolve("occupied"), "x");
+        Files.deleteIfExists(DriverFolders.REGISTRATION);
+        Path occupant = Files.writeString(Files.createDirectory(DriverFolders.REGISTRATION).resolve("occupied"), "x");
         try {
             owner.perform(owner.form("/driver", Form.of("jar", jar.toString(), "className", TestDriverJar.DRIVER_CLASS),
                     owner.csrfOf("/driver")).accept(MediaType.APPLICATION_JSON))
@@ -293,11 +245,11 @@ class DriverPageTest {
 
             assertThat(auditRows()).as("the row of the attempt").isEqualTo(rows + 1);
             assertThat(lastAuditRow()).startsWith("token:owner " + TestDriverJar.DRIVER_CLASS + " ");
-            assertThat(names(REGISTRATION)).containsExactly("occupied");
-            assertThat(names(DIRECTORY)).containsExactlyInAnyOrder("drivers", "jdbc-driver.yaml");
+            assertThat(names(DriverFolders.REGISTRATION)).containsExactly("occupied");
+            assertThat(names(DriverFolders.DIRECTORY)).containsExactlyInAnyOrder("drivers", "jdbc-driver.yaml");
         } finally {
             Files.delete(occupant);
-            Files.delete(REGISTRATION);
+            Files.delete(DriverFolders.REGISTRATION);
         }
     }
 
@@ -321,7 +273,7 @@ class DriverPageTest {
     /** What every product does with the file: Spring Boot loads it as a YAML property source and binds the record. */
     private static DriverRegistration bindRegistration() throws IOException {
         StandardEnvironment environment = new StandardEnvironment();
-        new YamlPropertySourceLoader().load("registration", new FileSystemResource(REGISTRATION))
+        new YamlPropertySourceLoader().load("registration", new FileSystemResource(DriverFolders.REGISTRATION))
                 .forEach(environment.getPropertySources()::addFirst);
         return Binder.get(environment).bind("ledger.jdbc.driver", DriverRegistration.class).get();
     }

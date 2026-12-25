@@ -7,46 +7,32 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Duration;
 import java.util.List;
+import java.util.function.LongSupplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.admin.support.AdminTestInfrastructure;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
-import org.springframework.test.context.ContextConfiguration;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.MutableClock;
 import org.veridger.admin.support.RecordingLoginDelay;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.veridger.testing.database.TestDatabaseScanFilter;
-import org.veridger.testing.database.TestDriverRegistration;
-import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * ADM-050 (security audit D1, D5; changed by audit2 N1): the budget of token checks of all clients together does not
- * depend on the client address, and it slows the checks down instead of locking everybody out. Here two checks in
+ * ADM-050 and ADM-059 (security audit D1, D5, U6; changed by audit2 N1): the budget of token checks of all clients together does
+ * not depend on the client address, and it slows the checks down instead of locking everybody out. Here two checks in
  * all are the budget and every check beyond it waits 300 ms: a client with a new address that never failed, the owner
  * with the right token, still logs in (a global lock would be a denial of service of the only login). The delay is recorded,
- * not slept ({@link RecordingLoginDelay}), so the test asserts the delay each check was given, not how long it took. The
- * settings are those of {@link BudgetPathsTest}, in the same order, so both classes use one application.
+ * not slept ({@link RecordingLoginDelay}), so the test asserts the delay each check was given, not how long it took.
  */
 @VeridgerKind("INT")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
-@SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
-    AdminTestSettings.AGENT_TOKEN_PROPERTY, "ledger.admin.lockout.global-max-failures=2",
-    "ledger.admin.lockout.global-delay=300ms", AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG,
-    AdminTestSettings.NO_JMX})
-@AutoConfigureMockMvc
-@TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import({AdminTestInfrastructure.class, RecordingLoginDelay.Configuration.class})
+@AdminTest
 class GlobalLockoutTest {
 
     private static final String WRONG = "wrong-wrong-wrong-wrong";
@@ -60,6 +46,11 @@ class GlobalLockoutTest {
 
     @Autowired
     private RecordingLoginDelay delays;
+
+    /** The time source of the product, which the tests replace by the ticker of the test clock. */
+    @Autowired
+    @Qualifier("monotonicNanos")
+    private LongSupplier ticker;
 
     private ResultActions bearer(Browser browser, String token) throws Exception {
         return browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)
@@ -103,5 +94,24 @@ class GlobalLockoutTest {
         bearer(new Browser(mvc), WRONG).andExpect(status().isUnauthorized());
 
         assertThat(delayOf(AdminTestSettings.TOKEN, 200)).as("the second check of the new window, the third of both").isZero();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7771")
+    @Test
+    @DisplayName("ADM-059: the window of the budget counts on a monotonic time source, which is that of the JVM in the product: a jump of the wall clock does not end the window, the check beyond the budget is still delayed, and the right token still logs in")
+    void adm059_theWallClockDoesNotEndTheWindow() throws Exception {
+        clock.advance(Duration.ofSeconds(61));
+        delayOf(WRONG, 401);
+        delayOf(WRONG, 401);
+
+        clock.jumpWallClock(Duration.ofHours(2));
+        try {
+            assertThat(delayOf(AdminTestSettings.TOKEN, 200)).isEqualTo(DELAY);
+        } finally {
+            clock.jumpWallClock(Duration.ofHours(-2));
+        }
+
+        long before = System.nanoTime();
+        assertThat(ticker.getAsLong()).isBetween(before, System.nanoTime());
     }
 }

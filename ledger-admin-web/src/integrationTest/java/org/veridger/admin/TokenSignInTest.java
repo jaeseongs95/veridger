@@ -16,7 +16,7 @@ import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.session.ClientFingerprint;
 import org.veridger.admin.session.SessionSignIn;
-import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -30,7 +30,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -41,8 +40,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * surface is on only because {@link AnonymousSessionTest} needs it: with the same settings both classes use one application.
  */
 @VeridgerKind("INT")
-@AdminTest
-@TestPropertySource(properties = {"ledger.admin.sign-in=token", "ledger.admin.oauth.enabled=true"})
+@AdminServerTest
 class TokenSignInTest {
 
     @Autowired

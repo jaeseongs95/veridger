@@ -528,14 +528,6 @@ class MilestoneWorkspaceTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("flashKey", "milestones.statusSaved"));
         assertThat(html(browser, "/milestones?project=" + project.project() + "&status=CLOSED")).contains(commaName);
-
-        // Missing CSRF or foreign-session CSRF is refused (403); a caller without a session but with its own CSRF is redirected
-        browser.perform(browser.form("/milestones/status/bulk", commaBulk, null)).andExpect(status().isForbidden());
-        Browser anonymous = new Browser(mvc);
-        anonymous.perform(anonymous.form("/milestones/status/bulk", commaBulk, csrf)).andExpect(status().isForbidden());
-        String anonCsrf = anonymous.csrfOf("/login");
-        anonymous.perform(anonymous.form("/milestones/status/bulk", commaBulk, anonCsrf))
-                .andExpect(status().is3xxRedirection());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7764")

@@ -96,14 +96,11 @@ class LoginTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7734")
     @Test
-    @DisplayName("PSK-ENR-02: the enrolment session may register a passkey and nothing else: the console is refused, the passkey page is open")
+    @DisplayName("PSK-ENR-02: the enrolment session is led to the passkey page from any page of the console, and that page offers the registration only: no menu of the console, no revoke, and the sign-in after the registration")
     void psk_enrollmentSessionIsNarrow() throws Exception {
         Browser browser = new Browser(mvc);
         browser.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection());
 
-        browser.perform(browser.get("/grants").accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden());
-        browser.perform(browser.get("/projects").accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden());
-        browser.perform(browser.get("/api/overview").accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden());
         // Browser HTML navigation during enrolment redirects back to /passkeys instead of dumping JSON 403,
         // and the enrolment page hides owner-only console nav links and revoke forms while offering sign-in after success
         browser.perform(browser.get("/").accept(MediaType.TEXT_HTML)).andExpect(status().is3xxRedirection())

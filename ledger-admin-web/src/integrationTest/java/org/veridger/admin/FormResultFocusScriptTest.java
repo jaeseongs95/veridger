@@ -30,11 +30,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AttachmentFolders;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
 import org.veridger.application.admin.MilestoneService;
@@ -54,7 +54,7 @@ import tools.jackson.databind.json.JsonMapper;
  * form back to its result, and a refused one to the page whose wrong input takes the focus.
  */
 @VeridgerKind("INT")
-@AdminTest
+@FullAdminTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class FormResultFocusScriptTest extends AttachmentFolders {
 

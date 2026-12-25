@@ -324,9 +324,19 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     /** Switches the emulated {@code prefers-color-scheme} ({@code "light"} or {@code "dark"}). */
     public void setColorScheme(String scheme) {
+        emulateMedia(scheme, "none");
+    }
+
+    /** Draws the pages in the forced colors of a high contrast theme ({@code forced-colors: active}). */
+    public void forceColors() {
+        emulateMedia("light", "active");
+    }
+
+    private void emulateMedia(String scheme, String forcedColors) {
         ObjectNode media = object();
         media.putArray("features").add(object().put("name", "prefers-color-scheme").put("value", scheme))
-                .add(object().put("name", "prefers-reduced-motion").put("value", "reduce"));
+                .add(object().put("name", "prefers-reduced-motion").put("value", "reduce"))
+                .add(object().put("name", "forced-colors").put("value", forcedColors));
         call("Emulation.setEmulatedMedia", media);
     }
 

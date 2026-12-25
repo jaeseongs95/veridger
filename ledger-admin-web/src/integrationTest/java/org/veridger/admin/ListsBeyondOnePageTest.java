@@ -10,6 +10,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.admin.support.AdminTest;
@@ -26,12 +27,12 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /**
  * ADM-078: the lists of the console that are not paged (the projects of the pages and of the filter forms, the
  * projects of the overview, the common codes) hold every row, not the first {@link ChoiceLists#ALL}. The test keeps more rows
- * than that, so it has a context (and so a schema) of its own: the default sign-in is named, which is what tells the test
- * context cache to build another one, and the rows do not reach the other test classes.
+ * than that, so it uses the context of {@link PasskeyRegistrationTest}, whose tests read no list: the rows do not reach the
+ * other test classes.
  */
 @VeridgerKind("INT")
 @AdminTest
-@TestPropertySource(properties = "ledger.admin.sign-in=passkey")
+@TestPropertySource(properties = AdminTestInfrastructure.OWNER_PASSKEY_PROPERTY + "=false")
 class ListsBeyondOnePageTest {
 
     /** More rows than one page of the lists ({@link ChoiceLists#ALL}). */

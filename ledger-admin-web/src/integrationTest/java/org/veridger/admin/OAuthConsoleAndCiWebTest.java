@@ -25,16 +25,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.RefusedInput;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -63,8 +62,7 @@ import org.veridger.testing.TestOwners;
  * key retire & rotation request, connection filters & bulk revoke, and {@code /projects/{id}/ci}.
  */
 @VeridgerKind("INT")
-@AdminTest
-@TestPropertySource(properties = {"ledger.admin.oauth.enabled=true", "ledger.mcp.oauth.dcr-enabled=true"})
+@FullAdminTest
 class OAuthConsoleAndCiWebTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";

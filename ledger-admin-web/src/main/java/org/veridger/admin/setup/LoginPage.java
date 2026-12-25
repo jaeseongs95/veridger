@@ -17,6 +17,7 @@ import org.veridger.domain.error.AdminCode;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.stereotype.Component;
 
 /**
  * The login page: the sign-in the owner chose ({@code ledger.admin.sign-in}) and the one-time code of the owner's shell that
@@ -24,6 +25,7 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
  * registered provider; with a passkey it has the passkey button. In setup mode (no database, so no passkey) it only says how to
  * register the JDBC driver. What the page shows is fixed when the application starts; it reads nothing of the ledger.
  */
+@Component
 public final class LoginPage {
 
     private static final Map<String, String> LOGIN_ERROR_KEYS = Map.of(

@@ -32,7 +32,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class SecurityHeadersTest {
 
     /** The security headers of every response; the policy allows no inline script, no inline style and no eval. */
-    private static final Map<String, String> SECURITY_HEADERS = Map.of(
+    static final Map<String, String> SECURITY_HEADERS = Map.of(
             "Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
                     + "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; "
                     + "object-src 'none'",

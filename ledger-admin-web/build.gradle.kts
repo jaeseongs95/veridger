@@ -99,9 +99,6 @@ tasks.named<Test>("processTest") {
 }
 
 tasks.named<Test>("integrationTest") {
-    // Cap Spring's LRU test context cache so one-off security/setup contexts are closed and GC'd promptly instead of
-    // retaining 32 full Spring Boot + Tomcat contexts in heap across the suite.
-    jvmArgs("-Dspring.test.context.cache.maxSize=10")
     // The Host allow list tests send a Host header that differs from the address they connect to.
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
 }
