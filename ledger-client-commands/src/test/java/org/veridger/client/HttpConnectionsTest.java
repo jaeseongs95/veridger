@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.FailureException;
 import org.veridger.hookclient.CommandRequest;
@@ -37,6 +38,7 @@ class HttpConnectionsTest {
         return new CommandRequest(List.of("tests-status"), folder.toString(), "en", Map.of(), properties, "");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7922")
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "https.proxyHost=proxy https.proxyPort=8443 | https://ledger.example/ | proxy:8443",
@@ -65,6 +67,7 @@ class HttpConnectionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7923")
     @Test
     @DisplayName("a store that cannot be used is a failure that names the store as it was given, its property and the kind of the failure, never its password")
     void aStoreThatCannotBeUsedIsNamedWithoutItsPassword() throws Exception {

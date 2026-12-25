@@ -89,6 +89,7 @@ class ClientCommandsTest {
         assertThat(second.warnings()).singleElement().asString().startsWith("경고: ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10223")
     @Test
     @DisplayName("java.net.useSystemProxies has no effect on one command, which the command says and goes on")
     void theProxiesOfTheSystemAreToldToHaveNoEffect() throws Exception {
