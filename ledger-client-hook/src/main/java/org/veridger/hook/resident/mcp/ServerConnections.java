@@ -26,6 +26,7 @@ public final class ServerConnections {
 
     private final AgentPort agentPort;
     private @Nullable ConnectionFile file;
+    private volatile @Nullable StateFolder folder;
     private AgentPort.@Nullable Opened opened;
     private volatile @Nullable ServerConnection current;
 
@@ -33,6 +34,7 @@ public final class ServerConnections {
     public synchronized void open(StateFolder state, OwnerOnlyFiles files) {
         ConnectionFile saved = new ConnectionFile(new StateFile(state.connectionFile()), files);
         file = saved;
+        folder = state;
         try {
             ServerConnection found = saved.read().orElse(null);
             if (found != null) {
@@ -43,6 +45,15 @@ public final class ServerConnections {
             LOG.warn("the agents of this PC cannot reach the server through this program until connect is run again: {}",
                     failure.getMessage());
         }
+    }
+
+    /** The state folder of the program, which holds the saved connection. */
+    StateFolder folder() {
+        StateFolder known = folder;
+        if (known == null) {
+            throw new IllegalStateException("the program has no state folder yet");
+        }
+        return known;
     }
 
     /** The connection, or empty if this PC has none. */

@@ -33,13 +33,29 @@ If the agent already has the server in its settings, keep its name and change th
 - Run `connect` again when the token or the address of the server changes. It takes effect at once, and the secret and the port stay the same, so the settings of the agents need no change. Only another `--port` changes the address of the agents.
 - The address answers while the resident program runs. The installer registers the program to start at login; without that registration, run `java -jar ledger-client-hook.jar start` before the agent connects. The connection is kept across restarts and updates.
 - With `LEDGER_HOOK_KEY_DIR` set for the hook, set the same value when you run `connect`: each key folder has a program and a connection of its own.
-- The program passes requests and answers on unchanged, except for the headers that belong to one connection, cookies and the `Authorization` header. The hook still signs the calls, and the grants of the session still decide what it may do. When there is no answer from the server, the agent gets an error that begins with one of these words:
+- The program passes requests and answers on unchanged, except for the headers that belong to one connection, cookies and the `Authorization` header, and it adds two tools of its own for the files of the PC (see below). The hook still signs the calls, and the grants of the session still decide what it may do. When there is no answer from the server, the agent gets an error that begins with one of these words:
 
 | Error | Meaning and next step |
 |---|---|
 | `SERVER_UNREACHABLE` | Nothing was sent. Check that the server runs and that the PC reaches it, then send the call again. |
 | `SERVER_ANSWER_LOST` | The call was sent and no answer came. Send the same call again with the same `operationKey`; a write that was done is not done twice. |
 | `SERVER_TOKEN_REFUSED` | The server refuses the saved token. Run `connect` with the current one. |
+
+#### Upload and download files with one call
+
+An agent that is connected through the resident program has two more tools. The program carries them out: it reads and writes the files on the PC and talks to the server for the agent, so the agent needs neither `ledger-cli` nor the steps `artifact_begin`, `artifact_finish`, `artifact_status` and `artifact_read`.
+
+| File tool | Arguments | Answer |
+|---|---|---|
+| `artifact_upload` | `operationKey`; `files`, a list of absolute paths; optional `purpose` = `evidence` | the `attachmentId` of the sealed attachment, and the name, the size and the SHA-256 of each file |
+| `artifact_download` | `attachmentId`; `folder`, the absolute path of a folder that exists | the path, the size and the SHA-256 of each file |
+
+- The hook signs the call like every other. The program checks that signature and signs its calls to the server for the same session, so the grants of the session decide, and a refusal of the server reaches the agent as it is.
+- When a call fails or gets no answer, make the same call again. An upload with the same `operationKey` and the same files goes on where the server stands; a file that changed since is refused with `ARTIFACT_OPERATION_CONFLICT`. A download skips the files that are in the folder already.
+- After an upload is sealed, the server knows its `operationKey` for a short time only (about `ledger.attachments.reaper-interval`, 1 minute by default). The same call after that makes a second attachment with the same files, so take a new key for the next upload.
+- The rules for files are those of `ledger-cli attachments-upload` and `attachments-download`: plain files, no links, and nothing that exists is replaced. If another file has the name of a file to download, the call is refused and nothing is written.
+- Files in the folder `.veridger` of the home folder, in the key folder and in the state folder of the program are neither uploaded nor written.
+- The hook has to select the two tools. If a call is refused with `HOST_ATTESTATION_REQUIRED`, run the installer of this version again and start a new session.
 
 ## Install or update the hook
 
@@ -85,7 +101,7 @@ Codex, Claude, and Antigravity hook configurations, start the resident program, 
 Java 25 runtime on the client host's `PATH`. Without a hook or when a hook fails, every read, write, and attachment call is
 refused with `HOST_ATTESTATION_REQUIRED`.
 
-The hook signs all 49 attested Veridger tools: the 23 write and session tools (including `ledger_whoami`, `ledger_rule_drafts`, and `ledger_test_case_save`), all 21 read tools, and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), named `mcp__<server>__ledger_<op>` or `mcp__<server>__<server>_ledger_<op>` (Codex Apps: `mcp__codex_apps__app_<app>_ledger_<op>`). Only `artifact_download_chunk` (authorized by its `downloadTicket`) and non-Veridger tools pass unchanged.
+The hook signs 51 tools. 49 are the attested tools of the server: the 23 write and session tools (including `ledger_whoami`, `ledger_rule_drafts`, and `ledger_test_case_save`), all 21 read tools, and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`). Two are the file tools of the resident program, `artifact_upload` and `artifact_download`. The tools are named `mcp__<server>__ledger_<op>` or `mcp__<server>__<server>_ledger_<op>` (Codex Apps: `mcp__codex_apps__app_<app>_ledger_<op>`). Only `artifact_download_chunk` (authorized by its `downloadTicket`) and non-Veridger tools pass unchanged.
 The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`. The client version is the release of the hook (`MAJOR.MINOR.PATCH`). The author is `<vendor>:<session-id>` (for example
 `claude:1f2e3d4c` or `codex:9a8b7c6d`). The signature covers the client version, the author, the tool, the `operationKey`, the digest of the arguments (SHA-256 of their RFC 8785 canonical form), the issue time and the `keyId`, which is the fingerprint of the host key. If the model supplies `_hostAttestation` itself, the hook refuses the call (`RESERVED_FIELD`). A token signed for one call cannot be used for another tool, another `operationKey` or other arguments.
 

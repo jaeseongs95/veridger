@@ -34,6 +34,12 @@ dependencies {
     // The wire format, the state folder and the address file that the light client and this program both use (of the JDK
     // java.base only; the module also depends on ledger-files and on JNA for its Windows process boundary).
     implementation(project(":ledger-hook-client"))
+    // The file transfers of ledger-cli, which the file tools of the agents use too. The hook reaches no database: what that module
+    // brings for one stays out of the jar.
+    implementation(project(":ledger-client-commands")) {
+        exclude(group = "org.springframework.data")
+        exclude(group = "org.springframework", module = "spring-tx")
+    }
 
     // The tests by size, each suite with what it needs:
     //  - src/test (small): the key store, the key files, the dialects and the runner on plain values and temporary folders, and the
@@ -42,7 +48,7 @@ dependencies {
     //    the loopback server of the resident program, the built jar and the staged plugins as files;
     //  - src/processTest: the built jar and the resident program started as processes, and the installer that starts it;
     //  - src/repositoryScanTest: the architecture and design rules of the sources.
-    // The hook uses nothing of the domain module, not even in its tests (the hook jar is built from the runtime classpath).
+    // The hook uses nothing of the domain module itself, not even in its tests.
     for (suite in listOf("testImplementation", "integrationTestImplementation", "processTestImplementation",
         "repositoryScanTestImplementation")) {
         // ApplicationContextRunner and the other test support of Spring Boot (bean slice tests).

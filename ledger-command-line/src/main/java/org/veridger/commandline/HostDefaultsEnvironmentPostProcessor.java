@@ -3,13 +3,14 @@
 package org.veridger.commandline;
 
 import java.nio.file.FileSystems;
-import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
 import org.springframework.core.Ordered;
 import org.springframework.core.env.ConfigurableEnvironment;
-import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.EnumerablePropertySource;
 import org.veridger.seed.SeedBundle;
 
 /**
@@ -36,8 +37,30 @@ public class HostDefaultsEnvironmentPostProcessor implements EnvironmentPostProc
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         String programData = environment.getProperty("ProgramData");
-        Map<String, Object> defaults = new LinkedHashMap<>(HostDefaults.settingsPlaceholders(FileSystems.getDefault(), programData));
-        defaults.put(HostDefaults.INSTANCE, SeedBundle.packaged().installDefault(InstallDefaults.INSTANCE_NAME));
-        environment.getPropertySources().addLast(new MapPropertySource(SOURCE_NAME, defaults));
+        environment.getPropertySources().addLast(
+                new Defaults(HostDefaults.settingsPlaceholders(FileSystems.getDefault(), programData)));
+    }
+
+    /**
+     * The placeholders of the settings directory and the instance name. The seed is read when the name is asked for: a program that
+     * only has this module on its class path (the client hook) does not read it at every start.
+     */
+    private static final class Defaults extends EnumerablePropertySource<Map<String, Object>> {
+
+        private final SeedBundle seed = SeedBundle.packaged();
+
+        Defaults(Map<String, Object> placeholders) {
+            super(SOURCE_NAME, placeholders);
+        }
+
+        @Override
+        public String[] getPropertyNames() {
+            return Stream.concat(source.keySet().stream(), Stream.of(HostDefaults.INSTANCE)).toArray(String[]::new);
+        }
+
+        @Override
+        public @Nullable Object getProperty(String name) {
+            return HostDefaults.INSTANCE.equals(name) ? seed.installDefault(InstallDefaults.INSTANCE_NAME) : source.get(name);
+        }
     }
 }

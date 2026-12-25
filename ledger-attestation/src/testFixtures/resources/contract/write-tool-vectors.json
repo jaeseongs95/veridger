@@ -1,5 +1,5 @@
 {
-  "description": "Contract vectors of the MCP tool names: 23 write/signed tools, 5 snake_case attachment tools (aligned with Sennard ArtifactTools), and 21 read tools that the client hook signs (49 total), plus 1 download tool authorized by the ticket of artifact_read instead of the hook. Every write tool except ledger_whoami and ledger_rule_drafts takes a required operationKey.",
+  "description": "Contract vectors of the MCP tool names: 23 write/signed tools, 5 snake_case attachment tools (aligned with Sennard ArtifactTools), and 21 read tools that the client hook signs (49 tools of the server), 2 client tools that the resident program of the hook carries out itself and the hook signs too, plus 1 download tool authorized by the ticket of artifact_read instead of the hook. Every write tool except ledger_whoami and ledger_rule_drafts takes a required operationKey.",
   "write": [
     "ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
     "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_record_verification", "ledger_link",
@@ -9,6 +9,9 @@
   ],
   "attachment": [
     "artifact_begin", "artifact_chunk", "artifact_finish", "artifact_status", "artifact_read"
+  ],
+  "client": [
+    "artifact_upload", "artifact_download"
   ],
   "download": [
     "artifact_download_chunk"

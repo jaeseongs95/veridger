@@ -9,6 +9,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.web.client.RestClient;
+import org.veridger.client.attachment.AttachmentTransfers;
+import tools.jackson.databind.json.JsonMapper;
 
 /** What the MCP address of the agents needs besides its own classes. */
 @Configuration(proxyBeanMethods = false)
@@ -24,5 +26,12 @@ class McpConfiguration {
         return builder.requestFactory(ClientHttpRequestFactoryBuilder.jdk()
                 .withCustomizer(factory -> factory.enableCompression(false))
                 .build(HttpClientSettings.defaults().withRedirects(HttpRedirects.DONT_FOLLOW))).build();
+    }
+
+    /** The transfers of the file tools, which the commands of {@code ledger-cli} use too. */
+    @Bean
+    @Lazy
+    AttachmentTransfers attachmentTransfers(JsonMapper mapper) {
+        return AttachmentTransfers.create(mapper);
     }
 }

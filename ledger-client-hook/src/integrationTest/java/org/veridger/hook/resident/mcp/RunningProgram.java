@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,6 +31,8 @@ import org.veridger.hookclient.ResidentException;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.hookclient.Wire;
 import org.veridger.testing.Waits;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The resident program in this JVM, the way its process starts it, and its client. */
 final class RunningProgram implements AutoCloseable {
@@ -52,7 +55,10 @@ final class RunningProgram implements AutoCloseable {
     private final ResidentAddress address;
 
     private RunningProgram(StateFolder state) throws IOException, InterruptedException {
-        end = pool.submit(() -> HookBeans.runProgram("start", state.directory().toString(), "build-test"));
+        // the home folder of the test (see state) and not the one of this PC, whose keys no test touches
+        Path home = state.directory().resolve("../../..").normalize();
+        end = pool.submit(() -> HookBeans.runProgram("start", state.directory().toString(), "build-test",
+                "--ledger.hook.user-home=" + home, "--ledger.hook.key-dir=" + home.resolve("keys")));
         AddressFile file = new AddressFile(state.addressFile());
         Waits.untilOrFail("the address of the program", HANGS, () -> end.isDone() || file.read().isPresent());
         address = file.read().orElseThrow(() -> new AssertionError("the program ended without an address"));
@@ -79,6 +85,16 @@ final class RunningProgram implements AutoCloseable {
         } catch (ResidentException failure) {
             throw new AssertionError("the program did not answer", failure);
         }
+    }
+
+    /** The arguments of a call as the hook of the program gives them to the host of this session, with its attestation. */
+    JsonNode signed(String session, String tool, Map<String, Object> arguments) {
+        JsonMapper mapper = JsonMapper.builder().build();
+        HookAnswer answer = call(mapper.writeValueAsString(Map.of("tool_name", "mcp__ledger__" + tool, "tool_input", arguments,
+                "session_id", session)), "claude");
+        JsonNode signed = mapper.readTree(answer.stdout()).path("hookSpecificOutput").path("updatedInput");
+        assertThat(signed.has("_hostAttestation")).as("the hook signed the call").isTrue();
+        return signed;
     }
 
     /** Connects the PC with the server and answers what the command prints for the agents. */

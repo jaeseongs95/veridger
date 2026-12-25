@@ -49,6 +49,8 @@ Attachment tools. Uploading (`artifact_begin`, `artifact_chunk`, `artifact_finis
 | `artifact_read` | prepare local download of file `seq` in a sealed attachment; answers its five-minute `downloadTicket` for `attachments-download` and the `transferUrl` of the server (as `artifact_begin`) |
 | `artifact_download_chunk` | for MCP-only clients, read one page (at most 262144 bytes, base64 `data`) of the file with the `downloadTicket` of `artifact_read`; the ticket authorizes it, so the client hook does not sign it (no `operationKey`) |
 
+An agent that is connected [through the resident program](client-hooks.md#connect-through-the-resident-program) of its PC also sees `artifact_upload` and `artifact_download`. They are tools of that program and not of the server: each does all steps of a transfer in one call.
+
 Read tools (authenticated caller identity via signed `_hostAttestation` or OAuth session and a live `read` grant on each accessed project; structured queries that replace the raw SQL tools of 1.x; broad queries omit unauthorized projects, direct lookups hide unauthorized IDs as `NOT_FOUND` or `not_found`, and cross-project links to unauthorized projects are omitted):
 
 | Tool | What |

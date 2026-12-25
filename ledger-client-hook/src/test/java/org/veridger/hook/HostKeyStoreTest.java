@@ -124,4 +124,22 @@ class HostKeyStoreTest {
         assertThat(store.load("a").keyId()).isEqualTo(store.load("a").keyId()).isNotEqualTo(store.load("b").keyId());
         assertThat(store.load("a").server()).isEqualTo("a");
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7906")
+    @Test
+    @DisplayName("a key is found by its fingerprint among the keys of all servers, past a file that is no key; a file that was copied to another name is no key either, and nothing is created")
+    void aKeyIsFoundByItsFingerprint(@TempDir Path temp) throws IOException {
+        Path keys = temp.resolve("keys");
+        HostKeyStore store = TestStores.open(keys);
+        assertThat(store.find("0".repeat(64))).isEmpty();
+        assertThat(keys).doesNotExist();
+        store.load("a");
+        HostKey wanted = store.load("b");
+        Files.writeString(keys.resolve("0.key"), "no key");
+
+        assertThat(store.find(wanted.keyId()).map(HostKey::server)).contains("b");
+
+        Files.move(keys.resolve(Attestations.keyFileName("b")), keys.resolve("copy.key"));
+        assertThat(store.find(wanted.keyId())).isEmpty();
+    }
 }

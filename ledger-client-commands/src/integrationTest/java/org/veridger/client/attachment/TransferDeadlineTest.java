@@ -126,8 +126,8 @@ class TransferDeadlineTest {
     @Test
     @DisplayName("a download may take the time of a call and a second more for every 16 KiB of its size")
     void theTimeOfADownloadGrowsWithItsSize() {
-        assertThat(AttachmentsDownloadCommand.wholeDownload(16_383)).isEqualTo(TransferHttp.CALL_TIMEOUT);
-        assertThat(AttachmentsDownloadCommand.wholeDownload(163_840))
+        assertThat(DownloadClient.wholeDownload(16_383)).isEqualTo(TransferHttp.CALL_TIMEOUT);
+        assertThat(DownloadClient.wholeDownload(163_840))
                 .isEqualTo(TransferHttp.CALL_TIMEOUT.plusSeconds(10));
     }
 }

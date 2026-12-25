@@ -46,6 +46,8 @@
 | `artifact_read` | 확정 첨부의 파일 `seq`를 로컬로 내려받을 수 있게 준비하고, `attachments-download`용 5분짜리 `downloadTicket`과 서버의 `transferUrl`(`artifact_begin`과 같음)을 돌려줍니다 |
 | `artifact_download_chunk` | MCP 전용 클라이언트를 위해 `artifact_read`가 준 `downloadTicket`으로 파일의 한 페이지(최대 262144바이트, base64 `data`)를 읽습니다. 티켓으로 인가하므로 클라이언트 훅이 서명하지 않습니다(`operationKey` 없음) |
 
+PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그램을-거쳐-연결)한 에이전트에는 `artifact_upload`와 `artifact_download`도 보입니다. 서버가 아니라 그 프로그램의 도구이며, 각각 전송의 모든 단계를 호출 한 번으로 처리합니다.
+
 읽기 도구(서명된 `_hostAttestation` 또는 OAuth 세션으로 확인한 호출자 신원과 접근 대상 프로젝트의 활성 `read` 권한이 필요합니다. 1.x의 원시 SQL 도구를 대체하는 정형 조회이며, 광범위 조회는 권한 없는 프로젝트를 제외하고, 단건·일괄 ID 조회는 권한 없는 ID를 `NOT_FOUND` 또는 `not_found`로 숨기며, 권한 없는 프로젝트로의 교차 링크도 생략합니다).
 
 | 도구 | 내용 |

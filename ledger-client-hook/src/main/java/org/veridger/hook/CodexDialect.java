@@ -17,7 +17,7 @@ import tools.jackson.core.JacksonException;
  * <ul>
  * <li>{@code mcp__<server>__<tool>}, or {@code mcp__<server>__<prefix>_<tool>} when the tool reaches the host
  *     through a gateway that prefixes the tool names with the name of its upstream. The tool is {@code ledger_<op>} or
- *     one of the attachment tools {@code artifact_begin} ... {@code artifact_read}. The prefix before the tool
+ *     one of the attachment tools {@code artifact_<op>} of {@link WriteTool}. The prefix before the tool
  *     must be either the server segment itself or one of Veridger's canonical gateway prefixes ({@code ledger} or
  *     {@code veridger}), so a look-alike or unrelated upstream is not stamped.
  * <li>The Codex Apps namespace {@code mcp__codex_apps__app_<app>_<tool>} (a real path: the tool of the app

@@ -10,9 +10,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Serial;
 import java.util.Collections;
-import java.util.List;
+import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,15 +24,21 @@ import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
-import org.springframework.web.client.RestClient;
+import org.veridger.hook.WriteTool;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.MissingNode;
 
 /**
  * The MCP address of the agents of this PC ({@link AgentAccess#PATH}). A request goes on to the server with the token of the server,
  * and what the server answers is the answer of the request, as it comes: the tools, the notifications and the sessions are the
- * server's. The {@code _hostAttestation} of a call says who asks; the hook has signed it before the agent sent the call.
+ * server's. The {@code _hostAttestation} of a call says who asks; the hook has signed it before the agent sent the call. The one
+ * thing that this program adds is the two tools for the files of this PC ({@link FileTools}).
  *
  * <p>A servlet of its own and not a controller: when the answer of the server breaks off, the one thing that tells the agent is a
  * connection that ends too early. Spring MVC takes some of these failures for a client that has gone and ends the answer in good
@@ -47,17 +52,15 @@ final class McpServlet extends HttpServlet implements ApplicationListener<Contex
 
     @Serial
     private static final long serialVersionUID = 1L;
-    /** The headers of one connection (RFC 9110, 7.6.1), and those that this program answers for itself: they are not passed on. */
-    private static final List<String> NOT_PASSED_ON = List.of(HttpHeaders.CONNECTION, "Keep-Alive", "Proxy-Connection",
-            HttpHeaders.TRANSFER_ENCODING, HttpHeaders.TE, HttpHeaders.TRAILER, HttpHeaders.UPGRADE, HttpHeaders.EXPECT,
-            HttpHeaders.PROXY_AUTHENTICATE, HttpHeaders.PROXY_AUTHORIZATION, HttpHeaders.AUTHORIZATION, HttpHeaders.HOST,
-            HttpHeaders.COOKIE, HttpHeaders.SET_COOKIE);
     private static final int BUFFER_BYTES = 8192;
 
     private final transient ServerConnections connections;
-    /** Made for the first request: a PC without a connection has no use for it. */
-    private final transient ObjectProvider<RestClient> serverClient;
+    private final transient ServerCalls server;
     private final transient McpFailures failures;
+    private final transient FileToolList fileToolList;
+    /** Made for the first call of a file tool: most agents never make one. */
+    private final transient ObjectProvider<FileTools> fileTools;
+    private final transient JsonMapper mapper;
     /** The answers to GET that are being passed on: streams of the server's own messages, which have no end of their own. */
     private final transient Set<InputStream> listening = ConcurrentHashMap.newKeySet();
 
@@ -90,11 +93,20 @@ final class McpServlet extends HttpServlet implements ApplicationListener<Contex
 
     private void forward(HttpServletRequest request, HttpServletResponse response) throws IOException {
         // AgentAccess has let the request through, so there is a connection
-        ServerConnection connection = connections.current().orElseThrow();
+        AgentSession agent = new AgentSession(headers(request), connections.current().orElseThrow());
         byte[] message = request.getInputStream().readAllBytes();
+        JsonNode sent = read(message);
+        Optional<WriteTool> fileTool = FileTools.called(sent);
+        boolean lists = FileToolList.asked(sent);
         ClientHttpResponse answer;
         try {
-            answer = send(request, message, connection);
+            if (fileTool.isPresent()) {
+                answer(fileTools.getObject().call(fileTool.orElseThrow(), sent, agent.unpacked()), response);
+                return;
+            }
+            answer = server.send(HttpMethod.valueOf(request.getMethod()), lists ? agent.unpacked() : agent, message);
+        } catch (NoToolAnswerException another) {
+            answer = another.answer();
         } catch (ResourceAccessException noAnswer) {
             LOG.warn("no answer of the server: {}", NestedExceptionUtils.getMostSpecificCause(noAnswer).toString());
             failures.answer(McpFailures.Kind.of(noAnswer), message, response);
@@ -106,30 +118,59 @@ final class McpServlet extends HttpServlet implements ApplicationListener<Contex
             failures.answer(McpFailures.Kind.SERVER_TOKEN_REFUSED, message, response);
             return;
         }
-        pass(HttpMethod.GET.matches(request.getMethod()), answer, response);
+        if (lists && answer.getStatusCode().is2xxSuccessful()) {
+            passList(answer, response);
+        } else {
+            pass(HttpMethod.GET.matches(request.getMethod()), answer, response);
+        }
     }
 
-    /** The answer of the server as soon as its headers are here; the caller reads and closes its body. */
-    private ClientHttpResponse send(HttpServletRequest request, byte[] message, ServerConnection connection) {
+    private static HttpHeaders headers(HttpServletRequest request) {
         HttpHeaders sent = new HttpHeaders();
         for (String name : Collections.list(request.getHeaderNames())) {
             sent.addAll(name, Collections.list(request.getHeaders(name)));
         }
-        RestClient.RequestBodySpec call = serverClient.getObject().method(HttpMethod.valueOf(request.getMethod()))
-                .uri(connection.server()).headers(headers -> {
-                    headers.addAll(passedOn(sent));
-                    headers.setBearerAuth(connection.token());
-                });
-        if (message.length > 0) {
-            call.body(message);
+        return sent;
+    }
+
+    /** The message of the agent; what is no JSON is for the server to refuse. */
+    private JsonNode read(byte[] message) {
+        try {
+            return mapper.readTree(message);
+        } catch (JacksonException noMessage) {
+            LOG.debug("the request of an agent is no JSON", noMessage);
+            return MissingNode.getInstance();
         }
-        return call.exchangeForRequiredValue((_, answer) -> answer, false);
+    }
+
+    /** An answer that this program gives itself. */
+    private void answer(JsonNode message, HttpServletResponse response) throws IOException {
+        byte[] body = mapper.writeValueAsBytes(message);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setContentLength(body.length);
+        response.getOutputStream().write(body);
+    }
+
+    /** Hands on the list of the tools with the ones of this program in it. */
+    private void passList(ClientHttpResponse answer, HttpServletResponse response) throws IOException {
+        HttpHeaders headers = ServerCalls.passedOn(answer.getHeaders());
+        headers.remove(HttpHeaders.CONTENT_LENGTH);
+        begin(answer, headers, response);
+        try (InputStream in = answer.getBody()) {
+            fileToolList.copy(headers.getContentType(), in, response.getOutputStream());
+        } catch (IOException broken) {
+            throw new ClientAbortException(broken);
+        }
+    }
+
+    private static void begin(ClientHttpResponse answer, HttpHeaders headers, HttpServletResponse response) throws IOException {
+        response.setStatus(answer.getStatusCode().value());
+        headers.forEach((name, values) -> values.forEach(value -> response.addHeader(name, value)));
     }
 
     /** Hands on each part of the answer when it comes: an answer can be a stream of events that lasts. */
     private void pass(boolean listens, ClientHttpResponse answer, HttpServletResponse response) throws IOException {
-        response.setStatus(answer.getStatusCode().value());
-        passedOn(answer.getHeaders()).forEach((name, values) -> values.forEach(value -> response.addHeader(name, value)));
+        begin(answer, ServerCalls.passedOn(answer.getHeaders()), response);
         // the body is closed and not the answer: that would read on to the end of a stream which the agent has left
         InputStream in = answer.getBody();
         if (listens) {
@@ -149,19 +190,5 @@ final class McpServlet extends HttpServlet implements ApplicationListener<Contex
         } finally {
             listening.remove(in);
         }
-    }
-
-    /** The headers without those of the connection: the fixed ones, the ones it names itself, and the pseudo-headers of HTTP/2. */
-    private static HttpHeaders passedOn(HttpHeaders headers) {
-        Set<String> left = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        left.addAll(NOT_PASSED_ON);
-        left.addAll(headers.getConnection());
-        HttpHeaders passed = new HttpHeaders();
-        headers.forEach((name, values) -> {
-            if (!name.startsWith(":") && !left.contains(name)) {
-                passed.addAll(name, values);
-            }
-        });
-        return passed;
     }
 }
