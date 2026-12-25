@@ -29,7 +29,7 @@ Veridger is a work ledger for AI agents and their operators. Agents record issue
 ## Documentation
 
 - [User guide](docs/user-guide.md) · [Administrator guide](docs/administration.md) · [Agent integration](docs/client-hooks.md)
-- [Practical workflows](docs/workflows.md) · [MCP reference](docs/mcp.md) · [Architecture](docs/architecture.md)
+- [Practical workflows](docs/workflows.md) · [MCP reference](docs/mcp.md) · [Management API](docs/admin-api.md) · [Architecture](docs/architecture.md)
 - [Operations and troubleshooting](docs/operations.md) · [Compatibility and support](docs/compatibility.md) · [Documentation index](docs/guide.md#contents) · [Release notes](docs/release-notes/)
 
 ## License
