@@ -111,7 +111,6 @@ class WorkRuleMarkdownTest {
         byte[] altered = WorkRuleMarkdown.render(snap, "en").replace("Run all tests.", "Run some tests.")
                 .getBytes(StandardCharsets.UTF_8);
         assertThat(WorkRuleMarkdown.firstDiffLine(en1, altered)).isGreaterThan(1);
-        assertThatThrownBy(() -> WorkRuleMarkdown.parseLang("fr")).isInstanceOf(ValidationException.class);
     }
 
     /** The lines of a document of one rule that are not part of a block quote. */

@@ -7,16 +7,11 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Clock;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
-import java.util.Properties;
 import javax.sql.DataSource;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.DisplayName;
@@ -50,8 +45,8 @@ import org.veridger.testing.database.TestSchemaServices;
  * SCH-033: every failure of the migrator, the verifier and the UTC check is an {@link InfrastructureException} with the code of
  * the domain module, the documented arguments and, where the database or a file failed, its cause. The codes that no other case
  * provokes are made here (one throw each, with a stand-in for the part that fails); the codes that the cases of SchemaMigratorTest,
- * SchemaHistoryTest, DatabaseEncodingTest, GrantTemplateTest, JvmZoneTest and TimeZoneTest provoke are not made again, the list of
- * the codes is checked as a whole. No test here reads a message wording.
+ * SchemaHistoryTest, DatabaseEncodingTest, GrantTemplateTest, JvmZoneTest and TimeZoneTest provoke are not made again. That
+ * every code has its messages is checked in the domain module. No test here reads a message wording.
  */
 @VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
@@ -206,40 +201,5 @@ class SchemaFailureCodesTest {
         assertThat(failure.code()).isEqualTo(InfrastructureCode.SCHEMA_HISTORY_NOT_CREATED);
         assertThat(failure.args()).isEmpty();
         assertThat(failure.getCause()).isSameAs(history.problem);
-    }
-
-    private static List<String> messageKeys(String resource) throws IOException {
-        Properties bundle = new Properties();
-        try (InputStream in = InfrastructureCode.class.getResourceAsStream(resource)) {
-            assertThat(in).as(resource).isNotNull();
-            bundle.load(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
-        }
-        return bundle.stringPropertyNames().stream().sorted().toList();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0297")
-    @Test
-    @DisplayName("SCH-033: the codes of the migrator, the verifier, the grant applier and the UTC check are the SCHEMA codes and the two zone codes and the clock code of the domain module, and every one has its message in both languages")
-    void everyCodeOfTheSchemaFailuresHasItsMessageInBothLanguages() throws IOException {
-        List<InfrastructureCode> codes = new ArrayList<>();
-        for (InfrastructureCode code : InfrastructureCode.values()) {
-            if (code.name().startsWith("SCHEMA_")) {
-                codes.add(code);
-            }
-        }
-        codes.addAll(List.of(InfrastructureCode.JVM_ZONE_NOT_UTC, InfrastructureCode.SESSION_ZONE_NOT_UTC,
-                InfrastructureCode.SESSION_CLOCK_UNREADABLE));
-        assertThat(codes).extracting(InfrastructureCode::name).contains("SCHEMA_FILE_NAME_INVALID",
-                "SCHEMA_VERSION_DUPLICATE", "SCHEMA_VERSION_GAP", "SCHEMA_FILES_UNREADABLE",
-                "SCHEMA_DATABASE_UNREACHABLE", "SCHEMA_HISTORY_MISSING", "SCHEMA_HISTORY_NOT_CREATED",
-                "SCHEMA_APPLIED_FILE_MISSING", "SCHEMA_DIGEST_MISMATCH", "SCHEMA_RECORDED_FAILED",
-                "SCHEMA_OUT_OF_ORDER", "SCHEMA_PENDING", "SCHEMA_MIGRATION_FAILED", "SCHEMA_ENCODING_NOT_UTF8",
-                "SCHEMA_GRANT_FAILED");
-        assertThat(codes).as("SCHEMA_MIGRATION_INTERRUPTED is gone (nobody waits any more, RUN-012)")
-                .extracting(InfrastructureCode::name).doesNotContain("SCHEMA_MIGRATION_INTERRUPTED");
-        for (String bundle : List.of("/messages/ledger-errors.properties", "/messages/ledger-errors_ko.properties")) {
-            assertThat(messageKeys(bundle)).as(bundle).containsAll(codes.stream().map(InfrastructureCode::messageKey)
-                    .toList());
-        }
     }
 }

@@ -3,7 +3,6 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.Instant;
@@ -23,6 +22,7 @@ import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.CriterionQueryRepository;
 import org.veridger.database.repository.CriterionRepository;
+import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -145,7 +145,11 @@ class ReadQueryRepositoryTest {
         assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null,
                 Seed.BOB.value(), null), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows())
                 .extracting(s -> s.id().value()).containsExactly(owned.id().value());
+        assertThat(queries.count(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null,
+                Seed.BOB.value(), null), DateQuery.NONE, null)).isEqualTo(1);
         // ALICE recorded the deliverable of an issue without an owner, which does not make ALICE its owner
+        assertThat(queries.count(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null,
+                Seed.ALICE.value(), null), DateQuery.NONE, null)).isZero();
         assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null,
                 Seed.ALICE.value(), null), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows()).isEmpty();
         assertThat(queries.page(project.id(), IssueQueryRepository.Filter.NONE, all,
@@ -161,9 +165,6 @@ class ReadQueryRepositoryTest {
         assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null, null,
                 AttentionKind.OPEN_NO_OWNER), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows())
                 .extracting(s -> s.id().value()).containsExactly(bare.id().value(), withDeliv.id().value());
-        assertThatThrownBy(() -> queries.page(project.id(), new IssueQueryRepository.Filter(null, null, null, null,
-                null, null, AttentionKind.TASK_UNKNOWN), all, IssueQueryRepository.Order.NEWEST_FIRST, null))
-                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0333")

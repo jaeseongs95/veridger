@@ -49,7 +49,7 @@ class TextRuleTest {
         for (TextRule rule : new TextRule[] {TextRule.TITLE, TextRule.SYMPTOM, TextRule.ROOT_CAUSE, TextRule.SUMMARY,
                 TextRule.ACCEPTANCE_CRITERIA, TextRule.PURPOSE, TextRule.SUCCESS_CONDITION, TextRule.ORIGIN_QUOTE,
                 TextRule.CRITERION_TEXT, TextRule.OBSERVATION, TextRule.EVIDENCE, TextRule.SOURCE_QUOTE,
-                TextRule.GRANT_NOTE}) {
+                TextRule.GRANT_NOTE, TextRule.DELIVERABLE_REF, TextRule.LOCATION}) {
             assertThat(rule.optional("x".repeat(rule.max()))).hasSize(rule.max());
             assertThat(rule.optional("가".repeat(rule.max()))).hasSize(rule.max());
             Expect.assertInvalid(() -> rule.optional("x".repeat(rule.max() + 1)));
@@ -61,6 +61,12 @@ class TextRuleTest {
         assertThat(TextRule.ORIGIN_QUOTE.max()).isEqualTo(2000);
         assertThat(TextRule.EVIDENCE.max()).isEqualTo(2000);
         assertThat(TextRule.GRANT_NOTE.max()).isEqualTo(500);
+        assertThat(TextRule.DELIVERABLE_REF.max()).isEqualTo(300);
+        assertThat(TextRule.LOCATION.max()).isEqualTo(300);
+        assertThat(TextRule.DELIVERABLE_REF.path()).isEqualTo("deliverable_ref");
+        assertThat(TextRule.LOCATION.path()).isEqualTo("location");
+        assertThat(TextRule.DELIVERABLE_REF.required("  " + "r".repeat(300) + "  ")).as("the limit is of the trimmed text")
+                .hasSize(300);
         Expect.assertInvalid(() -> TextRule.TITLE.required(""));
         assertThat(TextRule.CHECK_REF.optional("   ")).isNull();
         assertThat(TextRule.CHECK_REF.optional(" run-1 ")).isEqualTo("run-1");

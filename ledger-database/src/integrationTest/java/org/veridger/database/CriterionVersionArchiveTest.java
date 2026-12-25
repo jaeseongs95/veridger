@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,7 +16,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CriterionVersionArchiveRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.Archived;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.SourceKind;
-import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.SchemaCopy;
 import org.veridger.domain.rule.OwnerAction;
@@ -59,7 +57,7 @@ class CriterionVersionArchiveTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0433")
     @Test
-    @DisplayName("CVL-04: the archive repository inserts a row with every value, reads it back by project and by criterion, tells whether a row of a key exists (case of the name included), and reads the criterion LINK / UNLINK history rows in order, of one project or of all; audited() finds an audit row only of its operation and exact subject")
+    @DisplayName("CVL-04: the archive repository inserts a row with every value, reads it back by project and by criterion, tells whether a row of a key exists (case of the name included), and reads the criterion LINK / UNLINK history rows in order, of one project or of all; audited() and auditedSubjects() find an audit row only of its operation and exact subject")
     void theArchiveRepositoryReadsAndWritesWhatItIsGiven() {
         try (SchemaCopy schema = SchemaCopy.latest()) {
             JdbcClient jdbc = JdbcClient.create(schema.dataSource());
@@ -69,14 +67,18 @@ class CriterionVersionArchiveTest {
                     T0.plusNanos(1_000), "cli:alice");
             Archived backup = new Archived("alpha", "ALPHA-C-1", "2.0-rc", null, "v-2", SourceKind.BACKUP, null, T0,
                     "cli:bob");
+            Archived fromHistory = new Archived("alpha", "ALPHA-C-1", "2.5", null, "v-2", SourceKind.HISTORY, 42L,
+                    T0.plusNanos(2_000), "cli:carol");
             archive.insert(kept);
             archive.insert(backup);
+            archive.insert(fromHistory);
 
-            assertThat(archive.archived(null)).containsExactly(kept, backup);
-            assertThat(archive.archived("alpha")).containsExactly(kept, backup);
+            assertThat(archive.archived(null)).containsExactly(kept, backup, fromHistory);
+            assertThat(archive.archived("alpha")).containsExactly(kept, backup, fromHistory);
             assertThat(archive.archived("beta")).isEmpty();
             assertThat(archive.archivedOf(List.of("ALPHA-C-1", "ALPHA-C-404"))).containsOnlyKeys("ALPHA-C-1")
-                    .containsEntry("ALPHA-C-1", List.of(kept, backup));
+                    .containsEntry("ALPHA-C-1", List.of(kept, backup, fromHistory));
+            assertThat(archive.archivedOf(List.of())).isEmpty();
             assertThat(archive.exists("alpha", "ALPHA-C-1", "2.0")).isTrue();
             assertThat(archive.exists("alpha", "ALPHA-C-1", "2.0-RC")).isFalse();
             assertThat(archive.exists("beta", "ALPHA-C-1", "2.0")).isFalse();
@@ -102,6 +104,10 @@ class CriterionVersionArchiveTest {
             assertThat(archive.audited(OwnerAction.CRIT_LINK_DISCARDED, "ALPHA-C-1|3.0")).isFalse();
             assertThat(archive.audited(OwnerAction.CRIT_LINK_DISCARDED, "alpha-c-1|2.0")).isFalse();
             assertThat(archive.audited(OwnerAction.CRIT_LINK_RESTORED, "ALPHA-C-1|3.0")).isTrue();
+            assertThat(archive.auditedSubjects(OwnerAction.CRIT_LINK_RESTORED, null)).isEmpty();
+            assertThat(archive.auditedSubjects(OwnerAction.CRIT_LINK_RESTORED, List.of())).isEmpty();
+            assertThat(archive.auditedSubjects(OwnerAction.CRIT_LINK_RESTORED,
+                    List.of("ALPHA-C-1|3.0", "alpha-c-1|3.0", "ALPHA-C-1|2.0"))).containsExactly("ALPHA-C-1|3.0");
         }
     }
 
@@ -111,45 +117,5 @@ class CriterionVersionArchiveTest {
                 + "'ALPHA-C-1', :op, :changes, 'a reason of length', :key, :project)")
                 .param("id", id).param("at", Timestamp.from(T0)).param("entity", entity).param("op", op)
                 .param("changes", changes).param("key", "h-" + id).param("project", project).update();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9531")
-    @Test
-    @DisplayName("V60: archive repository inserts HISTORY, HISTORY_KEEP, and existing BACKUP rows, queries archivedOf including empty input, reads CRITERION LINK/UNLINK history, and checks auditedSubjects")
-    void v60HistoryLinksAndArchiveOperations(Databases databases) {
-        DataSource owner = Databases.tablesOf(databases.newDatabase());
-        JdbcClient jdbc = JdbcClient.create(owner);
-        seedLedger(jdbc);
-        CriterionVersionArchiveRepository archive = new CriterionVersionArchiveRepository(jdbc);
-        Archived fromHistory = new Archived("alpha", "ALPHA-C-1", "1.5", null, "v-2", SourceKind.HISTORY, 10L,
-                T0, "cli:carol");
-        Archived fromKeep = new Archived("alpha", "ALPHA-C-1", "2.0", "v-2", "v-2", SourceKind.HISTORY_KEEP, 11L,
-                T0.plusNanos(1_000), "cli:alice");
-        Archived existingBackup = new Archived("alpha", "ALPHA-C-1", "2.5", null, "v-2", SourceKind.BACKUP, null,
-                T0.plusNanos(2_000), "cli:bob");
-        archive.insert(fromHistory);
-        archive.insert(fromKeep);
-        archive.insert(existingBackup);
-
-        assertThat(archive.archived("alpha")).containsExactly(fromHistory, fromKeep, existingBackup);
-        assertThat(archive.archivedOf(List.of())).isEmpty();
-        assertThat(archive.archivedOf(List.of("ALPHA-C-1"))).containsEntry("ALPHA-C-1",
-                List.of(fromHistory, fromKeep, existingBackup));
-
-        history(jdbc, 10, "alpha", "CRITERION", "LINK", "{\"project_version\":[null,\"1.5\"]}");
-        history(jdbc, 11, "alpha", "CRITERION", "UNLINK", "{\"project_version\":[\"1.5\",null]}");
-        history(jdbc, 12, "beta", "CRITERION", "LINK", "{\"project_version\":[null,\"1.0\"]}");
-        assertThat(archive.linkHistory("alpha")).extracting(CriterionVersionArchiveRepository.LinkHistoryRow::id)
-                .containsExactly(10L, 11L);
-        assertThat(archive.linkHistory(null)).extracting(CriterionVersionArchiveRepository.LinkHistoryRow::id)
-                .containsExactly(10L, 11L, 12L);
-
-        insertAudit(jdbc, 20, "CRIT_LINK_RESTORED");
-        jdbc.sql("UPDATE owner_audit SET subject = 'ALPHA-C-1|1.5' WHERE id = 20").update();
-        assertThat(archive.auditedSubjects(OwnerAction.CRIT_LINK_RESTORED, null)).isEmpty();
-        assertThat(archive.auditedSubjects(OwnerAction.CRIT_LINK_RESTORED, List.of())).isEmpty();
-        assertThat(archive.auditedSubjects(OwnerAction.CRIT_LINK_RESTORED,
-                List.of("ALPHA-C-1|1.5", "alpha-c-1|1.5", "ALPHA-C-1|9.9")))
-                .containsExactly("ALPHA-C-1|1.5");
     }
 }

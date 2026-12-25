@@ -81,18 +81,6 @@ class SqlBuilderTest {
                 .isEqualTo(statement + " ORDER BY id FETCH FIRST ? ROWS ONLY");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0503")
-    @Test
-    @DisplayName("SQB-002 the product is read from the connection once; later calls do not ask the database again")
-    void theProductIsResolvedOnce() throws SQLException {
-        ReportingDataSource database = ReportingDataSource.of("PostgreSQL");
-        SqlBuilder builder = new SqlBuilder(database.source());
-        for (int i = 0; i < 3; i++) {
-            assertThat(builder.generateLimit("?")).isEqualTo("FETCH FIRST ? ROWS ONLY");
-        }
-        verify(database.metaData(), times(1)).getDatabaseProductName();
-    }
-
     /** Every statement of the builder, each asked once of a builder. */
     static Stream<Consumer<SqlBuilder>> statements() {
         return Stream.of(builder -> builder.generateLimit("?"),

@@ -18,12 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.EntityLookupRepository;
-import org.veridger.database.repository.GrantStateRepository;
-import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.PasskeyRepository;
-import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Parallel;
@@ -31,14 +27,12 @@ import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.domain.model.Project;
-import org.veridger.domain.model.SessionGrant;
-import org.veridger.domain.rule.Scope;
-import org.veridger.domain.value.AuthorId;
 
 /**
  * Regression tests for v4.3.1 database security fixes:
- * AW-01 (monotonic signatureCount in V13 owner_passkey_counter), APP-02 (exact-case verification in PasskeyRepository
- * and GrantStateRepository), and APP-03 (chunked IN queries above 500 IDs in EntityLookupRepository).
+ * AW-01 (monotonic signatureCount in V13 owner_passkey_counter), APP-02 (exact-case verification in PasskeyRepository;
+ * the one of GrantStateRepository is in {@code GrantStateTest}), and APP-03 (chunked IN queries above 500 IDs in
+ * EntityLookupRepository).
  */
 @VeridgerKind("INT")
 @DatabaseTest
@@ -92,40 +86,6 @@ class SecurityRepositoryTest {
         });
         assertThat(replay.get(60, TimeUnit.SECONDS)).isFalse();
         assertThat(repo.findLive(id)).get().extracting(OwnerPasskey::signatureCount).isEqualTo(8L);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9484")
-    @Test
-    @DisplayName("SEC-APP-02: GrantStateRepository verifies exact-case author and active_key on findLive, hasLive, markUsed, and revokeLive")
-    void app02_grantStateExactCase() {
-        Project project = seed.project();
-        SessionGrantRepository grants = ctx.bean(SessionGrantRepository.class);
-        GrantStateRepository repo = ctx.bean(GrantStateRepository.class);
-        AuthorId author = AuthorId.of("codex:CaseAuthor-" + UUID.randomUUID().toString().substring(0, 8));
-        AuthorId lowerAuthor = AuthorId.of(author.value().toLowerCase(Locale.ROOT));
-        Instant now = LedgerTestContext.START;
-        String key = SessionGrant.liveKey(author, project.id(), Scope.ISSUE_CREATE);
-        long id = ctx.tx(() -> ctx.bean(IdAllocator.class).next(Counter.SESSION_GRANT));
-        SessionGrant grant = new SessionGrant(id, author, project.id(), Scope.ISSUE_CREATE, AuthorId.of("user:owner"),
-                now, now.plusSeconds(3600), null, null, "test grant", key);
-        ctx.tx(() -> grants.insert(grant));
-
-        assertThat(repo.findLive(author, now)).hasSize(1);
-        assertThat(repo.findLive(lowerAuthor, now)).isEmpty();
-        assertThat(repo.hasLive(author, project.id(), Scope.ISSUE_CREATE, now)).isTrue();
-        assertThat(repo.hasLive(lowerAuthor, project.id(), Scope.ISSUE_CREATE, now)).isFalse();
-        assertThat(ctx.tx(() -> repo.markUsed(lowerAuthor, project.id(), Scope.ISSUE_CREATE, now.plusSeconds(1)))).isFalse();
-        assertThat(ctx.tx(() -> repo.markUsed(author, project.id(), Scope.ISSUE_CREATE, now.plusSeconds(1)))).isTrue();
-
-        // Wrong-case revokeLive does not close the grant
-        int wrongCaseRevoked = ctx.tx(() -> repo.revokeLive(lowerAuthor, project.id(), Scope.ISSUE_CREATE, now.plusSeconds(5)));
-        assertThat(wrongCaseRevoked).isZero();
-        assertThat(repo.findLive(author, now)).hasSize(1);
-
-        // Exact-case revokeLive closes it cleanly
-        int exactRevoked = ctx.tx(() -> repo.revokeLive(author, project.id(), Scope.ISSUE_CREATE, now.plusSeconds(5)));
-        assertThat(exactRevoked).isEqualTo(1);
-        assertThat(repo.findLive(author, now)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9485")

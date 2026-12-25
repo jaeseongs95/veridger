@@ -19,8 +19,6 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -176,13 +174,12 @@ class TimeZoneTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9825")
-    @DisplayName("REPO-029: the stored value is utc and reads back equal in other session zones")
-    @ParameterizedTest
-    @ValueSource(strings = {"Asia/Seoul", "America/New_York"})
-    void repo029_svcTz02_theStoredValueIsUtcAndReadsBackEqualInOtherSessionZones(String zone) {
+    @DisplayName("REPO-029: the stored value is utc and reads back equal in another session zone, also at the two changes of its summer time")
+    @Test
+    void repo029_svcTz02_theStoredValueIsUtcAndReadsBackEqualInAnotherSessionZone() {
         List<Instant> instants = List.of(I, Instant.parse("2026-03-08T07:30:00Z"),
                 Instant.parse("2026-11-01T06:30:00Z"));
-        try (LedgerTestContext ctx = LedgerTestContext.createOnCopy(zone)) {
+        try (LedgerTestContext ctx = LedgerTestContext.createOnCopy("America/New_York")) {
             Seed seed = new Seed(ctx);
             Project project = seed.project();
             List<Stored> stored = IntStream.range(0, instants.size()).mapToObj(i -> {

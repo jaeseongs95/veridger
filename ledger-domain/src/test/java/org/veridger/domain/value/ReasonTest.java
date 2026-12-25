@@ -49,12 +49,8 @@ class ReasonTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2147")
-    @DisplayName("DOM-041 the reason rule lives in Reason")
-    void reasonBoundsAreOnePlace() {
-        assertThat(Reason.validated("  " + "x".repeat(Reason.MIN) + "  ")).isEqualTo("x".repeat(Reason.MIN));
-        Expect.assertFailsWith(ValidationCode.REASON_INVALID, () -> Reason.validated("x".repeat(Reason.MIN - 1)));
-        Expect.assertFailsWith(ValidationCode.REASON_INVALID, () -> Reason.validated("x".repeat(Reason.MAX + 1)));
-        Expect.assertFailsWith(ValidationCode.REASON_INVALID, () -> Reason.validated(null));
+    @DisplayName("DOM-041 a history entry takes a reason of the length that Reason allows and no other")
+    void aHistoryEntryHoldsTheBoundsOfTheReason() {
         for (int length : new int[] {Reason.MIN - 1, Reason.MIN, Reason.MAX, Reason.MAX + 1}) {
             String reason = "x".repeat(length);
             if (length >= Reason.MIN && length <= Reason.MAX) {

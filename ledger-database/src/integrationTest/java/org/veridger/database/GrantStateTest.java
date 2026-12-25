@@ -113,6 +113,8 @@ class GrantStateTest {
         grant(project, Seed.ALICE, Scope.DELIVERABLE_ADD, NOW);
         assertThat(grants.findLive(Seed.ALICE, NOW)).filteredOn(g -> g.projectId().equals(project.id()))
                 .extracting(SessionGrant::scope).containsExactly(Scope.ISSUE_CREATE, Scope.TASK_CREATE);
+        assertThat(grants.findLive(AuthorId.of("claude:ALICE"), NOW)).as("another case of the name")
+                .noneMatch(g -> g.projectId().equals(project.id()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9539")
@@ -211,6 +213,9 @@ class GrantStateTest {
                 + "revoked_at IS NOT NULL").param("p", project.id().value()).query(Integer.class).single())
                 .isEqualTo(2);
         grant(project, me, Scope.TASK_CREATE, null);
+        AuthorId otherCase = AuthorId.of("claude:OWN" + project.id().value());
+        assertThat(ctx.tx(() -> grants.revokeLive(otherCase, project.id(), Scope.TASK_CREATE, NOW)))
+                .as("another case of the name").isZero();
         assertThat(ctx.tx(() -> grants.revokeLive(me, project.id(), Scope.TASK_CREATE, NOW))).isEqualTo(1);
         assertThat(ctx.tx(() -> grants.revokeLive(me, project.id(), null, NOW))).isEqualTo(1);
         assertThat(ctx.tx(() -> grants.revokeLive(me, null, null, NOW))).isZero();

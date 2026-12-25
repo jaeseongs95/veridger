@@ -5,15 +5,9 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Set;
-import java.util.function.BiFunction;
-import java.util.function.Function;
-import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
@@ -46,65 +40,27 @@ class PortabilityAndTextTest {
         ctx = context;
     }
 
-    private record IssueText(String column, int characters, BiFunction<String, String, IssueFields> fields) {
-        @Override
-        public String toString() {
-            return column;
-        }
-    }
-
-    private static IssueFields issueFields(String project, String title, String symptom, String cause) {
-        return IssueFields.of(Patch.set(project), Patch.set(title), Patch.set("PROCESS"), Patch.set("P1"),
-                Patch.set(symptom), Patch.set(cause), Patch.absent());
-    }
-
-    static Stream<IssueText> longIssueTexts() {
-        return Stream.of(
-                new IssueText("title", 300, (p, t) -> issueFields(p, t, "b", "c")),
-                new IssueText("symptom", 4000, (p, t) -> issueFields(p, "t", t, "c")),
-                new IssueText("root_cause", 4000, (p, t) -> issueFields(p, "t", "b", t)));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1108")
-    @ParameterizedTest
-    @MethodSource("longIssueTexts")
+    @Test
     @DisplayName("REPO-031: long Korean issue texts are stored and read back without loss")
-    void longIssueTextsAreExact(IssueText text) {
+    void longIssueTextsAreExact() {
         Project project = new Seed(ctx).project();
+        IssueFields fields = IssueFields.of(Patch.set(project.id().value()), Patch.set("한".repeat(300)), Patch.set("PROCESS"),
+                Patch.set("P1"), Patch.set("글".repeat(4000)), Patch.set("말".repeat(4000)), Patch.absent());
         Issue saved = LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> ctx.bean(IssueRepository.class).save(
-                Issue.open(IssueId.of(project.code(), 1), text.fields().apply(project.id().value(),
-                        "한".repeat(text.characters())), LedgerTestContext.START))));
+                Issue.open(IssueId.of(project.code(), 1), fields, LedgerTestContext.START))));
         assertThat(ctx.bean(IssueRepository.class).findById(saved.id())).hasValue(saved);
     }
 
-    private record CaseParts(String observation, @Nullable String evidence, @Nullable String quote) {
-    }
-
-    private record CaseText(String column, int characters, Function<String, CaseParts> parts) {
-        @Override
-        public String toString() {
-            return column;
-        }
-    }
-
-    static Stream<CaseText> longCaseTexts() {
-        return Stream.of(
-                new CaseText("observation", 4000, t -> new CaseParts(t, null, null)),
-                new CaseText("evidence", 2000, t -> new CaseParts("o", t, null)),
-                new CaseText("source_quote", 2000, t -> new CaseParts("o", null, t)));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1107")
-    @ParameterizedTest
-    @MethodSource("longCaseTexts")
+    @Test
     @DisplayName("REPO-031: long Korean case texts are stored and read back without loss")
-    void longCaseTextsAreExact(CaseText text) {
+    void longCaseTextsAreExact() {
         Seed seed = new Seed(ctx);
         Issue issue = seed.issue(seed.project(), 1, "case host", LedgerTestContext.START);
-        CaseParts parts = text.parts().apply("한".repeat(text.characters()));
         IssueCase observed = ctx.tx(() -> ctx.bean(IssueCaseRepository.class).insert(IssueCase.observe(
-                ctx.bean(IdAllocator.class).next(Counter.ISSUE_CASE), issue.id(), parts.observation(),
-                parts.evidence(), parts.quote(), null, Seed.ALICE, LedgerTestContext.START)));
+                ctx.bean(IdAllocator.class).next(Counter.ISSUE_CASE), issue.id(), "한".repeat(4000),
+                "글".repeat(2000), "말".repeat(2000), null, Seed.ALICE, LedgerTestContext.START)));
         assertThat(ctx.bean(IssueCaseRepository.class).findById(observed.id())).hasValue(observed);
     }
 
