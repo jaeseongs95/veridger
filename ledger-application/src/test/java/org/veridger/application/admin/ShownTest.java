@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ValidationReason;
@@ -41,6 +42,7 @@ class ShownTest {
                         new @Nullable Object[] {"a", null}));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7879")
     @ParameterizedTest(name = "{0}")
     @MethodSource("differentValues")
     @DisplayName("Values that differ have different fingerprints, also when they differ only in what is absent or in where one value ends and the next one starts; the same values have the same one")
@@ -49,6 +51,7 @@ class ShownTest {
         assertThat(Shown.of(left)).isEqualTo(Shown.of(Arrays.copyOf(left, left.length)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7880")
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", "  "})
@@ -58,6 +61,7 @@ class ShownTest {
                 .satisfies(refusal("shown", ValidationReason.REQUIRED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7881")
     @Test
     @DisplayName("A save with the fingerprint of other values is refused with CHANGED_SINCE_READ, which names what was changed; the fingerprint of the values of now passes")
     void aSaveWithAnotherFingerprintIsRefused() {

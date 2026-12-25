@@ -204,6 +204,7 @@ class MilestoneDialogScriptTest {
                 .containsAll(others.stream().map(id -> "milestoneIds=" + id).toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10110")
     @Test
     @DisplayName("in the browser, the edit dialog of a milestone sends the version that the page shows of that milestone in the list")
     void theEditDialogSendsTheVersionOfItsMilestone() throws Exception {

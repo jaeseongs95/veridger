@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -69,6 +70,7 @@ class DeliverableVersionTest {
         s.reword(Scenario.AUTHOR, kind.historyEntity(), id, version(s, kind, id), "changed by somebody else");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10093")
     @ParameterizedTest
     @EnumSource
     @DisplayName("an amendment that was decided before somebody else changed the target is refused, and so is one without a version; neither changes or records anything")
@@ -93,6 +95,7 @@ class DeliverableVersionTest {
                 Objects.requireNonNull(deliverable.checkResult()).token()).isEqualTo("passed"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10094")
     @ParameterizedTest
     @EnumSource
     @DisplayName("a deliverable that completes its target is refused when it was decided before somebody else changed the target, and without a version; the target keeps its state and owner and no deliverable is recorded")
@@ -116,6 +119,7 @@ class DeliverableVersionTest {
                 .isEqualTo(kind == DeliverableTarget.ISSUE ? "RESOLVED" : "COMPLETED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10095")
     @ParameterizedTest
     @EnumSource
     @DisplayName("a deliverable that is only added needs no version, also after somebody else changed the target; a version that is given all the same has to be the one that is there")
@@ -130,6 +134,7 @@ class DeliverableVersionTest {
         assertThat(deliverables(s, kind, id)).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10096")
     @ParameterizedTest
     @EnumSource
     @DisplayName("in a batch a deliverable that completes its target gives the version that the operation before leaves; with the version from before the batch nothing of it is done")
@@ -154,6 +159,7 @@ class DeliverableVersionTest {
                         "Deliverable summary", null, null, null, true, s.archivedAttachment(Scenario.AUTHOR), null, completedFrom)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10097")
     @ParameterizedTest
     @EnumSource
     @DisplayName("a call that is repeated with its operation key gives its answer again, although the target has another version by then")

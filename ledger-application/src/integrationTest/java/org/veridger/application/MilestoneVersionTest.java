@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.MilestoneService.ReadMilestone;
@@ -98,6 +99,7 @@ class MilestoneVersionTest {
         return List.of(s.historyCount(), s.ownerAuditCountForSubject(s.projectId()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10098")
     @Test
     @DisplayName("an edit in the console that was read before somebody else changed the milestone is refused, and so is one without a version; neither changes or records anything")
     void anEditOfTheConsoleNeedsTheVersionThatIsThere(Scenario s) {
@@ -123,6 +125,7 @@ class MilestoneVersionTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10099")
     @ParameterizedTest
     @EnumSource(MilestoneStatus.class)
     @DisplayName("a change of the status that was read before somebody else changed the milestone is refused, also when the milestone has that status, and so is one without a version")
@@ -145,6 +148,7 @@ class MilestoneVersionTest {
         assertThat(stored(s, id).version()).isEqualTo(changed.version() + (changes ? 1 : 0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10100")
     @Test
     @DisplayName("a change of the status of several milestones changes none of them when one was changed after it was read, or is named without a version")
     void aBulkChangeWithOneStaleMilestoneChangesNone(Scenario s) {
@@ -167,6 +171,7 @@ class MilestoneVersionTest {
                 TestOwners.OWNER).changed()).containsExactlyInAnyOrder("Spring", "Summer");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10101")
     @ParameterizedTest
     @EnumSource
     @DisplayName("an author's new name, description or place that was read before somebody else changed the milestone is refused, and so is one without a version; with the version that is there it is made and the answer gives the next one")
@@ -189,6 +194,7 @@ class MilestoneVersionTest {
         assertThat(s.historyCount()).isEqualTo(before.getFirst() + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10102")
     @Test
     @DisplayName("a description of a milestone that is named by its name needs the version too, and a new milestone takes none")
     void aMilestoneNamedByItsNameNeedsTheVersion(Scenario s) {
@@ -204,6 +210,7 @@ class MilestoneVersionTest {
         assertThat(s.bean(MilestoneRepository.class).find(s.projectId(), "Summer")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10103")
     @Test
     @DisplayName("linking and unlinking records needs no version and leaves the version of the milestone; a version that is given all the same has to be the one that is there")
     void linksNeedNoVersion(Scenario s) {
@@ -227,6 +234,7 @@ class MilestoneVersionTest {
                 version);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10104")
     @Test
     @DisplayName("a move raises the version of the milestone that is moved and of no milestone that makes room for it; a new name with a move raises it once")
     void aMoveRaisesTheVersionOfTheMovedMilestoneOnly(Scenario s) {
@@ -244,6 +252,7 @@ class MilestoneVersionTest {
                 .extracting(MilestoneRepository.Stored::sortOrder).containsExactly(2L, 3L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10105")
     @Test
     @DisplayName("two changes of one milestone in a batch each give the version that the change before leaves; with the version from before the batch nothing of it is done")
     void changesOfOneBatchCountTheVersionUp(Scenario s) {
@@ -258,6 +267,7 @@ class MilestoneVersionTest {
                 .extracting(MilestoneResult::version).containsExactly(1L, 2L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10106")
     @Test
     @DisplayName("of an owner and an author who change the milestone that both read at the same time, the first is done and the second is refused")
     void ofTwoSimultaneousChangesTheFirstIsKept(Scenario s) throws Exception {

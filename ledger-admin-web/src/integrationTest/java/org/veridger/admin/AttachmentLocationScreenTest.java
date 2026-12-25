@@ -94,6 +94,7 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
                 .andExpect(status().is3xxRedirection());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10137")
     @Test
     @DisplayName("A place chosen from the list, a place made by its name and the upload limit are saved only when the page showed the value in use: after another change each form is refused with CHANGED_SINCE_READ, its page keeps the first reading and the value as typed, and the other change stays; without a reading the form is incomplete")
     void aFormIsRefusedWhenItsValueChangedMeanwhile() throws Exception {

@@ -584,6 +584,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     /** Re-authenticates {@code owner} with the admin token: one proof for the next step-up action. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10138")
     @Test
     @DisplayName("The state of an OIDC trust policy is changed only from the version that the page showed, on the project page and on the OAuth page: an earlier version is refused with VERSION_CONFLICT and the page of the refusal keeps it, a form without a version is incomplete, and the policy keeps its state")
     void aTrustPolicyIsChangedFromTheVersionShown() throws Exception {

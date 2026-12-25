@@ -10,6 +10,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
@@ -72,6 +73,7 @@ class ExpectedVersionTest {
         return call.with("operationKey", Calls.freshKey()).with("_hostAttestation", Scenario.AUTHOR);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10111")
     @ParameterizedTest(name = "{0}")
     @MethodSource("writes")
     @DisplayName("a write with a version that is not the one of the record is VERSION_CONFLICT and one without a version names expected_version; neither writes a row")

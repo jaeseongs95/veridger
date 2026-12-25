@@ -22,6 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.test.web.servlet.ResultActions;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
@@ -184,6 +185,7 @@ class ChangedSinceReadWebTest {
         return all;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10132")
     @ParameterizedTest
     @EnumSource(PageForm.class)
     @DisplayName("A form whose values another request changed after the page was read is refused as a conflict that asks to open the page again; the page of the refusal keeps what the form showed, so sending it again is refused too; without it the form is incomplete; from the page read anew it is saved")
@@ -209,6 +211,7 @@ class ChangedSinceReadWebTest {
                 .andExpect(status().is3xxRedirection());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10133")
     @Test
     @DisplayName("The name of a session is changed only from the name that the page showed: the edit of a name that another request gave meanwhile is refused, its dialog opens again with the first reading, and the name of the other request stays")
     void aSessionNameIsChangedFromTheOneShown() throws Exception {
@@ -231,6 +234,7 @@ class ChangedSinceReadWebTest {
         assertThat(aliases.sessionsFor(List.of(author)).getLast().alias()).isEqualTo("Mine");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10134")
     @Test
     @DisplayName("The dialog that adds a project to a session is refused on the project when the session has live permissions there, says to use the edit of that project, and leaves the permissions as they are; it is also refused when the session got a name after the page was read")
     void aProjectIsAddedOnlyToASessionWithoutPermissionsThere() throws Exception {
@@ -259,6 +263,7 @@ class ChangedSinceReadWebTest {
         assertThat(aliases.sessionsFor(List.of(author)).getLast().alias()).isEqualTo("Theirs");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10135")
     @Test
     @DisplayName("An OAuth client is edited only from the name and the addresses that the page showed: after another edit the form is refused, its dialog opens again with the first reading, and the other edit stays")
     void aClientIsEditedFromTheValuesShown() throws Exception {
@@ -281,6 +286,7 @@ class ChangedSinceReadWebTest {
         assertThat(oauth.findClient(id).orElseThrow().clientName()).isEqualTo("Mine");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10136")
     @Test
     @DisplayName("A common code is changed and retired only from the version that the page showed: after another change both forms are refused with VERSION_CONFLICT, the editor opens again as an edit with the first version, and the other change stays; the form that adds a code is refused when the code exists")
     void aCodeIsChangedFromTheVersionShown() throws Exception {

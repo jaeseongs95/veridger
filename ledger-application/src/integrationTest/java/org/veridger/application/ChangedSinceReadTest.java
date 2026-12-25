@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.CommonCodeService;
@@ -118,6 +119,7 @@ class ChangedSinceReadTest {
                 new EntryPoint("order of the linked rule sets", ChangedSinceReadTest::ruleSetOrder));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10127")
     @ParameterizedTest(name = "{0}")
     @MethodSource("entryPoints")
     @DisplayName("A save decided on values that another save has changed since is refused with CHANGED_SINCE_READ, one that does not say what it was decided on is refused as incomplete, both leave the stored values and the audit trail as they were, and a save decided on the values of now is stored and audited")
@@ -139,6 +141,7 @@ class ChangedSinceReadTest {
         assertThat(auditRows(s)).isGreaterThan(audited);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10128")
     @Test
     @DisplayName("A reset of the token lifetimes that was decided on other lifetimes than those stored now is refused with CHANGED_SINCE_READ, and one without them as incomplete; the stored lifetimes stay and no audit row is written")
     void aResetNeedsTheLifetimesOfNow(Scenario s) {
@@ -156,6 +159,7 @@ class ChangedSinceReadTest {
         assertThat(policy.currentStoredPolicy().overridden()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10129")
     @Test
     @DisplayName("Of two changes of the default project that were decided on the same default and wait for its row at the same time, the first one is stored and the second one is refused with CHANGED_SINCE_READ, although each names another project")
     void ofTwoChangesAtOnceTheSecondIsRefused(Scenario s) throws Exception {
@@ -179,6 +183,7 @@ class ChangedSinceReadTest {
         assertThat(projectVersion(s, second)).as("the refused project keeps its version").isEqualTo(secondVersion);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10130")
     @Test
     @DisplayName("The form that adds grants to a session is refused with PROJECT_HAS_GRANTS when the session holds a live grant on the project: the grants keep their expiry and their note, and neither a grant nor an audit row nor a name is written; a project without a live grant gets its first ones")
     void aFirstGrantReplacesNone(Scenario s) {
@@ -201,6 +206,7 @@ class ChangedSinceReadTest {
         assertThat(grants(s, author)).hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10131")
     @Test
     @DisplayName("A form that changes a common code is refused with VERSION_CONFLICT when the code has another version than the page showed, also when it only retires the code; a form that adds a code is refused with DUPLICATE_KEY when the code exists; a change of a code that does not exist is NOT_FOUND; none of them changes the code or writes an audit row; the version of now is stored")
     void aCodeIsChangedFromTheVersionTheFormShowed(Scenario s) {

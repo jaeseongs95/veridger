@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -140,6 +141,7 @@ class WorkRuleDraftConflictWebTest {
         assertThat(draftTitles(set)).as("after the form without the state it showed").containsExactly("Staged since");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10122")
     @ParameterizedTest
     @EnumSource(Kind.class)
     @DisplayName("An edit from a page that does not show the draft staged since is refused with 409, comes back with the state it sent and is refused again; without that state it is refused with 400, and the page loaded anew saves it")
@@ -160,6 +162,7 @@ class WorkRuleDraftConflictWebTest {
         assertThat(draftTitles(set)).containsExactly("From the old page");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10123")
     @ParameterizedTest
     @EnumSource(Kind.class)
     @DisplayName("A discard from a page that shows an earlier text of the draft is refused with 409, comes back with the state it sent and is refused again; without that state it is refused with 400, and the page loaded anew discards the draft")
@@ -180,6 +183,7 @@ class WorkRuleDraftConflictWebTest {
         assertThat(draftTitles(set)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10124")
     @ParameterizedTest
     @EnumSource(Kind.class)
     @DisplayName("A publication that does not say which drafts its page showed is refused with 400 and publishes nothing")
@@ -204,6 +208,7 @@ class WorkRuleDraftConflictWebTest {
                 "PROCESS", null, null, null, "A better text for this rule")).proposalId();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10126")
     @ParameterizedTest
     @EnumSource(Kind.class)
     @DisplayName("Accepting a proposal from a page that was opened before the drafts were published is refused with 409, comes back with the state it sent and leaves the proposal pending; without that state it is refused with 400, and the page loaded anew accepts it")
@@ -234,6 +239,7 @@ class WorkRuleDraftConflictWebTest {
         assertThat(draftTitles(set)).containsExactly("Proposed");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10125")
     @ParameterizedTest
     @EnumSource(Kind.class)
     @DisplayName("Accepting a proposal for a rule that has a draft is refused with 409: the page says to publish or discard the draft and leads to it, the draft stays and the proposal stays pending")

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -76,6 +77,7 @@ class WorkRuleDraftConflictTest {
         s.bean(WorkRuleDraftService.class).saveDraftAsOwner(s.code(), input, shownDraftRev, TestOwners.OWNER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10112")
     @ParameterizedTest
     @EnumSource(value = WorkRuleDraftAction.class, names = {"CHANGE", "RETIRE"})
     @DisplayName("A draft of a published rule that was staged after the page was opened is not replaced by an edit or a retirement from that page: VERSION_CONFLICT, the draft stays and nothing is audited; from the page as it is now the save goes through")
@@ -97,6 +99,7 @@ class WorkRuleDraftConflictTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10113")
     @Test
     @DisplayName("An edit of the draft of a new rule from a page that shows its earlier text is refused with VERSION_CONFLICT: the later text stays and nothing is audited")
     void aSaveDoesNotReplaceALaterTextOfANewRule(Scenario s) {
@@ -112,6 +115,7 @@ class WorkRuleDraftConflictTest {
         assertThat(before.drafts()).extracting(DraftItemView::title).containsExactly("Later text");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10114")
     @Test
     @DisplayName("A draft that was edited after the page was opened is not discarded from that page: VERSION_CONFLICT, the edited draft stays and nothing is audited; from the page as it is now it is discarded")
     void aDiscardDoesNotDeleteADraftEditedSince(Scenario s) {
@@ -129,6 +133,7 @@ class WorkRuleDraftConflictTest {
         assertThat(Stored.of(s).drafts()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10115")
     @Test
     @DisplayName("Of two saves of one rule from the same page at the same time, the one that comes second waits for the first and is refused with VERSION_CONFLICT, so the text of the first stays")
     void ofTwoSavesFromOnePageTheSecondIsRefused(Scenario s) throws Exception {
@@ -177,6 +182,7 @@ class WorkRuleDraftConflictTest {
         return new RulesPublishCommand(Scenario.uuid(), s.projectId(), shownDraftRev, Scenario.REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10119")
     @ParameterizedTest
     @EnumSource(Publisher.class)
     @DisplayName("Whoever publishes the drafts, a page that was opened before the publication is out of date: its save and its publication are refused with VERSION_CONFLICT and nothing changes")
@@ -195,6 +201,7 @@ class WorkRuleDraftConflictTest {
         assertThat(before.drafts()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10120")
     @Test
     @DisplayName("A publication of a session that is sent again with its operation key gets the first answer and changes nothing; with a new key it is refused with VERSION_CONFLICT")
     void aPublicationSentAgainGetsItsFirstAnswer(Scenario s) {
@@ -248,6 +255,7 @@ class WorkRuleDraftConflictTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10116")
     @ParameterizedTest
     @EnumSource(value = WorkRuleDraftAction.class, names = {"CHANGE", "RETIRE"})
     @DisplayName("The owner who accepts a proposal for a rule that has a draft is refused with DRAFT_EXISTS: the draft stays, the proposal stays pending and nothing is recorded; once the draft is discarded the proposal is accepted")
@@ -266,6 +274,7 @@ class WorkRuleDraftConflictTest {
         rivals.assertStaged(s);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10121")
     @Test
     @DisplayName("The owner who accepts a proposal from a page that was opened before the drafts were published is refused with VERSION_CONFLICT and nothing changes; from the page as it is now the proposal is accepted, although it was made for the earlier version of the rule")
     void anAcceptFromBeforeAPublicationIsRefused(Scenario s) {
@@ -286,6 +295,7 @@ class WorkRuleDraftConflictTest {
         rivals.assertStaged(s);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10117")
     @Test
     @DisplayName("The owner who accepts a proposal for a rule with a draft that the owner wrote is refused with DRAFT_EXISTS and keeps that draft")
     void anAcceptedProposalDoesNotReplaceTheDraftThatTheOwnerWrote(Scenario s) {
@@ -301,6 +311,7 @@ class WorkRuleDraftConflictTest {
         assertThat(before.drafts()).extracting(DraftItemView::title).containsExactly("Written by the owner");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10118")
     @ParameterizedTest
     @EnumSource(value = WorkRuleDraftAction.class, names = {"CHANGE", "RETIRE"})
     @DisplayName("A session that accepts a proposal for a rule that has the draft of another proposal is refused with DRAFT_EXISTS: the draft stays, the proposal stays pending, nothing is recorded, and the same operation key accepts it once the draft is discarded")

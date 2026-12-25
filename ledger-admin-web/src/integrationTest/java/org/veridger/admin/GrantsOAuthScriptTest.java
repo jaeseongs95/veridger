@@ -767,6 +767,7 @@ class GrantsOAuthScriptTest {
     }
 
     /** The address of the consent page for a request of a new client. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10139")
     @Test
     @DisplayName("a dialog of a list sends back what the page showed of the row whose button opened it: the name of a session in the rename and in the project dialog, the values of an OAuth client, and the version of a common code in its editor and in the change of its state, whose code cannot be changed to another; the dialog that adds one, opened after an edit, carries none")
     void theDialogsSendWhatThePageShowedOfTheirRow() throws Exception {

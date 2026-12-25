@@ -14,6 +14,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -71,6 +72,7 @@ class MilestoneConflictTest {
         return rows.findById(project.project(), id).orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10107")
     @ParameterizedTest
     @ValueSource(strings = {"/milestones/edit", "/milestones/workspace/edit"})
     @DisplayName("an edit of a milestone that another window changed is refused; the form keeps what was typed and the version it was opened with, says so and offers the latest version")
@@ -100,6 +102,7 @@ class MilestoneConflictTest {
         assertThat(stored(project, id).name()).isEqualTo("Autumn");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10108")
     @ParameterizedTest
     @ValueSource(strings = {"/milestones/status", "/milestones/workspace/status"})
     @DisplayName("a change of the status of a milestone that another window changed is refused; the page shows the milestone as it is now and says so")
@@ -110,6 +113,7 @@ class MilestoneConflictTest {
         refusedThenSaved(project, id, action, form(project, id, "0", "status", "CLOSED", "force", "true"), "version");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10109")
     @Test
     @DisplayName("a change of the status of a selection in which another window changed one milestone is refused as a whole; the page shows the milestones as they are now and says so")
     void aSelectionFromAnOldPageIsRefused() throws Exception {
