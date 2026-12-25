@@ -21,8 +21,8 @@ public class SystemProcessUser implements ProcessUser {
     private final WindowsServiceAccount serviceAccount;
 
     /** For a command without the settings of an installation: the services run as the default account. */
-    public SystemProcessUser() {
-        this.serviceAccount = WindowsServiceAccount.LOCAL_SERVICE;
+    public static SystemProcessUser create() {
+        return new SystemProcessUser(WindowsServiceAccount.LOCAL_SERVICE);
     }
 
     @Override

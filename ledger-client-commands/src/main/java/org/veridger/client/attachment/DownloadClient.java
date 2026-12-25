@@ -15,8 +15,6 @@ import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.UsageException;
@@ -30,12 +28,11 @@ import org.veridger.files.PinnedDirectory.NewFileMode;
  * file comes from {@code GET /attachments/download} of the server with that ticket in a header, with no MCP connection, no bearer
  * token and no browser sign-in. The size and the SHA-256 of the plan are checked before the file appears at its path.
  */
-@Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 class DownloadClient {
 
     /** How long the body of the answer may deliver nothing before the transfer is given up. */
-    private static final Duration IDLE = Duration.ofSeconds(30);
+    static final Duration IDLE = Duration.ofSeconds(30);
     /** The slowest download that is waited for, in bytes a second: the whole body has the time of its size at this speed. */
     private static final long SLOWEST_BYTES_PER_SECOND = 16_384;
     private static final int BUFFER_BYTES = 65_536;
@@ -44,11 +41,6 @@ class DownloadClient {
     private final TransferHttp transfer;
     /** How long the body may deliver nothing before the transfer is given up ({@link #IDLE}). */
     private final Duration idleTimeout;
-
-    @Autowired
-    DownloadClient(TransferEndpoint endpoint, TransferHttp transfer) {
-        this(endpoint, transfer, IDLE);
-    }
 
     /** Requires that nothing is at {@code target} and that a download would not land behind a link. */
     static void requireFree(Path target) {

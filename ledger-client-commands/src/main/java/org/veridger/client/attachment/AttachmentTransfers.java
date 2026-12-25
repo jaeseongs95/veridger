@@ -31,8 +31,9 @@ public final class AttachmentTransfers {
     /** Makes the transfers with an HTTP client of their own, which lasts as long as they do. */
     public static AttachmentTransfers create(JsonMapper json) {
         TransferEndpoint endpoint = new TransferEndpoint(new InstallDefaults(new PackagedSeed()));
-        TransferHttp http = new TransferHttp(json, TransferHttp.client());
-        return new AttachmentTransfers(json, new UploadClient(endpoint, http), new DownloadClient(endpoint, http));
+        TransferHttp http = TransferHttp.create(json, TransferHttp.client());
+        return new AttachmentTransfers(json, new UploadClient(endpoint, http),
+                new DownloadClient(endpoint, http, DownloadClient.IDLE));
     }
 
     /**

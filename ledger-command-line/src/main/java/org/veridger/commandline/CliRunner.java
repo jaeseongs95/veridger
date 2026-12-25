@@ -7,9 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
-import org.springframework.stereotype.Component;
 import org.veridger.domain.rule.Deprecations;
 
 /**
@@ -22,7 +20,6 @@ import org.veridger.domain.rule.Deprecations;
  * ({@link Deprecations}, docs/compatibility.md) still runs, after a warning on standard error that names the release that
  * deprecated it, the major version that removes it and its replacement.
  */
-@Component
 public class CliRunner {
 
     /**
@@ -37,13 +34,9 @@ public class CliRunner {
     /**
      * The commands of the program by their word on the command line. Every constant of the enum of command names that the commands
      * are of needs its command: one that has none stops the start and names the command.
+     *
+     * @param deprecations the commands and options that are warned of
      */
-    @Autowired
-    CliRunner(List<Command> available) {
-        this(available, Deprecations.PRODUCT);
-    }
-
-    /** The same with another list of deprecations than the one of this release (the tests of the warning). */
     CliRunner(List<Command> available, Deprecations deprecations) {
         this.deprecations = deprecations;
         for (Command command : available) {

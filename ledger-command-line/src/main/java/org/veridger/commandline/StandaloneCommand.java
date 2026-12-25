@@ -75,7 +75,7 @@ public final class StandaloneCommand {
      * @return the exit code of the refusal ({@link ExitStatus})
      */
     public static int report(CliException refusal, CliMessages messages, List<? extends CommandName> commands, CliOutput output) {
-        CliErrorTranslator translator = new CliErrorTranslator(messages, List.copyOf(commands));
+        CliErrorTranslator translator = new CliErrorTranslator(messages, () -> List.copyOf(commands));
         CliErrorTranslator.Report report = translator.translate(refusal);
         output.warn(report.description());
         if (report.action() != null) {

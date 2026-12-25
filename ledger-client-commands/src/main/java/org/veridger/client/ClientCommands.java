@@ -49,14 +49,9 @@ public final class ClientCommands implements AutoCloseable {
     /**
      * @param callbacks  where the browser of a sign-in comes back to
      * @param connection the server that this PC is connected with
+     * @param setup      registers what the program adds to the application of the commands
      */
-    public ClientCommands(OAuthCallbacks callbacks, SavedConnection connection) {
-        this(callbacks, connection, _ -> {
-        });
-    }
-
-    /** The same with beans that a test registers. */
-    ClientCommands(OAuthCallbacks callbacks, SavedConnection connection, Consumer<GenericApplicationContext> setup) {
+    public ClientCommands(OAuthCallbacks callbacks, SavedConnection connection, Consumer<GenericApplicationContext> setup) {
         this.callbacks = callbacks;
         this.connection = connection;
         this.setup = setup;

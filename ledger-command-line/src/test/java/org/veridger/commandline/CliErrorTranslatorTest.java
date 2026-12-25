@@ -75,7 +75,7 @@ class CliErrorTranslatorTest {
     @DisplayName("M1X-009 (C1) the translator is made, and a refusal that is no usage error is translated, without asking for any command bean")
     void aFailureIsTranslatedWithoutTheCommandBeans() {
         UntouchedCommands commands = new UntouchedCommands();
-        CliErrorTranslator translator = new CliErrorTranslator(messages(), commands);
+        CliErrorTranslator translator = new CommandLineConfiguration().cliErrorTranslator(messages(), commands);
 
         CliErrorTranslator.Report report = translator.translate(new FailureException(ErrorCode.IO_FAILED, "a.txt"));
 
@@ -141,7 +141,7 @@ class CliErrorTranslatorTest {
             }
         };
 
-        CliErrorTranslator.Report report = new CliErrorTranslator(messages(), provider)
+        CliErrorTranslator.Report report = new CommandLineConfiguration().cliErrorTranslator(messages(), provider)
                 .translate(new UsageException(ErrorCode.MISSING_COMMAND));
 
         assertThat(report.status()).isEqualTo(ExitStatus.USAGE);

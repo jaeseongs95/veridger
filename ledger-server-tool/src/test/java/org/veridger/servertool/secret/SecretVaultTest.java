@@ -42,7 +42,7 @@ class SecretVaultTest {
     }
 
     private SecretVault vault() {
-        return new SecretVault(new SecretsProperties("veridger", secrets()), new SystemProcessUser());
+        return new SecretVault(new SecretsProperties("veridger", secrets()), SystemProcessUser.create());
     }
 
     private static List<String> names(Path directory) throws IOException {

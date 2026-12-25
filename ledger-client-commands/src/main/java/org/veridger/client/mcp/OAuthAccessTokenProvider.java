@@ -30,7 +30,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
@@ -49,7 +48,6 @@ import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationExch
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationResponse;
 import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
-import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -66,10 +64,10 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /** OAuth 2.1 Authorization Code + PKCE login and refresh for the standalone CLI. */
-@Component
 @Slf4j
 public class OAuthAccessTokenProvider {
-    private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(20);
+    /** How long the product gives one request. */
+    static final Duration HTTP_TIMEOUT = Duration.ofSeconds(20);
     private static final Duration LOGIN_TIMEOUT = Duration.ofMinutes(5);
     private static final Duration EXPIRY_SKEW = Duration.ofSeconds(30);
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
@@ -90,23 +88,7 @@ public class OAuthAccessTokenProvider {
     private final RestClient tokenRestClient;
     private final java.security.SecureRandom random = new java.security.SecureRandom();
 
-    @Autowired
-    public OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
-            HttpConnections connections) {
-        this(json, tokenCache, callbacks, OAuthAccessTokenProvider::openBrowser, Clock.systemUTC(), HTTP_TIMEOUT, connections);
-    }
-
     OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
-            AuthorizationBrowser browser, Clock clock) {
-        this(json, tokenCache, callbacks, browser, clock, HTTP_TIMEOUT);
-    }
-
-    OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
-            AuthorizationBrowser browser, Clock clock, Duration requestTime) {
-        this(json, tokenCache, callbacks, browser, clock, requestTime, HttpConnections.ofThisProcess());
-    }
-
-    private OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
             AuthorizationBrowser browser, Clock clock, Duration requestTime, HttpConnections connections) {
         HttpClient.Builder client = HttpClient.newBuilder().connectTimeout(requestTime).followRedirects(HttpClient.Redirect.NEVER);
         connections.applyTo(client);
@@ -605,7 +587,7 @@ public class OAuthAccessTokenProvider {
      * Opens the browser on Windows, which a home folder on a volume of Windows tells. The program that runs the command outlives it,
      * and on another system a program that has opened the desktop ends with it or shows up in it; the address is printed on each.
      */
-    private static void openBrowser(URI authorizationUri) {
+    static void openBrowser(URI authorizationUri) {
         try {
             if (FileKind.of(Path.of(System.getProperty("user.home"))) == FileKind.ACL && Desktop.isDesktopSupported()
                     && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {

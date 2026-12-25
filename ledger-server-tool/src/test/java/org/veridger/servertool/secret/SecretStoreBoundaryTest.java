@@ -47,7 +47,7 @@ class SecretStoreBoundaryTest {
     void storeAndCheckWithNullFloor() throws IOException {
         assumeTrue(BroadAccess.supported(tmp), "requires POSIX or ACL file system");
         Path standalone = tmp.resolve("standalone-secrets");
-        SecretStore withoutFloor = new SecretStore(standalone, null, new SystemProcessUser());
+        SecretStore withoutFloor = new SecretStore(standalone, null, SystemProcessUser.create());
 
         assertThatCode(() -> withoutFloor.check(NAME)).doesNotThrowAnyException();
         assertThat(withoutFloor.exists(NAME)).isFalse();
@@ -59,7 +59,7 @@ class SecretStoreBoundaryTest {
         assertThat(names(standalone)).containsExactly(NAME.value());
 
         Path missingParentDir = tmp.resolve("does-not-exist").resolve("secrets");
-        SecretStore orphaned = new SecretStore(missingParentDir, null, new SystemProcessUser());
+        SecretStore orphaned = new SecretStore(missingParentDir, null, SystemProcessUser.create());
         assertThatThrownBy(() -> orphaned.store(NAME, "value".toCharArray()))
                 .isInstanceOfSatisfying(FailureException.class, failure -> {
                     assertThat(failure.code()).isEqualTo(ErrorCode.IO_FAILED);
@@ -75,7 +75,7 @@ class SecretStoreBoundaryTest {
         assumeTrue(BroadAccess.supported(tmp), "requires POSIX or ACL file system");
         Path floor = Files.createDirectory(tmp.resolve("etc"));
         Path mcpDir = floor.resolve("secrets").resolve("mcp");
-        SecretStore mcpStore = new SecretStore(mcpDir, floor, new SystemProcessUser());
+        SecretStore mcpStore = new SecretStore(mcpDir, floor, SystemProcessUser.create());
 
         assertThatCode(() -> mcpStore.check(NAME)).doesNotThrowAnyException();
         Path mcpFile = mcpStore.store(NAME, "mcp-secret".toCharArray());
@@ -83,7 +83,7 @@ class SecretStoreBoundaryTest {
 
         // Intermediate "secrets" folder already exists; creating sibling "admin" skips existing segment
         Path adminDir = floor.resolve("secrets").resolve("admin");
-        SecretStore adminStore = new SecretStore(adminDir, floor, new SystemProcessUser());
+        SecretStore adminStore = new SecretStore(adminDir, floor, SystemProcessUser.create());
         assertThatCode(() -> adminStore.check(NAME)).doesNotThrowAnyException();
         Path adminFile = adminStore.store(NAME, "admin-secret".toCharArray());
         assertThat(Files.readString(adminFile)).isEqualTo("admin-secret");
@@ -91,7 +91,7 @@ class SecretStoreBoundaryTest {
 
         // A regular file in place of an intermediate segment is rejected with UNEXPECTED_FILE_TYPE
         Path fileSegment = Files.writeString(floor.resolve("blocked"), "not a directory");
-        SecretStore blockedStore = new SecretStore(fileSegment.resolve("child"), floor, new SystemProcessUser());
+        SecretStore blockedStore = new SecretStore(fileSegment.resolve("child"), floor, SystemProcessUser.create());
         assertThatThrownBy(() -> blockedStore.check(NAME))
                 .isInstanceOfSatisfying(FailureException.class, failure -> {
                     assertThat(failure.code()).isEqualTo(ErrorCode.UNEXPECTED_FILE_TYPE);
@@ -109,7 +109,7 @@ class SecretStoreBoundaryTest {
 
         // A regular file in place of the floor itself is rejected with PARENT_MISSING
         Path floorFile = Files.writeString(tmp.resolve("floor-file"), "not a directory");
-        SecretStore fileFloorStore = new SecretStore(floorFile.resolve("secrets"), floorFile, new SystemProcessUser());
+        SecretStore fileFloorStore = new SecretStore(floorFile.resolve("secrets"), floorFile, SystemProcessUser.create());
         assertThatThrownBy(() -> fileFloorStore.check(NAME))
                 .isInstanceOfSatisfying(FailureException.class, failure -> {
                     assertThat(failure.code()).isEqualTo(ServerErrorCode.PARENT_MISSING);
@@ -123,7 +123,7 @@ class SecretStoreBoundaryTest {
     void encodingAndMissingFileFailures() throws IOException {
         assumeTrue(BroadAccess.supported(tmp), "requires POSIX or ACL file system");
         Path directory = tmp.resolve("secrets");
-        SecretStore store = new SecretStore(directory, tmp, new SystemProcessUser());
+        SecretStore store = new SecretStore(directory, tmp, SystemProcessUser.create());
 
         // load when directory itself does not exist
         assertThatThrownBy(() -> store.load(NAME))
@@ -163,7 +163,7 @@ class SecretStoreBoundaryTest {
         assumeTrue(BroadAccess.supported(tmp), "requires POSIX or ACL file system");
         Path directory = Files.createDirectory(tmp.resolve("secrets"));
         SwappedFile.assertNeverInstalled(directory,
-                folder -> new SecretStore(folder, null, new SystemProcessUser()).store(NAME, "value".toCharArray()),
+                folder -> new SecretStore(folder, null, SystemProcessUser.create()).store(NAME, "value".toCharArray()),
                 () -> assertThat(directory.resolve(NAME.value())).hasContent("value"));
     }
 

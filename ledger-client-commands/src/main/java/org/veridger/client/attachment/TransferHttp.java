@@ -24,11 +24,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Bean;
-import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.HttpConnections;
@@ -61,8 +59,7 @@ import tools.jackson.databind.json.JsonMapper;
  * again ({@code ArtifactRetry}), so both chunk paths retry it the same way ({@link #sendChunk}). The CI API stages, publishes and
  * syncs with no append, so its calls are sent once.
  */
-@Component
-@RequiredArgsConstructor
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 final class TransferHttp {
 
     static final String DOWNLOAD_PATH = "/attachments/download";
@@ -156,23 +153,18 @@ final class TransferHttp {
     private final HttpClient client;
     private final Pause pause;
 
-    @Autowired
-    TransferHttp(JsonMapper json, HttpClient client) {
-        this(json, client, Thread::sleep);
+    /** The transfers of the product, which wait before a busy chunk is sent again. */
+    static TransferHttp create(JsonMapper json, HttpClient client) {
+        return new TransferHttp(json, client, Thread::sleep);
     }
 
-    /** The one HTTP client of every transfer; it ends with the program. */
-    @Bean
-    static HttpClient client(HttpConnections connections) {
-        return clientWith(connections);
-    }
-
-    /** The same with the connections of this process. */
+    /** An HTTP client for the transfers with the connections of this process. */
     static HttpClient client() {
-        return clientWith(HttpConnections.ofThisProcess());
+        return client(HttpConnections.ofThisProcess());
     }
 
-    private static HttpClient clientWith(HttpConnections connections) {
+    /** An HTTP client for the transfers. */
+    static HttpClient client(HttpConnections connections) {
         HttpClient.Builder client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER);
         connections.applyTo(client);
         return client.build();

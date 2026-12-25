@@ -41,7 +41,7 @@ class TestUploadClientBoundaryTest {
 
     private TestUploadClient client() {
         return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), TransferHttp.client()));
+                TransferHttp.create(JsonMapper.builder().build(), TransferHttp.client()));
     }
 
     private static TestUploadClient recordingClient(List<Duration> waits) {

@@ -43,7 +43,7 @@ class TransferDeadlineTest {
     private static final Duration LIMIT = Duration.ofMillis(300);
     private static final Duration HANG = Duration.ofSeconds(60);
 
-    private final TransferHttp transfer = new TransferHttp(JsonMapper.builder().build(), TransferHttp.client());
+    private final TransferHttp transfer = TransferHttp.create(JsonMapper.builder().build(), TransferHttp.client());
 
     private void call(String url) {
         URI base = URI.create(url);

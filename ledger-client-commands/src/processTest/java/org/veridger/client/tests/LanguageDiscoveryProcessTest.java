@@ -142,7 +142,8 @@ class LanguageDiscoveryProcessTest {
         Path odd = Files.writeString(root.resolve(" leading space.test.js"),
                 "veridgerKind('UNIT');\ntest('odd name', () => {});\n", StandardCharsets.UTF_8);
 
-        Discovery found = new LanguageDiscovery(Duration.ofMinutes(2)).discover(SourceScanLanguage.JS, List.of(odd), root, null, Calls.silent().variables());
+        Discovery found = new LanguageDiscovery(Duration.ofMinutes(2), LanguageDiscovery.Tool::commands)
+                .discover(SourceScanLanguage.JS, List.of(odd), root, null, Calls.silent().variables());
 
         assertThat(found.refusal()).isNull();
         assertThat(found.tests()).extracting(TestLine::name).singleElement().asString().endsWith("leading space.test.js > odd name");
@@ -166,7 +167,7 @@ class LanguageDiscoveryProcessTest {
             + "numbers the contract names, and a refused one names its problem")
     void theDiscoverersFollowTheVectors() throws Exception {
         JsonNode sources = ManifestContractVectorsTest.vectors().required("sources");
-        LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2));
+        LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2), LanguageDiscovery.Tool::commands);
         for (SourceScanLanguage language : List.of(SourceScanLanguage.JS, SourceScanLanguage.PYTHON)) {
             for (JsonNode entry : sources.required(language.token())) {
                 String title = entry.required("name").asString();

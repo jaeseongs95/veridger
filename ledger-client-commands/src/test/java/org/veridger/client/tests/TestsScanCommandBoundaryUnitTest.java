@@ -77,7 +77,7 @@ class TestsScanCommandBoundaryUnitTest {
     }
 
     private TestsScanCommand command(int maxFiles, int maxTests) {
-        return new TestsScanCommand(ciClient, json, maxTests, new LanguageDiscovery(),
+        return new TestsScanCommand(ciClient, json, maxTests, new ScanConfiguration().languageDiscovery(),
                 new SourceFiles(maxFiles, Files::list));
     }
 
@@ -218,7 +218,7 @@ class TestsScanCommandBoundaryUnitTest {
             }
         };
         TestsScanCommand command = new TestsScanCommand(ciClient, json, 100,
-                new LanguageDiscovery(), new SourceFiles(100, counting));
+                new ScanConfiguration().languageDiscovery(), new SourceFiles(100, counting));
 
         command.run(List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp), call());
 
