@@ -4,9 +4,9 @@ package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerDataJdbcTest;
@@ -14,10 +14,10 @@ import org.veridger.database.support.LedgerDataJdbcTest;
 /** The directory that the attachments are stored in. It is one row of the installation. */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class AttachmentLocationRepositoryTest {
 
-    @Autowired
-    private AttachmentLocationRepository locations;
+    private final AttachmentLocationRepository locations;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7423")
     @Test

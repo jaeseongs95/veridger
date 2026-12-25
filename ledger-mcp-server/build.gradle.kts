@@ -56,6 +56,8 @@ dependencies {
             requireCapability("org.veridger:ledger-test-platform-database")
         }
     }
+    // The account of the services, which the maker of the attachment key of a test context is given.
+    integrationTestImplementation(project(":ledger-files"))
     // The tests play the client hook (they sign attestations with the shared token format) and start the built hook jar.
     integrationTestImplementation(testFixtures(project(":ledger-attestation")))
     integrationTestImplementation(testFixtures(project(":ledger-domain")))

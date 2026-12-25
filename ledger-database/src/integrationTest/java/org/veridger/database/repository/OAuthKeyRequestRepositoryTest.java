@@ -5,10 +5,10 @@ package org.veridger.database.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerDataJdbcTest;
@@ -17,13 +17,13 @@ import org.veridger.domain.model.OAuthKeyRequest;
 /** The requests for a new OAuth signing key. They belong to no project and the repository fulfils every pending one at once. */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class OAuthKeyRequestRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00Z");
     private static final String REQUESTER = "token:owner";
 
-    @Autowired
-    private OAuthKeyRequestRepository requests;
+    private final OAuthKeyRequestRepository requests;
 
     private OAuthKeyRequest request(String id, Instant at, @Nullable String note) {
         OAuthKeyRequest request = new OAuthKeyRequest(id, REQUESTER, at, null, null, note);

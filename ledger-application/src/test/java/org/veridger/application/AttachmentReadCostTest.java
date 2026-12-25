@@ -51,7 +51,7 @@ class AttachmentReadCostTest {
         written = fixture.write(fixture.keyId(), chunks);
         fileSize = Files.size(fixture.fileOf(written.key()));
         counting = new CountingFiles();
-        store = new AttachmentStore(fixture.properties(), counting, fixture.keys(), fixture.cipher());
+        store = AttachmentStore.create(fixture.properties(), counting, fixture.keys(), fixture.cipher());
     }
 
     @AfterEach

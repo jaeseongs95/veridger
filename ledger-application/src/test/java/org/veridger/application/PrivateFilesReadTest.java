@@ -228,7 +228,7 @@ class PrivateFilesReadTest {
 
         Path fileAsStorage = fixture.root().resolve("attachments-is-a-file");
         Files.writeString(fileAsStorage, "not a folder");
-        AttachmentStore onAFile = new AttachmentStore(
+        AttachmentStore onAFile = AttachmentStore.create(
                 AttachmentSettings.properties(fileAsStorage, keyDirectory, fixture.keyId()), fixture.files(), fixture.keys(),
                 fixture.cipher());
         assertThatThrownBy(() -> onAFile.requireDiskSpace(600)).isInstanceOfSatisfying(InfrastructureException.class,
@@ -271,7 +271,7 @@ class PrivateFilesReadTest {
                 root.resolve("open-parent").resolve("keys"), "to-be-created");
         String keyId = new AttachmentKeys(properties, fixture.files(), new SecureRandom()).create();
         AttachmentProperties real = AttachmentSettings.properties(properties.directory(), properties.keyDirectory(), keyId);
-        AttachmentStore store = new AttachmentStore(real, fixture.files(), new AttachmentKeys(real, fixture.files(), new SecureRandom()),
+        AttachmentStore store = AttachmentStore.create(real, fixture.files(), new AttachmentKeys(real, fixture.files(), new SecureRandom()),
                 fixture.cipher());
         store.prepare();
         var storageKey = fixture.storageKeys().next();

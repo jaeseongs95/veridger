@@ -8,10 +8,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
@@ -73,18 +73,16 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@RequiredArgsConstructor
 class WorkRuleReadBoundaryTest {
 
     private static final String PUBLISH_REASON = "publish rules for read boundary verification";
 
-    @Autowired
-    private WorkRuleReadService read;
+    private final WorkRuleReadService read;
 
-    @Autowired
-    private WorkRuleSetService sets;
+    private final WorkRuleSetService sets;
 
-    @Autowired
-    private WorkRulePublishService publish;
+    private final WorkRulePublishService publish;
 
     private static DraftInput addRule(String level, List<String> phases, String role, String title, String body,
             @Nullable String overrides, int sortOrder) {

@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.support.LedgerDataJdbcTest;
@@ -20,7 +21,6 @@ import org.veridger.database.repository.SearchQueryRepository.Kind;
 import org.veridger.database.repository.SearchQueryRepository.Position;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -28,13 +28,12 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** REPO-060 (F7): the names of the SQL parameters of the search never come from a value; and the pages of a search over several kinds. */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class SearchQueryRepositoryJdbcTest {
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
-    @Autowired
-    private SearchQueryRepository search;
+    private final SearchQueryRepository search;
 
     private void issue(String id, String status) {
         jdbc.sql("INSERT INTO issue (id, project_id, title, category, severity, status, symptom, root_cause, version, "

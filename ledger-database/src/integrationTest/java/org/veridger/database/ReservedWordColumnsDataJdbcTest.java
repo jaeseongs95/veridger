@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.support.LedgerDataJdbcTest;
@@ -24,7 +25,6 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectId;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -36,21 +36,18 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class ReservedWordColumnsDataJdbcTest {
 
     private static final Instant WHEN = Instant.parse("2026-11-05T10:00:00.123456Z");
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
-    @Autowired
-    private SessionGrantRepository grants;
+    private final SessionGrantRepository grants;
 
-    @Autowired
-    private HistoryRepository history;
+    private final HistoryRepository history;
 
-    @Autowired
-    private OwnerAuditRepository audit;
+    private final OwnerAuditRepository audit;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0492")
     @Test

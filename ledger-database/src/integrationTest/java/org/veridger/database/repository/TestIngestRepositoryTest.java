@@ -10,11 +10,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.dao.DuplicateKeyException;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -32,22 +32,19 @@ import org.veridger.domain.rule.TestRunState;
 /** The uploaded files of test results and manifests and the chunks of their bytes. The budget of kept bytes and the files due for deletion are counted over every project. */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class TestIngestRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.125000Z");
     private static final String SHA = "d".repeat(64);
 
-    @Autowired
-    private TestIngestRepository ingests;
+    private final TestIngestRepository ingests;
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
-    @Autowired
-    private MilestoneRepository milestones;
+    private final MilestoneRepository milestones;
 
-    @Autowired
-    private TestRunRepository runs;
+    private final TestRunRepository runs;
 
     private String project;
     private String milestone;
