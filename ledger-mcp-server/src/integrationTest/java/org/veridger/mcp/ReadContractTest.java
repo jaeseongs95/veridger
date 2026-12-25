@@ -16,7 +16,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -118,19 +120,11 @@ class ReadContractTest {
                 .valid()).isTrue();
         JsonNode selected = session.mapper().valueToTree(projected.structuredContent()).path("data");
         assertThat(selected.get(field)).isEqualTo(fullData.get(field));
-        int expectedFields = 1;
-        if ("items".equals(field)) {
-            if (fullData.has("truncated")) {
-                expectedFields++;
-            }
-            if (fullData.has("next_cursor")) {
-                expectedFields++;
-            }
-        }
-        if (fullData.has("not_found") && !"not_found".equals(field)) {
-            expectedFields++;
-        }
-        assertThat(selected.size()).isEqualTo(expectedFields);
+        Set<String> expected = new TreeSet<>(List.of("truncated", "next_cursor", "at_from", "at_to", "not_found"));
+        expected.removeIf(name -> !fullData.has(name));
+        expected.add(field);
+        assertThat(selected.propertyNames()).as("the chosen field and what says whether the answer is whole")
+                .containsExactlyInAnyOrderElementsOf(expected);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0522")
