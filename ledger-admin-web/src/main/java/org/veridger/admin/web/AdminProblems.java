@@ -75,8 +75,10 @@ public class AdminProblems {
     /** The label that an input has on its page, by its wire path: it names the input where the page cannot mark it. */
     private static final Map<String, String> LABEL_KEYS = Map.ofEntries(
             Map.entry("attributes", "projects.attributes"),
-            Map.entry("code_name", "tests.tags.name"),
-            Map.entry("code_description", "milestones.description"),
+            Map.entry("name_ko", "codes.nameKo"),
+            Map.entry("name_en", "codes.nameEn"),
+            Map.entry("description_ko", "codes.descriptionKo"),
+            Map.entry("description_en", "codes.descriptionEn"),
             Map.entry("milestone_name", "milestones.name"),
             Map.entry("milestone_description", "milestones.description"),
             Map.entry("title", "col.title"),

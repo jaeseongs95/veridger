@@ -159,14 +159,16 @@ class CommonCodeTest {
         Consumer<Throwable> noCode = refusal("code", ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
         return Stream.of(
                 new Limit("name_ko empty", named("LIM_A", "", "x", null),
-                        refusal("code_name", ValidationReason.REQUIRED)),
+                        refusal("name_ko", ValidationReason.REQUIRED)),
                 new Limit("name_ko 1", named("LIM_B", "k", "x", null), null),
                 new Limit("name_ko 200", named("LIM_C", "k".repeat(200), "x", null), null),
                 new Limit("name_ko 201", named("LIM_D", "k".repeat(201), "x", null),
-                        refusal("code_name", ValidationReason.MUST_BE_AT_MOST_CHARS, "200")),
+                        refusal("name_ko", ValidationReason.MUST_BE_AT_MOST_CHARS, "200")),
+                new Limit("name_en 201", named("LIM_G", "k", "x".repeat(201), null),
+                        refusal("name_en", ValidationReason.MUST_BE_AT_MOST_CHARS, "200")),
                 new Limit("description 500", named("LIM_E", "k", "x", "d".repeat(500)), null),
                 new Limit("description 501", named("LIM_F", "k", "x", "d".repeat(501)),
-                        refusal("code_description", ValidationReason.MUST_BE_AT_MOST_CHARS, "500")),
+                        refusal("description_ko", ValidationReason.MUST_BE_AT_MOST_CHARS, "500")),
                 new Limit("code with leading digit", named("1LIM", "k", "x", null), noCode),
                 new Limit("code of 32 chars", named("L".repeat(32), "k", "x", null), null),
                 new Limit("code of 33 chars", named("L".repeat(33), "k", "x", null), noCode),
@@ -275,7 +277,7 @@ class CommonCodeTest {
         long before = revision(s);
         List<CodeCommand> broken = List.of(named(first, "하나", "One", null), named(second, "둘", "Two", null),
                 named("CC14C_" + s.code(), "", "Three", null));
-        Expect.refused(() -> real.seed(broken, TestOwners.OWNER), "code_name", ValidationReason.REQUIRED);
+        Expect.refused(() -> real.seed(broken, TestOwners.OWNER), "name_ko", ValidationReason.REQUIRED);
         assertThat(codeRows(s, first)).isZero();
         assertThat(revision(s)).isEqualTo(before);
         assertThat(real.seed(broken.subList(0, 2), TestOwners.OWNER)).isEqualTo(2);
