@@ -88,7 +88,7 @@ class ResidentRunnerTest {
         }, "resident-runner-interrupt-test");
         worker.start();
         try {
-            AddressFile address = new AddressFile(state.addressFile());
+            AddressFile address = AddressFile.of(state.addressFile());
             Waits.untilOrFail("the resident address file", HANGS, () -> !worker.isAlive() || address.read().isPresent());
             assertThat(address.read()).as("the address of the running program").isPresent();
             worker.interrupt();

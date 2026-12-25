@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The address file of the state folder ({@link StateFolder#addressFile}): the resident program writes it when it is ready to
@@ -13,6 +15,7 @@ import java.util.Optional;
  * missing, cut or not in this form is no address at all: the reader treats it as a stale file and never fails on it. How it is
  * replaced and read meanwhile is the matter of {@link StateFile}.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class AddressFile {
 
     private static final String PORT = "port";
@@ -24,12 +27,9 @@ public final class AddressFile {
 
     private final StateFile file;
 
-    public AddressFile(Path file) {
-        this(new StateFile(file));
-    }
-
-    AddressFile(StateFile file) {
-        this.file = file;
+    /** The address file at this path. */
+    public static AddressFile of(Path file) {
+        return new AddressFile(StateFile.of(file));
     }
 
     /** The address in the file, or empty if there is none or the file is not an address file. */

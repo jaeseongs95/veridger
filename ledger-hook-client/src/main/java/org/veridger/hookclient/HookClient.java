@@ -50,10 +50,6 @@ public final class HookClient {
     /** The clock of the budget of a host call (the launcher has its own for the waits of a start). */
     private final Ticker ticker;
 
-    HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher) {
-        this(jar, finder, client, launcher, CALL_BUDGET_MILLIS, Ticker.SYSTEM);
-    }
-
     /**
      * The client for this environment.
      *
@@ -64,11 +60,11 @@ public final class HookClient {
         StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
         ResidentJar jar = ResidentJar.besideClient(environment.clientJar());
         ResidentProcess processes = new ResidentProcess();
-        AddressFile addressFile = new AddressFile(state.addressFile());
-        ResidentFinder finder = new ResidentFinder(addressFile, processes);
+        AddressFile addressFile = AddressFile.of(state.addressFile());
+        ResidentFinder finder = new ResidentFinder(addressFile, processes, false);
         ResidentClient client = new ResidentClient(new Wire(), ANSWER_TIMEOUT_MILLIS);
-        ResidentLauncher launcher = new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile);
-        return new HookClient(jar, finder, client, launcher);
+        ResidentLauncher launcher = ResidentLauncher.of(state, environment, jar, finder, client, processes, addressFile);
+        return new HookClient(jar, finder, client, launcher, CALL_BUDGET_MILLIS, Ticker.SYSTEM);
     }
 
     /** The answer of the resident program to this call, within a budget that begins now. */

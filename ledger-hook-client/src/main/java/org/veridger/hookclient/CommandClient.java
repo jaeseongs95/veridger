@@ -127,9 +127,9 @@ public final class CommandClient {
     private ResidentAddress started(StateFolder state, boolean alone, @Nullable ResidentAddress refused)
             throws ResidentException, IOException {
         try (FileSystem packed = FileSystems.newFileSystem(environment.clientJar())) {
-            ResidentLauncher launcher = new ResidentLauncher(state, environment,
+            ResidentLauncher launcher = ResidentLauncher.of(state, environment,
                     ResidentJar.of(packed.getPath(ResidentJar.FILE_NAME)), finder(state), client, processes,
-                    new AddressFile(state.addressFile()));
+                    AddressFile.of(state.addressFile()));
             if (refused != null) {
                 launcher.awaitEndOf(refused, Deadline.none());
             }
@@ -139,7 +139,7 @@ public final class CommandClient {
     }
 
     private ResidentFinder finder(StateFolder state) {
-        return ResidentFinder.ofAnyBuild(new AddressFile(state.addressFile()), processes);
+        return ResidentFinder.ofAnyBuild(AddressFile.of(state.addressFile()), processes);
     }
 
     /** Ends the program of the state folder if there is one. The command is done, so a program that stays is told and nothing more. */

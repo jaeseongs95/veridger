@@ -27,26 +27,16 @@ public final class ResidentRuntime {
     private static final String FOLDER = "resident-runtime";
     private static final long REMOVE_FIRST_WAIT_MILLIS = 5;
     private static final long REMOVE_LONGEST_WAIT_MILLIS = 50;
-    static final long REMOVE_WAIT_LIMIT_MILLIS = 1_000;
+    private static final long REMOVE_WAIT_LIMIT_MILLIS = 1_000;
 
     private final Path root;
     private final OwnerOnlyFiles files;
     private final Ticker ticker;
-    private final long removeWaitLimitMillis;
-
-    public ResidentRuntime(Path home, OwnerOnlyFiles files) {
-        this(home, files, Ticker.SYSTEM, REMOVE_WAIT_LIMIT_MILLIS);
-    }
 
     ResidentRuntime(Path home, OwnerOnlyFiles files, Ticker ticker) {
-        this(home, files, ticker, REMOVE_WAIT_LIMIT_MILLIS);
-    }
-
-    ResidentRuntime(Path home, OwnerOnlyFiles files, Ticker ticker, long removeWaitLimitMillis) {
         this.root = home.resolve(".veridger").resolve(FOLDER);
         this.files = files;
         this.ticker = ticker;
-        this.removeWaitLimitMillis = removeWaitLimitMillis;
     }
 
     /** The copy of the program of this build; made now if it does not exist. */
@@ -135,7 +125,7 @@ public final class ResidentRuntime {
             } catch (DirectoryNotEmptyException nonEmpty) {
                 return false;
             } catch (IOException inUse) {
-                long pause = Math.min(wait, removeWaitLimitMillis - waited);
+                long pause = Math.min(wait, REMOVE_WAIT_LIMIT_MILLIS - waited);
                 if (pause <= 0) {
                     return false;
                 }

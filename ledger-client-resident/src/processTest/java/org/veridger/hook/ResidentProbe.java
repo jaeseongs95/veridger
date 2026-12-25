@@ -69,7 +69,7 @@ final class ResidentProbe implements AutoCloseable {
 
     /** The address of the program once it is ready, waiting up to the time given; empty if it ended or is not ready. */
     Optional<ResidentAddress> awaitAddress(Duration wait) throws IOException, InterruptedException {
-        AddressFile file = new AddressFile(state.resolve("address"));
+        AddressFile file = AddressFile.of(state.resolve("address"));
         Waits.until(wait, () -> !process.isAlive() || file.read().isPresent());
         return file.read();
     }
@@ -78,7 +78,7 @@ final class ResidentProbe implements AutoCloseable {
     @Override
     public void close() throws IOException {
         if (process.isAlive()) {
-            Optional<ResidentAddress> address = new AddressFile(state.resolve("address")).read();
+            Optional<ResidentAddress> address = AddressFile.of(state.resolve("address")).read();
             if (address.isPresent()) {
                 try {
                     client.stop(address.get());

@@ -54,7 +54,7 @@ class ResidentClientAndRuntimeTest {
     void residentRuntimeInstallAndPrune(@TempDir Path home) throws IOException {
         OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(home,
                 org.veridger.files.ProcessAccount.name().orElse(""));
-        ResidentRuntime runtime = new ResidentRuntime(home, files);
+        ResidentRuntime runtime = new ResidentRuntime(home, files, Ticker.SYSTEM);
         assertThat(runtime.pruneOtherBuilds("build-a")).isZero();
 
         Path sourceDir = home.resolve("plugin");
@@ -284,13 +284,13 @@ class ResidentClientAndRuntimeTest {
         OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(stateDir,
                 org.veridger.files.ProcessAccount.name().orElse(""));
         files.createDirectories(stateDir);
-        AddressFile addressFile = new AddressFile(stateDir.resolve("resident.address"));
+        AddressFile addressFile = AddressFile.of(stateDir.resolve("resident.address"));
         ResidentProcess processes = new ResidentProcess();
         long pid = ProcessHandle.current().pid();
         addressFile.write(new ResidentAddress(http.getAddress().getPort(), pid, processes.startOfCurrent(), "build-1", secret),
                 files);
 
-        ResidentFinder finder = new ResidentFinder(addressFile, processes);
+        ResidentFinder finder = new ResidentFinder(addressFile, processes, false);
         // the budget of the calls is on the clock of the test, which stands still: the answers are judged by what they are,
         // never by how long a loaded machine takes to give them (the answer wait keeps the bound of the product)
         FakeTicker ticker = new FakeTicker();

@@ -76,7 +76,7 @@ class CommandClientTest {
 
     /** The address file of the program that runs the commands beside the one of the hook. */
     private AddressFile beside() {
-        return new AddressFile(setup.state().ofCommands().addressFile());
+        return AddressFile.of(setup.state().ofCommands().addressFile());
     }
 
     private int run() {

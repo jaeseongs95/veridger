@@ -56,7 +56,7 @@ public final class ResidentLife {
             }
             // before a client can find the program, so that the saved connection is there when connect asks for another one
             connections.open(state, files);
-            try (Published address = new Published(new AddressFile(state.addressFile()), pid)) {
+            try (Published address = new Published(AddressFile.of(state.addressFile()), pid)) {
                 address.write(new ResidentAddress(port, pid, process.startOfCurrent(), build, secret.value()), files);
                 // after the address: a client that waits for this start does not wait for the desktop
                 notice.show();

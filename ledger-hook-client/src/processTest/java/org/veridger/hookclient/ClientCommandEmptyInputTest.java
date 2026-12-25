@@ -69,7 +69,7 @@ class ClientCommandEmptyInputTest {
         ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, StartRecordingStub.class));
         Path home = setup.home();
         StateFolder state = setup.state();
-        ClientCommand command = new ClientCommand(HookClient.of(setup.environment()));
+        ClientCommand command = new ClientCommand(HookClient.of(setup.environment()), Wire.MAX_STDIN_BYTES, System::nanoTime);
         try {
             for (String host : HookCall.HOST_WORDS) {
                 for (String blank : BLANK) {
@@ -104,7 +104,7 @@ class ClientCommandEmptyInputTest {
     @DisplayName("host-key typed in a terminal goes to the resident program without waiting for input")
     void hostKeyWaitsForNoInput(@TempDir Path dir) throws Exception {
         ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, StartRecordingStub.class));
-        ClientCommand command = new ClientCommand(HookClient.of(setup.environment()));
+        ClientCommand command = new ClientCommand(HookClient.of(setup.environment()), Wire.MAX_STDIN_BYTES, System::nanoTime);
         // the input of a terminal does not end by itself: a read would wait for the person, so here it fails at once
         InputStream terminal = new InputStream() {
             @Override

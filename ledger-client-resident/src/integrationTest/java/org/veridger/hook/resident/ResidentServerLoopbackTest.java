@@ -86,7 +86,7 @@ class ResidentServerLoopbackTest {
             Future<Integer> running = pool.submit(() -> start(state, "build-test"));
 
             try {
-                AddressFile addressFile = new AddressFile(state.addressFile());
+                AddressFile addressFile = AddressFile.of(state.addressFile());
                 ResidentAddress address = waitForAddress(addressFile, running::isDone);
                 assertThat(address.build()).isEqualTo("build-test");
 
@@ -143,7 +143,7 @@ class ResidentServerLoopbackTest {
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
             Future<Integer> running = pool.submit(() -> start(state, "build-test"));
             try {
-                ResidentAddress address = waitForAddress(new AddressFile(state.addressFile()), running::isDone);
+                ResidentAddress address = waitForAddress(AddressFile.of(state.addressFile()), running::isDone);
                 // a folder in the place of the address file cannot be read, so the removal at the end fails
                 Files.delete(state.addressFile());
                 Files.createDirectory(state.addressFile());
