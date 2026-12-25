@@ -12,6 +12,7 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
 import org.veridger.servertool.ServerCommand;
@@ -38,7 +39,7 @@ public class RevokeCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }

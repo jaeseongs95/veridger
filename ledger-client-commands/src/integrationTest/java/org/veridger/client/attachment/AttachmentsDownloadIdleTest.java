@@ -24,7 +24,7 @@ import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.PackagedSeed;
-import org.veridger.commandline.testing.RecordingOutput;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.TransferTestServer;
 import org.veridger.commandline.testing.TransferTestServer.Reply;
 import org.veridger.domain.value.Sha256;
@@ -55,12 +55,12 @@ class AttachmentsDownloadIdleTest {
         Path target = directory.resolve("agent copy.txt");
         DownloadClient downloads = new DownloadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
                 new TransferHttp(mapper, TransferHttp.client()), Duration.ofMillis(200));
-        AttachmentsDownloadCommand command = new AttachmentsDownloadCommand(downloads, mapper, new RecordingOutput());
+        AttachmentsDownloadCommand command = new AttachmentsDownloadCommand(downloads, mapper);
 
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.stalled(ORIGINAL))) {
             DefaultApplicationArguments arguments = new DefaultApplicationArguments("--plan=" + plan, "--out=" + target,
                     "--url=" + server.url());
-            assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThatThrownBy(() -> command.run(List.of(), arguments))
+            assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThatThrownBy(() -> command.run(List.of(), arguments, Calls.silent()))
                     .isInstanceOfSatisfying(FailureException.class, failure -> {
                         assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
                         assertThat(failure.getCause()).isInstanceOf(SocketTimeoutException.class)

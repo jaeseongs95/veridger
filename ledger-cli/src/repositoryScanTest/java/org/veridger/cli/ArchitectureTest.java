@@ -17,12 +17,16 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
+import org.veridger.commandline.CliPaths;
+import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.StandardInput;
 import org.veridger.commandline.StreamCliOutput;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.files.PathGuards;
 import org.veridger.testing.ArchitectureRules;
 
 @VeridgerKind("UNIT")
@@ -89,6 +93,18 @@ class ArchitectureTest {
         noClasses().that().doNotHaveFullyQualifiedName(StandardInput.class.getName()).should()
                 .accessField(System.class, "in").orShould().accessField(FileDescriptor.class, "in")
                 .orShould().callMethod(System.class, "setIn", java.io.InputStream.class)
+                .check(MAIN);
+    }
+
+    @Test
+    @DisplayName("a command of the client side takes the folder, the input and the language of its program from the call and not from its own process")
+    void theClientCommandsTakeTheirProgramFromTheCall() {
+        noClasses().that().resideInAnyPackage("org.veridger.client.attachment..", "org.veridger.client.tests..")
+                .should().callMethod(Path.class, "toAbsolutePath")
+                .orShould().callMethod(PathGuards.class, "userPath", String.class)
+                .orShould().callMethod(CliPaths.class, "given", String.class, ErrorKey.class).check(MAIN);
+        noClasses().that().resideInAPackage("org.veridger.client..")
+                .should().dependOnClassesThat().belongToAnyOf(StandardInput.class, StreamCliOutput.class, LocaleContextHolder.class)
                 .check(MAIN);
     }
 

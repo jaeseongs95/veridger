@@ -65,6 +65,7 @@ import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.FailureException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileLocks;
@@ -89,8 +90,8 @@ class OAuthAccessTokenProviderTest {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
             Client client = new Client("reuse");
 
-            OAuthAccessTokenProvider first = client.provider();
-            OAuthAccessTokenProvider second = client.provider();
+            OAuthLogin first = client.provider();
+            OAuthLogin second = client.provider();
             URI resource = server.endpoint("/mcp");
 
             assertThat(first.login(resource)).isEqualTo("access-one");
@@ -231,7 +232,7 @@ class OAuthAccessTokenProviderTest {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
             server.tokenResponse(200, token("access-two", "refresh-two", 3600));
             Client client = new Client("paths");
-            OAuthAccessTokenProvider provider = client.provider();
+            OAuthLogin provider = client.provider();
 
             assertThat(provider.login(server.endpoint("/mcp"))).isEqualTo("access-one");
             assertThat(provider.login(server.endpoint("/other"))).isEqualTo("access-two");
@@ -247,7 +248,7 @@ class OAuthAccessTokenProviderTest {
                 StubOAuthServer forged = new StubOAuthServer()) {
             trusted.tokenResponse(200, token("access-trusted", "refresh-trusted", 3600));
             Client client = new Client("forged-origin");
-            OAuthAccessTokenProvider provider = client.provider();
+            OAuthLogin provider = client.provider();
             assertThat(provider.login(trusted.endpoint("/mcp"))).isEqualTo("access-trusted");
 
             forged.resourceOverride = trusted.origin();
@@ -515,7 +516,7 @@ class OAuthAccessTokenProviderTest {
 
     // --- metadata that cannot be used, a registration that is refused, a sign-in that is not completed ---
 
-    private static org.veridger.commandline.ErrorKey loginFailure(OAuthAccessTokenProvider provider, URI resource) {
+    private static org.veridger.commandline.ErrorKey loginFailure(OAuthLogin provider, URI resource) {
         Throwable failure = org.assertj.core.api.Assertions.catchThrowable(() -> provider.login(resource));
         assertThat(failure).isInstanceOf(FailureException.class);
         return ((FailureException) failure).code();
@@ -583,7 +584,7 @@ class OAuthAccessTokenProviderTest {
             for (Function<String, String> query : List.<Function<String, String>>of(
                     state -> "error=access_denied&state=" + state, state -> "state=" + state,
                     state -> "code=one-time-code&error=access_denied&state=" + state)) {
-                OAuthAccessTokenProvider provider = providerWith(new OAuthTokenCache(JsonMapper.builder().build(),
+                OAuthLogin provider = providerWith(new OAuthTokenCache(JsonMapper.builder().build(),
                         new SystemProcessUser(), cacheDirectory(home)), new CopyOnWriteArrayList<String>()::add,
                         callbackWith(query), Clock.systemUTC());
 
@@ -621,7 +622,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
-    private OAuthAccessTokenProvider providerFor(String name, OAuthAccessTokenProvider.AuthorizationBrowser browser)
+    private OAuthLogin providerFor(String name, OAuthAccessTokenProvider.AuthorizationBrowser browser)
             throws IOException {
         return providerWith(new OAuthTokenCache(JsonMapper.builder().build(), new SystemProcessUser(),
                 cacheDirectory(profile(name))), new CopyOnWriteArrayList<String>()::add, browser, Clock.systemUTC());
@@ -1128,9 +1129,9 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
-    private OAuthAccessTokenProvider providerWith(OAuthTokenCache cache, CliOutput output,
+    private OAuthLogin providerWith(OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
-        return new OAuthAccessTokenProvider(JsonMapper.builder().build(), output, messages(), cache, browser, clock);
+        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, browser, clock), Calls.writing(output, messages()));
     }
 
     /** The messages the provider prints, as plain English lines (the arguments of the cache warning joined). */
@@ -1158,7 +1159,7 @@ class OAuthAccessTokenProviderTest {
         }
 
         /** A new provider (as a new process would make) on this home, whose browser signs in at once. */
-        private OAuthAccessTokenProvider provider() {
+        private OAuthLogin provider() {
             return OAuthAccessTokenProviderTest.this.provider(home, output, authorizationRequests, browserCalls);
         }
     }
@@ -1190,16 +1191,16 @@ class OAuthAccessTokenProviderTest {
         };
     }
 
-    private OAuthAccessTokenProvider provider(Path home, List<String> output,
+    private OAuthLogin provider(Path home, List<String> output,
             List<Map<String, String>> authorizationRequests, AtomicInteger browserCalls) {
         return provider(home, output::add, authorizationRequests, browserCalls);
     }
 
-    private OAuthAccessTokenProvider provider(Path home, CliOutput output,
+    private OAuthLogin provider(Path home, CliOutput output,
             List<Map<String, String>> authorizationRequests, AtomicInteger browserCalls) {
         JsonMapper mapper = JsonMapper.builder().build();
         OAuthTokenCache cache = new OAuthTokenCache(mapper, new SystemProcessUser(), cacheDirectory(home));
-        return new OAuthAccessTokenProvider(mapper, output, messages(), cache, authorizationUri -> {
+        return new OAuthLogin(new OAuthAccessTokenProvider(mapper, cache, authorizationUri -> {
             browserCalls.incrementAndGet();
             Map<String, String> parameters = query(authorizationUri.getRawQuery());
             authorizationRequests.add(parameters);
@@ -1217,7 +1218,7 @@ class OAuthAccessTokenProviderTest {
                 Thread.currentThread().interrupt();
                 throw new IOException("Interrupted during loopback callback", interrupted);
             }
-        }, Clock.systemUTC());
+        }, Clock.systemUTC()), Calls.writing(output, messages()));
     }
 
     /**

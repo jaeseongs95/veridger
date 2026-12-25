@@ -18,6 +18,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.release.ReleaseOptionVectors;
 
@@ -126,7 +127,7 @@ class HostUpdateApplyOptionsTest {
         DefaultApplicationArguments arguments = new DefaultApplicationArguments("--name=" + name, "--lib=lib", "--etc=etc",
                 "--mcp-port=" + mcpPort, "--admin-port=" + adminPort, "--repo=" + repo, "--health-ceiling=" + ceiling);
 
-        assertThatThrownBy(() -> command.run(List.of("apply"), arguments)).isInstanceOfSatisfying(UsageException.class,
+        assertThatThrownBy(() -> command.run(List.of("apply"), arguments, Calls.silent())).isInstanceOfSatisfying(UsageException.class,
                 refused -> assertThat(refused.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
     }
 }

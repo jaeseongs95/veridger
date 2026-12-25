@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliPaths;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
 import org.veridger.commandline.migration.MigrationFiles.StepFile;
@@ -33,8 +34,8 @@ public class StepFiles {
     }
 
     /** @throws UsageException {@code TESTS_MIGRATE_FILE_INVALID} for a file that is not one of this type */
-    public <T extends StepFile> T read(String raw, Class<T> type) {
-        Path file = CliPaths.input(raw, ErrorCode.INVALID_OPTION_VALUE);
+    public <T extends StepFile> T read(CommandCall call, String raw, Class<T> type) {
+        Path file = call.input(raw, ErrorCode.INVALID_OPTION_VALUE);
         try {
             JsonNode root = json.readTree(CliPaths.readText(file, MAX_BYTES));
             if (!root.isObject()) {

@@ -8,7 +8,6 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
-import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
@@ -23,7 +22,6 @@ import org.veridger.commandline.SystemProcessUser;
 @SpringBootConfiguration
 @ComponentScan({ "org.veridger.commandline", "org.veridger.client" })
 @ImportAutoConfiguration({ MessageSourceAutoConfiguration.class, JacksonAutoConfiguration.class })
-@ConfigurationPropertiesScan
 public class ClientApplication {
 
     /** The base names of the messages of the client side ({@code spring.messages.basename}). */

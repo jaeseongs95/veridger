@@ -15,6 +15,7 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.EnglishMessages;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.domain.rule.Deprecation;
@@ -56,7 +57,7 @@ class CliDeprecationWarningTest {
         }
 
         @Override
-        public void run(List<String> operands, ApplicationArguments arguments) {
+        public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
             runs.add(String.join(" ", operands));
         }
     }
@@ -72,7 +73,7 @@ class CliDeprecationWarningTest {
 
     private static List<String> run(Recorder command, String... args) {
         RecordingOutput output = new RecordingOutput();
-        new CliRunner(List.of(command), output, messages(), LIST).run(new DefaultApplicationArguments(args));
+        new CliRunner(List.of(command), Calls.writing(output, messages()), LIST).run(new DefaultApplicationArguments(args));
         return output.warnings();
     }
 

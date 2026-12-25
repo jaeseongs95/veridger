@@ -61,7 +61,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliMessages;
-import org.veridger.commandline.CliOutput;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.FailureException;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthGrantType;
@@ -89,8 +89,6 @@ public class OAuthAccessTokenProvider {
     /** How long one request may take, the whole body of its answer included. */
     private final Duration requestTime;
     private final JsonMapper json;
-    private final CliOutput output;
-    private final CliMessages messages;
     private final OAuthTokenCache tokenCache;
     private final AuthorizationBrowser browser;
     private final Clock clock;
@@ -98,23 +96,20 @@ public class OAuthAccessTokenProvider {
     private final java.security.SecureRandom random = new java.security.SecureRandom();
 
     @Autowired
-    public OAuthAccessTokenProvider(JsonMapper json, CliOutput output, CliMessages messages,
-            OAuthTokenCache tokenCache) {
-        this(json, output, messages, tokenCache, OAuthAccessTokenProvider::openBrowser, Clock.systemUTC(), HTTP_TIMEOUT);
+    public OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache) {
+        this(json, tokenCache, OAuthAccessTokenProvider::openBrowser, Clock.systemUTC(), HTTP_TIMEOUT);
     }
 
-    OAuthAccessTokenProvider(JsonMapper json, CliOutput output, CliMessages messages, OAuthTokenCache tokenCache,
+    OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache,
             AuthorizationBrowser browser, Clock clock) {
-        this(json, output, messages, tokenCache, browser, clock, HTTP_TIMEOUT);
+        this(json, tokenCache, browser, clock, HTTP_TIMEOUT);
     }
 
-    OAuthAccessTokenProvider(JsonMapper json, CliOutput output, CliMessages messages, OAuthTokenCache tokenCache,
+    OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache,
             AuthorizationBrowser browser, Clock clock, Duration requestTime) {
         this.http = HttpClient.newBuilder().connectTimeout(requestTime).followRedirects(HttpClient.Redirect.NEVER).build();
         this.requestTime = requestTime;
         this.json = json;
-        this.output = output;
-        this.messages = messages;
         this.tokenCache = tokenCache;
         this.browser = browser;
         this.clock = clock;
@@ -136,7 +131,7 @@ public class OAuthAccessTokenProvider {
      * ({@link ClientErrorCode#MCP_OAUTH_METADATA_FAILED}) and a browser sign-in or token request that did not complete
      * ({@link ClientErrorCode#MCP_OAUTH_FAILED}).
      */
-    public String login(URI resource) {
+    public String login(CommandCall call, URI resource) {
         try {
             String requestedResource = normalizeUri(resource.toASCIIString(), false);
             boolean requireHttps = WebAddress.isRemote(URI.create(requestedResource));
@@ -166,7 +161,7 @@ public class OAuthAccessTokenProvider {
                 throw metadataFailed();
             }
 
-            try (CacheSession cache = new CacheSession(requestedResource, normalizedResource, issuer)) {
+            try (CacheSession cache = new CacheSession(call, requestedResource, normalizedResource, issuer)) {
                 Optional<OAuthTokenCache.Entry> cached = cache.read();
                 if (cached.isPresent()) {
                     OAuthTokenCache.Entry entry = cached.orElseThrow();
@@ -191,7 +186,7 @@ public class OAuthAccessTokenProvider {
                         }
                     }
                 }
-                OAuthTokenCache.Entry entry = browserLogin(protectedResource, authorization, requestedResource,
+                OAuthTokenCache.Entry entry = browserLogin(call, protectedResource, authorization, requestedResource,
                         normalizedResource, issuer, tokenEndpoint, requireHttps);
                 cache.write(entry);
                 return entry.accessToken();
@@ -216,9 +211,11 @@ public class OAuthAccessTokenProvider {
      */
     private final class CacheSession implements AutoCloseable {
 
+        private final CommandCall call;
         private OAuthTokenCache.@Nullable Locked locked;
 
-        CacheSession(String requestedResource, String resource, String issuer) {
+        CacheSession(CommandCall call, String requestedResource, String resource, String issuer) {
+            this.call = call;
             try {
                 locked = tokenCache.lock(requestedResource, resource, issuer);
             } catch (IOException | SecurityException | UnsupportedOperationException unusable) {
@@ -278,7 +275,7 @@ public class OAuthAccessTokenProvider {
 
         private void warn(Exception failure) {
             String reason = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
-            output.warn(messages.get("mcp.oauth.cache.unavailable", tokenCache.directory().toString(), reason));
+            call.output().warn(call.messages().get("mcp.oauth.cache.unavailable", tokenCache.directory().toString(), reason));
         }
 
         /** Releases the lock; the failure to do so, if any, is for the caller to tell. */
@@ -297,7 +294,7 @@ public class OAuthAccessTokenProvider {
         }
     }
 
-    private OAuthTokenCache.Entry browserLogin(ResourceMetadata protectedResource,
+    private OAuthTokenCache.Entry browserLogin(CommandCall call, ResourceMetadata protectedResource,
             AuthorizationMetadata authorization, String requestedResource, String normalizedResource, String issuer,
             String tokenEndpoint, boolean requireHttps)
             throws IOException, InterruptedException, ExecutionException, TimeoutException {
@@ -308,7 +305,7 @@ public class OAuthAccessTokenProvider {
             String clientId = register(authorization.registrationEndpoint(), redirectUri);
             String state = randomUrl();
             CompletableFuture<Callback> completed = new CompletableFuture<>();
-            callback.createContext("/oauth/callback", exchange -> receive(exchange, state, completed));
+            callback.createContext("/oauth/callback", exchange -> receive(call.messages(), exchange, state, completed));
             callback.start();
 
             OAuth2AuthorizationRequest.Builder requestBuilder = OAuth2AuthorizationRequest.authorizationCode()
@@ -325,7 +322,7 @@ public class OAuthAccessTokenProvider {
             OAuth2AuthorizationRequest authorizationRequest = requestBuilder.build();
             String requestAddress = authorizationRequest.getAuthorizationRequestUri();
             URI browserAddress = browserAddress(requestAddress, requireHttps);
-            output.info(messages.get("mcp.oauth.open", requestAddress));
+            call.output().info(call.messages().get("mcp.oauth.open", requestAddress));
             browser.open(browserAddress);
 
             Callback result = completed.get(LOGIN_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
@@ -494,32 +491,32 @@ public class OAuthAccessTokenProvider {
      * the user is in. A request with the right {@code state} decides the sign-in once (an {@code error}, or no {@code code},
      * is a failure; a {@code code} is the success); later requests are answered with that result and change nothing.
      */
-    private void receive(HttpExchange exchange, String expectedState, CompletableFuture<Callback> completed)
-            throws IOException {
+    private static void receive(CliMessages messages, HttpExchange exchange, String expectedState,
+            CompletableFuture<Callback> completed) throws IOException {
         if (!"GET".equals(exchange.getRequestMethod())) {
             exchange.getResponseHeaders().set("Allow", "GET");
-            respond(exchange, 405, "mcp.oauth.ignored");
+            respond(messages, exchange, 405, "mcp.oauth.ignored");
             return;
         }
         Callback callback;
         try {
             callback = parseQuery(exchange.getRequestURI().getRawQuery());
         } catch (IllegalArgumentException malformed) {
-            respond(exchange, 400, "mcp.oauth.ignored");
+            respond(messages, exchange, 400, "mcp.oauth.ignored");
             return;
         }
         if (!MessageDigest.isEqual(utf8(expectedState), utf8(callback.state()))) {
-            respond(exchange, 400, "mcp.oauth.ignored");
+            respond(messages, exchange, 400, "mcp.oauth.ignored");
             return;
         }
         boolean success = callback.code() != null && callback.error() == null;
         completed.complete(success ? callback : new Callback(null, callback.state(), "invalid_callback"));
         Callback decided = completed.getNow(callback);
         boolean accepted = decided.code() != null && decided.error() == null;
-        respond(exchange, accepted ? 200 : 400, accepted ? "mcp.oauth.done" : "mcp.oauth.failed");
+        respond(messages, exchange, accepted ? 200 : 400, accepted ? "mcp.oauth.done" : "mcp.oauth.failed");
     }
 
-    private void respond(HttpExchange exchange, int status, String messageKey) throws IOException {
+    private static void respond(CliMessages messages, HttpExchange exchange, int status, String messageKey) throws IOException {
         byte[] body = messages.get(messageKey).getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
         if ("HEAD".equals(exchange.getRequestMethod())) {

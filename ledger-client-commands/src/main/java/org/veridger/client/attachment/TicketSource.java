@@ -8,11 +8,11 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Component;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
-import org.veridger.commandline.StandardInput;
 import org.veridger.commandline.UsageException;
 
 /**
@@ -21,21 +21,18 @@ import org.veridger.commandline.UsageException;
  * history and the log of a tool call; the same convention as {@code --stdin} of the secret commands. No message holds a byte of
  * the ticket.
  */
-@Component
-@RequiredArgsConstructor
-class TicketSource {
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
+final class TicketSource {
 
     private static final String STANDARD_INPUT = "-";
     private static final int MAX_LINE_BYTES = 4096;
 
-    private final StandardInput standardInput;
-
     /** The ticket named by {@code --upload-ticket-file}: a path, or {@code -} for the standard input. */
-    String read(String source) {
+    static String read(CommandCall call, String source) {
         if (STANDARD_INPUT.equals(source)) {
-            return line(standardInput.stream(), source);
+            return line(call.input(), source);
         }
-        Path path = AttachmentsPrepareCommand.parsePath(source);
+        Path path = AttachmentsPrepareCommand.parsePath(call, source);
         try (InputStream file = Files.newInputStream(path)) {
             return line(file, path.toString());
         } catch (IOException unreadable) {

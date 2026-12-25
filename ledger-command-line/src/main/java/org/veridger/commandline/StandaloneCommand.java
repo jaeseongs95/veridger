@@ -7,6 +7,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.core.env.StandardEnvironment;
 import org.veridger.domain.rule.Deprecations;
 
 /**
@@ -34,7 +35,8 @@ public final class StandaloneCommand {
         return report(messages, List.of(command.name()), output, () -> {
             ApplicationArguments arguments = new DefaultApplicationArguments(args);
             CliRunner.refuseSecrets(arguments);
-            CliRunner.dispatch(command, arguments, output, messages, Deprecations.PRODUCT);
+            CommandCall call = CommandCall.ofThisProcess(new StandardEnvironment(), StandardInput.ofProcess(), output, messages);
+            CliRunner.dispatch(command, arguments, call, Deprecations.PRODUCT);
         });
     }
 

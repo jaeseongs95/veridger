@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.DisplayName;
@@ -21,6 +22,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.tests.LanguageDiscovery.Discovery;
 import org.veridger.client.tests.LanguageDiscovery.Run;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.testformat.TestRecord.TestLine;
 import tools.jackson.databind.JsonNode;
 
@@ -41,6 +43,7 @@ class LanguageDiscoveryProcessTest {
                             Thread.sleep(600_000);
                         }
                         case "child" -> Thread.sleep(600_000);
+                        case "variables" -> System.out.print(System.getenv("OF_THE_CALL") + " " + System.getenv("PATH"));
                         default -> {
                             String line = "x".repeat(1023) + "\\n";
                             for (int i = 0; i < 1100; i++) {
@@ -77,13 +80,24 @@ class LanguageDiscoveryProcessTest {
         Path work = Files.createDirectories(dir.resolve("work"));
 
         Run run = LanguageDiscovery.run(List.of(java(), "-cp", classes().toString(), "Tree", "noisy"), work,
-                Duration.ofMinutes(2));
+                Duration.ofMinutes(2), Calls.silent().variables());
 
         assertThat(run.timedOut()).isFalse();
         assertThat(run.exit()).isZero();
         assertThat(run.output()).hasSize(LanguageDiscovery.MAX_STREAM_BYTES);
         assertThat(run.errors()).hasSize(LanguageDiscovery.MAX_STREAM_BYTES);
         assertThat(run.errorText()).as("a text that was cut says so").endsWith("[...]");
+    }
+
+    @Test
+    @DisplayName("a run gets the variables of the call and none of this process")
+    void aRunGetsTheVariablesOfTheCall() throws IOException {
+        Path work = Files.createDirectories(dir.resolve("work"));
+
+        Run run = LanguageDiscovery.run(List.of(java(), "-cp", classes().toString(), "Tree", "variables"), work,
+                Duration.ofMinutes(2), Map.of("OF_THE_CALL", "given"));
+
+        assertThat(run.output()).isEqualTo("given null");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1587")
@@ -100,7 +114,7 @@ class LanguageDiscoveryProcessTest {
             Duration time = Duration.ofSeconds(1);
             do {
                 time = time.multipliedBy(2);
-                assertThat(LanguageDiscovery.run(parent, work, time).timedOut()).isTrue();
+                assertThat(LanguageDiscovery.run(parent, work, time, Calls.silent().variables()).timedOut()).isTrue();
             } while (!isWritten(pidFile) && time.compareTo(Duration.ofMinutes(1)) < 0);
 
             assertThat(pidFile).as("the parent started its child before its time ran out").isNotEmptyFile();
@@ -127,7 +141,7 @@ class LanguageDiscoveryProcessTest {
         Path odd = Files.writeString(root.resolve(" leading space.test.js"),
                 "veridgerKind('UNIT');\ntest('odd name', () => {});\n", StandardCharsets.UTF_8);
 
-        Discovery found = new LanguageDiscovery(Duration.ofMinutes(2)).discover(SourceScanLanguage.JS, List.of(odd), root, null);
+        Discovery found = new LanguageDiscovery(Duration.ofMinutes(2)).discover(SourceScanLanguage.JS, List.of(odd), root, null, Calls.silent().variables());
 
         assertThat(found.refusal()).isNull();
         assertThat(found.tests()).extracting(TestLine::name).singleElement().asString().endsWith("leading space.test.js > odd name");
@@ -142,7 +156,7 @@ class LanguageDiscoveryProcessTest {
             Files.createDirectories(source.getParent());
             files.add(Files.writeString(source, file.required("source").asString(), StandardCharsets.UTF_8));
         }
-        return discovery.discover(language, files, root, null);
+        return discovery.discover(language, files, root, null, Calls.silent().variables());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1589")
