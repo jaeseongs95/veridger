@@ -7,7 +7,7 @@
 <!--/*@thymesVar id="changeDraftKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
 <!--/*@thymesVar id="draftCount" type="java.lang.Integer"*/-->
-<!--/*@thymesVar id="draftForm" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
+<!--/*@thymesVar id="addDraft" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
 <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="drafts" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.DraftItemView>"*/-->
 <!--/*@thymesVar id="filter" type="org.veridger.application.admin.WorkRuleScreens.RuleFilter"*/-->
@@ -35,7 +35,7 @@
 <!--/*@thymesVar id="toRev" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="violations" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleViolationView>"*/-->
 <head th:replace="~{fragments :: head(#{rules.project.title(${project.displayName()})})}"><title>Ledger admin</title></head>
-<body>
+<body th:with="latestHref=@{/projects/{id}/rules(id=${project.id()},tab=${activeTab})}">
 <th:block th:replace="~{fragments :: header('projects')}"></th:block>
 <main id="main" class="record-page">
   <nav class="breadcrumb" th:attr="aria-label=#{nav.projects}">
@@ -80,9 +80,6 @@
 
   <!-- TAB 1: Effective Rules, Drafts, Shared Set Links -->
   <th:block th:if="${activeTab == 'rules'}">
-    <th:block th:if="${formErrorCode == 'VERSION_CONFLICT'}">
-      <th:block th:replace="~{rule-fragments :: outdatedPage(hint=#{rules.draft.conflictHint}, reloadHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
-    </th:block>
     <th:block th:replace="~{rule-fragments :: ruleFilterForm(actionUrl=@{/projects/{id}/rules(id=${project.id()})}, ruleFilter=${filter}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds}, resetUrl=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
 
     <section class="card">
@@ -137,7 +134,7 @@
       </div>
     </section>
 
-    <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, addKey=${addDraftKey}, draftRev=${draftRev}, draft=${draftForm}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, addKey=${addDraftKey}, draftRev=${draftRev}, draft=${addDraft}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
     <th:block th:replace="~{rule-fragments :: draftsCard(drafts=${drafts}, draftRev=${draftRev}, deleteAction=@{/projects/{id}/rules/drafts/delete(id=${project.id()})}, publishTabHref=@{/projects/{id}/rules(id=${project.id()},tab='publish')})}"></th:block>
 
     <section class="card">
@@ -201,7 +198,7 @@
 
   <!-- TAB 4: Proposals -->
   <th:block th:if="${activeTab == 'proposals'}">
-    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/projects/' + ${project.id()} + '/rules/proposals', draftRev=${draftRev}, draftsHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')}, reloadHref=@{/projects/{id}/rules(id=${project.id()},tab='proposals')})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/projects/' + ${project.id()} + '/rules/proposals', draftRev=${draftRev}, draftsHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
   </th:block>
 
   <!-- TAB 5: Acknowledgements -->

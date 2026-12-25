@@ -121,6 +121,15 @@ public class WorkRuleScreens {
         }
     }
 
+    /** A decision on a proposal that was refused: its note comes back with the proposal, and the drafts that its page showed. */
+    public record RefusedDecision(String proposalId, @Nullable String decision, @Nullable String reason, long expectedDraftRev) {
+
+        /** The note that was sent with {@code asked} for {@code proposal}, or null when the refused form was another one. */
+        public @Nullable String noteOf(String proposal, String asked) {
+            return proposalId.equals(proposal) && asked.equals(decision) ? reason : null;
+        }
+    }
+
     /** What the receipt of a draft form stores: the rule that the form staged a draft of. */
     record StagedDraft(String ruleId) {
     }
@@ -174,7 +183,7 @@ public class WorkRuleScreens {
 
     public void saveProjectDraft(String projectId, DraftForm form, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, "draftForm", form));
+        failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, null, form));
         RuleSetView projectSet = read.findProjectSet(projectId);
         saveDraft(projectSet.setCode(), form, actor);
     }
@@ -216,8 +225,8 @@ public class WorkRuleScreens {
     public void decideProjectProposal(String projectId, String proposalId, @Nullable String decision,
             @Nullable String reason, long expectedVersion, long expectedDraftRev, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        failure.show(() -> buildProjectPage(projectId, "proposals", RuleFilter.EMPTY, null, null, DRAFT_REV,
-                expectedDraftRev));
+        failure.show(() -> buildProjectPage(projectId, "proposals", RuleFilter.EMPTY, null, null, "refusedDecision",
+                new RefusedDecision(proposalId, decision, reason, expectedDraftRev)));
         boolean accept = parseDecision(decision);
         drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, expectedDraftRev, actor);
     }
@@ -272,7 +281,7 @@ public class WorkRuleScreens {
     }
 
     public void saveSharedDraft(String setCode, DraftForm form, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        failure.show(() -> buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, "draftForm", form));
+        failure.show(() -> buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, null, form));
         requireSharedSet(setCode);
         saveDraft(setCode, form, actor);
     }
@@ -307,8 +316,8 @@ public class WorkRuleScreens {
     public void decideSharedProposal(String setCode, String proposalId, @Nullable String decision,
             @Nullable String reason, long expectedVersion, long expectedDraftRev, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        failure.show(() -> buildSharedSetDetailPage(setCode, "proposals", RuleFilter.EMPTY, null, null, DRAFT_REV,
-                expectedDraftRev));
+        failure.show(() -> buildSharedSetDetailPage(setCode, "proposals", RuleFilter.EMPTY, null, null, "refusedDecision",
+                new RefusedDecision(proposalId, decision, reason, expectedDraftRev)));
         requireSharedSet(setCode);
         boolean accept = parseDecision(decision);
         drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, expectedDraftRev, actor);
@@ -443,18 +452,33 @@ public class WorkRuleScreens {
     /**
      * A key for each form that stages a draft, and the {@code draft_rev} that the forms on the drafts send with it. A refused
      * form comes back with the key and the {@code draft_rev} it sent: with the current one, sending it again would replace what
-     * somebody else staged since.
+     * somebody else staged since. It comes back in the form that sent it: {@code addDraft} in the form of a new rule,
+     * {@code changeDraft} in the one of its rule.
      */
     private static void putDraftKeys(Map<String, @Nullable Object> model, RuleSetView set, List<RuleItemView> rules,
             @Nullable Object shown) {
-        if (shown instanceof DraftForm refused) {
-            model.put("addDraftKey", FormOperationKey.forForm(refused.operationKey()));
-            model.put(DRAFT_REV, refused.expectedDraftRev());
-        } else {
-            model.put("addDraftKey", FormOperationKey.fresh());
-            model.put(DRAFT_REV, set.draftRev());
+        String addKey = FormOperationKey.fresh();
+        Map<String, String> changeKeys = new LinkedHashMap<>(freshKeys(rules));
+        Long draftRev = set.draftRev();
+        if (shown instanceof RefusedDecision refused) {
+            draftRev = refused.expectedDraftRev();
+        } else if (shown instanceof DraftForm refused) {
+            draftRev = refused.expectedDraftRev();
+            String sentKey = FormOperationKey.forForm(refused.operationKey());
+            if (WorkRuleDraftAction.ADD.token().equals(refused.action()) && set.state() == WorkRuleSetState.ACTIVE) {
+                addKey = sentKey;
+                model.put("addDraft", refused);
+            } else if (WorkRuleDraftAction.CHANGE.token().equals(refused.action()) && set.state() == WorkRuleSetState.ACTIVE) {
+                rules.stream().filter(rule -> rule.setCode().equals(set.setCode()) && rule.ruleId().equals(refused.ruleId()))
+                        .findFirst().ifPresent(rule -> {
+                            changeKeys.put(rule.ruleId(), sentKey);
+                            model.put("changeDraft", refused);
+                        });
+            }
         }
-        model.put("changeDraftKeys", freshKeys(rules));
+        model.put(DRAFT_REV, draftRev);
+        model.put("addDraftKey", addKey);
+        model.put("changeDraftKeys", changeKeys);
         model.put("retireDraftKeys", freshKeys(rules));
     }
 

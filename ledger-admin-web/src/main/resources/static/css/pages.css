@@ -1428,13 +1428,19 @@
     min-width: 0;
   }
 
-  .project-attributes .attr-choices {
+  .attr-choices {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-3);
     border: 0;
     padding: 0;
     margin: 0;
+  }
+
+  /* Work rules: a block that follows a form or a list of cards */
+  .disclosure > form + div,
+  .deliverable-list + h2 {
+    margin-top: var(--space-5);
   }
 
   /* Work rules filter bar (/projects/{id}/rules, /rule-sets/{code}) */
@@ -1617,13 +1623,10 @@
 
   .session-cell-row {
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    align-items: flex-start;
     gap: var(--space-1);
     min-width: 0;
-  }
-
-  .session-cell-row .session-link {
-    flex: 1 1 auto;
   }
 
   .session-cell-row .badge-host {

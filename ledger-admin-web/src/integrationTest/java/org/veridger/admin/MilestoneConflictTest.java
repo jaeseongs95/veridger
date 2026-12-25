@@ -85,8 +85,8 @@ class MilestoneConflictTest {
                 .andReturn().getResponse().getContentAsString();
         String dialog = refused.substring(refused.indexOf("<dialog id=\"modal-milestone-edit\""));
         dialog = dialog.substring(0, dialog.indexOf("</dialog>"));
-        assertThat(dialog).contains("name=\"version\" value=\"0\"", "value=\"Autumn\"", "typed in the old window", "data-milestone-conflict",
-                "Somebody else changed this milestone after you opened it.", ">Load latest</a>");
+        assertThat(dialog).contains("name=\"version\" value=\"0\"", "value=\"Autumn\"", "typed in the old window",
+                "The content changed after you opened this page, so nothing was saved.", ">Load latest</a>");
 
         form.remove("version");
         browser.perform(browser.form(action, form, csrf)).andExpect(status().isBadRequest());
@@ -134,8 +134,8 @@ class MilestoneConflictTest {
 
         String refused = browser.perform(browser.form(action, form, csrf)).andExpect(status().isConflict())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(refused).contains("data-milestone-conflict", "Somebody else changed a milestone after you opened this page.",
-                "Summer", "name=\"version\" value=\"1\"");
+        assertThat(refused).contains("The content changed after you opened this page, so nothing was saved.",
+                ">Load latest</a>", "Summer", "name=\"version\" value=\"1\"");
 
         List<String> versions = Objects.requireNonNull(form.remove(field));
         browser.perform(browser.form(action, form, csrf)).andExpect(status().isBadRequest());

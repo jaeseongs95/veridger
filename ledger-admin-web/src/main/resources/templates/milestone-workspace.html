@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="beforeReleaseRules" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleItemView>"*/-->
 <!--/*@thymesVar id="carryOverKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="cases" type="java.util.List<org.veridger.application.tests.TestStandings.MilestoneCase>"*/-->
@@ -35,7 +36,7 @@
 <!--/*@thymesVar id="view" type="java.lang.String"*/-->
 <!--/*@thymesVar id="views" type="java.util.List<org.veridger.application.admin.MilestoneWorkspaceScreens.ViewChoice>"*/-->
 <head th:replace="~{fragments :: head(${milestone.name()})}"><title>Ledger admin</title></head>
-<body>
+<body th:with="latestHref=${shownHref}">
 <th:block th:replace="~{fragments :: header('milestones')}"></th:block>
 <main id="main" class="milestone-page"
       th:with="status=${milestone.status().name()},state=${milestone.readinessState().name()},open=${milestone.status().acceptsWork()},
@@ -46,7 +47,6 @@
     <span class="breadcrumb-sep" aria-hidden="true">/</span>
     <span th:text="${projectName}">Project</span>
   </nav>
-  <p th:replace="~{milestone-parts :: changedMeanwhile}"></p>
   <div class="page-header" th:with="data=${@milestonePages.data(milestone)}" th:data-milestone="${data}">
     <div class="page-header-text milestone-heading">
       <h1 th:text="${milestone.name()}">Milestone</h1>
@@ -367,7 +367,9 @@
           th:attr="data-open-on-load=${itemId != null}">
     <div th:replace="~{milestone-parts :: dialogHeader('modal-milestone-link-title', #{milestones.link.title(${kindName})})}"></div>
     <div class="modal-body">
-      <div th:replace="~{milestone-parts :: refusal(${itemId != null})}"></div>
+      <th:block th:if="${itemId != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(${shownHref})}"></div>
+      </th:block>
       <form method="post" th:action="@{/milestones/workspace/relationships}" class="form-wide" data-send-once data-link-form
             th:attr="data-candidates-url=@{/milestones/workspace/candidates(project=${project},milestoneId=${milestone.id()},kind=${kind})},
                      data-none=#{milestones.link.none},data-failed=#{milestones.link.failed},data-found=#{milestones.link.found('{0}')},
@@ -396,7 +398,9 @@
           th:attr="data-open-on-load=${form != null}">
     <div th:replace="~{milestone-parts :: dialogHeader('modal-milestone-item-title', #{milestones.createItem(${kindName})})}"></div>
     <div class="modal-body">
-      <div th:replace="~{milestone-parts :: refusal(${form != null})}"></div>
+      <th:block th:if="${form != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(${shownHref})}"></div>
+      </th:block>
       <form method="post" class="form-wide" th:action="@{/milestones/workspace/items}" data-send-once>
         <th:block th:replace="~{milestone-parts :: sentAlong(${shownParameters})}"></th:block>
         <input type="hidden" name="operationKey" th:value="${operationKey}">

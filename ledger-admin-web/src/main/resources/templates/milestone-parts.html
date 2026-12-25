@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="dialogRefused" type="java.lang.Boolean"*/-->
-<!--/*@thymesVar id="formErrorCode" type="java.lang.Object"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="parameters" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <body>
@@ -16,12 +15,6 @@
   </button>
 </div>
 
-<!-- why a form was refused, above its fields -->
-<div th:fragment="refusal(refused)" th:if="${refused and formErrorDetail != null}" class="alert alert-danger" role="alert">
-  <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-  <p th:text="${formErrorDetail}">Validation failed.</p>
-</div>
-
 <!-- what the forms of a page send along, so a write comes back to the same rows -->
 <th:block th:fragment="sentAlong(parameters)" th:with="fields=${@milestonePages.hiddenFields(parameters)}">
   <input th:each="field : ${fields}" type="hidden" th:name="${field.name()}" th:value="${field.value()}">
@@ -34,10 +27,6 @@
     <circle cx="5" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="19" cy="12" r="2"></circle>
   </svg>
 </button>
-
-<!-- a change of a milestone that somebody else had changed was refused: the page is made anew, so it shows the milestone as it is now -->
-<p th:fragment="changedMeanwhile" th:if="${formErrorCode == 'VERSION_CONFLICT' and !#bools.isTrue(dialogRefused)}" class="alert alert-warning"
-   data-milestone-conflict th:text="#{milestones.conflict.status}">Somebody else changed the milestone.</p>
 
 <!-- a change of the status of the milestone that holds the form; the script asks first when something would be left -->
 <form th:fragment="statusForm(action, parameters, milestoneId, version, target, label, look, role)" method="post" th:action="${action}"
@@ -56,13 +45,9 @@
         th:id="${dialogId}" class="modal-dialog" th:attr="aria-labelledby=${dialogId + '-title'},data-open-on-load=${refused}">
   <div th:replace="~{milestone-parts :: dialogHeader(${dialogId + '-title'}, ${title})}"></div>
   <div class="modal-body">
-    <div th:replace="~{milestone-parts :: refusal(${refused})}"></div>
-    <div th:if="${refused and formErrorCode == 'VERSION_CONFLICT'}" class="alert alert-warning" data-milestone-conflict>
-      <p th:text="#{milestones.conflict.edit}">Somebody else changed the milestone.</p>
-      <div class="form-actions">
-        <a class="button secondary btn-sm" th:href="${latestHref}" data-spa-bypass="true" th:text="#{status.reloadLatest}">Load latest</a>
-      </div>
-    </div>
+    <th:block th:if="${refused and formErrorDetail != null}">
+      <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
+    </th:block>
     <form method="post" th:action="${action}" class="form-wide" data-send-once>
       <th:block th:replace="~{milestone-parts :: sentAlong(${parameters})}"></th:block>
       <input th:if="${milestoneId != null}" type="hidden" name="milestoneId" th:value="${milestoneId}" data-milestone-field="id">

@@ -7,7 +7,7 @@
 <!--/*@thymesVar id="ttlDisplayUnitKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="ttlDisplayValue" type="java.lang.String"*/-->
 <head th:replace="~{fragments :: head(#{sessions.title})}"><title>Ledger admin</title></head>
-<body>
+<body th:with="latestHref=@{/sessions}">
 <th:block th:replace="~{fragments :: header('sessions')}"></th:block>
 <main id="main">
   <div class="page-header">

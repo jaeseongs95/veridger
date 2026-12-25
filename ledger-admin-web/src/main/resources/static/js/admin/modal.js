@@ -443,12 +443,15 @@ export function connectModals(signal) {
 }
 
 /**
- * Opens every dialog that the page flags with data-open-on-load="true" (a form that came back with errors, a preview); without
- * one, the focus goes to the first input of the page that the server marked as wrong.
+ * Opens every dialog that the page flags with data-open-on-load="true" (a form that came back with errors, a preview); what a
+ * refused form holds was not saved, so its dialog starts with unsaved edits. Without such a dialog, the focus goes to the first input of the page that the server marked as wrong.
  */
 export function connectAutoOpen() {
   const autoOpenModals = document.querySelectorAll('dialog.modal-dialog[data-open-on-load="true"]');
-  autoOpenModals.forEach((dialog) => openModal(dialog, null));
+  autoOpenModals.forEach((dialog) => {
+    openModal(dialog, null);
+    if (dialog.querySelector('[data-refusal], [data-project-edit-error], [aria-invalid="true"]')) { dialog.dataset.dirty = "true"; }
+  });
   if (autoOpenModals.length === 0) {
     const firstInvalid = document.querySelector('main [aria-invalid="true"]');
     if (firstInvalid && typeof firstInvalid.focus === "function" && !firstInvalid.closest("dialog")) {

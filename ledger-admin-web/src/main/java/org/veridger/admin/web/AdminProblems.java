@@ -275,6 +275,11 @@ public class AdminProblems {
         return label + ": " + sentence;
     }
 
+    /** What a page says when the content of its form changed after it was opened: nothing was saved, and what to do. */
+    public String outdatedForm(Locale locale) {
+        return messages.getMessage("form.outdated", new Object[0], locale);
+    }
+
     /** The one sentence above a form whose inputs are marked: the details are next to the inputs. */
     public String formSummary(Locale locale) {
         return Objects.requireNonNullElse(
