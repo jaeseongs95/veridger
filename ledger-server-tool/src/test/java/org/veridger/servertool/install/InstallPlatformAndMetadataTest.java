@@ -299,8 +299,7 @@ class InstallPlatformAndMetadataTest {
         InstallPlan plan = windowsPlan();
         String log = "line\n".repeat(StepOutput.MAX_LINES) + "\nDATABASE_VERSION_TOO_OLD: the server is PostgreSQL 16\u001B[0m\r\n";
         HostCommands commands = _ -> new CommandResult(1, "token: vdt_secret", log, false);
-        SystemInstallStepRunner runner = new SystemInstallStepRunner(commands, windowsPlatform(commands),
-                () -> new ByteArrayInputStream(new byte[0]));
+        SystemInstallStepRunner runner = stepRunner(commands, windowsPlatform(commands));
 
         assertThatThrownBy(() -> runner.tokenGenerateMcp(plan)).isInstanceOf(IOException.class)
                 .hasMessage("token-generate ledger.mcp.token failed (exit 1):\n" + "line\n".repeat(StepOutput.MAX_LINES - 1)
@@ -393,7 +392,7 @@ class InstallPlatformAndMetadataTest {
                 "jdbc:postgresql://127.0.0.1:5432/acme", null, 9123, 9223, null, null,
                 null, "jaeseongs95/veridger", null, null, null, root, false, true));
         SystemInstallPlatform linuxPlatform = new SystemInstallPlatform(
-                InstallPlatform.Kind.LINUX, _ -> new CommandResult(0, "", "", false));
+                InstallPlatform.Kind.LINUX, _ -> new CommandResult(0, "", "", false), null, List.of());
         assertThat(linuxPlatform.mcpCheckHint(linuxPlan))
                 .contains("runuser -u acme -- /opt/jdk-25/bin/java")
                 .contains("--ledger.secrets.instance=acme mcp-check --url=http://127.0.0.1:9123/mcp");
@@ -810,11 +809,23 @@ class InstallPlatformAndMetadataTest {
         return new InstallCommand(
                 PACKAGED_DEFAULTS,
                 new InstallPrompts(output, () -> new ByteArrayInputStream(new byte[0]), () -> false),
-                kind -> new InstallWorkflow(
-                        new SystemInstallPlatform(kind, _ -> ok("")),
-                        new SystemInstallStepRunner(_ -> ok(""), new SystemInstallPlatform(kind, _ -> ok("")),
-                                () -> new ByteArrayInputStream(new byte[0])),
-                        output));
+                kind -> {
+                    SystemInstallPlatform platform = new SystemInstallPlatform(kind, _ -> ok(""), null, List.of());
+                    return new InstallWorkflow(platform, stepRunner(_ -> ok(""), platform), output, InstallBackup::capture,
+                            InstallFiles::readManifestVersion);
+                });
+    }
+
+    /** The steps of an installation that asks for no secret and checks no health. */
+    private static SystemInstallStepRunner stepRunner(HostCommands commands, SystemInstallPlatform platform) {
+        return new SystemInstallStepRunner(commands, platform,
+                _ -> _ -> {
+                    throw new AssertionError("a secret was asked for");
+                },
+                () -> _ -> {
+                    throw new AssertionError("the health was checked");
+                },
+                Clock.systemUTC(), SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
     }
 
     private static final InstallOptions.DefaultsSource PACKAGED_DEFAULTS = new InstallOptions.DefaultsSource() {
@@ -872,8 +883,7 @@ class InstallPlatformAndMetadataTest {
     @DisplayName("a port of the installation that another program listens on is refused by name, and free ports pass")
     void refusesAPortThatIsInUse() throws IOException {
         HostCommands commands = _ -> ok("");
-        SystemInstallStepRunner runner = new SystemInstallStepRunner(commands, linuxPlatform(commands),
-                () -> new ByteArrayInputStream(new byte[0]));
+        SystemInstallStepRunner runner = stepRunner(commands, linuxPlatform(commands));
         InstallPlan plan;
         try (ServerSocket holder = listenBelowTheEphemeralPorts()) {
             int held = holder.getLocalPort();

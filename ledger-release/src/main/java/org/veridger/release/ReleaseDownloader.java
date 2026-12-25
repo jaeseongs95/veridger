@@ -57,7 +57,6 @@ public final class ReleaseDownloader implements AutoCloseable {
     private static final String USER_AGENT = "Veridger-Release-Downloader";
 
     private final HttpClient httpClient;
-    private final boolean ownsClient;
     private final Set<String> allowedHosts;
     private final boolean requireHttps;
     private final int maxRedirects;
@@ -65,33 +64,16 @@ public final class ReleaseDownloader implements AutoCloseable {
 
     /** Creates a strict HTTPS-only downloader restricted to {@link #DEFAULT_ALLOWED_HOSTS}. */
     public static ReleaseDownloader defaultDownloader() {
-        return new ReleaseDownloader(DEFAULT_ALLOWED_HOSTS, true, DEFAULT_MAX_REDIRECTS,
-                DEFAULT_CONNECT_TIMEOUT, DEFAULT_REQUEST_TIMEOUT);
-    }
-
-    /**
-     * Creates a downloader that builds and owns an {@link HttpClient} configured with
-     * {@link HttpClient.Redirect#NEVER} and {@code connectTimeout}. {@code requestTimeout} limits one whole download, the body
-     * included.
-     */
-    public ReleaseDownloader(Set<String> allowedHosts, boolean requireHttps, int maxRedirects,
-            Duration connectTimeout, Duration requestTimeout) {
-        Objects.requireNonNull(connectTimeout, "connectTimeout");
-        requirePositive(connectTimeout, "connectTimeout");
-        this.allowedHosts = normalizeHosts(allowedHosts);
-        this.requireHttps = requireHttps;
-        this.maxRedirects = requireNonNegativeRedirects(maxRedirects);
-        this.requestTimeout = requirePositive(Objects.requireNonNull(requestTimeout, "requestTimeout"),
-                "requestTimeout");
-        this.httpClient = HttpClient.newBuilder()
+        HttpClient client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(connectTimeout)
+                .connectTimeout(DEFAULT_CONNECT_TIMEOUT)
                 .build();
-        this.ownsClient = true;
+        return new ReleaseDownloader(client, DEFAULT_ALLOWED_HOSTS, true, DEFAULT_MAX_REDIRECTS, DEFAULT_REQUEST_TIMEOUT);
     }
 
     /**
-     * Creates a downloader backed by a caller-owned {@link HttpClient}. The client must use
+     * Creates a downloader on {@code httpClient}, which {@link #close} closes: a caller that keeps the client for other uses
+     * closes the client itself and not the downloader. The client must use
      * {@link HttpClient.Redirect#NEVER} so every redirect target passes URL policy validation before it is contacted.
      * {@code requestTimeout} limits one whole download, the body included.
      */
@@ -102,12 +84,10 @@ public final class ReleaseDownloader implements AutoCloseable {
             throw new IllegalArgumentException("httpClient must use Redirect.NEVER");
         }
         this.httpClient = httpClient;
-        this.ownsClient = false;
         this.allowedHosts = normalizeHosts(allowedHosts);
         this.requireHttps = requireHttps;
         this.maxRedirects = requireNonNegativeRedirects(maxRedirects);
-        this.requestTimeout = requirePositive(Objects.requireNonNull(requestTimeout, "requestTimeout"),
-                "requestTimeout");
+        this.requestTimeout = requirePositive(requestTimeout);
     }
 
     /**
@@ -167,11 +147,10 @@ public final class ReleaseDownloader implements AutoCloseable {
         }
     }
 
+    /** Closes the {@link HttpClient} of this downloader. */
     @Override
     public void close() {
-        if (ownsClient) {
-            httpClient.close();
-        }
+        httpClient.close();
     }
 
     private InputStream openOkBody(@Nullable URI url, long maxBytes)
@@ -473,10 +452,11 @@ public final class ReleaseDownloader implements AutoCloseable {
         return value;
     }
 
-    private static Duration requirePositive(Duration value, String name) {
-        if (value.isNegative() || value.isZero()) {
-            throw new IllegalArgumentException(name + " must be positive");
+    private static Duration requirePositive(Duration requestTimeout) {
+        Objects.requireNonNull(requestTimeout, "requestTimeout");
+        if (requestTimeout.isNegative() || requestTimeout.isZero()) {
+            throw new IllegalArgumentException("requestTimeout must be positive");
         }
-        return value;
+        return requestTimeout;
     }
 }

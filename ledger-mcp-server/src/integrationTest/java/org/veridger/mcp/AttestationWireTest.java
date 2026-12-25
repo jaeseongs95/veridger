@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,6 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.HostKeyService;
@@ -48,6 +48,7 @@ import org.veridger.testing.TestOwners;
 @VeridgerKind("INT")
 @McpServerTest
 @Execution(ExecutionMode.CONCURRENT)
+@RequiredArgsConstructor
 class AttestationWireTest {
 
     /** The write tools whose case names what it writes to by the id of a record, and not by the project. */
@@ -55,6 +56,9 @@ class AttestationWireTest {
             "ledger_record_case", "ledger_link", "ledger_correct", "ledger_review", "ledger_review_correct");
 
     private static final String ATTESTATION = "_hostAttestation";
+
+    private final KeyRing keys;
+    private final HostKeyService hostKeys;
 
     private static Args argsOf(McpSession session, WriteCase write, Seed seed, String operationKey) {
         Args call = write.call(session, seed);
@@ -101,8 +105,7 @@ class AttestationWireTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0763")
     @Test
     @DisplayName("MCW-033: a token of a key that is not registered, of a made-up key pair under a registered key id, and of a key that was revoked is ATTESTATION_SIGNATURE_INVALID with one answer; nothing is written")
-    void unregisteredMadeUpAndRevokedKeys(McpSession session, Scenario scenario, @Autowired KeyRing keys,
-            @Autowired HostKeyService hostKeys) {
+    void unregisteredMadeUpAndRevokedKeys(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("hk", "issue");
         keys.enroll();
         Instant now = keys.clock().instant();
@@ -144,7 +147,7 @@ class AttestationWireTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0764")
     @Test
     @DisplayName("MCW-034: a token signed for another tool, operationKey or arguments is ATTESTATION_BINDING_MISMATCH with details.field; the token of one batch cannot be used for other operations")
-    void bindingMismatch(McpSession session, Scenario scenario, @Autowired KeyRing keys) {
+    void bindingMismatch(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("hk", "issue");
         keys.enroll();
         Instant now = keys.clock().instant();
@@ -184,7 +187,7 @@ class AttestationWireTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0768")
     @Test
     @DisplayName("MCW-035: a token issued more than the 5 minute window before or after the server time is ATTESTATION_TIME_WINDOW; a token inside the window is accepted")
-    void timeWindow(McpSession session, Scenario scenario, @Autowired KeyRing keys) {
+    void timeWindow(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("hk", "issue");
         keys.enroll();
         Instant now = keys.clock().instant();

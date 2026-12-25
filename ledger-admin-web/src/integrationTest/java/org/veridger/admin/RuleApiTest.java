@@ -12,13 +12,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -44,23 +44,18 @@ import tools.jackson.databind.json.JsonMapper;
 /** The work rules through the JSON API: publication, export, import and the shared sets, as an owner who is signed in. */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class RuleApiTest {
 
     private static final AtomicInteger SEQ = new AtomicInteger();
     private static final String REASON = "Publish the rules of this set";
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private WorkRuleReadService read;
-    @Autowired
-    private WorkRuleSetService sets;
-    @Autowired
-    private JsonMapper json;
-    @Autowired
-    private Clock clock;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final WorkRuleReadService read;
+    private final WorkRuleSetService sets;
+    private final JsonMapper json;
+    private final Clock clock;
 
     private Browser owner;
     private String csrf;

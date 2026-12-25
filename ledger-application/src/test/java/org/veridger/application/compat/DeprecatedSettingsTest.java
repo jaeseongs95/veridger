@@ -39,6 +39,7 @@ class DeprecatedSettingsTest {
     void theServiceReadsTheListOfTheProduct() {
         MockEnvironment environment = new MockEnvironment();
         Deprecations.PRODUCT.of(Kind.SETTING).forEach(entry -> environment.setProperty(entry.name(), "x"));
-        assertThat(new DeprecatedSettings(environment).warnings()).hasSize(Deprecations.PRODUCT.of(Kind.SETTING).size());
+        assertThat(new DeprecatedSettingsConfiguration().deprecatedSettings(environment).warnings())
+                .hasSize(Deprecations.PRODUCT.of(Kind.SETTING).size());
     }
 }

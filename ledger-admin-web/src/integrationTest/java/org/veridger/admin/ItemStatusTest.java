@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -35,7 +36,6 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
@@ -49,39 +49,30 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class ItemStatusTest {
 
     private static final String REASON = "the owner decided this at the console";
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private TransitionService transitions;
+    private final TransitionService transitions;
 
-    @Autowired
-    private RecordDeliverableService deliverables;
+    private final RecordDeliverableService deliverables;
 
-    @Autowired
-    private ConsoleTransitionService console;
+    private final ConsoleTransitionService console;
 
-    @Autowired
-    private HistoryRepository history;
+    private final HistoryRepository history;
 
-    @Autowired
-    private IssueRepository issues;
+    private final IssueRepository issues;
 
-    @Autowired
-    private SpecRepository specs;
+    private final SpecRepository specs;
 
-    @Autowired
-    private TaskRepository tasks;
+    private final TaskRepository tasks;
 
-    @Autowired
-    private CriterionRepository criteria;
+    private final CriterionRepository criteria;
 
     /** An issue the author resolved (version 2). */
     private String resolvedIssue(Seeded project) {

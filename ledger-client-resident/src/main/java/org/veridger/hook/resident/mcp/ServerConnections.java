@@ -33,7 +33,7 @@ public final class ServerConnections {
 
     /** Takes up the saved connection of the state folder, if there is one. What fails here is in the log, and the program goes on. */
     public synchronized void open(StateFolder state, OwnerOnlyFiles files) {
-        ConnectionFile saved = new ConnectionFile(new StateFile(state.connectionFile()), files);
+        ConnectionFile saved = new ConnectionFile(StateFile.of(state.connectionFile()), files);
         file = saved;
         folder = state;
         try {

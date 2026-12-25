@@ -51,6 +51,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
@@ -63,6 +64,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.FailureException;
@@ -398,12 +400,12 @@ class OAuthAccessTokenProviderTest {
     void takesOverTheOwnerOfEveryFolderAndFileItCreatesBeforeJudgingThem() throws Exception {
         Path home = profile("takes-owner");
         List<FileProtection> watched = new ArrayList<>();
-        OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), new SystemProcessUser(),
+        OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), SystemProcessUser.create(),
                 cacheDirectory(home), WellKnownAccounts.host(), protection -> {
                     FileProtection spy = mock(protection.getClass(), delegatesTo(protection));
                     watched.add(spy);
                     return spy;
-                });
+                }, OAuthTokenCache.LOCK_WAIT);
         String resource = "https://mcp.example/mcp";
 
         try (OAuthTokenCache.Locked locked = cache.lock(resource, resource, "https://issuer.example")) {
@@ -581,8 +583,7 @@ class OAuthAccessTokenProviderTest {
             for (Function<String, String> query : List.<Function<String, String>>of(
                     state -> "error=access_denied&state=" + state, state -> "state=" + state,
                     state -> "code=one-time-code&error=access_denied&state=" + state)) {
-                OAuthLogin provider = providerWith(new OAuthTokenCache(JsonMapper.builder().build(),
-                        new SystemProcessUser(), cacheDirectory(home)), new CopyOnWriteArrayList<String>()::add,
+                OAuthLogin provider = providerWith(cacheOf(home), new CopyOnWriteArrayList<String>()::add,
                         callbackWith(query), Clock.systemUTC());
 
                 assertThat(loginFailure(provider, server.endpoint("/mcp"))).isEqualTo(ClientErrorCode.MCP_OAUTH_FAILED);
@@ -621,8 +622,13 @@ class OAuthAccessTokenProviderTest {
 
     private OAuthLogin providerFor(String name, OAuthAccessTokenProvider.AuthorizationBrowser browser)
             throws IOException {
-        return providerWith(new OAuthTokenCache(JsonMapper.builder().build(), new SystemProcessUser(),
-                cacheDirectory(profile(name))), new CopyOnWriteArrayList<String>()::add, browser, Clock.systemUTC());
+        return providerWith(cacheOf(profile(name)), new CopyOnWriteArrayList<String>()::add, browser, Clock.systemUTC());
+    }
+
+    /** The cache of the product in this home. */
+    private static OAuthTokenCache cacheOf(Path home) {
+        return new OAuthTokenCache(JsonMapper.builder().build(), SystemProcessUser.create(), cacheDirectory(home),
+                WellKnownAccounts.host(), UnaryOperator.identity(), OAuthTokenCache.LOCK_WAIT);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9257")
@@ -1128,7 +1134,8 @@ class OAuthAccessTokenProviderTest {
 
     private OAuthLogin providerWith(OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
-        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock), Calls.writing(output, messages()));
+        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock,
+                OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.ofThisProcess()), Calls.writing(output, messages()));
     }
 
     /** The messages the provider prints, as plain English lines (the arguments of the cache warning joined). */
@@ -1195,9 +1202,7 @@ class OAuthAccessTokenProviderTest {
 
     private OAuthLogin provider(Path home, CliOutput output,
             List<Map<String, String>> authorizationRequests, AtomicInteger browserCalls) {
-        JsonMapper mapper = JsonMapper.builder().build();
-        OAuthTokenCache cache = new OAuthTokenCache(mapper, new SystemProcessUser(), cacheDirectory(home));
-        return new OAuthLogin(new OAuthAccessTokenProvider(mapper, cache, signIns.callbacks(), authorizationUri -> {
+        return providerWith(cacheOf(home), output, authorizationUri -> {
             browserCalls.incrementAndGet();
             Map<String, String> parameters = query(authorizationUri.getRawQuery());
             authorizationRequests.add(parameters);
@@ -1215,7 +1220,7 @@ class OAuthAccessTokenProviderTest {
                 Thread.currentThread().interrupt();
                 throw new IOException("Interrupted during loopback callback", interrupted);
             }
-        }, Clock.systemUTC()), Calls.writing(output, messages()));
+        }, Clock.systemUTC());
     }
 
     /**
@@ -1228,7 +1233,7 @@ class OAuthAccessTokenProviderTest {
         Files.createDirectory(home);
         FileSystem files = home.getFileSystem();
         if (FileKind.of(home) == FileKind.ACL) {
-            UserPrincipal account = new SystemProcessUser().current(files);
+            UserPrincipal account = SystemProcessUser.create().current(files);
             WellKnownAccounts host = WellKnownAccounts.host();
             List<AclEntry> acl = new java.util.ArrayList<>(ServicePrincipalAcl.ownerOnly(account, true));
             for (WellKnownAccount builtIn : List.of(WellKnownAccount.SYSTEM, WellKnownAccount.ADMINISTRATORS)) {
@@ -1269,7 +1274,7 @@ class OAuthAccessTokenProviderTest {
 
     private static void assertPrivateCache(Path home) throws IOException {
         Path cacheDirectory = cacheDirectory(home);
-        SystemProcessUser processUser = new SystemProcessUser();
+        SystemProcessUser processUser = SystemProcessUser.create();
         FileProtection protection = FileProtection.select(cacheDirectory, fileSystem ->
                         new FileProtection.Acl(processUser.current(fileSystem)))
                 .orElseThrow();

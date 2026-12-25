@@ -33,10 +33,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -81,6 +81,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @VeridgerKind("INT")
 @McpOAuthServerTest
+@RequiredArgsConstructor
 class OAuthServerFlowTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
@@ -89,14 +90,9 @@ class OAuthServerFlowTest {
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private JsonMapper json;
-
-    @Autowired
-    private OAuthConsentService consent;
-
-    @Autowired
-    private KeyRing keys;
+    private final JsonMapper json;
+    private final OAuthConsentService consent;
+    private final KeyRing keys;
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)

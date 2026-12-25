@@ -350,7 +350,8 @@ class HookCallTimingTest {
 
             long before = rig.ticker.elapsedMillis();
             ByteArrayOutputStream err = new ByteArrayOutputStream();
-            int exit = new ClientCommand(rig.hook()).run(new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
+            int exit = new ClientCommand(rig.hook(), Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
+                    new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
                     new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
 
@@ -370,7 +371,8 @@ class HookCallTimingTest {
             rig.programs(TimingRig.neverReady());
             ByteArrayOutputStream err = new ByteArrayOutputStream();
 
-            int exit = new ClientCommand(rig.hook()).run(new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
+            int exit = new ClientCommand(rig.hook(), Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
+                    new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
                     new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
 

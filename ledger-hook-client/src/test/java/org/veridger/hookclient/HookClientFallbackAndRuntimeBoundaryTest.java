@@ -67,7 +67,7 @@ class HookClientFallbackAndRuntimeBoundaryTest {
             }
         };
         ResidentRuntime runtime = new ResidentRuntime(
-                fs.wrap(home), new OwnerOnlyFiles(new FileProtection.Unprotected()), interruptingTicker, 500L);
+                fs.wrap(home), new OwnerOnlyFiles(new FileProtection.Unprotected()), interruptingTicker);
 
         int kept = runtime.pruneOtherBuilds("current-build");
         try {

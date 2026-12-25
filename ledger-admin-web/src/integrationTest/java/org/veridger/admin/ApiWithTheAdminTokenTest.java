@@ -18,7 +18,6 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -59,25 +58,29 @@ class ApiWithTheAdminTokenTest {
     /** The routes for everybody, as in {@link EveryRouteTest}. */
     private static final List<String> PUBLIC = List.of("GET /login", "GET /oauth/authorize");
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private WebApplicationContext context;
+    private final WebApplicationContext context;
 
-    @Autowired
-    @Qualifier("springSecurityFilterChain")
-    private Filter security;
+    private final Filter security;
 
-    @Autowired
-    @Qualifier("requestMappingHandlerMapping")
-    private RequestMappingHandlerMapping mapping;
+    private final RequestMappingHandlerMapping mapping;
 
-    @Autowired
-    private StepUpReauthResolver stepUps;
+    private final StepUpReauthResolver stepUps;
 
-    @Autowired
-    private LedgerAdminProperties settings;
+    private final LedgerAdminProperties settings;
+
+    ApiWithTheAdminTokenTest(MockMvc mvc, WebApplicationContext context,
+            @Qualifier("springSecurityFilterChain") Filter security,
+            @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mapping,
+            StepUpReauthResolver stepUps, LedgerAdminProperties settings) {
+        this.mvc = mvc;
+        this.context = context;
+        this.security = security;
+        this.mapping = mapping;
+        this.stepUps = stepUps;
+        this.settings = settings;
+    }
 
     /** Sends a request through the security chain; {@code handler} gets it when the chain lets it through. */
     private MockHttpServletResponse send(MockHttpServletRequestBuilder request, Consumer<HttpServletRequest> handler)

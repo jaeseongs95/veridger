@@ -10,6 +10,7 @@ import static org.veridger.admin.support.PasskeyCeremonies.post;
 
 import com.jayway.jsonpath.JsonPath;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -19,7 +20,6 @@ import org.veridger.admin.support.TestPasskeys;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.testing.SoftwarePasskey;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
@@ -37,16 +37,14 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class PasskeyTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
-    @Autowired
-    private PasskeyService passkeys;
+    private final PasskeyService passkeys;
 
     private static String unique() {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 8);

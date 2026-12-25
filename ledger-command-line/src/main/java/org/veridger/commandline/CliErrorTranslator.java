@@ -2,16 +2,14 @@
 
 package org.veridger.commandline;
 
-import java.util.Comparator;
 import java.util.List;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 
 /** The one place where a refused command becomes an exit status and its texts. */
-@Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class CliErrorTranslator {
 
     /** @param action what to do next (the usage text for a usage error), or null */
@@ -20,35 +18,12 @@ public class CliErrorTranslator {
 
     private final CliMessages messages;
     /**
-     * The commands of the program, asked for only when a usage text is made. The failure analyzer asks for this class after a failed
-     * start, possibly while a bean is still being made (the password of the owner account is asked for while the data source is made);
-     * the commands are beans that may need the very bean that failed, so asking for them here, at construction, would fail the
-     * report a second time. A usage error is thrown by the runner, when every bean exists.
+     * The names of the commands of the program in the order of the usage text, asked for only when a usage text is made. The failure
+     * analyzer asks for this class after a failed start, possibly while a bean is still being made (the password of the owner
+     * account is asked for while the data source is made); the commands are beans that may need the very bean that failed, so asking for
+     * them at construction would fail the report a second time. A usage error is thrown by the runner, when every bean exists.
      */
     private final Supplier<List<CommandName>> commands;
-
-    @Autowired
-    CliErrorTranslator(CliMessages messages, ObjectProvider<Command> available) {
-        this.messages = messages;
-        this.commands = () -> inOrder(available);
-    }
-
-    /**
-     * @param commands the names of the commands of the program, in the order of the usage text (a command run without the
-     *        application context, {@link StandaloneCommand}, names itself only)
-     */
-    CliErrorTranslator(CliMessages messages, List<CommandName> commands) {
-        List<CommandName> names = List.copyOf(commands);
-        this.messages = messages;
-        this.commands = () -> names;
-    }
-
-    /** The names of the commands of the program, in the order of their enum (the order of the usage text). */
-    private static List<CommandName> inOrder(ObjectProvider<Command> available) {
-        return available.orderedStream().map(Command::name)
-                .sorted(Comparator.comparingInt((CommandName name) -> name instanceof Enum<?> constant ? constant.ordinal() : 0))
-                .toList();
-    }
 
     public Report translate(CliException exception) {
         String description = messages.get(exception.code().messageKey(), exception.arguments().toArray(String[]::new));

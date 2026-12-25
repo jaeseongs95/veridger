@@ -10,13 +10,13 @@ import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.LinkedMultiValueMap;
@@ -46,7 +46,6 @@ import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
-import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DefaultProjectRepository;
@@ -64,40 +63,25 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class ChangedSinceReadWebTest {
 
     private static final YamlCeiling CEILING = new YamlCeiling(true, true, 100, OAuthSettingService.DEFAULT_PRUNE_RETENTION);
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private AdminSessionService sessions;
-    @Autowired
-    private ProjectService projects;
-    @Autowired
-    private DefaultProjectRepository defaultProject;
-    @Autowired
-    private ProjectRepository storedProjects;
-    @Autowired
-    private OAuthSettingService settings;
-    @Autowired
-    private OAuthTokenPolicyService tokens;
-    @Autowired
-    private OAuthAdminService oauth;
-    @Autowired
-    private WorkRuleSetService sets;
-    @Autowired
-    private WorkRuleReadService rules;
-    @Autowired
-    private SessionAliasService aliases;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private CommonCodeService codes;
-    @Autowired
-    private CommonCodeRepository storedCodes;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final AdminSessionService sessions;
+    private final ProjectService projects;
+    private final DefaultProjectRepository defaultProject;
+    private final ProjectRepository storedProjects;
+    private final OAuthSettingService settings;
+    private final OAuthTokenPolicyService tokens;
+    private final OAuthAdminService oauth;
+    private final WorkRuleSetService sets;
+    private final SessionAliasService aliases;
+    private final GrantService grants;
+    private final CommonCodeService codes;
+    private final CommonCodeRepository storedCodes;
 
     /** A form that is on its page with what it showed. */
     private enum PageForm {

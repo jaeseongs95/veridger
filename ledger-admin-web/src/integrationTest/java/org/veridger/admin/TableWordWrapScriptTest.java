@@ -12,21 +12,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AutoClose;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
-import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -57,6 +56,7 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("INT")
 @AdminTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class TableWordWrapScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.GRIDS, StaticAssets.MODULES);
@@ -124,37 +124,19 @@ class TableWordWrapScriptTest {
             });
             """;
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private SaveService saves;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private RecordVerificationService verifications;
-    @Autowired
-    private RecordDeliverableService deliverables;
-    @Autowired
-    private AdrService decisions;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private TestSyncService testSync;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final SaveService saves;
+    private final GrantService grants;
+    private final RecordVerificationService verifications;
+    private final RecordDeliverableService deliverables;
+    private final AdrService decisions;
+    private final ProjectAttributeService attributes;
+    private final TestSyncService testSync;
 
-    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    private final Path work;
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private final DevToolsBrowser browser;
-
-    TableWordWrapScriptTest(@TempDir Path work) throws Exception {
-        this.work = work;
-        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
-        Files.writeString(work.resolve("before.js"), BEFORE);
-        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
-    }
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     /** A project with ordinary long words in each list and a long token in the texts that may hold one. */
     private Seeded project() {
@@ -276,7 +258,8 @@ class TableWordWrapScriptTest {
 
     /** Opens the page {@code html} of {@code uri} anew in one frame of each size, side by side, and measures its tables. */
     private Map<Size, JsonNode> run(String uri, String html, List<Size> sizes) throws Exception {
-        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
+        Files.writeString(browser.folder().resolve("before.js"), BEFORE);
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
                 + "if (document.documentElement.dataset.vgGridsReady === \"false\") {\n"
                 + "  await new Promise((done) => document.addEventListener(\"veridger:grids-ready\", done, { once: true }));\n"
                 + "}\n"
@@ -290,8 +273,8 @@ class TableWordWrapScriptTest {
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        Files.writeString(work.resolve("page.html"), page);
-        Path file = work.resolve("host.html");
+        Files.writeString(browser.folder().resolve("page.html"), page);
+        Path file = browser.folder().resolve("host.html");
         StringBuilder frames = new StringBuilder();
         for (Size size : sizes) {
             frames.append("<iframe name=\"").append(size.width()).append("\" src=\"page.html\" style=\"flex:none;border:0;width:")
@@ -302,7 +285,7 @@ class TableWordWrapScriptTest {
                 <html><head><meta charset="utf-8"><script src="host.js"></script></head>
                 <body data-frames="%d" style="margin:0;display:flex;align-items:start">%s</body></html>
                 """.formatted(sizes.size(), frames));
-        Files.writeString(work.resolve("host.js"), """
+        Files.writeString(browser.folder().resolve("host.js"), """
                 "use strict";
                 const all = { pageErrors: [], sizes: {} };
                 window.addEventListener("message", (event) => {
@@ -317,7 +300,7 @@ class TableWordWrapScriptTest {
                   document.body.appendChild(out);
                 });
                 """);
-        JsonNode all = ScenarioResults.of(browser, file, "wrap-results", "the scenario of " + uri,
+        JsonNode all = ScenarioResults.of(browser.get(), file, "wrap-results", "the scenario of " + uri,
                 sizes.stream().mapToInt(Size::width).sum(), 1000);
         Map<Size, JsonNode> results = new LinkedHashMap<>();
         for (Size size : sizes) {

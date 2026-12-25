@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.mcp.support.McpServerTest;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -28,11 +27,16 @@ class AttachmentTransferCsrfChainTest {
 
     private static final String UPLOAD_PATH = "/attachments/upload-chunk";
 
+    private final SecurityFilterChain chain;
+
+    AttachmentTransferCsrfChainTest(@Qualifier("attachmentTransferSecurity") SecurityFilterChain chain) {
+        this.chain = chain;
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9513")
     @Test
     @DisplayName("the transfer chain has the CSRF filter, and the filter itself answers a POST to the upload path with no ticket, a forged ticket or the ticket only in the _csrf parameter with 403, and lets a GET on it pass")
-    void theCsrfFilterGuardsTheUploadPath(@Autowired @Qualifier("attachmentTransferSecurity") SecurityFilterChain chain)
-            throws Exception {
+    void theCsrfFilterGuardsTheUploadPath() throws Exception {
         CsrfFilter csrf = chain.getFilters().stream().filter(CsrfFilter.class::isInstance).map(CsrfFilter.class::cast)
                 .findFirst().orElseThrow(() -> new AssertionError("the transfer chain has no CSRF filter"));
 

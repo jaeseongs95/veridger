@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
@@ -37,7 +38,6 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -49,9 +49,13 @@ import tools.jackson.core.type.TypeReference;
 @VeridgerKind("INT")
 @McpServerTest
 @Isolated("compares every file of the server that the test classes share")
+@RequiredArgsConstructor
 class AttachmentToolsTest {
 
     private static final int CHUNK = AttachmentProperties.CHUNK_BYTES;
+
+    private final Clock clock;
+    private final Environment environment;
 
     private static byte[] textBody(int length) {
         StringBuilder text = new StringBuilder(length + 64);
@@ -116,8 +120,7 @@ class AttachmentToolsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0858")
     @Test
     @DisplayName("ATA-001: begin, three chunks, finish, status and read through the server")
-    void aBodyOfThreeChunksIsUploadedAndReadBack(McpSession session, Scenario scenario, @Autowired Clock clock,
-            @Autowired Environment environment) {
+    void aBodyOfThreeChunksIsUploadedAndReadBack(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("ata1", "issue");
         byte[] body = textBody(600 * 1024);
         Path directory = Path.of(environment.getRequiredProperty(McpTestSettings.ATTACHMENTS_DIRECTORY));

@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -29,7 +30,6 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.core.type.TypeReference;
@@ -47,6 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("E2E")
 @McpServerTest
+@RequiredArgsConstructor
 class HookRoundTripTest {
 
     private static final TypeReference<LinkedHashMap<String, Object>> OBJECT = new TypeReference<>() {
@@ -54,6 +55,9 @@ class HookRoundTripTest {
 
     @TempDir
     private static Path work;
+
+    private final JsonMapper mapper;
+    private final HostKeyService hostKeys;
 
     @BeforeAll
     static void startTheResidentProgram() throws IOException {
@@ -70,7 +74,7 @@ class HookRoundTripTest {
         return work.resolve("keys");
     }
 
-    private static Args hooked(JsonMapper mapper, String server, String tool, String hostId, Object input) throws IOException {
+    private Args hooked(String server, String tool, String hostId, Object input) throws IOException {
         String event = mapper.writeValueAsString(Map.of("tool_name", "mcp__" + server + "__" + tool, "tool_input", input,
                 "session_id", hostId));
         HookProcess.Result run = HookProcess.run(work, keys(), event, "claude");
@@ -89,13 +93,12 @@ class HookRoundTripTest {
         return KeyBlock.parse(printed.out());
     }
 
-    private static void register(HostKeyService hostKeys, KeyBlock block, String label) {
+    private void register(KeyBlock block, String label) {
         hostKeys.register(new HostKeyService.RegisterCommand(label, block.publicKey(), null), TestOwners.OWNER);
     }
 
     /** The arguments of a call of an Antigravity subagent as the host sends them after it merged the answer of the hook. */
-    private static Args hookedSubagent(JsonMapper mapper, String server, String tool, String conversation, String root,
-            Object input) throws IOException {
+    private Args hookedSubagent(String server, String tool, String conversation, String root, Object input) throws IOException {
         String event = mapper.writeValueAsString(Map.of(
                 "toolCall", Map.of("name", "mcp:" + server + ":" + tool, "args", input),
                 "conversationId", conversation, "rootConversationId", root));
@@ -116,11 +119,10 @@ class HookRoundTripTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0040")
     @Test
     @DisplayName("a subagent of Antigravity has the grants of its root conversation and no others: it reads, writes and reviews where the root may, and the ledger names the root as the author")
-    void subagentHasTheGrantsOfItsRoot(McpSession session, Scenario scenario, @Autowired JsonMapper mapper,
-            @Autowired HostKeyService hostKeys) throws IOException {
+    void subagentHasTheGrantsOfItsRoot(McpSession session, Scenario scenario) throws IOException {
         String server = "ledger-rooted";
         KeyBlock block = printed(server);
-        register(hostKeys, block, "sa-" + block.fingerprint().substring(0, 12));
+        register(block, "sa-" + block.fingerprint().substring(0, 12));
         String root = "root" + UUID.randomUUID().toString().substring(0, 8);
         String child = "child" + UUID.randomUUID().toString().substring(0, 8);
         String project = scenario.projectId();
@@ -132,28 +134,28 @@ class HookRoundTripTest {
         // the root may write and review but not read: neither may the subagent
         scenario.grant("gemini:" + root, "issue", "verify");
         assertNotGranted(session, "ledger_issues",
-                hookedSubagent(mapper, server, "ledger_issues", child, root, list), "gemini:" + root);
+                hookedSubagent(server, "ledger_issues", child, root, list), "gemini:" + root);
 
         // the root may read this project: so may the subagent, and only this one
         scenario.grant("gemini:" + root, "issue", "verify", "read");
         ReadOutputs.Items<ReadOutputs.IssueRow> issues = session.readItems(session.call("ledger_issues",
-                hookedSubagent(mapper, server, "ledger_issues", child, root, list)), ReadOutputs.IssueRow.class);
+                hookedSubagent(server, "ledger_issues", child, root, list)), ReadOutputs.IssueRow.class);
         assertThat(issues.items()).extracting(ReadOutputs.IssueRow::id).contains(issue.id());
-        assertNotGranted(session, "ledger_issues", hookedSubagent(mapper, server, "ledger_issues", child, root,
+        assertNotGranted(session, "ledger_issues", hookedSubagent(server, "ledger_issues", child, root,
                 Map.of("project", otherProject)), "gemini:" + root);
 
         // it writes and reviews with the grants of the root too, and the root is the author of what it wrote
-        WriteOutputs.Saved written = session.ok("ledger_issue_save", hookedSubagent(mapper, server, "ledger_issue_save",
+        WriteOutputs.Saved written = session.ok("ledger_issue_save", hookedSubagent(server, "ledger_issue_save",
                 child, root, Calls.IssueSave.create(project, "written by a subagent", null)), WriteOutputs.Saved.class);
         assertThat(Ledger.history(session, project)).filteredOn(entry -> written.id().equals(entry.entityId()))
                 .extracting(ReadOutputs.History::authorId).containsOnly("gemini:" + root);
-        assertThat(session.failed("ledger_review", hookedSubagent(mapper, server, "ledger_review", child, root,
+        assertThat(session.failed("ledger_review", hookedSubagent(server, "ledger_review", child, root,
                 Calls.Review.of("issue", issue.id(), issue.version(), "VERIFIED", null))).code())
                 .as("the grant is there, so the state of the issue is what refuses the verdict").isEqualTo("TRANSITION_INVALID");
-        assertNotGranted(session, "ledger_issue_save", hookedSubagent(mapper, server, "ledger_issue_save", child, root,
+        assertNotGranted(session, "ledger_issue_save", hookedSubagent(server, "ledger_issue_save", child, root,
                 Calls.IssueSave.create(otherProject, "written elsewhere", null)), "gemini:" + root);
         WriteOutputs.Whoami who = session.ok("ledger_whoami",
-                hookedSubagent(mapper, server, "ledger_whoami", child, root, Map.of()), WriteOutputs.Whoami.class);
+                hookedSubagent(server, "ledger_whoami", child, root, Map.of()), WriteOutputs.Whoami.class);
         assertThat(who.author()).isEqualTo("gemini:" + root);
         assertThat(who.grants()).isNotEmpty();
     }
@@ -161,7 +163,7 @@ class HookRoundTripTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0041")
     @Test
     @DisplayName("MCW-040: host-key printed -> owner registers it and grants the session -> hook signs the call -> MCP write & whoami succeed; forged _hostAttestation is denied by the hook")
-    void roundTrip(McpSession session, Scenario scenario, @Autowired JsonMapper mapper, @Autowired HostKeyService hostKeys) throws IOException {
+    void roundTrip(McpSession session, Scenario scenario) throws IOException {
         String server = "ledger-signed";
         String hostId = "rt" + UUID.randomUUID().toString().substring(0, 8);
         String author = "claude:" + hostId;
@@ -169,12 +171,12 @@ class HookRoundTripTest {
         // 1. the hook prints the host key of this PC for the server; the owner registers it and grants the session
         KeyBlock block = printed(server);
         assertThat(block.server()).isEqualTo(server);
-        register(hostKeys, block, "rt-" + block.fingerprint().substring(0, 12));
+        register(block, "rt-" + block.fingerprint().substring(0, 12));
         scenario.grant(author, "issue");
 
         // 2. model write call signed by the real hook jar
         Calls.IssueSave call = Calls.IssueSave.create(scenario.projectId(), "round trip", null);
-        Args stamped = hooked(mapper, server, "ledger_issue_save", hostId, call);
+        Args stamped = hooked(server, "ledger_issue_save", hostId, call);
         assertThat(stamped.values()).containsKeys("_hostAttestation", "operationKey");
         assertThat(stamped.values().get("operationKey")).isEqualTo(call.operationKey());
         assertThat(stamped.without("_hostAttestation").values())
@@ -191,7 +193,7 @@ class HookRoundTripTest {
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
 
         // 3. whoami signed by the hook jar
-        Args whoami = hooked(mapper, server, "ledger_whoami", hostId, Map.of());
+        Args whoami = hooked(server, "ledger_whoami", hostId, Map.of());
         assertThat(whoami.values()).containsOnlyKeys("_hostAttestation");
         WriteOutputs.Whoami who = session.ok("ledger_whoami", whoami, WriteOutputs.Whoami.class);
         assertThat(who.author()).isEqualTo(author);
@@ -212,8 +214,7 @@ class HookRoundTripTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0042")
     @Test
     @DisplayName("MCW-046: the hook of a PC whose host key is not registered is ATTESTATION_SIGNATURE_INVALID, the same PC is accepted once the owner registers its key and refused again after it is revoked; the grants stay")
-    void registrationAndRevocation(McpSession session, Scenario scenario, @Autowired JsonMapper mapper,
-            @Autowired HostKeyService hostKeys) throws IOException {
+    void registrationAndRevocation(McpSession session, Scenario scenario) throws IOException {
         String server = "ledger-registered";
         String hostId = "rg" + UUID.randomUUID().toString().substring(0, 8);
         String author = "claude:" + hostId;
@@ -221,7 +222,7 @@ class HookRoundTripTest {
         int before = Ledger.history(session, scenario.projectId()).size();
 
         // not registered: the hook signs, the server cannot verify
-        Args unregistered = hooked(mapper, server, "ledger_issue_save", hostId,
+        Args unregistered = hooked(server, "ledger_issue_save", hostId,
                 Calls.IssueSave.create(scenario.projectId(), "not registered", null));
         assertThat(session.failed("ledger_issue_save", unregistered).code()).isEqualTo("ATTESTATION_SIGNATURE_INVALID");
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(before);
@@ -229,14 +230,14 @@ class HookRoundTripTest {
         // registered: the same PC writes (a new call is signed with the same key)
         KeyBlock block = printed(server);
         String label = "rg-" + block.fingerprint().substring(0, 12);
-        register(hostKeys, block, label);
-        Args registered = hooked(mapper, server, "ledger_issue_save", hostId,
+        register(block, label);
+        Args registered = hooked(server, "ledger_issue_save", hostId,
                 Calls.IssueSave.create(scenario.projectId(), "registered", null));
         assertThat(session.ok("ledger_issue_save", registered, WriteOutputs.Saved.class).author()).isEqualTo(author);
 
         // revoked: refused again with the same answer as for a key that was never registered
         hostKeys.revoke(label, TestOwners.OWNER);
-        Args revoked = hooked(mapper, server, "ledger_issue_save", hostId,
+        Args revoked = hooked(server, "ledger_issue_save", hostId,
                 Calls.IssueSave.create(scenario.projectId(), "revoked", null));
         assertThat(session.failed("ledger_issue_save", revoked).code()).isEqualTo("ATTESTATION_SIGNATURE_INVALID");
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(before + 1);

@@ -25,12 +25,14 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ByteArrayResource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.ServiceAccountProperties;
 import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.testing.EnglishMessages;
 import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.commandline.testing.RequiresOwnerOnlyStorage;
+import org.veridger.files.WindowsServiceAccount;
 import org.veridger.servertool.ServerErrorCode;
 import org.veridger.servertool.support.CliExtension;
 import org.veridger.servertool.support.CliExtension.Cli;
@@ -129,7 +131,7 @@ class AttachmentSetupTest {
         String keyId = keys.getFirst();
         byte[] key = Files.readAllBytes(keyDirectory().resolve(keyId));
         assertThat(key).hasSize(32);
-        new PrivateFiles().requireFile(keyDirectory().resolve(keyId));
+        new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE)).requireFile(keyDirectory().resolve(keyId));
         assertThat(first.info()).contains("Created the first attachment key " + keyId);
         assertThat(first.info()).doesNotContain(HexFormat.of().formatHex(key)).doesNotContain(Base64.getEncoder().encodeToString(key))
                 .doesNotContain(Base64.getUrlEncoder().withoutPadding().encodeToString(key));

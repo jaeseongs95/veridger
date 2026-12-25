@@ -25,7 +25,7 @@ class ClientCommandStdinLimitTest {
     @DisplayName("SEC-SYS-09: oversized stdin exits with code 2 without invoking the resident hook")
     void oversizedStdinFailsClosedWithExit2(@TempDir Path dir) throws IOException {
         ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
-        ClientCommand command = new ClientCommand(setup.hook(), 64);
+        ClientCommand command = new ClientCommand(setup.hook(), 64, System::nanoTime);
         ByteArrayOutputStream stdout = new ByteArrayOutputStream();
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
 

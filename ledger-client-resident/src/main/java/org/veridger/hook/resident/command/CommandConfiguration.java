@@ -27,6 +27,7 @@ class CommandConfiguration {
     @Bean
     @Lazy
     ClientCommands clientCommands(OAuthCallbacks callbacks, ServerConnections connections) {
-        return new ClientCommands(callbacks, connections::tokenOf);
+        return new ClientCommands(callbacks, connections::tokenOf, _ -> {
+        });
     }
 }

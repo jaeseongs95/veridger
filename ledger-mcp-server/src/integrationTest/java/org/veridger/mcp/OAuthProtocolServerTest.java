@@ -21,10 +21,10 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -54,6 +54,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @McpOAuthServerTest
+@RequiredArgsConstructor
 class OAuthProtocolServerTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
@@ -67,20 +68,11 @@ class OAuthProtocolServerTest {
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private JsonMapper json;
-
-    @Autowired
-    private OAuthConsentService consent;
-
-    @Autowired
-    private OAuthAdminService admin;
-
-    @Autowired
-    private BoundedStreamableServerTransportProvider transport;
-
-    @Autowired
-    private ApplicationContext context;
+    private final JsonMapper json;
+    private final OAuthConsentService consent;
+    private final OAuthAdminService admin;
+    private final BoundedStreamableServerTransportProvider transport;
+    private final ApplicationContext context;
 
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(15)).build();

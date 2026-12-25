@@ -158,7 +158,7 @@ class ConsolePresentersTest {
     @Test
     @DisplayName("the pending failure of a form is raised only when the form did not bind")
     void pendingFailure() {
-        FormErrors forms = new FormErrors(new ViolationTranslator());
+        FormErrors forms = new FormErrors(new ViolationTranslator(""));
         MapBindingResult clean = new MapBindingResult(new HashMap<>(), "form");
         MapBindingResult failed = new MapBindingResult(new HashMap<>(), "form");
         failed.rejectValue("code", "invalid");

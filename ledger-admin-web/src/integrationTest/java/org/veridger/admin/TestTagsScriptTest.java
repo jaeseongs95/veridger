@@ -4,17 +4,15 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
-import org.junit.jupiter.api.AutoClose;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -24,6 +22,7 @@ import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.DevToolsBrowser.Key;
 import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -38,6 +37,7 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("INT")
 @AdminServerTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class TestTagsScriptTest {
 
     private static final int MANY = 300;
@@ -62,24 +62,15 @@ class TestTagsScriptTest {
 
     @LocalServerPort
     private int port;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private TestTagRepository tags;
-    @Autowired
-    private JdbcClient jdbc;
+    private final Seeds seeds;
+    private final ProjectAttributeService attributes;
+    private final GrantService grants;
+    private final TestTagRepository tags;
+    private final JdbcClient jdbc;
 
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private final DevToolsBrowser chrome;
-
-    TestTagsScriptTest(@TempDir Path work) throws Exception {
-        chrome = DevToolsBrowser.start(work, 1280, 800);
-    }
+    /** The browser of the tests. */
+    @RegisterExtension
+    private final TestBrowser chrome = TestBrowser.ofPages(1280, 800);
 
     private Seeded testsProject() {
         Seeded project = seeds.project();
@@ -142,7 +133,7 @@ class TestTagsScriptTest {
     void theTagsAreKeptWithTheKeyboard() throws Exception {
         Seeded project = testsProject();
         String focused = "document.activeElement.id + '=' + document.activeElement.value";
-        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
             signIn(browser, "en-US");
             browser.open("http://127.0.0.1:" + port + "/tests?project=" + project.project());
 
@@ -212,7 +203,7 @@ class TestTagsScriptTest {
         seeds.milestone(project, "2026.12");
         String caseId = seeds.testCase(project, "MANUAL", "Case with a tag", "2026.12");
         tags.attach(List.of(new TestTagRepository.CaseTag(project.project(), caseId, "T250")));
-        try (DevToolsBrowser browser = chrome.page(width, 800)) {
+        try (DevToolsBrowser browser = chrome.get().page(width, 800)) {
             browser.setViewport(width, 800, mobile);
             signIn(browser, language);
             browser.open("http://127.0.0.1:" + port + "/tests/" + caseId);

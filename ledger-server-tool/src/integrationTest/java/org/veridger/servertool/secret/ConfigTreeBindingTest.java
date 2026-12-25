@@ -43,7 +43,7 @@ class ConfigTreeBindingTest {
     @DisplayName("SEC-015 a temporary file left behind by a crash is not visible to configtree as a property")
     void sec015_leftoverTemporaryFileIsNotAProperty() throws IOException {
         Path secrets = tmp.resolve("secrets");
-        new SecretStore(secrets, secrets.getParent(), new SystemProcessUser())
+        new SecretStore(secrets, secrets.getParent(), SystemProcessUser.create())
                 .store(new SecretName("ledger.mcp.bearer-token"), "bearer-VALUE-1".toCharArray());
         String leftover = PinnedDirectory.newTemporaryName();
         Files.writeString(secrets.resolve(leftover), "partial-VALUE-9");

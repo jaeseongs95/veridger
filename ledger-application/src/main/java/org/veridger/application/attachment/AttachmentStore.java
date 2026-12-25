@@ -37,8 +37,6 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 
 /**
  * The files of the bodies: the one implementation of storing, appending, finishing, reading, checking, quarantining and removing
@@ -64,8 +62,6 @@ import org.springframework.stereotype.Component;
  * writes a new file under a new storage key, and the other attachment commands read, move and delete files); a new process that
  * appends has to be given its own guard.
  */
-@Component
-@ConditionalOnAttachments
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public class AttachmentStore {
 
@@ -122,9 +118,10 @@ public class AttachmentStore {
     /** A folder of the product below the attachment directory ({@link #folder}): made on its first write, so it may not exist yet. */
     private final boolean productFolder;
 
-    @Autowired
-    public AttachmentStore(AttachmentProperties properties, PrivateFiles files, AttachmentKeys keys, SegmentCipher cipher) {
-        this(properties, files, keys, cipher, properties.directory(), true, false);
+    /** The store of the installation directory; {@link #at} and {@link #folder} give the stores of the other places. */
+    public static AttachmentStore create(AttachmentProperties properties, PrivateFiles files, AttachmentKeys keys,
+            SegmentCipher cipher) {
+        return new AttachmentStore(properties, files, keys, cipher, properties.directory(), true, false);
     }
 
     /** Rows without a selected directory use the installation directory. */

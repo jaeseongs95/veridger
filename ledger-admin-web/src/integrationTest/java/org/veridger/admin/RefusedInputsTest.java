@@ -8,9 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
@@ -35,20 +35,16 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class RefusedInputsTest {
 
     private static final String REQUIRED = "Enter a value.";
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private JdbcClient jdbc;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final GrantService grants;
+    private final ProjectAttributeService attributes;
+    private final JdbcClient jdbc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9767")
     @Test

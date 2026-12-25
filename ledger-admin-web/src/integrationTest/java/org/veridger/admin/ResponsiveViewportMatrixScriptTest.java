@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
@@ -26,16 +25,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.function.ThrowingConsumer;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -46,6 +44,7 @@ import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantPresetService;
 import org.veridger.application.admin.GrantPresetService.CreateCommand;
@@ -108,6 +107,7 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("INT")
 @AdminServerTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class ResponsiveViewportMatrixScriptTest {
 
     /** The pages of the browser on which checks run at the same time ({@link #sideBySide}). */
@@ -624,80 +624,53 @@ class ResponsiveViewportMatrixScriptTest {
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private AdrService adrs;
+    private final AdrService adrs;
 
-    @Autowired
-    private RecordDeliverableService deliverables;
+    private final RecordDeliverableService deliverables;
 
-    @Autowired
-    private RecordVerificationService verifications;
+    private final RecordVerificationService verifications;
 
-    @Autowired
-    private OAuthAdminService oauthAdmin;
+    private final OAuthAdminService oauthAdmin;
 
-    @Autowired
-    private GrantService grants;
+    private final GrantService grants;
 
-    @Autowired
-    private GrantPresetService grantPresets;
+    private final GrantPresetService grantPresets;
 
-    @Autowired
-    private ProjectAttributeService attributes;
+    private final ProjectAttributeService attributes;
 
-    @Autowired
-    private TestSyncService testSync;
+    private final TestSyncService testSync;
 
-    @Autowired
-    private CiTokenService ciTokens;
+    private final CiTokenService ciTokens;
 
-    @Autowired
-    private OidcTrustService oidcTrusts;
+    private final OidcTrustService oidcTrusts;
 
-    @Autowired
-    private WorkRuleReadService workRulesRead;
+    private final WorkRuleReadService workRulesRead;
 
-    @Autowired
-    private WorkRuleDraftService workRuleDrafts;
+    private final WorkRuleDraftService workRuleDrafts;
 
-    @Autowired
-    private WorkRulePublishService workRulePublish;
+    private final WorkRulePublishService workRulePublish;
 
-    @Autowired
-    private WorkRuleSetService workRuleSets;
+    private final WorkRuleSetService workRuleSets;
 
-    @Autowired
-    private WorkRuleWriteService workRuleWrites;
+    private final WorkRuleWriteService workRuleWrites;
 
-    @Autowired
-    private LinkService links;
+    private final LinkService links;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
-    @Autowired
-    private Clock clock;
+    private final Clock clock;
 
-    /** The one browser of the English pages; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private final DevToolsBrowser chrome;
-
-    /** The folder of the profiles of the browsers. */
-    private final Path work;
+    /** The browser of the English pages. */
+    @RegisterExtension
+    private final TestBrowser chrome = TestBrowser.ofPages(1440, 900);
 
     /** The one browser of the Korean pages, from the first of them on ({@link #koreanPage}). */
     private @Nullable DevToolsBrowser korean;
 
     /** The records of {@link #allScreens}, from the first test that opens them on. */
     private @Nullable SeededData screenData;
-
-    ResponsiveViewportMatrixScriptTest(@TempDir Path work) throws Exception {
-        this.work = work;
-        chrome = DevToolsBrowser.start(work, 1440, 900);
-    }
 
     @AfterAll
     void closeTheKoreanBrowser() throws Exception {
@@ -714,7 +687,7 @@ class ResponsiveViewportMatrixScriptTest {
         String locale = "ko-KR";
         String acceptLanguage = "ko-KR,ko;q=0.9,en;q=0.5";
         if (korean == null) {
-            korean = DevToolsBrowser.start(work.resolve("ko"), 1440, 900, locale, acceptLanguage);
+            korean = DevToolsBrowser.start(chrome.folder().resolve("ko"), 1440, 900, locale, acceptLanguage);
         }
         DevToolsBrowser page = korean.page(1440, 900);
         page.setLanguage(locale, acceptLanguage);
@@ -733,7 +706,7 @@ class ResponsiveViewportMatrixScriptTest {
     @Test
     @DisplayName("the sign-in page passes the fourteen-viewport checks for a visitor who is not signed in")
     void theSignInPagePassesTheViewportMatrix() throws Exception {
-        try (DevToolsBrowser browser = chrome.page(1440, 900)) {
+        try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             String base = "http://127.0.0.1:" + port;
             assertAll(step(browser, "/login", () -> auditScreen(browser, base, "/login", false, false)),
                     step(browser, "/login with its folds open", () -> verifyExpandedDetailsNoClipping(browser, base, List.of("/login"))));
@@ -748,7 +721,7 @@ class ResponsiveViewportMatrixScriptTest {
         String base = "http://127.0.0.1:" + port;
         String project = data.project().project();
 
-        try (DevToolsBrowser browser = chrome.page(1440, 900)) {
+        try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             signInAsOwner(browser, base);
 
             // Every step opens its own pages, so one run tells what is wrong in all of them.
@@ -817,7 +790,7 @@ class ResponsiveViewportMatrixScriptTest {
             // 2. The 404 error page across all viewports (the log entry of its 404 answer is expected)
             audits.add(page -> refusedStep(page, "error page",
                     () -> auditScreen(page, base, "/no-such-admin-page", false, false)).execute());
-            List<Executable> steps = new ArrayList<>(sideBySide(() -> chrome.page(1440, 900), base, audits));
+            List<Executable> steps = new ArrayList<>(sideBySide(() -> chrome.get().page(1440, 900), base, audits));
 
             // 2b. Live DOM invariants on /oauth (Step-Up), /projects (EN attributes), and /codes (impact confirm)
             steps.add(step(browser, "live DOM controls", () -> verifyLiveDomControlsOnOAuthProjectsAndCodes(browser, base)));
@@ -882,7 +855,7 @@ class ResponsiveViewportMatrixScriptTest {
             last.add(page -> step(page, "rendered contrast", () -> verifyRenderedContrastLightAndDark(page, base, data)).execute());
             pagesWithDetails(data).forEach(path -> last.add(page -> step(page, "expanded details of " + path,
                     () -> verifyExpandedDetailsNoClipping(page, base, List.of(path))).execute()));
-            steps.add(() -> assertAll("side by side", sideBySide(() -> chrome.page(1440, 900), base, last)));
+            steps.add(() -> assertAll("side by side", sideBySide(() -> chrome.get().page(1440, 900), base, last)));
 
             assertAll("admin screens", steps);
         }
@@ -953,7 +926,7 @@ class ResponsiveViewportMatrixScriptTest {
         Seeded project = seedProjectOfRealisticSize();
         String base = "http://127.0.0.1:" + port;
         String query = "?project=" + project.project();
-        List<Executable> lists = new ArrayList<>(sideBySide(() -> chrome.page(1440, 900), base,
+        List<Executable> lists = new ArrayList<>(sideBySide(() -> chrome.get().page(1440, 900), base,
                 Stream.of(PHONE, LAPTOP, new Viewport("1920x930", 1920, 930, false),
                         new Viewport("640x400 (200% zoom)", 640, 400, false)).<ThrowingConsumer<DevToolsBrowser>>map(
                                 viewport -> page -> auditFullLists(page, base, query, viewport)).toList()));
@@ -1049,7 +1022,7 @@ class ResponsiveViewportMatrixScriptTest {
         String base = "http://127.0.0.1:" + port;
         String withoutTest = base + "/tests?project=" + project.project() + "&withoutTest=true";
 
-        try (DevToolsBrowser browser = chrome.page(1440, 900)) {
+        try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             signInAsOwner(browser, base);
             browser.open(base + "/tests/new?project=" + project.project());
             waitForPage(browser, () -> browser.evaluate("""

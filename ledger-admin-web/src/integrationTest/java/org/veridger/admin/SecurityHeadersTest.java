@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -18,7 +19,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.ProbeController;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -29,6 +29,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** ADM-001, ADM-002, ADM-036: the security headers on every class of response, and what a server error shows. */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class SecurityHeadersTest {
 
     /** The security headers of every response; the policy allows no inline script, no inline style and no eval. */
@@ -61,8 +62,7 @@ class SecurityHeadersTest {
                 new Response("5xx", b -> b.get("/probe/fail").accept(MediaType.APPLICATION_JSON), true));
     }
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7875")
     @ParameterizedTest

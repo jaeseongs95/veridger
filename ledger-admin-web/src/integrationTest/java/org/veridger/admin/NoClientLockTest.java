@@ -8,13 +8,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.EnrolmentCodes;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -30,17 +30,16 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class NoClientLockTest {
 
     private static final String WRONG = "wrong-wrong-wrong-wrong";
     private static final String WRONG_CODE = "AAAA-AAAA-AAAA-AAAA-AAAA";
     private static final int MANY = 20;
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private EnrolmentCodes enrolmentCodes;
+    private final EnrolmentCodes enrolmentCodes;
 
     private ResultActions bearer(Browser browser, String token) throws Exception {
         return browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)

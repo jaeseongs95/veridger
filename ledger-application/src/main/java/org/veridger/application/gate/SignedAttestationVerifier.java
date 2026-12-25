@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -25,8 +24,6 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.model.HostKey;
 import org.veridger.domain.value.AuthorId;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 
 /**
  * The Ed25519 check of the host attestation. The checks run in a fixed order and the first one that fails is the
@@ -41,9 +38,8 @@ import org.springframework.stereotype.Component;
  * {@link Clock}. The grants of the author come after all of it ({@link WriteGate}): a signature proves the host, and what
  * the session may do is decided by its grants.
  */
-@Component
 @Slf4j
-@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@RequiredArgsConstructor
 public class SignedAttestationVerifier implements AttestationVerifier {
 
     private final HostKeyStateRepository keys;
@@ -51,7 +47,7 @@ public class SignedAttestationVerifier implements AttestationVerifier {
     private final AttestationProperties properties;
     private final Clock clock;
     /**
-     * The public key of an Ed25519 key pair that is generated when the verifier is made (JDK {@code KeyPairGenerator},
+     * The public key of an Ed25519 key pair that is generated for the verifier ({@link #newDummyKey}, JDK {@code KeyPairGenerator},
      * <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/KeyPairGenerator.html">Javadoc</a>) and whose private
      * key is dropped at once, so nobody can sign for it. It is a real curve point, so a check against it costs what a
      * check against a registered key costs. A token whose key id is not live is checked against it ({@link #requireProven});
@@ -59,12 +55,8 @@ public class SignedAttestationVerifier implements AttestationVerifier {
      */
     private final String dummyPublicKey;
 
-    @Autowired
-    public SignedAttestationVerifier(HostKeyStateRepository keys, AttestationProperties properties, Clock clock) {
-        this(keys, properties, clock, newDummyKey());
-    }
-
-    private static String newDummyKey() {
+    /** The public key of a new Ed25519 key pair whose private key is not kept. */
+    public static String newDummyKey() {
         try {
             // the private key of the pair is not kept: only its public half is needed, and nobody can sign for it
             return PublicKeys.encode(KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic());

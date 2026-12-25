@@ -16,9 +16,9 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -49,23 +49,20 @@ import org.veridger.domain.value.Sha256;
  */
 @VeridgerKind("INT")
 @FullAdminTest
+@RequiredArgsConstructor
 class OAuthAdminWebFlowTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
     private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private OAuthAdminService oauthAdmin;
+    private final OAuthAdminService oauthAdmin;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7778")
     @Test

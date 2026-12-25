@@ -18,9 +18,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -52,6 +52,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @McpOAuthServerTest
+@RequiredArgsConstructor
 class OAuthRuntimeStateMcpTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
@@ -63,20 +64,11 @@ class OAuthRuntimeStateMcpTest {
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private OAuthSettingService settings;
-
-    @Autowired
-    private OAuthEndpointPolicy endpointPolicy;
-
-    @Autowired
-    private OAuthAdminService admin;
-
-    @Autowired
-    private OAuthConsentService consent;
-
-    @Autowired
-    private JsonMapper json;
+    private final OAuthSettingService settings;
+    private final OAuthEndpointPolicy endpointPolicy;
+    private final OAuthAdminService admin;
+    private final OAuthConsentService consent;
+    private final JsonMapper json;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0568")
     @Test

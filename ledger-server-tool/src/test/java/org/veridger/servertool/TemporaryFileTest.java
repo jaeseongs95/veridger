@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
@@ -33,19 +34,18 @@ class TemporaryFileTest {
         }
         assertThat(kept).exists();
 
-        Path failed = Files.createTempFile(temp, "failed-", ".tmp");
+        // a folder that holds a file stands in for a file that cannot be deleted
+        Path failed = Files.createDirectory(temp.resolve("failed.tmp"));
+        Path held = Files.createFile(failed.resolve("held"));
         IOException primary = new IOException("primary write failure");
-        IOException cleanup = new IOException("cleanup delete failure");
         assertThatThrownBy(() -> {
-            try (TemporaryFile guard = new TemporaryFile(failed, p -> {
-                Files.deleteIfExists(p);
-                throw cleanup;
-            })) {
+            try (TemporaryFile guard = new TemporaryFile(failed)) {
                 assertThat(guard.path()).isEqualTo(failed);
                 throw primary;
             }
         }).isSameAs(primary)
-                .satisfies(thrown -> assertThat(thrown.getSuppressed()).containsExactly(cleanup));
-        assertThat(failed).doesNotExist();
+                .satisfies(thrown -> assertThat(thrown.getSuppressed()).singleElement()
+                        .isInstanceOf(DirectoryNotEmptyException.class));
+        assertThat(held).exists();
     }
 }

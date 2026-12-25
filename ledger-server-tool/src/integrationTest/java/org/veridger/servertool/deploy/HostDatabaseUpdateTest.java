@@ -223,7 +223,7 @@ class HostDatabaseUpdateTest {
         var accounts = new SystemHostAccounts();
         Set<UserPrincipal> allowed = Set.of(accounts.wellKnown(path.getFileSystem(), WellKnownAccount.SYSTEM),
                 accounts.wellKnown(path.getFileSystem(), WellKnownAccount.ADMINISTRATORS),
-                new SystemProcessUser().current(path.getFileSystem()));
+                SystemProcessUser.create().current(path.getFileSystem()));
         assertThat(AclAccess.read(path)).as(path.toString()).isNotEmpty().allSatisfy(entry -> {
             if (entry.type() == AclEntryType.ALLOW) {
                 assertThat(allowed).as(path + " allows " + entry.principal().getName()).contains(entry.principal());

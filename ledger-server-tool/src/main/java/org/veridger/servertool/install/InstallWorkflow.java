@@ -57,10 +57,6 @@ final class InstallWorkflow {
     private final BackupFactory backupFactory;
     private final VersionReader versionReader;
 
-    InstallWorkflow(InstallPlatform platform, InstallStepRunner steps, CliOutput output) {
-        this(platform, steps, output, InstallBackup::capture, InstallFiles::readManifestVersion);
-    }
-
     InstallWorkflow(InstallPlatform platform, InstallStepRunner steps, CliOutput output,
             BackupFactory backupFactory, VersionReader versionReader) {
         this.platform = Objects.requireNonNull(platform, "platform");

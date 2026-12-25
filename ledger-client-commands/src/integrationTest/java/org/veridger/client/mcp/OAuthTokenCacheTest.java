@@ -66,7 +66,7 @@ class OAuthTokenCacheTest {
 
     private OAuthTokenCache cache(UnaryOperator<FileProtection> protectionOf) {
         return new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome, directory, WellKnownAccounts.host(),
-                protectionOf);
+                protectionOf, OAuthTokenCache.LOCK_WAIT);
     }
 
     /** A cache of a file system with POSIX permissions, as far as the cache can tell: no entries of its own, the owner judged. */
@@ -318,7 +318,7 @@ class OAuthTokenCacheTest {
     void aHomeThatIsNotTheAccountsIsRefused() throws IOException {
         UserPrincipal stranger = () -> "stranger";
         OAuthTokenCache another = new OAuthTokenCache(JsonMapper.builder().build(), _ -> stranger, directory,
-                WellKnownAccounts.host(), _ -> new FileProtection.Unprotected());
+                WellKnownAccounts.host(), _ -> new FileProtection.Unprotected(), OAuthTokenCache.LOCK_WAIT);
         assertThatThrownBy(() -> lockExpectingFailure(another)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unsafe");
         assertThat(home.resolve(".veridger")).doesNotExist();
@@ -326,7 +326,7 @@ class OAuthTokenCacheTest {
         Path fileHome = Files.createFile(root.resolve("file-home"));
         OAuthTokenCache notADirectory = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome,
                 fileHome.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(),
-                _ -> new FileProtection.Unprotected());
+                _ -> new FileProtection.Unprotected(), OAuthTokenCache.LOCK_WAIT);
         assertThatThrownBy(() -> lockExpectingFailure(notADirectory)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unsafe");
     }
@@ -338,9 +338,9 @@ class OAuthTokenCacheTest {
         Path top = root.getRoot();
         UserPrincipal owner = Files.getOwner(home);
         OAuthTokenCache plain = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome, top, WellKnownAccounts.host(),
-                _ -> new FileProtection.Unprotected());
+                _ -> new FileProtection.Unprotected(), OAuthTokenCache.LOCK_WAIT);
         OAuthTokenCache acl = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome, top.resolve("oauth"),
-                WellKnownAccounts.host(), _ -> new FileProtection.Acl(owner));
+                WellKnownAccounts.host(), _ -> new FileProtection.Acl(owner), OAuthTokenCache.LOCK_WAIT);
 
         assertThatThrownBy(() -> lockExpectingFailure(plain)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unavailable");
@@ -468,7 +468,7 @@ class OAuthTokenCacheTest {
 
         Path fileAsHome = Files.createFile(root.resolve("file-home"));
         OAuthTokenCache homeIsAFile = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome,
-                fileAsHome.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(), acl);
+                fileAsHome.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(), acl, OAuthTokenCache.LOCK_WAIT);
         assertThatThrownBy(() -> lockExpectingFailure(homeIsAFile)).isInstanceOf(IOException.class)
                 .hasMessageContaining("link or not a directory");
 
@@ -476,7 +476,8 @@ class OAuthTokenCacheTest {
         WellKnownAccounts nobody = account -> "NOBODY\\" + account.name();
         Path otherHome = Files.createDirectories(root.resolve("other-home"));
         OAuthTokenCache foreignOwner = new OAuthTokenCache(JsonMapper.builder().build(), ignored -> stranger,
-                otherHome.resolve(".veridger").resolve("oauth"), nobody, _ -> new FileProtection.Acl(stranger));
+                otherHome.resolve(".veridger").resolve("oauth"), nobody, _ -> new FileProtection.Acl(stranger),
+                OAuthTokenCache.LOCK_WAIT);
         assertThatThrownBy(() -> lockExpectingFailure(foreignOwner)).isInstanceOf(IOException.class)
                 .hasMessageContaining("owned by another account");
     }

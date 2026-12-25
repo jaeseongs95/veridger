@@ -2,6 +2,7 @@
 
 package org.veridger.testing;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
@@ -11,15 +12,18 @@ import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
+import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import java.time.Clock;
 import java.util.Date;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -165,6 +169,22 @@ public final class ArchitectureRules {
     public static ArchRule noVirtualThreads() {
         return noClasses().should().callMethodWhere(DescribedPredicate.describe("starts virtual threads",
                 (JavaMethodCall call) -> VIRTUAL_THREADS.contains(call.getTarget().getName())));
+    }
+
+    private static final String COMPONENT = "org.springframework.stereotype.Component";
+    private static final String BEAN = "org.springframework.context.annotation.Bean";
+
+    /**
+     * A bean has one constructor, whether its class is a component or a {@code @Bean} method makes it: the container builds it in one
+     * way only, and a second constructor would be there for the tests alone.
+     */
+    public static ArchRule beansHaveOneConstructor(JavaClasses all) {
+        Set<JavaClass> made = all.stream().flatMap(type -> type.getMethods().stream())
+                .filter(method -> method.isAnnotatedWith(BEAN)).map(JavaMethod::getRawReturnType).collect(Collectors.toSet());
+        return classes().that(DescribedPredicate.describe("are beans",
+                type -> type.isAnnotatedWith(COMPONENT) || type.isMetaAnnotatedWith(COMPONENT) || made.contains(type)))
+                .should(ArchCondition.from(DescribedPredicate.describe("have one constructor at most",
+                        type -> type.getConstructors().size() <= 1)));
     }
 
     private static final Set<String> VIRTUAL_THREADS = Set.of("ofVirtual", "startVirtualThread", "newVirtualThreadPerTaskExecutor",

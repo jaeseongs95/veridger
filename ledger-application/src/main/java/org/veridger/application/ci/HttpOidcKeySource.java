@@ -52,8 +52,6 @@ import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.ssl.SSLContexts;
 import org.apache.hc.core5.util.Timeout;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.domain.error.InfrastructureException;
@@ -72,7 +70,6 @@ import org.veridger.domain.error.TrustException;
  *   <li>Caches keys for at most 1 hour with a bounded cache and rate-limited {@code kid}-miss refreshes.</li>
  * </ul>
  */
-@Component
 @Slf4j
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class HttpOidcKeySource implements OidcKeySource {
@@ -122,11 +119,6 @@ public class HttpOidcKeySource implements OidcKeySource {
      * answer. The last call to leave removes the lock, whether the fetch succeeded or not.
      */
     private final Map<CacheKey, FetchLock> fetchLocks = new ConcurrentHashMap<>();
-
-    @Autowired
-    public HttpOidcKeySource(OidcTrustRepository trusts, LedgerJson json, Clock clock) {
-        this(trusts, json, clock, defaultTransport(), InetAddress::getAllByName);
-    }
 
     @Override
     public List<VerificationKey> resolveKeys(@Nullable String issuer, @Nullable String kid, boolean allowPrivateJwks) {

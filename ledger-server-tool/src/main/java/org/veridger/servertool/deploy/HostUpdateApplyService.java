@@ -123,7 +123,7 @@ public final class HostUpdateApplyService {
         try (ReleaseDownloader downloader = ReleaseDownloader.defaultDownloader();
                 SystemHostUpdateHealthProbe healthProbe = SystemHostUpdateHealthProbe.defaultProbe()) {
             HostUpdateServiceControl serviceControl = new SystemHostUpdateServiceControl(
-                    new SystemHostCommands(), options.lib());
+                    new SystemHostCommands(), options.lib(), SystemHostUpdateServiceControl.DEFAULT_SYSTEMCTL_PATHS);
             HostUpdateApplyService service = new HostUpdateApplyService(
                     downloader,
                     new ChecksumVerifier(),

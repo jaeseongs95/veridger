@@ -123,7 +123,7 @@ class HostUpdateApplyOptionsTest {
     }
 
     private static void assertApplyRefuses(String name, String mcpPort, String adminPort, String repo, String ceiling) {
-        HostUpdateCommand command = new HostUpdateCommand(new RecordingOutput());
+        HostUpdateCommand command = HostUpdateCommand.create(new RecordingOutput());
         DefaultApplicationArguments arguments = new DefaultApplicationArguments("--name=" + name, "--lib=lib", "--etc=etc",
                 "--mcp-port=" + mcpPort, "--admin-port=" + adminPort, "--repo=" + repo, "--health-ceiling=" + ceiling);
 

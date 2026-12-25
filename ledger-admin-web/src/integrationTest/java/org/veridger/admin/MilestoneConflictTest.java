@@ -7,11 +7,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -32,18 +32,14 @@ import org.veridger.domain.rule.MilestoneStatus;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class MilestoneConflictTest {
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private MilestoneService milestones;
-    @Autowired
-    private MilestoneRepository rows;
-    @Autowired
-    private OwnerAuditRepository audits;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final MilestoneService milestones;
+    private final MilestoneRepository rows;
+    private final OwnerAuditRepository audits;
 
     /** A milestone that a page showed with version 0 and that another window has changed since. */
     private String changedMeanwhile(Seeded project) {
@@ -53,12 +49,12 @@ class MilestoneConflictTest {
         return id;
     }
 
-    /** A form of the list or of the page of the milestone. */
-    private static MultiValueMap<String, String> form(Seeded project, String id, String version, String... fields) {
+    /** A form of the list or of the page of the milestone, opened when the milestone was new. */
+    private static MultiValueMap<String, String> form(Seeded project, String id, String... fields) {
         MultiValueMap<String, String> form = Form.of(fields);
         form.add("project", project.project());
         form.add("milestoneId", id);
-        form.add("version", version);
+        form.add("version", "0");
         form.add("tab", "ACTIVE");
         form.add("kind", "issue");
         return form;
@@ -83,7 +79,7 @@ class MilestoneConflictTest {
         int audited = audits.findBySubjectOrderById(project.project()).size();
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf(page(project));
-        MultiValueMap<String, String> form = form(project, id, "0", "name", "Autumn", "description", "typed in the old window");
+        MultiValueMap<String, String> form = form(project, id, "name", "Autumn", "description", "typed in the old window");
 
         String refused = browser.perform(browser.form(action, form, csrf)).andExpect(status().isConflict())
                 .andReturn().getResponse().getContentAsString();
@@ -110,7 +106,7 @@ class MilestoneConflictTest {
         Seeded project = seeds.project();
         String id = changedMeanwhile(project);
 
-        refusedThenSaved(project, id, action, form(project, id, "0", "status", "CLOSED", "force", "true"), "version");
+        refusedThenSaved(project, id, action, form(project, id, "status", "CLOSED", "force", "true"), "version");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10109")

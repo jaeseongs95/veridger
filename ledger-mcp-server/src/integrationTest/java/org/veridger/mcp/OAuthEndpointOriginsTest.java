@@ -5,9 +5,9 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -26,6 +26,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
  */
 @VeridgerKind("INT")
 @McpOAuthServerTest
+@RequiredArgsConstructor
 class OAuthEndpointOriginsTest {
 
     private static final String OTHER_ORIGIN = "https://other.example";
@@ -37,8 +38,7 @@ class OAuthEndpointOriginsTest {
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private OAuthAdminService admin;
+    private final OAuthAdminService admin;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0896")
     @Test

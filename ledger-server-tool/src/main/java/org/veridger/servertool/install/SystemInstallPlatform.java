@@ -94,10 +94,6 @@ final class SystemInstallPlatform implements InstallPlatform {
     private final @Nullable Path windowsSystemDirectory;
     private final List<Path> linuxSystemDirs;
 
-    SystemInstallPlatform(Kind kind, HostCommands commands) {
-        this(kind, commands, null, LINUX_SYSTEM_DIRS);
-    }
-
     /** @param windowsSystemDirectory the folder of the Windows system tools; null when it is not known or not needed */
     SystemInstallPlatform(Kind kind, HostCommands commands, @Nullable Path windowsSystemDirectory,
             List<Path> linuxSystemDirs) {

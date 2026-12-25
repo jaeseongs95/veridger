@@ -8,10 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -38,24 +38,20 @@ import org.veridger.domain.value.AdrId;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class AdrPagesTest {
 
     private static final String REASON = "the owner decided this at the console";
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private AdrService adrs;
+    private final AdrService adrs;
 
-    @Autowired
-    private AdrRepository rows;
+    private final AdrRepository rows;
 
-    @Autowired
-    private HistoryRepository history;
+    private final HistoryRepository history;
 
     private String adr(Seeded project, String title, @Nullable String status, @Nullable List<String> supersedes,
             String context) {

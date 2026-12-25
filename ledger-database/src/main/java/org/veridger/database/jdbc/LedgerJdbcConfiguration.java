@@ -20,15 +20,22 @@ import org.springframework.data.jdbc.repository.config.EnableJdbcAuditing;
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories;
 import org.springframework.data.relational.RelationalManagedTypes;
 import org.springframework.data.relational.core.mapping.NamingStrategy;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.annotation.RollbackOn;
 import org.veridger.database.validation.LedgerValidationConfiguration;
 
 /**
  * Spring Data JDBC for the ledger: unquoted lower-case identifiers, as in the schema files, the
  * converters of {@link LedgerConverters}, and auditing of {@code created_by} from the actor of the request.
+ *
+ * <p>A transaction rolls back for every exception that leaves it. By default Spring commits when it is a checked one, which would
+ * keep the half of a write that was done before the failure. Said here once for every {@code @Transactional} of the programs; the
+ * proxies are those that Spring Boot would make.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableJdbcRepositories(basePackageClasses = IssueRepository.class)
 @EnableJdbcAuditing(auditorAwareRef = "ledgerAuditorAware")
+@EnableTransactionManagement(proxyTargetClass = true, rollbackOn = RollbackOn.ALL_EXCEPTIONS)
 @ComponentScan(basePackageClasses = IssueRepository.class)
 @Import(LedgerValidationConfiguration.class)
 public class LedgerJdbcConfiguration extends AbstractJdbcConfiguration {

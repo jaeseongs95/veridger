@@ -18,6 +18,7 @@ import java.util.ResourceBundle;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,6 @@ import org.veridger.mcp.tool.ToolAdapter;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.aop.support.AopUtils;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -39,10 +39,13 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@RequiredArgsConstructor
 class CatalogTextsTest {
 
     private static final List<String> KEY_PREFIXES = List.of("tool.", "param.", "field.");
     private static final Pattern TOOL_REFERENCE = Pattern.compile("\\b(?:ledger|artifact)_[a-z][a-z0-9_]*");
+
+    private final List<ToolAdapter> adapters;
 
     private static List<String> descriptionsOf(SchemaView schema) {
         return schema.nodes().map(SchemaView::description).filter(Objects::nonNull).toList();
@@ -97,7 +100,7 @@ class CatalogTextsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0734")
     @Test
     @DisplayName("1.5/MCW-017 texts: every message key that an adapter names exists in both messages/mcp.properties and messages/mcp_ko.properties")
-    void everyKeyOfTheAdaptersExists(@Autowired List<ToolAdapter> adapters) throws IOException {
+    void everyKeyOfTheAdaptersExists() throws IOException {
         ResourceBundle english = messages("/messages/mcp.properties");
         ResourceBundle korean = messages("/messages/mcp_ko.properties");
         List<String> used = adapters.stream().flatMap(CatalogTextsTest::keysOf).distinct().toList();

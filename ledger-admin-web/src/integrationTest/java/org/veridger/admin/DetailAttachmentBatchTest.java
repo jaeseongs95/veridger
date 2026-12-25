@@ -13,10 +13,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -37,26 +37,21 @@ import org.veridger.database.repository.AttachmentFileRepository;
  */
 @VeridgerKind("INT")
 @AdminServerTest
+@RequiredArgsConstructor
 class DetailAttachmentBatchTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private AttachmentStore store;
+    private final AttachmentStore store;
 
-    @Autowired
-    private RecordDeliverableService deliverables;
+    private final RecordDeliverableService deliverables;
 
-    @Autowired
-    private RecordCaseService cases;
+    private final RecordCaseService cases;
 
     /** The spy of the context ({@link AdminServerTest}), which counts what it is asked. */
-    @Autowired
-    private AttachmentFileRepository fileRepository;
+    private final AttachmentFileRepository fileRepository;
 
     @BeforeEach
     void prepareStore() {

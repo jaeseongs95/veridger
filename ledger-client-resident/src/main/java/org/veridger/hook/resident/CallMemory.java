@@ -25,8 +25,11 @@ final class CallMemory {
     private final Semaphore shares;
     @Getter(AccessLevel.PACKAGE)
     private final int total;
+    private final Duration wait;
 
-    CallMemory(long heapBytes) {
+    /** @param wait how long a call waits for its share while other calls hold the budget */
+    CallMemory(long heapBytes, Duration wait) {
+        this.wait = wait;
         // a heap of more mebibytes than an int counts would overflow the count of shares
         this.total = Math.clamp(heapBytes / 4 * 3 / UNIT, 1, Integer.MAX_VALUE);
         this.shares = new Semaphore(total, true);
@@ -38,8 +41,8 @@ final class CallMemory {
         return Math.clamp(needed, 1, total);
     }
 
-    /** Takes {@code share}, waiting at most {@code wait} for the calls that hold the budget; false when it stays taken. */
-    boolean enter(int share, Duration wait) throws InterruptedException {
+    /** Takes {@code share}, waiting for the calls that hold the budget; false when it stays taken. */
+    boolean enter(int share) throws InterruptedException {
         return shares.tryAcquire(share, wait.toNanos(), TimeUnit.NANOSECONDS);
     }
 

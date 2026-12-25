@@ -12,9 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
@@ -31,21 +31,18 @@ import org.veridger.domain.model.SessionGrant;
 /** The session grants of the JSON API: listing, granting and revoking, each with the result of its command. */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class GrantsApiTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private GrantService grants;
+    private final GrantService grants;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
     private static String newAuthor() {
         return "agent:grants-api-" + SEQUENCE.incrementAndGet();

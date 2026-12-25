@@ -25,14 +25,14 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.files.PrivateTemp;
@@ -63,12 +63,12 @@ import org.veridger.testformat.TestRecord.TestLine;
  * <p>{@code tests-migrate} runs the scripts beside the discoverers in the same way, which read what Veridger 17 wrote in the
  * sources.
  */
-@Component
 @Slf4j
+@RequiredArgsConstructor
 final class LanguageDiscovery {
     private static final String RESOURCES = "/org/veridger/client/tests/discover/";
-    /** How long the discoverer of one language may run over all its files. */
-    private static final Duration RUN_TIME = Duration.ofMinutes(5);
+    /** How long the product lets the discoverer of one language run over all its files. */
+    static final Duration RUN_TIME = Duration.ofMinutes(5);
     private static final Duration PROBE_TIME = Duration.ofSeconds(20);
     private static final int MAX_ERROR_CHARS = 500;
     /**
@@ -99,6 +99,7 @@ final class LanguageDiscovery {
         private final List<String> libraries;
         private final String discoverer;
         private final String migrationReader;
+        @Getter
         private final List<List<String>> commands;
         private final List<String> runtimeOptions;
         private final List<String> probe;
@@ -116,23 +117,10 @@ final class LanguageDiscovery {
 
     private static final Pattern PATH_SPLIT = Pattern.compile(Pattern.quote(File.pathSeparator));
 
+    /** How long the discoverer of one language may run over all its files. */
     private final Duration runTime;
-    private final Map<Tool, List<List<String>>> commands;
-
-    @Autowired
-    LanguageDiscovery() {
-        this(RUN_TIME);
-    }
-
-    LanguageDiscovery(Duration runTime) {
-        this(runTime, Map.of());
-    }
-
-    /** {@code commands} replaces the commands that may run a tool (the tests name a runtime that is not there). */
-    LanguageDiscovery(Duration runTime, Map<Tool, List<List<String>>> commands) {
-        this.runTime = runTime;
-        this.commands = Map.copyOf(commands);
-    }
+    /** The commands that may run a tool, the first one that is there and recent enough. */
+    private final Function<Tool, List<List<String>>> commands;
 
     /** The tests of the sources of one language, or none and the text of the discoverer that names every problem. */
     record Discovery(List<TestLine> tests, @Nullable String refusal) {
@@ -229,7 +217,7 @@ final class LanguageDiscovery {
 
     /** The first command of {@code tool} that runs and is recent enough, or a refusal that names the ones tried. */
     private List<String> runtime(Tool tool, Path work, Map<String, String> variables) {
-        List<List<String>> candidates = commands.getOrDefault(tool, tool.commands);
+        List<List<String>> candidates = commands.apply(tool);
         for (List<String> candidate : candidates) {
             Optional<Path> program = found(candidate.getFirst(), variables);
             if (program.isEmpty()) {

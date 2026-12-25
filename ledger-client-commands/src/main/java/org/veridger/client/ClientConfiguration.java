@@ -24,6 +24,6 @@ class ClientConfiguration {
     /** The account of this process. */
     @Bean
     ProcessUser processUser() {
-        return new SystemProcessUser();
+        return SystemProcessUser.create();
     }
 }

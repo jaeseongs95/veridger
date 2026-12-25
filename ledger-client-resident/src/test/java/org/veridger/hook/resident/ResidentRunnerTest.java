@@ -35,7 +35,7 @@ class ResidentRunnerTest {
     /** A runner without a web server: the port that it publishes is one that nothing answers on. */
     private static ResidentRunner runner(HookExitCode exitCode) {
         return new ResidentRunner(new ResidentLife(ResidentSecret.random(), new ResidentAccountProperties(""), new ResidentProcess(),
-                new ServerConnections(new AgentPort()), new TrayNotice(text -> false)),
+                new ServerConnections(new AgentPort()), new TrayNotice(_ -> false)),
                 new MockEnvironment().withProperty("local.server.port", "1"), exitCode);
     }
 
@@ -88,7 +88,7 @@ class ResidentRunnerTest {
         }, "resident-runner-interrupt-test");
         worker.start();
         try {
-            AddressFile address = new AddressFile(state.addressFile());
+            AddressFile address = AddressFile.of(state.addressFile());
             Waits.untilOrFail("the resident address file", HANGS, () -> !worker.isAlive() || address.read().isPresent());
             assertThat(address.read()).as("the address of the running program").isPresent();
             worker.interrupt();

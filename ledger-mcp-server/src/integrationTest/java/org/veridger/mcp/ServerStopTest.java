@@ -8,12 +8,12 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import lombok.RequiredArgsConstructor;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.ai.mcp.annotation.McpTool;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
@@ -38,6 +38,7 @@ import org.veridger.mcp.tool.ToolAdapter;
 @TestPropertySource(properties = "ledger.test.context=server-stop")
 @DirtiesContext
 @ResourceLock(SharedResources.SERVER_START)
+@RequiredArgsConstructor
 class ServerStopTest {
 
     /** Shorter than the 30 seconds that Spring gives a graceful shutdown: a stop that waits for an open request misses it. */
@@ -61,14 +62,9 @@ class ServerStopTest {
         }
     }
 
-    @Autowired
-    private HeldTool held;
-
-    @Autowired
-    private BoundedStreamableServerTransportProvider transport;
-
-    @Autowired
-    private ConfigurableApplicationContext context;
+    private final HeldTool held;
+    private final BoundedStreamableServerTransportProvider transport;
+    private final ConfigurableApplicationContext context;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10091")
     @Test

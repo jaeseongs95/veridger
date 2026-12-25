@@ -19,23 +19,12 @@ import lombok.Getter;
  */
 public final class TemporaryFile implements AutoCloseable {
 
-    @FunctionalInterface
-    interface Deleter {
-        void deleteIfExists(Path path) throws IOException;
-    }
-
     @Getter
     private final Path path;
-    private final Deleter deleter;
     private boolean moved;
 
     public TemporaryFile(Path path) {
-        this(path, Files::deleteIfExists);
-    }
-
-    TemporaryFile(Path path, Deleter deleter) {
         this.path = Objects.requireNonNull(path, "path");
-        this.deleter = Objects.requireNonNull(deleter, "deleter");
     }
 
     /**
@@ -60,7 +49,7 @@ public final class TemporaryFile implements AutoCloseable {
     @Override
     public void close() throws IOException {
         if (!moved) {
-            deleter.deleteIfExists(path);
+            Files.deleteIfExists(path);
         }
     }
 }

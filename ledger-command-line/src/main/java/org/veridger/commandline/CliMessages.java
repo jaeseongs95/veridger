@@ -7,25 +7,17 @@ import java.util.Locale;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
-import org.springframework.stereotype.Component;
 
 /** Every user-visible text comes from the one MessageSource. */
-@Component
-@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class CliMessages {
 
     private final MessageSource messageSource;
     /** The language of the texts; none for the one of the process and its thread. */
     private final @Nullable Locale language;
-
-    @Autowired
-    public CliMessages(MessageSource messageSource) {
-        this(messageSource, null);
-    }
 
     /** The same messages in the language of another process. */
     public CliMessages in(Locale other) {
@@ -44,7 +36,7 @@ public class CliMessages {
         source.setBasenames(basenames.toArray(String[]::new));
         source.setDefaultEncoding("UTF-8");
         source.setFallbackToSystemLocale(false);
-        return new CliMessages(source);
+        return new CliMessages(source, null);
     }
 
     public String get(String key, String... arguments) {

@@ -48,7 +48,8 @@ public final class ChecksumVerifier {
      * The verifier of the signature with the pinned release key. It is made here and never injected, so that no other
      * {@link ReleaseSignatureVerifier} bean of the context can replace the pinned key, and no other key can be trusted.
      */
-    private final ReleaseSignatureVerifier signatures = new ReleaseSignatureVerifier();
+    private final ReleaseSignatureVerifier signatures =
+            new ReleaseSignatureVerifier(ReleaseSignatureVerifier.RELEASE_PUBLIC_KEY);
 
     /**
      * Verifies the signature {@code SHA256SUMS.sig} of the manifest; nothing of the manifest is read before this passes.

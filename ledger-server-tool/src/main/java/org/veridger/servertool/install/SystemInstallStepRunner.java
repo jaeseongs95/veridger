@@ -3,7 +3,6 @@
 package org.veridger.servertool.install;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -39,10 +38,7 @@ import org.veridger.servertool.deploy.HostCommands.CommandResult;
 import org.veridger.servertool.deploy.HostCommands.CommandSpec;
 import org.veridger.servertool.deploy.HostUpdateHealthProbe;
 import org.veridger.servertool.deploy.JvmPreset;
-import org.veridger.servertool.deploy.SystemHostUpdateHealthProbe;
-import org.veridger.servertool.secret.ConsoleSecretInput;
 import org.veridger.servertool.secret.SecretInput;
-import org.veridger.servertool.secret.StdinSecretInput;
 
 /**
  * Concrete {@link InstallStepRunner} executing the subcommands of the verified release jar
@@ -52,7 +48,7 @@ import org.veridger.servertool.secret.StdinSecretInput;
 final class SystemInstallStepRunner implements InstallStepRunner {
 
     private static final Duration COMMAND_TIMEOUT = Duration.ofMinutes(15);
-    private static final Duration DEFAULT_HEALTH_TIMEOUT = Duration.ofSeconds(60);
+    static final Duration DEFAULT_HEALTH_TIMEOUT = Duration.ofSeconds(60);
     private static final Duration HEALTH_POLL_INTERVAL = Duration.ofSeconds(1);
     private static final long MAX_OUTPUT_BYTES = 256 * 1024;
 
@@ -67,15 +63,6 @@ final class SystemInstallStepRunner implements InstallStepRunner {
     private final Supplier<HostUpdateHealthProbe> healthProbes;
     private final Clock clock;
     private final Duration healthTimeout;
-
-    SystemInstallStepRunner(HostCommands commands, SystemInstallPlatform platform,
-            Supplier<InputStream> standardInput) {
-        this(commands, platform,
-                stdin -> stdin ? new StdinSecretInput(standardInput.get()) : new ConsoleSecretInput(),
-                SystemHostUpdateHealthProbe::defaultProbe,
-                Clock.systemUTC(),
-                DEFAULT_HEALTH_TIMEOUT);
-    }
 
     SystemInstallStepRunner(HostCommands commands, SystemInstallPlatform platform,
             Function<Boolean, SecretInput> secretInputs, Supplier<HostUpdateHealthProbe> healthProbes,

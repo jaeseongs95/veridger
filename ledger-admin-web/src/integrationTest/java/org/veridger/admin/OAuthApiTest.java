@@ -17,12 +17,12 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -51,20 +51,16 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @FullAdminTest
+@RequiredArgsConstructor
 class OAuthApiTest {
 
     private static final YamlCeiling CEILING = new YamlCeiling(true, true, 100, OAuthSettingService.DEFAULT_PRUNE_RETENTION);
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private JdbcClient jdbc;
-    @Autowired
-    private Clock clock;
-    @Autowired
-    private OAuthAdminService oauth;
-    @Autowired
-    private OAuthSettingService settings;
+    private final MockMvc mvc;
+    private final JdbcClient jdbc;
+    private final Clock clock;
+    private final OAuthAdminService oauth;
+    private final OAuthSettingService settings;
 
     private Browser owner;
     private String csrf;

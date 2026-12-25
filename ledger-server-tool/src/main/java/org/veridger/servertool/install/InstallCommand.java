@@ -4,16 +4,15 @@ package org.veridger.servertool.install;
 
 import java.io.InputStream;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.core.env.PropertyResolver;
 import org.springframework.core.env.StandardEnvironment;
-import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
@@ -24,6 +23,9 @@ import org.veridger.commandline.UsageException;
 import org.veridger.servertool.ServerCommand;
 import org.veridger.servertool.deploy.HostCommands;
 import org.veridger.servertool.deploy.SystemHostCommands;
+import org.veridger.servertool.deploy.SystemHostUpdateHealthProbe;
+import org.veridger.servertool.secret.ConsoleSecretInput;
+import org.veridger.servertool.secret.StdinSecretInput;
 
 /**
  * {@code install --jars=<dir> --driver-jar=<file> --driver-class=<class> --owner-account=<account>
@@ -33,31 +35,25 @@ import org.veridger.servertool.deploy.SystemHostCommands;
  * broken host configuration files never block installation or upgrade recovery. All child process invocations are
  * delegated through {@link HostCommands} with sanitized environments and secret-free command lines.
  */
-@Component
 public final class InstallCommand implements Command {
 
     private final InstallOptions.DefaultsSource defaults;
     private final InstallPrompts prompts;
     private final Function<InstallPlatform.Kind, InstallWorkflow> workflowFactory;
 
-    /** The command that {@code main} runs without the application context, which has no bean to give. */
-    public InstallCommand(CliOutput output) {
-        this(output, new SystemHostCommands());
-    }
-
-    @Autowired
-    InstallCommand(CliOutput output, HostCommands commands) {
-        this(output, StandardInput::ofProcess, commands, InstallOptions.DefaultsSource.packaged(), new StandardEnvironment());
-    }
-
-    InstallCommand(CliOutput output, Supplier<InputStream> standardInput, HostCommands commands,
-            InstallOptions.DefaultsSource defaults, PropertyResolver environment) {
-        this(defaults,
-                InstallPrompts.interactive(output, standardInput),
+    /** The command on the tools, the standard input and the environment of this process. */
+    public static InstallCommand create(CliOutput output) {
+        HostCommands commands = new SystemHostCommands();
+        PropertyResolver environment = new StandardEnvironment();
+        Supplier<InputStream> standardInput = StandardInput::ofProcess;
+        return new InstallCommand(InstallOptions.DefaultsSource.packaged(), InstallPrompts.interactive(output, standardInput),
                 kind -> {
                     SystemInstallPlatform platform = SystemInstallPlatform.ofHost(kind, commands, environment);
-                    SystemInstallStepRunner steps = new SystemInstallStepRunner(commands, platform, standardInput);
-                    return new InstallWorkflow(platform, steps, output);
+                    SystemInstallStepRunner steps = new SystemInstallStepRunner(commands, platform,
+                            stdin -> stdin ? new StdinSecretInput(standardInput.get()) : new ConsoleSecretInput(),
+                            SystemHostUpdateHealthProbe::defaultProbe, Clock.systemUTC(),
+                            SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
+                    return new InstallWorkflow(platform, steps, output, InstallBackup::capture, InstallFiles::readManifestVersion);
                 });
     }
 

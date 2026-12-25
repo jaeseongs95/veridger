@@ -47,7 +47,7 @@ class AddressFileTest {
     @Test
     @DisplayName("the address written is the address read; the secret is a new 256-bit value for every start and the text of the address never shows it")
     void roundTripAndRedaction() throws IOException {
-        AddressFile file = new AddressFile(folder.resolve("address"));
+        AddressFile file = AddressFile.of(folder.resolve("address"));
         String secret = ResidentAddress.newSecret();
         ResidentAddress written = new ResidentAddress(5555, 4242, 1795307660377L, "1-100-200", secret);
         file.write(written, files());
@@ -66,7 +66,7 @@ class AddressFileTest {
     @Test
     @DisplayName("a file that is missing is no address; removeIfOwnedBy removes the file of this process only, never the one of a newer program")
     void missingAndOwnership() throws IOException {
-        AddressFile file = new AddressFile(folder.resolve("address"));
+        AddressFile file = AddressFile.of(folder.resolve("address"));
         assertThat(file.read()).isEmpty();
         file.removeIfOwnedBy(1);
 
@@ -95,7 +95,7 @@ class AddressFileTest {
     void aFileThatIsNotAnAddressIsStale(String content) throws IOException {
         Path path = folder.resolve("address");
         Files.writeString(path, content, StandardCharsets.UTF_8);
-        assertThat(new AddressFile(path).read()).isEmpty();
+        assertThat(AddressFile.of(path).read()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2389")
@@ -105,7 +105,7 @@ class AddressFileTest {
         String secret = ResidentAddress.newSecret();
         Path path = folder.resolve("address");
         Files.writeString(path, "port=81\nfuture=1\npid=2\nprocessStart=3\nbuild=b\nsecret=" + secret + "\n");
-        assertThat(new AddressFile(path).read()).contains(new ResidentAddress(81, 2, 3, "b", secret));
+        assertThat(AddressFile.of(path).read()).contains(new ResidentAddress(81, 2, 3, "b", secret));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2387")
@@ -115,7 +115,8 @@ class AddressFileTest {
         boolean refused = anOpenReaderBlocksReplacement();
         Path target = folder.resolve("address");
         FakeTicker ticker = new FakeTicker();
-        AddressFile file = new AddressFile(new StateFile(target, StateFile.MOVE_WAIT_LIMIT_MILLIS, StateFile::replace, ticker));
+        AddressFile file = new AddressFile(new StateFile(target, StateFile.MOVE_WAIT_LIMIT_MILLIS, StateFile::replace, ticker,
+                new StateFile.FileText()));
         OwnerOnlyFiles ownerFiles = files();
         file.write(new ResidentAddress(5000, 1000, 1L, "1-1-1", ResidentAddress.newSecret()), ownerFiles);
         CountDownLatch opened = new CountDownLatch(1);
@@ -198,13 +199,13 @@ class AddressFileTest {
                 throw new AccessDeniedException(temporary.toString(), to.toString(), "held by a reader");
             }
             StateFile.replace(temporary, to);
-        }));
+        }, Ticker.SYSTEM, new StateFile.FileText()));
         Files.writeString(target, "old");
 
         file.write(anAddress(5001), files());
 
         assertThat(refusals).as("the move was refused four times and then done").hasValue(-1);
-        assertThat(new AddressFile(target).read().orElseThrow().port()).isEqualTo(5001);
+        assertThat(AddressFile.of(target).read().orElseThrow().port()).isEqualTo(5001);
         assertOnlyTheAddressFileIsLeft(target);
     }
 
@@ -220,7 +221,7 @@ class AddressFileTest {
         AddressFile file = new AddressFile(new StateFile(target, 100, (temporary, to) -> {
             attempts.incrementAndGet();
             throw new AccessDeniedException(temporary.toString(), to.toString(), "held by a reader");
-        }, ticker));
+        }, ticker, new StateFile.FileText()));
         Files.writeString(target, "old");
 
         assertThatThrownBy(() -> file.write(anAddress(5002), files())).isInstanceOf(AccessDeniedException.class);
@@ -238,7 +239,7 @@ class AddressFileTest {
     @DisplayName("WCL-21: a read that Windows refuses for a moment, while the resident program moves a new file over the old one, is tried again after the waits of a replacement (5 and 10 ms on the clock of the test) and gives the address")
     void aReadRefusedForAMomentIsTriedAgain() throws IOException {
         Path target = folder.resolve("address");
-        new AddressFile(target).write(anAddress(5005), files());
+        AddressFile.of(target).write(anAddress(5005), files());
         AtomicInteger attempts = new AtomicInteger();
         FakeTicker ticker = new FakeTicker();
         List<Long> pauses = new ArrayList<>();
@@ -304,7 +305,7 @@ class AddressFileTest {
         AddressFile file = new AddressFile(new StateFile(target, StateFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
             attempts.incrementAndGet();
             throw new AccessDeniedException(temporary.toString(), to.toString(), "no right on the folder");
-        }));
+        }, Ticker.SYSTEM, new StateFile.FileText()));
 
         assertThatThrownBy(() -> file.write(anAddress(5003), files())).isInstanceOf(AccessDeniedException.class);
 
@@ -322,7 +323,7 @@ class AddressFileTest {
         AddressFile file = new AddressFile(new StateFile(target, StateFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
             Thread.currentThread().interrupt();
             throw new AccessDeniedException(temporary.toString(), to.toString(), "held by a reader");
-        }));
+        }, Ticker.SYSTEM, new StateFile.FileText()));
         Files.writeString(target, "old");
         try {
             assertThatThrownBy(() -> file.write(anAddress(5004), files())).isInstanceOf(AccessDeniedException.class)
@@ -340,7 +341,8 @@ class AddressFileTest {
     void aReaderThatHoldsTheFileBeyondTheLimitFailsTheWrite() throws Exception {
         assumeTrue(anOpenReaderBlocksReplacement(), "the file system lets a file be replaced while it is open");
         Path target = folder.resolve("address");
-        AddressFile file = new AddressFile(new StateFile(target, 150, StateFile::replace));
+        AddressFile file = new AddressFile(new StateFile(target, 150, StateFile::replace, Ticker.SYSTEM,
+                new StateFile.FileText()));
         OwnerOnlyFiles ownerFiles = files();
         file.write(anAddress(5005), ownerFiles);
         CountDownLatch opened = new CountDownLatch(1);

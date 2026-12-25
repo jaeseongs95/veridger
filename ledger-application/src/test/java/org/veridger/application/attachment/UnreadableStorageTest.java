@@ -52,7 +52,7 @@ class UnreadableStorageTest {
         faults = new FaultFileSystem(FileSystems.getDefault());
         AttachmentProperties properties = AttachmentSettings.properties(faults.wrap(fixture.properties().directory()),
                 fixture.properties().keyDirectory(), fixture.keyId());
-        store = new AttachmentStore(properties, fixture.files(), fixture.keys(), new SegmentCipher(new SecureRandom()));
+        store = AttachmentStore.create(properties, fixture.files(), fixture.keys(), new SegmentCipher(new SecureRandom()));
     }
 
     @AfterEach

@@ -44,7 +44,7 @@ final class Residents {
     static List<ResidentAddress> running(Path home) throws IOException {
         List<ResidentAddress> live = new ArrayList<>();
         for (Path state : stateFolders(home)) {
-            Optional<ResidentAddress> address = new AddressFile(state.resolve("address")).read();
+            Optional<ResidentAddress> address = AddressFile.of(state.resolve("address")).read();
             if (address.isPresent() && PROCESSES.isLive(address.get())) {
                 live.add(address.get());
             }

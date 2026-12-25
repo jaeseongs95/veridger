@@ -53,12 +53,6 @@ public final class HookCli {
     private final JsonCodec codec;
     private final LedgerHook hook;
     private final HostKeyStore keys;
-    private final int maxStdinBytes;
-
-    @org.springframework.beans.factory.annotation.Autowired
-    HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys) {
-        this(codec, hook, keys, Wire.MAX_STDIN_BYTES);
-    }
 
     /**
      * Runs the hook and returns the process exit code: 0 after a JSON answer or silence (or the three lines of
@@ -96,7 +90,7 @@ public final class HookCli {
 
     private Response handle(Client client, InputStream in) {
         try {
-            byte[] bytes = in.readNBytes(maxStdinBytes + 1);
+            byte[] bytes = in.readNBytes(Wire.MAX_STDIN_BYTES + 1);
             return handle(client, bytes);
         } catch (IOException e) {
             return new Response.InputFailure(e);
@@ -104,9 +98,9 @@ public final class HookCli {
     }
 
     private Response handle(Client client, byte[] bytes) {
-        if (bytes.length > maxStdinBytes) {
+        if (bytes.length > Wire.MAX_STDIN_BYTES) {
             return new Response.InputFailure(
-                    new IOException("stdin exceeds maximum allowed size of " + maxStdinBytes + " bytes"));
+                    new IOException("stdin exceeds maximum allowed size of " + Wire.MAX_STDIN_BYTES + " bytes"));
         }
         return hook.handle(client, bytes);
     }

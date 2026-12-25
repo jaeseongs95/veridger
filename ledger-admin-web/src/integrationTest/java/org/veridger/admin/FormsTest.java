@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -30,7 +31,6 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
@@ -42,25 +42,20 @@ import org.veridger.domain.value.CodeValue;
 /** ADM-005, 019 to 024, 034, 043: the forms of the owner (projects, grants, common codes) and what they refuse. */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class FormsTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private ProjectRepository projects;
+    private final ProjectRepository projects;
 
-    @Autowired
-    private GrantService grants;
+    private final GrantService grants;
 
-    @Autowired
-    private CommonCodeService codes;
+    private final CommonCodeService codes;
 
-    @Autowired
-    private CommonCodeRepository storedCodes;
+    private final CommonCodeRepository storedCodes;
 
     private org.springframework.test.web.servlet.ResultActions post(Browser browser, String page, String uri,
             MultiValueMap<String, String> fields) throws Exception {

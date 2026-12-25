@@ -22,6 +22,7 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.OwnerOnly;
+import org.veridger.application.support.ServiceAccounts;
 import org.veridger.attestation.Ed25519Jws;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
 import org.veridger.domain.error.InfrastructureCode;
@@ -50,12 +51,12 @@ class OAuthKeyFilesTest {
     @Test
     @DisplayName("OAP-16: a missing key directory is made with its parents and holds one new key, which a second start loads again")
     void missingDirectoryIsMade(@TempDir Path root) {
-        OAuthKeyStore store = new OAuthKeyStore();
+        OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         Path keys = root.resolve("missing").resolve("keys");
         List<LoadedKey> first = store.prepareOnDisk(keys);
         assertThat(first).hasSize(1);
         assertThat(Files.isDirectory(keys)).isTrue();
-        assertThat(new OAuthKeyStore().prepareOnDisk(keys, Set.of())).isEqualTo(first);
+        assertThat(new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(keys, Set.of())).isEqualTo(first);
         assertThat(store.requireActiveSigningMaterial().keyId()).isEqualTo(first.getFirst().keyId());
     }
 
@@ -64,7 +65,7 @@ class OAuthKeyFilesTest {
     @DisplayName("OAP-16: a key file without both lines, named for another key or with an unreadable key is refused as an unusable signing key")
     void brokenKeyFilesAreRefused(@TempDir Path root) throws Exception {
         Path source = root.resolve("source");
-        LoadedKey good = new OAuthKeyStore().prepareOnDisk(source).getFirst();
+        LoadedKey good = new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(source).getFirst();
         List<String> lines = Files.readAllLines(source.resolve(good.keyId() + ".ed25519"), StandardCharsets.UTF_8);
 
         // owner-only like the folders the store makes, so that the key file and not the folder is what is refused
@@ -76,7 +77,7 @@ class OAuthKeyFilesTest {
         OwnerOnly.file(unreadable.resolve(good.keyId() + ".ed25519"), "private-pkcs8: !!!\n" + lines.get(1));
 
         for (Path directory : List.of(onlyPublic, renamed, unreadable)) {
-            assertThat(refusal(() -> new OAuthKeyStore().prepareOnDisk(directory)).code())
+            assertThat(refusal(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(directory)).code())
                     .as(directory.getFileName().toString()).isEqualTo(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE);
         }
     }
@@ -86,7 +87,7 @@ class OAuthKeyFilesTest {
     @DisplayName("OAP-16: a key path that is a file is refused as unsafe storage")
     void keyPathThatIsAFile(@TempDir Path root) throws Exception {
         Path file = Files.writeString(root.resolve("keys"), "not a directory");
-        assertThat(refusal(() -> new OAuthKeyStore().prepareOnDisk(file)).code()).isIn(
+        assertThat(refusal(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(file)).code()).isIn(
                 InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR);
     }
 
@@ -94,7 +95,7 @@ class OAuthKeyFilesTest {
     @Test
     @DisplayName("OAP-16: no key signs before one is loaded, an unknown key cannot be chosen, an in-memory key signs, and an unreadable public key row cannot be published")
     void keyChoiceAndPublication() {
-        OAuthKeyStore store = new OAuthKeyStore();
+        OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         assertThat(refusal(store::requireActiveSigningMaterial).code())
                 .isEqualTo(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE);
         assertThat(refusal(() -> store.selectActiveKey("unknown")).code())
@@ -118,7 +119,7 @@ class OAuthKeyFilesTest {
         OAuthKeyStore store = ctx.bean(OAuthKeyStore.class);
         OAuthSigningKeyRepository rows = ctx.bean(OAuthSigningKeyRepository.class);
         OAuthSigningKey active = OAuthFlows.installKey(ctx, keys);
-        LoadedKey extra = new OAuthKeyStore().prepareOnDisk(other).getFirst();
+        LoadedKey extra = new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(other).getFirst();
         Path copied = keys.resolve(extra.keyId() + ".ed25519");
         Files.copy(other.resolve(extra.keyId() + ".ed25519"), copied);
         // a copy takes the entries its folder hands down (the read of a folder, which may run a file): the operator who puts a key

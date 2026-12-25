@@ -19,6 +19,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
 import org.veridger.application.support.OwnerOnly;
+import org.veridger.application.support.ServiceAccounts;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.FileModes;
@@ -35,33 +36,36 @@ class OAuthKeyStoreCodesTest {
     @DisplayName("OAW-18 (a): no active key, an unknown active key, and key files that lack a line, are named for another key "
             + "or do not decode are OAUTH_SIGNING_KEY_UNUSABLE naming the key id; other lines of a key file are passed over")
     void oaw18_unusableKeys(@TempDir Path temp) throws IOException {
-        OAuthKeyStore empty = new OAuthKeyStore();
+        OAuthKeyStore empty = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         expect(empty::requireActiveSigningMaterial, InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "oauth-active-key");
         expect(() -> empty.selectActiveKey("ok_unknown"), InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "ok_unknown");
 
         Path keys = temp.resolve("oauth-keys");
-        List<LoadedKey> loaded = new OAuthKeyStore().prepareOnDisk(keys);
+        List<LoadedKey> loaded = new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(keys);
         assertThat(loaded).hasSize(1);
         Path valid = keys.resolve(loaded.getFirst().keyId() + ".ed25519");
         String validText = Files.readString(valid, StandardCharsets.UTF_8);
 
         Path half = OwnerOnly.file(keys.resolve("ok_half.ed25519"), validText.lines().findFirst().orElseThrow() + "\n");
-        expect(() -> new OAuthKeyStore().prepareOnDisk(keys), InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "ok_half");
+        expect(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(keys), InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE,
+                "ok_half");
         Files.delete(half);
 
         Path renamed = OwnerOnly.file(keys.resolve("ok_renamed.ed25519"), validText);
-        expect(() -> new OAuthKeyStore().prepareOnDisk(keys), InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "ok_renamed");
+        expect(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(keys), InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE,
+                "ok_renamed");
         Files.delete(renamed);
 
         Path garbled = OwnerOnly.file(keys.resolve("ok_garbled.ed25519"), "private-pkcs8:%%%\npublic-x509:%%%\n");
-        expect(() -> new OAuthKeyStore().prepareOnDisk(keys), InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "ok_garbled");
+        expect(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(keys), InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE,
+                "ok_garbled");
         Files.delete(garbled);
 
         // a blank line and a line of other text between the two lines of the key are passed over
         List<String> keyLines = validText.lines().toList();
         Files.writeString(valid, keyLines.get(0) + "\n\n# kept by the operator\n" + keyLines.get(1) + "\n",
                 StandardCharsets.UTF_8);
-        OAuthKeyStore reloaded = new OAuthKeyStore();
+        OAuthKeyStore reloaded = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         assertThat(reloaded.prepareOnDisk(keys)).extracting(LoadedKey::keyId).containsExactly(loaded.getFirst().keyId());
         assertThat(reloaded.requireActiveSigningMaterial().keyId()).isEqualTo(loaded.getFirst().keyId());
     }
@@ -76,9 +80,9 @@ class OAuthKeyStoreCodesTest {
         // where there are POSIX modes group and other may read the file: the refusal names the kind of the path before its access
         FileModes.apply(file, FileModes.WORLD_READABLE);
 
-        expect(() -> new OAuthKeyStore().prepareOnDisk(file), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
+        expect(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(file), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                 "oauth key path is not a directory");
-        assertThatThrownBy(() -> new OAuthKeyStore().prepareOnDisk(file.resolve("keys")))
+        assertThatThrownBy(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(file.resolve("keys")))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR));
     }

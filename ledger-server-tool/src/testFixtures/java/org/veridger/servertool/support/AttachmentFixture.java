@@ -18,6 +18,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.util.unit.DataSize;
+import org.veridger.application.ServiceAccountProperties;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
@@ -26,6 +27,7 @@ import org.veridger.application.attachment.SegmentCipher;
 import org.veridger.application.attachment.StorageKeys;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
+import org.veridger.files.WindowsServiceAccount;
 
 /**
  * The attachment folder and the key folder of a CLI test, made with the real storage classes of the application (the ones the
@@ -56,11 +58,11 @@ public final class AttachmentFixture {
         Path directory = root.resolve("data");
         Path keyDirectory = root.resolve("keys");
         SecureRandom random = new SecureRandom();
-        PrivateFiles files = new PrivateFiles();
+        PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
         String first = new AttachmentKeys(properties(directory, keyDirectory, "first"), files, random).create();
         AttachmentProperties properties = properties(directory, keyDirectory, first);
         AttachmentKeys keys = new AttachmentKeys(properties, files, random);
-        AttachmentStore store = new AttachmentStore(properties, files, keys, new SegmentCipher(random));
+        AttachmentStore store = AttachmentStore.create(properties, files, keys, new SegmentCipher(random));
         store.prepare();
         return new AttachmentFixture(directory, keyDirectory, first, store, new StorageKeys(random), files);
     }

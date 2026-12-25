@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -105,5 +106,28 @@ class PrincipleRulesTest {
         }
         assertThat(settings).as("the settings of the two servers and the resident program").hasSizeGreaterThanOrEqualTo(3)
                 .allSatisfy(file -> assertThat(file).content().doesNotContainPattern("virtual:|threads\\.virtual"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7936")
+    @Test
+    @DisplayName("no class, neither of the product nor of the tests, is given its parts by @Autowired or @Inject")
+    void partsComeThroughTheOneConstructor() throws IOException {
+        Pattern injected = Pattern.compile("(?m)^import (?:static )?[\\w.]+\\.(?:Autowired|Inject);");
+        List<String> problems = new ArrayList<>();
+        for (Path sources : mainSources()) {
+            for (Path file : SourceRules.javaFiles(sources.getParent().getParent())) {
+                if (injected.matcher(Files.readString(file)).find()) {
+                    problems.add(file.toString());
+                }
+            }
+        }
+        assertThat(problems).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7937")
+    @Test
+    @DisplayName("a class of the product that Spring makes a bean of has one constructor")
+    void aBeanHasOneConstructor() {
+        ArchitectureRules.beansHaveOneConstructor(ALL_MAIN).check(ALL_MAIN);
     }
 }

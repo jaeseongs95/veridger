@@ -29,7 +29,7 @@ public final class AttachmentDirectories implements ApplicationContextInitialize
         Path keyDirectory = root.resolve("keys");
         // the record is only the carrier of the two folders for the key maker; the settings of the context are the property source below
         String keyId = new AttachmentKeys(AttachmentSettings.properties(directory, keyDirectory, "to-be-created"),
-                new PrivateFiles(), new SecureRandom()).create();
+                new PrivateFiles(ServiceAccounts.DEFAULT), new SecureRandom()).create();
         context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("ledger-test-attachments",
                 Map.of("ledger.attachments.directory", directory.toString(),
                         "ledger.attachments.key-directory", keyDirectory.toString(),

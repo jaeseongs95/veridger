@@ -28,8 +28,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 import org.veridger.commandline.ProcessUser;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileLocks;
@@ -56,7 +54,6 @@ import tools.jackson.databind.json.JsonMapper;
  * </ul>
  * Whenever no safe folder can be had, {@link #lock} throws an {@link IOException} and nothing is written.
  */
-@Component
 public final class OAuthTokenCache {
 
     private static final int MAX_RECORD_BYTES = 64 * 1024;
@@ -75,26 +72,12 @@ public final class OAuthTokenCache {
     private final UnaryOperator<FileProtection> protectionOf;
     private final Duration lockWait;
 
-    @Autowired
-    public OAuthTokenCache(JsonMapper json, ProcessUser processUser) {
-        this(json, processUser, userHomeDirectory());
-    }
-
-    OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory) {
-        this(json, processUser, directory, WellKnownAccounts.host());
-    }
-
-    OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory, WellKnownAccounts accounts) {
-        this(json, processUser, directory, accounts, UnaryOperator.identity());
-    }
-
-    /** {@code protectionOf} lets a test observe how the protection chosen for the file system is used. */
-    OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory, WellKnownAccounts accounts,
-            UnaryOperator<FileProtection> protectionOf) {
-        this(json, processUser, directory, accounts, protectionOf, LOCK_WAIT);
-    }
-
-    /** {@code lockWait} is how long {@link #lock} waits for another holder ({@link #LOCK_WAIT} outside the tests). */
+    /**
+     * @param directory    the folder of the credentials
+     * @param accounts     the names of the accounts that every host has
+     * @param protectionOf gives the protection to use for the one that the file system has
+     * @param lockWait     how long {@link #lock} waits for another holder
+     */
     OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory, WellKnownAccounts accounts,
             UnaryOperator<FileProtection> protectionOf, Duration lockWait) {
         this.lockWait = Objects.requireNonNull(lockWait);
@@ -128,14 +111,6 @@ public final class OAuthTokenCache {
         requirePrivateFile(lockPath, protection, owner);
         FileLocks.Held fileLock = FileLocks.lock(lockPath, lockWait);
         return new Locked(identity, protection, owner, fileLock);
-    }
-
-    private static Path userHomeDirectory() {
-        String home = System.getProperty("user.home");
-        if (home == null || home.isBlank()) {
-            throw new IllegalStateException("The current user's home directory is unavailable");
-        }
-        return Path.of(home).resolve(".veridger").resolve("oauth");
     }
 
     private static FileProtection protection(Path path, ProcessUser processUser) throws IOException {

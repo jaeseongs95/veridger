@@ -165,7 +165,7 @@ final class InstallFiles {
             WellKnownAccounts accounts = WellKnownAccounts.host();
             var system = ServicePrincipalAcl.principal(fileSystem, WellKnownAccount.SYSTEM, accounts);
             var administrators = ServicePrincipalAcl.principal(fileSystem, WellKnownAccount.ADMINISTRATORS, accounts);
-            var current = new SystemProcessUser().current(fileSystem);
+            var current = SystemProcessUser.create().current(fileSystem);
             return List.of(
                     java.nio.file.attribute.AclEntry.newBuilder()
                             .setType(java.nio.file.attribute.AclEntryType.ALLOW)

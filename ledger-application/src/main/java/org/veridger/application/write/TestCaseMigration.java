@@ -204,7 +204,7 @@ public class TestCaseMigration {
         moveMilestones(projectId, renumbered, linksOf, open.keySet(), now);
 
         Map<String, String> newIds = new LinkedHashMap<>();
-        BatchBuffer rowsOfHistory = new BatchBuffer();
+        BatchBuffer rowsOfHistory = BatchBuffer.ofHistory();
         for (Renumbered r : renumbered) {
             newIds.put(r.before().id(), r.after().id());
             // the rows of the case are of the milestones it had before they are moved, so the move is an operation of its own

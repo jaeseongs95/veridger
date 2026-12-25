@@ -9,10 +9,10 @@ import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectService;
@@ -47,24 +47,20 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @WorkRuleContext
+@RequiredArgsConstructor
 class WorkRuleLifecycleTest {
 
     private static final String PUBLISH_REASON = "publish work rules for integration test";
 
-    @Autowired
-    private WorkRuleReadService read;
+    private final WorkRuleReadService read;
 
-    @Autowired
-    private WorkRuleSetService sets;
+    private final WorkRuleSetService sets;
 
-    @Autowired
-    private WorkRuleDraftService drafts;
+    private final WorkRuleDraftService drafts;
 
-    @Autowired
-    private WorkRulePublishService publish;
+    private final WorkRulePublishService publish;
 
-    @Autowired
-    private ProjectService projects;
+    private final ProjectService projects;
 
     private static DraftInput addDraft(String title, String body, String level, List<String> phases,
             @Nullable String adrRef, @Nullable String overrides, @Nullable Integer sortOrder) {
