@@ -21,6 +21,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
@@ -68,6 +69,7 @@ class CodesApiTest {
                 .param("subject", subject).query(String.class).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10231")
     @Test
     @DisplayName("a code is added with 201 and the values that were left out filled in, the list of its group shows it with its version, and a change that names this version replaces its values; both are in the audit trail as token:owner")
     void aCodeIsAddedListedAndChanged() throws Exception {
@@ -93,6 +95,7 @@ class CodesApiTest {
         assertThat(audit("PROJECT_KIND/" + code)).containsExactly("token:owner CODE_SET", "token:owner CODE_SET");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10232")
     @Test
     @DisplayName("the version in the answer to a change is the one that the next change names; a change with an older version is 409 VERSION_CONFLICT, one without a version is 400 on version, and an addition of a code that exists is 409 DUPLICATE_KEY: none of them changes the code")
     void aChangeNeverOverwritesAnotherOne() throws Exception {
@@ -116,6 +119,7 @@ class CodesApiTest {
                 .param("code", code).query(String.class).single()).isEqualTo("셋");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10233")
     @Test
     @DisplayName("what the form of the console asks to confirm, the API asks too: a retired code becomes active only with confirmReactivation, and a declared attribute column changes only with confirmImpact")
     void theConfirmationsAreAsked() throws Exception {
@@ -141,6 +145,7 @@ class CodesApiTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.attributes.atrb01").value("Y"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10234")
     @Test
     @DisplayName("without a group the list has the codes of every group; a group that does not exist is 400 on group")
     void theListOfEveryGroup() throws Exception {
@@ -152,6 +157,7 @@ class CodesApiTest {
                 .andExpect(jsonPath("$.errors[0].path").value("group"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10235")
     @Test
     @DisplayName("the session of the signed-in owner writes through the API with the form token of its page")
     void theSessionWritesWithItsFormToken() throws Exception {

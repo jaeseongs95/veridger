@@ -138,6 +138,7 @@ class RequestSizeFilterUnitTest {
         assertThat(resolved.get()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7925")
     @Test
     @DisplayName("with the largest limit that can be configured, a route that takes a rule document keeps that limit and still answers")
     void theHigherLimitStaysWithinTheRange() throws Exception {

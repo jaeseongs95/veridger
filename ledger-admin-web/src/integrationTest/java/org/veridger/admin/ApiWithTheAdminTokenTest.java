@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.reauth.StepUpReauthResolver;
@@ -111,6 +112,7 @@ class ApiWithTheAdminTokenTest {
         return open;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10224")
     @Test
     @DisplayName("where the owner signs in with the admin token, the token as a bearer reads and writes every route below /api without a form token, and reaches no page of the console")
     void theTokenReachesTheWholeApiAndNothingElse() throws Exception {
@@ -125,6 +127,7 @@ class ApiWithTheAdminTokenTest {
                 .filter(route -> route.ofTheApi() || PUBLIC.contains(route.toString())).map(Route::toString).toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10225")
     @Test
     @DisplayName("the token of the agents is refused at every route below /api with 401 AGENT_TOKEN_FORBIDDEN, and a CI token with 401 UNAUTHORIZED, also where the admin token writes")
     void theOtherTokensReachNothing() throws Exception {
@@ -132,6 +135,7 @@ class ApiWithTheAdminTokenTest {
         assertThat(notRefused(CiToken.PREFIX + "0123456789abcdef", AdminCode.UNAUTHORIZED)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10226")
     @Test
     @DisplayName("every route below /api that reads a body refuses a field that it does not have with 400 and names the field")
     void anUnknownFieldIsRefusedEverywhere() throws Exception {
@@ -150,6 +154,7 @@ class ApiWithTheAdminTokenTest {
         assertThat(accepted).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10227")
     @Test
     @DisplayName("the three routes below /api that take a rule document accept the largest one, also when every character of it is two bytes in JSON, and refuse a larger body with 413; every other route that reads a body keeps the configured limit")
     void onlyTheDocumentRoutesTakeALargeBody() throws Exception {
@@ -178,6 +183,7 @@ class ApiWithTheAdminTokenTest {
                 .andReturn().getResponse().getStatus();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10228")
     @Test
     @DisplayName("a refused value is named as the request names it and not as the ledger does: in another spelling (nameKo), under another name (id of a project) and inside an object (attributes.atrb01); a field that the caller made up is repeated as written")
     void aRefusedFieldHasTheNameOfTheRequest() throws Exception {
@@ -203,6 +209,7 @@ class ApiWithTheAdminTokenTest {
         return field;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10229")
     @Test
     @DisplayName("an action that asks for a re-authentication: a write with the admin token as its bearer is its own proof, a session that signed in with the same token is refused with REAUTH_REQUIRED until it presents the token again, and that proof is spent once")
     void theBearerIsItsOwnProofAndTheSessionIsNot() throws Exception {

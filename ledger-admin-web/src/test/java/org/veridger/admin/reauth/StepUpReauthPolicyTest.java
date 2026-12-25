@@ -227,6 +227,7 @@ class StepUpReauthPolicyTest {
                 passkeyOwner, passkeyRequest, NO_RECOVERY));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7924")
     @ParameterizedTest
     @EnumSource(value = SignInMethod.class, names = "TOKEN", mode = EnumSource.Mode.EXCLUDE)
     @DisplayName("where the owner signs in with a passkey or OpenID Connect, the admin token as a bearer is never the proof of a re-authentication")

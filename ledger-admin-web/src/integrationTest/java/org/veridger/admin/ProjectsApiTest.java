@@ -21,6 +21,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
@@ -79,6 +80,7 @@ class ProjectsApiTest {
                 .param("subject", project).query(String.class).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10236")
     @Test
     @DisplayName("a project is added with 201 and its attributes, and the attributes are read with the main kind, the defaults marked and the version of the project; the audit trail names token:owner")
     void aProjectIsAddedWithItsAttributes() throws Exception {
@@ -96,6 +98,7 @@ class ProjectsApiTest {
         assertThat(audit(id)).containsExactly("token:owner PROJECT_ADDED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10237")
     @Test
     @DisplayName("a change replaces the attributes that it names, clears one with an empty list and keeps the others; its answer has the version that the next change names")
     void aChangeReplacesWhatItNames() throws Exception {
@@ -116,6 +119,7 @@ class ProjectsApiTest {
                 "token:owner PROJECT_EDITED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10238")
     @Test
     @DisplayName("a change with an older version is 409 CONCURRENT_MODIFICATION, and one without the version, the attributes, or the name or the values of an attribute is 400 on that field: none of them changes the project")
     void aChangeIsRefusedWhole() throws Exception {
@@ -145,6 +149,7 @@ class ProjectsApiTest {
                 .andExpect(jsonPath("$.errors[0].path").value(field));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10239")
     @Test
     @DisplayName("the attributes of a project that does not exist are 404 NOT_FOUND")
     void anUnknownProjectIsNotFound() throws Exception {

@@ -153,6 +153,7 @@ class EveryRouteTest {
                 .contains("GET /api/session", "GET /api/overview");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10230")
     @Test
     @DisplayName("where the owner signs in with a passkey, the admin token writes nothing below /api, also when the request carries the session of the owner beside it: each write is 403 FORBIDDEN")
     void theApiTokenBorrowsNothingFromTheSession() throws Exception {
