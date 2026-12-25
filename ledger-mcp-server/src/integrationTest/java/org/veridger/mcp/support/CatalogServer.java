@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.support;
 
+import org.veridger.domain.rule.Deprecations;
 import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
@@ -24,7 +25,7 @@ public class CatalogServer {
         private volatile boolean moved;
 
         Declared(McpServerProperties server, MessageSourceAccessor modelMessages) {
-            super(server, modelMessages);
+            super(server.getVersion(), Deprecations.PRODUCT, modelMessages);
         }
 
         public void move() {

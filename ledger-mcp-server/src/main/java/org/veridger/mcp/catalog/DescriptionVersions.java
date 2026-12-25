@@ -4,10 +4,7 @@ package org.veridger.mcp.catalog;
 
 import java.util.Objects;
 import lombok.Getter;
-import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.support.MessageSourceAccessor;
-import org.springframework.stereotype.Component;
 import org.veridger.domain.rule.Deprecation;
 import org.veridger.domain.rule.Deprecations;
 
@@ -29,7 +26,6 @@ import org.veridger.domain.rule.Deprecations;
  * description, right after the version marker and followed by one space, so a model reads it before anything else of the
  * description.
  */
-@Component
 public class DescriptionVersions {
 
     /** The name that stands in front of the version. */
@@ -44,13 +40,8 @@ public class DescriptionVersions {
     private final Deprecations deprecations;
     private final MessageSourceAccessor messages;
 
-    @Autowired
-    public DescriptionVersions(McpServerProperties server, MessageSourceAccessor modelMessages) {
-        this(server.getVersion(), Deprecations.PRODUCT, modelMessages);
-    }
-
-    /** The seam of the tests that name deprecations of their own; the product names those of {@link Deprecations#PRODUCT}. */
-    DescriptionVersions(String serverVersion, Deprecations deprecations, MessageSourceAccessor messages) {
+    /** The server marks with its own version and names the deprecations of {@link Deprecations#PRODUCT}. */
+    public DescriptionVersions(String serverVersion, Deprecations deprecations, MessageSourceAccessor messages) {
         this.serverVersion = Objects.requireNonNull(serverVersion, "serverVersion");
         this.deprecations = deprecations;
         this.messages = messages;

@@ -19,6 +19,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,7 +40,6 @@ import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -53,6 +53,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("INT")
 @McpServerTest
 @Isolated("compares every attachment row and every file of the server that the test classes share")
+@RequiredArgsConstructor
 class AttachmentGateTest {
 
     private static final String ID = "00000000-0000-0000-0000-000000000001";
@@ -66,13 +67,18 @@ class AttachmentGateTest {
             "artifact_status", author -> Status.ofUpload(ID, author),
             "artifact_read", author -> Read.of(ID, author));
 
-    private static long rows(DataSource dataSource) {
+    private final DataSource dataSource;
+    private final Environment environment;
+    private final KeyRing keys;
+    private final AttachmentDownloadTickets tickets;
+
+    private long rows() {
         return JdbcClient.create(dataSource)
                 .sql("SELECT (SELECT COUNT(*) FROM upload_staging) + (SELECT COUNT(*) FROM attachment)")
                 .query(Long.class).single();
     }
 
-    private static List<Path> files(Environment environment) {
+    private List<Path> files() {
         try (Stream<Path> walk = Files.walk(Path.of(environment.getRequiredProperty(
                 McpTestSettings.ATTACHMENTS_DIRECTORY)))) {
             return walk.filter(Files::isRegularFile).sorted().toList();
@@ -84,10 +90,9 @@ class AttachmentGateTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9632")
     @Test
     @DisplayName("ATA-018: without a host attestation, artifact_status by attachmentId is HOST_ATTESTATION_REQUIRED while uploadId capability tools refuse unknown ids")
-    void uploadCapabilityWithoutAttestation(McpSession session, @Autowired DataSource dataSource,
-            @Autowired Environment environment) {
-        long rowsBefore = rows(dataSource);
-        List<Path> filesBefore = files(environment);
+    void uploadCapabilityWithoutAttestation(McpSession session) {
+        long rowsBefore = rows();
+        List<Path> filesBefore = files();
 
         CallToolResult attStatus = session.callUnsigned("artifact_status", Status.ofAttachment(ID, null));
         assertThat(attStatus.isError()).isTrue();
@@ -101,27 +106,26 @@ class AttachmentGateTest {
         assertThat(chunk.isError()).isTrue();
         assertThat(session.error(chunk).code()).isEqualTo("ARTIFACT_NOT_FOUND");
 
-        assertThat(rows(dataSource)).isEqualTo(rowsBefore);
-        assertThat(files(environment)).isEqualTo(filesBefore);
+        assertThat(rows()).isEqualTo(rowsBefore);
+        assertThat(files()).isEqualTo(filesBefore);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9633")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ToolNames#attachment")
     @DisplayName("ATA-018: an author with no live grant gets SESSION_NOT_GRANTED; no row, no file")
-    void noLiveGrant(String tool, McpSession session, @Autowired DataSource dataSource,
-            @Autowired Environment environment) {
+    void noLiveGrant(String tool, McpSession session) {
         String author = "claude:nogrant" + UUID.randomUUID().toString().substring(0, 8);
 
-        long rowsBefore = rows(dataSource);
-        List<Path> filesBefore = files(environment);
+        long rowsBefore = rows();
+        List<Path> filesBefore = files();
 
         CallToolResult result = session.call(tool, CALLS.get(tool).apply(author));
 
         assertThat(result.isError()).as("%s must be refused", tool).isTrue();
         assertThat(session.error(result).code()).isEqualTo("SESSION_NOT_GRANTED");
-        assertThat(rows(dataSource)).as("rows after %s", tool).isEqualTo(rowsBefore);
-        assertThat(files(environment)).as("files after %s", tool).isEqualTo(filesBefore);
+        assertThat(rows()).as("rows after %s", tool).isEqualTo(rowsBefore);
+        assertThat(files()).as("files after %s", tool).isEqualTo(filesBefore);
     }
 
     private static String stored(McpSession session, String author, byte[] body) {
@@ -149,16 +153,15 @@ class AttachmentGateTest {
     @Test
     @DisplayName("ATA-059: artifact_download_chunk is outside the write gate: the ticket alone authorizes it, an attestation "
             + "neither is needed nor changes the reader nor stands in for a ticket, and a read leaves no row and no file")
-    void downloadChunkIsAuthorizedByTheTicketAlone(McpSession session, Scenario scenario,
-            @Autowired DataSource dataSource, @Autowired Environment environment, @Autowired KeyRing keys) {
+    void downloadChunkIsAuthorizedByTheTicketAlone(McpSession session, Scenario scenario) {
         assertThat(ToolContract.ATTACHMENT).doesNotContainAnyElementsOf(ToolContract.DOWNLOAD);
         String author = scenario.actorWith("gate-download", "issue");
         String stranger = scenario.actorWith("gate-download-other", "issue");
         byte[] body = "a body that the ticket reads".getBytes(StandardCharsets.UTF_8);
         String ticket = session.ok("artifact_read", new Read(stored(session, author, body), null, author),
                 AttachmentOutputs.Download.class).downloadTicket();
-        long rowsBefore = rows(dataSource);
-        List<Path> filesBefore = files(environment);
+        long rowsBefore = rows();
+        List<Path> filesBefore = files();
 
         // no attestation at all, a text that is none, and the attestation of another author: the reader is the one of the ticket
         for (String attestation : Arrays.asList(null, "not-an-attestation", stranger,
@@ -173,25 +176,24 @@ class AttachmentGateTest {
         forged.put("_hostAttestation", keys.token(author, "artifact_download_chunk", "", ArgumentsDigest.of(forged)));
         assertThat(session.failed("artifact_download_chunk", forged).code()).isEqualTo("VALIDATION_FAILED");
 
-        assertThat(rows(dataSource)).isEqualTo(rowsBefore);
-        assertThat(files(environment)).isEqualTo(filesBefore);
+        assertThat(rows()).isEqualTo(rowsBefore);
+        assertThat(files()).isEqualTo(filesBefore);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9634")
     @Test
     @DisplayName("ATA-060: a ticket of an author with no live grant is SESSION_NOT_GRANTED on artifact_download_chunk; no row, no file")
-    void downloadChunkOfAnAuthorWithoutAGrant(McpSession session, @Autowired DataSource dataSource,
-            @Autowired Environment environment, @Autowired AttachmentDownloadTickets tickets) {
+    void downloadChunkOfAnAuthorWithoutAGrant(McpSession session) {
         String author = "claude:nogrant" + UUID.randomUUID().toString().substring(0, 8);
-        long rowsBefore = rows(dataSource);
-        List<Path> filesBefore = files(environment);
+        long rowsBefore = rows();
+        List<Path> filesBefore = files();
 
         CallToolResult result = session.callUnsigned("artifact_download_chunk",
                 pageOf(tickets.issue(author, ID, 0).value(), null));
 
         assertThat(result.isError()).isTrue();
         assertThat(session.error(result).code()).isEqualTo("SESSION_NOT_GRANTED");
-        assertThat(rows(dataSource)).isEqualTo(rowsBefore);
-        assertThat(files(environment)).isEqualTo(filesBefore);
+        assertThat(rows()).isEqualTo(rowsBefore);
+        assertThat(files()).isEqualTo(filesBefore);
     }
 }
