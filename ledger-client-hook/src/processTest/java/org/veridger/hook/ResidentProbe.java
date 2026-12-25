@@ -33,6 +33,9 @@ final class ResidentProbe implements AutoCloseable {
 
     private final Process process;
     private final Path state;
+    /** What the program wrote to its standard streams. */
+    @Getter(AccessLevel.PACKAGE)
+    private final Path log;
     @Getter(AccessLevel.PACKAGE)
     private final ResidentClient client = new ResidentClient(new Wire(), 10_000);
 
@@ -61,7 +64,7 @@ final class ResidentProbe implements AutoCloseable {
         ChildEnvironment.putAll(builder.environment(), env);
         Process process = builder.start();
         process.getOutputStream().close();
-        return new ResidentProbe(process, state);
+        return new ResidentProbe(process, state, log);
     }
 
     /** The address of the program once it is ready, waiting up to the time given; empty if it ended or is not ready. */

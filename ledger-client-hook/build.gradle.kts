@@ -177,6 +177,8 @@ tasks.withType<Test>().matching { it.name in setOf("integrationTest", "processTe
 tasks.named<Test>("integrationTest") {
     // Thousands of small calls, each with a working folder, a key store and a clock of its own: four threads compute them.
     ConcurrentClasses.fixed(this, 4)
+    // The tests start the program in the test JVM: it puts no icon on the desktop of the developer.
+    systemProperty("java.awt.headless", "true")
 }
 tasks.named<Test>("processTest") {
     // The tests wait for the real Java processes that they start.

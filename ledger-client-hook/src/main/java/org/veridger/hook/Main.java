@@ -50,7 +50,10 @@ public final class Main {
         if (args.length > 0 && HookInstallCommand.COMMAND.equals(args[0])) {
             return install(List.of(args).subList(1, args.length));
         }
-        return SpringApplication.exit(SpringApplication.run(HookApplication.class, withFixedSettings(args)));
+        SpringApplication application = new SpringApplication(HookApplication.class);
+        // Spring Boot turns the desktop off for a program that does not ask for it, and the icon of the program is there
+        application.setHeadless(false);
+        return SpringApplication.exit(application.run(withFixedSettings(args)));
     }
 
     private static int install(List<String> args) {
