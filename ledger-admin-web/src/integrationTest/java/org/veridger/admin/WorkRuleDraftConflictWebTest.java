@@ -92,9 +92,9 @@ class WorkRuleDraftConflictWebTest {
                 "The body of the rule.");
     }
 
-    private static MultiValueMap<String, String> changeForm(RuleSet set, String title) {
+    private static MultiValueMap<String, String> changeForm(RuleSet set) {
         return Form.of("action", "CHANGE", "operationKey", UUID.randomUUID().toString(), "ruleId", set.ruleId(),
-                "title", title, "level", "MUST", "phases", "GENERAL", "role", "ALL", "kindCode", "PROCESS",
+                "title", "From the old page", "level", "MUST", "phases", "GENERAL", "role", "ALL", "kindCode", "PROCESS",
                 "sortOrder", "10", "body", "The body of the rule.");
     }
 
@@ -145,7 +145,7 @@ class WorkRuleDraftConflictWebTest {
         String shown = shownRevs(page(owner, set.page())).getFirst();
         seeds.stageDraft(set.code(), draft(set.ruleId(), WorkRuleDraftAction.CHANGE, "Staged since"));
         String address = set.page() + "/drafts";
-        MultiValueMap<String, String> form = changeForm(set, "From the old page");
+        MultiValueMap<String, String> form = changeForm(set);
 
         assertRefusedTwice(owner, set, address, form, shown);
 

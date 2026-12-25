@@ -46,7 +46,6 @@ import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
-import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DefaultProjectRepository;
@@ -79,7 +78,6 @@ class ChangedSinceReadWebTest {
     private final OAuthTokenPolicyService tokens;
     private final OAuthAdminService oauth;
     private final WorkRuleSetService sets;
-    private final WorkRuleReadService rules;
     private final SessionAliasService aliases;
     private final GrantService grants;
     private final CommonCodeService codes;
