@@ -127,6 +127,10 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
 - On Linux and macOS the program is started in a session of its own (`setsid`; where the host has no such command, the `setsid`
   of Perl; where it has neither, with SIGHUP ignored), so that closing the terminal in which an installer or a hook ran does not
   take it along. Windows starts it without a window and its own console.
+- On Windows the program has an icon in the notification area of the taskbar while it runs; pointing at the icon shows the name and
+  the version. The icon goes away when the program ends. Windows 11 puts a new icon among the hidden ones (`^`); drag it from there
+  to the taskbar to see it all the time. The icon only shows that the program runs and has no menu. Where no icon can be shown, for
+  example with a Java that has no screen, the program works the same. On Linux and macOS there is no icon.
 - A call that finds no program (after a `stop`, or after a restart of a PC on which no registration was made) starts one itself and
   is answered: this is the recovery, not the normal case. When the address file is missing, names a process that is gone (the process id and the start time
   must both match, so a reused id is not taken for it) or does not answer, the client starts `java -jar` of a copy of the program,
