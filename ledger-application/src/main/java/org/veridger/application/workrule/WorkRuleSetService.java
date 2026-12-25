@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.admin.Shown;
+import org.veridger.application.admin.StepUpState;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
@@ -115,7 +116,7 @@ public class WorkRuleSetService {
     }
 
     /** Creates a new {@code SHARED} rule set. Code shares the namespace with project codes. */
-    public RuleSetView addSharedSet(String rawCode, String rawName, OwnerIdentity actor) {
+    public RuleSetView addSharedSet(@Nullable String rawCode, @Nullable String rawName, OwnerIdentity actor) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawCode);
         String name = WorkRuleText.requiredSetName(rawName);
         try {
@@ -145,6 +146,20 @@ public class WorkRuleSetService {
         return rename(code, name, actor);
     }
 
+    /** Renames a {@code SHARED} rule set that still has the name that the caller read ({@code expectedName}). */
+    public RuleSetView renameSharedSetFrom(String rawCode, @Nullable String expectedName, @Nullable String rawName,
+            OwnerIdentity actor) {
+        WorkRuleSetCode code = WorkRuleSetCode.of(rawCode);
+        String name = WorkRuleText.requiredSetName(rawName);
+        if (expectedName == null) {
+            throw ValidationException.invalid("expectedName", ValidationReason.REQUIRED);
+        }
+        if (!Objects.equals(expectedName, lockShared(code).name())) {
+            throw new ConflictException(ConflictCode.CHANGED_SINCE_READ, List.of("work_rule_set", code.value()));
+        }
+        return rename(code, name, actor);
+    }
+
     private RuleSetView rename(WorkRuleSetCode code, String name, OwnerIdentity actor) {
         mut.updateSetName(code.value(), name);
         audit.record(actor, OwnerAction.RULE_SET_EDIT, code.value(), "action=rename, name=" + name);
@@ -170,7 +185,7 @@ public class WorkRuleSetService {
      * Links an active, non-global {@code SHARED} set to {@code projectId}. Advances the project head by +1 only when
      * the shared set already has a published revision.
      */
-    public Optional<AffectedProjectRev> linkSharedSet(String rawProjectId, String rawSetCode,
+    public Optional<AffectedProjectRev> linkSharedSet(String rawProjectId, @Nullable String rawSetCode,
             @Nullable Integer sortOrder, OwnerIdentity actor) {
         ProjectId projectId = ProjectId.of(rawProjectId);
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
@@ -371,6 +386,29 @@ public class WorkRuleSetService {
         audit.record(actor, OwnerAction.RULE_SET_EDIT, code.value(),
                 "action=all_projects, value=" + allProjects + ", reason=" + reason);
         return List.copyOf(bumped);
+    }
+
+    /**
+     * {@link #setAllProjects} for an owner who is not at the shell of the server: it changes the rules of every project, so the
+     * caller repeats the code of the set in {@code confirm} and the session spends one re-authentication. The proof is spent
+     * last, so that a request that is refused for what it says keeps it.
+     */
+    public List<AffectedProjectRev> setAllProjectsConfirmed(String rawSetCode, @Nullable Boolean allProjects,
+            @Nullable String rawReason, @Nullable String confirm, StepUpState stepUp, OwnerIdentity actor) {
+        if (allProjects == null) {
+            throw ValidationException.invalid("allProjects", ValidationReason.REQUIRED);
+        }
+        requireConfirmed(WorkRuleSetCode.of(rawSetCode), confirm);
+        String reason = Reason.validated(rawReason);
+        stepUp.requireAndConsume();
+        return setAllProjects(rawSetCode, allProjects, reason, actor);
+    }
+
+    /** Refuses a change for every project whose caller did not repeat the code of the set. */
+    static void requireConfirmed(WorkRuleSetCode code, @Nullable String confirm) {
+        if (!Objects.equals(code.value(), confirm)) {
+            throw ValidationException.invalid("confirm", ValidationReason.MUST_MATCH, code.value());
+        }
     }
 
     AffectedProjectRev advanceHead(String projectId, ProjectComposition after, Instant now) {

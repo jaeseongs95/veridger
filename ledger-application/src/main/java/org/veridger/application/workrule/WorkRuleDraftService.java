@@ -2,6 +2,7 @@
 
 package org.veridger.application.workrule;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -22,6 +23,7 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleModels.ImportedDrafts;
 import org.veridger.application.workrule.WorkRuleModels.RevertResult;
 import org.veridger.application.write.Rows;
 import org.veridger.application.write.WriteContext;
@@ -61,6 +63,7 @@ import org.veridger.domain.workrule.RuleProposalDecision;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleId;
 import org.veridger.domain.workrule.WorkRuleLevel;
+import org.veridger.domain.workrule.WorkRuleMarkdown;
 import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.domain.workrule.WorkRuleRole;
@@ -78,6 +81,9 @@ import org.veridger.domain.workrule.WorkRuleText;
 @Transactional
 @RequiredArgsConstructor
 public class WorkRuleDraftService {
+
+    /** The largest Markdown document that an import reads, in bytes of UTF-8 (256 KiB). */
+    public static final int MAX_IMPORT_BYTES = 256 * 1024;
 
     private static final String DEFAULT_IMPORT_KIND = "PROCESS";
 
@@ -170,50 +176,98 @@ public class WorkRuleDraftService {
     }
 
     /**
-     * Parses untrusted Markdown text into {@code ADD} drafts (headings -> {@code WORK_RULE_KIND}, list items ->
-     * individual rule drafts, level detected from MUST/반드시 vs SHOULD/권장, default SHOULD). Does not publish.
+     * Imports a Markdown document as {@code ADD} drafts without a look at the drafts that are there, or answers with
+     * {@code dryRun} what it would make ({@code rules-import}): see {@link #previewImport} and {@link #importMarkdown}.
      */
     public List<DraftItemView> importMarkdownAsOwner(String rawSetCode, @Nullable String markdownContent,
             boolean dryRun, OwnerIdentity actor) {
         WorkRuleSetCode setCode = WorkRuleSetCode.of(rawSetCode);
+        String text = importText(markdownContent);
+        return dryRun ? preview(setCode, text).items() : stage(lockedForDraft(setCode), text, actor).items();
+    }
+
+    /**
+     * The {@code ADD} drafts that {@link #importMarkdown} would make now. The set is read before its drafts, so the answered
+     * {@code draftRev}, sent back as {@code expectedDraftRev}, does not hide a draft that the preview missed.
+     */
+    @Transactional(readOnly = true)
+    public ImportedDrafts previewImport(String rawSetCode, @Nullable String markdownContent) {
+        return preview(WorkRuleSetCode.of(rawSetCode), importText(markdownContent));
+    }
+
+    /**
+     * Makes {@code ADD} drafts of an untrusted Markdown document and publishes nothing. An exported rule document
+     * ({@link WorkRuleMarkdown#hasHeader}) gives each of its rules back with all of its fields, in the order of the document and
+     * with new numbers in this set. In any other document each list item is a rule: the heading above it names its
+     * {@code WORK_RULE_KIND}, and its level is MUST for MUST or 반드시, else SHOULD.
+     *
+     * @param expectedDraftRev the draft revision that the owner saw, required ({@code VERSION_CONFLICT} when it is another now)
+     */
+    public ImportedDrafts importMarkdown(String rawSetCode, @Nullable String markdownContent,
+            @Nullable Long expectedDraftRev, OwnerIdentity actor) {
+        WorkRuleSetCode setCode = WorkRuleSetCode.of(rawSetCode);
+        String text = importText(markdownContent);
+        if (expectedDraftRev == null) {
+            throw ValidationException.invalid("expectedDraftRev", ValidationReason.REQUIRED);
+        }
+        return stage(lockedAtDraftRev(setCode, expectedDraftRev), text, actor);
+    }
+
+    private static String importText(@Nullable String markdownContent) {
         if (markdownContent == null) {
             throw ValidationException.invalid("content", ValidationReason.REQUIRED);
         }
-        String normalized = VisibleText.normalize(markdownContent, true);
-        CodeCatalog kindCatalog = codes.catalog(CodeGroup.WORK_RULE_KIND);
-        List<ParsedImportItem> parsed = parseMarkdownItems(normalized, kindCatalog);
-        if (dryRun) {
-            Optional<SetRow> existingSet = read.findSet(setCode.value());
-            if (existingSet.isEmpty()) {
-                throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode.value()));
-            }
-            int order = nextSortOrder(setCode.value());
-            long seq = existingSet.orElseThrow().nextRuleNo();
-            List<DraftItemView> preview = new ArrayList<>(parsed.size());
-            for (ParsedImportItem item : parsed) {
-                seq++;
-                preview.add(new DraftItemView(WorkRuleId.of(setCode, seq).value(), setCode.value(),
-                        WorkRuleDraftAction.ADD, item.level(), List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL,
-                        item.kindCode(), null, null, null, order, item.title(), item.body(), null, null, 0L));
-                order += 10;
-            }
-            return List.copyOf(preview);
+        if (markdownContent.getBytes(StandardCharsets.UTF_8).length > MAX_IMPORT_BYTES) {
+            throw ValidationException.invalid("content", ValidationReason.WORK_RULES_IMPORT_TOO_LARGE,
+                    Integer.toString(MAX_IMPORT_BYTES));
         }
+        return VisibleText.normalize(markdownContent, true);
+    }
 
-        active(lockedForDraft(setCode));
+    private ImportedDrafts preview(WorkRuleSetCode setCode, String text) {
+        SetRow set = read.findSet(setCode.value())
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode.value())));
         int order = nextSortOrder(setCode.value());
-        List<DraftItemView> created = new ArrayList<>(parsed.size());
-        for (ParsedImportItem item : parsed) {
-            long seq = mut.nextRuleNo(setCode.value());
-            String ruleId = WorkRuleId.of(setCode, seq).value();
-            mut.insertDraft(ruleId, setCode.value(), WorkRuleDraftAction.ADD, item.level(), WorkRuleRole.ALL,
-                    item.kindCode(), null, null, null, order, item.title(), item.body(), List.of(WorkRulePhase.GENERAL),
-                    null, null);
+        long seq = set.nextRuleNo();
+        List<DraftItemView> items = new ArrayList<>();
+        for (ValidatedFields rule : importedRules(set, text)) {
+            seq++;
+            items.add(new DraftItemView(WorkRuleId.of(setCode, seq).value(), setCode.value(), WorkRuleDraftAction.ADD,
+                    rule.level(), rule.phases(), rule.role(), rule.kindCode(), rule.adrRef(), rule.sourceQuote(),
+                    rule.overridesRuleId(), order, rule.title(), rule.body(), null, null, 0L));
+            order += 10;
+        }
+        return new ImportedDrafts(setCode.value(), set.draftRev(), items);
+    }
+
+    /** Stages the rules of the document in the set, which the caller locked for a change of its drafts. */
+    private ImportedDrafts stage(SetRow locked, String text, OwnerIdentity actor) {
+        SetRow set = active(locked);
+        WorkRuleSetCode setCode = WorkRuleSetCode.of(set.setCode());
+        int order = nextSortOrder(setCode.value());
+        List<DraftItemView> created = new ArrayList<>();
+        for (ValidatedFields rule : importedRules(set, text)) {
+            String ruleId = WorkRuleId.of(setCode, mut.nextRuleNo(setCode.value())).value();
+            mut.insertDraft(ruleId, setCode.value(), WorkRuleDraftAction.ADD, rule.level(), rule.role(), rule.kindCode(),
+                    rule.adrRef(), rule.sourceQuote(), rule.overridesRuleId(), order, rule.title(), rule.body(),
+                    rule.phases(), null, null);
             created.add(WorkRulePlanner.toDraftView(read.findDraft(ruleId).orElseThrow()));
             order += 10;
         }
         audit.record(actor, OwnerAction.RULE_SET_EDIT, setCode.value(), "action=import, count=" + created.size());
-        return List.copyOf(created);
+        return new ImportedDrafts(setCode.value(), set.draftRev(), created);
+    }
+
+    /** The rules of the document, checked as the fields of a draft that the owner types in are. */
+    private List<ValidatedFields> importedRules(SetRow set, String text) {
+        if (!WorkRuleMarkdown.hasHeader(text.getBytes(StandardCharsets.UTF_8))) {
+            return parseMarkdownItems(text, codes.catalog(CodeGroup.WORK_RULE_KIND));
+        }
+        return WorkRuleMarkdown.read(text).stream()
+                .map(rule -> validateFields(set, new DraftInput(null, WorkRuleDraftAction.ADD, rule.level().name(),
+                        rule.phases().stream().map(WorkRulePhase::name).toList(), rule.role().name(), rule.kindCode(),
+                        rule.adrRef(), rule.sourceQuote(), rule.overridesRuleId(), null, rule.title(), rule.body()), null))
+                .toList();
     }
 
     /**
@@ -504,12 +558,9 @@ public class WorkRuleDraftService {
         return max + 10;
     }
 
-    private record ParsedImportItem(String kindCode, WorkRuleLevel level, String title, String body) {
-    }
-
-    private static List<ParsedImportItem> parseMarkdownItems(String text, CodeCatalog kindCatalog) {
+    private static List<ValidatedFields> parseMarkdownItems(String text, CodeCatalog kindCatalog) {
         String currentKind = resolveDefaultKind(kindCatalog);
-        List<ParsedImportItem> out = new ArrayList<>();
+        List<ValidatedFields> out = new ArrayList<>();
         for (String line : text.split("\n")) {
             String heading = parseHeading(line.strip());
             if (heading != null) {
@@ -521,8 +572,8 @@ public class WorkRuleDraftService {
                 WorkRuleLevel level = detectLevel(rawItem);
                 String body = trimCodePoints(rawItem, WorkRuleText.MAX_BODY);
                 String title = trimCodePoints(rawItem, WorkRuleText.MAX_TITLE);
-                out.add(new ParsedImportItem(currentKind, level, WorkRuleText.requiredTitle(title),
-                        WorkRuleText.requiredBody(body)));
+                out.add(new ValidatedFields(level, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL, currentKind, null,
+                        null, null, WorkRuleText.requiredTitle(title), WorkRuleText.requiredBody(body)));
             }
         }
         return out;
