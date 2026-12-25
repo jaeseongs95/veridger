@@ -4,6 +4,7 @@
 <!--/*@thymesVar id="codeAffectedProjects" type="java.util.Map<java.lang.String,java.lang.Long>"*/-->
 <!--/*@thymesVar id="codeAttrJson" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="codeForm" type="org.veridger.admin.console.CodesController.CodeForm"*/-->
+<!--/*@thymesVar id="codeVersions" type="java.util.Map<java.lang.String,java.lang.Long>"*/-->
 <!--/*@thymesVar id="codes" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
 <!--/*@thymesVar id="directions" type="org.veridger.domain.rule.CodeDirection[]"*/-->
 <!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
@@ -107,19 +108,19 @@
               <button type="button" class="secondary btn-sm"
                       data-modal-open="modal-code-editor"
                       data-code-action="edit"
-                      th:attr="data-group=${c.group()},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-state=${c.state()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''},data-attrs=${codeAttrJson.get(c.group() + '/' + c.code())},data-affected-projects=${codeAffectedProjects.get(c.group() + '/' + c.code()) ?: 0}"
+                      th:attr="data-version=${codeVersions.get(c.group() + '/' + c.code())},data-group=${c.group()},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-state=${c.state()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''},data-attrs=${codeAttrJson.get(c.group() + '/' + c.code())},data-affected-projects=${codeAffectedProjects.get(c.group() + '/' + c.code()) ?: 0}"
                       th:aria-label="|#{codes.edit}: ${c.group()}/${c.code()}|"
                       th:text="#{codes.edit}">Edit</button>
               <button th:if="${#strings.toString(c.state()) == 'ACTIVE'}" type="button" class="ghost danger-text btn-sm"
                       data-modal-open="modal-code-state"
                       data-code-state-action="deactivate"
-                      th:attr="data-group=${c.group()},data-group-label=${groupLabel},data-display-name=${displayName},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''}"
+                      th:attr="data-version=${codeVersions.get(c.group() + '/' + c.code())},data-group=${c.group()},data-group-label=${groupLabel},data-display-name=${displayName},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''}"
                       th:aria-label="|#{codes.deactivate}: ${c.group()}/${c.code()}|"
                       th:text="#{codes.deactivate}">Deactivate</button>
               <button th:if="${#strings.toString(c.state()) == 'INACTIVE'}" type="button" class="secondary btn-sm"
                       data-modal-open="modal-code-state"
                       data-code-state-action="reactivate"
-                      th:attr="data-group=${c.group()},data-group-label=${groupLabel},data-display-name=${displayName},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''}"
+                      th:attr="data-version=${codeVersions.get(c.group() + '/' + c.code())},data-group=${c.group()},data-group-label=${groupLabel},data-display-name=${displayName},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''}"
                       th:aria-label="|#{codes.reactivate}: ${c.group()}/${c.code()}|"
                       th:text="#{codes.reactivate}">Reactivate</button>
             </div>
@@ -160,13 +161,14 @@
 
       <form id="code-editor-form" method="post" th:action="@{/codes}" class="form-wide"
             th:with="formKey=${codeForm != null and codeForm.group() != null and codeForm.code() != null ? codeForm.group().token() + '/' + codeForm.code() : ''},
-                     editingRecovery=${codeForm != null and codeAttrJson.containsKey(formKey)},
+                     editingRecovery=${codeForm != null and codeForm.version() != null and codeAttrJson.containsKey(formKey)},
                      recoveryAffected=${editingRecovery ? (codeAffectedProjects.get(formKey) ?: 0) : 0}"
             th:attr="data-operational-slots=${operationalSlotsJson},data-code-action=${editingRecovery ? 'edit' : 'add'},data-original-attrs=${editingRecovery ? codeAttrJson.get(formKey) : '{}'},data-affected-projects=${recoveryAffected}">
         <th:block th:if="${editingRecovery}">
           <span th:each="c : ${codes}" th:if="${c.group() + '/' + c.code() == formKey}" data-stored-state hidden
                 th:text="${c.state()}">ACTIVE</span>
         </th:block>
+        <input id="code-version" name="version" type="hidden" th:value="${codeForm != null} ? ${codeForm.version()}">
         <div class="form-grid">
           <div class="form-field">
             <label for="group" th:text="#{codes.group}">Group</label>
@@ -327,6 +329,7 @@
         </dl>
       </div>
       <form id="code-state-form" method="post" th:action="@{/codes}" class="form-wide">
+        <input type="hidden" name="version" id="code-state-version">
         <input type="hidden" name="group" id="code-state-group">
         <input type="hidden" name="code" id="code-state-code">
         <input type="hidden" name="nameKo" id="code-state-nameKo">

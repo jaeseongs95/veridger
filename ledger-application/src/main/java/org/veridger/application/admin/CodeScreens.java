@@ -11,7 +11,9 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
+import org.veridger.application.admin.CommonCodeService.Confirmations;
 import org.veridger.application.read.CatalogService;
+import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeDirection;
@@ -35,6 +37,7 @@ public class CodeScreens {
     private final CommonCodeService codes;
     private final JsonMapper json;
     private final ProjectAttrRepository projectAttrs;
+    private final CommonCodeRepository versions;
 
     /** The page: every code and the groups, states and directions the form offers. */
     @Transactional(readOnly = true)
@@ -45,22 +48,14 @@ public class CodeScreens {
     /**
      * Adds or changes one code as the owner.
      *
+     * @param version the version of the code that the page showed, or null when the form adds a code
      * @param input the form as the person typed it, shown again by the page of a refusal
      * @param failure where the page of a refusal is registered
      */
-    public void set(CodeCommand command, boolean confirmReactivation, OwnerIdentity actor, @Nullable Object input,
-            FailurePage<PageModel> failure) {
-        set(command, confirmReactivation, false, actor, input, failure);
-    }
-
-    /**
-     * Adds or changes one code as the owner, requiring {@code confirmImpact} when changing a declared operational
-     * attribute slot of an existing code.
-     */
-    public void set(CodeCommand command, boolean confirmReactivation, boolean confirmImpact, OwnerIdentity actor,
+    public void set(CodeCommand command, @Nullable Long version, Confirmations confirmed, OwnerIdentity actor,
             @Nullable Object input, FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(model(input)));
-        codes.set(command, confirmReactivation, confirmImpact, actor);
+        codes.set(command, version, confirmed, actor);
     }
 
     /**
@@ -86,6 +81,8 @@ public class CodeScreens {
 
     private Map<String, @Nullable Object> model(@Nullable Object form) {
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
+        // read before the codes: see CommonCodeRepository.versions
+        model.put("codeVersions", versions.versions());
         List<CatalogService.CodeView> all = choices.allCodes();
         model.put("codes", all);
         Map<String, String> attrJson = new LinkedHashMap<>();

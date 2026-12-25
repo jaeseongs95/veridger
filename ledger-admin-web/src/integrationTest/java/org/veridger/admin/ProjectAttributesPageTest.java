@@ -131,10 +131,11 @@ class ProjectAttributesPageTest {
         assertThat(jdbc.sql(query).param("c", code).query(String.class).single()).isEqualTo("Y/note");
 
         browser.perform(browser.form("/codes", Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "종류 2",
-                "sortOrder", "80"), browser.csrfOf("/codes"))).andExpect(redirectedUrl("/codes"));
+                "sortOrder", "80", "version", codeVersion(code)), browser.csrfOf("/codes"))).andExpect(redirectedUrl("/codes"));
         assertThat(jdbc.sql(query).param("c", code).query(String.class).single()).isEqualTo("Y/note");
 
-        MultiValueMap<String, String> wrong = Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "종류", "atrb", "maybe");
+        MultiValueMap<String, String> wrong = Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "종류", "atrb", "maybe",
+                "version", codeVersion(code));
         browser.perform(browser.form("/codes", wrong, browser.csrfOf("/codes"))).andExpect(status().isBadRequest());
         assertThat(jdbc.sql(query).param("c", code).query(String.class).single()).isEqualTo("Y/note");
     }
@@ -202,7 +203,8 @@ class ProjectAttributesPageTest {
 
         // Unconfirmed change to atrb01 is rejected (JSON + HTML in EN and KO) without mutating DB
         MultiValueMap<String, String> unconfirmed = Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "운영분류",
-                "nameEn", "Op Kind", "sortOrder", "85");
+                "nameEn", "Op Kind", "sortOrder", "85",
+                "version", codeVersion(code));
         unconfirmed.add("atrb", "N");
         unconfirmed.add("atrb", "init");
         browser.perform(browser.form("/codes", unconfirmed, browser.csrfOf("/codes"))
@@ -228,7 +230,8 @@ class ProjectAttributesPageTest {
 
         // Blank confirmImpact parameter must also be rejected
         MultiValueMap<String, String> blankConfirm = Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "운영분류",
-                "nameEn", "Op Kind", "sortOrder", "85", "confirmImpact", "   ");
+                "nameEn", "Op Kind", "sortOrder", "85", "confirmImpact", "   ",
+                "version", codeVersion(code));
         blankConfirm.add("atrb", "N");
         blankConfirm.add("atrb", "init");
         browser.perform(browser.form("/codes", blankConfirm, browser.csrfOf("/codes"))
@@ -239,7 +242,8 @@ class ProjectAttributesPageTest {
 
         // Changing non-operational fields (nameEn + atrb02) without confirmImpact is allowed
         MultiValueMap<String, String> nonOperational = Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "운영분류",
-                "nameEn", "Op Kind Renamed", "sortOrder", "85");
+                "nameEn", "Op Kind Renamed", "sortOrder", "85",
+                "version", codeVersion(code));
         nonOperational.add("atrb", "Y");
         nonOperational.add("atrb", "note-updated");
         browser.perform(browser.form("/codes", nonOperational, browser.csrfOf("/codes")))
@@ -248,7 +252,8 @@ class ProjectAttributesPageTest {
 
         // Confirmed change to atrb01 succeeds, updates DB, and records CODE_SET audit with affected_projects=2
         MultiValueMap<String, String> confirmed = Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "운영분류",
-                "nameEn", "Op Kind Renamed", "sortOrder", "85", "confirmImpact", "yes");
+                "nameEn", "Op Kind Renamed", "sortOrder", "85", "confirmImpact", "yes",
+                "version", codeVersion(code));
         confirmed.add("atrb", "N");
         confirmed.add("atrb", "note-updated");
         browser.perform(browser.form("/codes", confirmed, browser.csrfOf("/codes")))
@@ -364,5 +369,11 @@ class ProjectAttributesPageTest {
         assertThat(start).isNotNegative();
         assertThat(end).isGreaterThan(start);
         return html.substring(start, end);
+    }
+
+    /** The version that the codes page carries for the project kind. */
+    private String codeVersion(String code) {
+        return jdbc.sql("SELECT version FROM common_code WHERE code_group = 'PROJECT_KIND' AND code = :c").param("c", code)
+                .query(String.class).single();
     }
 }

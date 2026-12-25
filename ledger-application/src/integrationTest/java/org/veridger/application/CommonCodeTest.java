@@ -26,6 +26,7 @@ import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.CommonCodeService.CodeResult;
+import org.veridger.application.admin.CommonCodeService.Confirmations;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
@@ -295,9 +296,9 @@ class CommonCodeTest {
         // Service enforces reactivation confirmation atomically inside CommonCodeService.set
         CodeCommand reactivate = new CodeCommand("ISSUE_CATEGORY", seedName, "내 이름", "My name", "내 설명",
                 "My description", 77, "ACTIVE");
-        Expect.refused(() -> real.set(reactivate, false, TestOwners.OWNER), "confirm_reactivation",
+        Expect.refused(() -> real.set(reactivate, version(s, CodeGroup.ISSUE_CATEGORY, seedName), new Confirmations(false, false), TestOwners.OWNER), "confirm_reactivation",
                 ValidationReason.REQUIRED);
-        assertThat(real.set(reactivate, true, TestOwners.OWNER).code().state()).isEqualTo(CodeState.ACTIVE);
+        assertThat(real.set(reactivate, version(s, CodeGroup.ISSUE_CATEGORY, seedName), new Confirmations(true, false), TestOwners.OWNER).code().state()).isEqualTo(CodeState.ACTIVE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8158")
@@ -313,7 +314,7 @@ class CommonCodeTest {
         String subject = "PROJECT_KIND/" + kindCode;
         // Creating a new code with an operational attribute does not require impact confirmation
         codes.set(new CodeCommand("PROJECT_KIND", kindCode, "운영 종류", "Operational kind", null, null, 55, "ACTIVE",
-                null, List.of("Y", "note-1")), false, false, TestOwners.OWNER);
+                null, List.of("Y", "note-1")), null, new Confirmations(false, false), TestOwners.OWNER);
 
         // Assign the new kind to two projects
         String secondId = s.projectId() + "b";
@@ -338,7 +339,7 @@ class CommonCodeTest {
         CodeCommand changeOperational = new CodeCommand("PROJECT_KIND", kindCode, "운영 종류", "Operational kind", null,
                 null, 55, "ACTIVE", null, List.of("N", "note-1"));
         ValidationException refused = (ValidationException) Expect.failure(
-                () -> codes.set(changeOperational, false, false, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+                () -> codes.set(changeOperational, version(s, CodeGroup.PROJECT_KIND, kindCode), new Confirmations(false, false), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
         assertThat(refused.issues()).singleElement().satisfies(issue -> {
             assertThat(issue.path()).isEqualTo("confirm_impact");
             assertThat(issue.reason()).isEqualTo(ValidationReason.REQUIRED);
@@ -353,7 +354,7 @@ class CommonCodeTest {
         // (b) Changing only non-attribute fields or undeclared slot atrb02 with confirmImpact=false succeeds without blocking
         CodeCommand nonOperational = new CodeCommand("PROJECT_KIND", kindCode, "운영 종류 수정", "Operational kind edited",
                 "설명", "Desc", 56, "ACTIVE", null, List.of("Y", "note-2"));
-        CodeResult nonOpResult = codes.set(nonOperational, false, false, TestOwners.OWNER);
+        CodeResult nonOpResult = codes.set(nonOperational, version(s, CodeGroup.PROJECT_KIND, kindCode), new Confirmations(false, false), TestOwners.OWNER);
         assertThat(nonOpResult.code().nameEn()).isEqualTo("Operational kind edited");
         assertThat(nonOpResult.code().attributes().get(1)).isEqualTo("Y");
         assertThat(nonOpResult.code().attributes().get(2)).isEqualTo("note-2");
@@ -362,7 +363,7 @@ class CommonCodeTest {
         long revBeforeConfirmed = revision(s);
         CodeCommand confirmedChange = new CodeCommand("PROJECT_KIND", kindCode, "운영 종류 수정", "Operational kind edited",
                 "설명", "Desc", 56, "ACTIVE", null, List.of("N", "note-2"));
-        CodeResult confirmed = codes.set(confirmedChange, false, true, TestOwners.OWNER);
+        CodeResult confirmed = codes.set(confirmedChange, version(s, CodeGroup.PROJECT_KIND, kindCode), new Confirmations(false, true), TestOwners.OWNER);
         assertThat(confirmed.code().attributes().get(1)).isEqualTo("N");
         assertThat(confirmed.revision()).isEqualTo(revBeforeConfirmed + 1);
         String latestDetail = s.ctx().jdbc()
@@ -385,5 +386,9 @@ class CommonCodeTest {
                 assertThat(issue.reasonArgs()).containsExactly(kind.token());
             }
         }
+    }
+
+    private static Long version(Scenario s, CodeGroup group, String code) {
+        return s.bean(CommonCodeRepository.class).findVersioned(group, CodeValue.of(code)).orElseThrow().version();
     }
 }
