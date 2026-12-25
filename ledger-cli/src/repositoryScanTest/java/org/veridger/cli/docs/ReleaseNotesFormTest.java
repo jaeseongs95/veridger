@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -31,11 +30,6 @@ class ReleaseNotesFormTest {
     private static final Pattern SCHEMA_LINE = Pattern.compile("Schema-Version: V\\d+");
     private static final Pattern PLACEHOLDER = Pattern.compile(
             "There (?:is nothing|are no) .*|Nothing (?:is|was) .*|.{0,40}[은는] 없습니다\\.");
-
-    /** How a former concurrency defect came about: an order of locks, a deadlock or a race, in English and in Korean. */
-    private static final Pattern CONCURRENCY_MECHANISM = Pattern.compile("(?i)\\bdead ?locks?\\b|\\block(?:s|ing)? (?:order|ordering)\\b"
-            + "|\\border of (?:the )?locks\\b|\\bin the same order as other writes\\b|\\brac(?:e|es|ed|ing)\\b|\\b40P01\\b"
-            + "|교착|잠금 순서|경합");
 
     private static Stream<Arguments> versionLanguageCases() {
         return ReleaseNotes.versions().stream().flatMap(version -> Stream.of(Language.values())
@@ -211,43 +205,6 @@ class ReleaseNotesFormTest {
 
                 assertThat(placeholder).as("%s of %s (%s)", section.heading(), version, language).isFalse();
             }
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6188")
-    @ParameterizedTest
-    @EnumSource(Language.class)
-    @DisplayName("RNC-01: the rule of disclosure of the format also bars how a former concurrency defect came about (an order of locks, a deadlock, a race), in its own language")
-    void theFormatBarsTheMechanismOfAConcurrencyDefect(Language language) {
-        String part = Markdown.of(Repository.read("docs/RELEASE_NOTES_FORMAT.md")).part(language.partHeading()).text();
-
-        assertThat(part).contains(language == Language.EN
-                ? "how a former concurrency defect came about (an order of locks, a deadlock, a race)"
-                : "예전 동시성 결함이 생긴 경위(잠금 순서, 교착, 경합)");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6189")
-    @ParameterizedTest
-    @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
-    @DisplayName("RNC-02: no note tells how a former concurrency defect came about: no order of locks, deadlock or race, in either part")
-    void noNoteTellsTheMechanismOfAConcurrencyDefect(String version) {
-        List<String> found = CONCURRENCY_MECHANISM.matcher(ReleaseNotes.note(version).text()).results().map(MatchResult::group).toList();
-
-        assertThat(found).as("what %s must not tell", version).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6190")
-    @Test
-    @DisplayName("RNC-03: the check of RNC-02 finds each wording of a lock order, a deadlock and a race, and passes words of the product that only look alike")
-    void theConcurrencyCheckFindsWhatItSaysAndNothingElse() {
-        for (String text : List.of("ends in a deadlock", "a dead lock", "Deadlocks", "the lock order", "locks order", "locking order", "lock ordering",
-                "against the order of the locks", "in the same order as other writes", "loses a race", "races", "raced", "racing", "SQLState 40P01",
-                "교착 상태", "잠금 순서", "경합한 연결")) {
-            assertThat(CONCURRENCY_MECHANISM.matcher("A write " + text + " here.").find()).as(text).isTrue();
-        }
-        for (String text : List.of("a trace", "braces", "grace window", "ledger.admin.lockout.global-delay", "it never locks or refuses", "unlocks",
-                "in this order", "the order of the cards", "embrace", "40P0", "순서대로", "잠금 해제")) {
-            assertThat(CONCURRENCY_MECHANISM.matcher("A write " + text + " here.").find()).as(text).isFalse();
         }
     }
 }

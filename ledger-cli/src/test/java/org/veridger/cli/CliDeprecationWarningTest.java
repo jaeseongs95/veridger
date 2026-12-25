@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -119,7 +120,10 @@ class CliDeprecationWarningTest {
             assertThat(commands).contains(entry.name());
         }
         for (Deprecation entry : Deprecations.PRODUCT.of(Kind.CLI_OPTION)) {
-            assertThat(commands).contains(entry.name().split(" --", 2)[0]);
+            String[] parts = entry.name().split(" --", 2);
+            assertThat(commands).contains(parts[0]);
+            assertThat(messages().get(CliCommand.values()[commands.indexOf(parts[0])].usageKey())).as("the usage of %s", parts[0])
+                    .containsPattern("--" + Pattern.quote(parts[1]) + "(?![a-z0-9-])");
         }
     }
 }

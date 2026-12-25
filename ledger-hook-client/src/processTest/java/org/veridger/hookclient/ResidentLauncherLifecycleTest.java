@@ -68,14 +68,12 @@ class ResidentLauncherLifecycleTest {
         }
     }
 
-    /** Ends every process that was started for this state folder, found by its command line; answers whether there was one. */
-    private static boolean terminateProgramsOf(StateFolder state) {
+    /** Ends every process that was started for this state folder, found by its command line. */
+    private static void terminateProgramsOf(StateFolder state) {
         String stateDir = state.directory().toString();
         long selfPid = ProcessHandle.current().pid();
-        List<ProcessHandle> programs = ProcessHandle.allProcesses()
-                .filter(candidate -> candidate.pid() != selfPid && matchesStateDirectory(candidate, stateDir)).toList();
-        programs.forEach(ResidentLauncherLifecycleTest::end);
-        return !programs.isEmpty();
+        ProcessHandle.allProcesses().filter(candidate -> candidate.pid() != selfPid && matchesStateDirectory(candidate, stateDir))
+                .toList().forEach(ResidentLauncherLifecycleTest::end);
     }
 
     private static boolean matchesStateDirectory(ProcessHandle handle, String stateDir) {
@@ -129,29 +127,6 @@ class ResidentLauncherLifecycleTest {
             assertThat(setup.processes().isLive(started)).isTrue();
         } finally {
             terminatePid(started.pid());
-            awaitRuntimeCleanup(setup.home());
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1431")
-    @Test
-    @DisplayName("ensureRunning times out with a clear error when a live spawned resident never publishes its address")
-    void ensureRunningTimesOutWhenSpawnedResidentNeverBecomesReady(@TempDir Path dir) throws Exception {
-        ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, SlowResidentStub.class));
-        ResidentLauncher launcher = setup.launcher();
-
-        try {
-            assertThatThrownBy(() -> launcher.ensureRunning(150))
-                    .isInstanceOf(ResidentException.class)
-                    .hasMessageContaining("did not get ready in time");
-        } finally {
-            Path pidMarker = setup.state().directory().resolve(SlowResidentStub.MARKER);
-            if (!terminateProgramsOf(setup.state())) {
-                Waits.until(Duration.ofSeconds(15), () -> Files.isRegularFile(pidMarker));
-            }
-            if (Files.isRegularFile(pidMarker)) {
-                terminatePid(Long.parseLong(Files.readString(pidMarker, StandardCharsets.UTF_8)));
-            }
             awaitRuntimeCleanup(setup.home());
         }
     }
@@ -297,17 +272,6 @@ class ResidentLauncherLifecycleTest {
         static void main(String[] args) throws IOException, InterruptedException {
             StubJar.Program.publish(Path.of(args[1]), "54321", args[2]);
             Thread.sleep(15_000L);
-        }
-    }
-
-    /** Minimal executable JAR main class that stays alive without writing an address file. */
-    public static final class SlowResidentStub {
-
-        static final String MARKER = "slow.pid";
-
-        static void main(String[] args) throws IOException, InterruptedException {
-            StubJar.Program.name(Path.of(args[1]), MARKER);
-            Thread.sleep(10_000L);
         }
     }
 }

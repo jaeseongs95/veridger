@@ -23,13 +23,14 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -48,7 +49,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The options, the files and the limits of tests-scan on plain values, without the wiring of the command line tool. */
 @VeridgerKind("UNIT")
-@Isolated("reads the log of the command")
+@ResourceLock("the logs of tests-scan")
 class TestsScanCommandBoundaryUnitTest {
 
     private static final String ALPHA = "package demo; @VeridgerKind(\"UNIT\") class AlphaTest { @Test void a() {} }\n";
@@ -219,10 +220,11 @@ class TestsScanCommandBoundaryUnitTest {
         assertThat(open).hasValue(0);
     }
 
-    /** What the logger of {@code type} writes while {@code work} runs. */
+    /** What the logger of {@code type} writes while {@code work} runs; a class that runs beside this one may add to it. */
     private static List<ILoggingEvent> logOf(Class<?> type, Runnable work) {
         Logger logger = (Logger) LoggerFactory.getLogger(type);
         ListAppender<ILoggingEvent> events = new ListAppender<>();
+        events.list = new CopyOnWriteArrayList<>();
         events.start();
         logger.addAppender(events);
         try {
@@ -234,12 +236,12 @@ class TestsScanCommandBoundaryUnitTest {
     }
 
     private static void assertWarned(List<ILoggingEvent> events, Path path, Class<? extends Exception> cause) {
-        assertThat(events).singleElement().satisfies(event -> {
-            assertThat(event.getLevel()).isEqualTo(Level.WARN);
-            assertThat(event.getFormattedMessage()).contains(path.toString());
-            assertThat(event.getThrowableProxy()).isNotNull();
-            assertThat(event.getThrowableProxy().getClassName()).isEqualTo(cause.getName());
-        });
+        assertThat(events).filteredOn(event -> event.getFormattedMessage().contains(path.toString())).singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                    assertThat(event.getThrowableProxy()).isNotNull();
+                    assertThat(event.getThrowableProxy().getClassName()).isEqualTo(cause.getName());
+                });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7695")

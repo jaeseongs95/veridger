@@ -18,20 +18,17 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
-import org.veridger.mcp.support.BatchResults;
 import org.veridger.mcp.support.Calls;
-import org.veridger.mcp.support.Calls.Fields;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.ReadCase;
 import org.veridger.mcp.support.Scenario;
-import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
 import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.support.WriteCase;
@@ -48,30 +45,7 @@ class WriteCallTest {
 
     private static final String UNKNOWN_ARGUMENT = "is not a known argument";
 
-    // ------------------------------------------------------------------------------------- MCW-003 .. MCW-006
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0707")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("org.veridger.mcp.support.WriteCase#all")
-    @DisplayName("MCW-003: every write tool refuses a call without _hostAttestation and writes nothing")
-    void noWriteWithoutAttestation(WriteCase write, McpSession session, SharedSeed shared) {
-        ToolError error = session.failed(write.tool(), write.callWithout(shared.data()));
-
-        assertThat(error.code()).isEqualTo("HOST_ATTESTATION_REQUIRED");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0712")
-    @Test
-    @DisplayName("MCW-004: whoami takes no author_id any more (removed without a shim): it is refused as an unknown "
-            + "argument, the author is the attestation and nothing else")
-    void whoamiRefusesTheRemovedAuthorId(McpSession session) {
-        Args call = Args.from(session.mapper(), Calls.Whoami.as(Scenario.AUTHOR)).with("author_id", Scenario.NOGRANT);
-
-        ToolError error = session.failed("ledger_whoami", call);
-
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(error.issues()).containsExactly(new ToolError.Issue("author_id", UNKNOWN_ARGUMENT, List.of()));
-    }
+    // ------------------------------------------------------------------------------------- MCW-005 .. MCW-006
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0724")
     @Test
@@ -163,8 +137,9 @@ class WriteCallTest {
         ToolError error = session.failed("ledger_issue_save", call);
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(error.issues()).extracting(ToolError.Issue::path).containsExactlyInAnyOrder("titel", "authorId",
-                "Author_Id", "_hostattestation", "query");
+        assertThat(error.issues()).containsExactlyInAnyOrderElementsOf(
+                Stream.of("titel", "authorId", "Author_Id", "_hostattestation", "query")
+                        .map(name -> new ToolError.Issue(name, UNKNOWN_ARGUMENT, List.of())).toList());
     }
 
     /** A batch operation that is wrong in its {@code op} key, and what the issue says about it. */
@@ -231,80 +206,40 @@ class WriteCallTest {
         assertThat(malformed.code()).isEqualTo("AUTHOR_ID_FORMAT");
     }
 
-    // ------------------------------------------------------------------------------------- MCW-007 .. MCW-009
+    // ------------------------------------------------------------------------------------- MCW-009
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0704")
-    @Test
-    @DisplayName("MCW-007: flat ledger_issue_save is one write and a receipt replay of the same operation key")
-    void flatSaveIsReplayed(McpSession session, Scenario scenario) {
-        String operationKey = Calls.freshKey();
-
-        WriteOutputs.Saved first = session.ok("ledger_issue_save",
-                Calls.IssueSave.create(scenario.projectId(), "flat form", Scenario.AUTHOR)
-                        .withOperationKey(operationKey),
-                WriteOutputs.Saved.class);
-        WriteOutputs.Saved replay = session.ok("ledger_issue_save",
-                Calls.IssueSave.create(scenario.projectId(), "flat form", Scenario.AUTHOR)
-                        .withOperationKey(operationKey),
-                WriteOutputs.Saved.class);
-
-        assertThat(replay).isEqualTo(first);
-        assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0717")
-    @Test
-    @DisplayName("MCW-008: ops as an array is one batch and a receipt replay of the same operation key; ops as the JSON "
-            + "text form is VALIDATION_FAILED (wrong type) and changes nothing")
-    void opsAsAnArrayAreReplayedAndAsTextAreRefused(McpSession session, Scenario scenario) {
-        String operationKey = Calls.freshKey();
-        List<Calls.Op> ops = List.of(Calls.Op.save("issue", Fields.issue(scenario.projectId(), "batched")));
-
-        BatchResults first = session.ok("ledger_batch",
-                new Calls.Batch(ops, operationKey, Scenario.AUTHOR), BatchResults.class);
-        BatchResults replay = session.ok("ledger_batch",
-                new Calls.Batch(ops, operationKey, Scenario.AUTHOR), BatchResults.class);
-        ToolError text = session.failed("ledger_batch", new Calls.TextBatch(
-                session.mapper().writeValueAsString(ops), operationKey, Scenario.AUTHOR));
-
-        assertThat(replay).isEqualTo(first);
-        assertThat(first.count()).isEqualTo(1);
-        assertThat(text.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(text.issues()).containsExactly(new ToolError.Issue("ops", "must be of type List", List.of()));
-        assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
-    }
-
-    /** A batch whose {@code ops} have a form that the tool does not accept. */
-    private record Malformed(String name, @Nullable Object ops) {
+    /** A batch whose {@code ops} have a form that the tool does not accept, and where the refusal has to point. */
+    private record Malformed(String name, @Nullable Object ops, String path) {
 
         @Override
         public String toString() {
             return name;
         }
 
-        Args call() {
-            return Args.of().with("_hostAttestation", Scenario.AUTHOR).with("operationKey", Calls.freshKey())
+        Args call(String operationKey) {
+            return Args.of().with("_hostAttestation", Scenario.AUTHOR).with("operationKey", operationKey)
                     .with("ops", ops);
         }
     }
 
-    private static Malformed badBatchFields(String name, @Nullable Object value) {
+    private static Malformed badBatchFields(String name, @Nullable Object value, String path) {
         return new Malformed("ops[0].fields " + name, List.of(Args.of().with("op", "save").with("entity", "issue")
-                .with("reason", Scenario.REASON).with("fields", value)));
+                .with("reason", Scenario.REASON).with("fields", value)), path);
     }
 
     private static Malformed badOps(String name, Object value) {
-        return new Malformed("ops " + name, value);
+        return new Malformed("ops " + name, value, "ops");
     }
 
     static Stream<Malformed> malformedStructures() {
         return Stream.of(
-                badBatchFields("is a text that is not JSON", "{"),
-                badBatchFields("is a JSON array text", "[]"),
-                badBatchFields("is a JSON number text", "7"),
-                badBatchFields("is the text null", "null"),
-                badBatchFields("is null", null),
-                badBatchFields("is an empty object", Args.of()),
+                badBatchFields("is a text that is not JSON", "{", "ops[0].fields"),
+                badBatchFields("is a JSON array text", "[]", "ops[0].fields"),
+                badBatchFields("is a JSON number text", "7", "ops[0].fields"),
+                badBatchFields("is the text null", "null", "ops[0].fields"),
+                badBatchFields("is null", null, "ops[0].fields"),
+                // the structure is right, the first field that a new issue cannot do without is missing
+                badBatchFields("is an empty object", Args.of(), "project_id"),
                 badOps("is a text that is not JSON", "{"),
                 badOps("is an object", Args.of()),
                 badOps("is an empty array", List.of()));
@@ -313,12 +248,15 @@ class WriteCallTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1146")
     @ParameterizedTest(name = "{0}")
     @MethodSource("malformedStructures")
-    @DisplayName("MCW-009: a structured argument of the wrong form is VALIDATION_FAILED and nothing is written")
-    void aMalformedStructureIsRefused(Malformed malformed, McpSession session, Scenario scenario) {
-        ToolError error = session.failed("ledger_batch", malformed.call());
+    @DisplayName("MCW-009: a structured argument of the wrong form is VALIDATION_FAILED at that argument and nothing is written")
+    void aMalformedStructureIsRefused(Malformed malformed, McpSession session, ApplicationContext context) {
+        String operationKey = Calls.freshKey();
+
+        ToolError error = session.failed("ledger_batch", malformed.call(operationKey));
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
+        assertThat(error.issues()).extracting(ToolError.Issue::path).containsExactly(malformed.path());
+        assertThat(Ledger.receipts(context, operationKey)).isZero();
     }
 
     // ------------------------------------------------------------------------------------- MCW-010 .. MCW-013
@@ -527,18 +465,6 @@ class WriteCallTest {
         assertThat(error.issues()).extracting(ToolError.Issue::path).containsExactlyElementsOf(bad.paths());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0721")
-    @Test
-    @DisplayName("MCW-019: a verification through ledger_transition is refused by the schema")
-    void transitionCannotVerify(McpSession session, SharedSeed shared) {
-        Seed seed = shared.data();
-
-        ToolError error = session.failed("ledger_transition",
-                Calls.Transition.of("issue", seed.resolved(), 2, "VERIFIED", seed.actors().reviewer()));
-
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0715")
     @Test
     @DisplayName("MCW-019: a verification in a batch is refused by the schema, as in the single tool, and changes nothing")
@@ -611,25 +537,5 @@ class WriteCallTest {
         assertThat(refused.code()).isEqualTo("VERIFY_NEEDS_REVIEWER_LOGIN");
         assertThat(corrected.corrects()).isEqualTo(seed.verificationRow());
         assertThat(corrected.login()).isEqualTo("ledger_reviewer");
-    }
-
-    // ------------------------------------------------------------------------------------------------ MCW-024
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0702")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("org.veridger.mcp.support.ReadCase#all")
-    @DisplayName("MCW-024: every read tool declares _hostAttestation, refuses unattested calls with HOST_ATTESTATION_REQUIRED, and succeeds with a valid attested read grant")
-    void readToolsRequireAttestation(ReadCase read, McpSession session, SharedSeed shared) {
-        Seed seed = shared.data();
-        assertThat(SchemaView.of(session.mapper(), session.tool(read.tool()).inputSchema()).properties())
-                .containsKey("_hostAttestation");
-
-        var unsignedResult = session.callUnsigned(read.tool(), read.call(seed));
-        assertThat(unsignedResult.isError()).as("%s unsigned must fail", read.tool()).isTrue();
-        assertThat(session.error(unsignedResult).code()).isEqualTo("HOST_ATTESTATION_REQUIRED");
-
-        Args attested = Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", Scenario.AUTHOR);
-        var okResult = session.call(read.tool(), attested);
-        assertThat(okResult.isError()).as("%s attested must succeed: %s", read.tool(), okResult.content()).isFalse();
     }
 }

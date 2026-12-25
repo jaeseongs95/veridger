@@ -58,19 +58,6 @@ class StampingTest {
         assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9432")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#withWriteOps")
-    @DisplayName("HK-003 an existing author_id (cached connector schema) is kept and never copied into _hostAttestation (no operationKey in it: the claim's key is empty and none is added, OPK-009)")
-    void keepsExistingAuthorId(HostScenario host, String op, HookFixture fixture) {
-        JsonNode input = Json.tree(Map.of("author_id", "other:declared", "marker", "cached-schema"));
-        Run run = fixture.runClean(host, host.event(host.toolName(op), input));
-        Attestations.Stamp stamp = fixture.stamp(host, op, input, run);
-        assertThat(stamp.claims().author()).isEqualTo(host.author(HookFixture.HOST_ID));
-        assertThat(stamp.claims().operationKey()).isEmpty();
-        assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
-    }
-
     /** A text in the form of a token (nine parts, the format prefix); it is a forgery attempt like any other value. */
     private static final String TOKEN_LOOKALIKE = "ala5.MTUuMC4w.Y2xhdWRlOnBhcmVudA.bGVkZ2VyX3NhdmU.cmVxLTE."
             + "0".repeat(64) + ".1794387600." + "1".repeat(64) + "." + "A".repeat(86);
@@ -80,17 +67,16 @@ class StampingTest {
         return Hosts.ALL.stream().flatMap(host -> Stream.of(
                         Json.of("null"), Json.text(""), Json.of("false"), Json.of("0"), Json.of("{}"), Json.of("[]"),
                         Json.text(host.author(HookFixture.HOST_ID)), Json.text("other:forged"), Json.text(TOKEN_LOOKALIKE))
-                .flatMap(value -> Hosts.WRITE_OPS.stream()
-                        .map(op -> Arguments.argumentSet(host + " " + op + " " + value, host, op, value))));
+                .map(value -> Arguments.argumentSet(host + " " + value, host, value)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9433")
     @ParameterizedTest
     @MethodSource("reservedValues")
     @DisplayName("HK-004 a model-supplied _hostAttestation of any value (token look-alikes included) is denied as reserved, nothing is rewritten or signed, no key is created")
-    void deniesReservedKey(HostScenario host, String op, JsonNode value, HookFixture fixture) {
+    void deniesReservedKey(HostScenario host, JsonNode value, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of(Json.RESERVED_KEY, value));
-        Run run = fixture.runClean(host, host.event(host.toolName(op), input));
+        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input));
         assertThat(run.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
         assertThat(run.out()).contains("reserved").doesNotContain("updatedInput").doesNotContain("overwrite")
                 .doesNotContain("ala5");
@@ -184,5 +170,4 @@ class StampingTest {
         assertThat(stamp.claims().author()).isEqualTo(prefix + ":" + HookFixture.HOST_ID);
         assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
     }
-
 }

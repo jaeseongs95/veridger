@@ -2,7 +2,6 @@
 
 package org.veridger.hookclient;
 
-import java.nio.file.Path;
 import java.time.Instant;
 import org.veridger.files.ProcStat;
 
@@ -40,14 +39,6 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
         // where the platform does not tell the start time, the pid is all there is to compare
         return processStart <= 0 || handle.info().startInstant().map(started -> started.toEpochMilli() == processStart)
                 .orElse(true);
-    }
-
-    static boolean isZombieOrDead(Path procRoot, long pid) {
-        return ProcStat.isZombieOrDead(procRoot, pid, true);
-    }
-
-    static boolean isZombieOrDeadStat(String statContent) {
-        return ProcStat.isZombieOrDeadStat(statContent);
     }
 
     private static long startOf(ProcessHandle handle) {

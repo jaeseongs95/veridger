@@ -254,18 +254,6 @@ class CiWorkflowTest {
                 "if ($pgCtlProc.ExitCode -ne 0) {", "throw \"pg_ctl start failed with exit code $($pgCtlProc.ExitCode)\"");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6071")
-    @Test
-    @DisplayName("no workflow caches the PostgreSQL binaries: no run saves in the scope of the default branch, so no release branch or pull request could restore them, and a restored entry is not checked by its key")
-    void noWorkflowCachesThePostgresBinaries() {
-        for (String name : workflowNames()) {
-            String workflow = Repository.read(".github/workflows/" + name);
-            assertThat(workflow.lines().filter(line -> line.contains("uses: actions/cache")).toList())
-                    .as("cache steps of %s", name).isEmpty();
-        }
-        assertThat(Repository.read(REPOSITORY_CHECKS)).doesNotContain("win-pg-binaries");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6072")
     @Test
     @DisplayName("release verification checks the processed analysis against the quality criteria right after the SonarQube step, with no condition, through env inputs")

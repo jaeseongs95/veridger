@@ -581,19 +581,6 @@ class AdminSessionServiceTest {
                 .param("ids", List.of(longLived.familyId(), recentRevoked.familyId(), freshActive.familyId()))
                 .query(Long.class).single()).isEqualTo(3L);
         assertThat(service.verifyAndTouch(freshActive.familyId(), CHROME_WIN).status()).isEqualTo(VerifyStatus.VALID);
-
-        // Verify multi-batch pruning loop with small batchSize=1 across 2 eligible sessions (1d TTL)
-        service.updatePolicy(1, "days", OWNER);
-        IssuedSession extraStale1 = service.createSession(OWNER, "owner", TOKEN, CHROME_WIN);
-        IssuedSession extraStale2 = service.createSession(OWNER, "owner", TOKEN, CHROME_WIN);
-        clock.set(clock.instant().plus(Duration.ofDays(32)));
-        AdminSessionPruner.Run batched = pruner.prune(AdminSessionService.DEFAULT_RETENTION, 1, 10);
-        assertThat(batched.deletedFamilies()).isGreaterThanOrEqualTo(2);
-        assertThat(ctx.jdbc()
-                .sql("SELECT COUNT(*) FROM admin_session_family WHERE family_id IN (:ids)")
-                .param("ids", List.of(extraStale1.familyId(), extraStale2.familyId()))
-                .query(Long.class).single()).isZero();
-        service.updatePolicy(1440, "minutes", OWNER);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7985")

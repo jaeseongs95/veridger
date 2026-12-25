@@ -112,7 +112,6 @@ class ResidentRunnerTest {
                         .create("http://127.0.0.1:" + address.port() + "/stop").toURL().openConnection();
                 try {
                     getStop.setRequestMethod("GET");
-                    assertThat(getStop.getRequestMethod()).isEqualTo("GET");
                     getStop.setRequestProperty("Authorization", auth);
                     assertThat(getStop.getResponseCode()).isEqualTo(405);
                 } finally {

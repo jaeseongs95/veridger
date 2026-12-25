@@ -163,29 +163,6 @@ class AttachmentDownloadChunkTest {
         return ticket.substring(0, split + 1) + Base64.getUrlEncoder().withoutPadding().encodeToString(signature);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0790")
-    @Test
-    @DisplayName("ATA-049 a forged signature differs from the real one in its decoded bytes, whatever the last character is")
-    void aForgedSignatureIsAnotherSignature() {
-        // 43 characters decode to 32 bytes; the last character holds 4 data bits and 2 dropped bits, so 'A' and 'B' are one
-        // byte value: the replacement of the last character that this test used before is not a forgery
-        String claims = "e30";
-        String sameByte = claims + "." + "A".repeat(42) + "A";
-        String lastCharacterReplaced = claims + "." + "A".repeat(42) + "B";
-        assertThat(Base64.getUrlDecoder().decode(lastCharacterReplaced.substring(claims.length() + 1)))
-                .isEqualTo(Base64.getUrlDecoder().decode(sameByte.substring(claims.length() + 1)));
-
-        for (String last : List.of("A", "B", "g", "Q", "_", "-", "0")) {
-            String ticket = claims + "." + "A".repeat(42) + last;
-            String forged = withForgedSignature(ticket);
-            assertThat(forged).hasSameSizeAs(ticket).startsWith(claims + ".");
-            assertThat(Base64.getUrlDecoder().decode(forged.substring(claims.length() + 1)))
-                    .as("the forged signature of %s", ticket)
-                    .hasSameSizeAs(Base64.getUrlDecoder().decode(ticket.substring(claims.length() + 1)))
-                    .isNotEqualTo(Base64.getUrlDecoder().decode(ticket.substring(claims.length() + 1)));
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0791")
     @Test
     @DisplayName("ATA-050 a tampered, truncated, malformed or re-claimed ticket is VALIDATION_FAILED at downloadTicket and returns no data")

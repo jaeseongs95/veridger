@@ -14,7 +14,6 @@ import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.function.ThrowingConsumer;
-import org.springframework.context.annotation.Bean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
@@ -27,18 +26,6 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Planted {
-
-    /**
-     * A class with a {@code @Bean} method of a type of ours. It is not annotated {@code @Configuration}, so that the component
-     * scan of the other tests of this module never makes a bean of it.
-     */
-    public static class Wiring {
-
-        @Bean
-        TakenApart takenApart() {
-            return new TakenApart();
-        }
-    }
 
     /** An Optional that is stored. */
     public static class Stored implements Supplier<String> {
@@ -157,25 +144,5 @@ public final class Planted {
         public void run() {
             throw new UnsupportedOperationException("planted");
         }
-    }
-
-    /** A bean that exists to give another service a transaction, named for that role (TXP-003). */
-    @Transactional
-    public static class PlantedWriter {
-    }
-
-    /** The same under the second name of that role. */
-    @Transactional
-    public static class PlantedRecorder {
-    }
-
-    /** The same under the third name of that role. */
-    @Transactional
-    public static class PlantedEntry {
-    }
-
-    /** The same under the fourth name of that role. */
-    @Transactional
-    public static class PlantedCoordinator {
     }
 }

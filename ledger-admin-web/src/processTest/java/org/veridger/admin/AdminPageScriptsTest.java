@@ -241,7 +241,7 @@ class AdminPageScriptsTest {
                 const status = dialog.querySelector("[data-modal-status]");
                 const save = document.getElementById("save");
                 const shown = () => ({ open: dialog.open, hidden: status.hidden, text: status.textContent,
-                  role: status.getAttribute("role"), disabled: save.disabled });
+                  disabled: save.disabled });
                 document.getElementById("bad").click();
                 await window.t.task();
                 const unreadable = shown();
@@ -257,7 +257,6 @@ class AdminPageScriptsTest {
         assertThat(result.at("/unreadable/hidden").asBoolean()).as("the alert stays visible").isFalse();
         assertThat(result.at("/unreadable/text").asString()).as("the same sentence as every other dialog")
                 .isEqualTo(UNREADABLE);
-        assertThat(result.at("/unreadable/role").asString()).isEqualTo("alert");
         assertThat(result.at("/unreadable/disabled").asBoolean()).as("save is blocked").isTrue();
         assertThat(result.at("/readable/hidden").asBoolean()).isTrue();
         assertThat(result.at("/readable/text").asString()).isEmpty();
@@ -1521,15 +1520,24 @@ class AdminPageScriptsTest {
     @DisplayName("a passkey sign-in opens the page asked for before it when that is a page of this origin, with or without the "
             + "origin in its address, and the start page when it leads elsewhere")
     void thePasskeySignInOpensOnlyAPageOfThisOrigin() throws Exception {
-        String target = "target.html?project=P1";
-        for (Map.Entry<String, String> sent : Map.of("ORIGIN/" + target, "/" + target, "/" + target, "/" + target,
-                "http://localhost:1/elsewhere", "/", "//localhost:1/elsewhere", "/", "javascript:void(0)", "/").entrySet()) {
-            assertThat(signedInTo(sent.getKey())).as(sent.getKey()).isEqualTo(sent.getValue());
+        Path site = signInSite();
+        HttpServer server = SimpleFileServer.createFileServer(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                site.toRealPath(), SimpleFileServer.OutputLevel.NONE);
+        server.start();
+        try {
+            String page = "http://localhost:" + server.getAddress().getPort() + "/page.html";
+            String target = "target.html?project=P1";
+            for (Map.Entry<String, String> sent : Map.of("ORIGIN/" + target, "/" + target, "/" + target, "/" + target,
+                    "http://localhost:1/elsewhere", "/", "//localhost:1/elsewhere", "/", "javascript:void(0)", "/").entrySet()) {
+                assertThat(signedInTo(site, page, sent.getKey())).as(sent.getKey()).isEqualTo(sent.getValue());
+            }
+        } finally {
+            server.stop(0);
         }
     }
 
-    /** The path the browser is at after a passkey sign-in that the server answers with {@code redirect}. */
-    private String signedInTo(String redirect) throws Exception {
+    /** A folder with the sign-in page, whose button is pressed once it has loaded, and the two pages that a sign-in can open. */
+    private Path signInSite() throws IOException {
         Path dir = Files.createTempDirectory(work, "site");
         StaticAssets.copy(dir, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
         String arrived = "<!DOCTYPE html><html lang=\"en\"><head><title>Arrived</title></head><body><pre id=\"results\"></pre>"
@@ -1537,7 +1545,19 @@ class AdminPageScriptsTest {
                 + "</script></body></html>";
         Files.writeString(dir.resolve("index.html"), arrived, StandardCharsets.UTF_8);
         Files.writeString(dir.resolve("target.html"), arrived, StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve("before.js"), """
+        Files.writeString(dir.resolve("scenario.js"),
+                "window.addEventListener(\"load\", () => document.getElementById(\"passkey-signin\").click());",
+                StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve("page.html"), page("""
+                <main id="main"><p id="passkey-status" data-failed="Failed" hidden></p>
+                <button type="button" id="passkey-signin">Sign in</button></main>
+                """, false), StandardCharsets.UTF_8);
+        return dir;
+    }
+
+    /** The path the browser is at after a passkey sign-in on {@code page} that {@code site} answers with {@code redirect}. */
+    private String signedInTo(Path site, String page, String redirect) throws Exception {
+        Files.writeString(site.resolve("before.js"), """
                 "use strict";
                 const bytes = new Uint8Array([1, 2, 3]).buffer;
                 window.PublicKeyCredential = function PublicKeyCredential() {};
@@ -1548,25 +1568,10 @@ class AdminPageScriptsTest {
                   ? { challenge: "AQID", allowCredentials: [] }
                   : { authenticated: true, redirectUrl: "%s".replace("ORIGIN", location.origin) } });
                 """.formatted(redirect), StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve("scenario.js"),
-                "window.addEventListener(\"load\", () => document.getElementById(\"passkey-signin\").click());",
-                StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve("page.html"), page("""
-                <main id="main"><p id="passkey-status" data-failed="Failed" hidden></p>
-                <button type="button" id="passkey-signin">Sign in</button></main>
-                """, false), StandardCharsets.UTF_8);
-        HttpServer server = SimpleFileServer.createFileServer(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
-                dir.toRealPath(), SimpleFileServer.OutputLevel.NONE);
-        server.start();
-        try {
-            HeadlessBrowser.Dump dump = browser.dumpDom("http://localhost:" + server.getAddress().getPort()
-                    + "/page.html", 1280, 900, 5000);
-            String raw = dump.results(RESULTS, "the page after the sign-in");
-            assertThat(raw).as("no page was opened; log: %s", dump.log()).isNotBlank();
-            return JSON.readTree(raw).asString();
-        } finally {
-            server.stop(0);
-        }
+        HeadlessBrowser.Dump dump = browser.dumpDom(page, 1280, 900, 5000);
+        String raw = dump.results(RESULTS, "the page after the sign-in");
+        assertThat(raw).as("no page was opened; log: %s", dump.log()).isNotBlank();
+        return JSON.readTree(raw).asString();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1570")

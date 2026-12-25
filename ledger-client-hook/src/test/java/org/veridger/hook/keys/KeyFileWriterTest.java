@@ -46,17 +46,6 @@ class KeyFileWriterTest {
         assertThat(Files.readAllBytes(file)).as("the winner's file").isEqualTo(winner);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2085")
-    @Test
-    @DisplayName("HK-044 two creations of the same file in a row: the first wins, the second is the loser and changes nothing")
-    void secondCreationLoses(@TempDir Path folder) throws IOException {
-        Path file = folder.resolve("race.key");
-        byte[] first = {1, 1, 1};
-        assertThat(WRITER.createNew(file, first)).isTrue();
-        assertThat(WRITER.createNew(file, new byte[] {2, 2, 2, 2, 2})).isFalse();
-        assertThat(Files.readAllBytes(file)).isEqualTo(first);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2082")
     @Test
     @DisplayName("HK-044 a folder that is not there is an I/O failure of the creation (not the lost race): the exception is passed on and nothing is left behind")

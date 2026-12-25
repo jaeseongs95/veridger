@@ -269,10 +269,13 @@ class HiddenRecordsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9626")
     @ParameterizedTest
     @MethodSource("operations")
-    @DisplayName("a batch operation on a record of a project without any permission answers as one on a record that is not there")
-    void inABatch(Named<Attempt> operation, LedgerAppContext ctx) {
+    @DisplayName("a write to a record of a project without any permission, alone or in a batch, answers as one "
+            + "to a record that is not there")
+    void aloneAndInABatch(Named<Attempt> operation, LedgerAppContext ctx) {
         World w = World.of(ctx);
         Attempt attempt = operation.prepare().apply(w);
+        assertSameAnswer(attempt.hidden(), id -> single(w.s(), w.outsider(), attempt.write().apply(id)));
+
         BatchOpInput first = new BatchOpInput.Save("issue", Fields.of(Scenario.issueFieldsIn(w.own(), "First")),
                 Scenario.REASON, null, null);
         Function<String, Object> call = id -> ctx.bean(BatchService.class).batch(w.outsider(), Scenario.uuid(),
@@ -284,16 +287,6 @@ class HiddenRecordsTest {
         assertThat(hidden.details()).containsEntry("op_index", List.of("2"));
         String absent = absent(attempt.hidden());
         assertThat(text(hidden, attempt.hidden())).isEqualTo(text(refused(call, absent), absent));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9627")
-    @ParameterizedTest
-    @MethodSource("operations")
-    @DisplayName("a single write to a record of a project without any permission answers as one to a record that is not there")
-    void alone(Named<Attempt> operation, LedgerAppContext ctx) {
-        World w = World.of(ctx);
-        Attempt attempt = operation.prepare().apply(w);
-        assertSameAnswer(attempt.hidden(), id -> single(w.s(), w.outsider(), attempt.write().apply(id)));
     }
 
     /** The writes that no batch takes. */

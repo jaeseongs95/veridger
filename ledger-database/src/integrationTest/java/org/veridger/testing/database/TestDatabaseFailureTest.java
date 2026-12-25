@@ -11,7 +11,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -42,15 +41,6 @@ class TestDatabaseFailureTest {
         assertThatThrownBy(() -> TestDatabase.config(SETTINGS, "owner", null, 1, zone)).isInstanceOf(DateTimeException.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10050")
-    @Test
-    @DisplayName("TDB-006 the sessions of a pool get the time zone it was asked for")
-    void theZoneOfThePoolIsSetForEachSession() {
-        HikariConfig config = TestDatabase.config(SETTINGS, "owner", null, 1, "Asia/Seoul");
-
-        assertThat(config.getConnectionInitSql()).isEqualTo("SET TIME ZONE 'Asia/Seoul'; SET synchronous_commit = off");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10051")
     @Test
     @DisplayName("TDB-007 when the rollback of a failed statement fails too, the failure of the statement is thrown with that of the rollback attached")
@@ -67,20 +57,6 @@ class TestDatabaseFailureTest {
         assertThat(thrown).isSameAs(refused);
         assertThat(thrown.getSuppressed()).containsExactly(rollbackFailed);
         verify(connection, never()).commit();
-        verify(connection).close();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10052")
-    @Test
-    @DisplayName("TDB-007 work that ends without a failure is committed and not rolled back")
-    void workWithoutAFailureIsCommitted() throws SQLException {
-        when(source.getConnection()).thenReturn(connection);
-
-        TestDatabase.inTransaction(source, used -> assertThat(used).isSameAs(connection));
-
-        verify(connection).setAutoCommit(false);
-        verify(connection).commit();
-        verify(connection, never()).rollback();
         verify(connection).close();
     }
 

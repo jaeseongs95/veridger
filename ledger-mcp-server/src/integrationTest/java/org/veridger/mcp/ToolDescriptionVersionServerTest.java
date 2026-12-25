@@ -8,28 +8,20 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.springframework.context.ApplicationContext;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.CommonCodeService;
-import org.veridger.mcp.support.CodeChanges;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.support.ToolNames;
-import org.veridger.testing.TestOwners;
 
 /**
  * what a client reads from the running server. Every tool of {@code tools/list} starts its description with the
- * version of the build, the instructions name the same version and say what a different one means, and a registration that
- * the common codes cause again keeps the marker. The tools are those that the server lists (no count is written here).
+ * version of the build, and the instructions name the same version and say what a different one means. That a registration
+ * which the common codes cause again keeps the marker is in {@link ToolDescriptionRefreshTest}. The tools are those that the
+ * server lists (no count is written here).
  */
 @VeridgerKind("INT")
 @McpServerTest
-@TestPropertySource(properties = "ledger.test.context=tool-description-version")
-@ResourceLock(SharedResources.SERVER_START)
 class ToolDescriptionVersionServerTest {
 
     private static final String BUILD = System.getProperty("ledger.test.project-version");
@@ -57,19 +49,5 @@ class ToolDescriptionVersionServerTest {
                 .contains("another version is a stale definition", "connect again or open a new session")
                 .doesNotContain("${");
         assertThat(session.client().getCurrentInitializationResult().serverInfo().version()).isEqualTo(BUILD);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0740")
-    @Test
-    @DisplayName("a registration again after a change of the common codes keeps the marker of every tool")
-    void aRefreshAfterACodeChangeKeepsTheMarker(McpSession session, ApplicationContext context) {
-        context.getBean(CommonCodeService.class).set(CodeChanges.active(CodeChanges.CATEGORY, "MARKED_AGAIN"),
-                TestOwners.OWNER);
-
-        List<Tool> announced = session.awaitListChange();
-
-        assertThat(announced).extracting(Tool::name).containsExactlyInAnyOrderElementsOf(ToolNames.all());
-        assertThat(announced).allSatisfy(tool -> assertThat(tool.description()).startsWith(MARKER));
-        assertThat(session.tools()).allSatisfy(tool -> assertThat(tool.description()).startsWith(MARKER));
     }
 }

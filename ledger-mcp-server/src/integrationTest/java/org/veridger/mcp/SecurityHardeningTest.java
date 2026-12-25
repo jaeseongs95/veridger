@@ -76,8 +76,10 @@ class SecurityHardeningTest {
     @Test
     @DisplayName("SEC-MCP-02: /healthz is outside RequestSizeFilter so an unauthenticated oversized request does not return 413")
     void mcp02_healthzDoesNotBufferChunkedBodies() throws IOException {
+        // a chunk of 1000 bytes is over the limit of 512 bytes that the server of this class has
         String raw = sendRawHttp("GET /healthz HTTP/1.1\r\nHost: 127.0.0.1:" + port
-                + "\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n");
+                + "\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                + Integer.toHexString(1000) + "\r\n" + "x".repeat(1000) + "\r\n0\r\n\r\n");
         assertThat(raw).startsWith("HTTP/1.1 200 ");
     }
 

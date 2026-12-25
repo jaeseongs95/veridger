@@ -26,8 +26,11 @@ class InputErrorTest {
     private static final List<String> MALFORMED = List.of(
             "{", "{\"a\":", "not json", "{} {}", "{\"a\":1,}", "[1,", "'{}'", "{\"a\":NaN}", "{\"a\":01}");
 
+    /** Every text on one host (one JSON reader reads for all), and one text on the others (each answers in its own shape). */
     static Stream<Arguments> malformedTexts() {
-        return Hosts.cross(MALFORMED);
+        String first = MALFORMED.getFirst();
+        return Stream.concat(Hosts.cross(List.of(first)), MALFORMED.stream().skip(1)
+                .map(text -> Arguments.argumentSet("claude " + text, new ClaudeHost(), text)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9368")

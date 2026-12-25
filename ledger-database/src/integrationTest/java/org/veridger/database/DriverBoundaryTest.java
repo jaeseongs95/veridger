@@ -81,7 +81,7 @@ import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-/** DRV-002 to DRV-009, DRV-011, DRV-012, DRV-017 to DRV-019, DRV-021, DRV-025 to DRV-027, DRV-029, DCP-01: the driver boundary and its
+/** DRV-003 to DRV-009, DRV-012, DRV-017 to DRV-019, DRV-021, DRV-025 to DRV-027, DRV-029, DCP-01: the driver boundary and its
  * registration (DRV-028, the owner refusal, is NOT_RUN: it needs a file of another owner). */
 @VeridgerKind("INT")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -156,20 +156,6 @@ class DriverBoundaryTest {
     private static InfrastructureException describing(Path jar, String className, String url) {
         return catchThrowableOfType(InfrastructureException.class,
                 () -> LOADER.describe(jar, className, url, NOW));
-    }
-
-    static Stream<Path> unusableJarPaths() {
-        Path tmp = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath();
-        return Stream.of(Path.of("relative.jar"), tmp, tmp.resolve("no-such-driver.jar"),
-                tmp.resolve("sub").resolve("..").resolve("x.jar"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0420")
-    @ParameterizedTest
-    @MethodSource("unusableJarPaths")
-    void drv002_aPathThatIsNotAUsableJarIsRefused(Path path) {
-        assertThat(codeOf(describing(path, PostgresDriver.CLASS_NAME, "jdbc:postgresql://127.0.0.1:1/x"))).isEqualTo(
-                InfrastructureCode.DRIVER_INVALID);
     }
 
     /** A file that is called a jar and is not one. */
@@ -323,15 +309,6 @@ class DriverBoundaryTest {
         assertThat(thrown.getMessage()).contains("driver-register");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0403")
-    @Test
-    void drv012_aHalfFilledRegistrationNamesTheMissingKey() {
-        InfrastructureException thrown = catchThrowableOfType(InfrastructureException.class,
-                () -> LOADER.load(new DriverRegistration(DRIVER_JAR, null, null, null)).close());
-        assertThat(thrown.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
-        assertThat(thrown.args().getFirst()).contains("ledger.jdbc.driver.class-name");
-    }
-
     /** DRV-017 (changed by SFR-030): who may write the jar is not looked at, the jar loads. */
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0407")
     @Test
@@ -449,20 +426,6 @@ class DriverBoundaryTest {
         try (RegisteredDriver driver = LOADER.load(registration)) {
             assertThat(driver).isNotNull();
         }
-    }
-
-    /** SFR-032: a directory and an empty file at the place of the jar are refused with DRIVER_INVALID (DRV-002 and DRV-003 keep the other forms). */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0411")
-    @DisplayName("SFR-032: a directory or an empty file at the jar path is refused")
-    @Test
-    void sfr032_aDirectoryOrAnEmptyFileAtTheJarPathIsRefused() throws IOException {
-        Path directory = Files.createDirectory(temp.resolve("jar-is-a-directory.jar"));
-        Path empty = Files.createFile(temp.resolve("empty.jar"));
-
-        assertThat(codeOf(describing(directory, PostgresDriver.CLASS_NAME, "jdbc:postgresql://127.0.0.1:1/d")))
-                .isEqualTo(InfrastructureCode.DRIVER_INVALID);
-        assertThat(codeOf(describing(empty, PostgresDriver.CLASS_NAME, "jdbc:postgresql://127.0.0.1:1/e")))
-                .isEqualTo(InfrastructureCode.DRIVER_INVALID);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0412")

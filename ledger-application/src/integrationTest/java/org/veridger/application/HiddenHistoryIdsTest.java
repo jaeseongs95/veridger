@@ -117,7 +117,8 @@ class HiddenHistoryIdsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9619")
     @ParameterizedTest
     @MethodSource("links")
-    @DisplayName("the rows of a link, its end and its correction keep their own end and hide the one in a project that the reader may not read")
+    @DisplayName("the rows of a link, its end and its correction keep their own end and hide the one in a project that "
+            + "the reader may not read, and asking for the key of the link answers as asking for a key that nothing has")
     void theFarEndOfALink(Far link, Scenario s) {
         World w = World.of(s);
         String near = link.near().apply(w);
@@ -138,22 +139,6 @@ class HiddenHistoryIdsTest {
         assertThat(hidden).allSatisfy(row -> assertThat(ids(row)).doesNotContain(far));
         assertThat(ids(hidden.get(1))).contains(near).contains("\"(hidden)\"");
         assertThat(hidden.get(1).reason()).as("what a person wrote").isEqualTo("takes " + far + " away");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9620")
-    @ParameterizedTest
-    @MethodSource("links")
-    @DisplayName("asking for the key of a link into a hidden project answers as asking for a key that nothing has")
-    void theKeyOfALink(Far link, Scenario s) {
-        World w = World.of(s);
-        String near = link.near().apply(w);
-        String far = link.far().apply(w);
-        LinkService links = s.bean(LinkService.class);
-        for (Boolean remove : List.of(false, true)) {
-            links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), link.kind(), near, far, Scenario.REASON, remove));
-        }
-        String key = near + "|" + far + link.suffix();
-
         assertThat(w.page(w.insider(), null, key, 1).items()).hasSize(1);
         assertThat(w.page(w.outsider(), null, key, 1)).isEqualTo(w.page(w.outsider(), null, near + "|nothing" + link.suffix(), 1));
     }

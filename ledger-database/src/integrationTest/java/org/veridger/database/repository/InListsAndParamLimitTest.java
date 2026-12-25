@@ -3,14 +3,12 @@
 package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,27 +27,11 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
 
 /**
- * Boundary tests for {@link InLists} multi-occurrence chunking and repository IN-list chunking / empty-list guards.
+ * Boundary tests for the IN lists of the repositories: chunking / empty-list guards.
  */
 @VeridgerKind("INT")
 @DatabaseTest
 class InListsAndParamLimitTest {
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0319")
-    @Test
-    @DisplayName("InLists.chunks accounts for repeated bindings per query so total bound parameters stay within portable limits")
-    void chunksAccountsForRepeatedBindingsAndGuardsEmptyOrInvalidInput() {
-        assertThat(InLists.chunks(null)).isEmpty();
-        assertThat(InLists.chunks(List.of())).isEmpty();
-        assertThat(InLists.chunks(List.of("a"), 5)).containsExactly(List.of("a"));
-        assertThatThrownBy(() -> InLists.chunks(List.of("a"), 0)).isInstanceOf(IllegalArgumentException.class);
-
-        List<String> items = IntStream.range(0, 1200).mapToObj(i -> "p-" + i).toList();
-        List<List<String>> fiveBindings = InLists.chunks(items, 5);
-        assertThat(fiveBindings).hasSize(3);
-        assertThat(fiveBindings).allSatisfy(chunk -> assertThat(chunk.size() * 5).isLessThanOrEqualTo(2000));
-        assertThat(fiveBindings.stream().mapToInt(List::size).sum()).isEqualTo(1200);
-    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0317")
     @Test

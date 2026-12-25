@@ -307,6 +307,7 @@ class HookCallTimingTest {
             assertThat(rig.processes.destroyed()).isEmpty();
             assertThat(rig.starts).isEmpty();
             assertThat(rig.ticker.elapsedMillis()).as("the wait for its end was cut to the 3 s left").isEqualTo(3_000);
+            assertThat(refusing.requests()).as("asked once").isEqualTo(1);
         }
     }
 

@@ -35,6 +35,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanDefinition;
+import org.springframework.beans.factory.support.BeanDefinitionBuilder;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.boot.info.BuildProperties;
+import org.springframework.context.annotation.ContextAnnotationAutowireCandidateResolver;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -54,8 +59,10 @@ import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.TestHttpClient;
 import org.veridger.admin.update.FileUpdateQueue;
 import org.veridger.admin.update.GitHubReleaseClient;
+import org.veridger.admin.update.ReleaseClient;
 import org.veridger.admin.update.SchemaVersionSource;
 import org.veridger.admin.update.TestChecksums;
+import org.veridger.admin.update.UpdateQueue;
 import org.veridger.admin.update.UpdateService;
 import org.veridger.admin.update.UpdateStatus;
 import org.veridger.release.ChecksumVerifier;
@@ -104,10 +111,10 @@ class UpdateFeatureTest {
     }
 
     /** The build information of an installation of the version that {@code properties} configure. */
-    private static org.springframework.boot.info.BuildProperties build(LedgerAdminProperties properties) {
+    private static BuildProperties build(LedgerAdminProperties properties) {
         Properties entries = new Properties();
         entries.setProperty("version", properties.update().currentVersion());
-        return new org.springframework.boot.info.BuildProperties(entries);
+        return new BuildProperties(entries);
     }
 
     private static byte[] signature(String sums) {
@@ -742,6 +749,23 @@ class UpdateFeatureTest {
         }
     }
 
+    /**
+     * The update service as Spring makes it from the beans of the application, with these releases, this queue and this build in
+     * place of those of the application.
+     */
+    private UpdateService serviceOfTheApplicationWith(ReleaseClient releases, UpdateQueue queue, BuildProperties build) {
+        DefaultListableBeanFactory beans = new DefaultListableBeanFactory(webApplicationContext.getAutowireCapableBeanFactory());
+        beans.setAutowireCandidateResolver(new ContextAnnotationAutowireCandidateResolver());
+        beans.registerBeanDefinition("releasesOfTheTest", preferred(ReleaseClient.class, releases));
+        beans.registerBeanDefinition("queueOfTheTest", preferred(UpdateQueue.class, queue));
+        beans.registerBeanDefinition("buildOfTheTest", preferred(BuildProperties.class, build));
+        return beans.createBean(UpdateService.class);
+    }
+
+    private static <T> BeanDefinition preferred(Class<T> type, T bean) {
+        return BeanDefinitionBuilder.genericBeanDefinition(type, () -> bean).setPrimary(true).getBeanDefinition();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7917")
     @Test
     @DisplayName("UPD-08: startApplyLatest returns immediately, exposes STAGING/PENDING/FAILED snapshots, blocks duplicates, and /updates/status enforces owner auth")
@@ -798,18 +822,6 @@ class UpdateFeatureTest {
         assertThat(afterFail.canApply()).isTrue();
         assertThat(failing.statusSnapshot().errorKey()).isEqualTo("updates.error.signatureFailed");
 
-        // Rejected executor fails cleanly without getting stuck in STAGING
-        UpdateService rejected = new UpdateService(failProps, schema(11),
-                new GitHubReleaseClient(failProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(failProps), fixed, build(failProps), _ -> {
-                    throw new java.util.concurrent.RejectedExecutionException("shutting down");
-                });
-        UpdateService.ApplyResult rejectedResult = rejected.startApplyLatest(TestOwners.OWNER);
-        assertThat(rejectedResult.accepted()).isFalse();
-        assertThat(rejectedResult.flashKey()).isEqualTo("updates.error.internal");
-        assertThat(rejectedResult.targetVersion()).isEqualTo("4.1.1");
-        assertThat(rejected.statusSnapshot().inProgress()).isFalse();
-
         // Newer host status overrides stale staging error; malformed/blank updatedAt keeps staging error
         Files.createDirectories(failDir);
         Files.writeString(failDir.resolve("status.properties"),
@@ -842,7 +854,7 @@ class UpdateFeatureTest {
         Objects.requireNonNull(failTask.get()).run();
         assertThat(failing.statusSnapshot().errorKey()).isEqualTo("updates.error.signatureFailed");
 
-        // Guard branches: disabled, file-pending, recovery-required, and unexpected runtime error in background
+        // Guard branches: disabled, file-pending, and recovery-required
         LedgerAdminProperties disabledProps = new LedgerAdminProperties("admin-token-0123456789", "agent-token-0123456789",
                 List.of("127.0.0.1", "localhost"),
                 org.springframework.util.unit.DataSize.ofKilobytes(64),
@@ -874,76 +886,41 @@ class UpdateFeatureTest {
         assertThat(recoveryService.startApplyLatest(TestOwners.OWNER).flashKey())
                 .isEqualTo("updates.queue.RECOVERY_REQUIRED");
 
-        UpdateService throwingService = new UpdateService(failProps, schema(11),
-                new GitHubReleaseClient(failProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new org.veridger.admin.update.UpdateQueue() {
-                    private int reads = 0;
-
-                    @Override
-                    public UpdateStatus readStatus() {
-                        if (++reads == 2) {
-                            throw new IllegalStateException("boom");
-                        }
-                        return UpdateStatus.idle();
-                    }
-
-                    @Override
-                    public Path createVerificationDirectory() {
-                        throw new IllegalStateException("unused");
-                    }
-
-                    @Override
-                    public void stageAndRequest(org.veridger.admin.update.ReleaseInfo release,
-                            Map<String, Path> verifiedJars, Map<String, String> sha256ByName,
-                            String sha256SumsContent, String requestedBy, Instant requestedAt) {
-                        throw new IllegalStateException("unused");
-                    }
-                }, fixed, build(failProps), Runnable::run);
-        assertThat(throwingService.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
-        assertThat(throwingService.statusSnapshot().errorKey()).isEqualTo("updates.error.internal");
-        assertThat(throwingService.statusSnapshot().targetVersion()).isEqualTo("4.1.1");
-
-        // The service of the application stages on the task executor of Spring, a virtual thread per task, and owns no thread
-        Properties buildProps = new Properties();
-        buildProps.setProperty("version", "4.1.0");
+        // The service as Spring makes it for the application stages on the task executor of Spring, a virtual thread per task
         java.util.concurrent.CountDownLatch ranInBackground = new java.util.concurrent.CountDownLatch(1);
-        AtomicReference<@Nullable Boolean> threadVirtual = new AtomicReference<>();
-        AtomicReference<Thread> caller = new AtomicReference<>(Thread.currentThread());
         AtomicReference<@Nullable Thread> stager = new AtomicReference<>();
-        UpdateService wired = new UpdateService(failProps, schema(11),
-                new GitHubReleaseClient(failProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new org.veridger.admin.update.UpdateQueue() {
-                    private int reads = 0;
+        UpdateQueue recording = new UpdateQueue() {
+            private int reads = 0;
 
-                    @Override
-                    public UpdateStatus readStatus() {
-                        if (++reads == 2) {
-                            stager.set(Thread.currentThread());
-                            threadVirtual.set(Thread.currentThread().isVirtual());
-                            ranInBackground.countDown();
-                            return new UpdateStatus(UpdateStatus.State.PENDING, "4.1.1", "2026-11-26T12:00:00Z", "");
-                        }
-                        return UpdateStatus.idle();
-                    }
+            @Override
+            public UpdateStatus readStatus() {
+                if (++reads == 2) {
+                    stager.set(Thread.currentThread());
+                    ranInBackground.countDown();
+                    return new UpdateStatus(UpdateStatus.State.PENDING, "4.1.1", "2026-11-26T12:00:00Z", "");
+                }
+                return UpdateStatus.idle();
+            }
 
-                    @Override
-                    public Path createVerificationDirectory() {
-                        throw new IllegalStateException("unused");
-                    }
+            @Override
+            public Path createVerificationDirectory() {
+                throw new IllegalStateException("unused");
+            }
 
-                    @Override
-                    public void stageAndRequest(org.veridger.admin.update.ReleaseInfo release,
-                            Map<String, Path> verifiedJars, Map<String, String> sha256ByName,
-                            String sha256SumsContent, String requestedBy, Instant requestedAt) {
-                        throw new IllegalStateException("unused");
-                    }
-                }, fixed, new org.springframework.boot.info.BuildProperties(buildProps),
-                webApplicationContext.getBean("applicationTaskExecutor", java.util.concurrent.Executor.class));
+            @Override
+            public void stageAndRequest(org.veridger.admin.update.ReleaseInfo release,
+                    Map<String, Path> verifiedJars, Map<String, String> sha256ByName,
+                    String sha256SumsContent, String requestedBy, Instant requestedAt) {
+                throw new IllegalStateException("unused");
+            }
+        };
+        UpdateService wired = serviceOfTheApplicationWith(
+                new GitHubReleaseClient(failProps, TestHttpClient.shared(), mapper), recording, build(failProps));
         assertThat(wired.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
         assertThat(ranInBackground.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-        assertThat(stager.get()).as("staged in the background, not on the calling thread").isNotSameAs(caller.get());
-        assertThat(threadVirtual.get()).as("the executor of Spring runs the staging on a virtual thread").isTrue();
-        assertThat(webApplicationContext.getBean(UpdateService.class)).as("the service of the application is wired").isNotNull();
+        Thread staging = Objects.requireNonNull(stager.get());
+        assertThat(staging).as("staged in the background, not on the calling thread").isNotSameAs(Thread.currentThread());
+        assertThat(staging.isVirtual()).as("the executor of Spring runs the staging on a virtual thread").isTrue();
 
         // Web endpoints: /updates/status requires owner auth, and UpdateController POST /updates/apply flashes and redirects
         Browser anonymous = new Browser(mvc);

@@ -559,14 +559,6 @@ public final class HeadlessBrowser {
         return ProcStat.isZombieOrDead(pid, true);
     }
 
-    static boolean isZombieOrDead(Path procRoot, long pid, boolean missingMeansDead) {
-        return ProcStat.isZombieOrDead(procRoot, pid, missingMeansDead);
-    }
-
-    static boolean isZombieOrDeadStat(String statContent) {
-        return ProcStat.isZombieOrDeadStat(statContent);
-    }
-
     /** Whether a live process is in the process group. */
     static boolean groupHasProcesses(long group) throws IOException {
         return Signals.groupHasProcesses(group);

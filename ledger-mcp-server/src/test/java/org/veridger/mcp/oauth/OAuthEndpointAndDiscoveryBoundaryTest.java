@@ -126,6 +126,7 @@ class OAuthEndpointAndDiscoveryBoundaryTest {
 
         // Advance past 5s TTL -> refreshes and observes OFF -> registrationEndpoint becomes null
         clock.advance(Duration.ofSeconds(6));
+        assertThat(cached.enabled()).as("on in the configuration").isTrue();
         assertThat(cached.effectiveState()).isEqualTo(OAuthOperationalState.OFF);
         assertThat(cached.registrationEndpoint()).isNull();
         verify(settingService, times(2)).resolveEffective(any());

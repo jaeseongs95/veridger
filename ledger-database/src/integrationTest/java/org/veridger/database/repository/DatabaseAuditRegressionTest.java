@@ -3,13 +3,7 @@
 package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
-import java.math.BigDecimal;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -53,6 +47,7 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
@@ -77,7 +72,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
 
 /**
  * Regression tests for database layer fixes: {@code AttentionSql} milestone-scoped links and non-CI failure preservation,
- * portable numeric reading in {@code OAuthSettingRepository}, batch work-rule/grant lookups, and affected-project code
+ * the round trip of the OAuth settings, batch work-rule/grant lookups, and affected-project code
  * counting.
  */
 @VeridgerKind("INT")
@@ -574,37 +569,23 @@ class DatabaseAuditRegressionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0261")
     @Test
-    @DisplayName("OAuthSettingRepository.readRow handles BigDecimal, Long, Integer, and null JDBC column types")
-    void oauthSettingRepositoryReadsPortableNumbers() throws SQLException {
-        ResultSet rs = mock(ResultSet.class);
-        when(rs.getString("op_state")).thenReturn("ON");
-        when(rs.getObject("dcr_enabled")).thenReturn(BigDecimal.ONE);
-        when(rs.getObject("dcr_max_clients")).thenReturn(42L);
-        when(rs.getObject("prune_retention_sec")).thenReturn(null);
-        when(rs.getString("dcr_redirect_hosts")).thenReturn("[\"example.test\"]");
-        when(rs.getString("updated_by")).thenReturn("user:owner");
-        when(rs.getTimestamp("updated_at")).thenReturn(Timestamp.from(T0));
+    @DisplayName("the OAuth settings of a new installation are ON with nothing else set, and they are read back as they were written, with an unset number as none")
+    void theOAuthSettingsAreReadBackAsWritten() {
+        OAuthSettingRepository settings = ctx.bean(OAuthSettingRepository.class);
+        OAuthSettingRepository.SettingRow installed = new OAuthSettingRepository.SettingRow(OAuthOperationalState.ON, null, null,
+                null, null, null, null);
+        assertThat(settings.read()).isEqualTo(installed);
+        JsonDocument hosts = JsonDocument.of("[\"example.test\"]");
+        try {
+            ctx.txVoid(() -> settings.update(OAuthOperationalState.PAUSED, 1, 42, null, hosts, "user:owner", T0));
 
-        OAuthSettingRepository.SettingRow row = OAuthSettingRepository.readRow(rs);
-        assertThat(row.dcrEnabledFlag()).isEqualTo(1);
-        assertThat(row.dcrMaxClients()).isEqualTo(42);
-        assertThat(row.pruneRetentionSec()).isNull();
-
-        ResultSet rsInt = mock(ResultSet.class);
-        when(rsInt.getString("op_state")).thenReturn("PAUSED");
-        when(rsInt.getObject("dcr_enabled")).thenReturn(0);
-        when(rsInt.getObject("dcr_max_clients")).thenReturn(BigDecimal.valueOf(10));
-        when(rsInt.getObject("prune_retention_sec")).thenReturn("3600");
-        when(rsInt.getInt("prune_retention_sec")).thenReturn(3600);
-        when(rsInt.wasNull()).thenReturn(false);
-        when(rsInt.getString("dcr_redirect_hosts")).thenReturn(null);
-        when(rsInt.getString("updated_by")).thenReturn(null);
-        when(rsInt.getTimestamp("updated_at")).thenReturn(null);
-
-        OAuthSettingRepository.SettingRow row2 = OAuthSettingRepository.readRow(rsInt);
-        assertThat(row2.dcrEnabledFlag()).isEqualTo(0);
-        assertThat(row2.dcrMaxClients()).isEqualTo(10);
-        assertThat(row2.pruneRetentionSec()).isEqualTo(3600);
+            assertThat(settings.read()).isEqualTo(new OAuthSettingRepository.SettingRow(OAuthOperationalState.PAUSED, 1, 42, null,
+                    hosts, "user:owner", T0));
+        } finally {
+            // the row is the only one of the shared database
+            ctx.txVoid(() -> settings.update(OAuthOperationalState.ON, null, null, null, null, null, null));
+        }
+        assertThat(settings.read()).isEqualTo(installed);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0263")

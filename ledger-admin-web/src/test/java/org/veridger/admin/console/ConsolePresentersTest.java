@@ -164,7 +164,6 @@ class ConsolePresentersTest {
 
         forms.pending(clean).run();
 
-        assertThat(failed.hasErrors()).isTrue();
         assertThatThrownBy(() -> forms.pending(failed).run()).isInstanceOf(ValidationException.class);
     }
 

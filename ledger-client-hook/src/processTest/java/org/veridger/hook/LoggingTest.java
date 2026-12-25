@@ -5,7 +5,6 @@ package org.veridger.hook;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
@@ -47,23 +46,6 @@ class LoggingTest {
         assertThat(run.err()).as("stderr").isEqualTo(expected.stderr()).doesNotContain("DEBUG");
         String log = Files.readString(Residents.stateFolders(jar.home()).getFirst().resolve("resident.log"));
         assertThat(log).contains("DEBUG").contains("the hook input is not valid JSON");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1381")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-052 stdin that cannot be read: exit 2 and nothing written to the host's streams (the failure is logged at ERROR, not printed)")
-    void unreadableStdinIsExitTwo(HostScenario host, HookFixture fixture) {
-        InputStream broken = new InputStream() {
-            @Override
-            public int read() throws IOException {
-                throw new IOException("stdin is gone");
-            }
-        };
-        Run run = fixture.run(new String[] {host.client().argument()}, broken);
-        assertThat(run.exit()).isEqualTo(2);
-        assertThat(run.stdout()).isEmpty();
-        assertThat(run.stderr()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1466")

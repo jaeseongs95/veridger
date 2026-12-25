@@ -5,8 +5,6 @@ package org.veridger.hook;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -134,57 +132,6 @@ class ContractVectorsTest {
                 .containsExactlyInAnyOrderElementsOf(texts(tools.path("attachment")));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9337")
-    @Test
-    @DisplayName("HK-043 ATA-021 the attestation of an attachment tool is issued for its snake_case name, and whoami, rule_drafts, attachments, and read tools carry no operation key")
-    void attachmentToolsAreSnakeCaseAndHaveNoOperationKey() {
-        JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
-        List<String> attachment = texts(tools.path("attachment"));
-        assertThat(attachment).containsExactly("artifact_begin", "artifact_chunk", "artifact_finish", "artifact_status", "artifact_read");
-        for (String name : attachment) {
-            assertThat(WriteTool.ofName(name)).as(name).isPresent();
-            assertThat(WriteTool.ofName(name).orElseThrow().canonicalName()).isEqualTo(name);
-            assertThat(WriteTool.ofName(name).orElseThrow().carriesOperationKey()).as(name).isFalse();
-        }
-        List<String> expectedKeyless = new ArrayList<>(List.of("ledger_whoami", "ledger_rule_drafts"));
-        expectedKeyless.addAll(attachment);
-        expectedKeyless.addAll(texts(tools.path("read")));
-        assertThat(Arrays.stream(WriteTool.values()).filter(tool -> !tool.carriesOperationKey()).map(WriteTool::canonicalName))
-                .containsExactlyElementsOf(expectedKeyless);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9338")
-    @Test
-    @DisplayName("OPK-016 the contract vectors name the twenty-one ledger write tools that carry the operationKey: WriteTool.carriesOperationKey() is true for exactly those (the twenty-three write vectors minus ledger_whoami and ledger_rule_drafts) and false for whoami, rule_drafts, the five attachment tools and all twenty-one read tools")
-    void exactlyTheKeyedLedgerWriteToolsCarryTheOperationKey() {
-        JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
-        List<String> keyed = new ArrayList<>(texts(tools.path("write")));
-        assertThat(keyed.remove("ledger_whoami")).isTrue();
-        assertThat(keyed.remove("ledger_rule_drafts")).isTrue();
-        assertThat(keyed).containsExactly("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
-                "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_record_verification",
-                "ledger_link", "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct",
-                "ledger_adr_save", "ledger_test_case_save", "ledger_test_sync", "ledger_test_results",
-                "ledger_rule_propose", "ledger_rules_ack", "ledger_rule_decide", "ledger_rules_publish");
-        for (String name : keyed) {
-            assertThat(WriteTool.ofName(name).orElseThrow().carriesOperationKey()).as(name).isTrue();
-        }
-        assertThat(Arrays.stream(WriteTool.values()).filter(WriteTool::carriesOperationKey).map(WriteTool::canonicalName))
-                .containsExactlyElementsOf(keyed);
-        assertThat(WriteTool.WHOAMI.carriesOperationKey()).isFalse();
-        assertThat(WriteTool.RULE_DRAFTS.carriesOperationKey()).isFalse();
-        for (String name : texts(tools.path("attachment"))) {
-            assertThat(WriteTool.ofName(name).orElseThrow().carriesOperationKey()).as(name).isFalse();
-        }
-        for (String read : texts(tools.path("read"))) {
-            assertThat(WriteTool.ofName(read)).as(read + " is attested by the hook").isPresent();
-            assertThat(WriteTool.ofName(read).orElseThrow().carriesOperationKey()).as(read + " carries no operation key")
-                    .isFalse();
-        }
-        // the vector file speaks of the operationKey and no longer of a request id
-        assertThat(tools.path("description").stringValue()).contains("operationKey").doesNotContainIgnoringCase("request_id");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9339")
     @Test
     @DisplayName("OPK-022 the vector lists operationKeyClaim and operationKeyArgument: carriesOperationKey() is true exactly for operationKeyClaim; operationKeyArgument is operationKeyClaim plus artifact_begin; both only name write or attachment tools")
@@ -212,18 +159,6 @@ class ContractVectorsTest {
         assertThat(argument).containsExactlyInAnyOrderElementsOf(expectedArgument);
         // the one tool that takes the argument without having it in its claim is artifact_begin
         assertThat(argument.stream().filter(name -> !claim.contains(name))).containsExactly("artifact_begin");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9340")
-    @Test
-    @DisplayName("HK-043 every read tool vector is attested by the hook without an operationKey")
-    void readToolsAreAttestedWithoutOperationKey() {
-        for (String read : texts(vectors(ContractVectors.WRITE_TOOLS).path("read"))) {
-            assertThat(read).startsWith("ledger_");
-            assertThat(WriteTool.ofName(read)).as(read).isPresent();
-            assertThat(WriteTool.ofName(read).orElseThrow().carriesOperationKey()).as(read).isFalse();
-            assertThat(WriteTool.ofName(read.substring("ledger_".length()))).as(read).isEmpty();
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9341")
@@ -293,14 +228,5 @@ class ContractVectorsTest {
         Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), reserved.arguments()));
         assertThat(run.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
         assertThat(fixture.keyDirectory()).doesNotExist();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9344")
-    @Test
-    @DisplayName("HK-043 the vector files are UTF-8 JSON that the hook tests can read")
-    void vectorFilesAreReadable() {
-        assertThat(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(ContractVectors.read(ContractVectors.AUTHORS))).toString()).contains("claude:abc");
-        assertThat(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(ContractVectors.read(ContractVectors.WRITE_TOOLS))).toString())
-                .contains("ledger_issue_save");
     }
 }

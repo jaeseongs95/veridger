@@ -412,7 +412,7 @@ class CiControllersBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6663")
     @Test
-    @DisplayName("CiPruneSchedule invokes pruneBatch and logs when either jtis or exchanges were pruned")
+    @DisplayName("CiPruneSchedule deletes one batch of the default size each time it runs, whatever the batch before it found")
     void ciPruneScheduleBoundaries() {
         CiPruneService prune = mock(CiPruneService.class);
         CiPruneSchedule schedule = new CiPruneSchedule(prune);

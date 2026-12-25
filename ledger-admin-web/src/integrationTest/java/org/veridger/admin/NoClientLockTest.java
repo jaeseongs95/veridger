@@ -47,34 +47,19 @@ class NoClientLockTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
     }
 
-    /** {@link #MANY} wrong bearer tokens, each answered 401 UNAUTHORIZED. */
-    private void failMany(Browser browser) throws Exception {
-        for (int i = 0; i < MANY; i++) {
-            bearer(browser, WRONG).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7775")
     @Test
-    @DisplayName("LGN-001: after 20 wrong bearer tokens of one address every one was 401 UNAUTHORIZED (never 429) and the right token is 200; again after 20 more")
+    @DisplayName("LGN-001: after 20 wrong bearer tokens of one address, each answered 401 UNAUTHORIZED (never 429), the right token is 200 from another address and from the same one, and a wrong token after it is 401 again")
     void lgn001_theRightTokenAlwaysPasses() throws Exception {
         Browser browser = new Browser(mvc);
 
-        failMany(browser);
-        bearer(browser, AdminTestSettings.TOKEN).andExpect(status().isOk());
-        failMany(browser);
-        bearer(browser, AdminTestSettings.TOKEN).andExpect(status().isOk());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7776")
-    @Test
-    @DisplayName("LGN-001: the wrong tokens of one address do not touch another address, and a wrong token after the right one is 401 again")
-    void lgn001_noAddressIsInvolved() throws Exception {
-        Browser attacker = new Browser(mvc);
-        failMany(attacker);
+        for (int i = 0; i < MANY; i++) {
+            bearer(browser, WRONG).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        }
 
         bearer(new Browser(mvc), AdminTestSettings.TOKEN).andExpect(status().isOk());
-        bearer(attacker, WRONG).andExpect(status().isUnauthorized());
+        bearer(browser, AdminTestSettings.TOKEN).andExpect(status().isOk());
+        bearer(browser, WRONG).andExpect(status().isUnauthorized());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7777")

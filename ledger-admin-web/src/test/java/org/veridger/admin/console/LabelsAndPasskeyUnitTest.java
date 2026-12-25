@@ -408,7 +408,6 @@ class LabelsAndPasskeyUnitTest {
     @DisplayName("ADM-PRB-01 AdminProblems maps every LedgerException subtype, AdminCode, and InfrastructureCode to RFC 9457 status")
     void adminProblemsMapsAllExceptionTypesAndCodes() {
         AdminProblems problems = new AdminProblems(new StaticMessageSource(), new SimpleIdGenerator());
-        assertThat(problems.newTraceId()).isNotBlank();
         assertThat(problems.problem(HttpStatus.FORBIDDEN, AdminProblems.FORBIDDEN, Locale.ENGLISH).getStatus())
                 .isEqualTo(403);
 

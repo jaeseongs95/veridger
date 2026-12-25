@@ -57,8 +57,8 @@ class ConsoleLabelsAndFormsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7301")
     @Test
-    @DisplayName("Labels localizes all test-management enums, blank inputs, unknown fallbacks, and test history states")
-    void labelsCoversTestEnumsAndHistoryStates() {
+    @DisplayName("Labels localizes all test-management enums, blank inputs, and unknown fallbacks")
+    void labelsCoversTestEnums() {
         Labels labels = testLabels();
         LocaleContextHolder.setLocale(Locale.ENGLISH);
 
@@ -89,10 +89,6 @@ class ConsoleLabelsAndFormsBoundaryTest {
         assertThat(labels.testStanding("")).isEmpty();
         assertThat(labels.testStanding(TestStanding.MET.name())).isEqualTo("Met");
         assertThat(labels.testStanding("UNKNOWN")).isEqualTo("UNKNOWN");
-
-        // historyState disambiguation for test_run and test_case
-        assertThat(labels.historyState("test_run", TestRunState.PUBLISHED.name())).isEqualTo("Published Run");
-        assertThat(labels.historyState("test_case", "ACTIVE")).isEqualTo("Active Case");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7302")

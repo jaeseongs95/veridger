@@ -29,7 +29,6 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.WatchEvent;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
@@ -45,6 +44,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -142,9 +142,8 @@ class OwnerOnlyFilesErrorTest {
     void openLockFileClosesAndDeletesWhenSettleFails() throws IOException {
         OwnerOnlyFiles hostProtection = OwnerOnlyFiles.forFolder(
                 root, ProcessAccount.name().orElse(""));
-        if (hostProtection.protection() instanceof FileProtection.Unprotected) {
-            return;
-        }
+        Assumptions.assumeFalse(hostProtection.protection() instanceof FileProtection.Unprotected,
+                "the file system has neither POSIX permissions nor ACLs: there is no protection that could fail");
 
         Path backingOne = root.resolve("backing-one");
         Path phantomOne = root.resolve("phantom-one.lock");
@@ -189,7 +188,6 @@ class OwnerOnlyFilesErrorTest {
         boolean failChannelWrite;
         boolean failChannelClose;
         boolean failDelete;
-        boolean simulateConcurrentMoveRace;
         /** The file a new channel opens instead of the asked one; none opens the asked file. */
         @Nullable Path redirectChannelTo;
         Predicate<Path> reportSymbolicLink = _ -> false;
@@ -366,13 +364,7 @@ class OwnerOnlyFilesErrorTest {
 
         @Override
         public void move(Path source, Path target, CopyOption... options) throws IOException {
-            Path realSource = unwrap(source);
-            Path realTarget = unwrap(target);
-            if (faults.simulateConcurrentMoveRace) {
-                Files.copy(realSource, realTarget, StandardCopyOption.REPLACE_EXISTING);
-                throw new FileAlreadyExistsException(realTarget.toString());
-            }
-            delegate.move(realSource, realTarget, options);
+            delegate.move(unwrap(source), unwrap(target), options);
         }
 
         @Override

@@ -36,8 +36,8 @@ dependencies {
 
     // The tests by size, each suite with what it needs:
     //  - src/test (small): the commands, the secret store, the deploy files, the transfer clients and the scanners on plain values,
-    //    temporary directories and mocks, without the database, a Spring context, a child process or a socket; the readers of the
-    //    repository files that the scan and process tests share;
+    //    temporary directories and mocks, without the database or a Spring context; a few start a small child process or a server on
+    //    the loopback address; the readers of the repository files that the scan and process tests share;
     //  - src/integrationTest: the real command line application (CliExtension) and the light Spring contexts, on the test PostgreSQL
     //    instance (a database copied from the migrated template of the test platform, or an empty schema for the tests of the
     //    migration), the transfer and OAuth clients against a loopback HTTP server, and mcp-check against an MCP server in an

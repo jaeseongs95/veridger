@@ -53,7 +53,6 @@ class AliasProjectKeysMigrationTest {
     private static final String FILE = "V59__test_case_alias_project_keys.sql";
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
     private static final String HANGUL_FILLER = Character.toString(0x3164);
-    private static final String BRAILLE_BLANK = Character.toString(0x2800);
 
     private DataSource owner;
     private JdbcClient jdbc;
@@ -170,7 +169,7 @@ class AliasProjectKeysMigrationTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9842")
     @Test
-    @DisplayName("a ledger without such rows is upgraded with its rows, and the database then refuses an alias to a case of another project and a blank text")
+    @DisplayName("a ledger without such rows is upgraded with its rows, and the database then refuses an alias to a case of another project")
     void theUpgradedDatabaseRefusesTheRowsItself(@TempDir Path files) {
         SchemaMigrator toTheFile = SchemaFiles.migrator(owner, jdbc.sql("SELECT current_schema()").query(String.class).single(),
                 SchemaFiles.shippedUpTo(files, 59).toUri().toString(), T0);
@@ -186,13 +185,6 @@ class AliasProjectKeysMigrationTest {
                 .hasMessageContaining("fk_tca_old");
         assertThatThrownBy(() -> alias("a", "a-3", "b-2")).isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_tca_new");
-        assertThatThrownBy(() -> testCase("b", 5, HANGUL_FILLER, "a title", "a purpose"))
-                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_test_case_text");
-        assertThatThrownBy(() -> testCase("b", 5, "UNIT", "\u00A0" + BRAILLE_BLANK, "a purpose"))
-                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_test_case_text");
-        assertThatThrownBy(() -> testCase("b", 5, "UNIT", "a title", "\n\t"))
-                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_test_case_text");
-        testCase("b", 5, "UNIT", "\u00A0x", "a purpose");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9843")

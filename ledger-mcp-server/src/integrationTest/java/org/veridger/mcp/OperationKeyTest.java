@@ -213,7 +213,7 @@ class OperationKeyTest {
     @MethodSource("operationsWithAKey")
     @DisplayName("OPK-005: an operation of a batch carries no key: an operationKey or a request_id inside operation i is "
             + "refused as unknown at ops[i].<key> and nothing is written")
-    void anOperationCarriesNoKey(OpWithKey given, McpSession session, Scenario scenario) {
+    void anOperationCarriesNoKey(OpWithKey given, McpSession session, ApplicationContext context) {
         String batchKey = Calls.freshKey();
         Args opArgs = given.operation() instanceof Args prepared ? prepared
                 : Args.from(session.mapper(), given.operation());
@@ -226,8 +226,7 @@ class OperationKeyTest {
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(error.issues()).containsExactly(
                 new ToolError.Issue("ops[1]." + given.key(), UNKNOWN_ARGUMENT, List.of()));
-        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
-        assertThat(Ledger.writes(scenario, batchKey)).isZero();
+        assertThat(Ledger.receipts(context, batchKey)).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0816")
@@ -254,32 +253,6 @@ class OperationKeyTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0830")
-    @Test
-    @DisplayName("OPK-005: one operationKey for the batch: the same key with the same operations returns the stored "
-            + "results and writes once; the same key with other operations is OPERATION_CONFLICT and writes nothing more")
-    void theBatchKeyIsReplayed(McpSession session, Scenario scenario) {
-        String batchKey = Calls.freshKey();
-        List<Calls.Op> ops = List.of(Calls.Op.save("issue", Fields.issue(scenario.projectId(), "first operation")),
-                Calls.Op.save("task", Fields.task(scenario.projectId(), "second operation")));
-
-        BatchResults first = session.ok("ledger_batch", new Calls.Batch(ops, batchKey, Scenario.AUTHOR),
-                BatchResults.class);
-        BatchResults again = session.ok("ledger_batch", new Calls.Batch(ops, batchKey, Scenario.AUTHOR),
-                BatchResults.class);
-        ToolError other = session.failed("ledger_batch", new Calls.Batch(
-                List.of(Calls.Op.save("issue", Fields.issue(scenario.projectId(), "another operation"))), batchKey,
-                Scenario.AUTHOR));
-
-        assertThat(first.count()).isEqualTo(2);
-        assertThat(again).isEqualTo(first);
-        assertThat(other.code()).isEqualTo("OPERATION_CONFLICT");
-        assertThat(Ledger.history(session, scenario.projectId())).hasSize(2);
-        assertThat(Ledger.writes(scenario, batchKey)).isOne();
-        assertThat(Ledger.receiptOperations(scenario, batchKey)).containsExactly("BATCH");
-        assertThat(Ledger.receipts(scenario, Scenario.AUTHOR, batchKey)).isOne();
-    }
-
     // ---------------------------------------------------------------------------------------------- OPK-019 (wire)
 
     private static Calls.Op issueA(Scenario scenario) {
@@ -293,8 +266,8 @@ class OperationKeyTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0819")
     @Test
     @DisplayName("OPK-019 (wire): ledger_batch with a key that was used by [A]: [A] again replays the stored results, [A, B] "
-            + "is OPERATION_CONFLICT and B is not written; with a key that was used by [A, B]: [A] and [B, A] are "
-            + "OPERATION_CONFLICT; nothing more is written, and the key holds one BATCH receipt")
+            + "is OPERATION_CONFLICT and B is not written; with a key that was used by [A, B]: [A, B] again replays both "
+            + "results, [A] and [B, A] are OPERATION_CONFLICT; nothing more is written, and the key holds one BATCH receipt")
     void aBatchKeyIsBoundToItsOperations(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         Calls.Op a = issueA(scenario);
@@ -313,10 +286,15 @@ class OperationKeyTest {
         assertThat(added.code()).isEqualTo("OPERATION_CONFLICT");
         assertThat(Ledger.history(session, project)).as("A once, B not written").hasSize(1);
 
-        session.ok("ledger_batch", new Calls.Batch(List.of(a, b), pair, Scenario.AUTHOR), BatchResults.class);
+        BatchResults both = session.ok("ledger_batch", new Calls.Batch(List.of(a, b), pair, Scenario.AUTHOR),
+                BatchResults.class);
+        BatchResults bothAgain = session.ok("ledger_batch", new Calls.Batch(List.of(a, b), pair, Scenario.AUTHOR),
+                BatchResults.class);
         ToolError removed = session.failed("ledger_batch", new Calls.Batch(List.of(a), pair, Scenario.AUTHOR));
         ToolError moved = session.failed("ledger_batch", new Calls.Batch(List.of(b, a), pair, Scenario.AUTHOR));
 
+        assertThat(both.count()).isEqualTo(2);
+        assertThat(bothAgain).isEqualTo(both);
         assertThat(removed.code()).isEqualTo("OPERATION_CONFLICT");
         assertThat(moved.code()).isEqualTo("OPERATION_CONFLICT");
         assertThat(Ledger.history(session, project)).hasSize(3);

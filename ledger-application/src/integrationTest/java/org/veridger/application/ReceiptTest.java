@@ -69,8 +69,9 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * SVC-RCP-01 to SVC-RCP-08, SVC-RCP-12 to SVC-RCP-15, SVC-RCP-17 to SVC-RCP-21, OPK-001 to OPK-004, OPK-020: idempotency of the
- * write services.
+ * SVC-RCP-01 to SVC-RCP-08, SVC-RCP-12 to SVC-RCP-15, SVC-RCP-17 to SVC-RCP-21, OPK-001 to OPK-004, OPK-020: idempotency of
+ * the write services. SVC-RCP-01, SVC-RCP-03 and another author's use of a key (SVC-RCP-04) are checked for every write service, under
+ * OPK-003, OPK-004 and OPK-020.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -229,21 +230,6 @@ class ReceiptTest {
         return s.issueCountInProject();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8631")
-    @Test
-    @DisplayName("SVC-RCP-01 (OPK-003): the same request again (the same operation key) returns the stored response and writes nothing")
-    void rcp01_replay(Scenario s) {
-        String id = Scenario.uuid();
-        SaveResult first = s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, id, "i"));
-        long history = s.historyCount();
-        SaveResult second = s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, id, "i"));
-        assertThat(second).isEqualTo(first);
-        assertThat(second.historyId()).isEqualTo(first.historyId());
-        assertThat(issues(s)).isEqualTo(1);
-        assertThat(s.historyCount()).isEqualTo(history);
-        assertThat(receipts(s, id)).isEqualTo(1);
-    }
-
     static Stream<Named<BiFunction<Scenario, SaveCommand, SaveCommand>>> changedSaves() {
         return Stream.of(
                 Named.of("another reason", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
@@ -272,30 +258,6 @@ class ReceiptTest {
                 ConflictCode.OPERATION_CONFLICT);
         assertThat(s.issue(s.issueId(1)).title()).isEqualTo("edited");
         assertThat(s.historyCount()).isEqualTo(history);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8633")
-    @Test
-    @DisplayName("SVC-RCP-03 (OPK-004): the same operation key for another operation is a conflict")
-    void rcp03_anotherOperation(Scenario s) {
-        String id = Scenario.uuid();
-        SaveResult i = s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, id, "i"));
-        Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(id,
-                "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null))),
-                ConflictCode.OPERATION_CONFLICT);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8634")
-    @Test
-    @DisplayName("SVC-RCP-04 (OPK-004, OPK-020): the same operation key from another author writes its own write and has its own receipt")
-    void rcp04_anotherAuthor(Scenario s) {
-        String id = Scenario.uuid();
-        SaveResult mine = s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, id, "i"));
-        SaveResult theirs = s.bean(SaveService.class).save(Scenario.ISSUE_ONLY, create(s, id, "i"));
-        assertThat(theirs.id()).isNotEqualTo(mine.id());
-        assertThat(issues(s)).isEqualTo(2);
-        assertThat(receipts(s, id)).isEqualTo(2);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ?").param(id).param(Scenario.ISSUE_ONLY).query(Long.class).single()).isEqualTo(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8635")

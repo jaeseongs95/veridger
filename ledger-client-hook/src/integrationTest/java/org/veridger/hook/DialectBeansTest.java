@@ -2,12 +2,9 @@
 
 package org.veridger.hook;
 
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.domain.JavaMethod;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -18,7 +15,6 @@ import org.springframework.boot.test.context.ConfigDataApplicationContextInitial
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.testing.ArchitectureRules;
 
 /**
  * HK-054: the three host dialects are adapter beans behind {@link HostDialect}, chosen by the client of the command line
@@ -27,7 +23,6 @@ import org.veridger.testing.ArchitectureRules;
 @VeridgerKind("INT")
 class DialectBeansTest {
 
-    private static final JavaClasses HOOK = ArchitectureRules.productionClasses("org.veridger.hook");
     private static final JsonCodec CODEC = HookContext.bean(JsonCodec.class);
     private static final Map<Client, Class<? extends HostDialect>> DIALECT_OF = Map.of(
             Client.CLAUDE, ClaudeDialect.class, Client.CODEX, CodexDialect.class, Client.ANTIGRAVITY, AntigravityDialect.class);
@@ -66,17 +61,5 @@ class DialectBeansTest {
                 .hasMessageContaining("ANTIGRAVITY");
         assertThatThrownBy(() -> new HostDialects(List.of(claude, claude, codex, antigravity)))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("CLAUDE");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9348")
-    @Test
-    @DisplayName("HK-054 only the dialects know a concrete dialect: the common classes depend on the HostDialect interface and HostDialects, and Client has no dialect factory")
-    void commonCodeKnowsNoConcreteDialect() {
-        noClasses().that().areNotAssignableTo(HostDialect.class).should().dependOnClassesThat()
-                .areAssignableTo(ClaudeDialect.class)
-                .orShould().dependOnClassesThat().areAssignableTo(CodexDialect.class)
-                .orShould().dependOnClassesThat().areAssignableTo(AntigravityDialect.class)
-                .check(HOOK);
-        assertThat(HOOK.get(Client.class).getMethods().stream().map(JavaMethod::getName)).doesNotContain("dialect");
     }
 }

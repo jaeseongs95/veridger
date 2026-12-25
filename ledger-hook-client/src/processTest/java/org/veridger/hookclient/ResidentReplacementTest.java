@@ -244,26 +244,22 @@ class ResidentReplacementTest {
         Parts parts = Parts.in(dir);
         ResidentProcess processes = parts.setup().processes();
         ResidentRuntime runtime = new ResidentRuntime(parts.setup().home(), parts.setup().files());
-        for (int round = 0; round < 5; round++) {
-            Path buildDir = Files.createDirectories(parts.copyFolder("held-" + round));
-            Path held = Files.write(buildDir.resolve(ResidentJar.FILE_NAME), new byte[64]);
-            Process holder = new ProcessBuilder(ClientSetup.currentJava().toString(),
-                    "-XX:+UseSerialGC", "-Xmx32m", "-cp", System.getProperty("java.class.path"), FileHolder.class.getName(),
-                    held.toString()).redirectErrorStream(true).start();
-            try (InputStream output = holder.getInputStream()) {
-                assertThat(output.read()).as("the holder has the file open").isEqualTo('o');
-                ResidentAddress address = new ResidentAddress(1, holder.pid(),
-                        holder.info().startInstant().map(Instant::toEpochMilli).orElse(0L), "b", ClientSetup.SECRET);
-                processes.destroy(address);
-                while (processes.isLive(address)) {
-                    Thread.onSpinWait();
-                }
+        Path buildDir = Files.createDirectories(parts.copyFolder("held"));
+        Path held = Files.write(buildDir.resolve(ResidentJar.FILE_NAME), new byte[64]);
+        Process holder = new ProcessBuilder(ClientSetup.currentJava().toString(),
+                "-XX:+UseSerialGC", "-Xmx32m", "-cp", System.getProperty("java.class.path"), FileHolder.class.getName(),
+                held.toString()).redirectErrorStream(true).start();
+        try (InputStream output = holder.getInputStream()) {
+            assertThat(output.read()).as("the holder has the file open").isEqualTo('o');
+            ResidentAddress address = new ResidentAddress(1, holder.pid(),
+                    holder.info().startInstant().map(Instant::toEpochMilli).orElse(0L), "b", ClientSetup.SECRET);
+            processes.destroy(address);
+            Waits.untilOrFail("the end of the holder", Duration.ofSeconds(30), () -> !processes.isLive(address));
 
-                assertThat(runtime.pruneOtherBuilds("current-build")).as("NIO backoff removes the ended build").isZero();
-                assertThat(buildDir).doesNotExist();
-            } finally {
-                holder.destroyForcibly().waitFor();
-            }
+            assertThat(runtime.pruneOtherBuilds("current-build")).as("the copy of the ended build is removed").isZero();
+            assertThat(buildDir).doesNotExist();
+        } finally {
+            holder.destroyForcibly().waitFor();
         }
     }
 

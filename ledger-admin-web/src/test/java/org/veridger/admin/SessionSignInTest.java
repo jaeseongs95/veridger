@@ -84,15 +84,15 @@ class SessionSignInTest {
                 .as("no choice is the passkey sign-in").isEqualTo(AdminSignInMethod.PASSKEY);
         assertThat(passkey.forSignIn(AdminSignInMethod.TOKEN)).isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
 
-        SignInBinding token = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), sessions(() -> SALT)).configured();
+        SessionSignIn tokenSignIn = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), sessions(() -> SALT));
+        SignInBinding token = tokenSignIn.forSignIn(AdminSignInMethod.TOKEN);
         assertThat(token.method()).isEqualTo(AdminSignInMethod.TOKEN);
         assertThat(token.credential()).doesNotContain(TOKEN).doesNotContain(Sha256.ofText(TOKEN).hex());
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, SALT)).isEqualTo(token);
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, "another-token-of-sixteen", null, null, SALT).credential())
                 .isNotEqualTo(token.credential());
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, " ", null, null, SALT).credential()).isNull();
-        SessionSignIn tokenSignIn = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), sessions(() -> SALT));
-        assertThat(tokenSignIn.forSignIn(AdminSignInMethod.TOKEN)).isEqualTo(token);
+        assertThat(tokenSignIn.configured()).isEqualTo(token);
         assertThat(tokenSignIn.forSignIn(AdminSignInMethod.OIDC))
                 .isEqualTo(new SignInBinding(AdminSignInMethod.OIDC, null));
 

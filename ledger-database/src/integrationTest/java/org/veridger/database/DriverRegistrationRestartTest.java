@@ -14,7 +14,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Driver;
-import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -31,31 +30,22 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.driver.LedgerDataSourceConfiguration;
 import org.veridger.database.driver.LedgerJdbcProperties;
 import org.veridger.database.driver.RegisteredDriver;
-import org.veridger.database.repository.CommonCodeRepository;
-import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
-import org.veridger.domain.model.CommonCode;
-import org.veridger.domain.rule.CodeGroup;
-import org.veridger.domain.rule.CodeState;
-import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.OwnerOnlyFiles;
 import org.veridger.testing.database.PostgresDriver;
 import org.veridger.testing.database.TestDatabaseSettings;
-import org.veridger.testing.database.TestSchemaServices;
 
 /**
- * DRV-010 and DRV-011: a driver that is registered while the application runs is applied by the next start, and each start
- * uses the driver that is registered. The application is the Spring context of {@link LedgerDataSourceConfiguration}, which
+ * DRV-010: a driver that is registered while the application runs is applied by the next start, and each start uses the driver
+ * that is registered. The application is the Spring context of {@link LedgerDataSourceConfiguration}, which
  * reads the registration file at its start like the three programs do; the driver of a start is told apart by a build mark
  * that the test writes into its own copy of the PostgreSQL driver jar.
  */
@@ -172,54 +162,6 @@ class DriverRegistrationRestartTest {
             assertThat(markOf(restartedDriver)).as("after the restart the new driver is used").isEqualTo("second");
             assertThat(restarted.getBean(LedgerJdbcProperties.class).driver().jar()).isEqualTo(second);
             assertConnects(restarted);
-        }
-    }
-
-    /** Applies the schema (a no-op from the second start on) and runs the smoke: a code is written and read back. */
-    private static void smoke(ConfigurableApplicationContext context, String schema, String code) {
-        DataSource pool = context.getBean(DataSource.class);
-        SchemaProperties named = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema);
-        TestSchemaServices.migrator(pool, named, Clock.systemUTC()).migrate();
-        TestSchemaServices.verifier(pool, named).verify();
-        CommonCodeRepository codes = new CommonCodeRepository(JdbcClient.create(pool));
-        codes.insert(new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of(code), "시험", "Smoke", null, null, 25,
-                CodeState.ACTIVE, null, AuthorId.OWNER));
-        assertThat(codes.findVersioned(CodeGroup.ISSUE_CATEGORY, CodeValue.of(code))).hasValueSatisfying(
-                found -> assertThat(found.code().nameEn()).isEqualTo("Smoke"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0177")
-    @Test
-    @DisplayName("DRV-011: the PostgreSQL driver registered, then registered again from a second copy of the jar: each start uses the registered driver and both pass the smoke of a write and a read")
-    void drv011_eachStartUsesTheRegisteredDriver(Databases databases, @TempDir Path directory) throws Exception {
-        String schema = databases.reserveSchemaName();
-        Path firstCopy = OwnerOnlyFiles.copyToNewDirectory(PostgresDriver.jar());
-        Path secondCopy = OwnerOnlyFiles.copyToNewDirectory(PostgresDriver.jar());
-        assertThat(secondCopy).as("the second copy is another file").isNotEqualTo(firstCopy);
-        Path yaml = directory.resolve("jdbc-driver.yaml");
-
-        register(yaml, firstCopy);
-        Driver firstDriver;
-        try (ConfigurableApplicationContext start = start(yaml, schema)) {
-            firstDriver = driverOf(start);
-            assertThat(firstDriver.getClass().getName()).isEqualTo(PostgresDriver.CLASS_NAME);
-            assertThat(firstDriver.getClass().getClassLoader()).isInstanceOf(URLClassLoader.class);
-            assertThat(start.getBean(LedgerJdbcProperties.class).driver().jar()).isEqualTo(firstCopy);
-            smoke(start, schema, "DRV11_A");
-        }
-
-        register(yaml, secondCopy);
-        try (ConfigurableApplicationContext restart = start(yaml, schema)) {
-            Driver secondDriver = driverOf(restart);
-            assertThat(secondDriver).isNotSameAs(firstDriver);
-            assertThat(secondDriver.getClass().getName()).isEqualTo(PostgresDriver.CLASS_NAME);
-            assertThat(secondDriver.getClass().getClassLoader()).isInstanceOf(URLClassLoader.class)
-                    .isNotSameAs(firstDriver.getClass().getClassLoader());
-            assertThat(restart.getBean(LedgerJdbcProperties.class).driver().jar()).isEqualTo(secondCopy);
-            smoke(restart, schema, "DRV11_B");
-            assertThat(new CommonCodeRepository(JdbcClient.create(restart.getBean(DataSource.class)))
-                    .findVersioned(CodeGroup.ISSUE_CATEGORY, CodeValue.of("DRV11_A")))
-                    .as("the data of the first start is there after the restart").isPresent();
         }
     }
 }

@@ -9,10 +9,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.hook.resident.ResidentRunner;
 import org.veridger.testing.CodingScan;
-import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.CommandLineRunner;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.ExitCodeGenerator;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -72,14 +70,8 @@ class HookApplicationTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9352")
     @Test
-    @DisplayName("Main bootstrap preserves DefaultApplicationArguments LSP, SpringApplication.exit, and zero internal bean-name surgery")
+    @DisplayName("an unknown option is exit 2, and Main starts and ends the program with the standard means of Spring Boot")
     void mainBootstrapFollowsStandardSpringContract() throws Exception {
-        ApplicationArguments parsed = new DefaultApplicationArguments("--debug", "claude");
-        assertThat(parsed.containsOption("debug")).isTrue();
-        assertThat(parsed.getOptionNames()).containsExactly("debug");
-        assertThat(parsed.getNonOptionArgs()).containsExactly("claude");
-        assertThat(parsed.getSourceArgs()).containsExactly("--debug", "claude");
-
         int status = Main.execute(Main.jarOnlyEnvironment(), Main.class.getClassLoader(), new String[] {"--unknown-flag"});
         assertThat(status).isEqualTo(2);
 

@@ -4,7 +4,6 @@ package org.veridger.archfixture;
 
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -118,27 +117,6 @@ public final class BadCode {
         @Override
         public Consumer<Exception> get() {
             return Exception::printStackTrace;
-        }
-    }
-
-    public static final class Load implements Callable<Class<?>> {
-        @Override
-        public Class<?> call() throws ClassNotFoundException {
-            return Class.forName("java.lang.String");
-        }
-    }
-
-    public static final class Open implements Consumer<Field> {
-        @Override
-        public void accept(Field field) {
-            field.setAccessible(true);
-        }
-    }
-
-    public static final class Env implements Supplier<@Nullable String> {
-        @Override
-        public @Nullable String get() {
-            return System.getenv("HOME");
         }
     }
 

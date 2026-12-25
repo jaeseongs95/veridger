@@ -96,14 +96,20 @@ class WindowsIsolatedProcessTest {
         Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "requires an ACL host");
         Path logFile = work.resolve("live.log");
 
+        // the child runs until the test makes this file in its working directory
+        Path go = work.resolve("go");
+
         try (ResidentLauncher.StartedResident started = WindowsIsolatedProcess.spawn(
-                List.of("powershell.exe", "-NoProfile", "-Command", "Start-Sleep -Milliseconds 300; exit 7"),
+                List.of("powershell.exe", "-NoProfile", "-Command",
+                        "while (-not (Test-Path -LiteralPath go)) { Start-Sleep -Milliseconds 20 }; exit 7"),
                 work, logFile)) {
-            if (started.isAlive()) {
+            try {
+                assertThat(started.isAlive()).as("the child waits for the file").isTrue();
                 assertThatThrownBy(started::exitValue).isInstanceOf(IllegalThreadStateException.class);
+            } finally {
+                Files.createFile(go);
             }
-            Waits.until(Duration.ofSeconds(10), () -> !started.isAlive());
-            assertThat(started.isAlive()).isFalse();
+            Waits.untilOrFail("the end of the child", Duration.ofSeconds(60), () -> !started.isAlive());
             assertThat(started.exitValue()).isEqualTo(7);
         }
     }

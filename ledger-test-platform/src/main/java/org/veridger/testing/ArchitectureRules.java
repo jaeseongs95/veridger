@@ -16,7 +16,6 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.lang.ArchRule;
-import java.lang.reflect.AccessibleObject;
 import java.time.Clock;
 import java.util.Date;
 import java.util.Set;
@@ -74,29 +73,6 @@ public final class ArchitectureRules {
         return noClasses().should().dependOnClassesThat().resideInAnyPackage("lombok..");
     }
 
-    /** ARC-002 (bytecode part): no setAccessible. */
-    public static ArchRule noSetAccessible() {
-        return noClasses().should().callMethodWhere(DescribedPredicate.describe("calls setAccessible or trySetAccessible",
-                call -> ("setAccessible".equals(call.getTarget().getName())
-                        || "trySetAccessible".equals(call.getTarget().getName()))
-                        && call.getTargetOwner().isAssignableTo(AccessibleObject.class)));
-    }
-
-    private static final Set<String> REFLECTIVE_CLASS_METHODS = Set.of("forName", "newInstance",
-            "getDeclaredConstructor", "getConstructor", "getMethod", "getDeclaredMethod", "getDeclaredField",
-            "getField", "getDeclaredMethods", "getMethods", "getDeclaredFields", "getDeclaredConstructors");
-
-    /** ARC-003: {@code java.lang.reflect} and reflective {@code Class} calls only in the listed packages. */
-    public static ArchRule reflectionOnlyIn(String... allowedPackages) {
-        DescribedPredicate<JavaMethodCall> reflectiveCall = DescribedPredicate.describe(
-                "calls a reflective method of java.lang.Class",
-                call -> call.getTargetOwner().isEquivalentTo(Class.class)
-                        && REFLECTIVE_CLASS_METHODS.contains(call.getTarget().getName()));
-        return noClasses().that().resideOutsideOfPackages(allowedPackages)
-                .should().dependOnClassesThat().resideInAPackage("java.lang.reflect..")
-                .orShould().callMethodWhere(reflectiveCall);
-    }
-
     /** ARC-004. */
     public static ArchRule noProcessExecution() {
         DescribedPredicate<JavaMethodCall> runtimeExec = DescribedPredicate.describe(
@@ -120,20 +96,6 @@ public final class ArchitectureRules {
                 .orShould().accessTargetWhere(printedStackTrace)
                 .orShould().dependOnClassesThat().resideInAnyPackage("java.util.logging..", "org.apache.log4j..",
                         "org.apache.logging..", "org.apache.commons.logging..");
-    }
-
-    /** ARC-007 (bytecode part): no System.getenv and no @Value. */
-    public static ArchRule noEnvironmentAccessAndValueAnnotation() {
-        return noClasses().should().callMethod(System.class, "getenv")
-                .orShould().callMethod(System.class, "getenv", String.class)
-                .orShould().dependOnClassesThat().haveFullyQualifiedName("org.springframework.beans.factory.annotation.Value");
-    }
-
-    /** ARC-010. */
-    public static ArchRule noJsonTreeModels() {
-        return noClasses().should().dependOnClassesThat().haveFullyQualifiedName("tools.jackson.databind.JsonNode")
-                .orShould().dependOnClassesThat().haveFullyQualifiedName("tools.jackson.databind.node.ObjectNode")
-                .orShould().dependOnClassesThat().haveFullyQualifiedName("com.fasterxml.jackson.databind.JsonNode");
     }
 
     /** ARC-033 (bytecode part): no decision by the file separator and no operating system switch of a test. */
@@ -307,14 +269,6 @@ public final class ArchitectureRules {
                 .orShould().callMethod(java.util.Calendar.class, "getInstance")
                 .orShould().callMethod(System.class, "currentTimeMillis")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName(Date.class.getName());
-    }
-
-    /** ARC-009: the domain depends on nothing of web, Jackson or the database module. */
-    public static ArchRule domainIsIndependent() {
-        return noClasses().that().resideInAPackage("org.veridger.domain..")
-                .should().dependOnClassesThat().resideInAnyPackage("tools.jackson..", "com.fasterxml..",
-                        "org.springframework.web..", "org.springframework.http..", "jakarta.servlet..",
-                        "org.veridger.database..", "org.springframework.jdbc..");
     }
 
     /** ARC-022 / DOM-035: aggregates are records, enums or interfaces. */

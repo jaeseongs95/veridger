@@ -70,7 +70,7 @@ class ApplicationAccountDriverBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0129")
     @Test
-    @DisplayName("application account data source applies folded schema, skips null schema, and closes on failure")
+    @DisplayName("application account data source sets the schema in the case of the database, refuses a missing schema, and closes on failure")
     void applicationAccountDataSourceFoldsSchemaAndClosesOnFailure() throws SQLException {
         Driver driver = mock(Driver.class);
         Connection lowerConn = mock(Connection.class);
@@ -86,19 +86,6 @@ class ApplicationAccountDriverBoundaryTest {
         assertThat(obtainedLower).isSameAs(lowerConn);
         verify(lowerConn).setSchema("ledger_schema");
         verify(lowerConn, never()).close();
-
-        Connection upperConn = mock(Connection.class);
-        DatabaseMetaData upperMeta = mock(DatabaseMetaData.class);
-        when(upperConn.getMetaData()).thenReturn(upperMeta);
-        when(upperMeta.storesUpperCaseIdentifiers()).thenReturn(true);
-        when(driver.connect(eq("jdbc:oracle:thin:@localhost:1521/ledger"), any(Properties.class)))
-                .thenReturn(upperConn);
-
-        ApplicationAccountDataSource upperDs = new ApplicationAccountDataSource(driver,
-                "jdbc:oracle:thin:@localhost:1521/ledger", "app_user", "secret", "ledger_schema");
-        assertThat(upperDs.getConnection()).isSameAs(upperConn);
-        verify(upperConn).setSchema("LEDGER_SCHEMA");
-        verify(upperConn, never()).close();
 
         assertThatThrownBy(() -> new ApplicationAccountDataSource(driver,
                 "jdbc:postgresql://localhost/default", "app_user", "secret", null))

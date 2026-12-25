@@ -27,7 +27,6 @@ import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentMaintenanceService;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentRekey;
-import org.veridger.application.attachment.AttachmentStartCheck;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.StorageKeys;
 import org.veridger.application.attachment.UploadCommands.Begun;
@@ -243,14 +242,5 @@ class AttachmentKeyTest {
             assertThat(failure.args()).hasSize(1);
         }
         assertThat(List.of(first, second)).allSatisfy(id -> assertThat(properties.keyDirectory().resolve(id)).exists());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8028")
-    @Test
-    @DisplayName("ATA-014: the start check of the context passes while every needed key file is there")
-    void ata014_theStartCheckPassesWhileTheKeysAreThere(Scenario s) {
-        Uploads.upload(s.bean(AttachmentFlow.class), s.actorWith("issue"), Uploads.body(100, 5));
-
-        s.bean(AttachmentStartCheck.class).verify();
     }
 }

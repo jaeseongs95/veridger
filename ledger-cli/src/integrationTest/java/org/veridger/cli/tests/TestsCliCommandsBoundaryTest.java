@@ -5,12 +5,15 @@ package org.veridger.cli.tests;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.PatternSyntaxException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -158,6 +161,10 @@ class TestsCliCommandsBoundaryTest {
                         assertThat(e.arguments()).containsExactly(operand);
                     });
         }
+        assertThatThrownBy(() -> TestFileSet.expand(List.of(base + "/[unclosed")))
+                .hasCauseInstanceOf(PatternSyntaxException.class);
+        assertThatThrownBy(() -> TestFileSet.expand(List.of("bad\0path.xml")))
+                .hasCauseInstanceOf(InvalidPathException.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9729")
@@ -184,11 +191,15 @@ class TestsCliCommandsBoundaryTest {
                             assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);
                             assertThat(e.arguments()).containsExactly(tmp.resolve("missing.xml").toString(),
                                     "tests.problem.UNREADABLE", "0");
+                            assertThat(e.getCause()).isInstanceOf(IOException.class);
                         });
 
         assertThatThrownBy(() -> TestsConvertCommand.target("bad\0out.ndjson"))
                 .isInstanceOfSatisfying(UsageException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
+                        e -> {
+                            assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID);
+                            assertThat(e.getCause()).isInstanceOf(InvalidPathException.class);
+                        });
         assertThatThrownBy(() -> TestsConvertCommand.target(tmp.toAbsolutePath().getRoot().toString()))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
@@ -202,6 +213,7 @@ class TestsCliCommandsBoundaryTest {
                         e -> {
                             assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_FAILED);
                             assertThat(e.arguments()).startsWith(tmp.resolve("no-such-dir/out.ndjson").toString());
+                            assertThat(e.getCause()).isInstanceOf(IOException.class);
                         });
     }
 

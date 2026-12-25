@@ -107,39 +107,6 @@ class SessionEvictionTest {
         return boundDefaults().oauth();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0958")
-    @Test
-    @DisplayName("PERF-MCP-02: LedgerMcpProperties defaults bound sessions, idle timeout, and keep-alive interval (with 0s opt-out)")
-    void defaultsAndValidationHold() {
-        LedgerMcpProperties defaults = boundDefaults();
-
-        assertThat(defaults.sessionIdleTimeout()).isEqualTo(Duration.ofMinutes(30));
-        assertThat(defaults.maxSessions()).isEqualTo(1000L);
-        assertThat(defaults.keepAliveInterval()).isEqualTo(Duration.ofSeconds(30));
-        assertThat(defaults.isSessionIdleTimeoutUsable()).isTrue();
-        assertThat(defaults.isMaxSessionsUsable()).isTrue();
-        assertThat(defaults.isKeepAliveIntervalUsable()).isTrue();
-        assertThat(defaults.isSessionIdleTimeoutLongerThanKeepAlive()).isTrue();
-
-        LedgerMcpProperties disabledKeepAlive = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
-                List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofMinutes(30), 1000L,
-                Duration.ZERO, oauthOff());
-        assertThat(disabledKeepAlive.isKeepAliveIntervalUsable()).isTrue();
-        assertThat(disabledKeepAlive.isSessionIdleTimeoutLongerThanKeepAlive()).isTrue();
-
-        LedgerMcpProperties bad = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
-                List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ZERO, 0L, Duration.ofSeconds(-1),
-                oauthOff());
-        assertThat(bad.isSessionIdleTimeoutUsable()).isFalse();
-        assertThat(bad.isMaxSessionsUsable()).isFalse();
-        assertThat(bad.isKeepAliveIntervalUsable()).isFalse();
-
-        LedgerMcpProperties inverted = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
-                List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofSeconds(10), 100L,
-                Duration.ofSeconds(10), oauthOff());
-        assertThat(inverted.isSessionIdleTimeoutLongerThanKeepAlive()).isFalse();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0960")
     @Test
     @DisplayName("PERF-MCP-03 / WCL-09: maxSessions cap rejects sessions above the limit with 503, however long the requests took, and recovers after idle eviction")

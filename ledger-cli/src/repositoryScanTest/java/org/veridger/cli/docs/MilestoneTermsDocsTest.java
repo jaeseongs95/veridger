@@ -93,17 +93,6 @@ class MilestoneTermsDocsTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6160")
-    @Test
-    @DisplayName("the READMEs and the administration guide describe the overview per milestone in both languages")
-    void theOverviewIsDescribedPerMilestone() {
-        assertThat(Repository.read("README.md")).contains("release readiness for each milestone");
-        assertThat(Repository.read("README.ko.md")).contains("마일스톤별 이슈·명세·작업과 출시 준비 현황");
-        assertThat(Repository.read("docs/administration.md"))
-                .contains("release-criterion progress for each milestone of the selected project");
-        assertThat(Repository.read("docs/administration.ko.md")).contains("선택한 프로젝트의 마일스톤별 출시 기준 진행률");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6161")
     @Test
     @DisplayName("the check finds a project that owns versions in other words and leaves the other versions alone")

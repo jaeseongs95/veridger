@@ -4,15 +4,6 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Map;
@@ -24,15 +15,12 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.MilestoneService;
-import org.veridger.application.admin.OwnerAuditWriter;
-import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ActiveCommand;
 import org.veridger.application.admin.ProjectService.DefaultCommand;
 import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.TestScreens;
-import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.CatalogService.ProjectsQuery;
@@ -40,28 +28,15 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
-import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
-import org.veridger.application.workrule.WorkRuleSetService;
-import org.veridger.application.write.ConsoleMilestoneHistory;
-import org.veridger.application.write.ReopenedMilestones;
-import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.DefaultProjectRepository;
-import org.veridger.database.repository.EntityLookupRepository;
-import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.ProjectRepository;
-import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.MilestoneStatus;
-import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.ProjectCode;
-import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -161,7 +136,7 @@ class ProjectDefaultServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8508")
     @Test
-    @DisplayName("Deactivating the default project via setActive or edit automatically clears default_project, and lookup maps resolve names")
+    @DisplayName("Deactivating the default project via setActive or edit automatically clears default_project, and the names of the milestones of several projects, closed ones too, are read in one query")
     void deactivatingClearsDefaultAndLookupMapsWork(Scenario s) {
         ProjectService projects = s.bean(ProjectService.class);
         CatalogService catalog = s.bean(CatalogService.class);
@@ -200,8 +175,11 @@ class ProjectDefaultServiceTest {
         milestones.add(p1, "v1.0.0", "Release one");
         Map<String, String> projectNames = choices.projectNamesById();
         assertThat(projectNames).containsEntry(p2, "Deactivate Target").containsKey(p1);
-        Map<String, String> milestoneNames = choices.milestoneNamesById(List.of(p1, p2));
-        assertThat(milestoneNames.values()).contains("v1.0.0", "v2.0.0");
+        milestones.changeStatus(p2, milestones.list(p2).getFirst().id(), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        s.ctx().spy().clear();
+        Map<String, String> milestoneNames = choices.milestoneNamesById(List.of(p1, p2, p1));
+        assertThat(s.ctx().spy().statements()).filteredOn(sql -> sql.contains("FROM milestone")).hasSize(1);
+        assertThat(milestoneNames.values()).containsExactlyInAnyOrder("v1.0.0", "v2.0.0");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8509")
@@ -237,43 +215,30 @@ class ProjectDefaultServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8510")
     @Test
-    @DisplayName("setDefault treats 0-row clearIfMatches as an honest no-op, and milestoneNamesById is batched")
-    void setDefaultGuardsAndBatchedMilestoneLookup() {
-        ProjectRepository projectRepo = mock(ProjectRepository.class);
-        OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
+    @DisplayName("Clearing the default of a project while the default moves to another project waits for the move and leaves it in place; the project that lost the default is not changed and the trail names no clearing")
+    void clearingADefaultThatMovedAwayChangesNothing(Scenario s) throws Exception {
+        ProjectService projects = s.bean(ProjectService.class);
+        CatalogService catalog = s.bean(CatalogService.class);
+        String left = s.projectId();
+        String next = s.otherProject();
+        projects.setDefault(new DefaultCommand(left, true, versionOf(catalog, left)), TestOwners.OWNER);
+        long version = versionOf(catalog, left);
+        long nextVersion = versionOf(catalog, next);
+        try {
+            HeldTransaction<Boolean> moving = HeldTransaction.start(s.ctx(), () -> {
+                projects.setDefault(new DefaultCommand(next, true, nextVersion), TestOwners.OWNER);
+                return Boolean.TRUE;
+            });
+            assertThat(moving.commitBefore(() -> Expect.outcome(
+                    () -> projects.setDefault(new DefaultCommand(left, false, version), TestOwners.OWNER)))).isEmpty();
 
-        // Concurrent clear where clearIfMatches returns false leaves project version and audit untouched
-        DefaultProjectRepository defaultRepo = mock(DefaultProjectRepository.class);
-        ProjectService configured = new ProjectService(projectRepo, mock(ProjectPinner.class), audit,
-                mock(VerificationRepository.class), mock(ProjectAttributeService.class),
-                mock(WorkRuleEnforcementPolicy.class), mock(WorkRuleSetService.class), defaultRepo);
-        ProjectId pid = ProjectId.of("p1");
-        Project activeP1 = new Project(pid, ProjectCode.of("P1"), "Title", "Name", 0, 0, 0, 1, 3L, AuthorId.OWNER);
-        when(projectRepo.findById(pid)).thenReturn(Optional.of(activeP1));
-        when(defaultRepo.findDefaultProjectId()).thenReturn(Optional.of("p1"));
-        when(projectRepo.pinVersion(pid, 3L)).thenReturn(true);
-        when(defaultRepo.clearIfMatches("p1")).thenReturn(false);
-
-        configured.setDefault(new DefaultCommand("p1", false, 3L), TestOwners.OWNER);
-        verify(projectRepo).pinVersion(pid, 3L);
-        verify(defaultRepo).clearIfMatches("p1");
-        verify(projectRepo, never()).touch(any(), anyLong());
-        verify(audit, never()).record(any(), any(), any(), any());
-
-        // ChoiceLists.milestoneNamesById executes one batched repository call across multiple projects
-        MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
-        when(milestoneRepo.list(anyCollection(), eq(true))).thenReturn(List.of(
-                new MilestoneRepository.Entry("p1", "m1", "v1.0", null, MilestoneStatus.ACTIVE, 1L),
-                new MilestoneRepository.Entry("p2", "m2", "v2.0", null, MilestoneStatus.CLOSED, 1L),
-                new MilestoneRepository.Entry("p3", "m3", "v3.0", null, MilestoneStatus.ARCHIVED, 1L)));
-        MilestoneService msService = new MilestoneService(mock(ProjectPinner.class), milestoneRepo,
-                mock(EntityLookupRepository.class), mock(SaveService.class), audit, mock(ConsoleMilestoneHistory.class),
-                mock(org.veridger.database.repository.TestRunRepository.class), mock(ReopenedMilestones.class));
-        ChoiceLists batchChoices = new ChoiceLists(mock(CatalogService.class), msService);
-
-        Map<String, String> resolved = batchChoices.milestoneNamesById(List.of("p1", "p2", "p3", "p1"));
-        assertThat(resolved).containsExactlyInAnyOrderEntriesOf(Map.of("m1", "v1.0", "m2", "v2.0", "m3", "v3.0"));
-        verify(milestoneRepo, times(1)).list(anyCollection(), eq(true));
+            assertThat(rawDefaultProjectId(s)).contains(next);
+            assertThat(versionOf(catalog, left)).isEqualTo(version);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=false'")
+                    .param(left).query(Long.class).single()).isZero();
+        } finally {
+            s.bean(DefaultProjectRepository.class).setDefaultProjectId(null);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8511")

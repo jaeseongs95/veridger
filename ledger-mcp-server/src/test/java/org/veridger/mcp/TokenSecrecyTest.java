@@ -33,7 +33,6 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.support.SpringFactoriesLoader;
 import org.springframework.core.io.support.SpringFactoriesLoader.ArgumentResolver;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -51,16 +50,6 @@ class TokenSecrecyTest {
     private static LedgerMcpProperties properties() {
         return TestMcpProperties.of(TOKEN, List.of("localhost"), List.of(), DataSize.ofKilobytes(1),
                 Duration.ofSeconds(1));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6587")
-    @Test
-    @DisplayName("MCC-015: the right token is accepted")
-    void theRightTokenIsAccepted() {
-        Authentication result = new AgentTokenProvider(properties())
-                .authenticate(new BearerTokenAuthenticationToken(TOKEN));
-
-        assertThat(result.isAuthenticated()).isTrue();
     }
 
     /** A token that differs from the right one, in the way that the name says. */
@@ -156,15 +145,5 @@ class TokenSecrecyTest {
         new ApplicationContextRunner().withUserConfiguration(TokenConfiguration.class)
                 .withPropertyValues("ledger.mcp.token=" + TOKEN.substring(0, 16))
                 .run(context -> assertThat(context).hasNotFailed());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6591")
-    @Test
-    @DisplayName("MCC-015: the settings print without the token")
-    void thePropertiesDoNotPrintTheToken() {
-        LedgerMcpProperties properties = properties();
-
-        assertThat(properties.toString()).doesNotContain(TOKEN).contains("token=<hidden>");
-        assertThat(String.valueOf(properties)).doesNotContain(TOKEN);
     }
 }

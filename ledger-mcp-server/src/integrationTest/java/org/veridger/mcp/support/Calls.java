@@ -303,12 +303,6 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record TextBatch(String ops, @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
-    }
-
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record Review(@Nullable String entity, @Nullable String id, @Nullable Long expectedVersion,
             @Nullable String to, @Nullable String reason, @Nullable String evidenceUri,
             @Nullable String evidenceSha256, @JsonProperty("operationKey") @Nullable String operationKey,

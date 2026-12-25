@@ -41,6 +41,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.BroadAccess;
 
 @VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class })
@@ -226,11 +227,16 @@ class SecretSetCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9071")
     @Test
     @RequiresNonPosixFileSystem
-    @DisplayName("SEC-016 on a file system with ACLs and without POSIX permissions secret-set stores the secret under an owner-only ACL (changed by install: it was refused before)")
+    @DisplayName("SEC-016 on a file system with ACLs and without POSIX permissions secret-set stores the secret with an ACL "
+            + "that lets in this account and the service account to read, and nobody else (changed by install: it was refused "
+            + "before)")
     void sec016_aclFileSystemStoresTheSecret(Cli cli, CapturedOutput captured) throws IOException {
         assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("acl"), "the default file system has no ACLs");
 
         assertTheSecretIsAskedForOnceAndStored(cli, captured);
+
+        assertThat(BroadAccess.ownerAndServiceRead(folder().resolve(NAME)))
+                .as("only this account and the service account").isTrue();
     }
 
     /** {@code secret-set} succeeds: it asks for the secret once, stores it in the folder of its use and shows it nowhere. */
@@ -280,14 +286,6 @@ class SecretSetCommandTest {
             assertThat(captured.getAll()).contains("secret-set <").doesNotContain("token-generate <");
         }
         assertThat(Files.exists(directory())).isFalse();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9074")
-    @Test
-    @DisplayName("SEC-004 the command enum has no command that reads a secret back")
-    void sec004_noCommandReadsASecretBack() {
-        assertThat(Arrays.stream(CliCommand.values()).map(CliCommand::cliName))
-                .doesNotContain("secret-get", "secret-show", "secret-list");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9075")

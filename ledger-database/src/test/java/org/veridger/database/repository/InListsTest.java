@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -25,7 +26,8 @@ class InListsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7567")
     @Test
-    @DisplayName("read: one query per chunk of at most CHUNK_SIZE distinct values, every row once, in the order of the chunks")
+    @DisplayName("read: one query per chunk of at most CHUNK_SIZE distinct values, every row once, in the order of the chunks; "
+            + "no values, no query")
     void readQueriesOncePerChunk() {
         List<String> values = new ArrayList<>(ids(InLists.CHUNK_SIZE * 2 + 1));
         values.add("id-0000");
@@ -39,6 +41,7 @@ class InListsTest {
         assertThat(sizes).containsExactly(InLists.CHUNK_SIZE, InLists.CHUNK_SIZE, 1);
         assertThat(rows).hasSize(InLists.CHUNK_SIZE * 2 + 1).startsWith("row-id-0000").endsWith("row-id-1000");
         assertThat(InLists.read(List.<String>of(), _ -> List.of("never"))).isEmpty();
+        assertThat(InLists.chunks(null)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7568")
@@ -103,7 +106,8 @@ class InListsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7573")
     @Test
-    @DisplayName("ProjectScope.chunks: the ids of the allow-list in sorted order, cut for the number of times one statement binds them")
+    @DisplayName("ProjectScope.chunks: the ids of the allow-list in sorted order, cut for the number of times one statement "
+            + "binds them, which is at least one; no id is lost")
     void scopeChunksAreSortedAndSized() {
         Set<String> allowed = Set.copyOf(ids(1200));
 
@@ -111,9 +115,10 @@ class InListsTest {
         List<List<String>> fiveTimes = ProjectScope.chunks(allowed, id -> id, 5);
 
         assertThat(once).hasSize(3);
-        assertThat(once.getFirst().getFirst()).isEqualTo("id-0000");
-        assertThat(once.stream().flatMap(List::stream).toList()).isSorted();
+        assertThat(once.stream().flatMap(List::stream)).containsExactlyElementsOf(ids(1200));
         assertThat(fiveTimes).hasSize(3).allSatisfy(chunk -> assertThat(chunk.size() * 5)
                 .isLessThanOrEqualTo(InLists.MAX_SQL_PARAMETERS));
+        assertThat(fiveTimes.stream().flatMap(List::stream)).containsExactlyElementsOf(ids(1200));
+        assertThatThrownBy(() -> ProjectScope.chunks(allowed, id -> id, 0)).isInstanceOf(IllegalArgumentException.class);
     }
 }

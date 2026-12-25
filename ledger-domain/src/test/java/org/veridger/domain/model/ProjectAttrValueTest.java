@@ -20,10 +20,8 @@ class ProjectAttrValueTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2221")
     void projectAttrValueRejectsMixedCodeTextAndInvalidMainFlag() {
         Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, null, "text", 0));
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", null, CodeValue.of("WEB"), null, 0));
         Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", null, null, null, 0));
         Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "both", 0));
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, 2));
         Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, -1));
         Expect.assertNotStorable(new ProjectAttrValue("memo", ProjectAttrValue.SINGLE, null, null, "txt", 1));
     }

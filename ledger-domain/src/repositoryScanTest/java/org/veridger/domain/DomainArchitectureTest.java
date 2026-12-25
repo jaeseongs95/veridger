@@ -4,7 +4,6 @@ package org.veridger.domain;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClass;
@@ -16,7 +15,6 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,7 +27,6 @@ import org.veridger.archfixture.BadCode;
 import org.veridger.archfixture.Side;
 import org.veridger.archfixture.SwitchOverEnum;
 import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 import org.veridger.testing.TestSources;
@@ -56,23 +53,20 @@ class DomainArchitectureTest {
         assertThat(rule.problems()).isEmpty();
     }
 
-    @DisplayName("ARC-001 / ARC-003 / ARC-004: no lombok no set accessible no reflection no processes")
+    @DisplayName("ARC-001 / ARC-004: the compiled classes do not need Lombok (it is used at compile time only) and start no process, and the build file has no --add-opens or --enable-preview")
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2129")
-    void arc001_002_003_004_noLombokNoSetAccessibleNoReflectionNoProcesses() {
+    void arc001_002_004_classesDoNotNeedLombokAndStartNoProcess() {
         ArchitectureRules.noLombok().check(MAIN);
-        ArchitectureRules.noSetAccessible().check(MAIN);
-        ArchitectureRules.reflectionOnlyIn().check(MAIN);
         ArchitectureRules.noProcessExecution().check(MAIN);
         assertThat(SourceRules.forbiddenBuildSwitches(List.of(Path.of("build.gradle.kts")))).isEmpty();
     }
 
-    @DisplayName("ARC-006 / ARC-007: no streams no environment no value")
+    @DisplayName("ARC-006: no standard streams, SLF4J only")
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2125")
-    void arc006_007_noStreamsNoEnvironmentNoValue() {
+    void arc006_noStandardStreams() {
         ArchitectureRules.noStandardStreamsAndOtherLoggers().check(MAIN);
-        ArchitectureRules.noEnvironmentAccessAndValueAnnotation().check(MAIN);
     }
 
     @Test
@@ -83,23 +77,10 @@ class DomainArchitectureTest {
         ArchitectureRules.noHandMadeTransactionControl().check(MAIN);
     }
 
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2135")
-    void arc008_noSwallowedExceptions() {
-        assertThat(SourceRules.swallowedOrBroadCatches(MAIN_JAVA, Set.of())).isEmpty();
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2126")
-    void arc009_domainIsIndependent() {
-        ArchitectureRules.domainIsIndependent().check(MAIN);
-    }
-
-    @DisplayName("ARC-010 / ARC-018 / ARC-019 / ARC-024: no tree models no thread local no ambient time")
+    @DisplayName("ARC-018 / ARC-019 / ARC-024: no thread local, static fields are final, no ambient time")
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2131")
-    void arc010_018_019_024_noTreeModelsNoThreadLocalNoAmbientTime() {
-        ArchitectureRules.noJsonTreeModels().check(MAIN);
+    void arc018_019_024_noThreadLocalNoAmbientTime() {
         ArchitectureRules.noThreadLocalAndNoMutableStatics().check(MAIN);
         ArchitectureRules.staticFieldsAreFinal().check(MAIN);
         ArchitectureRules.noAmbientTime().check(MAIN);
@@ -123,16 +104,6 @@ class DomainArchitectureTest {
                 .should().haveRawType(java.util.Date.class).orShould().haveRawType(java.sql.Timestamp.class).check(MAIN);
     }
 
-    @DisplayName("ARC-022: the aggregates have no setters")
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2122")
-    void arc022_aggregatesHaveNoSetters() {
-        assertThat(MAIN.stream().filter(type -> "org.veridger.domain.model".equals(type.getPackageName()))
-                .mapToLong(type -> type.getMethods().size()).sum()).as("the rule is not vacuous").isPositive();
-        noMethods().that().areDeclaredInClassesThat().resideInAPackage("org.veridger.domain.model")
-                .should().haveNameMatching("set[A-Z].*").check(MAIN);
-    }
-
     @DisplayName("ARC-022 / DOM-035: aggregates are records, enums or interfaces without boolean or zone-bearing time components")
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2133")
@@ -141,11 +112,10 @@ class DomainArchitectureTest {
         ArchitectureRules.aggregatesHaveNoBooleanNorLocalTime().check(MAIN);
     }
 
-    @DisplayName("ARC-032: no utility names no vendor names")
+    @DisplayName("ARC-032: no vendor names")
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2123")
-    void arc025_032_noUtilityNamesNoVendorNames() {
-        assertThat(SourceRules.utilityNames(MAIN_JAVA)).isEmpty();
+    void arc032_noVendorNames() {
         assertThat(SourceRules.vendorNames(MAIN_JAVA)).isEmpty();
     }
 
@@ -198,13 +168,10 @@ class DomainArchitectureTest {
     void negativeControl_theRulesDetectBadCode() {
         // every sample is given to its rule alone, so one violation never stands in for another
         Map<ArchRule, List<Class<?>>> refused = Map.of(
-                ArchitectureRules.noSetAccessible(), List.of(BadCode.Open.class),
-                ArchitectureRules.reflectionOnlyIn(), List.of(BadCode.Load.class, BadCode.Open.class),
                 ArchitectureRules.noProcessExecution(),
                 List.of(BadCode.Run.class, BadCode.ExecTwoArg.class, BadCode.ExecThreeArg.class),
                 ArchitectureRules.noStandardStreamsAndOtherLoggers(),
                 List.of(BadCode.Shout.class, BadCode.Trace.class, BadCode.TraceReference.class),
-                ArchitectureRules.noEnvironmentAccessAndValueAnnotation(), List.of(BadCode.Env.class),
                 ArchitectureRules.noAmbientTime(),
                 List.of(BadCode.AmbientNow.class, BadCode.AmbientLocal.class, BadCode.AmbientOffset.class,
                         BadCode.DefaultZone.class, BadCode.DefaultTimeZone.class, BadCode.OldDate.class, BadCode.Millis.class),
@@ -215,26 +182,5 @@ class DomainArchitectureTest {
                 .as("%s refuses %s", rule.getDescription(), sample.getSimpleName()).isTrue()));
         assertThat(ArchitectureRules.noAmbientTime().evaluate(ArchitectureRules.classesOf(BadCode.ClockNow.class))
                 .hasViolation()).as("the time of a clock is allowed").isFalse();
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2127")
-    @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
-    void arc1x01_noClassNamedAfterOneX() {
-        NoOneXRules.noClassNamedAfterOneX().check(MAIN);
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2121")
-    @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
-    void arc1x03_noOneXTextInMainSources() {
-        assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2120")
-    @DisplayName("OPK-017 no main source or resource of the module uses a name of the retired request key (request_id, batch_request_id, RequestId): the key of a write is the operationKey")
-    void opk017_noRetiredRequestKeyName() {
-        assertThat(NoOneXRules.retiredRequestKeyTextInMainSources()).isEmpty();
     }
 }

@@ -493,13 +493,6 @@ class OAuthAccessTokenProviderTest {
         assertThat(address.getAddress()).isInstanceOf(java.net.Inet4Address.class);
         assertThat(address.getAddress().getHostAddress()).isEqualTo("127.0.0.1");
         assertThat(address.getPort()).isZero();
-        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(address, 0);
-        try {
-            assertThat(server.getAddress().getAddress().getHostAddress()).isEqualTo("127.0.0.1");
-            assertThat(server.getAddress().getPort()).isPositive();
-        } finally {
-            server.stop(0);
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9247")

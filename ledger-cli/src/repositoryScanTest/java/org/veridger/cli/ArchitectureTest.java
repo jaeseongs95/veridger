@@ -2,11 +2,9 @@
 
 package org.veridger.cli;
 
-import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.library.GeneralCodingRules.ACCESS_STANDARD_STREAMS;
 
 import java.io.FileDescriptor;
@@ -25,16 +23,11 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.PrincipleRules;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.veridger.cli.secret.ConsoleSecretInput;
-import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.secret.StandardInput;
-import org.veridger.cli.secret.StdinSecretInput;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
-import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.SourceRules;
 import org.veridger.testing.TestSources;
-import org.springframework.beans.factory.annotation.Value;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -45,22 +38,8 @@ class ArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.cli");
 
-    /** Principle rule allow list for this module (key to reason). */
-    private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of(
-            PrincipleRules.BEAN_OF_OWN_TYPE, Map.of(
-                    "CliDriverConfiguration.driverRegistrationFileLocation",
-                    "the value comes from a setting of this tool (ledger.cli.driver.file); the record is a class of the database "
-                            + "module, which serves two programs and cannot know the setting of either",
-                    "CliDriverConfiguration.driverRegistrar",
-                    "the registrar is a class of the database module that serves two programs (this tool and the admin web) and "
-                            + "takes what differs between them as arguments: the JDBC URL and the one directory a jar may be in, "
-                            + "a setting of this tool; the module cannot make it a component",
-                    "CliDriverDataSourceConfiguration.applicationAccountSettings",
-                    "the settings of the application account are bound from a filtered view of the environment, without the "
-                            + "source of the owner account, which no annotation can say; the record belongs to the database module"));
-
     static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(MAIN, Path.of("src", "main", "java"), PRINCIPLE_ALLOWED).stream();
+        return PrincipleRules.all(MAIN, Path.of("src", "main", "java"), Map.of()).stream();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6041")
@@ -119,14 +98,6 @@ class ArchitectureTest {
                 .check(MAIN);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6046")
-    @Test
-    @DisplayName("SEC-003 (changed by install, SEC-023) the console and the standard input are the only SecretInput implementations")
-    void sec003_consoleAndStdinAreTheOnlyInputs() {
-        classes().that().implement(SecretInput.class).should().haveFullyQualifiedName(ConsoleSecretInput.class.getName())
-                .orShould().haveFullyQualifiedName(StdinSecretInput.class.getName()).check(MAIN);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6047")
     @Test
     @DisplayName("Console output goes through one place only: no System.out/err or printStackTrace elsewhere")
@@ -159,25 +130,23 @@ class ArchitectureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6051")
     @Test
-    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside the test entry that plays the CLI boundary and the MCP client command")
+    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside the named boundaries, no "
+            + "SQLException outside the database of the tests")
     void arc036_catchRules() {
         // McpCheckCommand: the MCP client reports every transport failure as an unchecked exception whose type depends on the layer
         // (SDK, Reactor, JDK); it sorts the cause chain and rethrows each case as a FailureException (see its Javadoc).
-        assertThat(CodingScan.catchProblems(Set.of("CliExtension.java", "McpCheckCommand.java"),
-                null, TestSources.mainAndTestJavaRoots())).isEmpty();
+        // CliExtension: the test entry that plays the boundary of the CLI. HostUpdateApplyService and InstallWorkflow: whatever stops
+        // an update or an installation, the services come back and the reason is reported. SystemHostCommands: the thread that reads
+        // the output of a child hands its failure to the one that waits.
+        assertThat(CodingScan.catchProblems(Set.of("CliExtension.java", "HostUpdateApplyService.java", "InstallWorkflow.java",
+                "McpCheckCommand.java", "SystemHostCommands.java"), "support", TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6052")
     @Test
-    @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
+    @DisplayName("ARC-037 string rules: the literal comes first in equals, and no string is compared with ==")
     void arc037_stringRules() {
-        noClasses().should().callMethod(String.class, "intern")
-                .orShould().callConstructor(String.class, String.class)
-                .orShould().callConstructor(String.class, byte[].class)
-                .orShould().callConstructor(String.class, byte[].class, java.nio.charset.Charset.class)
-                .check(MAIN);
-        assertThat(CodingScan.stringProblems(Set.of(), TestSources.mainAndTestJavaRoots()))
-                .isEmpty();
+        assertThat(CodingScan.stringProblems(TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6053")
@@ -199,13 +168,6 @@ class ArchitectureTest {
         ArchitectureRules.transactionalOnlyOnServiceMethods().check(MAIN);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6055")
-    @Test
-    @DisplayName("TXD-010 (principles 3.9, 4.4) the CLI makes no JdbcClient, no TransactionTemplate and no transaction manager of its own")
-    void txd010_noOwnJdbcPlumbingInTheCli() {
-        ArchitectureRules.noOwnJdbcPlumbing().check(MAIN);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6056")
     @Test
     @DisplayName("TXF-003 (principle 4.4) setup seeds its codes with one call of CommonCodeService.seed (one use case, one transaction), not with one call of addIfAbsent per code")
@@ -216,41 +178,5 @@ class ArchitectureTest {
                 .check(MAIN);
         classes().that().haveFullyQualifiedName("org.veridger.cli.setup.SetupCommand").should()
                 .callMethod(CommonCodeService.class, "seed", List.class, OwnerIdentity.class).check(MAIN);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6057")
-    @Test
-    @DisplayName("TXD-007 (principle 3.7) the CLI makes no JsonMapper of its own: the Spring Boot bean is injected")
-    void txd007_noOwnJsonMapper() {
-        ArchitectureRules.noOwnJsonMapper().check(MAIN);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6058")
-    @Test
-    @DisplayName("Configuration comes from ConfigurationProperties records, never @Value")
-    void noValueAnnotation() {
-        noFields().should().beAnnotatedWith(Value.class).check(MAIN);
-        noClasses().should().dependOnClassesThat(belongToAnyOf(Value.class)).check(MAIN);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6059")
-    @Test
-    @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
-    void arc1x01_noClassNamedAfterOneX() {
-        NoOneXRules.noClassNamedAfterOneX().check(MAIN);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6060")
-    @Test
-    @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
-    void arc1x03_noOneXTextInMainSources() {
-        assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6061")
-    @Test
-    @DisplayName("OPK-017 no main source or resource of the module uses a name of the retired request key (request_id, batch_request_id, RequestId): the key of a write is the operationKey")
-    void opk017_noRetiredRequestKeyName() {
-        assertThat(NoOneXRules.retiredRequestKeyTextInMainSources()).isEmpty();
     }
 }

@@ -66,6 +66,7 @@ class RecordDeliverableRowsTest {
     void fix05_otherSessionRecordsAnotherDeliverable(Scenario s) {
         SaveResult issue = s.resolvedIssue("fixed");
         assertThat(s.issue(issue.id()).version()).isEqualTo(2);
+        int issueHistory = s.history(HistoryEntity.ISSUE, issue.id()).size();
 
         RecordDeliverableResult second = record(s, Scenario.REVIEWER, command(issue.id(), Scenario.ref('b'), null,
                 null, null, null));
@@ -73,8 +74,10 @@ class RecordDeliverableRowsTest {
         assertThat(second.version()).isEqualTo(3);
         assertThat(second.targetState()).isEqualTo("RESOLVED");
         assertThat(second.ownerActorId()).isEqualTo(Scenario.AUTHOR);
+        assertThat(Objects.requireNonNull(s.issue(issue.id()).ownerActorId()).value()).isEqualTo(Scenario.AUTHOR);
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.RESOLVED);
         assertThat(second.transitionHistoryId()).isNull();
+        assertThat(s.history(HistoryEntity.ISSUE, issue.id())).hasSize(issueHistory);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8659")

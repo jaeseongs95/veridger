@@ -115,13 +115,14 @@ class TestTimesTest {
     }
 
     @Test
-    @DisplayName("a result file that declares a document type with an outside entity is refused, the entity never read")
-    void noOutsideEntity(@TempDir Path repository) throws IOException {
-        Path secret = Files.writeString(repository.resolve("secret.txt"), "12");
+    @DisplayName("the document type that a result file names is never loaded: an attribute that only it would give is missing")
+    void noOutsideDocumentType(@TempDir Path repository) throws IOException {
+        Path outside = Files.writeString(repository.resolve("outside.dtd"), "<!ATTLIST testsuite tests CDATA \"12\">");
         Path file = Files.createDirectories(repository.resolve("ledger-x/build/test-results/test")).resolve("TEST-x.xml");
-        Files.writeString(file, "<?xml version=\"1.0\"?>\n<!DOCTYPE testsuite [<!ENTITY n SYSTEM \"" + secret.toUri() + "\">]>\n"
-                + "<testsuite name=\"x\" tests=\"&n;\" skipped=\"0\" failures=\"0\" errors=\"0\" timestamp=\"2026-12-18T04:00:00Z\" time=\"1\"/>");
+        Files.writeString(file, "<?xml version=\"1.0\"?>\n<!DOCTYPE testsuite SYSTEM \"" + outside.toUri() + "\">\n"
+                + "<testsuite name=\"x\" skipped=\"0\" failures=\"0\" errors=\"0\" "
+                + "timestamp=\"2026-12-18T04:00:00Z\" time=\"1\"/>");
 
-        assertThatThrownBy(() -> TestTimes.read(repository)).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> TestTimes.read(repository)).hasMessageContaining("has no tests");
     }
 }
