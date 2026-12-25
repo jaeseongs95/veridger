@@ -67,16 +67,12 @@ class ServerCommandProgramTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1642")
     @Test
-    @DisplayName("the usage that ledger-server-tool.jar shows names itself, also from the application of a command, and a command of the client is unknown to it")
+    @DisplayName("the usage that ledger-server-tool.jar shows names itself, also from the application of a command")
     void theServerToolNamesItself() throws Exception {
         Run refused = host.run(SERVER_TOOL, Map.of(), "secret-set");
         assertThat(refused.exit()).isEqualTo(2);
         assertThat(refused.err()).contains(korean.getProperty("error.MISSING_ARGUMENT"), korean.getProperty(CliCommand.SECRET_SET.usageKey()))
                 .anyMatch(line -> line.contains("java -jar ledger-server-tool.jar <"));
         assertThat(String.join("\n", refused.err())).doesNotContain("ledger-cli.jar <");
-
-        Run client = host.run(SERVER_TOOL, Map.of(), "mcp-check");
-        assertThat(client.exit()).isEqualTo(2);
-        assertThat(client.err()).first().isEqualTo(korean.getProperty("error.UNKNOWN_COMMAND"));
     }
 }

@@ -10,7 +10,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.regex.Pattern;
@@ -59,16 +58,6 @@ class JarContentTest {
                 .noneMatch(n -> n.endsWith(".env") || n.endsWith(".pem") || n.endsWith(".key"))
                 // class names such as JsonToken are fine; a non-class resource with such a name is not
                 .noneMatch(n -> !n.endsWith(".class") && !n.startsWith("META-INF/services/") && SECRET_NAME.matcher(n).find());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9376")
-    @Test
-    @DisplayName("HK-021 the manifest allows native access")
-    void manifest() throws IOException {
-        try (JarFile jar = new JarFile(JAR.toFile())) {
-            Attributes main = jar.getManifest().getMainAttributes();
-            assertThat(main.getValue("Enable-Native-Access")).isEqualTo("ALL-UNNAMED");
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9377")

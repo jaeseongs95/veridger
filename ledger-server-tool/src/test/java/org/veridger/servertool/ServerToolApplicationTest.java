@@ -57,6 +57,9 @@ class ServerToolApplicationTest {
 
             assertThat(output.info()).isEmpty();
             assertThat(output.warnings()).last().asString().startsWith(ENGLISH);
+            if (line.length > 0 && line[0].equals("mcp-check")) {
+                assertThat(output.warnings()).contains("Unknown command.");
+            }
         }
         RecordingOutput fromCli = new RecordingOutput();
         assertThat(ServerToolApplication.run(new String[] { "install", "--wrong" }, fromCli)).isEqualTo(ExitStatus.USAGE.code());

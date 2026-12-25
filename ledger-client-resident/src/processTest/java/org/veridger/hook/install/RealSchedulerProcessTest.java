@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.install.HookAutostart.AutostartEntry;
@@ -38,7 +39,11 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("CLI")
 @EnabledIfEnvironmentVariable(named = "CI", matches = "true", disabledReason = "it registers a program in the account that runs it")
 @Timeout(value = 180, unit = TimeUnit.SECONDS)
+@ResourceLock(RealSchedulerProcessTest.START_AT_LOGIN)
 class RealSchedulerProcessTest {
+
+    /** The one start at login of the account, which the tests that change it take in turn. */
+    static final String START_AT_LOGIN = "the start at login of the account";
 
     @TempDir
     Path temp;
