@@ -4,6 +4,7 @@ package org.veridger.database.repository;
 
 import jakarta.validation.Valid;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -128,6 +129,17 @@ public class CommonCodeRepository {
             versions.put(rs.getString("code_group") + "/" + rs.getString("code"), rs.getLong("version"));
         });
         return versions;
+    }
+
+    /**
+     * Every code of the groups with the version of its row, in the order of {@link #catalog}. The code and its
+     * version come from one statement, so a version never belongs to other values than the ones beside it.
+     */
+    public List<VersionedCode> versioned(Collection<CodeGroup> groups) {
+        return jdbc.sql("SELECT " + COLUMNS + ", version FROM common_code WHERE code_group IN (:groups) "
+                + "ORDER BY sort_order, code").param("groups", groups.stream().map(CodeGroup::name).toList())
+                .query((rs, _) -> new VersionedCode(read(rs), rs.getLong("version")))
+                .list();
     }
 
     /** The code with the version of its row, for a change that must not overwrite another one ({@link #update}). */
