@@ -104,7 +104,7 @@ public class CodesApiController {
     private final CommonCodeService codes;
 
     @GetMapping("/api/codes")
-    CodeList list(@RequestParam(name = "group", required = false) @Nullable String group) {
+    CodeList list(@RequestParam(name = "group", required = false) String group) {
         return CodeList.of(codes.listed(group));
     }
 

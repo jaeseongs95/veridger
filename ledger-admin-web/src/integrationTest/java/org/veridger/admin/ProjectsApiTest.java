@@ -11,6 +11,7 @@ import com.jayway.jsonpath.JsonPath;
 import java.util.List;
 import java.util.Locale;
 import org.assertj.core.api.InstanceOfAssertFactories;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -75,7 +76,7 @@ class ProjectsApiTest {
         return JsonPath.read(attributes, "$.attributes[?(@.name == '" + name + "')].values");
     }
 
-    private List<String> audit(String project) {
+    private List<@Nullable String> audit(String project) {
         return jdbc.sql("SELECT actor || ' ' || operation FROM owner_audit WHERE subject = :subject ORDER BY id")
                 .param("subject", project).query(String.class).list();
     }

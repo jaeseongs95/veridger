@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,7 +65,7 @@ class CodesApiTest {
         return ((Number) JsonPath.read(answer.andReturn().getResponse().getContentAsString(), "$.version")).longValue();
     }
 
-    private List<String> audit(String subject) {
+    private List<@Nullable String> audit(String subject) {
         return jdbc.sql("SELECT actor || ' ' || operation FROM owner_audit WHERE subject = :subject ORDER BY id")
                 .param("subject", subject).query(String.class).list();
     }

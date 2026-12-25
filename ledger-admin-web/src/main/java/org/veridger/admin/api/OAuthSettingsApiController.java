@@ -45,7 +45,7 @@ public class OAuthSettingsApiController {
         static SettingsView of(ShownSetting read) {
             OAuthSetting stored = read.stored();
             Integer dcrEnabled = stored.dcrEnabledFlag();
-            return new SettingsView(stored.opState(), dcrEnabled == null ? null : Boolean.valueOf(dcrEnabled == 1),
+            return new SettingsView(stored.opState(), dcrEnabled == null ? null : dcrEnabled == 1,
                     stored.dcrMaxClients(), stored.pruneRetentionSec(), stored.dcrRedirectHosts(), stored.updatedBy(),
                     stored.updatedAt(), read.shown());
         }

@@ -86,9 +86,9 @@ class RuleApiTest {
         return send(HttpMethod.POST, address, body);
     }
 
-    private static Map<String, @Nullable Object> with(Map<String, @Nullable Object> body, String name, Object value) {
+    private static Map<String, @Nullable Object> confirmingAnother(Map<String, @Nullable Object> body) {
         Map<String, @Nullable Object> changed = new HashMap<>(body);
-        changed.put(name, value);
+        changed.put("confirm", "OTHER");
         return changed;
     }
 
@@ -165,7 +165,7 @@ class RuleApiTest {
             send(HttpMethod.PUT, allProjects, on).andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.code").value("REAUTH_REQUIRED"));
             reauthenticate();
-            send(HttpMethod.PUT, allProjects, with(on, "confirm", "OTHER")).andExpect(status().isBadRequest())
+            send(HttpMethod.PUT, allProjects, confirmingAnother(on)).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.errors[0].path").value("confirm"));
             assertThat(read.findSet(code).allProjects()).isFalse();
             send(HttpMethod.PUT, allProjects, on).andExpect(status().isOk());
@@ -178,7 +178,7 @@ class RuleApiTest {
             post(publications, publication).andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.code").value("REAUTH_REQUIRED"));
             reauthenticate();
-            post(publications, with(publication, "confirm", "OTHER")).andExpect(status().isBadRequest())
+            post(publications, confirmingAnother(publication)).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.errors[0].path").value("confirm"));
             assertThat(read.findSet(code).latestRevNo()).isNull();
             post(publications, publication).andExpect(status().isCreated());

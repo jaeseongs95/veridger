@@ -86,8 +86,8 @@ public class OAuthClientsApiController {
     private final OAuthAdminService oauth;
 
     @GetMapping("/api/oauth-clients")
-    ClientPage list(@RequestParam(name = "cursor", required = false) @Nullable String cursor,
-            @RequestParam(name = "limit", required = false) @Nullable Integer limit) {
+    ClientPage list(@RequestParam(name = "cursor", required = false) String cursor,
+            @RequestParam(name = "limit", required = false) Integer limit) {
         return ClientPage.of(oauth.clientPage(true, OAuthListCursor.after(cursor), Paging.limitOf(limit)));
     }
 
