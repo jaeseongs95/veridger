@@ -30,7 +30,7 @@ import lombok.NoArgsConstructor;
 /**
  * what the descriptions of the tools of a running server claim, read from its {@code tools/list} and set against what
  * the server does. This class reads and parses the descriptions (the numbers they quote, the command lines of
- * {@code ledger-cli} they tell to run, the field names they use); the steps of {@link PackagedProductSystemTest} run the packaged
+ * {@code ledger-cli} they tell to run, the field names they use); the tests of {@link AttachmentTransferSystemTest} run the packaged
  * server and the packaged CLI and compare. The first target is the six attachment tools, and the structure takes another group of
  * tools by giving their names.
  *

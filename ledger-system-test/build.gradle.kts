@@ -13,7 +13,6 @@ plugins {
 
 evaluationDependsOn(":ledger-cli")
 evaluationDependsOn(":ledger-mcp-server")
-// the admin web is not started here; its built jar is inspected to verify no JDBC driver is bundled
 evaluationDependsOn(":ledger-admin-web")
 
 // The built client hook (the light client ledger-client-hook.jar with the resident program next to it); the same arrangement as
@@ -29,6 +28,9 @@ dependencies {
     systemTestImplementation(testFixtures(project(":ledger-database")))
     // The waits of the test platform (its main part only: no database support of its own, no Spring).
     systemTestImplementation(project(":ledger-test-platform"))
+    // The light client of the hook: the tests that are not about it ask the installed resident program for a signature in their
+    // own JVM, with the code that ledger-client-hook.jar runs. PackagedProductSystemTest starts that jar as a host does.
+    systemTestImplementation(project(":ledger-hook-client"))
     // The MCP Java SDK client (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).
     systemTestImplementation(libs.mcp.sdk)
     systemTestImplementation("tools.jackson.core:jackson-databind")
@@ -42,9 +44,9 @@ val adapterJar = project(":ledger-test-adapter").tasks.named<Jar>("jar")
 
 tasks.named<Test>("systemTest") {
     dependsOn(cliJar, mcpJar, adminJar, hookRuntime, adapterJar)
-    // The classes of the purposes share one installation (MCP server, admin web, CLI, resident hook); each other class has its own, on
-    // a schema and ports of its own, with pools of two connections. The child JVMs set how many classes run at the same time. Fixed,
-    // also when -Pledger.test.forks is passed.
+    // The classes share one installation (MCP server, admin web, CLI, resident hook). PackagedProductSystemTest installs, restarts
+    // and stops one of its own. Each is on a schema and ports of its own, with pools of two connections. The child JVMs set how
+    // many classes run at the same time. Fixed, also when -Pledger.test.forks is passed.
     ConcurrentClasses.fixed(this, 4)
     // Those programs together take several gigabytes, so the suite does not run beside the other test tasks but when they are done.
     mustRunAfter(Callable {

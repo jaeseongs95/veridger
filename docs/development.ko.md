@@ -33,7 +33,7 @@ pytest 어댑터 시험에는 `.github/scripts/pytest-requirements.txt`의 도�
 | `integrationTest` | 시험 데이터베이스, Spring 컨텍스트, 루프백 HTTP | 시험 JVM 여러 개가 동시에 돌며, 시험 클래스나 Spring 컨텍스트마다 자기 데이터베이스를 씁니다. `ledger-mcp-server`와 `ledger-client-hook`은 그 대신 한 JVM에서 시험 클래스를 동시에 실행합니다 |
 | `processTest` | 자식 프로세스: Java 프로그램, 셸, 헤드리스 브라우저 | 시험이 자기가 띄운 프로세스를 기다리므로, 대부분의 모듈은 한 JVM에서 시험 클래스를 동시에 실행합니다. 제품의 실제 시간 제한을 그대로 지키게 하는 시험에는 `timed` 태그가 있습니다. 클라이언트 훅의 모듈에서 이 시험은 별도 태스크 `timedProcessTest`이며, 이번 실행의 다른 시험 태스크가 모두 끝난 뒤에 혼자 돕니다 |
 | `repositoryScanTest` | 텍스트로 읽는 저장소 파일(소스, 빌드 파일, 문서) | 읽는 파일이 바뀔 때만 다시 실행합니다 |
-| `systemTest` | 시험 데이터베이스 위에 설치해 프로세스로 띄운 제품의 패키지 jar(`ledger-system-test`), Spring 컨텍스트로 띄운 서버와 프로세스로 띄운 빌드된 클라이언트 훅(`ledger-mcp-server`) | `ledger-system-test`는 한 JVM에서 시험 클래스를 동시에 실행합니다. 목적 시험은 설치본 하나를 같이 쓰고, 나머지 클래스는 저마다 자기 설치본을 씁니다. 띄우는 프로그램이 모두 합쳐 메모리를 몇 GB 쓰므로 이번 실행의 다른 시험 태스크가 끝난 뒤에 돕니다. `ledger-mcp-server`는 시험 JVM 하나를 씁니다 |
+| `systemTest` | 시험 데이터베이스 위에 설치해 프로세스로 띄운 제품의 패키지 jar(`ledger-system-test`), Spring 컨텍스트로 띄운 서버와 프로세스로 띄운 빌드된 클라이언트 훅(`ledger-mcp-server`) | `ledger-system-test`는 한 JVM에서 시험 클래스를 동시에 실행합니다. 시험 클래스는 설치본 하나를 같이 쓰고, `PackagedProductSystemTest`만 자기 설치본을 설치하고 다시 띄우고 멈춥니다. 띄우는 프로그램이 모두 합쳐 메모리를 몇 GB 쓰므로 이번 실행의 다른 시험 태스크가 끝난 뒤에 돕니다. `ledger-mcp-server`는 시험 JVM 하나를 씁니다 |
 
 목적 시험은 `ledger-system-test`의 `org.veridger.system.purpose` 패키지에 있는 시스템 시험입니다. 클래스마다 `Purpose.java`에 적은
 제품의 목적 하나를 확인합니다. 세션은 자기가 한 일을 스스로 승인할 수 없고, 증거 없이 다 했다고 보고할 수 없으며, 소유자가 허락한

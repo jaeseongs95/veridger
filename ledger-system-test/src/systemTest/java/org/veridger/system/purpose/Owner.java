@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 import org.veridger.system.InstalledProduct;
 
 /** The owner in a browser: signed in to the admin web, reading its pages and sending its forms. */
-final class Owner implements AutoCloseable {
+public final class Owner implements AutoCloseable {
 
     /** One input of a form; an input with several values is sent once for each. */
     record Input(String name, String value) {
@@ -47,13 +47,18 @@ final class Owner implements AutoCloseable {
         return response.body();
     }
 
+    /** Opens the page at {@code from} and sends one of its forms, like {@link #sendFrom}. */
+    String send(String from, String path, List<Input> inputs) {
+        return sendFrom(page(from), path, inputs);
+    }
+
     /**
-     * Sends a form of the page at {@code from} and answers where the browser is sent to; a refused form shows its page again and
+     * Sends a form of the page that is open and answers where the browser is sent to; a refused form shows its page again and
      * sends nowhere, which fails the test.
      */
-    String send(String from, String path, List<Input> inputs) {
-        Matcher csrf = CSRF_INPUT.matcher(page(from));
-        assertThat(csrf.find()).as("the page %s has a form", from).isTrue();
+    String sendFrom(String page, String path, List<Input> inputs) {
+        Matcher csrf = CSRF_INPUT.matcher(page);
+        assertThat(csrf.find()).as("the page has a form for %s", path).isTrue();
         List<Input> all = new ArrayList<>(inputs);
         all.add(new Input("_csrf", csrf.group(1)));
         String body = String.join("&", all.stream().map(input -> encoded(input.name()) + "=" + encoded(input.value())).toList());

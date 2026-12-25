@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -17,8 +18,17 @@ import java.util.function.BiFunction;
 import org.veridger.system.InstalledProduct;
 import tools.jackson.databind.JsonNode;
 
-/** One session of an agent in a project: its calls are signed by the hook as this session and no other. */
-record Session(InstalledProduct product, String vendor, String id, String project) {
+/**
+ * One session of an agent in a project: its calls are signed by the hook as this session and no other.
+ *
+ * @param uploaded the files that it gives as evidence, by their text: each is uploaded once, for the first record that needs it
+ */
+public record Session(InstalledProduct product, String vendor, String id, String project, Map<String, String> uploaded) {
+
+    /** A session that has uploaded nothing yet. */
+    Session(InstalledProduct product, String vendor, String id, String project) {
+        this(product, vendor, id, project, new HashMap<>());
+    }
 
     /** The reason that a call gives when the test has nothing particular to say. */
     static final String REASON = "This step is part of the work on the cart";
@@ -122,7 +132,7 @@ record Session(InstalledProduct product, String vendor, String id, String projec
     /** Reports the work as done in the way of the guide: a check that passed, then the deliverable with its evidence. */
     void finishes(Unit unit, String record) {
         checks(unit, record, "PASS");
-        delivers(unit, record, Map.of("attachment_id", evidence("The total of the cart is 90"))).data();
+        delivers(unit, record, Map.of("attachment_id", evidence())).data();
         assertThat(state(record)).as("the state of the reported %s", unit.token()).isEqualTo(unit.reported());
     }
 
@@ -164,20 +174,25 @@ record Session(InstalledProduct product, String vendor, String id, String projec
         return does("ledger_history", Map.of("entity_id", record, "include_before", true)).path("items");
     }
 
+    /** The file that this session gives as evidence when the test does not say what it shows. */
+    String evidence() {
+        return evidence("The total of the cart is 90");
+    }
+
     /**
      * A file of this session, uploaded to its end: the id to give as evidence. The id of the upload, which only this session was told,
-     * is what lets its bytes in, so they are sent without a signature and without a start of the hook.
+     * is what lets its bytes in, so they are sent without a signature.
      */
     String evidence(String text) {
-        return uploaded(text, (tool, input) -> new Answer(tool, product.send(tool, input)));
+        return uploaded.computeIfAbsent(text, file -> upload(file, (tool, input) -> new Answer(tool, product.send(tool, input))));
     }
 
     /** Like {@link #evidence}, with the bytes signed by the hook too, as a host sends them. */
     String signedEvidence() {
-        return uploaded("The total of the cart is 90", this::ask);
+        return upload("The total of the cart is 90", this::ask);
     }
 
-    private String uploaded(String text, BiFunction<String, Map<String, ?>, Answer> transfer) {
+    private String upload(String text, BiFunction<String, Map<String, ?>, Answer> transfer) {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         JsonNode begun = begin(bytes);
         transfer.apply("artifact_chunk", Map.of("uploadId", begun.path("files").get(0).path("uploadId").asString(), "sequence", 0,

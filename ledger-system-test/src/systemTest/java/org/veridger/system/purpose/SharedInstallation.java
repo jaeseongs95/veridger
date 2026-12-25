@@ -12,9 +12,9 @@ import org.junit.jupiter.api.extension.TestInstancePreConstructCallback;
 import org.veridger.system.InstalledProduct;
 
 /**
- * Gives the test classes of the purposes the installed product: one installation for all of them in a test JVM, made for the first
- * class that asks and closed by the store of JUnit after the last test. The classes may run at the same time, because they share
- * nothing in it:
+ * Gives the test classes of the purposes, and the others that need no installation of their own, the installed product: one
+ * installation for all of them in a test JVM, made for the first class that asks and closed by the store of JUnit after the last
+ * test. The classes may run at the same time, because they share nothing in it:
  *
  * <ul>
  * <li>each works in projects of its own; the server refuses a project whose ID is taken, so two classes cannot share one unseen;</li>
@@ -22,7 +22,7 @@ import org.veridger.system.InstalledProduct;
  * <li>none changes a setting of the whole installation. A test that has to do so needs an installation of its own.</li>
  * </ul>
  */
-final class SharedInstallation implements TestInstancePreConstructCallback, ParameterResolver {
+public final class SharedInstallation implements TestInstancePreConstructCallback, ParameterResolver {
 
     /** Installs before the constructor is called: a host that cannot hold the installation skips the class, as an assumption does. */
     @Override
