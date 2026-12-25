@@ -208,6 +208,15 @@ public final class InstalledProduct implements AutoCloseable {
     }
 
     /**
+     * Connects this computer with the server through the resident program of the hook, as its owner does, and opens the connection of
+     * an agent with the address and the header that the command prints. The agent does not have the token of the server.
+     */
+    McpConnection connectThroughTheHook() throws IOException {
+        String printed = succeeded(hook(agentToken + "\n", "connect", mcpAddress().toString(), "--port=" + LoopbackPorts.next()));
+        return McpConnection.open(URI.create(printedLine(printed, "url: ")), printedLine(printed, "header: Authorization: Bearer "));
+    }
+
+    /**
      * Runs a Java program of a user of the product to its end, with the arguments of the {@code java} command, and answers what it
      * printed; how it ended is not judged (a run of tests that fail is a run).
      */

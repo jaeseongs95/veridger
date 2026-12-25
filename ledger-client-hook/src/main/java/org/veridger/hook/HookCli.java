@@ -14,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.veridger.hook.keys.HostKeyException;
 import org.veridger.hook.keys.HostKeyStore;
 import org.veridger.hook.keys.KeyInfo;
+import org.veridger.hookclient.HookCall;
 import org.veridger.hookclient.Wire;
 import org.springframework.stereotype.Component;
 
@@ -27,7 +28,10 @@ import org.springframework.stereotype.Component;
  *       public key and the fingerprint (three lines on {@code out}) for the owner, who registers the key on that server. A
  *       key is kept per server: the owner registers each server key separately.</li>
  * </ul>
- * The streams are passed in and the codec, the attestation rule ({@link LedgerHook}) and the key store are injected, so no
+ * The usage also names the command that is about this program and not about a call of a host, {@code connect}; the resident
+ * program answers that one itself.
+ *
+ * <p>The streams are passed in and the codec, the attestation rule ({@link LedgerHook}) and the key store are injected, so no
  * class of the hook touches the standard streams: the resident program gives it the bytes of a call and takes the bytes of
  * the answer. Every outcome, a failed read of stdin included, is a {@link Response}; the one complete {@code switch} in
  * {@link #render} turns it into the output and the exit code.
@@ -42,7 +46,7 @@ public final class HookCli {
     private static final int EXIT_OK = 0;
     private static final int EXIT_BLOCK_OR_USAGE = 2;
     private static final String USAGE = "usage: java -jar ledger-client-hook.jar <" + Client.choices() + "> | "
-            + HOST_KEY_COMMAND + " <server>";
+            + HOST_KEY_COMMAND + " <server> | " + HookCall.CONNECT + " <server-url> [--port=<port>]";
     private static final String SERVER_INVALID = "ledger: the server must be the MCP server name of the host "
             + "(1 to 100 characters of A-Z a-z 0-9 . _ -)";
 

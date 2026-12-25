@@ -19,6 +19,8 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.ProcessAccount;
 import org.veridger.hook.HookExitCode;
+import org.veridger.hook.resident.mcp.AgentPort;
+import org.veridger.hook.resident.mcp.ServerConnections;
 import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.ResidentProcess;
 import org.veridger.hookclient.StateFolder;
@@ -32,7 +34,8 @@ class ResidentRunnerTest {
 
     /** A runner without a web server: the port that it publishes is one that nothing answers on. */
     private static ResidentRunner runner(HookExitCode exitCode) {
-        return new ResidentRunner(new ResidentLife(ResidentSecret.random(), new ResidentAccountProperties(""), new ResidentProcess()),
+        return new ResidentRunner(new ResidentLife(ResidentSecret.random(), new ResidentAccountProperties(""), new ResidentProcess(),
+                new ServerConnections(new AgentPort())),
                 new MockEnvironment().withProperty("local.server.port", "1"), exitCode);
     }
 

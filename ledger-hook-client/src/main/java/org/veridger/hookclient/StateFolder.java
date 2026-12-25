@@ -12,10 +12,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The folder where one resident hook program keeps what the clients need to find and to start it: the address file, the two
- * lock files and its log. There is one resident program per key folder, so the folder is named after the key folder text that
- * the environment of the client gives ({@code LEDGER_HOOK_KEY_DIR}, empty where it is not set): a client with another key
- * folder finds another program, and the program that holds the keys of one folder is never asked to use another. The folder is
- * under the home folder of the account, {@code <home>/.veridger/resident/<16 hex digits of SHA-256>}, and is owner-only.
+ * lock files and its log, and the connection to the server that its owner has saved. There is one resident program per key
+ * folder, so the folder is named after the key folder text that the environment of the client gives
+ * ({@code LEDGER_HOOK_KEY_DIR}, empty where it is not set): a client with another key folder finds another program, and the
+ * program that holds the keys of one folder is never asked to use another. The folder is under the home folder of the account,
+ * {@code <home>/.veridger/resident/<16 hex digits of SHA-256>}, and is owner-only.
  *
  * @param directory the state folder
  */
@@ -60,6 +61,11 @@ public record StateFolder(Path directory) {
     /** The address file: where the program is and the secret that calls it ({@link AddressFile}). */
     public Path addressFile() {
         return directory.resolve("address");
+    }
+
+    /** The server that the agents of this PC reach through the program, with its token, as the word {@code connect} saved it. */
+    public Path connectionFile() {
+        return directory.resolve("connection");
     }
 
     /** The lock that the one client that starts the program holds while it does ({@link ResidentLauncher}). */

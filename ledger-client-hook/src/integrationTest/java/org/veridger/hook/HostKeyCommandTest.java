@@ -248,7 +248,8 @@ class HostKeyCommandTest {
         assertThat(run.exit()).isEqualTo(2);
         assertThat(run.stdout()).isEmpty();
         assertThat(run.err())
-                .isEqualTo("usage: java -jar ledger-client-hook.jar <claude|codex|antigravity> | host-key <server>\n");
+                .isEqualTo("usage: java -jar ledger-client-hook.jar <claude|codex|antigravity> | host-key <server>"
+                        + " | connect <server-url> [--port=<port>]\n");
         assertThat(fixture.keyDirectory()).doesNotExist();
     }
 

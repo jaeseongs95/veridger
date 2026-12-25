@@ -27,7 +27,7 @@ class CallControllerTest {
 
     private final Wire wire = new Wire();
     private final CallMemory memory = new CallMemory(4 * MIB);
-    private final CallController controller = new CallController(new HookService(HookBeans.cli()), memory, wire,
+    private final CallController controller = new CallController(HookBeans.service(), memory, wire,
             Duration.ofMillis(200));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9801")

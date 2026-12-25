@@ -4,14 +4,15 @@ package org.veridger.hook;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.veridger.hook.resident.HookService;
 
 /** The beans of the shared context of the hook for the tests of the other packages, which cannot reach {@link HookContext}. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HookBeans {
 
-    /** The command of the hook, with the codec, the hook and the key store of the shared context. */
-    public static HookCli cli() {
-        return HookContext.bean(HookCli.class);
+    /** What answers the calls of the clients, with the commands of the shared context. */
+    public static HookService service() {
+        return HookContext.bean(HookService.class);
     }
 
     /** Runs the resident program in this thread until it ends, and returns its exit code. */

@@ -161,6 +161,17 @@ class ArchitectureTest {
         noFields().should().haveNameMatching("MAX_(STDIN|REQUEST|ANSWER).*").check(hook);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7902")
+    @Test
+    @DisplayName("the server that gets the token is named by the file of connect only: no class of the MCP address reads the environment or a setting, which the folder of a project can set")
+    void theServerIsNoSetting() {
+        noClasses().that().resideInAPackage("org.veridger.hook.resident.mcp..").should().dependOnClassesThat()
+                .resideInAnyPackage("org.springframework.core.env..", "org.springframework.boot.context.properties..")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("org.springframework.beans.factory.annotation.Value")
+                .check(hook);
+        assertThat(hook.contain("org.veridger.hook.resident.mcp.ServerConnections")).as("the rule is not vacuous").isTrue();
+    }
+
     /** The dialects of the hosts, without the interface that the others use. */
     private static final DescribedPredicate<JavaClass> A_DIALECT = assignableTo(HostDialect.class)
             .and(not(equivalentTo(HostDialect.class))).as("a dialect of one host");

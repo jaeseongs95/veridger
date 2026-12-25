@@ -14,6 +14,7 @@ import java.security.MessageDigest;
 import java.util.Base64;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import org.veridger.hook.resident.mcp.AgentAccess;
 
 /**
  * Lets a request through only if it knows the secret of this start of the program (HTTP Basic authentication with the
@@ -21,6 +22,8 @@ import org.springframework.stereotype.Component;
  * the program: the secret is in the address file, which belongs to its owner alone. The comparison takes the same time whatever
  * the first differing byte is ({@link MessageDigest#isEqual}); a failed request says nothing about the secret and is not logged
  * with it.
+ *
+ * <p>The MCP address of the agents is the one path with another secret: {@link AgentAccess} decides on it.
  */
 @Component
 final class SecretFilter extends HttpFilter {
@@ -31,8 +34,10 @@ final class SecretFilter extends HttpFilter {
     private static final String USER = "hook";
 
     private final byte[] expected;
+    private final transient AgentAccess agents;
 
-    SecretFilter(ResidentSecret secret) {
+    SecretFilter(ResidentSecret secret, AgentAccess agents) {
+        this.agents = agents;
         this.expected = ("Basic " + Base64.getEncoder().encodeToString((USER + ":" + secret.value()).getBytes(StandardCharsets.UTF_8)))
                 .getBytes(StandardCharsets.UTF_8);
     }
@@ -45,7 +50,11 @@ final class SecretFilter extends HttpFilter {
     @Override
     protected void doFilter(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws IOException, ServletException {
-        if (admits(request.getHeader("Authorization"))) {
+        if (AgentAccess.PATH.equals(request.getServletPath())) {
+            if (agents.admits(request, response)) {
+                chain.doFilter(request, response);
+            }
+        } else if (admits(request.getHeader("Authorization"))) {
             chain.doFilter(request, response);
         } else {
             response.setHeader("WWW-Authenticate", CHALLENGE);

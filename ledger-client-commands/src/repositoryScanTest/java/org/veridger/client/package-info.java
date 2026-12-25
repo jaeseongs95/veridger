@@ -2,6 +2,6 @@
 
 /** Repository scan tests and fixtures of this package: a value is never null unless its type says {@code @Nullable}. */
 @NullMarked
-package org.veridger.client.net;
+package org.veridger.client;
 
 import org.jspecify.annotations.NullMarked;

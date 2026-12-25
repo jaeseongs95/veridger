@@ -21,6 +21,8 @@ val clientJarName = "ledger-client-hook.jar"
 dependencies {
     // The embedded Tomcat and Spring MVC: the local server of the resident program.
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    // The HTTP client that sends the MCP requests of the agents on to the server.
+    implementation("org.springframework.boot:spring-boot-starter-restclient")
     // Jackson 3 (tools.jackson) with the JsonMapper that Boot configures (the settings are spring.jackson.* in application.properties).
     implementation("org.springframework.boot:spring-boot-starter-jackson")
 

@@ -115,7 +115,7 @@ class AddressFileTest {
         boolean refused = anOpenReaderBlocksReplacement();
         Path target = folder.resolve("address");
         FakeTicker ticker = new FakeTicker();
-        AddressFile file = new AddressFile(target, AddressFile.MOVE_WAIT_LIMIT_MILLIS, AddressFile::replace, ticker);
+        AddressFile file = new AddressFile(new StateFile(target, StateFile.MOVE_WAIT_LIMIT_MILLIS, StateFile::replace, ticker));
         OwnerOnlyFiles ownerFiles = files();
         file.write(new ResidentAddress(5000, 1000, 1L, "1-1-1", ResidentAddress.newSecret()), ownerFiles);
         CountDownLatch opened = new CountDownLatch(1);
@@ -193,12 +193,12 @@ class AddressFileTest {
     void aRefusalThatGoesAwayIsWaitedOut() throws IOException {
         Path target = folder.resolve("address");
         AtomicInteger refusals = new AtomicInteger(4);
-        AddressFile file = new AddressFile(target, AddressFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
+        AddressFile file = new AddressFile(new StateFile(target, StateFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
             if (refusals.getAndDecrement() > 0) {
                 throw new AccessDeniedException(temporary.toString(), to.toString(), "held by a reader");
             }
-            AddressFile.replace(temporary, to);
-        });
+            StateFile.replace(temporary, to);
+        }));
         Files.writeString(target, "old");
 
         file.write(anAddress(5001), files());
@@ -217,10 +217,10 @@ class AddressFileTest {
         FakeTicker ticker = new FakeTicker();
         List<Long> pauses = new ArrayList<>();
         ticker.beforePause(() -> pauses.add(ticker.elapsedMillis()));
-        AddressFile file = new AddressFile(target, 100, (temporary, to) -> {
+        AddressFile file = new AddressFile(new StateFile(target, 100, (temporary, to) -> {
             attempts.incrementAndGet();
             throw new AccessDeniedException(temporary.toString(), to.toString(), "held by a reader");
-        }, ticker);
+        }, ticker));
         Files.writeString(target, "old");
 
         assertThatThrownBy(() -> file.write(anAddress(5002), files())).isInstanceOf(AccessDeniedException.class);
@@ -243,12 +243,12 @@ class AddressFileTest {
         FakeTicker ticker = new FakeTicker();
         List<Long> pauses = new ArrayList<>();
         ticker.beforePause(() -> pauses.add(ticker.elapsedMillis()));
-        AddressFile file = new AddressFile(target, AddressFile.MOVE_WAIT_LIMIT_MILLIS, AddressFile::replace, ticker, path -> {
+        AddressFile file = new AddressFile(new StateFile(target, StateFile.MOVE_WAIT_LIMIT_MILLIS, StateFile::replace, ticker, path -> {
             if (attempts.incrementAndGet() <= 2) {
                 throw new AccessDeniedException(path.toString(), null, "being replaced");
             }
             return Files.readString(path, StandardCharsets.UTF_8);
-        });
+        }));
 
         assertThat(file.read().orElseThrow().port()).isEqualTo(5005);
 
@@ -265,10 +265,10 @@ class AddressFileTest {
         FakeTicker ticker = new FakeTicker();
         List<Long> pauses = new ArrayList<>();
         ticker.beforePause(() -> pauses.add(ticker.elapsedMillis()));
-        AddressFile file = new AddressFile(folder.resolve("address"), 100, AddressFile::replace, ticker, path -> {
+        AddressFile file = new AddressFile(new StateFile(folder.resolve("address"), 100, StateFile::replace, ticker, path -> {
             attempts.incrementAndGet();
             throw new AccessDeniedException(path.toString(), null, "not ours");
-        });
+        }));
 
         assertThatThrownBy(file::read).isInstanceOf(AccessDeniedException.class);
 
@@ -281,11 +281,11 @@ class AddressFileTest {
     @Test
     @DisplayName("WCL-21: an interrupted wait of a read ends the read with the refusal as the error and the interrupt kept")
     void anInterruptedReadWaitEndsTheRead() {
-        AddressFile file = new AddressFile(folder.resolve("address"), AddressFile.MOVE_WAIT_LIMIT_MILLIS, AddressFile::replace,
+        AddressFile file = new AddressFile(new StateFile(folder.resolve("address"), StateFile.MOVE_WAIT_LIMIT_MILLIS, StateFile::replace,
                 Ticker.SYSTEM, path -> {
                     Thread.currentThread().interrupt();
                     throw new AccessDeniedException(path.toString(), null, "being replaced");
-                });
+                }));
         try {
             assertThatThrownBy(file::read).isInstanceOf(AccessDeniedException.class)
                     .satisfies(failure -> assertThat(failure.getSuppressed()).hasAtLeastOneElementOfType(InterruptedException.class));
@@ -301,10 +301,10 @@ class AddressFileTest {
     void aRefusalWithoutATargetIsNotWaitedOut() throws IOException {
         Path target = folder.resolve("address");
         AtomicInteger attempts = new AtomicInteger();
-        AddressFile file = new AddressFile(target, AddressFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
+        AddressFile file = new AddressFile(new StateFile(target, StateFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
             attempts.incrementAndGet();
             throw new AccessDeniedException(temporary.toString(), to.toString(), "no right on the folder");
-        });
+        }));
 
         assertThatThrownBy(() -> file.write(anAddress(5003), files())).isInstanceOf(AccessDeniedException.class);
 
@@ -319,10 +319,10 @@ class AddressFileTest {
     @DisplayName("an interrupted wait ends the write with the refusal as the error, the interrupt kept and the temporary file removed")
     void anInterruptedWaitEndsTheWrite() throws IOException {
         Path target = folder.resolve("address");
-        AddressFile file = new AddressFile(target, AddressFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
+        AddressFile file = new AddressFile(new StateFile(target, StateFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
             Thread.currentThread().interrupt();
             throw new AccessDeniedException(temporary.toString(), to.toString(), "held by a reader");
-        });
+        }));
         Files.writeString(target, "old");
         try {
             assertThatThrownBy(() -> file.write(anAddress(5004), files())).isInstanceOf(AccessDeniedException.class)
@@ -340,7 +340,7 @@ class AddressFileTest {
     void aReaderThatHoldsTheFileBeyondTheLimitFailsTheWrite() throws Exception {
         assumeTrue(anOpenReaderBlocksReplacement(), "the file system lets a file be replaced while it is open");
         Path target = folder.resolve("address");
-        AddressFile file = new AddressFile(target, 150, AddressFile::replace);
+        AddressFile file = new AddressFile(new StateFile(target, 150, StateFile::replace));
         OwnerOnlyFiles ownerFiles = files();
         file.write(anAddress(5005), ownerFiles);
         CountDownLatch opened = new CountDownLatch(1);

@@ -6,6 +6,41 @@
 
 In the host's MCP settings, register a Streamable HTTP server with the instance's `/mcp` URL. On the same host, the default is `http://127.0.0.1:8765/mcp`. Use the instance's `ledger.mcp.token` as the Bearer credential. For a remote instance, use the HTTPS URL configured by the operator. A client that cannot run the hook connects through OAuth instead; see [remote MCP clients](remote-mcp-clients.md).
 
+### Connect through the resident program
+
+An agent on a PC with the hook can also reach the server through the resident program of the hook. The settings of the agent then hold an address of the PC and a secret that is of use on this PC only, and the token of the server is stored in one place. Install the hook first (see below), then run `connect` once with the MCP address of the server. It reads the token from the standard input to its end; give it from a file or a pipe, never as an argument.
+
+```text
+java -jar <plugin>/lib/ledger-client-hook.jar connect https://ledger.example.com/mcp < token.txt
+```
+
+PowerShell has no `<`; there, use `Get-Content token.txt | java -jar <plugin>\lib\ledger-client-hook.jar connect https://ledger.example.com/mcp`. Delete the file afterwards. The command prints two lines, the address and the header for the agents:
+
+```text
+url: http://127.0.0.1:18765/mcp
+header: Authorization: Bearer <local-secret>
+```
+
+| Agent | Setting |
+|---|---|
+| Claude Code | `claude mcp add --transport http ledger http://127.0.0.1:18765/mcp --header "Authorization: Bearer <local-secret>"` |
+| Codex, Antigravity | In the MCP settings of the host, register a Streamable HTTP server with the printed address and send the printed `Authorization` header with every request. |
+
+If the agent already has the server in its settings, keep its name and change the address and the header: the host key of the PC belongs to that name.
+
+- The address of the server must be `https`; `http` is accepted for a server on the same PC only. An address with a user name, a query or a fragment is refused.
+- `--port=<port>` after the address chooses another port than 18765. If another program has the port, `connect` fails with exit code 2 and changes nothing.
+- Run `connect` again when the token or the address of the server changes. It takes effect at once, and the secret and the port stay the same, so the settings of the agents need no change. Only another `--port` changes the address of the agents.
+- The address answers while the resident program runs. The installer registers the program to start at login; without that registration, run `java -jar ledger-client-hook.jar start` before the agent connects. The connection is kept across restarts and updates.
+- With `LEDGER_HOOK_KEY_DIR` set for the hook, set the same value when you run `connect`: each key folder has a program and a connection of its own.
+- The program passes requests and answers on unchanged, except for the headers that belong to one connection, cookies and the `Authorization` header. The hook still signs the calls, and the grants of the session still decide what it may do. When there is no answer from the server, the agent gets an error that begins with one of these words:
+
+| Error | Meaning and next step |
+|---|---|
+| `SERVER_UNREACHABLE` | Nothing was sent. Check that the server runs and that the PC reaches it, then send the call again. |
+| `SERVER_ANSWER_LOST` | The call was sent and no answer came. Send the same call again with the same `operationKey`; a write that was done is not done twice. |
+| `SERVER_TOKEN_REFUSED` | The server refuses the saved token. Run `connect` with the current one. |
+
 ## Install or update the hook
 
 Run the installer on the host where the agent runs, with Java 25 available on its `PATH`. Use `sh deploy/install-hook.sh --hosts=codex,claude,antigravity` on Linux or `deploy\install-hook.cmd --hosts=codex,claude,antigravity` on Windows. Keep only the host names you use. The installer takes the release it belongs to; `--version=vX.Y.Z` (or `latest`) selects another release, which is verified in the same way.
@@ -82,12 +117,18 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
   and only one starts even when several calls arrive together (a lock on the state folder; the program holds a second lock of its
   own). That start takes about a second, more on a loaded PC; a plugin that was copied by hand has no installer, so run `start`
   once after copying or updating it.
-- Its state folder, `~/.veridger/resident/<id>/`, holds the address file, the two lock files and `resident.log`. The address file
+- Its state folder, `~/.veridger/resident/<id>/`, holds the address file, the two lock files, `resident.log` and, after `connect`, the file `connection`. The address file
   holds the port, the process id and start time, the build, and a secret that is new for every start; `resident.log` has the output
   of the program and never a secret. The program listens on `127.0.0.1` only, at a port that the system chooses. Every
   request must carry the secret of the address file; it is compared in constant time and a request without it is refused with 401, so
   another account of the same PC cannot call the program. The folder and its files are owner-only (POSIX permissions, or an ACL for
   the owner, chosen by what the file system can do).
+- The file `connection` holds the address and the token of the server, the secret of the agents and their port. Only `connect` sets
+  it: no environment variable and no setting changes the server that gets the token. After `connect` the program also listens on
+  that port of `127.0.0.1`. `/mcp` takes the secret of the agents only, and hook calls take the secret of the address file only. A
+  request to `/mcp` with an `Origin` header (a page in a browser) or for another host name than `127.0.0.1` or `localhost` is refused
+  with 403. The program does not follow a redirect of the server. If the port cannot be opened at the start, the program goes on
+  answering the hook and says why in `resident.log`; run `connect` again, with `--port` if the port stays taken.
 - The program logs to `resident.log` from the level `WARN` on, so a program that works writes nothing there. To see more while
   looking for a fault, set `LOGGING_LEVEL_<LOGGER>` in the environment of the process that starts the program, for example
   `LOGGING_LEVEL_ORG_VERIDGER_HOOK=DEBUG` for the hook's own loggers or `LOGGING_LEVEL_ROOT=DEBUG` for all of them, then run
@@ -104,5 +145,5 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
   starting, to try the call again in a few seconds, and the path of its `resident.log`. Read `resident.log` in the state folder; check that `ledger-client-hook.jar` and
   `ledger-hook-resident.jar` are in the same folder and that `java` is JDK 25 or later. `java -jar ledger-client-hook.jar stop` ends a
   program that behaves oddly; the next call starts a new one. The folders `resident` and `resident-runtime` can be deleted while no
-  program runs.
-- Limits: network-level authentication relies on `ledger.mcp.token` (plus `Host` and `Origin` allow lists). A holder of that token without a registered host key cannot read or write as an author, because the signature is checked before the grants. The host key protects against forgery from another machine, not against another process of the same PC account, which can read the key file: keep `ledger.mcp.token` and the host key folder restricted to trusted owner hosts and accounts.
+  program runs. With `resident` the saved connection goes too: run `connect` again and give the agents the new secret.
+- Limits: network-level authentication relies on `ledger.mcp.token` (plus `Host` and `Origin` allow lists). A holder of that token without a registered host key cannot read or write as an author, because the signature is checked before the grants. The host key protects against forgery from another machine, not against another process of the same PC account, which can read the key file: the same holds for the saved connection. Keep `ledger.mcp.token`, the host key folder and the state folder restricted to trusted owner hosts and accounts.
