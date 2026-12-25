@@ -186,7 +186,7 @@ jobs:
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/docker-image"
-          [[ "$(cd "$dir" && ls -A | sort | tr '\n' ' ')" == "veridger-image.tar veridger-image.tar.sha256 " ]]
+          [[ "$(cd "$dir" && find . -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | tr '\n' ' ')" == "veridger-image.tar veridger-image.tar.sha256 " ]]
           (cd "$dir" && sha256sum -c --strict veridger-image.tar.sha256)
           actual_sha256="$(sha256sum -- "$dir/veridger-image.tar" | awk '{print $1}')"
           if [[ "$actual_sha256" != "$EXPECTED_SHA256" ]]; then

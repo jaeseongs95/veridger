@@ -105,7 +105,7 @@ jobs:
              deploy/install.sh deploy/install.cmd deploy/install-hook.sh deploy/install-hook.cmd \
              deploy/veridger-updater.sh deploy/veridger-updater.cmd \
              "$dist/"
-          schema="$(ls -1 ledger-database/src/main/resources/db | sed -n 's/^V\([1-9][0-9]*\)__[a-z0-9_]*\.sql$/\1/p' | sort -n | tail -n 1)"
+          schema="$(find ledger-database/src/main/resources/db -mindepth 1 -maxdepth 1 -printf '%f\n' | sed -n 's/^V\([1-9][0-9]*\)__[a-z0-9_]*\.sql$/\1/p' | sort -n | tail -n 1)"
           if [[ ! "$schema" =~ ^[1-9][0-9]{0,8}$ ]]; then
             echo "No schema file V<n>__<name>.sql in ledger-database/src/main/resources/db."
             exit 1
@@ -206,11 +206,11 @@ jobs:
         run: |
           set -euo pipefail
           dist="$RUNNER_TEMP/release-assets"
-          names="install-hook.cmd install-hook.sh install.cmd install.sh ledger-admin-web.jar ledger-cli.jar ledger-client-hook.jar ledger-hook-resident.jar ledger-mcp-server.jar veridger-updater.cmd veridger-updater.sh"
+          names=(install-hook.cmd install-hook.sh install.cmd install.sh ledger-admin-web.jar ledger-cli.jar ledger-client-hook.jar ledger-hook-resident.jar ledger-mcp-server.jar veridger-updater.cmd veridger-updater.sh)
           # nothing but the eleven assets and SHA256SUMS
-          [[ "$(cd "$dist" && ls -A | sort | tr '\n' ' ')" == "$(printf '%s\n' $names SHA256SUMS | sort | tr '\n' ' ')" ]]
+          [[ "$(cd "$dist" && find . -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | tr '\n' ' ')" == "$(printf '%s\n' "${names[@]}" SHA256SUMS | sort | tr '\n' ' ')" ]]
           # the schema version is taken again from the names of the schema files of the tag (read, not run)
-          schema="$(ls -1 ledger-database/src/main/resources/db | sed -n 's/^V\([1-9][0-9]*\)__[a-z0-9_]*\.sql$/\1/p' | sort -n | tail -n 1)"
+          schema="$(find ledger-database/src/main/resources/db -mindepth 1 -maxdepth 1 -printf '%f\n' | sed -n 's/^V\([1-9][0-9]*\)__[a-z0-9_]*\.sql$/\1/p' | sort -n | tail -n 1)"
           if [[ ! "$schema" =~ ^[1-9][0-9]{0,8}$ ]]; then
             echo "No schema file V<n>__<name>.sql in ledger-database/src/main/resources/db."
             exit 1
@@ -218,7 +218,7 @@ jobs:
           {
             echo "# veridger-release $TAG"
             echo "# veridger-required-schema V$schema"
-            (cd "$dist" && sha256sum -- $names)
+            (cd "$dist" && sha256sum -- "${names[@]}")
           } > "$RUNNER_TEMP/SHA256SUMS.expected"
           cmp "$RUNNER_TEMP/SHA256SUMS.expected" "$dist/SHA256SUMS"
 
