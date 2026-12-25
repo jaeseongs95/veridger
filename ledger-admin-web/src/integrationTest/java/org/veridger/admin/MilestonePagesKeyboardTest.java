@@ -6,12 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -35,6 +36,7 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("UI")
 @AdminServerTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class MilestonePagesKeyboardTest {
 
     /** The menu of the row, the dialog of its form and where the focus is. */
@@ -88,18 +90,16 @@ class MilestonePagesKeyboardTest {
 
     @LocalServerPort
     private int port;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private MilestoneService milestones;
-    @Autowired
-    private ProjectAttributeService attributes;
+    private final Seeds seeds;
+    private final MilestoneService milestones;
+    private final ProjectAttributeService attributes;
 
     /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
     @AutoClose
-    private final DevToolsBrowser chrome;
+    private DevToolsBrowser chrome;
 
-    MilestonePagesKeyboardTest(@TempDir Path work) throws Exception {
+    @BeforeAll
+    void startTheBrowser(@TempDir Path work) throws Exception {
         chrome = DevToolsBrowser.start(work, 1280, 800);
     }
 

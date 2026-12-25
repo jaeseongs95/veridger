@@ -12,9 +12,9 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
@@ -34,20 +34,17 @@ import org.veridger.testing.TestOwners;
 /** The tags of the test cases at the console: their list and its forms, and the tags to choose on the form of a case. */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class TestTagsConsoleTest {
 
     private static final String TAGS = "/tests/tags";
     private static final String CASES = "/tests";
     private static final String OPEN = "id=\"modal-test-tags\"[^>]*data-open-on-load=\"true\"";
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private TestTagRepository tags;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final ProjectAttributeService attributes;
+    private final TestTagRepository tags;
 
     private String testsProject() {
         Seeded project = seeds.project();

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,7 +24,6 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.testing.TestOwners;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
@@ -40,22 +40,18 @@ import org.veridger.application.admin.Shown;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class GrantScreenTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private GrantService grants;
+    private final GrantService grants;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
-    @Autowired
-    private SessionAliasService aliases;
+    private final SessionAliasService aliases;
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
 

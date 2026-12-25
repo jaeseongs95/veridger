@@ -14,9 +14,9 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -67,43 +67,29 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class TestsConsoleTest {
 
     private static final String MILESTONE = "17.0.0";
     private static final String MILESTONE_NEXT = "17.1.0";
     private static final String REASON = "the owner reviewed and decided at the console";
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Links links;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private MilestoneService milestones;
-    @Autowired
-    private TestSyncService testSync;
-    @Autowired
-    private BatchService batch;
-    @Autowired
-    private RecordDeliverableService deliverables;
-    @Autowired
-    private TestCaseRepository cases;
-    @Autowired
-    private TestTagRepository tags;
-    @Autowired
-    private TestRunRepository runs;
-    @Autowired
-    private TestIngestRepository ingests;
-    @Autowired
-    private IdAllocator ids;
-    @Autowired
-    private org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    private final Links links;
+    private final Seeds seeds;
+    private final GrantService grants;
+    private final ProjectAttributeService attributes;
+    private final MilestoneService milestones;
+    private final TestSyncService testSync;
+    private final BatchService batch;
+    private final RecordDeliverableService deliverables;
+    private final TestCaseRepository cases;
+    private final TestTagRepository tags;
+    private final TestRunRepository runs;
+    private final TestIngestRepository ingests;
+    private final IdAllocator ids;
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     private Seeded testsProject(boolean gateOn) {
         Seeded project = seeds.project();

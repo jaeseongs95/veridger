@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.InetAddress;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,7 +16,6 @@ import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.RemoteAddressProbe;
 import org.veridger.admin.support.RealHttp;
 import org.veridger.admin.support.RealHttp.Reply;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -29,6 +29,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminServerTest
+@RequiredArgsConstructor
 class ProxyAndHostTest {
 
     private static final String WRONG = "wrong-wrong-wrong-wrong";
@@ -36,11 +37,9 @@ class ProxyAndHostTest {
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private RemoteAddressProbe probe;
+    private final RemoteAddressProbe probe;
 
-    @Autowired
-    private Environment environment;
+    private final Environment environment;
 
     private Reply bearer(RealHttp http, String token, String forwardedFor) {
         return http.get("/api/session", "Accept", "application/json", "Authorization", "Bearer " + token,

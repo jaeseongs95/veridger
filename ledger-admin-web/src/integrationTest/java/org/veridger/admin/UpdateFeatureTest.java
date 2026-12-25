@@ -29,12 +29,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.support.BeanDefinitionBuilder;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
@@ -76,17 +76,14 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class UpdateFeatureTest {
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private ThymeleafViewResolver viewResolver;
-    @Autowired
-    private WebApplicationContext webApplicationContext;
+    private final MockMvc mvc;
+    private final ThymeleafViewResolver viewResolver;
+    private final WebApplicationContext webApplicationContext;
 
-    @Autowired
-    private tools.jackson.databind.json.JsonMapper mapper;
+    private final tools.jackson.databind.json.JsonMapper mapper;
 
     private @Nullable HttpServer server;
 

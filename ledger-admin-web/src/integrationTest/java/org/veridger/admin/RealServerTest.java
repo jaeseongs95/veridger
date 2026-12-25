@@ -24,10 +24,10 @@ import org.veridger.admin.support.CaughtSessions;
 import org.veridger.admin.support.RealHttp;
 import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.admin.support.RealHttp.Reply;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import lombok.RequiredArgsConstructor;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -38,16 +38,15 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminServerTest
+@RequiredArgsConstructor
 class RealServerTest {
 
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private CaughtSessions catcher;
+    private final CaughtSessions catcher;
 
-    @Autowired
-    private EnrolmentCodes enrolmentCodes;
+    private final EnrolmentCodes enrolmentCodes;
 
     private RealHttp http() {
         return new RealHttp(port);

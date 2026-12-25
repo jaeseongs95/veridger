@@ -26,16 +26,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.function.ThrowingConsumer;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -108,6 +109,7 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("INT")
 @AdminServerTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class ResponsiveViewportMatrixScriptTest {
 
     /** The pages of the browser on which checks run at the same time ({@link #sideBySide}). */
@@ -624,69 +626,50 @@ class ResponsiveViewportMatrixScriptTest {
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private AdrService adrs;
+    private final AdrService adrs;
 
-    @Autowired
-    private RecordDeliverableService deliverables;
+    private final RecordDeliverableService deliverables;
 
-    @Autowired
-    private RecordVerificationService verifications;
+    private final RecordVerificationService verifications;
 
-    @Autowired
-    private OAuthAdminService oauthAdmin;
+    private final OAuthAdminService oauthAdmin;
 
-    @Autowired
-    private GrantService grants;
+    private final GrantService grants;
 
-    @Autowired
-    private GrantPresetService grantPresets;
+    private final GrantPresetService grantPresets;
 
-    @Autowired
-    private ProjectAttributeService attributes;
+    private final ProjectAttributeService attributes;
 
-    @Autowired
-    private TestSyncService testSync;
+    private final TestSyncService testSync;
 
-    @Autowired
-    private CiTokenService ciTokens;
+    private final CiTokenService ciTokens;
 
-    @Autowired
-    private OidcTrustService oidcTrusts;
+    private final OidcTrustService oidcTrusts;
 
-    @Autowired
-    private WorkRuleReadService workRulesRead;
+    private final WorkRuleReadService workRulesRead;
 
-    @Autowired
-    private WorkRuleDraftService workRuleDrafts;
+    private final WorkRuleDraftService workRuleDrafts;
 
-    @Autowired
-    private WorkRulePublishService workRulePublish;
+    private final WorkRulePublishService workRulePublish;
 
-    @Autowired
-    private WorkRuleSetService workRuleSets;
+    private final WorkRuleSetService workRuleSets;
 
-    @Autowired
-    private WorkRuleWriteService workRuleWrites;
+    private final WorkRuleWriteService workRuleWrites;
 
-    @Autowired
-    private LinkService links;
+    private final LinkService links;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
-    @Autowired
-    private Clock clock;
+    private final Clock clock;
 
     /** The one browser of the English pages; each page has cookies, storage and a cache of its own in it. */
     @AutoClose
-    private final DevToolsBrowser chrome;
+    private DevToolsBrowser chrome;
 
     /** The folder of the profiles of the browsers. */
-    private final Path work;
+    private Path work;
 
     /** The one browser of the Korean pages, from the first of them on ({@link #koreanPage}). */
     private @Nullable DevToolsBrowser korean;
@@ -694,7 +677,8 @@ class ResponsiveViewportMatrixScriptTest {
     /** The records of {@link #allScreens}, from the first test that opens them on. */
     private @Nullable SeededData screenData;
 
-    ResponsiveViewportMatrixScriptTest(@TempDir Path work) throws Exception {
+    @BeforeAll
+    void startTheBrowser(@TempDir Path work) throws Exception {
         this.work = work;
         chrome = DevToolsBrowser.start(work, 1440, 900);
     }

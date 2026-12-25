@@ -6,9 +6,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
@@ -26,13 +26,12 @@ import org.veridger.database.schema.SchemaProperties;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class UpdateSchemaVersionTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private UpdateService service;
+    private final UpdateService service;
 
     private static int newestBundledVersion() {
         List<MigrationFile> files = MigrationFile.load(new PathMatchingResourcePatternResolver(),

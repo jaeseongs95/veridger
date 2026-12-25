@@ -11,9 +11,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
@@ -37,18 +37,16 @@ import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
  */
 @VeridgerKind("INT")
 @AdminServerTest
+@RequiredArgsConstructor
 class AnonymousSessionTest {
 
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private EnrolmentCodes codes;
+    private final EnrolmentCodes codes;
 
-    @Autowired
-    private OAuthAdminService oauth;
+    private final OAuthAdminService oauth;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7554")
     @Test

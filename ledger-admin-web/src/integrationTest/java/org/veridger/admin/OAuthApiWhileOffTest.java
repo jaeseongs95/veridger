@@ -8,9 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -24,10 +24,10 @@ import org.veridger.admin.support.Browser;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class OAuthApiWhileOffTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10213")
     @Test

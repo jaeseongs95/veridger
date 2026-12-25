@@ -14,12 +14,13 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -71,6 +72,7 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("INT")
 @FullAdminTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class WorkRulesWebTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.MODULES);
@@ -82,34 +84,25 @@ class WorkRulesWebTest {
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private WorkRuleReadService workRulesRead;
-    @Autowired
-    private WorkRulePublishService workRulePublish;
-    @Autowired
-    private WorkRuleSetService workRuleSets;
-    @Autowired
-    private WorkRuleWriteService workRuleWrites;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private ProjectService projects;
-    @Autowired
-    private OAuthAdminService oauthAdmin;
-    @Autowired
-    private JdbcClient jdbc;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final WorkRuleReadService workRulesRead;
+    private final WorkRulePublishService workRulePublish;
+    private final WorkRuleSetService workRuleSets;
+    private final WorkRuleWriteService workRuleWrites;
+    private final GrantService grants;
+    private final ProjectService projects;
+    private final OAuthAdminService oauthAdmin;
+    private final JdbcClient jdbc;
 
     /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    private final Path work;
+    private Path work;
     /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
     @AutoClose
-    private final DevToolsBrowser browser;
+    private DevToolsBrowser browser;
 
-    WorkRulesWebTest(@TempDir Path work) throws Exception {
+    @BeforeAll
+    void startTheBrowser(@TempDir Path work) throws Exception {
         this.work = work;
         StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
         browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);

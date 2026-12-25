@@ -10,11 +10,11 @@ import java.security.KeyPair;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.logging.LogLevel;
 import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -35,22 +35,19 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("INT")
 @AdminTest
 @ExtendWith(OutputCaptureExtension.class)
+@RequiredArgsConstructor
 class HostKeysApiTest {
 
     /** The logger of Spring that writes the requests it read, at TRACE in full. */
     private static final String REQUEST_LOG = "org.springframework.web";
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
-    @Autowired
-    private JsonMapper json;
+    private final JsonMapper json;
 
-    @Autowired
-    private LoggingSystem logging;
+    private final LoggingSystem logging;
 
     private record Body(String label, String publicKey, String fingerprint) {
     }
