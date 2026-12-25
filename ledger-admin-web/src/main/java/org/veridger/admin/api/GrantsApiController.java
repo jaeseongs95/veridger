@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -55,8 +57,22 @@ public class GrantsApiController {
     public record Granted(List<Long> grantIds) {
     }
 
-    /** All live grants of the author, those of one project, or the one of a scope of it. */
+    /**
+     * All live grants of the author, those of one project, or the one of a scope of it. Only an absent field widens what is
+     * revoked: a blank one is refused, so that a value that got lost does not take every grant of the author.
+     */
     public record RevokeRequest(@Nullable String author, @Nullable String project, @Nullable String scope) {
+
+        RevokeCommand command() {
+            return new RevokeCommand(author, notBlank("project", project), notBlank("scope", scope));
+        }
+
+        private static @Nullable String notBlank(String field, @Nullable String value) {
+            if (value != null && value.isBlank()) {
+                throw ValidationException.invalid(field, ValidationReason.MUST_NOT_BE_BLANK);
+            }
+            return value;
+        }
     }
 
     /** How many live grants were closed, which may be none. */
@@ -85,6 +101,6 @@ public class GrantsApiController {
 
     @PostMapping("/api/grants/revoke")
     Revoked revoke(@RequestBody RevokeRequest request, OwnerIdentity actor) {
-        return new Revoked(grants.revoke(new RevokeCommand(request.author(), request.project(), request.scope()), actor));
+        return new Revoked(grants.revoke(request.command(), actor));
     }
 }

@@ -189,6 +189,10 @@ class GrantsApiTest {
 
         post(owner, "/api/grants/revoke", "{\"author\": \"" + author + "\", \"scope\": \"read\"}")
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].path").value("project"));
+        post(owner, "/api/grants/revoke", "{\"author\": \"" + author + "\", \"project\": \"\"}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].path").value("project"));
+        post(owner, "/api/grants/revoke", "{\"author\": \"" + author + "\", \"project\": \"" + one + "\", \"scope\": \" \"}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].path").value("scope"));
         assertThat(live(author)).hasSize(5);
 
         String scope = "{\"author\": \"" + author + "\", \"project\": \"" + one + "\", \"scope\": \"read\"}";
