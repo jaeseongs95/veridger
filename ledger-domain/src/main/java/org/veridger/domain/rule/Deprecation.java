@@ -28,6 +28,8 @@ public record Deprecation(Kind kind, String name, String since, String replaceme
         TOOL("[a-z][a-z0-9_]{0,63}"),
         PARAMETER("[a-z][a-z0-9_]{0,63}\\.[A-Za-z][A-Za-z0-9_]{0,63}"),
         CLI_COMMAND("[a-z][a-z0-9-]{0,63}"),
+        /** A command that leaves {@code ledger-cli} and stays in the program that the replacement names, under the same name. */
+        MOVED_CLI_COMMAND("[a-z][a-z0-9-]{0,63}"),
         CLI_OPTION("[a-z][a-z0-9-]{0,63} --[a-z][a-z0-9-]{0,63}"),
         SETTING("[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+");
 

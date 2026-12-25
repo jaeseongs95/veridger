@@ -25,7 +25,7 @@ import org.veridger.testing.ChildEnvironment;
  */
 record InstalledCli(Path home, Path keys, Path folder) {
 
-    private static final Path CLI = Path.of(System.getProperty("ledger.test.cli-jar"));
+    static final Path CLI = Path.of(System.getProperty("ledger.test.cli-jar"));
     private static final Path HOOK = Path.of(System.getProperty("ledger.test.hook-jar"));
 
     /** What a command wrote and how it ended. */
@@ -47,7 +47,8 @@ record InstalledCli(Path home, Path keys, Path folder) {
         return run(HOOK, Map.of(), word);
     }
 
-    private Run run(Path jar, Map<String, String> variables, String... arguments) throws IOException, InterruptedException {
+    /** Runs a command of another jar to its end. */
+    Run run(Path jar, Map<String, String> variables, String... arguments) throws IOException, InterruptedException {
         Path out = Files.createTempFile(home, "out", ".txt");
         Path err = Files.createTempFile(home, "err", ".txt");
         Process process = builder(jar, variables, arguments).redirectOutput(out.toFile()).redirectError(err.toFile()).start();

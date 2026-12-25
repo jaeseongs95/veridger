@@ -1,3 +1,5 @@
+import org.veridger.gradle.JarPathProperty
+
 plugins {
     // the tests use the test PostgreSQL instance
     id("veridger.database-tests")
@@ -133,6 +135,19 @@ tasks.named<Test>("processTest") {
     val hookJar = project(":ledger-client-hook").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-Dledger.test.cli-jar=${jar.get().asFile.absolutePath}", "-Dledger.test.hook-jar=${hookJar.get().asFile.absolutePath}")
+    })
+}
+// The jar of the server side, which has the same commands.
+val serverToolJar = configurations.dependencyScope("serverToolJar")
+val serverToolJarFiles = configurations.resolvable("serverToolJarFiles") { extendsFrom(serverToolJar.get()) }
+dependencies {
+    serverToolJar(project(path = ":ledger-server-tool", configuration = "programJar"))
+}
+tasks.named<Test>("processTest") {
+    jvmArgumentProviders.add(objects.newInstance<JarPathProperty>().apply {
+        jars.from(serverToolJarFiles)
+        propertyName = "ledger.test.server-tool-jar"
+        filePrefix = "ledger-server-tool"
     })
 }
 tasks.named<Test>("integrationTest") {
