@@ -54,14 +54,14 @@ public class WorkRulesController {
 
     @PostMapping("/projects/{id}/rules/drafts/delete")
     String deleteProjectDraft(@PathVariable("id") String id, @RequestParam("ruleId") String ruleId,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.deleteProjectDraft(id, ruleId, actor, pages.failure(request, PROJECT_VIEW));
+            @RequestParam("expectedDraftRev") long expectedDraftRev, OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
+        rules.deleteProjectDraft(id, ruleId, expectedDraftRev, actor, pages.failure(request, PROJECT_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.draftDeleted", "/projects/{id}/rules?tab=rules");
     }
 
     @PostMapping("/projects/{id}/rules/publish")
     String publishProjectSet(@PathVariable("id") String id,
-            @RequestParam(name = "expectedDraftRev", required = false) Long expectedDraftRev,
+            @RequestParam("expectedDraftRev") long expectedDraftRev,
             @RequestParam(name = "reason", required = false) String reason,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         PublishResult result = rules.publishProjectSet(id, expectedDraftRev, reason, actor,
@@ -166,14 +166,14 @@ public class WorkRulesController {
 
     @PostMapping("/rule-sets/{code}/drafts/delete")
     String deleteSharedDraft(@PathVariable("code") String code, @RequestParam("ruleId") String ruleId,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.deleteSharedDraft(code, ruleId, actor, request, pages.failure(request, SET_DETAIL_VIEW));
+            @RequestParam("expectedDraftRev") long expectedDraftRev, OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
+        rules.deleteSharedDraft(code, ruleId, expectedDraftRev, actor, request, pages.failure(request, SET_DETAIL_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.draftDeleted", "/rule-sets/{code}?tab=rules");
     }
 
     @PostMapping("/rule-sets/{code}/publish")
     String publishSharedSet(@PathVariable("code") String code,
-            @RequestParam(name = "expectedDraftRev", required = false) Long expectedDraftRev,
+            @RequestParam("expectedDraftRev") long expectedDraftRev,
             @RequestParam(name = "reason", required = false) String reason,
             @RequestParam(name = "reauthToken", required = false) String reauthToken,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {

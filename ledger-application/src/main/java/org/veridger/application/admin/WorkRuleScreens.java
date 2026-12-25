@@ -74,6 +74,9 @@ public class WorkRuleScreens {
             "acknowledgements", "violations");
     public static final List<String> SHARED_TABS = List.of("rules", "publish", "revisions", "proposals");
 
+    /** The {@code draft_rev} of the drafts that the Rules tab shows, or that a refused form of it sent. */
+    private static final String DRAFT_REV = "draftRev";
+
     /** Filter values carried on the Rules tab query string. */
     public record RuleFilter(@Nullable String level, @Nullable String phase, @Nullable String role,
             @Nullable String kind) {
@@ -90,20 +93,24 @@ public class WorkRuleScreens {
             List<RuleItemView> rules) {
     }
 
-    /** Draft form fields submitted from the admin web, with the operation key that the page issued for the form. */
+    /**
+     * Draft form fields submitted from the admin web, with the operation key that the page issued for the form and the
+     * {@code draft_rev} of the drafts that the page showed.
+     */
     public record DraftForm(@Nullable String ruleId, String action, @Nullable String level,
             @Nullable List<String> phases, @Nullable String role, @Nullable String kindCode, @Nullable String adrRef,
             @Nullable String sourceQuote, @Nullable String overridesRuleId, @Nullable Integer sortOrder,
-            @Nullable String title, @Nullable String body, @Nullable String operationKey) {
+            @Nullable String title, @Nullable String body, @Nullable String operationKey,
+            @Nullable Long expectedDraftRev) {
 
         /** What the form asks for on the set, without its key: the receipt tells the same form sent again by it. */
-        CanonicalPayload.Fields payload(String setCode) {
+        CanonicalPayload.Fields payload(String setCode, long shownDraftRev) {
             return CanonicalPayload.Fields.empty().text("set_code", setCode).text("rule_id", ruleId).text("action", action)
                     .text("level", level).text("phases", phases == null ? null : String.join(",", phases))
                     .text("role", role).text("kind_code", kindCode).text("adr_ref", adrRef)
                     .text("source_quote", sourceQuote).text("overrides_rule_id", overridesRuleId)
                     .text("sort_order", sortOrder == null ? null : sortOrder.toString())
-                    .text("title", title).text("body", body);
+                    .text("title", title).text("body", body).text("expected_draft_rev", Long.toString(shownDraftRev));
         }
 
         public DraftInput toInput() {
@@ -166,19 +173,24 @@ public class WorkRuleScreens {
 
     /** Stages the draft of a form once: the same form sent again adds no second rule and undoes no edit made since. */
     private void saveDraft(String setCode, DraftForm form, OwnerIdentity actor) {
+        Long shownDraftRev = form.expectedDraftRev();
+        if (shownDraftRev == null) {
+            throw ValidationException.invalid("expected_draft_rev", ValidationReason.REQUIRED);
+        }
         receipts.once(OperationKey.parse(form.operationKey()), ReceiptOperation.SAVE,
-                CanonicalPayload.digest("RULE_DRAFT", form.payload(setCode)), AuthorId.OWNER, Channel.ADMIN, StagedDraft.class,
-                () -> new StagedDraft(drafts.saveDraftAsOwner(setCode, form.toInput(), actor).ruleId()));
+                CanonicalPayload.digest("RULE_DRAFT", form.payload(setCode, shownDraftRev)), AuthorId.OWNER, Channel.ADMIN,
+                StagedDraft.class, () -> new StagedDraft(
+                        drafts.saveDraftAsOwner(setCode, form.toInput(), shownDraftRev, actor).ruleId()));
     }
 
-    public void deleteProjectDraft(String projectId, String ruleId, OwnerIdentity actor,
+    public void deleteProjectDraft(String projectId, String ruleId, long expectedDraftRev, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, null, null));
+        failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, DRAFT_REV, expectedDraftRev));
         RuleSetView projectSet = read.findProjectSet(projectId);
-        drafts.deleteDraftAsOwner(projectSet.setCode(), ruleId, actor);
+        drafts.deleteDraftAsOwner(projectSet.setCode(), ruleId, expectedDraftRev, actor);
     }
 
-    public PublishResult publishProjectSet(String projectId, @Nullable Long expectedDraftRev, @Nullable String reason,
+    public PublishResult publishProjectSet(String projectId, long expectedDraftRev, @Nullable String reason,
             OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> buildProjectPage(projectId, "publish", RuleFilter.EMPTY, null, null, "publishReason",
                 reason));
@@ -254,17 +266,19 @@ public class WorkRuleScreens {
         saveDraft(setCode, form, actor);
     }
 
-    public void deleteSharedDraft(String setCode, String ruleId, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        failure.show(() -> buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, null, null));
+    public void deleteSharedDraft(String setCode, String ruleId, long expectedDraftRev, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        failure.show(() -> buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, DRAFT_REV,
+                expectedDraftRev));
         requireSharedSet(setCode);
-        drafts.deleteDraftAsOwner(setCode, ruleId, actor);
+        drafts.deleteDraftAsOwner(setCode, ruleId, expectedDraftRev, actor);
     }
 
     /**
      * Publishes a shared rule set and invokes {@code requireGlobalReauth} under the work-rule lock when the locked set
      * currently has {@code all_projects} enabled.
      */
-    public PublishResult publishSharedSet(String setCode, @Nullable Long expectedDraftRev, @Nullable String reason,
+    public PublishResult publishSharedSet(String setCode, long expectedDraftRev, @Nullable String reason,
             OwnerIdentity actor, FailurePage<PageModel> failure, Runnable requireGlobalReauth) {
         failure.show(() -> buildSharedSetDetailPage(setCode, "publish", RuleFilter.EMPTY, null, null, "publishReason",
                 reason));
@@ -335,7 +349,7 @@ public class WorkRuleScreens {
         model.put("acks", acks);
         model.put("violations", violations);
         putRuleFormChoices(model, ChoiceLists.projectNamesById(allProjects));
-        putDraftKeys(model, snapshot.rules(), extraValue);
+        putDraftKeys(model, projectSet, snapshot.rules(), extraValue);
         model.put("linkSetKey", FormOperationKey.fresh());
         if (extraKey != null) {
             model.put(extraKey, extraValue);
@@ -391,7 +405,7 @@ public class WorkRuleScreens {
         }
         work.putInto(model);
         putRuleFormChoices(model, projectNames);
-        putDraftKeys(model, allRules, extraValue);
+        putDraftKeys(model, ruleSet, allRules, extraValue);
         if (extraKey != null) {
             model.put(extraKey, extraValue);
         }
@@ -410,10 +424,20 @@ public class WorkRuleScreens {
         model.put("projectNames", projectNames);
     }
 
-    /** A key for each form that stages a draft; a refused form comes back with the key it sent. */
-    private static void putDraftKeys(Map<String, @Nullable Object> model, List<RuleItemView> rules, @Nullable Object shown) {
-        model.put("addDraftKey", shown instanceof DraftForm refused ? FormOperationKey.forForm(refused.operationKey())
-                : FormOperationKey.fresh());
+    /**
+     * A key for each form that stages a draft, and the {@code draft_rev} that the forms on the drafts send with it. A refused
+     * form comes back with the key and the {@code draft_rev} it sent: with the current one, sending it again would replace what
+     * somebody else staged since.
+     */
+    private static void putDraftKeys(Map<String, @Nullable Object> model, RuleSetView set, List<RuleItemView> rules,
+            @Nullable Object shown) {
+        if (shown instanceof DraftForm refused) {
+            model.put("addDraftKey", FormOperationKey.forForm(refused.operationKey()));
+            model.put(DRAFT_REV, refused.expectedDraftRev());
+        } else {
+            model.put("addDraftKey", FormOperationKey.fresh());
+            model.put(DRAFT_REV, set.draftRev());
+        }
         model.put("changeDraftKeys", freshKeys(rules));
         model.put("retireDraftKeys", freshKeys(rules));
     }

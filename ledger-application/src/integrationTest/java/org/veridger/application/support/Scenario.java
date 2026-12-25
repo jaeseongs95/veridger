@@ -21,6 +21,10 @@ import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.application.workrule.WorkRuleDraftService;
+import org.veridger.application.workrule.WorkRuleModels.DraftInput;
+import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -256,6 +260,21 @@ public final class Scenario {
             case CRITERION -> criterion(id).state().name();
             default -> throw new IllegalArgumentException(kind.name());
         };
+    }
+
+    /** The revision of the drafts of a set that its page sends when it is opened now. */
+    public long shownDraftRev(String setCode) {
+        return bean(WorkRuleReadService.class).findSet(setCode).draftRev();
+    }
+
+    /** Saves a draft of a set as the owner whose page shows the drafts as they are now. */
+    public DraftItemView stageDraft(String setCode, DraftInput input) {
+        return bean(WorkRuleDraftService.class).saveDraftAsOwner(setCode, input, shownDraftRev(setCode), TestOwners.OWNER);
+    }
+
+    /** Discards a draft of a set as the owner whose page shows the drafts as they are now. */
+    public void discardDraft(String setCode, String ruleId) {
+        bean(WorkRuleDraftService.class).deleteDraftAsOwner(setCode, ruleId, shownDraftRev(setCode), TestOwners.OWNER);
     }
 
     /** Links two records as the author. */

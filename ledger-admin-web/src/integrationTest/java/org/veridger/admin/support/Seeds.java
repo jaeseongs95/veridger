@@ -17,6 +17,10 @@ import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.UploadCommands;
+import org.veridger.application.workrule.WorkRuleDraftService;
+import org.veridger.application.workrule.WorkRuleModels.DraftInput;
+import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.FieldsInput;
@@ -74,10 +78,27 @@ public class Seeds {
     private final ObjectProvider<AttachmentFlow> uploads;
     private final AttachmentRepository archived;
     private final VerificationRepository verifications;
+    private final WorkRuleDraftService drafts;
+    private final WorkRuleReadService rules;
 
     /** What the permission editor of the only project of a session sends as shown when the page is opened now. */
     public String shownGrants(String author) {
         return grants.live(author).stream().map(SessionGrant::id).sorted().map(String::valueOf).collect(Collectors.joining(","));
+    }
+
+    /** The revision of the drafts of a set that its page sends when it is opened now. */
+    public long shownDraftRev(String setCode) {
+        return rules.findSet(setCode).draftRev();
+    }
+
+    /** Saves a draft of a set as the owner whose page shows the drafts as they are now. */
+    public DraftItemView stageDraft(String setCode, DraftInput input) {
+        return drafts.saveDraftAsOwner(setCode, input, shownDraftRev(setCode), TestOwners.OWNER);
+    }
+
+    /** Discards a draft of a set as the owner whose page shows the drafts as they are now. */
+    public void discardDraft(String setCode, String ruleId) {
+        drafts.deleteDraftAsOwner(setCode, ruleId, shownDraftRev(setCode), TestOwners.OWNER);
     }
 
     /** Moves the clock on by a second, so rows made one after the other have different times. */

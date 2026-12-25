@@ -55,8 +55,8 @@ class WorkRuleConcurrencyTest {
                 () -> sets.reorderLinkedSets(s.projectId(), List.of(b, a), TestOwners.OWNER)))
                 .as("a reorder that names the later set first").containsExactly(structure, setA, setB);
 
-        s.bean(WorkRuleDraftService.class).saveDraftAsOwner(a, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "A-1", "Body A-1"), TestOwners.OWNER);
+        s.stageDraft(a, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "A-1", "Body A-1"));
         assertThat(lockedWhileWaitingFor(s, rows, rows.indexOf(setA),
                 () -> publish.publishAsOwner(a, Scenario.REASON, null, TestOwners.OWNER)))
                 .as("a publish").containsExactly(structure, setA);

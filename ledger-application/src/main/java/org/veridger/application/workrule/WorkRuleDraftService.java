@@ -87,13 +87,17 @@ public class WorkRuleDraftService {
     private final HistoryWriter history;
     private final Clock clock;
 
-    /** Creates or updates an owner draft row ({@code origin_author = NULL}) under the set lock. */
-    public DraftItemView saveDraftAsOwner(String rawSetCode, @Nullable DraftInput input, OwnerIdentity actor) {
+    /**
+     * Creates or updates an owner draft row ({@code origin_author = NULL}) under the set lock. {@code expectedDraftRev} is the
+     * draft revision that the owner saw: a draft staged or edited since then is not replaced unseen ({@code VERSION_CONFLICT}).
+     */
+    public DraftItemView saveDraftAsOwner(String rawSetCode, @Nullable DraftInput input, long expectedDraftRev,
+            OwnerIdentity actor) {
         WorkRuleSetCode setCode = WorkRuleSetCode.of(rawSetCode);
         if (input == null || input.action() == null) {
             throw ValidationException.invalid("action", ValidationReason.REQUIRED);
         }
-        SetRow set = lockedActiveSet(setCode);
+        SetRow set = active(lockedAtDraftRev(setCode, expectedDraftRev));
         DraftRow saved = switch (input.action()) {
             case ADD -> saveAddDraft(set, input);
             case CHANGE -> saveChangeDraft(set, input);
@@ -104,13 +108,14 @@ public class WorkRuleDraftService {
         return WorkRulePlanner.toDraftView(saved);
     }
 
-    /** Deletes a staged draft row from {@code setCode}, bumping {@code draft_rev}. */
-    public void deleteDraftAsOwner(String rawSetCode, String rawRuleId, OwnerIdentity actor) {
+    /**
+     * Deletes a staged draft row from {@code setCode}, bumping {@code draft_rev}. {@code expectedDraftRev} is the draft revision
+     * that the owner saw: a draft edited since then is not deleted unseen ({@code VERSION_CONFLICT}).
+     */
+    public void deleteDraftAsOwner(String rawSetCode, String rawRuleId, long expectedDraftRev, OwnerIdentity actor) {
         WorkRuleSetCode setCode = WorkRuleSetCode.of(rawSetCode);
         WorkRuleId ruleId = WorkRuleId.of(rawRuleId);
-        if (!mut.lockSetForDraft(setCode.value())) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode.value()));
-        }
+        lockedAtDraftRev(setCode, expectedDraftRev);
         if (!mut.deleteDraft(ruleId.value(), setCode.value())) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_draft", ruleId.value()));
         }
@@ -129,14 +134,7 @@ public class WorkRuleDraftService {
         if (targetRevNo < 1) {
             throw ValidationException.invalid("rev_no", ValidationReason.OUT_OF_RANGE, "1", "MAX");
         }
-        if (!mut.lockSetForDraft(setCode.value())) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode.value()));
-        }
-        // the lock has counted this change already
-        long draftRev = read.findSet(setCode.value()).orElseThrow().draftRev() - 1;
-        if (draftRev != expectedDraftRev) {
-            throw Rows.versionConflict("work_rule_set", setCode.value(), expectedDraftRev, draftRev);
-        }
+        lockedAtDraftRev(setCode, expectedDraftRev);
         if (read.findSetRev(setCode.value(), targetRevNo).isEmpty()) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_rev", setCode.value() + "@" + targetRevNo));
         }
@@ -200,7 +198,7 @@ public class WorkRuleDraftService {
             return List.copyOf(preview);
         }
 
-        lockedActiveSet(setCode);
+        active(lockedForDraft(setCode));
         int order = nextSortOrder(setCode.value());
         List<DraftItemView> created = new ArrayList<>(parsed.size());
         for (ParsedImportItem item : parsed) {
@@ -409,14 +407,29 @@ public class WorkRuleDraftService {
         return read.findRuleVer(ruleId.value(), rule.verNo()).orElseThrow();
     }
 
-    /** Locks the set for a change of its drafts and answers it; a retired set takes none. */
-    private SetRow lockedActiveSet(WorkRuleSetCode setCode) {
+    /** Locks the set for a change of its drafts, which its {@code draft_rev} counts from here on, and answers it. */
+    private SetRow lockedForDraft(WorkRuleSetCode setCode) {
         if (!mut.lockSetForDraft(setCode.value())) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode.value()));
         }
-        SetRow set = read.findSet(setCode.value()).orElseThrow();
+        return read.findSet(setCode.value()).orElseThrow();
+    }
+
+    /** {@link #lockedForDraft} for an owner who saw the drafts at {@code expectedDraftRev}, which they still have to be at. */
+    private SetRow lockedAtDraftRev(WorkRuleSetCode setCode, long expectedDraftRev) {
+        SetRow set = lockedForDraft(setCode);
+        // the lock has counted this change already
+        long draftRev = set.draftRev() - 1;
+        if (draftRev != expectedDraftRev) {
+            throw Rows.versionConflict("work_rule_set", setCode.value(), expectedDraftRev, draftRev);
+        }
+        return set;
+    }
+
+    /** The set, which a new draft needs active: a retired set takes none. */
+    private static SetRow active(SetRow set) {
         if (set.state() != WorkRuleSetState.ACTIVE) {
-            throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, setCode.value());
+            throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, set.setCode());
         }
         return set;
     }

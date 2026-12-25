@@ -97,10 +97,22 @@
   </div>
 </form>
 
+<!-- What to do about a refused change of the drafts: the alert above the page has told the refusal already -->
+<div th:fragment="draftConflict" class="alert alert-danger">
+  <!--/*@thymesVar id="reloadHref" type="java.lang.String"*/-->
+  <p th:text="#{rules.draft.conflictHint}">
+    The drafts changed after this page was opened, so your change was not saved. Load the latest drafts before you try again.
+  </p>
+  <div class="form-actions">
+    <a class="button secondary btn-sm" th:href="${reloadHref}" data-spa-bypass="true" th:text="#{status.reloadLatest}">Load latest</a>
+  </div>
+</div>
+
 <!-- Reusable ADD draft form -->
 <section th:fragment="addDraftCard" class="card">
   <!--/*@thymesVar id="draftAction" type="java.lang.String"*/-->
   <!--/*@thymesVar id="addKey" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
   <!--/*@thymesVar id="draft" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
   <!--/*@thymesVar id="levelOptions" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
   <!--/*@thymesVar id="phaseOptions" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
@@ -111,6 +123,7 @@
     <form method="post" th:action="${draftAction}" class="form-wide">
       <input type="hidden" name="action" value="ADD">
       <input type="hidden" name="operationKey" th:value="${addKey}">
+      <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
       <div class="form-grid">
         <div class="form-field form-field-full">
           <label for="new-rule-title" th:text="#{col.title}">Title</label>
@@ -188,6 +201,7 @@
 <section th:fragment="draftsCard" class="card">
   <!--/*@thymesVar id="drafts" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.DraftItemView>"*/-->
   <!--/*@thymesVar id="deleteAction" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
   <!--/*@thymesVar id="publishTabHref" type="java.lang.String"*/-->
   <div class="card-header">
     <h2 th:text="#{rules.draft.title}">Staged drafts</h2>
@@ -233,6 +247,7 @@
             <form method="post" th:action="${deleteAction}"
                   th:attr="data-confirm-title=#{rules.draft.discardTitle},data-confirm-body=#{rules.draft.discardConfirm(${d.ruleId()})},data-confirm-submit=#{rules.draft.discardConfirmBtn}">
               <input type="hidden" name="ruleId" th:value="${d.ruleId()}">
+              <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
               <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.draft.discard}: ${d.ruleId()}|"
                       th:text="#{rules.draft.discard}">Discard</button>
             </form>
@@ -588,6 +603,7 @@
   <!--/*@thymesVar id="draftAction" type="java.lang.String"*/-->
   <!--/*@thymesVar id="changeKey" type="java.lang.String"*/-->
   <!--/*@thymesVar id="retireKey" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
   <!--/*@thymesVar id="levelOptions" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
   <!--/*@thymesVar id="phaseOptions" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
   <!--/*@thymesVar id="roleOptions" type="java.util.List<org.veridger.domain.workrule.WorkRuleRole>"*/-->
@@ -597,6 +613,7 @@
     <form method="post" th:action="${draftAction}" class="form-wide">
       <input type="hidden" name="action" value="CHANGE">
       <input type="hidden" name="operationKey" th:value="${changeKey}">
+      <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
       <input type="hidden" name="ruleId" th:value="${r.ruleId()}">
       <div class="form-grid">
         <div class="form-field form-field-full">
@@ -656,6 +673,7 @@
   <form method="post" th:action="${draftAction}">
     <input type="hidden" name="action" value="RETIRE">
     <input type="hidden" name="operationKey" th:value="${retireKey}">
+    <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
     <input type="hidden" name="ruleId" th:value="${r.ruleId()}">
     <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.draft.stageRetire}: ${r.ruleId()}|"
             th:text="#{rules.draft.stageRetire}">Stage retire</button>

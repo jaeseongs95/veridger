@@ -135,12 +135,14 @@ class WorkRulesWebTest {
 
         owner.perform(owner.form("/projects/" + p.project() + "/rules/drafts", Form.of(
                 "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())),
                 "title", "Run tests first", "level", "MUST", "phases", "BEFORE_COMPLETE",
                 "role", "ALL", "kindCode", "QUALITY", "sortOrder", "10", "body", "Run the full test suite before completing."), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=rules"));
 
         owner.perform(owner.form("/projects/" + p.project() + "/rules/drafts", Form.of(
                 "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())),
                 "title", "Document changes", "level", "SHOULD", "phases", "GENERAL",
                 "role", "AUTHOR", "kindCode", "DOCS", "sortOrder", "20", "body", "Update docs when behavior changes."), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=rules"));
@@ -151,10 +153,9 @@ class WorkRulesWebTest {
         long previewDraftRev = workRulesRead.findProjectSet(p.project()).draftRev();
 
         // Simulate concurrent draft edit in another window -> stale publish must fail VERSION_CONFLICT
-        workRuleDrafts.saveDraftAsOwner(workRulesRead.findProjectSet(p.project()).setCode(),
+        seeds.stageDraft(workRulesRead.findProjectSet(p.project()).setCode(),
                 new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD", List.of("GENERAL"), "ALL", "PROCESS", null,
-                        null, null, 30, "Third rule concurrently staged", "Added concurrently."),
-                TestOwners.OWNER);
+                        null, null, 30, "Third rule concurrently staged", "Added concurrently."));
         String conflictHtml = owner.perform(owner.form("/projects/" + p.project() + "/rules/publish", Form.of(
                 "expectedDraftRev", Long.toString(previewDraftRev),
                 "reason", "Publish initial project work rules from preview"), csrf))
@@ -196,10 +197,11 @@ class WorkRulesWebTest {
                 .andExpect(status().isConflict());
     }
 
-    /** What the owner types into the form of a new rule; the key of the form is not in it. */
-    private static MultiValueMap<String, String> newRule() {
-        return Form.of("action", "ADD", "title", "Keep the build green", "level", "MUST", "phases", "GENERAL", "role", "ALL",
-                "kindCode", "QUALITY", "sortOrder", "10", "body", "Fix a broken build before anything else.");
+    /** What the owner types into the form of a new rule on the page of the set as it is now; the key of the form is not in it. */
+    private MultiValueMap<String, String> newRule(String setCode) {
+        return Form.of("action", "ADD", "expectedDraftRev", Long.toString(seeds.shownDraftRev(setCode)),
+                "title", "Keep the build green", "level", "MUST", "phases", "GENERAL", "role", "ALL", "kindCode", "QUALITY",
+                "sortOrder", "10", "body", "Fix a broken build before anything else.");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10077")
@@ -210,7 +212,7 @@ class WorkRulesWebTest {
         Browser owner = Browser.signedIn(mvc);
         String rules = "/projects/" + p.project() + "/rules";
         String csrf = owner.csrfOf(rules);
-        MultiValueMap<String, String> form = newRule();
+        MultiValueMap<String, String> form = newRule(p.code());
         form.add("operationKey", UUID.randomUUID().toString());
 
         owner.perform(owner.form(rules + "/drafts", form, csrf)).andExpect(redirectedUrl(rules + "?tab=rules"));
@@ -229,7 +231,7 @@ class WorkRulesWebTest {
         Browser owner = Browser.signedIn(mvc);
         String rules = "/projects/" + p.project() + "/rules";
 
-        String refused = owner.perform(owner.form(rules + "/drafts", newRule(), owner.csrfOf(rules)))
+        String refused = owner.perform(owner.form(rules + "/drafts", newRule(p.code()), owner.csrfOf(rules)))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
 
         assertThat(workRulesRead.draftsOfSet(p.code())).isEmpty();
@@ -285,8 +287,8 @@ class WorkRulesWebTest {
                 Long.toString(workRulesRead.findSet(p.code()).draftRev()));
 
         owner.perform(owner.form(rules + "/revert", form, csrf)).andExpect(redirectedUrl(rules + "?tab=publish"));
-        workRuleDrafts.saveDraftAsOwner(p.code(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"),
-                "ALL", "QUALITY", null, null, null, 20, "Written since", "The body of the rule."), TestOwners.OWNER);
+        seeds.stageDraft(p.code(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"),
+                "ALL", "QUALITY", null, null, null, 20, "Written since", "The body of the rule."));
         owner.perform(owner.form(rules + "/revert", form, csrf)).andExpect(status().isConflict());
 
         assertThat(workRulesRead.draftsOfSet(p.code())).extracting(DraftItemView::title)
@@ -294,8 +296,8 @@ class WorkRulesWebTest {
     }
 
     private void publishRule(String setCode) {
-        workRuleDrafts.saveDraftAsOwner(setCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"),
-                "ALL", "QUALITY", null, null, null, 10, "Published rule", "The body of the rule."), TestOwners.OWNER);
+        seeds.stageDraft(setCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"),
+                "ALL", "QUALITY", null, null, null, 10, "Published rule", "The body of the rule."));
         workRulePublish.publishAsOwner(setCode, "Publish the rule of this set", null, TestOwners.OWNER);
     }
 
@@ -376,6 +378,7 @@ class WorkRulesWebTest {
         // Add draft & publish on /rule-sets/{code} (non-global needs no re-auth)
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
                 "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
                 "title", "No secrets in repo", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "SECURITY", "sortOrder", "10", "body", "Never commit credentials."), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=rules"));
@@ -453,6 +456,7 @@ class WorkRulesWebTest {
         // Stage a draft on global set and try publishing WITHOUT re-auth (proof was single-use!) -> 403 REAUTH_REQUIRED
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
                 "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
                 "title", "Global check rule", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "SECURITY", "sortOrder", "30", "body", "Applies to every project."), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=rules"));
@@ -505,9 +509,9 @@ class WorkRulesWebTest {
         String taskId = seeds.task(p, "Owner completion CHECK test");
         projects.setVerificationRequired(p.project(), true, TestOwners.OWNER);
         RuleSetView projectSet = workRulesRead.findProjectSet(p.project());
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
                 List.of("BEFORE_COMPLETE"), "ALL", "QUALITY", null, null, null, 10, "Verify check gate",
-                "Every completion must pass this rule."), TestOwners.OWNER);
+                "Every completion must pass this rule."));
         workRulePublish.publishAsOwner(projectSet.setCode(), "Publish CHECK rule for AC8", null, TestOwners.OWNER);
         long ver2 = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", p.project())
                 .query(Long.class).single();
@@ -581,18 +585,16 @@ class WorkRulesWebTest {
                 new RuleProposeCommand(UUID.randomUUID().toString(), p.project(), projectSet.setCode(), "CHANGE",
                         rule1Id, "Stale update title", "Stale update body", "MUST", List.of("GENERAL"), "ALL",
                         "PROCESS", null, null, null, "Proposing edit against v1"));
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(rule1Id, WorkRuleDraftAction.CHANGE,
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(rule1Id, WorkRuleDraftAction.CHANGE,
                 "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Delegated initial rule v2",
-                "Body v2"), TestOwners.OWNER);
+                "Body v2"));
         workRulePublish.publishAsOwner(projectSet.setCode(), "Owner update creating rev 2", null, TestOwners.OWNER);
 
         // Also stage 2 pending drafts before revert so confirm text displays exact count "2"
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
-                List.of("GENERAL"), "ALL", "DOCS", null, null, null, 20, "Pending draft A", "Body A"),
-                TestOwners.OWNER);
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
-                List.of("GENERAL"), "ALL", "DOCS", null, null, null, 30, "Pending draft B", "Body B"),
-                TestOwners.OWNER);
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                List.of("GENERAL"), "ALL", "DOCS", null, null, null, 20, "Pending draft A", "Body A"));
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                List.of("GENERAL"), "ALL", "DOCS", null, null, null, 30, "Pending draft B", "Body B"));
 
         // Also create an external shared rule + proposal overriding it to verify "Owner decision" badge
         Browser owner = Browser.signedIn(mvc);
@@ -600,9 +602,8 @@ class WorkRulesWebTest {
         String extCode = "EXT" + SEQ.incrementAndGet();
         owner.perform(owner.form("/rule-sets", Form.of("code", extCode, "name", "External Set"), csrf))
                 .andExpect(redirectedUrl("/rule-sets"));
-        workRuleDrafts.saveDraftAsOwner(extCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "External base rule", "Ext body"),
-                TestOwners.OWNER);
+        seeds.stageDraft(extCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "External base rule", "Ext body"));
         workRulePublish.publishAsOwner(extCode, "Publish external base rule", null, TestOwners.OWNER);
         owner.perform(owner.form("/projects/" + p.project() + "/rules/sets/link", Form.of("setCode", extCode,
                 "operationKey", UUID.randomUUID().toString()), csrf))
@@ -644,18 +645,16 @@ class WorkRulesWebTest {
 
         // Populate real rows across all work-rules tabs and shared rule sets so adaptive tables are tested with data
         RuleSetView projectSet = workRulesRead.findProjectSet(p.project());
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
                 List.of("BEFORE_COMPLETE"), "ALL", "QUALITY", null, null, null, 10,
                 "Verify adaptive table layout under populated rows",
-                "Long rule body confirming responsive layout does not trigger horizontal table overflow."),
-                TestOwners.OWNER);
+                "Long rule body confirming responsive layout does not trigger horizontal table overflow."));
         workRulePublish.publishAsOwner(projectSet.setCode(), "Publish initial rules for viewport test", null,
                 TestOwners.OWNER);
         // Stage an unpublished draft so publish preview tab renders both draft table and affected-projects table
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
                 List.of("GENERAL"), "AUTHOR", "DOCS", null, null, null, 20,
-                "Staged draft for publish preview table", "Staged body text for responsive check."),
-                TestOwners.OWNER);
+                "Staged draft for publish preview table", "Staged body text for responsive check."));
         // Record author acknowledgement + linked issue violation + decided proposal
         RulesSnapshot snap = workRulesRead.readRules(p.project(), null, null, true, null, "json", "en", null);
         workRuleWrites.ack(Seeds.AUTHOR, new RulesAckCommand(UUID.randomUUID().toString(), p.project(),
@@ -674,9 +673,9 @@ class WorkRulesWebTest {
         // Create and publish a shared rule set so /rule-sets and /rule-sets/{code}?tab=revisions have populated tables
         String sharedCode = "VPSET" + SEQ.incrementAndGet();
         workRuleSets.addSharedSet(sharedCode, "Shared Viewport Rule Set", TestOwners.OWNER);
-        workRuleDrafts.saveDraftAsOwner(sharedCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+        seeds.stageDraft(sharedCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
                 List.of("GENERAL"), "ALL", "SECURITY", null, null, null, 10,
-                "Shared viewport security rule", "Shared body confirming zero table overflow."), TestOwners.OWNER);
+                "Shared viewport security rule", "Shared body confirming zero table overflow."));
         workRulePublish.publishAsOwner(sharedCode, "Publish shared viewport set", null, TestOwners.OWNER);
         workRuleSets.linkSharedSet(p.project(), sharedCode, null, TestOwners.OWNER);
 

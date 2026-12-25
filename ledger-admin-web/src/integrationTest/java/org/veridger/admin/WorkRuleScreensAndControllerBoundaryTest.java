@@ -52,6 +52,7 @@ class WorkRuleScreensAndControllerBoundaryTest {
         // Save then delete a project draft
         owner.perform(owner.form(projectUrl + "/drafts", Form.of(
                 "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())),
                 "title", "Temporary Rule", "level", "SHOULD", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "PROCESS", "sortOrder", "10", "body", "Temporary body"), csrf))
                 .andExpect(status().is3xxRedirection())
@@ -59,7 +60,8 @@ class WorkRuleScreensAndControllerBoundaryTest {
 
         String draftId = workRulesRead.draftsOfSet(p.code()).getFirst().ruleId();
         csrf = owner.csrfOf(projectUrl);
-        owner.perform(owner.form(projectUrl + "/drafts/delete", Form.of("ruleId", draftId), csrf))
+        owner.perform(owner.form(projectUrl + "/drafts/delete", Form.of("ruleId", draftId,
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code()))), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl(projectUrl + "?tab=rules"))
                 .andExpect(flash().attribute("flashKey", "rules.flash.draftDeleted"));
@@ -130,6 +132,7 @@ class WorkRuleScreensAndControllerBoundaryTest {
         csrf = owner.csrfOf("/rule-sets/" + code);
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
                 "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
                 "title", "Shared Draft 1", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "PROCESS", "sortOrder", "10", "body", "Shared body 1"), csrf))
                 .andExpect(status().is3xxRedirection())
@@ -137,7 +140,8 @@ class WorkRuleScreensAndControllerBoundaryTest {
 
         String draftId = workRulesRead.draftsOfSet(code).getFirst().ruleId();
         csrf = owner.csrfOf("/rule-sets/" + code);
-        owner.perform(owner.form("/rule-sets/" + code + "/drafts/delete", Form.of("ruleId", draftId), csrf))
+        owner.perform(owner.form("/rule-sets/" + code + "/drafts/delete", Form.of("ruleId", draftId,
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code))), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=rules"))
                 .andExpect(flash().attribute("flashKey", "rules.flash.draftDeleted"));
@@ -147,11 +151,13 @@ class WorkRuleScreensAndControllerBoundaryTest {
         csrf = owner.csrfOf("/rule-sets/" + code);
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
                 "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
                 "title", "Published Shared Rule", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "PROCESS", "sortOrder", "10", "body", "Published body"), csrf))
                 .andExpect(status().is3xxRedirection());
         csrf = owner.csrfOf("/rule-sets/" + code + "?tab=publish");
         owner.perform(owner.form("/rule-sets/" + code + "/publish", Form.of(
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
                 "reason", "Publish shared set revision 1"), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=revisions"));

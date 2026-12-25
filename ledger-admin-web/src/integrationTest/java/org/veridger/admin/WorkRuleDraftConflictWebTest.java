@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.workrule.WorkRuleModels.DraftInput;
+import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRulePublishService;
+import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.workrule.WorkRuleSetService;
+import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.testing.TestOwners;
+
+/**
+ * The rule pages of a project and of a shared set send the state of the drafts that they showed, and a refused form keeps the
+ * one it sent, so that sending it again does not replace what somebody else staged.
+ */
+@VeridgerKind("INT")
+@AdminTest
+class WorkRuleDraftConflictWebTest {
+
+    private static final AtomicInteger SEQ = new AtomicInteger();
+    private static final Pattern SHOWN_REV = Pattern.compile("name=\"expectedDraftRev\" value=\"([^\"]*)\"");
+    private static final String REASON = "Publish the rule of this set";
+
+    @Autowired
+    private MockMvc mvc;
+    @Autowired
+    private Seeds seeds;
+    @Autowired
+    private WorkRuleReadService read;
+    @Autowired
+    private WorkRulePublishService publish;
+    @Autowired
+    private WorkRuleSetService sets;
+
+    /** The page that the rules of a set are edited on. */
+    enum Kind {
+        PROJECT, SHARED
+    }
+
+    /** A set with one published rule, and the address of its page. */
+    private record RuleSet(String projectId, String code, String page, String ruleId) {
+    }
+
+    private RuleSet ruleSet(Kind kind) {
+        Seeded project = seeds.project();
+        String code = project.code();
+        String page = "/projects/" + project.project() + "/rules";
+        if (kind == Kind.SHARED) {
+            code = "CFL" + SEQ.incrementAndGet();
+            page = "/rule-sets/" + code;
+            sets.addSharedSet(code, "Shared rules", TestOwners.OWNER);
+            sets.linkSharedSet(project.project(), code, 10, TestOwners.OWNER);
+        }
+        String ruleId = seeds.stageDraft(code, draft(null, WorkRuleDraftAction.ADD, "Published")).ruleId();
+        publish.publishAsOwner(code, REASON, null, TestOwners.OWNER);
+        return new RuleSet(project.project(), code, page, ruleId);
+    }
+
+    private static DraftInput draft(@Nullable String ruleId, WorkRuleDraftAction action, String title) {
+        return new DraftInput(ruleId, action, "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, title,
+                "The body of the rule.");
+    }
+
+    private static MultiValueMap<String, String> changeForm(RuleSet set, String title) {
+        return Form.of("action", "CHANGE", "operationKey", UUID.randomUUID().toString(), "ruleId", set.ruleId(),
+                "title", title, "level", "MUST", "phases", "GENERAL", "role", "ALL", "kindCode", "PROCESS",
+                "sortOrder", "10", "body", "The body of the rule.");
+    }
+
+    private static MultiValueMap<String, String> with(MultiValueMap<String, String> form, String name, String value) {
+        MultiValueMap<String, String> sent = new LinkedMultiValueMap<>(form);
+        sent.set(name, value);
+        return sent;
+    }
+
+    private static List<String> shownRevs(String html) {
+        return SHOWN_REV.matcher(html).results().map(found -> found.group(1)).distinct().toList();
+    }
+
+    private static String page(Browser owner, String address) throws Exception {
+        return owner.perform(owner.get(address)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private List<String> draftTitles(RuleSet set) {
+        return read.draftsOfSet(set.code()).stream().map(DraftItemView::title).toList();
+    }
+
+    /** Sends a form of the page that was open before "Staged since" was staged, and the one that came back once more. */
+    private void assertRefusedTwice(Browser owner, RuleSet set, String address, MultiValueMap<String, String> form,
+            String shown) throws Exception {
+        String csrf = owner.csrfOf(set.page());
+        String refused = owner.perform(owner.form(address, with(form, "expectedDraftRev", shown), csrf))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+
+        assertThat(shownRevs(refused)).as("what the forms that came back send").containsExactly(shown);
+        assertThat(refused).contains("The drafts of this set changed after this page was opened")
+                .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(set.page())
+                        + "\\?tab=rules\" data-spa-bypass=\"true\">Load latest</a>");
+        owner.perform(owner.form(address, with(with(form, "expectedDraftRev", shownRevs(refused).getFirst()), "operationKey",
+                UUID.randomUUID().toString()), csrf)).andExpect(status().isConflict());
+        assertThat(draftTitles(set)).containsExactly("Staged since");
+
+        owner.perform(owner.form(address, form, csrf)).andExpect(status().isBadRequest());
+        assertThat(draftTitles(set)).as("after the form without the state it showed").containsExactly("Staged since");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    @DisplayName("An edit from a page that does not show the draft staged since is refused with 409, comes back with the state it sent and is refused again; without that state it is refused with 400, and the page loaded anew saves it")
+    void aSaveFromAnOldPageIsRefused(Kind kind) throws Exception {
+        RuleSet set = ruleSet(kind);
+        Browser owner = Browser.signedIn(mvc);
+        String shown = shownRevs(page(owner, set.page())).getFirst();
+        seeds.stageDraft(set.code(), draft(set.ruleId(), WorkRuleDraftAction.CHANGE, "Staged since"));
+        String address = set.page() + "/drafts";
+        MultiValueMap<String, String> form = changeForm(set, "From the old page");
+
+        assertRefusedTwice(owner, set, address, form, shown);
+
+        List<String> now = shownRevs(page(owner, set.page()));
+        assertThat(now).hasSize(1).doesNotContain(shown);
+        owner.perform(owner.form(address, with(form, "expectedDraftRev", now.getFirst()), owner.csrfOf(set.page())))
+                .andExpect(redirectedUrl(set.page() + "?tab=rules"));
+        assertThat(draftTitles(set)).containsExactly("From the old page");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    @DisplayName("A discard from a page that shows an earlier text of the draft is refused with 409, comes back with the state it sent and is refused again; without that state it is refused with 400, and the page loaded anew discards the draft")
+    void aDiscardFromAnOldPageIsRefused(Kind kind) throws Exception {
+        RuleSet set = ruleSet(kind);
+        seeds.stageDraft(set.code(), draft(set.ruleId(), WorkRuleDraftAction.CHANGE, "Shown on the page"));
+        Browser owner = Browser.signedIn(mvc);
+        String shown = shownRevs(page(owner, set.page())).getFirst();
+        seeds.stageDraft(set.code(), draft(set.ruleId(), WorkRuleDraftAction.CHANGE, "Staged since"));
+        String address = set.page() + "/drafts/delete";
+        MultiValueMap<String, String> form = Form.of("ruleId", set.ruleId());
+
+        assertRefusedTwice(owner, set, address, form, shown);
+
+        String now = shownRevs(page(owner, set.page())).getFirst();
+        owner.perform(owner.form(address, with(form, "expectedDraftRev", now), owner.csrfOf(set.page())))
+                .andExpect(redirectedUrl(set.page() + "?tab=rules"));
+        assertThat(draftTitles(set)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    @DisplayName("A publication that does not say which drafts its page showed is refused with 400 and publishes nothing")
+    void aPublicationWithoutTheShownDraftsIsRefused(Kind kind) throws Exception {
+        RuleSet set = ruleSet(kind);
+        seeds.stageDraft(set.code(), draft(set.ruleId(), WorkRuleDraftAction.CHANGE, "Not seen"));
+        Browser owner = Browser.signedIn(mvc);
+
+        owner.perform(owner.form(set.page() + "/publish", Form.of("reason", REASON), owner.csrfOf(set.page())))
+                .andExpect(status().isBadRequest());
+
+        assertThat(draftTitles(set)).containsExactly("Not seen");
+        assertThat(read.findSet(set.code()).latestRevNo()).isEqualTo(1L);
+    }
+}

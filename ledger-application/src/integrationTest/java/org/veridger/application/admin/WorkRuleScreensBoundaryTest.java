@@ -23,7 +23,6 @@ import org.veridger.application.admin.WorkRuleScreens.RuleFilter;
 import org.veridger.application.admin.WorkRuleScreens.RuleGroup;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.WorkRuleContext;
-import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
 import org.veridger.application.workrule.WorkRuleModels.LinkedSetView;
@@ -75,7 +74,6 @@ class WorkRuleScreensBoundaryTest {
     void projectRulesPageFilteringOverridesReorderAndDecisions(Scenario s) {
         WorkRuleScreens screens = s.bean(WorkRuleScreens.class);
         WorkRuleSetService sets = s.bean(WorkRuleSetService.class);
-        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
         WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
         WorkRuleReadService read = s.bean(WorkRuleReadService.class);
         WorkRuleWriteService writes = s.bean(WorkRuleWriteService.class);
@@ -87,7 +85,7 @@ class WorkRuleScreensBoundaryTest {
 
         // DraftForm.toInput() with null phases normalizes to empty list
         DraftForm nullPhasesForm = new DraftForm(null, "ADD", "MUST", null, "ALL", "PROCESS", null, null, null, 10,
-                "T", "B", Scenario.uuid());
+                "T", "B", Scenario.uuid(), 0L);
         assertThat(nullPhasesForm.toInput().phases()).isEmpty();
 
         // Create active linked sets (setA, setB), an unlinked active set, a global set, and a retired set
@@ -104,14 +102,14 @@ class WorkRuleScreensBoundaryTest {
         sets.retireSharedSet(setRet, TestOwners.OWNER);
         sets.setAllProjects(setGlobal, true, "make global for screen test", TestOwners.OWNER);
         try {
-            DraftItemView sharedA1 = drafts.saveDraftAsOwner(setA, new DraftInput(null, WorkRuleDraftAction.ADD,
+            DraftItemView sharedA1 = s.stageDraft(setA, new DraftInput(null, WorkRuleDraftAction.ADD,
                     "MUST", List.of("BEFORE_COMPLETE"), "AUTHOR", "SECURITY", null, null, null, 10,
-                    "Shared Security Rule", "Shared security body"), TestOwners.OWNER);
+                    "Shared Security Rule", "Shared security body"));
             publish.publishAsOwner(setA, PUBLISH_REASON, null, TestOwners.OWNER);
 
-            drafts.saveDraftAsOwner(setB, new DraftInput(null, WorkRuleDraftAction.ADD,
+            s.stageDraft(setB, new DraftInput(null, WorkRuleDraftAction.ADD,
                     "SHOULD", List.of("GENERAL"), "REVIEWER", "QUALITY", null, null, null, 10,
-                    "Shared Quality Rule", "Shared quality body"), TestOwners.OWNER);
+                    "Shared Quality Rule", "Shared quality body"));
             publish.publishAsOwner(setB, PUBLISH_REASON, null, TestOwners.OWNER);
 
             CapturingFailure fail = new CapturingFailure();
@@ -126,19 +124,19 @@ class WorkRuleScreensBoundaryTest {
 
             // Project rules: one overriding sharedA1 + one plain; also create & delete a draft through screens
             DraftForm tempDraft = new DraftForm(null, "ADD", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS", null, null,
-                    null, 50, "Temp Draft", "Temp body", Scenario.uuid());
+                    null, 50, "Temp Draft", "Temp body", Scenario.uuid(), s.shownDraftRev(s.code()));
             screens.saveProjectDraft(s.projectId(), tempDraft, TestOwners.OWNER, fail);
             String tempId = read.draftsOfSet(s.code()).getFirst().ruleId();
-            screens.deleteProjectDraft(s.projectId(), tempId, TestOwners.OWNER, fail);
+            screens.deleteProjectDraft(s.projectId(), tempId, s.shownDraftRev(s.code()), TestOwners.OWNER, fail);
             assertThat(read.draftsOfSet(s.code())).isEmpty();
 
-            drafts.saveDraftAsOwner(s.code(), new DraftInput(null, WorkRuleDraftAction.ADD,
+            s.stageDraft(s.code(), new DraftInput(null, WorkRuleDraftAction.ADD,
                     "MUST", List.of("BEFORE_COMPLETE"), "AUTHOR", "SECURITY", null, null, sharedA1.ruleId(), 10,
-                    "Project Override", "Overrides sharedA1"), TestOwners.OWNER);
+                    "Project Override", "Overrides sharedA1"));
             publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
-            drafts.saveDraftAsOwner(s.code(), new DraftInput(null, WorkRuleDraftAction.ADD,
+            s.stageDraft(s.code(), new DraftInput(null, WorkRuleDraftAction.ADD,
                     "SHOULD", List.of("BEFORE_RELEASE"), "ALL", "DOCS", null, null, null, 20,
-                    "Docs rule", "Update docs"), TestOwners.OWNER);
+                    "Docs rule", "Update docs"));
             publish.publishAsOwner(s.code(), "second publish for rev diff", null, TestOwners.OWNER);
 
             // Tab normalization: null, blank, unknown -> "rules"; uppercase valid -> lowercase
@@ -225,9 +223,9 @@ class WorkRuleScreensBoundaryTest {
     }
 
     /** A new form that adds a rule, as the page of the shared set issues it. */
-    private static DraftForm sharedRule() {
+    private static DraftForm sharedRule(long shownDraftRev) {
         return new DraftForm(null, "ADD", "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Shared Rule 1",
-                "Shared Body 1", Scenario.uuid());
+                "Shared Body 1", Scenario.uuid(), shownDraftRev);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8862")
@@ -266,26 +264,27 @@ class WorkRuleScreensBoundaryTest {
 
         // Save invalid draft -> triggers failure callback populating draftForm on sharedSetDetailPage
         DraftForm badDraft = new DraftForm(null, "ADD", "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null,
-                10, "   ", "Body", Scenario.uuid());
+                10, "   ", "Body", Scenario.uuid(), s.shownDraftRev(sharedCode));
         assertThatThrownBy(() -> screens.saveSharedDraft(sharedCode, badDraft, TestOwners.OWNER, fail))
                 .satisfies(refusal("title", ValidationReason.REQUIRED));
         PageModel failedDraftPage = fail.render();
         assertThat(failedDraftPage.attributes().get("draftForm")).isSameAs(badDraft);
 
         // Save, delete, re-save, publish, then revert shared draft
-        screens.saveSharedDraft(sharedCode, sharedRule(), TestOwners.OWNER, fail);
+        screens.saveSharedDraft(sharedCode, sharedRule(s.shownDraftRev(sharedCode)), TestOwners.OWNER, fail);
         String addedId = read.draftsOfSet(sharedCode).getFirst().ruleId();
-        screens.deleteSharedDraft(sharedCode, addedId, TestOwners.OWNER, fail);
+        screens.deleteSharedDraft(sharedCode, addedId, s.shownDraftRev(sharedCode), TestOwners.OWNER, fail);
         assertThat(read.draftsOfSet(sharedCode)).isEmpty();
 
-        screens.saveSharedDraft(sharedCode, sharedRule(), TestOwners.OWNER, fail);
-        screens.publishSharedSet(sharedCode, null, PUBLISH_REASON, TestOwners.OWNER, fail, () -> {
+        screens.saveSharedDraft(sharedCode, sharedRule(s.shownDraftRev(sharedCode)), TestOwners.OWNER, fail);
+        screens.publishSharedSet(sharedCode, s.shownDraftRev(sharedCode), PUBLISH_REASON, TestOwners.OWNER, fail, () -> {
             throw new AssertionError("a set that not every project has needs no new sign-in");
         });
         RevertResult reverted = screens.revertSharedDrafts(sharedCode, 1L,
                 read.findSet(sharedCode).draftRev(), TestOwners.OWNER, fail);
         assertThat(reverted.createdDrafts()).isEqualTo(1);
-        screens.deleteSharedDraft(sharedCode, read.draftsOfSet(sharedCode).getFirst().ruleId(), TestOwners.OWNER, fail);
+        screens.deleteSharedDraft(sharedCode, read.draftsOfSet(sharedCode).getFirst().ruleId(),
+                s.shownDraftRev(sharedCode), TestOwners.OWNER, fail);
 
         // Link, propose, accept the proposal, leave another one pending, unlink, retire, then verify the retired views
         screens.linkSetToProject(s.projectId(), sharedCode, 10, Scenario.uuid(), TestOwners.OWNER, fail);

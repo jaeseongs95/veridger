@@ -95,8 +95,9 @@ public class WorkRulePublishService {
     }
 
     /**
-     * Owner publish for a {@code PROJECT} or {@code SHARED} set. Pass {@code expectedDraftRev} from the admin web
-     * preview ({@code VERSION_CONFLICT} on mismatch) or {@code null} from {@code ledger-cli rules-publish}.
+     * Owner publish for a {@code PROJECT} or {@code SHARED} set. The admin web always passes the {@code expectedDraftRev} of the
+     * preview that it showed ({@code VERSION_CONFLICT} on mismatch); {@code ledger-cli rules-publish} shows none and passes
+     * {@code null}.
      */
     public PublishResult publishAsOwner(String rawSetCode, @Nullable String rawReason, @Nullable Long expectedDraftRev,
             OwnerIdentity actor) {

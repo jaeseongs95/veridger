@@ -2756,17 +2756,16 @@ class ResponsiveViewportMatrixScriptTest {
 
         // Seed 15.4.0 Work rules: published rule, staged draft, ACK, issue violation, decided proposal, shared rule set
         RuleSetView projectSet = workRulesRead.findProjectSet(project.project());
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
                 List.of("BEFORE_COMPLETE"), "ALL", "QUALITY", null, null, null, 10,
                 "Enforce responsive adaptive tables on every screen",
-                "Every non-matrix table must adapt cleanly across compact, medium, and desktop viewports."),
-                TestOwners.OWNER);
+                "Every non-matrix table must adapt cleanly across compact, medium, and desktop viewports."));
         workRulePublish.publishAsOwner(projectSet.setCode(), "Initial viewport matrix rule publish", null,
                 TestOwners.OWNER);
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
                 List.of("GENERAL"), "AUTHOR", "DOCS", null, null, null, 20,
                 "Keep staged draft publish preview table compact",
-                "Staged draft row ensuring publish preview table renders with real data."), TestOwners.OWNER);
+                "Staged draft row ensuring publish preview table renders with real data."));
         RulesSnapshot ruleSnap = workRulesRead.readRules(project.project(), null, null, true, null, "json", "en", null);
         workRuleWrites.ack(Seeds.AUTHOR, new RulesAckCommand(UUID.randomUUID().toString(), project.project(),
                 ruleSnap.rulesRev(), ruleSnap.rulesSha256()));
@@ -2783,10 +2782,10 @@ class ResponsiveViewportMatrixScriptTest {
                 TestOwners.OWNER);
         String sharedRuleSetCode = "SHVP" + project.code().replaceAll("[^A-Z0-9]", "");
         workRuleSets.addSharedSet(sharedRuleSetCode, "Shared Viewport Standards", TestOwners.OWNER);
-        workRuleDrafts.saveDraftAsOwner(sharedRuleSetCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+        seeds.stageDraft(sharedRuleSetCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
                 List.of("GENERAL"), "ALL", "SECURITY", null, null, null, 10,
                 "Shared security rule for responsive matrix",
-                "Shared set rule body verifying /rule-sets and revisions tables."), TestOwners.OWNER);
+                "Shared set rule body verifying /rule-sets and revisions tables."));
         workRulePublish.publishAsOwner(sharedRuleSetCode, "Publish shared viewport standards", null, TestOwners.OWNER);
         workRuleSets.linkSharedSet(project.project(), sharedRuleSetCode, null, TestOwners.OWNER);
 

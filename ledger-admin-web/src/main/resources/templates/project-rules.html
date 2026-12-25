@@ -8,6 +8,7 @@
 <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
 <!--/*@thymesVar id="draftCount" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="draftForm" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
+<!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="drafts" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.DraftItemView>"*/-->
 <!--/*@thymesVar id="filter" type="org.veridger.application.admin.WorkRuleScreens.RuleFilter"*/-->
 <!--/*@thymesVar id="fromRev" type="java.lang.Long"*/-->
@@ -79,6 +80,9 @@
 
   <!-- TAB 1: Effective Rules, Drafts, Shared Set Links -->
   <th:block th:if="${activeTab == 'rules'}">
+    <th:block th:if="${formErrorCode == 'VERSION_CONFLICT'}">
+      <th:block th:replace="~{rule-fragments :: draftConflict(reloadHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
+    </th:block>
     <th:block th:replace="~{rule-fragments :: ruleFilterForm(actionUrl=@{/projects/{id}/rules(id=${project.id()})}, ruleFilter=${filter}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds}, resetUrl=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
 
     <section class="card">
@@ -122,7 +126,7 @@
               <code th:text="${r.overridesRuleId()}">OTHER-1</code>
             </p>
             <th:block th:if="${grp.projectOwned()}">
-              <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, changeKey=${changeDraftKeys[r.ruleId()]}, retireKey=${retireDraftKeys[r.ruleId()]}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+              <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, draftRev=${draftRev}, changeKey=${changeDraftKeys[r.ruleId()]}, retireKey=${retireDraftKeys[r.ruleId()]}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
             </th:block>
             <p th:unless="${grp.projectOwned()}" class="hint">
               <span th:text="#{rules.set.editInSharedHint}">Edit in shared set:</span>
@@ -133,8 +137,8 @@
       </div>
     </section>
 
-    <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, addKey=${addDraftKey}, draft=${draftForm}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
-    <th:block th:replace="~{rule-fragments :: draftsCard(drafts=${drafts}, deleteAction=@{/projects/{id}/rules/drafts/delete(id=${project.id()})}, publishTabHref=@{/projects/{id}/rules(id=${project.id()},tab='publish')})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, addKey=${addDraftKey}, draftRev=${draftRev}, draft=${draftForm}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: draftsCard(drafts=${drafts}, draftRev=${draftRev}, deleteAction=@{/projects/{id}/rules/drafts/delete(id=${project.id()})}, publishTabHref=@{/projects/{id}/rules(id=${project.id()},tab='publish')})}"></th:block>
 
     <section class="card">
       <h2 th:text="#{rules.linkedSets.title}">Linked shared rule sets</h2>
