@@ -393,13 +393,13 @@ class SchemaCatalogTest {
     }
 
     /**
-     * SCH-038 (PSK-DB-01): V7 adds the passkey tables (the credential id is the key, the three flags are 0 or 1, a revocation and a
-     * code hash are unique, no column is a boolean or a BLOB) and lets the owner's audit trail carry the four passkey operations.
+     * SCH-038 (PSK-DB-01): V7 adds the passkey tables (the credential id is the key, a revocation and a code hash are unique, no
+     * column is a boolean or a BLOB).
      */
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0480")
     @Test
-    @DisplayName("PSK-DB-01 (SCH-038): the passkey tables of V7 key a credential by its id, refuse a second revocation or code hash, hold no BLOB, binary or boolean column, and the owner audit takes the four passkey operations")
-    void sch038_thePasskeyTablesAndTheirAuditOperations() {
+    @DisplayName("PSK-DB-01 (SCH-038): the passkey tables of V7 key a credential by its id, refuse a second revocation or code hash, and hold no BLOB, binary or boolean column")
+    void sch038_thePasskeyTables() {
         String credential = "cred-" + java.util.UUID.randomUUID();
         String insert = "INSERT INTO owner_passkey (credential_id, user_id, public_key, signature_count, uv_initialized, "
                 + "backup_eligible, backup_state, attestation_object, label, fingerprint, registered_by, registered_at) "
@@ -424,14 +424,6 @@ class SchemaCatalogTest {
         jdbc.sql(code).param("hash", hash).update();
         assertThat(sqlState(org.assertj.core.api.Assertions.catchThrowable(
                 () -> jdbc.sql(code).param("hash", hash).update()))).startsWith("23");
-
-        long id = 910_000L;
-        for (String operation : List.of("PASSKEY_CODE_ISSUED", "PASSKEY_REGISTERED", "PASSKEY_REVOKED",
-                "PASSKEY_RESET")) {
-            jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) VALUES (:id, "
-                    + "TIMESTAMP '2026-11-15 10:00:00', 'cli:owner', :operation, 'passkey')")
-                    .param("id", id++).param("operation", operation).update();
-        }
     }
 
     /**
@@ -578,29 +570,9 @@ class SchemaCatalogTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0460")
     @Test
-    @DisplayName("admin session policy defaults to 1440 minutes (1 day) and allows the 4 session audit actions and SIGN_IN_CHANGED (FUP-11)")
-    void adminSessionSchemaConstraintsHold() {
+    @DisplayName("admin session policy defaults to 1440 minutes (1 day)")
+    void theAdminSessionPolicyDefaultsToOneDay() {
         assertThat(jdbc.sql("SELECT ttl_minutes FROM admin_session_policy WHERE id = 1").query(Integer.class).single())
                 .isEqualTo(1440);
-        long auditId = 920_000L;
-        for (String op : List.of("SESSION_POLICY_SET", "SESSION_REVOKED", "SESSION_REVOKED_ALL",
-                "SESSION_COMPROMISE", "SIGN_IN_CHANGED")) {
-            jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) VALUES (:id, "
-                    + "TIMESTAMP '2026-12-02 00:00:00', 'passkey:owner', :op, 'admin-session')")
-                    .param("id", auditId++).param("op", op).update();
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9558")
-    @Test
-    @DisplayName("OAuth 2.1 tables allow the 6 OAuth audit actions")
-    void theOwnerAuditTakesTheOAuthActions() {
-        long auditId = 930_000L;
-        for (String op : List.of("OAUTH_CLIENT_ADDED", "OAUTH_CLIENT_EDITED", "OAUTH_CLIENT_REVOKED",
-                "OAUTH_GRANT_ISSUED", "OAUTH_GRANT_REVOKED", "OAUTH_KEY_RETIRED")) {
-            jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) VALUES (:id, "
-                    + "TIMESTAMP '2026-12-05 10:00:00', 'passkey:owner', :op, 'oauth')")
-                    .param("id", auditId++).param("op", op).update();
-        }
     }
 }

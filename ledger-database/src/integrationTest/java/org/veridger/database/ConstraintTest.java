@@ -8,7 +8,10 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.groups.Tuple.tuple;
 
 import java.sql.SQLException;
+import java.sql.Types;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,6 +25,7 @@ import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
+import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
@@ -46,7 +50,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-/** REPO-021, REPO-022: normalized link keys, unique keys, checks and foreign keys. */
+/** REPO-021, REPO-022: normalized link keys, unique keys and foreign keys, those of decision records and of archived links included. */
 @VeridgerKind("INT")
 @DatabaseTest
 class ConstraintTest {
@@ -235,5 +239,98 @@ class ConstraintTest {
         assertThat(thrown).isInstanceOf(DataIntegrityViolationException.class);
         assertThat(((SQLException) NestedExceptionUtils.getMostSpecificCause(thrown)).getSQLState())
                 .startsWith("23");
+    }
+
+    /** The statement is refused by the key {@code constraint} of the table and by nothing else. */
+    private static void assertRefusedBy(String constraint, Supplier<Integer> insert) {
+        assertThatThrownBy(insert::get).as(constraint).isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("\"" + constraint + "\"");
+    }
+
+    private int insertRecord(Project project, String id, long number, @Nullable String supersededBy) {
+        return insertRecord(project.id().value(), id, number, supersededBy);
+    }
+
+    private int insertRecord(String project, String id, long number, @Nullable String supersededBy) {
+        return jdbc.sql("INSERT INTO adr (id, project_id, adr_no, title, status, superseded_by, version, created_at, updated_at, "
+                + "created_by) VALUES (:id, :project, :no, 'a title', 'ACCEPTED', :superseded, 1, :at, :at, 'claude:a')")
+                .param("id", id).param("project", project).param("no", number)
+                .param("superseded", supersededBy, Types.VARCHAR).param("at", UtcTime.toDb(LedgerTestContext.START)).update();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9467")
+    @Test
+    @DisplayName("ADR-02: a decision record has a number of its own in its project, its project exists, and the record that "
+            + "supersedes it is an existing one of the same project")
+    void theKeysOfADecisionRecord() {
+        Project project = seed.project();
+        Project other = seed.project();
+        String code = project.code().value();
+        String ofOther = other.code().value() + "-ADR-0001";
+        assertThat(insertRecord(project, code + "-ADR-0001", 1, null)).isEqualTo(1);
+        assertThat(insertRecord(project, code + "-ADR-0002", 2, code + "-ADR-0001")).isEqualTo(1);
+        assertThat(insertRecord(other, ofOther, 1, null)).as("the same number in another project").isEqualTo(1);
+
+        assertRefusedBy("uq_adr_no", () -> insertRecord(project, code + "-ADR-0003", 1, null));
+        assertRefusedBy("fk_adr_superseded", () -> insertRecord(project, code + "-ADR-0003", 3, ofOther));
+        assertRefusedBy("fk_adr_superseded", () -> insertRecord(project, code + "-ADR-0003", 3, code + "-ADR-0404"));
+        assertRefusedBy("fk_adr_project", () -> insertRecord("nope", "NOPE-ADR-0001", 1, null));
+    }
+
+    private int insertRecordLink(String record, @Nullable String issue, @Nullable String spec, @Nullable String task) {
+        return jdbc.sql("INSERT INTO adr_link (link_key, adr_id, issue_id, spec_id, task_id, created_by) VALUES (:key, :adr, "
+                + ":issue, :spec, :task, 'claude:a')").param("key", record + "|" + issue + "|" + spec + "|" + task)
+                .param("adr", record).param("issue", issue, Types.VARCHAR).param("spec", spec, Types.VARCHAR)
+                .param("task", task, Types.VARCHAR).update();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9468")
+    @Test
+    @DisplayName("ADR-03: the decision record of a link and the issue, specification or task that it names exist")
+    void theEndsOfADecisionRecordLinkExist() {
+        Project project = seed.project();
+        String record = project.code().value() + "-ADR-0001";
+        insertRecord(project, record, 1, null);
+        String issue = seed.issue(project, 1, "linked", LedgerTestContext.START).id().value();
+        String spec = seed.spec(project, 1, "linked", LedgerTestContext.START).id().value();
+        String task = seed.task(project, 1, "linked").id().value();
+        assertThat(insertRecordLink(record, issue, null, null)).isEqualTo(1);
+        assertThat(insertRecordLink(record, null, spec, null)).isEqualTo(1);
+        assertThat(insertRecordLink(record, null, null, task)).isEqualTo(1);
+
+        assertRefusedBy("fk_adr_link_adr", () -> insertRecordLink("NOPE-ADR-0001", issue, null, null));
+        assertRefusedBy("fk_adr_link_issue", () -> insertRecordLink(record, "NOPE-I-0001", null, null));
+        assertRefusedBy("fk_adr_link_spec", () -> insertRecordLink(record, null, "NOPE-S-0001", null));
+        assertRefusedBy("fk_adr_link_task", () -> insertRecordLink(record, null, null, "NOPE-T-0001"));
+    }
+
+    private int insertVersionLink(String project, String criterion, String version, String milestone) {
+        return jdbc.sql("INSERT INTO criterion_version_link (project_id, criterion_id, version_name, milestone_id, source_kind, "
+                + "restored_at, restored_by) VALUES (:project, :criterion, :version, :milestone, 'BACKUP', :at, 'cli:owner')")
+                .param("project", project).param("criterion", criterion).param("version", version)
+                .param("milestone", milestone).param("at", UtcTime.toDb(LedgerTestContext.START)).update();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0431")
+    @Test
+    @DisplayName("CVL-02: the archive of the version links has one row per project, criterion and version name, and its criterion, "
+            + "its project and its milestone, which is one of that project, exist")
+    void theKeysOfAnArchivedVersionLink() {
+        Project project = seed.project();
+        String id = project.id().value();
+        Criterion criterion = seed.criterion(project, project.code().value() + "-V", "1.0", "V");
+        String own = criterion.id().value();
+        String milestone = criterion.milestoneId();
+        Project other = seed.project();
+        String ofOther = seed.criterion(other, other.code().value() + "-V", "1.0", "V").milestoneId();
+        assertThat(insertVersionLink(id, own, "2.0", milestone)).isEqualTo(1);
+        assertThat(insertVersionLink(id, own, "2.0-rc", milestone)).isEqualTo(1);
+
+        assertRefusedBy("pk_criterion_version_link", () -> insertVersionLink(id, own, "2.0", milestone));
+        assertRefusedBy("fk_cvl_criterion", () -> insertVersionLink(id, "NOPE-C", "3.0", milestone));
+        assertRefusedBy("fk_cvl_milestone", () -> insertVersionLink(id, own, "3.0", ofOther));
+        assertRefusedBy("fk_cvl_milestone", () -> insertVersionLink(id, own, "3.0", "nope"));
+        assertThatThrownBy(() -> insertVersionLink("nope", own, "3.0", milestone)).as("a project that does not exist")
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }

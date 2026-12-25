@@ -24,20 +24,25 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
+import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.repository.SchemaPlacementRepository;
 import org.veridger.database.schema.GrantTemplate;
+import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Parallel;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
@@ -149,22 +154,6 @@ class SchemaPlacementTest {
                 + "VALUES ('legacy-p1', 'LEGP', 'Legacy project', 1, 'user:owner')").update();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9561")
-    @Test
-    void nonOwnerAccountIsRefusedBeforeChangingAnything() {
-        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
-            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
-
-            assertThatThrownBy(() -> migrator(db.app(), SchemaProperties.DEFAULT_NAME).migrate())
-                    .isInstanceOfSatisfying(InfrastructureException.class,
-                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_NOT_OWNED));
-
-            assertThat(ledgerSchemaExists(ownerJdbc)).isFalse();
-            assertThat(tablesIn(ownerJdbc, "public")).isEmpty();
-            assertThat(databaseDefaultSearchPath(ownerJdbc)).isEmpty();
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9562")
     @Test
     @DisplayName("an account that is a member of the role that owns the database without inheriting its rights is refused before anything is changed: the database would refuse it the change of its default schema")
@@ -181,6 +170,7 @@ class SchemaPlacementTest {
                             e -> assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_NOT_OWNED));
 
             assertThat(ledgerSchemaExists(ownerJdbc)).isFalse();
+            assertThat(tablesIn(ownerJdbc, "public")).isEmpty();
             assertThat(databaseDefaultSearchPath(ownerJdbc)).isEmpty();
         }
     }
@@ -287,12 +277,27 @@ class SchemaPlacementTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9567")
     @Test
+    @DisplayName("a new database gets every shipped file in order, with its digest in the history, the tables and codes of the product in the schema ledger, and that schema as its default; a schema of another program keeps its table of the same name and its row")
     void freshDatabasePlacesAllProductTablesInLedgerSchemaAndSetsDefaultSearchPath() {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
             JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            ownerJdbc.sql("CREATE SCHEMA neighbour").update();
+            JdbcClient neighbour = JdbcClient.create(new SchemaDataSource(db.owner(), "neighbour"));
+            neighbour.sql("CREATE TABLE project (id VARCHAR(20) PRIMARY KEY, code VARCHAR(20), title VARCHAR(50), version INTEGER, "
+                    + "created_by VARCHAR(20))").update();
+            seedLegacyProject(neighbour);
+            List<MigrationFile> shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(),
+                    SchemaProperties.DEFAULT_LOCATION);
 
-            migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate();
+            List<Integer> applied = migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate();
 
+            assertThat(applied).containsExactlyElementsOf(shipped.stream().map(MigrationFile::version).toList());
+            assertThat(TestSchemaServices.history(new SchemaDataSource(db.owner(), SchemaProperties.DEFAULT_NAME)).rows())
+                    .containsExactlyElementsOf(shipped.stream().map(file -> new Row(file.version(), 1, file.fileName(),
+                            Sha256.ofText(file.text()), T0, Outcome.SUCCEEDED)).toList());
+            assertThat(ownerJdbc.sql("SELECT COUNT(*) FROM ledger.common_code").query(Integer.class).single()).isEqualTo(43);
+            assertThat(tablesIn(ownerJdbc, "neighbour")).containsExactly("project");
+            assertThat(neighbour.sql("SELECT title FROM project").query(String.class).list()).containsExactly("Legacy project");
             assertThat(tablesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME)).containsExactlyInAnyOrderElementsOf(
                     SchemaCatalogTest.TABLES);
             assertThat(tablesIn(ownerJdbc, "public")).isEmpty();

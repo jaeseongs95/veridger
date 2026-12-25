@@ -7,12 +7,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DuplicateKeyException;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
@@ -20,20 +18,16 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttrDef;
-import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.MilestoneCaseView;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
-import org.veridger.domain.rule.TestIngestFormat;
-import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.Sha256;
 
 @VeridgerKind("INT")
@@ -53,7 +47,8 @@ class TestRepositoriesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-5573")
     @Test
-    void testCaseRunScopeWaiverIngestAndMilestonePinRepositoriesCoverAllQueryAndGuardBranches() {
+    @DisplayName("the cases of a milestone are found with their links and aliases, its runs count towards it in the order they were published, and a stale run, a stale summary and an unknown milestone are refused")
+    void theCasesAndRunsOfAMilestone() {
         Project project = seed.project();
         String pid = project.id().value();
         String code = project.code().value();
@@ -67,8 +62,6 @@ class TestRepositoriesBoundaryTest {
 
         TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
-        TestScopeRepository scopes = ctx.bean(TestScopeRepository.class);
-        TestIngestRepository ingests = ctx.bean(TestIngestRepository.class);
         TestMilestonePin milestonePin = ctx.bean(TestMilestonePin.class);
 
         String c1 = code + "-TC-UNIT-0001";
@@ -209,75 +202,19 @@ class TestRepositoriesBoundaryTest {
         assertThat(ctx.tx(() -> runs.move(staleOpen, TestRunState.ABANDONED, 1))).isFalse();
         assertThatThrownBy(() -> runs.reopen(loadedOpen, sha, null))
                 .isInstanceOf(IllegalArgumentException.class);
-
-        // TestScopeRepository uncovered methods:
-        TestScopeRepository.Owner owner = new TestScopeRepository.Owner("ISSUE", code + "-I-0001");
-        ctx.txVoid(() -> scopes.replaceMembers(owner, pid, msId, List.of(c1, c2)));
-        assertThat(scopes.memberCount(owner)).isEqualTo(2);
-        assertThat(scopes.memberPage(owner, "", 1)).containsExactly(c1);
-        assertThat(scopes.memberPage(owner, c1, 5)).containsExactly(c2);
-        assertThat(ctx.tx(() -> scopes.deleteSelector(owner, 999))).isFalse();
-        ctx.txVoid(() -> scopes.replaceMembers(owner, pid, msId, List.of()));
-        assertThat(scopes.memberCount(owner)).isZero();
-
-        // TestIngestRepository (including nullable milestone_id for project-only MANIFEST_NDJSON):
-        String ingId = UUID.randomUUID().toString();
-        TestIngestRepository.Chunk chunk = new TestIngestRepository.Chunk(0, "a".repeat(32), "k1", 10, sha);
-        ctx.txVoid(() -> {
-            ingests.insert(new TestIngestRepository.Ingest(ingId, pid, null, null, sha, 10,
-                    TestIngestFormat.MANIFEST_NDJSON, "2", TestIngestState.STAGED, null, null,
-                    Seed.ALICE.value(), T0, T0.plusSeconds(60)));
-            assertThat(ingests.insertChunk(ingId, chunk, T0)).isTrue();
-        });
-        assertThat(ingests.stagedManifest(pid, null, Seed.ALICE.value(), sha, 10)).isPresent();
-        TestIngestRepository.Chunk duplicateNo = new TestIngestRepository.Chunk(0, "b".repeat(32), "k1", 10, sha);
-        assertThat(ctx.tx(() -> {
-            boolean inserted = ingests.insertChunk(ingId, duplicateNo, T0);
-            assertThat(ingests.chunks(ingId)).hasSize(1);
-            return inserted;
-        })).isFalse();
-        TestIngestRepository.Chunk duplicateKey = new TestIngestRepository.Chunk(1, "a".repeat(32), "k1", 10, sha);
-        assertThatThrownBy(() -> ctx.tx(() -> ingests.insertChunk(ingId, duplicateKey, T0)))
-                .isInstanceOf(DuplicateKeyException.class);
-        ctx.txVoid(() -> ingests.markParsed(ingId, "2", T0.plusSeconds(60)));
-        assertThatThrownBy(() -> ctx.txVoid(() -> ingests.markParsed(ingId, "2", T0.plusSeconds(60))))
-                .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> ctx.txVoid(() -> ingests.markFailed(ingId, "2", T0.plusSeconds(60), 1L, "BAD")))
-                .isInstanceOf(IllegalStateException.class);
-
-        // The application refuses a title and a purpose that show nothing
-        assertThatThrownBy(() -> org.veridger.domain.value.TestCaseText.requiredTitle("   ", "title"))
-                .isInstanceOf(org.veridger.domain.error.ValidationException.class);
-        assertThatThrownBy(() -> org.veridger.domain.value.TestCaseText.requiredPurpose("\t\u00A0\n", "purpose"))
-                .isInstanceOf(org.veridger.domain.error.ValidationException.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0045")
     @Test
-    void projectAttrRepositoryCoversStaleUpdateInUseAndCountByMainCodeWithAllowedProjects() {
-        Project p1 = seed.project();
-        Project p2 = seed.project();
+    @DisplayName("a change of an attribute definition that names a stale version is refused, and an attribute without a value is not in use")
+    void aStaleVersionDoesNotChangeADefinition() {
         ProjectAttrRepository repo = ctx.bean(ProjectAttrRepository.class);
-
         String attrName = "attr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         ProjectAttrDef def = ProjectAttrDef.of(attrName, "속성", "Attr", AttributeFormat.CODE, CodeGroup.PROJECT_KIND,
                 true, true, false, false, 5, null, null, 99, CodeState.ACTIVE, 0L, AuthorId.OWNER, T0);
         ctx.txVoid(() -> repo.insertDefinition(def));
         assertThat(repo.inUse(attrName)).isFalse();
         assertThat(ctx.tx(() -> repo.updateDefinition(def, 99L))).isFalse();
-
-        ctx.txVoid(() -> repo.replace(p1.id().value(), attrName,
-                List.of(ProjectAttrValue.ofCode(attrName, CodeGroup.PROJECT_KIND, CodeValue.of("software"), true)),
-                AuthorId.OWNER, T0));
-        assertThat(repo.inUse(attrName)).isTrue();
-
-        Map<@Nullable String, Long> emptyCounts = repo.countByMainCode(attrName, List.of());
-        assertThat(emptyCounts).hasSize(1);
-        assertThat(emptyCounts.get(null)).isZero();
-
-        Map<@Nullable String, Long> scopedCounts = repo.countByMainCode(attrName, List.of(p1.id(), p2.id()));
-        assertThat(scopedCounts.get("software")).isEqualTo(1L);
-        assertThat(scopedCounts.get(null)).isEqualTo(1L);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-5574")

@@ -30,18 +30,18 @@ class ApplicationAccountAccessTest {
     /** The application account of the tests; it has no right on a new copy of the schema yet. */
     private static final String ACCOUNT = TestDatabases.shared().settings().appUser();
 
-    private static ApplicationAccountAccess access(String account, DataSource connections, SchemaCopy schema) {
+    private static ApplicationAccountAccess access(String account, DataSource connections, String schema) {
         return new ApplicationAccountAccess(account, TestSchemaServices.verifier(connections,
-                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name())));
+                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema)));
     }
 
     private static ApplicationAccountAccess access(SchemaCopy schema) {
-        return access(ACCOUNT, schema.app(), schema);
+        return access(ACCOUNT, schema.app(), schema.name());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0397")
     @Test
-    @DisplayName("SET-021 without the right to use the schema, or with it but without the table grants, the answer is no; with both it is yes")
+    @DisplayName("SET-021 without the right to use the schema, or with it but without the table grants, the answer is no; with both it is yes, but not for a blank account name")
     void theSchemaAndTheGrantsAreBothNeeded() {
         try (SchemaCopy schema = SchemaCopy.latest()) {
             assertThat(access(schema).canUseSchema()).as("nothing was done for the account").isFalse();
@@ -54,6 +54,7 @@ class ApplicationAccountAccessTest {
             TestSchemaServices.grants(schema.dataSource()).apply(ACCOUNT);
             assertThat(access(schema).canUseSchema()).as("the step of the operator and the grants are done").isTrue();
             assertThat(access(schema).account()).isEqualTo(ACCOUNT);
+            assertThat(access(" ", schema.app(), schema.name()).canUseSchema()).as("a blank name is no account").isFalse();
         }
     }
 
@@ -76,9 +77,6 @@ class ApplicationAccountAccessTest {
         ApplicationAccountAccess unconfigured = ApplicationAccountAccess.notConfigured();
         assertThat(unconfigured.canUseSchema()).isFalse();
         assertThat(unconfigured.account()).isEqualTo("(not configured)");
-        try (SchemaCopy schema = SchemaCopy.latest()) {
-            assertThat(access("ledger_app", refusing, schema).canUseSchema()).isFalse();
-            assertThat(access(" ", schema.app(), schema).canUseSchema()).isFalse();
-        }
+        assertThat(access("ledger_app", refusing, SchemaProperties.DEFAULT_NAME).canUseSchema()).isFalse();
     }
 }

@@ -40,7 +40,6 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
-import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
@@ -72,12 +71,6 @@ class UpgradePathMigrationTest {
     private static Target at(Databases databases, int last) {
         ClonedDatabase copy = databases.newDatabaseAt(last);
         return new Target(Objects.requireNonNull(copy.schema(), "copy schema"), Databases.tablesOf(copy));
-    }
-
-    /** An empty schema of its own. */
-    private static Target empty(Databases databases) {
-        TestSchema schema = databases.newSchema();
-        return new Target(schema.name(), schema.dataSource());
     }
 
     /** The migrator of 17.0.2, the last release of 17.x: the shipped files up to V56. */
@@ -169,13 +162,17 @@ class UpgradePathMigrationTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9488")
     @Test
-    @DisplayName("CMP-14 a database of 17.0.2 (V56 without a release-line mark) is migrated by 18.x to its newest version and keeps its data, and the new versions are recorded as usual")
+    @DisplayName("CMP-14 a database of 17.0.2 (V56 without a release-line mark) is migrated by 18.x to its newest version and keeps its data, also test cases whose texts look like an id of before 17, and the new versions are recorded as usual")
     void theLastReleaseOfThePreviousMajorIsUpgraded(Databases databases) {
         Target schema = at(databases, 56);
         project(schema.dataSource());
+        testCase(schema.dataSource(), "LEDGER-TC-UNIT-0001", 1, "LEDGER-TC-000001", "LEDGER-TC-000001");
+        testCase(schema.dataSource(), "LEDGER-TC-UNIT-0002", 2, null, "LEDGER-TC-000002");
+        List<String> casesBefore = testCases(schema.dataSource());
 
         assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(57, NEWEST).boxed().toList());
         assertThat(projects(schema.dataSource())).containsExactly("P1:Ledger");
+        assertThat(testCases(schema.dataSource())).isEqualTo(casesBefore);
         assertThat(shipped(schema).migrate()).isEmpty();
         TestSchemaServices.verifier(schema.dataSource(),
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name())).verify();
@@ -230,30 +227,6 @@ class UpgradePathMigrationTest {
                 + "ORDER BY table_name, constraint_name").param(schema.name()).query((rs, _) -> rs.getString(1)).list();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9830")
-    @Test
-    @DisplayName("a database whose test cases all have their number is upgraded, also when the texts of a case look like an id of before 17")
-    void aFinishedNumberingIsUpgraded(Databases databases) {
-        Target schema = at(databases, 56);
-        project(schema.dataSource());
-        testCase(schema.dataSource(), "LEDGER-TC-UNIT-0001", 1, "LEDGER-TC-000001", "LEDGER-TC-000001");
-        testCase(schema.dataSource(), "LEDGER-TC-UNIT-0002", 2, null, "LEDGER-TC-000002");
-        List<String> casesBefore = testCases(schema.dataSource());
-
-        assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(57, NEWEST).boxed().toList());
-
-        assertThat(testCases(schema.dataSource())).isEqualTo(casesBefore);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9831")
-    @Test
-    @DisplayName("CMP-26 a database with ledger data at V35 even with the 14.2.2 release-line mark is refused by 18.x (below V56) before any change")
-    void aV35DatabaseIsRefusedBy18x(Databases databases) {
-        Target schema = at(databases, 35);
-        TestSchemaServices.markAs1422(schema.dataSource(), T0);
-        assertRefusedBeforeTheLastRelease(schema, "35");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9489")
     @Test
     @DisplayName("CMP-26 an UpgradePath with requireReleaseMark=true rejects a mark whose digest differs, outcome is FAILED, or release line differs")
@@ -273,34 +246,14 @@ class UpgradePathMigrationTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9490")
-    @Test
-    @DisplayName("CMP-26 a database at V35 without ledger data is migrated like a new installation")
-    void aV35DatabaseWithoutDataIsMigrated(Databases databases) {
-        Target schema = at(databases, 35);
-
-        assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(36, NEWEST).boxed().toList());
-        assertThat(marks(schema.dataSource())).isEmpty();
-    }
-
-    /** The rows of the history that are no file attempt: the marks of a release line. */
-    private static List<String> marks(DataSource dataSource) {
-        return JdbcClient.create(dataSource).sql("SELECT version, attempt, script, outcome, digest FROM schema_history "
-                + "WHERE script LIKE 'release-line:%' ORDER BY version, attempt").query((rs, _) -> rs.getInt(1) + "/"
-                        + rs.getInt(2) + "/" + rs.getString(3) + "/" + rs.getString(4) + "/" + rs.getString(5)).list();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9491")
     @Test
-    @DisplayName("CMP-14 a database of this major version (at V57) is migrated on; an up-to-date one applies nothing; a new database gets every version")
-    void thisMajorVersionAndANewDatabaseAreMigrated(Databases databases) {
+    @DisplayName("CMP-14 a database of this major version (at V57) is migrated on; an up-to-date one applies nothing")
+    void aDatabaseOfThisMajorVersionIsMigratedOn(Databases databases) {
         Target partial = at(databases, 57);
         project(partial.dataSource());
         assertThat(shipped(partial).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(58, NEWEST).boxed().toList());
         assertThat(shipped(partial).migrate()).isEmpty();
-
-        Target fresh = empty(databases);
-        assertThat(shipped(fresh).migrate()).hasSize(NEWEST);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9492")

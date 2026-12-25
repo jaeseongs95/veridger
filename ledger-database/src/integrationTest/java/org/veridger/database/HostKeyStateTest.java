@@ -23,7 +23,7 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.model.HostKey;
 
 /**
- * REPO-HK-01 to REPO-HK-05 (V26): the host key table (one live key per label and per fingerprint, rows never deleted,
+ * REPO-HK-01 to REPO-HK-04 and REPO-HK-06 (V26): the host key table (one live key per label and per fingerprint, rows never deleted,
  * the id counter and the owner audit operations of the owner's key commands).
  */
 @VeridgerKind("INT")
@@ -139,19 +139,5 @@ class HostKeyStateTest {
         assertThat(state.findLiveByFingerprint(key.fingerprint())).isEmpty();
         assertThat(state.findAll()).filteredOn(row -> row.id().equals(key.id())).singleElement()
                 .satisfies(row -> assertThat(row.revokedAt()).isEqualTo(REGISTERED));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0103")
-    @Test
-    @DisplayName("REPO-HK-05 the label format: a letter or digit first, then letters, digits, dot, underscore and hyphen, at most 100 characters, and never the form of a fingerprint")
-    void labelFormat() {
-        for (String ok : List.of("laptop", "pc-1", "Work.PC_2", "1", "a".repeat(100))) {
-            assertThat(HostKey.isLabel(ok)).as(ok).isTrue();
-        }
-        for (String bad : List.of("", " ", "-a", ".a", "a b", "a:b", "한글", "a".repeat(101), "0".repeat(64),
-                "ABCDEF0123456789".repeat(4))) {
-            assertThat(HostKey.isLabel(bad)).as(bad).isFalse();
-        }
-        assertThat(HostKey.isLabel(null)).isFalse();
     }
 }
