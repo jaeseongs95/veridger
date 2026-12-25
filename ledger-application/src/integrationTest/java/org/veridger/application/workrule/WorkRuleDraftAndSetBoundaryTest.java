@@ -666,7 +666,7 @@ class WorkRuleDraftAndSetBoundaryTest {
                     .isInstanceOfSatisfying(ConflictException.class,
                             e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
 
-            // Delegated REJECT on CHANGE proposal + ACCEPT replacing another agent's existing draft (originAuthor != null)
+            // Delegated REJECT on CHANGE proposal + ACCEPT refused while another agent's draft (originAuthor != null) is staged
             RuleProposeResult plainChange1 = writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
                     s.code(), "CHANGE", plainRule.ruleId(), "Plain v2a", "Body v2a", null, null, null, null, null,
                     null, null, Scenario.REASON));
@@ -682,8 +682,13 @@ class WorkRuleDraftAndSetBoundaryTest {
             assertThat(writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
                     plainChange2.proposalId(), "ACCEPT", "Accept second change proposal", 0L)).state())
                     .isEqualTo("ACCEPTED");
+            assertThatThrownBy(() -> writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
+                    plainChange3.proposalId(), "ACCEPT", "Accept over an agent-origin draft", 0L)))
+                    .satisfies(failedWith(ConflictCode.DRAFT_EXISTS, plainRule.ruleId()));
+            assertThat(read.draftsOfSet(s.code())).extracting(DraftItemView::title).containsExactly("Plain v2b");
+            s.discardDraft(s.code(), plainRule.ruleId());
             assertThat(writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
-                    plainChange3.proposalId(), "ACCEPT", "Overwrite agent-origin draft cleanly", 0L)).state())
+                    plainChange3.proposalId(), "ACCEPT", "Accept once the draft is discarded", 0L)).state())
                     .isEqualTo("ACCEPTED");
             s.discardDraft(s.code(), plainRule.ruleId());
 

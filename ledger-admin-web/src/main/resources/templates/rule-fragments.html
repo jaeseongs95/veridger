@@ -511,6 +511,11 @@
   <!--/*@thymesVar id="pendingProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
   <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
   <!--/*@thymesVar id="decideBaseUrl" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="draftsHref" type="java.lang.String"*/-->
+  <!--/* the way to the draft in question: the alert above the page has told the refusal and what to do */-->
+  <p th:if="${formErrorCode == 'DRAFT_EXISTS'}" class="alert alert-danger">
+    <a th:href="${draftsHref}" th:text="#{rules.proposal.showDrafts}">Show the staged drafts</a>
+  </p>
   <h2 th:text="#{rules.proposals.pendingTitle}">Pending proposals</h2>
   <p th:if="${pendingProposals.isEmpty()}" class="hint" th:text="#{rules.proposals.pendingEmpty}">There are no pending proposals.</p>
 

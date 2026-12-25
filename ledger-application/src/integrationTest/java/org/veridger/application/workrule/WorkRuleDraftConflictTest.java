@@ -3,6 +3,8 @@
 package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.failedWith;
 
 import java.util.List;
 import java.util.Optional;
@@ -12,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.HeldTransaction.Met;
@@ -19,25 +23,38 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleModels.ProposalView;
+import org.veridger.application.write.RuleDecideCommand;
+import org.veridger.application.write.RuleProposeCommand;
+import org.veridger.application.write.WorkRuleWriteService;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.testing.TestOwners;
 
 /**
  * A draft that somebody staged is not lost to a request that did not see it: the owner's save and discard name the drafts that
- * their page showed.
+ * their page showed, and an accepted proposal takes no place that a draft has.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleDraftConflictTest {
 
-    /** What a refused request must leave as it was: the drafts and the rows that tell who changed what. */
-    private record Stored(List<DraftItemView> drafts, long draftRev, long setAudits, long history) {
+    private static final String PROPOSER = "claude:conflict-proposer";
+    private static final String PUBLISHER = "codex:conflict-publisher";
+
+    /** What a refused request must leave as it was: the drafts, the proposals and the rows that tell who changed what. */
+    private record Stored(List<DraftItemView> drafts, long draftRev, List<ProposalView> proposals, long setAudits,
+            long proposalAudits, long history) {
 
         static Stored of(Scenario s) {
-            return new Stored(s.bean(WorkRuleReadService.class).draftsOfSet(s.code()), s.shownDraftRev(s.code()),
-                    s.ownerAuditCountForSubject(s.code()), s.historyCount());
+            WorkRuleReadService read = s.bean(WorkRuleReadService.class);
+            List<ProposalView> proposals = read.proposalsOfSet(s.code(), null);
+            return new Stored(read.draftsOfSet(s.code()), s.shownDraftRev(s.code()), proposals,
+                    s.ownerAuditCountForSubject(s.code()),
+                    proposals.stream().mapToLong(each -> s.ownerAuditCountForSubject(each.proposalId())).sum(),
+                    s.historyCount());
         }
     }
 
@@ -126,5 +143,90 @@ class WorkRuleDraftConflictTest {
 
         assertThat(met).isEqualTo(new Met<>(Optional.empty(), Optional.of(ConflictCode.VERSION_CONFLICT)));
         assertThat(Stored.of(s).drafts()).extracting(DraftItemView::title).containsExactly("First");
+    }
+
+    /** Two proposals for one published rule; the first has been accepted, so its draft is staged. */
+    private record Rivals(String ruleId, String waiting) {
+
+        static Rivals of(Scenario s, WorkRuleDraftAction action) {
+            GrantService grants = s.bean(GrantService.class);
+            grants.grant(new GrantCommand(PROPOSER, s.projectId(), List.of("rule_propose"), null, null), TestOwners.OWNER);
+            grants.grant(new GrantCommand(PUBLISHER, s.projectId(), List.of("rule_publish"), null, null), TestOwners.OWNER);
+            String ruleId = publishedRule(s);
+            String accepted = propose(s, ruleId, WorkRuleDraftAction.CHANGE, "Accepted first");
+            String waiting = propose(s, ruleId, action, "Accepted second");
+            s.bean(WorkRuleDraftService.class).decideProposalAsOwner(accepted, true, Scenario.REASON, 0L, TestOwners.OWNER);
+            return new Rivals(ruleId, waiting);
+        }
+
+        private static String propose(Scenario s, String ruleId, WorkRuleDraftAction action, String title) {
+            boolean change = action == WorkRuleDraftAction.CHANGE;
+            return s.bean(WorkRuleWriteService.class).propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
+                    s.code(), action.name(), ruleId, change ? title : null, change ? "The proposed body." : null,
+                    change ? "MUST" : null, change ? List.of("GENERAL") : null, change ? "ALL" : null,
+                    change ? "PROCESS" : null, null, null, null, Scenario.REASON)).proposalId();
+        }
+
+        void assertRefusedLeaving(Scenario s, Stored before) {
+            assertThat(Stored.of(s)).isEqualTo(before);
+            assertThat(before.drafts()).extracting(DraftItemView::title).containsExactly("Accepted first");
+            assertThat(before.proposals()).filteredOn(each -> each.proposalId().equals(waiting)).singleElement()
+                    .extracting(ProposalView::state).isEqualTo(WorkRuleProposalState.PENDING);
+        }
+
+        void assertStaged(Scenario s) {
+            assertThat(Stored.of(s).drafts()).extracting(DraftItemView::originProposalId).containsExactly(waiting);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = WorkRuleDraftAction.class, names = {"CHANGE", "RETIRE"})
+    @DisplayName("The owner who accepts a proposal for a rule that has a draft is refused with DRAFT_EXISTS: the draft stays, the proposal stays pending and nothing is recorded; once the draft is discarded the proposal is accepted")
+    void anAcceptedProposalOfTheOwnerDoesNotReplaceADraft(WorkRuleDraftAction action, Scenario s) {
+        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
+        Rivals rivals = Rivals.of(s, action);
+        Stored before = Stored.of(s);
+
+        assertThatThrownBy(() -> drafts.decideProposalAsOwner(rivals.waiting(), true, Scenario.REASON, 0L, TestOwners.OWNER))
+                .satisfies(failedWith(ConflictCode.DRAFT_EXISTS, rivals.ruleId()));
+
+        rivals.assertRefusedLeaving(s, before);
+        s.discardDraft(s.code(), rivals.ruleId());
+        drafts.decideProposalAsOwner(rivals.waiting(), true, Scenario.REASON, 0L, TestOwners.OWNER);
+        rivals.assertStaged(s);
+    }
+
+    @Test
+    @DisplayName("The owner who accepts a proposal for a rule with a draft that the owner wrote is refused with DRAFT_EXISTS and keeps that draft")
+    void anAcceptedProposalDoesNotReplaceTheDraftThatTheOwnerWrote(Scenario s) {
+        Rivals rivals = Rivals.of(s, WorkRuleDraftAction.CHANGE);
+        s.stageDraft(s.code(), draft(rivals.ruleId(), WorkRuleDraftAction.CHANGE, "Written by the owner"));
+        Stored before = Stored.of(s);
+
+        assertThatThrownBy(() -> s.bean(WorkRuleDraftService.class).decideProposalAsOwner(rivals.waiting(), true,
+                Scenario.REASON, 0L, TestOwners.OWNER)).satisfies(failedWith(ConflictCode.DRAFT_EXISTS, rivals.ruleId()));
+
+        assertThat(Stored.of(s)).isEqualTo(before);
+        assertThat(before.drafts()).extracting(DraftItemView::title).containsExactly("Written by the owner");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = WorkRuleDraftAction.class, names = {"CHANGE", "RETIRE"})
+    @DisplayName("A session that accepts a proposal for a rule that has the draft of another proposal is refused with DRAFT_EXISTS: the draft stays, the proposal stays pending, nothing is recorded, and the same operation key accepts it once the draft is discarded")
+    void anAcceptedProposalOfASessionDoesNotReplaceADraft(WorkRuleDraftAction action, Scenario s) {
+        WorkRuleWriteService writes = s.bean(WorkRuleWriteService.class);
+        Rivals rivals = Rivals.of(s, action);
+        Stored before = Stored.of(s);
+        RuleDecideCommand accept = new RuleDecideCommand(Scenario.uuid(), s.projectId(), rivals.waiting(), "ACCEPT",
+                Scenario.REASON, 0L);
+
+        assertThatThrownBy(() -> writes.decide(PUBLISHER, accept))
+                .satisfies(failedWith(ConflictCode.DRAFT_EXISTS, rivals.ruleId()));
+
+        rivals.assertRefusedLeaving(s, before);
+        assertThat(s.requestReceiptCountForKey(accept.operationKey())).isZero();
+        s.discardDraft(s.code(), rivals.ruleId());
+        writes.decide(PUBLISHER, accept);
+        rivals.assertStaged(s);
     }
 }

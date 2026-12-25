@@ -200,7 +200,7 @@
 
   <!-- TAB 4: Proposals -->
   <th:block th:if="${activeTab == 'proposals'}">
-    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/projects/' + ${project.id()} + '/rules/proposals')}"></th:block>
+    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/projects/' + ${project.id()} + '/rules/proposals', draftsHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
   </th:block>
 
   <!-- TAB 5: Acknowledgements -->

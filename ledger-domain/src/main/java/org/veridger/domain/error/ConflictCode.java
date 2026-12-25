@@ -65,6 +65,11 @@ public enum ConflictCode implements ErrorCode {
      * or the effective ruleset canonical byte limit (65,536 bytes). Arguments: limit description.
      */
     RULES_LIMIT("error.RULES_LIMIT"),
+    /**
+     * Accepting a work-rule proposal would replace the staged draft that its rule already has: the draft and the proposal stay as
+     * they are. Argument: the rule id.
+     */
+    DRAFT_EXISTS("error.DRAFT_EXISTS"),
     /** Creating a session permission preset would exceed the maximum number of presets ({@code 50}). Argument: limit. */
     GRANT_PRESET_LIMIT("error.GRANT_PRESET_LIMIT");
 

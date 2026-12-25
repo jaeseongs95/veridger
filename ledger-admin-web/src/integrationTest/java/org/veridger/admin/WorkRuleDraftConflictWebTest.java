@@ -24,12 +24,18 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleModels.ProposalView;
 import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
+import org.veridger.application.write.RuleProposeCommand;
+import org.veridger.application.write.WorkRuleWriteService;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -54,6 +60,10 @@ class WorkRuleDraftConflictWebTest {
     private WorkRulePublishService publish;
     @Autowired
     private WorkRuleSetService sets;
+    @Autowired
+    private WorkRuleWriteService writes;
+    @Autowired
+    private GrantService grants;
 
     /** The page that the rules of a set are edited on. */
     enum Kind {
@@ -180,5 +190,30 @@ class WorkRuleDraftConflictWebTest {
 
         assertThat(draftTitles(set)).containsExactly("Not seen");
         assertThat(read.findSet(set.code()).latestRevNo()).isEqualTo(1L);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    @DisplayName("Accepting a proposal for a rule that has a draft is refused with 409: the page says to publish or discard the draft and leads to it, the draft stays and the proposal stays pending")
+    void anAcceptedProposalDoesNotReplaceADraft(Kind kind) throws Exception {
+        RuleSet set = ruleSet(kind);
+        String proposer = "codex:cfl-" + SEQ.incrementAndGet();
+        grants.grant(new GrantCommand(proposer, set.projectId(), List.of("rule_propose"), null, null), TestOwners.OWNER);
+        String proposal = writes.propose(proposer, new RuleProposeCommand(UUID.randomUUID().toString(), set.projectId(),
+                set.code(), "CHANGE", set.ruleId(), "Proposed", "The proposed body.", "MUST", List.of("GENERAL"), "ALL",
+                "PROCESS", null, null, null, "A better text for this rule")).proposalId();
+        seeds.stageDraft(set.code(), draft(set.ruleId(), WorkRuleDraftAction.CHANGE, "Staged since"));
+        Browser owner = Browser.signedIn(mvc);
+
+        String refused = owner.perform(owner.form(set.page() + "/proposals/" + proposal + "/decide",
+                Form.of("decision", "ACCEPT", "expectedVersion", "0", "reason", "Accept the better text"),
+                owner.csrfOf(set.page()))).andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+
+        assertThat(refused).contains("Rule " + set.ruleId() + " already has a staged draft",
+                        "Publish or discard that draft, then accept the proposal again.")
+                .contains("<a href=\"" + set.page() + "?tab=rules\">Show the staged drafts</a>");
+        assertThat(draftTitles(set)).containsExactly("Staged since");
+        assertThat(read.proposalsOfSet(set.code(), null)).extracting(ProposalView::state)
+                .containsExactly(WorkRuleProposalState.PENDING);
     }
 }
