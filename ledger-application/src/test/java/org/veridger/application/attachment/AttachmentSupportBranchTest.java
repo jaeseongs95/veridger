@@ -444,7 +444,7 @@ class AttachmentSupportBranchTest {
         // activePath falls back to properties.directory() when active is null, and returns active when set
         when(repo.active()).thenReturn(null);
         assertThat(locations.activePath()).isEqualTo(dir.toString());
-        assertThat(locations.select(dir.toString(), TestOwners.OWNER)).isEqualTo(Change.UNCHANGED);
+        assertThat(locations.select(dir.toString(), locations.shown(), TestOwners.OWNER)).isEqualTo(Change.UNCHANGED);
 
         Path alt = Files.createDirectory(temp.resolve("alt"));
         when(repo.active()).thenReturn(alt.toString());
@@ -453,7 +453,7 @@ class AttachmentSupportBranchTest {
         // locations folder exists as a regular file -> UNAVAILABLE
         Path locationsFile = dir.resolve(AttachmentProperties.LOCATIONS_FOLDER);
         Files.writeString(locationsFile, "not a directory");
-        assertThat(locations.create("valid-name", TestOwners.OWNER)).isEqualTo(Change.UNAVAILABLE);
+        assertThat(locations.create("valid-name", locations.shown(), TestOwners.OWNER)).isEqualTo(Change.UNAVAILABLE);
 
         // attachment directory itself is a regular file -> UNAVAILABLE
         Path fileAsDir = Files.writeString(temp.resolve("file-as-dir"), "not a directory");
@@ -461,7 +461,7 @@ class AttachmentSupportBranchTest {
                 DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), 2, DataSize.ofBytes(0), Duration.ofMinutes(10),
                 Duration.ofHours(1), Duration.ofMinutes(1));
         AttachmentLocations fileLocations = new AttachmentLocations(fileProps, repo, uploads, audit);
-        assertThat(fileLocations.create("valid-name", TestOwners.OWNER)).isEqualTo(Change.UNAVAILABLE);
+        assertThat(fileLocations.create("valid-name", fileLocations.shown(), TestOwners.OWNER)).isEqualTo(Change.UNAVAILABLE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0506")

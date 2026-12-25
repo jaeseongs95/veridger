@@ -86,11 +86,13 @@ class AttachmentPagesTest extends AttachmentFolders {
         String csrf = browser.csrfOf("/attachments");
         browser.perform(browser.form("/attachments/storage", Form.of("directory", ALTERNATE.toString()), null))
                 .andExpect(status().isForbidden());
-        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString()), csrf))
+        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(storages.current(earlier, 0).orElseThrow().storageDirectory()).isNull();
         try {
-            browser.perform(browser.form("/attachments/storage", Form.of("directory", ALTERNATE.toString()), csrf))
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", ALTERNATE.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                     .andExpect(status().is3xxRedirection());
             String recent = seeds.attachment("after.bin", "application/octet-stream", after);
             var storage = storages.current(recent, 0).orElseThrow();
@@ -101,7 +103,8 @@ class AttachmentPagesTest extends AttachmentFolders {
             assertThat(browser.perform(browser.get("/attachments/{id}/download", recent)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsByteArray()).isEqualTo(after);
         } finally {
-            browser.perform(browser.form("/attachments/storage", Form.of("directory", DIRECTORY.toString()), csrf))
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", DIRECTORY.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                     .andExpect(status().is3xxRedirection());
         }
     }
@@ -114,20 +117,24 @@ class AttachmentPagesTest extends AttachmentFolders {
         browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "64"), null))
                 .andExpect(status().isForbidden());
         try {
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10240"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10240",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(10_240);
             assertThat(browser.perform(browser.get("/attachments")).andExpect(status().isOk()).andReturn()
                     .getResponse().getContentAsString()).contains("attachment-manifest-limit", "value=\"10240\"",
                     "max=\"10240\"");
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(10_240);
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "0"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "0",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(10_240);
         } finally {
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "256"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "256",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
         }
     }

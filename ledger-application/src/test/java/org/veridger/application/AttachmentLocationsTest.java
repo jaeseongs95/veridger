@@ -34,6 +34,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class AttachmentLocationsTest {
 
     private static final OwnerIdentity OWNER = mock(OwnerIdentity.class);
+    /** A choice that is refused by itself is not compared with the place in use. */
+    private static final String NOT_COMPARED = "not compared";
 
     @TempDir
     Path root;
@@ -55,12 +57,12 @@ class AttachmentLocationsTest {
 
         for (@Nullable String invalid : new @Nullable String[] {null, "", "x".repeat(1001), "bad\u0000path", "relative",
                 root.resolve("not-allowed").toString()}) {
-            assertThat(service.select(invalid, OWNER)).isEqualTo(Change.NOT_ALLOWED);
+            assertThat(service.select(invalid, NOT_COMPARED, OWNER)).isEqualTo(Change.NOT_ALLOWED);
         }
-        assertThat(service.select(insideStorage.toString(), OWNER)).isEqualTo(Change.OVERLAPPING);
-        assertThat(service.select(insideKeys.toString(), OWNER)).isEqualTo(Change.OVERLAPPING);
-        assertThat(service.select(missing.toString(), OWNER)).isEqualTo(Change.UNAVAILABLE);
-        assertThat(service.select(regularFile.toString(), OWNER)).isEqualTo(Change.UNAVAILABLE);
+        assertThat(service.select(insideStorage.toString(), NOT_COMPARED, OWNER)).isEqualTo(Change.OVERLAPPING);
+        assertThat(service.select(insideKeys.toString(), NOT_COMPARED, OWNER)).isEqualTo(Change.OVERLAPPING);
+        assertThat(service.select(missing.toString(), NOT_COMPARED, OWNER)).isEqualTo(Change.UNAVAILABLE);
+        assertThat(service.select(regularFile.toString(), NOT_COMPARED, OWNER)).isEqualTo(Change.UNAVAILABLE);
         verifyNoInteractions(repository, uploads, audit);
     }
 
@@ -74,15 +76,15 @@ class AttachmentLocationsTest {
         when(repository.active()).thenReturn(alternate.toString());
         when(repository.registered()).thenReturn(List.of(alternate.toString()));
 
-        assertThat(service.select(alternate.toString(), OWNER)).isEqualTo(Change.UNCHANGED);
-        assertThat(service.select(nested.toString(), OWNER)).isEqualTo(Change.OVERLAPPING);
+        assertThat(service.select(alternate.toString(), service.shown(), OWNER)).isEqualTo(Change.UNCHANGED);
+        assertThat(service.select(nested.toString(), service.shown(), OWNER)).isEqualTo(Change.OVERLAPPING);
         verifyNoInteractions(audit);
 
         var primaryStore = mock(AttachmentStore.class);
         var alternateStore = mock(AttachmentStore.class);
         when(primaryStore.at(alternate.toString())).thenReturn(alternateStore);
         assertThat(service.stores(primaryStore)).containsExactly(primaryStore, alternateStore);
-        assertThat(service.select(directory.toString(), OWNER)).isEqualTo(Change.SAVED);
+        assertThat(service.select(directory.toString(), service.shown(), OWNER)).isEqualTo(Change.SAVED);
         verify(audit).record(eq(OWNER),
                 eq(OwnerAction.ATTACHMENT_LOCATION),
                 eq("attachments"), anyString());
