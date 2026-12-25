@@ -29,7 +29,6 @@ import org.veridger.testing.files.InMemoryFileSystem;
 @VeridgerKind("UNIT")
 class PosixAccessTest {
 
-    private static final String REF = "org.veridger.files.PosixAccessTest.";
     private static final Account SERVICE = new Account("veridger");
     private static final Group SERVICE_GROUP = new Group("veridger");
 

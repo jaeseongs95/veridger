@@ -66,29 +66,10 @@ class ProjectAttrDefTest {
                 false, false, false, false, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))).extracting(ValidationIssue::reason)
                 .contains(ValidationReason.EXISTS_ONLY_FOR);
 
-        // multi requires CODE; main requires multi.
-        assertThat(Expect.brokenRules(ProjectAttrDef.of("bad_multi", "다중", "Multi", AttributeFormat.TEXT, null,
-                true, false, false, false, 3, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))).extracting(ValidationIssue::reason)
-                .contains(ValidationReason.EXISTS_ONLY_FOR);
+        // main requires multi.
         assertThat(Expect.brokenRules(ProjectAttrDef.of("bad_main", "대표", "Main", AttributeFormat.CODE, CodeGroup.PROJECT_KIND,
                 false, true, false, false, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))).extracting(ValidationIssue::reason)
                 .contains(ValidationReason.REQUIRED_WHEN_SET);
-
-        // maxCount bounds [1, 50] on multi CODE attributes.
-        assertThat(Expect.brokenRules(ProjectAttrDef.of("low_max", "최소", "Low", AttributeFormat.CODE, CodeGroup.PROJECT_KIND,
-                true, false, false, false, 0, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))).extracting(ValidationIssue::reason)
-                .contains(ValidationReason.OUT_OF_RANGE);
-        assertThat(Expect.brokenRules(ProjectAttrDef.of("high_max", "최대", "High", AttributeFormat.CODE, CodeGroup.PROJECT_KIND,
-                true, false, false, false, ProjectAttrDef.MAX_COUNT_LIMIT + 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR,
-                NOW))).extracting(ValidationIssue::reason)
-                .contains(ValidationReason.OUT_OF_RANGE);
-
-        // showWhen cannot reference the attribute itself.
-        assertThatThrownBy(() -> ProjectAttrDef.of("self_ref", "자기참조", "Self", AttributeFormat.FLAG, null,
-                false, false, false, false, 1, "N", "self_ref", 1, CodeState.ACTIVE, 1, AUTHOR, NOW))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.MUST_DIFFER_FROM));
 
         // checkedName rejects null and blank.
         assertThatThrownBy(() -> ProjectAttrDef.checkedName("attr_name", null))

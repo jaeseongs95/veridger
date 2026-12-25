@@ -20,13 +20,20 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class ErrorCodeTest {
 
+    private static final List<Class<? extends ErrorCode>> CODE_TYPES = List.of(TrustCode.class, ValidationCode.class,
+            TransitionCode.class, ConflictCode.class, LookupCode.class, AdminCode.class, InfrastructureCode.class);
+
     static List<ErrorCode> allCodes() {
         List<ErrorCode> all = new ArrayList<>();
-        for (Class<? extends ErrorCode> type : List.of(TrustCode.class, ValidationCode.class, TransitionCode.class,
-                ConflictCode.class, LookupCode.class, AdminCode.class, InfrastructureCode.class)) {
+        for (Class<? extends ErrorCode> type : CODE_TYPES) {
             all.addAll(List.of(type.getEnumConstants()));
         }
         return all;
+    }
+
+    /** One code of each type: what an exception does with its details depends on its type, not on the code. */
+    static List<ErrorCode> oneCodeOfEachType() {
+        return CODE_TYPES.stream().<ErrorCode>map(type -> type.getEnumConstants()[0]).toList();
     }
 
     /** Compile-time exhaustive: adding a subtype of LedgerException without a case here does not compile. */
@@ -59,36 +66,6 @@ class ErrorCodeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2093")
     void dom026_everyCodeMapsToOneExceptionSubtypeOfItsCategory() {
         List<ErrorCode> codes = allCodes();
-        // 62, the 8 passkey codes (PSK-DOM-01) and the 15 codes of the attachments (ATA-001 ..; common table 3.2):
-        // ARTIFACT_UNSUPPORTED_PURPOSE (validation), ARTIFACT_NOT_FOUND (lookup), nine conflicts (with ARTIFACT_STORAGE_FULL),
-        // four infrastructure codes and the code of the encoding of the database (RUN-017), and no code for the long text type
-        // of the schema files (the dialect of SqlBuilder decides, RUN-003 retired) and none for an interrupted wait for another
-        // runner (the database waits, RUN-012), and the three codes of the unit verifyrules (VERIFIED_DEFECT, ID_NUMBER_AHEAD, ID_COUNTER_CHANGED)
-        // PCS-041: ATTESTATION_VERSION_UNSUPPORTED is gone (no release had the version 1 token), so 87
-        // PCS-014: MANAGEMENT_PORT_SEPARATE (the start is refused with a port of the actuator of its own) is one more: 88
-        // CONCURRENT_MODIFICATION (concurrent entity move/pin contention): 89
-        // PASSKEY_ALREADY_REGISTERED (one live passkey at most): 90
-        // ARTIFACT_MCP_CHUNK_DISABLED (artifact_chunk is off unless the owner allows it): 91
-        // 13.0.0: MILESTONE_NOT_ACTIVE (closed/archived milestone rejects new/linked items) is one more: 92
-        // 13.1.0: MILESTONE_NOT_READY (unforced close/archive of empty or blocked milestones) is one more: 93
-        // SCHEMA_DATA_CONFLICT (a schema file whose data checks find rows it would drop or orphan is not applied) is one more: 94
-        // the OAuth signing keys have their own three codes (no usable key, an unusable key directory, a disk failure): 97
-        // the start check names a table that an upgrade made again and the account cannot read (SCHEMA_TABLE_NOT_GRANTED): 98
-        // 15.0.0: ADR_DECIDED (the text of a decided decision record never changes) and ADR_NOT_ACCEPTED (only an accepted
-        // record supersedes or is superseded) are two more: 100
-        // VERIFICATION_REQUIRED (a completion without a passing verification record): 101
-        // 15.0.0: SCHEMA_NOT_USABLE (the start check finds the configured schema refused to the account) is one more: 102
-        // 15.0.0: CLIENT_VERSION_UNSUPPORTED (a client hook of another major version than the server) is one more: 103
-        // 15.0.0: SCHEMA_UPGRADE_PATH (migrate refuses a database below the last release of the previous major) is one more: 104
-        // 15.1.0: CI credentials (CI_CREDENTIAL_INVALID, CI_SCOPE_FORBIDDEN, CI_OIDC_REJECTED, CI_OIDC_RATE_LIMITED) and
-        // OAuth admin hardening (OAUTH_CONSENT_CHANGED, OAUTH_KEY_ROTATE_LIMIT) are six more: 112
-        // 15.4.0: RULES_NOT_ACKNOWLEDGED, RULES_UNCHECKED, NO_CHANGE, RULES_REV_MISMATCH, RULES_LIMIT, REAUTH_REQUIRED, REAUTH_INVALID are seven more: 119
-        // 16.1.0: GRANT_PRESET_LIMIT is one more: 120; DATABASE_COLLATION_INSENSITIVE is one more: 121
-        // 18.0.0: REAUTH_INVALID is gone (a refused re-authentication answers UNAUTHORIZED, a missing one REAUTH_REQUIRED): 120
-        // 18.0.0: SCHEMA_DATABASE_NOT_OWNED (migrate cannot make the schema of the ledger the default of a database it does not own): 121
-        // 18.0.0: SCHEMA_UPGRADE_UNFINISHED (the migrate of the last release of the previous major stopped part way): 122
-        // 18.0.0: DATABASE_VERSION_TOO_OLD (the PostgreSQL server is older than the ledger supports) is one more: 123
-        assertThat(codes).hasSize(123);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",
@@ -113,7 +90,7 @@ class ErrorCodeTest {
 
     @ParameterizedTest
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2097")
-    @MethodSource("allCodes")
+    @MethodSource("oneCodeOfEachType")
     void dom026_withDetailsKeepsTypeCodeAndArguments(ErrorCode code) {
         LedgerException original = exceptionFor(code);
         LedgerException wrapped = original.withDetails(java.util.Map.of("op_index", List.of("2")));

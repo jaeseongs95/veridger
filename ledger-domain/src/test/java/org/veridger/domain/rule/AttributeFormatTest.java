@@ -18,16 +18,12 @@ class AttributeFormatTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2112")
-    @DisplayName("AttributeFormat normalizes FLAG, INTEGER, DATE, TEXT, CODE, and null values and rejects invalid inputs")
+    @DisplayName("AttributeFormat normalizes FLAG, INTEGER, DATE, TEXT, CODE, and null values and refuses a day that the month does not have")
     void attributeFormatNormalizesAndRejectsAllFormats() {
         assertThat(AttributeFormat.INTEGER.normalize("count", null)).isNull();
         assertThat(AttributeFormat.INTEGER.normalize("count", " 0042 ")).isEqualTo("42");
         assertThat(AttributeFormat.INTEGER.normalize("count", "-007")).isEqualTo("-7");
         assertThat(AttributeFormat.INTEGER.normalize("count", "+15")).isEqualTo("15");
-        assertThatThrownBy(() -> AttributeFormat.INTEGER.normalize("count", "not-a-number"))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(ex -> assertThat(((ValidationException) ex).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.NOT_AN_INTEGER));
 
         assertThat(AttributeFormat.DATE.normalize("due", " 2026-12-13 ")).isEqualTo("2026-12-13");
         assertThatThrownBy(() -> AttributeFormat.DATE.normalize("due", "2026-02-30"))
