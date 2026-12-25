@@ -185,7 +185,7 @@ public class AdminSessionRepository {
     public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy,
             AdminSessionRevocationReason reason) {
         Objects.requireNonNull(reason, "reason");
-        return jdbc.sql("UPDATE admin_session_family SET " + EndTime.set("revoked_at", "created_at", "at")
+        return jdbc.sql("UPDATE admin_session_family SET " + EndTime.REVOKED_SINCE_CREATED
                 + ", revoked_by = :by, "
                 + "revocation_reason = :reason WHERE family_id = :id AND revoked_at IS NULL")
                 .param("at", UtcTime.toDb(revokedAt)).param("by", revokedBy).param("reason", reason.name())

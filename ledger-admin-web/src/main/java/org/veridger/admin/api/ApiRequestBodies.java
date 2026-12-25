@@ -37,11 +37,11 @@ import tools.jackson.databind.json.JsonMapper;
 public class ApiRequestBodies extends RequestBodyAdviceAdapter {
 
     /** The body that was read for the check, for the converter that binds it. */
-    private record CheckedBody(byte[] content, HttpHeaders headers) implements HttpInputMessage {
+    private record CheckedBody(InputStream content, HttpHeaders headers) implements HttpInputMessage {
 
         @Override
         public InputStream getBody() {
-            return new ByteArrayInputStream(content);
+            return content;
         }
 
         @Override
@@ -76,7 +76,7 @@ public class ApiRequestBodies extends RequestBodyAdviceAdapter {
         } catch (JacksonException malformed) {
             throw unreadable(malformed, message);
         }
-        return new CheckedBody(content, message.getHeaders());
+        return new CheckedBody(new ByteArrayInputStream(content), message.getHeaders());
     }
 
     private static HttpMessageNotReadableException unreadable(JacksonException failure, HttpInputMessage message) {

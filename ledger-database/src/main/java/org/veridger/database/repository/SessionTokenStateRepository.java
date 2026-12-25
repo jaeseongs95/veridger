@@ -61,9 +61,9 @@ public class SessionTokenStateRepository {
 
     /** Revokes a live token; returns true if this call revoked it. */
     public boolean revoke(long id, Instant now) {
-        return jdbc.sql("UPDATE session_token SET " + EndTime.set("revoked_at", "issued_at", "now")
+        return jdbc.sql("UPDATE session_token SET " + EndTime.REVOKED_SINCE_ISSUED
                 + " WHERE id = :id AND revoked_at IS NULL")
-                .param("now", UtcTime.toDb(now))
+                .param("at", UtcTime.toDb(now))
                 .param("id", id)
                 .update() == 1;
     }

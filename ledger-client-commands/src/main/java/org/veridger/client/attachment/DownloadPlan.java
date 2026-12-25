@@ -11,7 +11,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** The data object of {@code artifact_read}; {@code transferUrl} is the address the server gave for the transfer, or null. */
 record DownloadPlan(String downloadTicket, long size, String sha256, @Nullable String transferUrl) {
 
-    private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
+    private static final Pattern HASH_FORMAT = Pattern.compile("[0-9a-f]{64}");
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record RawDownloadPlan(@Nullable String downloadTicket, @Nullable Long size, @Nullable String sha256,
@@ -28,7 +28,7 @@ record DownloadPlan(String downloadTicket, long size, String sha256, @Nullable S
         // the JSON text null is read as no object at all
         RawDownloadPlan plan = json.readerFor(RawDownloadPlan.class).readValue(text);
         if (plan == null || plan.size() == null || plan.size() < 0 || plan.sha256() == null
-                || !SHA256.matcher(plan.sha256()).matches() || TransferHttp.invalidTicket(plan.downloadTicket())) {
+                || !HASH_FORMAT.matcher(plan.sha256()).matches() || TransferHttp.invalidTicket(plan.downloadTicket())) {
             throw new IllegalArgumentException("expected a valid artifact_read plan");
         }
         return new DownloadPlan(Objects.requireNonNull(plan.downloadTicket()), plan.size(), plan.sha256(),

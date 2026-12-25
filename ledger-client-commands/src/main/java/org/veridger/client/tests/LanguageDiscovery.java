@@ -31,6 +31,7 @@ import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.FailureException;
@@ -118,6 +119,7 @@ final class LanguageDiscovery {
     private final Duration runTime;
     private final Map<Tool, List<List<String>>> commands;
 
+    @Autowired
     LanguageDiscovery() {
         this(RUN_TIME);
     }

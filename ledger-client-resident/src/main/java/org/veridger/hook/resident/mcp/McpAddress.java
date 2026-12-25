@@ -2,14 +2,14 @@
 
 package org.veridger.hook.resident.mcp;
 
-import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.Serial;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,7 +17,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.catalina.connector.ClientAbortException;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.web.servlet.ServletRegistration;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.NestedExceptionUtils;
@@ -27,6 +26,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.stereotype.Component;
+import org.springframework.web.HttpRequestHandler;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.client.ResourceAccessException;
 import org.veridger.hook.WriteTool;
 import tools.jackson.core.JacksonException;
@@ -40,42 +41,35 @@ import tools.jackson.databind.node.MissingNode;
  * server's. The {@code _hostAttestation} of a call says who asks; the hook has signed it before the agent sent the call. The one
  * thing that this program adds is the two tools for the files of this PC ({@link FileTools}).
  *
- * <p>A servlet of its own and not a controller: when the answer of the server breaks off, the one thing that tells the agent is a
- * connection that ends too early. Spring MVC takes some of these failures for a client that has gone and ends the answer in good
- * order, and an error page would be added to the part that was sent.
+ * <p>It has a servlet of its own ({@link McpConfiguration}) and is not a controller: when the answer of the server breaks off, the
+ * one thing that tells the agent is a connection that ends too early. Spring MVC takes some of these failures for a client that has
+ * gone and ends the answer in good order, and an error page would be added to the part that was sent.
  */
 @Component
-@ServletRegistration(urlMappings = AgentAccess.PATH)
 @Slf4j
 @RequiredArgsConstructor
-final class McpServlet extends HttpServlet implements ApplicationListener<ContextClosedEvent> {
+final class McpAddress implements HttpRequestHandler, ApplicationListener<ContextClosedEvent> {
 
-    @Serial
-    private static final long serialVersionUID = 1L;
+    /** The methods of the MCP transport. */
+    private static final List<String> METHODS =
+            List.of(HttpMethod.GET.name(), HttpMethod.POST.name(), HttpMethod.DELETE.name());
     private static final int BUFFER_BYTES = 8192;
 
-    private final transient ServerConnections connections;
-    private final transient ServerCalls server;
-    private final transient McpFailures failures;
-    private final transient FileToolList fileToolList;
+    private final ServerConnections connections;
+    private final ServerCalls server;
+    private final McpFailures failures;
+    private final FileToolList fileToolList;
     /** Made for the first call of a file tool: most agents never make one. */
-    private final transient ObjectProvider<FileTools> fileTools;
-    private final transient JsonMapper mapper;
+    private final ObjectProvider<FileTools> fileTools;
+    private final JsonMapper mapper;
     /** The answers to GET that are being passed on: streams of the server's own messages, which have no end of their own. */
-    private final transient Set<InputStream> listening = ConcurrentHashMap.newKeySet();
+    private final Set<InputStream> listening = ConcurrentHashMap.newKeySet();
 
     @Override
-    protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        forward(request, response);
-    }
-
-    @Override
-    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        forward(request, response);
-    }
-
-    @Override
-    protected void doDelete(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    public void handleRequest(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+        if (!METHODS.contains(request.getMethod())) {
+            throw new HttpRequestMethodNotSupportedException(request.getMethod(), METHODS);
+        }
         forward(request, response);
     }
 

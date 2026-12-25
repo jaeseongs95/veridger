@@ -123,6 +123,17 @@ class McpAddressTest {
         assertThat(server.received().getFirst().headers()).containsKey("X-Of-The-Call").doesNotContainKey("X-Of-The-Connection");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10240")
+    @Test
+    @DisplayName("a method that the MCP transport does not have is refused with 405 and the methods it has, and nothing reaches the server")
+    void anotherMethodIsRefused() throws Exception {
+        HttpResponse<Void> answer = http.send(agent.request().PUT(BodyPublishers.ofString(CALL)).build(), BodyHandlers.discarding());
+
+        assertThat(answer.statusCode()).isEqualTo(405);
+        assertThat(answer.headers().firstValue("Allow").orElseThrow().split(", ")).containsExactlyInAnyOrder("GET", "POST", "DELETE");
+        assertThat(server.received()).isEmpty();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10154")
     @Test
     @DisplayName("an answer that came over HTTP/2 reaches the agent as an answer of HTTP/1.1, without the pseudo-headers")
