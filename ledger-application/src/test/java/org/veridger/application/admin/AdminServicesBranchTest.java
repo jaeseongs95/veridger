@@ -121,7 +121,7 @@ class AdminServicesBranchTest {
         doThrow(new DuplicateKeyException("session race")).when(sessions)
                 .insert(AUTHOR, 3L, "old-alias", true, NOW);
         assertThatThrownBy(() -> service.grant(new GrantCommand(AUTHOR.value(), PROJECT.value(),
-                List.of("issue_create"), "   ", null), OWNER))
+                List.of("issue_create"), null, null), OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
 

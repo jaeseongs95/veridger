@@ -3,6 +3,7 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -97,7 +98,7 @@ class GrantsApiTest {
                 .andExpect(jsonPath("$.grants[?(@.id == " + stored.id() + ")].scope").value("task_create"))
                 .andExpect(jsonPath("$.grants[?(@.id == " + stored.id() + ")].expiresAt").value("2099-01-01T18:04:05Z"))
                 .andExpect(jsonPath("$.grants[?(@.id == " + stored.id() + ")].note").value("for the release"))
-                .andExpect(jsonPath("$.grants[?(@.expiresAt == null)].project").value(List.of(endless, endless)));
+                .andExpect(jsonPath("$.grants[?(@.expiresAt == null)].project").value(contains(endless, endless)));
         owner.perform(owner.get("/api/grants").accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.grants[?(@.author == '" + author + "')].id").value(hasSize(3)))
                 .andExpect(jsonPath("$.grants[?(@.author == '" + Seeds.AUTHOR + "')]").isNotEmpty());
