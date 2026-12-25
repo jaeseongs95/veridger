@@ -37,6 +37,7 @@ class DeprecatedCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7929")
     @Test
     @DisplayName("every command of the server leaves ledger-cli and names ledger-server-tool.jar as its replacement; tests-migrate, which no program keeps, is deprecated as a whole instead")
     void everyCommandOfTheServerLeavesThisProgram() {

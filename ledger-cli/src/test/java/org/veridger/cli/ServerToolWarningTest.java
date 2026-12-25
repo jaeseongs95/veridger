@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.RecordingOutput;
 
@@ -47,6 +48,7 @@ class ServerToolWarningTest {
         return output.warnings();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7926")
     @Test
     @DisplayName("the warning names the command, the releases and the command line that replaces it, in the language of the caller")
     void theWarningNamesTheReplacement() throws IOException {
@@ -57,6 +59,7 @@ class ServerToolWarningTest {
                 "java -jar ledger-server-tool.jar"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7927")
     @Test
     @DisplayName("no warning where ledger-server-tool.jar does not lie beside the jar, because it would name a program that is not there")
     void noWarningWithoutTheReplacement() throws IOException {
@@ -67,6 +70,7 @@ class ServerToolWarningTest {
         assertThat(warnings(null, CliCommand.GRANT)).as("a program that runs from its classes").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7928")
     @Test
     @DisplayName("no warning for the call of the updater that an older release installed, and none beside the warning that tests-migrate has already")
     void noWarningThatNobodyCanActOn() throws IOException {

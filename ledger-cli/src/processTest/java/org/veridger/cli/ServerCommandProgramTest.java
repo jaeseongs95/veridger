@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.InstalledCli.Run;
 
@@ -32,6 +33,7 @@ class ServerCommandProgramTest {
         host = InstalledCli.in(directory);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1640")
     @Test
     @DisplayName("ledger-cli.jar alone runs a command of the server: secret-set without a name ends with exit code 2, says what is missing and shows the usage of the command")
     void ledgerCliRunsACommandOfTheServer() throws Exception {
@@ -44,6 +46,7 @@ class ServerCommandProgramTest {
         assertThat(String.join("\n", refused.err())).as("no other program is installed").doesNotContain("ledger-server-tool");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1641")
     @Test
     @DisplayName("ledger-server-tool.jar answers the same command with the same output and exit code and no warning; ledger-cli.jar beside it adds one line on the standard error that names it")
     void bothJarsAnswerTheSame() throws Exception {
@@ -62,6 +65,7 @@ class ServerCommandProgramTest {
                 "install-default", "18.1.0", "19", "java -jar ledger-server-tool.jar"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1642")
     @Test
     @DisplayName("the usage that ledger-server-tool.jar shows names itself, also from the application of a command, and a command of the client is unknown to it")
     void theServerToolNamesItself() throws Exception {

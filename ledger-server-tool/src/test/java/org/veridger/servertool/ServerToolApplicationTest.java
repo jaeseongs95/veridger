@@ -11,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.CliHelp;
 import org.veridger.commandline.ExitStatus;
@@ -28,6 +29,7 @@ class ServerToolApplicationTest {
         LocaleContextHolder.resetLocaleContext();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7930")
     @Test
     @DisplayName("the help names the program and has one line for each command of the server, in both languages")
     void theHelpNamesTheProgram() {
@@ -43,6 +45,7 @@ class ServerToolApplicationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7931")
     @Test
     @DisplayName("no command, a command of the client and a wrong option of a command that needs no application are refused with exit code 2 and the usage of this program; ledger-cli keeps its own")
     void aRefusalNamesTheProgram() {

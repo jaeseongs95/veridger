@@ -393,6 +393,7 @@ class HostUpdateApplyServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7932")
     @Test
     @DisplayName("an installation without ledger-server-tool.jar, as the updater of 18.0.0 leaves it, gets the jar with the update; a failed update takes it away again, and any other missing jar stops the update")
     void anInstallationWithoutTheServerToolGetsIt(@TempDir Path root) throws Exception {

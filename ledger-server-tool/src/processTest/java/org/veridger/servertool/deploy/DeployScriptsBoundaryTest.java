@@ -215,6 +215,7 @@ class DeployScriptsBoundaryTest {
         assertRefused(sandbox.run(shell, script, baseArguments(installer, release)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1643")
     @ParameterizedTest
     @EnumSource(Shell.class)
     @DisplayName("the installer starts ledger-server-tool.jar, and ledger-cli.jar for a release that has no such jar, local or downloaded; a jar that the signed list names and the folder lacks is refused")
@@ -244,6 +245,7 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1644")
     @ParameterizedTest
     @EnumSource(Shell.class)
     @DisplayName("the updater runs ledger-server-tool.jar, and ledger-cli.jar in an installation that has no such jar")

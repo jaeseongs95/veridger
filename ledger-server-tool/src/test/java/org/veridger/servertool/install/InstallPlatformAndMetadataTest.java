@@ -584,6 +584,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(copies).containsExactly(NewFile.of(NewFileMode.PRIVATE), expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7933")
     @Test
     @DisplayName("the server tool that a failed installation brought is taken away again, and the commands of the installation run from it only while it is there")
     void aFailedInstallationLeavesNoServerTool() throws IOException {
