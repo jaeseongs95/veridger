@@ -66,22 +66,25 @@ class CiWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7872")
     @Test
-    @DisplayName("the groups of both systems start only after the modules compiled, and take from that job only what it compiled in this run: its build cache starts empty and it runs no test")
+    @DisplayName("the groups of both systems start only after the modules compiled, and take from that job only what it compiled in this run and the libraries: its build cache starts empty and it runs no test")
     void theGroupsTestWhatTheBuildJobCompiled() {
         String cache = "/.gradle/caches/build-cache-1";
         List<Map<?, ?>> build = steps(REPOSITORY_CHECKS, "build");
-        int compile = only(build, "run", "./gradlew");
+        int compile = only(build, "run", "rm -rf \"$HOME" + cache + "\"");
         String script = text(build.get(compile), "run");
         String gradle = script.substring(script.indexOf("./gradlew"));
         assertThat(script.substring(0, script.indexOf(gradle))).contains("rm -rf \"$HOME" + cache + "\"");
+        int collect = only(build, "run", "--dry-run");
+        assertThat(IntStream.range(0, build.size()).filter(i -> text(build.get(i), "run").contains("./gradlew")).boxed())
+                .as("the only other start of Gradle is a dry run").containsExactly(compile, collect);
+        assertThat(text(build.get(collect), "run").split("\\./gradlew", -1)).as("the starts of Gradle in it").hasSize(2);
         assertThat(gradle.replace("\\\n", " ").strip().split("\\s+")).filteredOn(word -> !word.startsWith("-"))
                 .as("the tasks of the build job").hasSizeGreaterThan(1).startsWith("./gradlew")
                 .filteredOn(word -> !"./gradlew".equals(word))
                 .allSatisfy(task -> assertThat(task).matches("classes|\\w+Classes"));
-        int upload = only(build, "uses", "actions/upload-artifact@");
-        assertThat(upload).isGreaterThan(compile);
-        Map<?, ?> uploaded = (Map<?, ?>) build.get(upload).get("with");
+        Map<?, ?> uploaded = artifact(build, "actions/upload-artifact@", "compiled-modules", compile);
         assertThat(uploaded.get("path")).isEqualTo("~" + cache);
+        Object libraries = artifact(build, "actions/upload-artifact@", "libraries", collect).get("path");
 
         for (String name : List.of("ubuntu-group", "windows-group")) {
             Map<?, ?> group = job(REPOSITORY_CHECKS, name);
@@ -89,14 +92,28 @@ class CiWorkflowTest {
             assertThat(String.valueOf(group.get("if"))).as("%s does not start after a failed build", name)
                     .doesNotContain("always()", "failure()", "cancelled()");
             List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, name);
-            int download = only(steps, "uses", "actions/download-artifact@");
-            Map<?, ?> downloaded = (Map<?, ?>) steps.get(download).get("with");
-            assertThat(downloaded.get("name")).as(name).isEqualTo(uploaded.get("name"));
-            assertThat(downloaded.get("path")).as(name).isEqualTo("~" + cache);
             // the set-up restores the Gradle home, so what is downloaded before it would be lost
-            assertThat(download).as(name).isGreaterThan(only(steps, "uses", "gradle/actions/setup-gradle@"))
-                    .isLessThan(only(steps, "run", "--no-daemon"));
+            int setUp = only(steps, "uses", "gradle/actions/setup-gradle@");
+            int checks = only(steps, "run", "--no-daemon");
+            assertThat(artifact(steps.subList(0, checks), "actions/download-artifact@", "compiled-modules", setUp).get("path"))
+                    .as(name).isEqualTo("~" + cache);
+            assertThat(artifact(steps.subList(0, checks), "actions/download-artifact@", "libraries", setUp).get("path"))
+                    .as(name).isEqualTo(((Map<?, ?>) steps.get(checks).get("env")).get("GRADLE_RO_DEP_CACHE"))
+                    .isEqualTo(libraries);
         }
+    }
+
+    /** The inputs of the only step after the position {@code after} that hands over the artifact of this name with this action. */
+    private static Map<?, ?> artifact(List<Map<?, ?>> steps, String action, String name, int after) {
+        List<Map<?, ?>> found = new ArrayList<>();
+        for (Map<?, ?> step : steps.subList(after + 1, steps.size())) {
+            if (text(step, "uses").startsWith(action) && step.get("with") instanceof Map<?, ?> with
+                    && name.equals(with.get("name"))) {
+                found.add(with);
+            }
+        }
+        assertThat(found).as("the steps of %s with the artifact %s", action, name).hasSize(1);
+        return found.getFirst();
     }
 
     /** The position of the only step whose text under this key holds the part. */

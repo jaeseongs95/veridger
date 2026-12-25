@@ -12,6 +12,11 @@ permissions:
 concurrency:
   group: release-ci-${{ github.ref }}
 
+env:
+  # Starts the names of the saved Gradle homes. The homes saved without it name the address of a private mirror, which must not
+  # reach an artifact, so they are never restored.
+  GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: central-
+
 jobs:
   checks:
     name: Check release candidate
@@ -30,9 +35,6 @@ jobs:
       task-id: ${{ steps.analysis.outputs.task_id }}
     env:
       SONAR_PROJECT_KEY: veridger-release
-      NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
-      NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
-      NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,10 +50,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-
-      - name: Configure Gradle Nexus mirror
-        shell: bash
-        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2

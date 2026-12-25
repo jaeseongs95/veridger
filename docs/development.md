@@ -218,7 +218,9 @@ Gradle property, it takes the token from the first line of the file.
 
 The repository checks compile the modules and their tests once, in the job `build`, before any test. Its build cache starts
 empty and goes to the test groups of Ubuntu and Windows as the artifact `compiled-modules`, so a group restores the compiled
-classes and runs its tests on its own system. When the build fails, no group starts and the required checks fail.
+classes and runs its tests on its own system. The same job collects the libraries of all checks in the artifact `libraries`,
+which the groups read as a read-only dependency cache (`GRADLE_RO_DEP_CACHE`), so a library is downloaded once in a run and
+not by every group. When the build fails, no group starts and the required checks fail.
 
 The Gradle dependency cache of the workflows is saved only by runs on `main` (a push or a manual run), whose entries the
 runs of every branch and pull request restore. Every other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
