@@ -766,7 +766,7 @@ class BoundedTransportSessionRecoveryTest {
         OAuthCallerAuthentication callerB = oauthAuth("oauth:bbbb2222cccc", "client-b", "fam-b");
 
         // 1. Two concurrent OAuth initialize calls for the same principal increment pendingByPrincipal to 2 and decrement cleanly
-        BoundedStreamableServerTransportProvider concurrentInit = newTransport(4L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider concurrentInit = newTransport(6L, SHARED_SECRET);
         CountDownLatch bothEntered = new CountDownLatch(2);
         CountDownLatch releaseInits = new CountDownLatch(1);
         AtomicInteger initSeq = new AtomicInteger();
@@ -798,6 +798,9 @@ class BoundedTransportSessionRecoveryTest {
         }
         assertThat(issuedA1).isNotEqualTo(issuedA2);
         assertThat(concurrentInit.activeSessionCount()).isEqualTo(2);
+        // 6 sessions allow 3 per principal, and both initializations have given their places back
+        initializeSession(concurrentInit, callerA);
+        assertThat(concurrentInit.activeSessionCount()).as("a third session evicts none").isEqualTo(3);
 
         // 2. Non-monotonic lastActivity eviction alongside another principal's session:
         //    Touch issuedA1 later than issuedA2 while callerB also holds a session -> 3rd session for callerA evicts issuedA2
@@ -822,6 +825,11 @@ class BoundedTransportSessionRecoveryTest {
         fixture.liveFamilies(orderTarget, _ -> false);
         assertThat(sendPost(orderTarget, issuedA1, NOTIFICATION, callerA).statusCode().value()).isEqualTo(202);
         assertThat(sendPost(orderTarget, issuedA2, NOTIFICATION, callerA).statusCode().value()).isEqualTo(404);
+
+        // A server that has no session factory yet recovers nothing
+        BoundedStreamableServerTransportProvider withoutFactory = newTransport(2L, SHARED_SECRET);
+        fixture.liveFamilies(withoutFactory, _ -> true);
+        assertThat(sendPost(withoutFactory, issuedA1, NOTIFICATION, callerA).statusCode().value()).isEqualTo(404);
 
         // 3. Shutdown occurring inside liveFamilies check before recovery acquires admissionLock returns 404
         BoundedStreamableServerTransportProvider closeBeforeLock = newTransport(2L, SHARED_SECRET);

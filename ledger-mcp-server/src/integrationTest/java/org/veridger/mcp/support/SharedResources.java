@@ -15,8 +15,8 @@ import lombok.NoArgsConstructor;
 public final class SharedResources {
 
     /**
-     * The start of a server that only one test class uses. It sets up the logging of the JVM again, which drops the appenders that a
-     * test has put on a logger, and the servers of these classes are more than should start side by side.
+     * A server beside the one of {@link McpServerTest}. Its start sets up the logging of the JVM again, which drops the appenders that
+     * a test has put on a logger, and the classes that use it change what it holds.
      */
     public static final String SERVER_START = "org.veridger.mcp.server-start";
 }

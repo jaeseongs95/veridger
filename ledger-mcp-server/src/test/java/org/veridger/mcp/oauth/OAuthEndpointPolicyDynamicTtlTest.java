@@ -36,6 +36,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.server.resource.BearerTokenError;
+import org.springframework.security.oauth2.server.resource.BearerTokenError;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -207,12 +208,23 @@ class OAuthEndpointPolicyDynamicTtlTest {
             entryPoint.commence(badStaticTokenReq, new MockHttpServletResponse(),
                     new BadCredentialsException("bad static token"));
 
+            // 5. A token without the scope that is needed -> 403 insufficient_scope
+            MockHttpServletRequest forbiddenReq = new MockHttpServletRequest("POST", "/mcp");
+            forbiddenReq.addHeader(HttpHeaders.AUTHORIZATION, "Bearer narrow-token");
+            MockHttpServletResponse forbiddenResp = new MockHttpServletResponse();
+            entryPoint.commence(forbiddenReq, forbiddenResp, new OAuth2AuthenticationException(
+                    new BearerTokenError("insufficient_scope", HttpStatus.FORBIDDEN, "scope required", null)));
+            assertThat(forbiddenResp.getStatus()).isEqualTo(403);
+
             List<String> logs = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
             assertThat(logs).contains(
                     "mcp bearer challenge: status=401 method=POST reason=missing_bearer_token",
                     "mcp bearer challenge: status=401 method=GET reason=missing_bearer_token",
                     "mcp bearer challenge: status=401 method=POST reason=invalid_token",
-                    "mcp bearer challenge: status=401 method=POST reason=authentication_failed");
+                    "mcp bearer challenge: status=401 method=POST reason=authentication_failed",
+                    "mcp bearer challenge: status=403 method=POST reason=insufficient_scope");
+            assertThat(logs).noneMatch(line -> line.contains("expired-jwt") || line.contains("wrong-static")
+                    || line.contains("narrow-token"));
         } finally {
             logger.detachAppender(appender);
             logger.setLevel(previousLevel);

@@ -10,7 +10,6 @@ import java.util.Base64;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.UploadCommands;
 import org.veridger.mcp.error.ToolError;
@@ -19,13 +18,10 @@ import org.veridger.mcp.support.AttachmentCalls.Begin;
 import org.veridger.mcp.support.AttachmentCalls.Chunk;
 import org.veridger.mcp.support.AttachmentCalls.Finish;
 import org.veridger.mcp.support.AttachmentCalls.Status;
-import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpConfiguredServerTest;
 import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.Scenario;
-import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.tool.AttachmentOutputs;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -35,13 +31,10 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * as {@code transferUrl}, and {@code artifact_chunk} refuses with {@code ARTIFACT_MCP_CHUNK_DISABLED} and stores nothing.
  */
 @VeridgerKind("INT")
-@McpServerTest
-@TestPropertySource(properties = {McpTestSettings.ATTACHMENTS_TRANSFER_URL + "=https://ledger.example.org",
-    McpTestSettings.ATTACHMENTS_MCP_CHUNKS + "=false"})
-@ResourceLock(SharedResources.SERVER_START)
+@McpConfiguredServerTest
 class AttachmentTransferAddressTest {
 
-    private static final String ADDRESS = "https://ledger.example.org";
+    private static final String ADDRESS = McpConfiguredServerTest.TRANSFER_URL;
     private static final byte[] BODY = "evidence of the transfer address".getBytes(StandardCharsets.UTF_8);
 
     /**

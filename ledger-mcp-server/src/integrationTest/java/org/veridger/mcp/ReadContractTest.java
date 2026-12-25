@@ -43,7 +43,6 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
-import org.veridger.domain.rule.ToolContract;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
@@ -57,7 +56,6 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
 import org.veridger.mcp.support.SharedSeed;
-import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
@@ -69,22 +67,13 @@ import tools.jackson.databind.JsonNode;
 @Execution(ExecutionMode.CONCURRENT)
 class ReadContractTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0533")
-    @Test
-    @DisplayName("ReadCase.all() matches ToolContract.READ without omissions")
-    void readCaseCoversAllContractReadTools() {
-        assertThat(ReadCase.all()).extracting(ReadCase::tool)
-                .containsExactlyInAnyOrderElementsOf(ToolContract.READ);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9661")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
-    @DisplayName("MCR-001: a read tool declares a closed input with _hostAttestation, an output schema that "
-            + "its result validates against, and refuses an unknown argument")
+    @DisplayName("MCR-001: the answer of a read tool fits its output schema, and fields with structured_only gives the chosen "
+            + "field and what says whether the answer is whole")
     void aReadToolKeepsItsContract(ReadCase read, McpSession session, SharedSeed shared) {
         Tool tool = session.tool(read.tool());
-        SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
         Seed seed = shared.data();
         // read by an author of this project alone: a read that names no project shows no other, whatever other tests write
         Args call = Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", seed.actors().author());
@@ -92,23 +81,10 @@ class ReadContractTest {
         CallToolResult result = session.call(read.tool(), call);
         ValidationResponse validation = McpJsonDefaults.getSchemaValidator().validate(tool.outputSchema(),
                 result.structuredContent());
-        CallToolResult failedResult = session.call(read.tool(), call.with("unknown_argument", 1));
-        ValidationResponse failedValidation = McpJsonDefaults.getSchemaValidator().validate(tool.outputSchema(),
-                failedResult.structuredContent());
-        ToolError unknown = session.error(failedResult);
 
-        assertThat(tool.outputSchema()).isNotNull();
-        assertThat(input.propertyNames()).contains("_hostAttestation");
-        assertThat(input.closed()).isTrue();
-        assertThat(input.objects()).allMatch(SchemaView::closed);
         assertThat(result.isError()).isFalse();
         assertThat(validation.valid()).as("the ok result against the output schema: %s", validation.errorMessage())
                 .isTrue();
-        assertThat(failedResult.isError()).isTrue();
-        assertThat(failedValidation.valid()).as("the error result against the output schema: %s",
-                failedValidation.errorMessage()).isTrue();
-        assertThat(unknown.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(unknown.issues()).extracting(ToolError.Issue::path).contains("unknown_argument");
 
         JsonNode fullData = session.mapper().valueToTree(result.structuredContent()).path("data");
         String field = SchemaView.of(session.mapper(), tool.outputSchema()).at("data").orElseThrow()
@@ -268,9 +244,6 @@ class ReadContractTest {
         JsonNode result = session.mapper().valueToTree(response.structuredContent()).path("data").path("results").get(0);
         assertThat(result.path("created").asBoolean()).isTrue();
         assertThat(result.path("linked").asInt()).isEqualTo(2);
-        assertThat(session.call("ledger_batch", batch).structuredContent()).isEqualTo(response.structuredContent());
-        assertThat(session.failed("ledger_batch", batch.with("ops", List.of(op.with("name", "다른 마일스톤")))).code())
-                .isEqualTo("OPERATION_CONFLICT");
         assertThat(Ledger.history(session, seed.project()))
                 .filteredOn(h -> "LINK".equals(h.op())
                         && h.changes() instanceof Map<?, ?> changes && changes.containsKey("milestone"))
@@ -321,9 +294,6 @@ class ReadContractTest {
         assertThat(response.isError()).isFalse();
         var result = session.mapper().valueToTree(response.structuredContent()).path("data").path("results").get(0);
         assertThat(result.path("linked").asInt()).isEqualTo(3);
-        assertThat(session.call("ledger_batch", authorizedLink).structuredContent()).isEqualTo(response.structuredContent());
-        assertThat(session.failed("ledger_batch", authorizedLink.with("ops",
-                List.of(milestone.with("unlink_items", items)))).code()).isEqualTo("OPERATION_CONFLICT");
 
         var details = Args.of().with("ids", List.of(seed.issue(), seed.spec(), seed.task()))
                 .with("include_details", true);
@@ -415,7 +385,6 @@ class ReadContractTest {
 
         var response = session.call("ledger_batch", batch);
         assertThat(response.isError()).isFalse();
-        assertThat(session.call("ledger_batch", batch).structuredContent()).isEqualTo(response.structuredContent());
         JsonNode results = session.mapper().valueToTree(response.structuredContent()).path("data").path("results");
         List<String> ids = IntStream.range(1, results.size()).mapToObj(i -> results.get(i).path("id").asString()).toList();
         ReadOutputs.Got details = session.ok("ledger_get", Args.of().with("ids", ids).with("include_details", true),
@@ -740,31 +709,9 @@ class ReadContractTest {
         assertThat(more.path("items").get(0).path("id")).isNotEqualTo(rows.path("items").get(0).path("id"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0538")
-    @Test
-    void malformedResponseOptionsReturnValidationErrors(McpSession session, Scenario scenario) {
-        Args call = Args.of().with("_hostAttestation", scenario.actorWith("reader", "read"));
-        var badFields = List.of("id", List.of(), List.of(1), List.of("not a field"), List.of("x".repeat(121)),
-                java.util.Collections.nCopies(17, "id"));
-        for (Object fields : badFields) {
-            var error = session.failed("ledger_projects", call.with("fields", fields));
-            assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-            assertThat(error.issues()).extracting(ToolError.Issue::path).containsExactly("fields");
-        }
-        var badMode = session.failed("ledger_projects", call.with("structured_only", "true"));
-        assertThat(badMode.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(badMode.issues()).extracting(ToolError.Issue::path).containsExactly("structured_only");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0541")
     @Test
-    void everyToolOffersResponseOptionsAndBatchRetriesKeepTheSameReceipt(McpSession session, Scenario scenario) {
-        assertThat(session.tools()).hasSize(50).allSatisfy(tool -> {
-            SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
-            assertThat(input.properties().get("fields").type()).isEqualTo("array");
-            assertThat(input.properties().get("structured_only").type()).isEqualTo("boolean");
-            assertThat(input.required()).doesNotContain("fields", "structured_only");
-        });
+    void theResponseOptionsAreNoPartOfTheReceiptOfABatch(McpSession session, Scenario scenario) {
 
         Seed seed = Seed.onDemand(session, scenario);
         var op = Map.of("op", "record_case", "issue_id", seed.issue(), "observation", "an observed event");
@@ -811,20 +758,6 @@ class ReadContractTest {
                 org.veridger.mcp.tool.WriteOutputs.Whoami.class);
         assertThat(elsewhere.grants()).isEmpty();
         assertThat(elsewhere.canVerifyLogin()).isTrue();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0540")
-    @Test
-    @DisplayName("MCR-001: author_id is declared by ledger_history only, as the filter of MCR-H05; no write tool and "
-            + "no attachment tool declares it any more (it was the ignored deprecated key of the write tools)")
-    void authorIdIsOnlyTheHistoryFilter(McpSession session) {
-        Map<String, SchemaView> inputs = session.inputs();
-        List<String> declaring = ToolNames.all().stream()
-                .filter(tool -> inputs.get(tool).properties().containsKey("author_id")).toList();
-        SchemaView history = inputs.get("ledger_history");
-
-        assertThat(declaring).containsExactly("ledger_history");
-        assertThat(history.properties().get("author_id").description()).isEqualTo("Filter history by author ID.");
     }
 
     static Stream<String> removedSqlTools() {

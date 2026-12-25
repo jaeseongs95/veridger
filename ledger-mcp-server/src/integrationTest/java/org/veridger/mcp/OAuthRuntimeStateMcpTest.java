@@ -11,7 +11,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Base64;
@@ -21,15 +20,11 @@ import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthConsentService;
 import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
@@ -38,16 +33,16 @@ import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
 import org.veridger.domain.rule.OAuthOperationalState;
+import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.mcp.oauth.OAuthRegistrationController.RegistrationResponseBody;
 import org.veridger.mcp.oauth.OAuthTokenController.TokenResponseBody;
-import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
-import org.veridger.mcp.support.SharedResources;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -56,15 +51,7 @@ import tools.jackson.databind.json.JsonMapper;
  * continuity.
  */
 @VeridgerKind("INT")
-@McpServerTest
-@TestPropertySource(properties = {
-    "ledger.test.context=mcp-oauth-runtime-state",
-    "ledger.mcp.oauth.enabled=true",
-    "ledger.mcp.oauth.dcr-enabled=true",
-    "ledger.mcp.oauth.public-url=http://127.0.0.1:8765/mcp",
-    "ledger.mcp.oauth.authorization-url=http://127.0.0.1:8766/oauth/authorize"
-})
-@ResourceLock(SharedResources.SERVER_START)
+@McpOAuthServerTest
 class OAuthRuntimeStateMcpTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
@@ -72,14 +59,6 @@ class OAuthRuntimeStateMcpTest {
     private static final String REDIRECT = "http://127.0.0.1:51299/oauth/callback";
     private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-runtime-state";
     private static final YamlCeiling CEILING = new YamlCeiling(true, true, 100, Duration.ofDays(7));
-
-    @TempDir
-    static Path oauthKeyDir;
-
-    @DynamicPropertySource
-    static void registerKeyDir(DynamicPropertyRegistry registry) {
-        registry.add("ledger.mcp.oauth.key-directory", () -> oauthKeyDir.resolve("keys").toString());
-    }
 
     @LocalServerPort
     private int port;
@@ -89,6 +68,9 @@ class OAuthRuntimeStateMcpTest {
 
     @Autowired
     private OAuthEndpointPolicy endpointPolicy;
+
+    @Autowired
+    private OAuthAdminService admin;
 
     @Autowired
     private OAuthConsentService consent;
@@ -187,10 +169,39 @@ class OAuthRuntimeStateMcpTest {
             assertThat(metaDcrOff.status()).isEqualTo(200);
             assertThat(metaDcrOff.body()).doesNotContain("registration_endpoint");
         } finally {
-            settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
+            putTheSettingsBack();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0690")
+    @Test
+    @DisplayName("OAS-13: a dynamic registration over the limit of live clients is answered 503 with the OAuth error temporarily_unavailable and no-store")
+    void registrationOverTheLimitIsRefused(RawHttp http) {
+        String registration = "{\"client_name\":\"Limit\",\"redirect_uris\":[\"" + REDIRECT + "\"]}";
+        try {
+            assertThat(http.postText("/oauth/register", registration).status()).isEqualTo(201);
+            int live = (int) admin.listClients().stream()
+                    .filter(client -> client.isLive() && client.registrationKind() == OAuthRegistrationKind.DCR).count();
+            settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, true, live + 1, "7d", List.of()),
                     OAuthSettingService.shown(settings.readStored()), CEILING, OWNER);
             endpointPolicy.invalidateCache();
+            assertThat(http.postText("/oauth/register", registration).status()).isEqualTo(201);
+
+            Reply refused = http.postText("/oauth/register", registration);
+
+            assertThat(refused.status()).isEqualTo(503);
+            assertThat(refused.body()).isEqualTo("{\"error\":\"temporarily_unavailable\"}");
+            assertThat(refused.header("Cache-Control")).hasValueSatisfying(value -> assertThat(value).contains("no-store"));
+            assertThat(refused.header("WWW-Authenticate")).isEmpty();
+        } finally {
+            putTheSettingsBack();
         }
+    }
+
+    private void putTheSettingsBack() {
+        settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
+                OAuthSettingService.shown(settings.readStored()), CEILING, OWNER);
+        endpointPolicy.invalidateCache();
     }
 
     private String approveAndComplete(String clientId, String challenge, String author) {

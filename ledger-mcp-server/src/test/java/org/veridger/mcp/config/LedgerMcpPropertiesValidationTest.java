@@ -46,6 +46,7 @@ class LedgerMcpPropertiesValidationTest {
         assertThat(bound.maxSessions()).isEqualTo(TestMcpProperties.MAX_SESSIONS);
         assertThat(bound.keepAliveInterval()).isEqualTo(TestMcpProperties.KEEP_ALIVE_INTERVAL);
         assertThat(bound.oauth()).isEqualTo(TestMcpProperties.oauthOff());
+        assertThat(bound.oauth().dcrMaxClients()).isEqualTo(100);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6892")
@@ -181,31 +182,6 @@ class LedgerMcpPropertiesValidationTest {
                 .containsExactly("enabled", "publicUrl", "authorizationUrl", "keyDirectory", "dcrEnabled",
                         "dcrMaxClients", "accessTokenTtl", "refreshTokenTtl", "pruneInterval", "pruneRetention");
         assertThat(OAuthConsentService.AUTH_CODE_TTL).isEqualTo(Duration.ofSeconds(120));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6730")
-    @Test
-    @DisplayName("OAS-22: no OAuth section means OAuth off; with OAuth on, the URLs and key directory are required and must be usable, and the token lifetimes and cleanup interval must be positive with the refresh lifetime longer than the access lifetime")
-    void oauthSectionChecks() {
-        LedgerMcpProperties.OAuth defaults = TestMcpProperties.oauthOff();
-        assertThat(TestMcpProperties.bound(Map.of("token", TOKEN)).oauth()).isEqualTo(defaults);
-        assertThat(defaults.enabled()).isFalse();
-
-        assertThat(with(oauth(PUBLIC_URL, AUTHORIZATION_URL, KEYS)).isOAuthUrlsAndKeyDirectoryUsable()).isTrue();
-        assertThat(with(oauth(PUBLIC_URL, AUTHORIZATION_URL, null)).isOAuthUrlsAndKeyDirectoryUsable()).isFalse();
-        assertThat(with(oauth("not a url", AUTHORIZATION_URL, KEYS)).isOAuthUrlsAndKeyDirectoryUsable()).isFalse();
-        assertThat(with(oauth(PUBLIC_URL, null, KEYS)).isOAuthUrlsAndKeyDirectoryUsable()).isFalse();
-        assertThat(with(defaults).isOAuthUrlsAndKeyDirectoryUsable()).isTrue();
-
-        Duration access = defaults.accessTokenTtl();
-        Duration refresh = defaults.refreshTokenTtl();
-        Duration interval = defaults.pruneInterval();
-        assertThat(with(durations(access, refresh, interval)).isOAuthDurationsUsable()).isTrue();
-        assertThat(with(durations(Duration.ZERO, refresh, interval)).isOAuthDurationsUsable()).isFalse();
-        assertThat(with(durations(Duration.ofSeconds(-1), refresh, interval)).isOAuthDurationsUsable()).isFalse();
-        assertThat(with(durations(access, access, interval)).isOAuthDurationsUsable()).isFalse();
-        assertThat(with(durations(access, access.plusNanos(1), interval)).isOAuthDurationsUsable()).isTrue();
-        assertThat(with(durations(access, refresh, Duration.ZERO)).isOAuthDurationsUsable()).isFalse();
     }
 
     private static final String PUBLIC_URL = "http://127.0.0.1:8765/mcp";

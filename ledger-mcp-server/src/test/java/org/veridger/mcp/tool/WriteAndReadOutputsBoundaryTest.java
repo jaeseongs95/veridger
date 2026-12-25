@@ -5,6 +5,7 @@ package org.veridger.mcp.tool;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -17,6 +18,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.Page;
 import org.veridger.application.write.BatchResult;
+import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.error.TrustCode;
@@ -40,70 +42,17 @@ class WriteAndReadOutputsBoundaryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-13T10:00:00Z");
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6770")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7898")
     @Test
-    @DisplayName("WriteOutputs and AdrOutputs attach rules_notice on every Noticeable write payload")
-    void noticeablePayloadsAttachRulesNotice() {
-        List<WorkRuleOutputs.RuleNotice> notices = List.of(new WorkRuleOutputs.RuleNotice("P1", 3L, 1L));
-
-        WriteResult.TestCaseSaveResult caseRes = new WriteResult.TestCaseSaveResult(
-                WriteStatus.COMMITTED, "P1", "P1-TC-UNIT-0001", "UNIT", "Title", "ACTIVE", 0L,
-                List.of("m-1"), 100L, "claude:s1", "author");
-        WriteOutputs.TestCaseSaved caseSaved = WriteOutputs.testCaseSaved(caseRes);
-        assertThat(caseSaved.milestoneIds()).containsExactly("m-1");
-        assertThat(caseSaved.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
-
-        WriteResult.TestSyncResult syncRes = new WriteResult.TestSyncResult(
-                WriteStatus.COMMITTED, "P1", "backend", List.of("m-1"), 10, 9, 1, List.of(), 0, List.of(), 2, 0, 101L,
-                "claude:s1", "author", null);
-        WriteOutputs.TestSynced synced = WriteOutputs.testSynced(syncRes);
-        assertThat(synced.upload()).isNull();
-        assertThat(synced.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
-
-        WriteResult.TestResultsResult runRes = new WriteResult.TestResultsResult(
-                WriteStatus.COMMITTED, "P1", "m-1", "run-1", "rk-1", false,
-                8, 1, 0, 1, 0, 10, 8, 2, 102L, "claude:s1", "author", "PUBLISHED", null);
-        WriteOutputs.TestResultsRecorded recorded = WriteOutputs.testResultsRecorded(runRes);
-        assertThat(recorded.upload()).isNull();
-        assertThat(recorded.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
-
-        WriteOutputs.VerificationRecorded verRec = WriteOutputs.verificationRecorded(
-                new WriteResult.RecordVerificationResult(WriteStatus.COMMITTED, "V-1", "P1", "PASSED",
-                        List.of("P1-I-1"), 103L, "claude:s1", "reviewer"));
-        assertThat(verRec.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
-
-        WriteOutputs.Saved saved = WriteOutputs.saved(
-                new WriteResult.SaveResult(WriteStatus.COMMITTED, "issue", "P1-I-1", 1L, 104L, "claude:s1", "author"));
-        assertThat(saved.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
-
-        WriteOutputs.Transitioned trans = WriteOutputs.transitioned(
-                new WriteResult.TransitionResult(WriteStatus.COMMITTED, "issue", "P1-I-1", "OPEN", "RESOLVED",
-                        2L, 105L, "claude:s1", "author", null));
-        assertThat(trans.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
-
-        WriteOutputs.DeliverableRecorded deliv = WriteOutputs.deliverableRecorded(
-                new WriteResult.RecordDeliverableResult(WriteStatus.COMMITTED, "issue", "P1-I-1", 5L, "RESOLVED",
-                        "claude:s1", 2L, 106L, 107L, "claude:s1", "author"));
-        assertThat(deliv.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
-
-        WriteOutputs.CaseRecorded caseRec = WriteOutputs.caseRecorded(
-                new WriteResult.RecordCaseResult(WriteStatus.COMMITTED, "issue_case", "P1-I-1|1", 1L, "P1-I-1",
-                        108L, "claude:s1", "author"));
-        assertThat(caseRec.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
-
-        WriteOutputs.Linked linked = WriteOutputs.linked(
-                new WriteResult.LinkResult(WriteStatus.COMMITTED, "issue_task", "P1-I-1|P1-T-1", false,
-                        109L, "claude:s1", "author"));
-        assertThat(linked.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
-
-        WriteOutputs.Corrected corrected = WriteOutputs.corrected(
-                new WriteResult.CorrectResult(WriteStatus.COMMITTED, 104L, 110L, "claude:s1", "author"));
-        assertThat(corrected.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
-
-        AdrOutputs.AdrSaved adrSaved = AdrOutputs.saved(
-                new WriteResult.AdrResult(WriteStatus.COMMITTED, "adr", "ADR-0001", "P1", 1L, "ACCEPTED",
-                        List.of(), 111L, "claude:s1", "author"));
-        assertThat(adrSaved.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
+    @DisplayName("VER-36: the targets and items on the wire reach the operation as given: a missing list stays missing and a missing entry keeps its place, so the operation refuses it under its path")
+    void wireListsKeepWhatIsMissing() {
+        assertThat(VerificationTarget.inputs(null)).isNull();
+        assertThat(VerificationTarget.inputs(Arrays.asList(null, new VerificationTarget("task", "WEB-T-0001"))))
+                .containsExactly(null, new RecordVerificationCommand.TargetInput("task", "WEB-T-0001"));
+        assertThat(VerificationItem.inputs(null)).isNull();
+        assertThat(VerificationItem.inputs(Arrays.asList(null, new VerificationItem("the layout", "printed", "fits",
+                "fits", "PASS", null)))).containsExactly(null,
+                        new RecordVerificationCommand.ItemInput("the layout", "printed", "fits", "fits", "PASS"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6771")

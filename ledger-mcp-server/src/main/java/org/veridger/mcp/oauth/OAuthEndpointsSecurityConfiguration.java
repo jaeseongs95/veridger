@@ -13,6 +13,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.veridger.mcp.config.LedgerMcpProperties;
+import org.veridger.mcp.security.NoStoredCsrfTokens;
 import org.veridger.mcp.security.TransportOriginAuthorization;
 
 /**
@@ -41,14 +42,14 @@ public class OAuthEndpointsSecurityConfiguration {
     @Bean
     @Order(2)
     SecurityFilterChain oauthEndpointsSecurity(HttpSecurity http, LedgerMcpProperties properties,
-            TransportOriginAuthorization origin) {
+            TransportOriginAuthorization origin, NoStoredCsrfTokens csrfTokens) {
         return http
                 .securityMatcher(WELL_KNOWN_RESOURCE, WELL_KNOWN_RESOURCE_SUB, WELL_KNOWN_AUTH_SERVER, WELL_KNOWN_JWKS,
                         REGISTER_PATH, TOKEN_PATH, REVOKE_PATH)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .cors(cors -> cors.configurationSource(corsConfigurationSource(properties.allowedOrigins())))
                 .csrf(csrf -> csrf
-                        .csrfTokenRepository(OAuthEndpointCsrf.repository())
+                        .csrfTokenRepository(csrfTokens)
                         .csrfTokenRequestHandler(OAuthEndpointCsrf.handler(origin::allows)))
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, WELL_KNOWN_RESOURCE, WELL_KNOWN_RESOURCE_SUB,

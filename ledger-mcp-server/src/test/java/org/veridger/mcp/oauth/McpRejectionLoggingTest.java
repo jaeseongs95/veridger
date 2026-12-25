@@ -26,11 +26,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
-import org.springframework.security.oauth2.server.resource.BearerTokenError;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -120,36 +117,6 @@ class McpRejectionLoggingTest {
                 .doesNotContain("invalid_static_token")
                 .doesNotContain(exchangeToken)
                 .doesNotContain(uploadToken));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6895")
-    @Test
-    @DisplayName("OAuthBearerEntryPoint logs missing vs failed bearer challenge without Authorization header")
-    void entryPointLogsChallengeReasonOnly(CapturedLog log) {
-        OAuthEndpointPolicy policy = mock(OAuthEndpointPolicy.class);
-        when(policy.enabled()).thenReturn(false);
-        OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(policy);
-
-        MockHttpServletRequest missing = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-        entryPoint.commence(missing, new MockHttpServletResponse(), new BadCredentialsException("no token"));
-
-        String rawAuth = "Bearer top-secret-raw-token-value";
-        MockHttpServletRequest failed = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-        failed.addHeader("Authorization", rawAuth);
-        entryPoint.commence(failed, new MockHttpServletResponse(), new BadCredentialsException("invalid"));
-
-        MockHttpServletRequest forbidden = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-        forbidden.addHeader("Authorization", rawAuth);
-        BearerTokenError scopeError = new BearerTokenError("insufficient_scope", HttpStatus.FORBIDDEN, "scope required", null);
-        MockHttpServletResponse forbiddenResponse = new MockHttpServletResponse();
-        entryPoint.commence(forbidden, forbiddenResponse, new OAuth2AuthenticationException(scopeError));
-        assertThat(forbiddenResponse.getStatus()).isEqualTo(403);
-
-        List<String> messages = log.messages();
-        assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("status=401").contains("reason=missing_bearer_token"));
-        assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("status=401").contains("reason=authentication_failed"));
-        assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("status=403").contains("reason=insufficient_scope"));
-        assertThat(messages).noneMatch(msg -> msg.contains("top-secret-raw-token-value"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6896")

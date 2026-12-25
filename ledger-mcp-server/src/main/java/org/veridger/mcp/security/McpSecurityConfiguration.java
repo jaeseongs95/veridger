@@ -69,7 +69,8 @@ public class McpSecurityConfiguration {
     @Order(4)
     SecurityFilterChain mcpSecurity(HttpSecurity http, McpBearerAuthenticationProvider bearerTokens,
             OAuthBearerEntryPoint bearerEntryPoint, TransportOriginAuthorization origin,
-            LedgerMcpProperties properties, McpServerStreamableHttpProperties streamableProperties) {
+            NoStoredCsrfTokens csrfTokens, McpAccessDeniedHandler accessDenied, LedgerMcpProperties properties,
+            McpServerStreamableHttpProperties streamableProperties) {
         AuthenticationManager agents = new ProviderManager(bearerTokens);
         if (!properties.allowedOrigins().isEmpty()) {
             http.cors(cors -> cors.configurationSource(
@@ -80,8 +81,8 @@ public class McpSecurityConfiguration {
                 // the CSRF filter keeps answering a request without a bearer token that it checks (the handler below turns
                 // its refusal into the bearer challenge), but its token is kept nowhere: the default repository would keep
                 // it in a new HTTP session, made for every such request
-                .csrf(csrf -> csrf.csrfTokenRepository(new NoStoredCsrfTokens()))
-                .exceptionHandling(ex -> ex.accessDeniedHandler(new McpAccessDeniedHandler(bearerEntryPoint)))
+                .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens))
+                .exceptionHandling(ex -> ex.accessDeniedHandler(accessDenied))
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class)).access(origin)

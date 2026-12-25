@@ -4,13 +4,19 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import io.modelcontextprotocol.spec.McpSchema.ToolAnnotations;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.core.ResolvableType;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.ToolContract;
@@ -43,5 +49,14 @@ class CatalogTest {
             assertThat(annotations.idempotentHint()).as("idempotentHint of %s", tool.name()).isTrue();
             assertThat(annotations.openWorldHint()).as("openWorldHint of %s", tool.name()).isFalse();
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0606")
+    @Test
+    @DisplayName("the catalog is the only one that registers a tool: Spring AI makes no tool specification of its own, which would register each tool a second time")
+    void theCatalogAloneRegistersTheTools(@Autowired ApplicationContext context) {
+        ObjectProvider<List<SyncToolSpecification>> specifications = context.getBeanProvider(
+                ResolvableType.forClassWithGenerics(List.class, SyncToolSpecification.class));
+        assertThat(specifications.stream().flatMap(List::stream)).isEmpty();
     }
 }

@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -187,17 +189,21 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
         verify(noticeService2).forHints(eq("claude:s1"), eq(Set.of("p-arg", "p-nested")), eq(List.of()),
                 eq(Set.of("E-I-0001")));
 
-        // The answer of every kind of write carries the notice
+        // The answer of every kind of write carries the notice, which is looked up for the author of the write
         WorkRuleNoticeService noticeService3 = mock(WorkRuleNoticeService.class);
         WorkRuleNoticeEnricher enricher3 = new WorkRuleNoticeEnricher(noticeService3);
         when(noticeService3.forHints(any(), anyCollection(), anyCollection(), anyCollection()))
                 .thenReturn(List.of(new WorkRuleModels.RuleNotice("p1", 1L, null)));
+        assertThat(allNoticeables()).extracting(Object::getClass).as("every answer that can carry a notice")
+                .containsExactlyInAnyOrderElementsOf(noticeableTypes());
         for (Object dto : allNoticeables()) {
             Object noticed = enricher3.enrich(dto, Map.of("ops", List.of(Map.of("fields", "not-a-map"))));
             JsonNode notice = MAPPER.valueToTree(noticed).path("rules_notice");
             assertThat(notice.size()).as("the notices of %s", dto).isOne();
             assertThat(notice.get(0).path("project_id").asString()).as("the notice of %s", dto).isEqualTo("p1");
         }
+        verify(noticeService3, times(allNoticeables().size())).forHints(eq("claude:s2"), anyCollection(), anyCollection(),
+                anyCollection());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7865")
@@ -213,10 +219,18 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
         assertThat(new WorkRuleNoticeEnricher(unreachable).enrich(saved, Map.of())).isEqualTo(saved);
     }
 
+    /** The records of the answers of the writes that say they carry a notice. */
+    private static List<Class<?>> noticeableTypes() {
+        return Stream.of(WriteOutputs.class, AdrOutputs.class, WorkRuleOutputs.class)
+                .flatMap(outputs -> Stream.of(outputs.getDeclaredClasses()))
+                .filter(type -> type.isRecord() && WorkRuleOutputs.Noticeable.class.isAssignableFrom(type)).toList();
+    }
+
     /** One answer of every write that carries a notice. */
     private static List<Object> allNoticeables() {
         String author = "claude:s2";
         return List.of(
+                new WorkRuleOutputs.RuleProposed(WriteStatus.COMMITTED, "E-P-0001", "p1", "E", "ADD", 1L, author, null, null),
                 new WriteOutputs.Saved(WriteStatus.COMMITTED, "task", "E-T-0001", 1L, 10L, author, null, null),
                 new WriteOutputs.Transitioned(WriteStatus.COMMITTED, "task", "E-T-0001", "PLANNED", "ACTIVE", 2L, 11L,
                         author, null, null),

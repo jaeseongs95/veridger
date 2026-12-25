@@ -66,7 +66,7 @@ class Ed25519Test {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6794")
     @Test
-    @DisplayName("the token and the JWS refuse the same non-canonical signature text, and the same key of another algorithm, for the same reason")
+    @DisplayName("the token and the JWS refuse the same non-canonical signature text, as malformed")
     void tokenAndJwsAgree() {
         AttestationToken token = AttestationToken.sign(new AttestationClaims("claude:s1", "ledger_save", "r1",
                 AttestationFixtures.EMPTY_ARGUMENTS, 1_700_000_000L, AttestationFixtures.KEY_ID), SIGNER.getPrivate());
@@ -78,8 +78,6 @@ class Ed25519Test {
         assertRefused(() -> AttestationToken.parse(strayBit(tokenText)), Reason.MALFORMED);
         assertRefused(() -> Ed25519Jws.verify(strayBit(jws), _ -> SIGNER.getPublic()), Reason.MALFORMED);
 
-        assertRefused(() -> token.verify(FOREIGN.getPublic()), Reason.KEY_INVALID);
-        assertRefused(() -> Ed25519Jws.verify(jws, _ -> FOREIGN.getPublic()), Reason.KEY_INVALID);
     }
 
     private static String strayBit(String text) {

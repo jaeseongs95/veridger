@@ -12,9 +12,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.McpServerTest;
@@ -32,13 +34,13 @@ import org.veridger.mcp.support.RawHttp.Reply;
 @VeridgerKind("INT")
 @McpServerTest
 @ExtendWith(OutputCaptureExtension.class)
-@TestPropertySource(properties = {"logging.level.org.springframework.security=DEBUG",
-    "logging.level.org.veridger.mcp=DEBUG"})
 @Isolated("captures the output of the JVM")
 class SecretNeverShownTest {
 
     private static final String SECRET = McpTestSettings.TOKEN;
     private static final Header BEARER = Header.bearer(SECRET);
+    /** What logs at DEBUG meanwhile, so that the lines that could show the secret are there to look at. */
+    private static final List<String> LOGGED = List.of("org.springframework.security", "org.veridger.mcp");
 
     private static void requireNoSecret(String what, Reply reply) {
         assertThat(reply.body()).as("body of %s", what).doesNotContain(SECRET);
@@ -56,7 +58,17 @@ class SecretNeverShownTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0659")
     @Test
     @DisplayName("SEC-008: the secret appears in no response body or header (health, Actuator paths, refusals, a bad frame, a failing route), in no log line and in no thread dump of the running server")
-    void sec008_theSecretIsNeverShown(RawHttp http, CapturedOutput output) {
+    void sec008_theSecretIsNeverShown(RawHttp http, CapturedOutput output,
+            @Autowired LoggingSystem logging) {
+        LOGGED.forEach(logger -> logging.setLogLevel(logger, LogLevel.DEBUG));
+        try {
+            showNothing(http, output);
+        } finally {
+            LOGGED.forEach(logger -> logging.setLogLevel(logger, null));
+        }
+    }
+
+    private static void showNothing(RawHttp http, CapturedOutput output) {
         List<String> seen = new ArrayList<>();
         for (String path : List.of("/healthz", "/actuator", "/actuator/env", "/env", "/configprops", "/threaddump",
                 "/heapdump", "/mappings", "/no/such/path")) {
@@ -78,7 +90,7 @@ class SecretNeverShownTest {
         requireNoSecret("the list of tools", http.listTools(session, BEARER));
 
         assertThat(seen).as("every path was asked").hasSize(9);
-        assertThat(output.getAll()).as("the log of the server").doesNotContain(SECRET)
+        assertThat(output.getAll()).as("the log of the server").contains("DEBUG").doesNotContain(SECRET)
                 .doesNotContain(SECRET.substring(1)).doesNotContain(SECRET.substring(0, SECRET.length() - 1));
         assertThat(threadDump()).as("a thread dump of the running server").doesNotContain(SECRET);
     }

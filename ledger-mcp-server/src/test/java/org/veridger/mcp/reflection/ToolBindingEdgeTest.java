@@ -310,14 +310,16 @@ class ToolBindingEdgeTest {
                             assertThat(issue.reason()).isEqualTo(ValidationReason.UNKNOWN_ARGUMENT);
                         }));
 
-        // Float where Integer expected -> MismatchedInputException -> WRONG_TYPE with Integer
-        assertThatThrownBy(() -> main.call(Map.of("title", "ok", "items", List.of(Map.of("label", "x", "count", 1.5)))))
-                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
-                        .satisfies(issue -> {
-                            assertThat(issue.path()).isEqualTo("items[0].count");
-                            assertThat(issue.reason()).isEqualTo(ValidationReason.WRONG_TYPE);
-                            assertThat(issue.reasonArgs()).containsExactly("Integer");
-                        }));
+        // A float or a text where an Integer is expected -> MismatchedInputException -> WRONG_TYPE with Integer
+        for (Object count : List.of(1.5, "1")) {
+            assertThatThrownBy(() -> main.call(Map.of("title", "ok", "items", List.of(Map.of("label", "x", "count", count)))))
+                    .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
+                            .satisfies(issue -> {
+                                assertThat(issue.path()).isEqualTo("items[0].count");
+                                assertThat(issue.reason()).isEqualTo(ValidationReason.WRONG_TYPE);
+                                assertThat(issue.reasonArgs()).containsExactly("Integer");
+                            }));
+        }
 
         // Polymorphic @JsonTypeInfo + @JsonSubTypes missing discriminator -> REQUIRED at variant.kind
         assertThatThrownBy(() -> main.call(Map.of("title", "ok", "variant", Map.of("name", "a"))))

@@ -15,15 +15,12 @@ import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.catalog.DescriptionVersions;
-import org.veridger.mcp.support.ToolNames;
 
 /**
  * The description gate: the marker {@code [Veridger <version>]} in front of every tool description is the version of
@@ -79,16 +76,5 @@ class DescriptionVersionsTest {
         for (String path : List.of("/messages/mcp.properties", "/messages/mcp_ko.properties")) {
             assertThat(bundle(path).keySet()).as(path).noneMatch(key -> key.endsWith(RETIRED_VERSION_KEY_SUFFIX));
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6578")
-    @ParameterizedTest(name = "server version {0}")
-    @ValueSource(strings = {"14.0.0", "14.0.1", "15.0.0-rc.1"})
-    @DisplayName("the marker of every tool follows the version of the server alone, whatever the version is")
-    void everyToolShowsTheVersionOfTheServer(String serverVersion) {
-        DescriptionVersions versions = versionsOf(serverVersion);
-
-        assertThat(ToolNames.all()).isNotEmpty().allSatisfy(tool -> assertThat(versions.marker(tool)).as(tool)
-                .isEqualTo("[Veridger " + serverVersion + "] "));
     }
 }

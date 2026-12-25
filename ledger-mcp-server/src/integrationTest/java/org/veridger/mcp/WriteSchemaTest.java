@@ -4,26 +4,19 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.CodeListing;
-import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
-import org.veridger.mcp.support.Seed;
-import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs.CodeRow;
 
@@ -37,66 +30,6 @@ class WriteSchemaTest {
 
     private static SchemaView input(McpSession session, String tool) {
         return SchemaView.of(session.mapper(), session.tool(tool).inputSchema());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0578")
-    @Test
-    @DisplayName("E-01 / E-02 / MCW-001: tools/list holds all 23 write tools and no tool that executes SQL or searches objects")
-    void listHoldsTheWriteToolsAndNoSqlTool(McpSession session) {
-        List<String> names = session.tools().stream().map(Tool::name).toList();
-
-        assertThat(names).containsAll(ToolNames.WRITE)
-                .noneMatch(name -> name.startsWith("execute_sql") || name.startsWith("search_objects"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0571")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("org.veridger.mcp.support.ToolNames#write")
-    @DisplayName("MCW-002: _hostAttestation is an optional string, author_id, request_id and batch_request_id are not "
-            + "declared (removed, was: author_id a declared deprecated key), every object of the schema is closed")
-    void attestationIsOptionalAndTheSchemaIsClosed(String tool, McpSession session) {
-        SchemaView schema = input(session, tool);
-
-        assertThat(schema.properties().get("_hostAttestation").type()).isEqualTo("string");
-        assertThat(schema.required()).doesNotContain("_hostAttestation");
-        assertThat(schema.properties()).doesNotContainKeys("author_id", "request_id", "batch_request_id");
-        assertThat(schema.closed()).isTrue();
-        assertThat(schema.objects()).allMatch(SchemaView::closed);
-    }
-
-    static Stream<String> keyedWriteTools() {
-        return ToolNames.write().filter(tool -> !"ledger_whoami".equals(tool) && !"ledger_rule_drafts".equals(tool));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0570")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("keyedWriteTools")
-    @DisplayName("MCW-002: the twenty-one keyed write tools declare operationKey as a required string, 1..128 characters (ledger_batch: "
-            + "one key for the whole batch, the operations carry none; the others: the server never makes a key up)")
-    void everyKeyedWriteToolRequiresAnOperationKey(String tool, McpSession session) {
-        SchemaView schema = input(session, tool);
-        SchemaView key = schema.properties().get("operationKey");
-
-        assertThat(key).as("operationKey of %s", tool).isNotNull();
-        assertThat(key.type()).isEqualTo("string");
-        assertThat(schema.required()).contains("operationKey");
-        assertThat(key.description()).startsWith("Required.").contains("1..128 characters");
-        if ("ledger_batch".equals(tool)) {
-            assertThat(key.description()).contains("whole batch").contains("carry no key of their own");
-        } else {
-            assertThat(key.description()).contains("never makes a key up");
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0574")
-    @Test
-    @DisplayName("MCW-002: ledger_whoami can scope the reported grants and supports the shared response options")
-    void whoamiDeclaresAttestationAndResponseOptions(McpSession session) {
-        SchemaView schema = input(session, "ledger_whoami");
-
-        assertThat(schema.propertyNames()).containsExactlyInAnyOrder("_hostAttestation", "project", "fields",
-                "structured_only");
-        assertThat(schema.required()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0580")
@@ -143,20 +76,6 @@ class WriteSchemaTest {
         assertThat(author).contains("OPEN", "RESOLVED", "PLANNED", "ACTIVE", "COMPLETED")
                 .doesNotContain("VERIFIED", "MET", "NOT_MET");
         assertThat(reviewer).contains("VERIFIED", "MET", "NOT_MET");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0579")
-    @Test
-    @DisplayName("E-16 / MCW-014: sending VERIFIED to ledger_transition is VALIDATION_FAILED naming the allowed states")
-    void transitionRefusesVerified(McpSession session, SharedSeed shared) {
-        Seed seed = shared.data();
-        List<String> allowed = input(session, "ledger_transition").properties().get("to").allowed();
-
-        ToolError error = session.failed("ledger_transition",
-                Calls.Transition.of("issue", seed.resolved(), 2, "VERIFIED", seed.actors().reviewer()));
-
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(error.issues()).containsExactly(new ToolError.Issue("to", "unknown value VERIFIED", allowed));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9937")

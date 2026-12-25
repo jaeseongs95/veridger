@@ -67,10 +67,6 @@ class AttachmentGateTest {
             "artifact_status", author -> Status.ofUpload(ID, author),
             "artifact_read", author -> Read.of(ID, author));
 
-    private static List<String> hostRequiredTools() {
-        return List.of("artifact_begin", "artifact_finish", "artifact_read");
-    }
-
     private static long rows(DataSource dataSource) {
         return JdbcClient.create(dataSource)
                 .sql("SELECT (SELECT COUNT(*) FROM upload_staging) + (SELECT COUNT(*) FROM attachment)")
@@ -100,15 +96,6 @@ class AttachmentGateTest {
         assertThat(error.code()).isEqualTo(code);
         assertThat(rows(dataSource)).as("rows after %s", tool).isEqualTo(rowsBefore);
         assertThat(files(environment)).as("files after %s", tool).isEqualTo(filesBefore);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9631")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("hostRequiredTools")
-    @DisplayName("ATA-018: without a host attestation the session-bound tools are HOST_ATTESTATION_REQUIRED; no row, no file")
-    void noAttestation(String tool, McpSession session, @Autowired DataSource dataSource,
-            @Autowired Environment environment) {
-        refused(session, dataSource, environment, tool, null, false, "HOST_ATTESTATION_REQUIRED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9632")

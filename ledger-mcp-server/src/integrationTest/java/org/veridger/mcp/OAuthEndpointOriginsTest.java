@@ -4,27 +4,20 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.mcp.support.BrowserHttp;
-import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
-import org.veridger.mcp.support.SharedResources;
 
 /**
  * The browser rules of the OAuth endpoints when an origin is configured ({@code ledger.mcp.allowed-origins}, the setting
@@ -32,15 +25,7 @@ import org.veridger.mcp.support.SharedResources;
  * Origin (a client that is not a browser) passes whatever cookie it carries, and no answer makes a session.
  */
 @VeridgerKind("INT")
-@McpServerTest
-@TestPropertySource(properties = {
-    "ledger.test.context=mcp-oauth-origins",
-    "ledger.mcp.oauth.enabled=true",
-    "ledger.mcp.oauth.dcr-enabled=true",
-    "ledger.mcp.oauth.public-url=http://127.0.0.1:8765/mcp",
-    "ledger.mcp.oauth.authorization-url=http://127.0.0.1:8766/oauth/authorize"
-})
-@ResourceLock(SharedResources.SERVER_START)
+@McpOAuthServerTest
 class OAuthEndpointOriginsTest {
 
     private static final String OTHER_ORIGIN = "https://other.example";
@@ -48,14 +33,6 @@ class OAuthEndpointOriginsTest {
             + "\"redirect_uris\":[\"http://127.0.0.1:51234/oauth/callback\"]}";
     private static final String JSON = "application/json";
     private static final String FORM = "application/x-www-form-urlencoded";
-
-    @TempDir
-    static Path oauthKeyDir;
-
-    @DynamicPropertySource
-    static void registerOAuthKeyDirectory(DynamicPropertyRegistry registry) {
-        registry.add("ledger.mcp.oauth.key-directory", () -> oauthKeyDir.resolve("keys").toString());
-    }
 
     @LocalServerPort
     private int port;

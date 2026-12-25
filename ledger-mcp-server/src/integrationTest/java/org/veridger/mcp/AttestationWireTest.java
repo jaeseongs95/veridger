@@ -10,7 +10,6 @@ import java.security.KeyPair;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -37,14 +36,13 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.Seed;
 import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.support.WriteCase;
-import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
 
 /**
  * MCW-030 to MCW-039: the server verifies {@code _hostAttestation} as the token that the client hook signs with the host
  * key of the PC (registered by the owner): the form of the text, the host key, the binding to the tool, the operation key and
- * the arguments of the call, the time window, and, after all of these, the {@code session_grant} of the author. A plain
- * {@code <vendor>:<session_id>} is refused on every tool, and nothing is written for a refused call (the calls of a test that are
+ * the arguments of the call, the time window, and, after all of these, the {@code session_grant} of the author. That every
+ * tool asks for it is checked in {@link EveryToolTest}. Nothing is written for a refused call (the calls of a test that are
  * all refused go to the {@link SharedSeed}, which must be unchanged after it).
  */
 @VeridgerKind("INT")
@@ -56,7 +54,6 @@ class AttestationWireTest {
     private static final Set<String> NAMES_A_RECORD = Set.of("ledger_transition", "ledger_record_deliverable",
             "ledger_record_case", "ledger_link", "ledger_correct", "ledger_review", "ledger_review_correct");
 
-    private static final String WHOAMI = "ledger_whoami";
     private static final String ATTESTATION = "_hostAttestation";
 
     private static Args argsOf(McpSession session, WriteCase write, Seed seed, String operationKey) {
@@ -85,32 +82,6 @@ class AttestationWireTest {
         return Args.of().with("project_id", scenario.projectId()).with("title", "captured").with("category", "ARC")
                 .with("severity", "P2").with("symptom", "symptom of captured").with("root_cause", "cause of captured")
                 .with("reason", Scenario.REASON).with("operationKey", operationKey).with(ATTESTATION, author);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0766")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("org.veridger.mcp.support.WriteCase#all")
-    @DisplayName("MCW-030: missing or blank _hostAttestation is HOST_ATTESTATION_REQUIRED for every write tool and writes nothing")
-    void missingOrBlankAttestationIsRefused(WriteCase write, McpSession session, SharedSeed shared) {
-        Seed seed = shared.data();
-
-        refused(session, write, callOf(session, write, seed, operationKeyFor(write), null),
-                "HOST_ATTESTATION_REQUIRED");
-        refused(session, write, callOf(session, write, seed, operationKeyFor(write), "   "),
-                "HOST_ATTESTATION_REQUIRED");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0761")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("org.veridger.mcp.support.WriteCase#all")
-    @DisplayName("MCW-031: a plain <vendor>:<session_id> is ATTESTATION_UNSIGNED for every write tool, whoami included, and writes nothing")
-    void plainAuthorIsRefused(WriteCase write, McpSession session, SharedSeed shared) {
-        String author = write.actor(shared.data());
-        Args call = callOf(session, write, shared.data(), operationKeyFor(write), author);
-
-        ToolError error = refused(session, write, call, "ATTESTATION_UNSIGNED", author);
-
-        assertThat(error.details()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0767")
@@ -230,65 +201,6 @@ class AttestationWireTest {
         Args inside = signed(issueCall(scenario, author, operationKey), keys.host(), keys.keyId(), "ledger_issue_save",
                 operationKey, now.minus(Duration.ofMinutes(4)));
         assertThat(session.callUnsigned("ledger_issue_save", inside).isError()).isFalse();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0760")
-    @Test
-    @DisplayName("MCW-036: the same signed call sent again is answered with the stored response and adds no history row")
-    void resendingTheSameCall(McpSession session, Scenario scenario, @Autowired KeyRing keys) {
-        String author = scenario.actorWith("hk", "issue");
-        keys.enroll();
-        String operationKey = UUID.randomUUID().toString();
-        Args call = signed(issueCall(scenario, author, operationKey), keys.host(), keys.keyId(), "ledger_issue_save",
-                operationKey, keys.clock().instant());
-
-        CallToolResult first = session.callUnsigned("ledger_issue_save", call);
-        CallToolResult again = session.callUnsigned("ledger_issue_save", call);
-
-        assertThat(first.isError()).isFalse();
-        assertThat(again.isError()).isFalse();
-        assertThat(session.read(again, WriteOutputs.Saved.class)).isEqualTo(session.read(first, WriteOutputs.Saved.class));
-        assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0769")
-    @Test
-    @DisplayName("MCW-037: replaying a write with the same operationKey returns the stored response; changing payload under the same operationKey is OPERATION_CONFLICT")
-    void idempotentReplayAndOperationConflict(McpSession session, Scenario scenario) {
-        String author = scenario.actorWith("rp", "issue");
-        String operationKey = UUID.randomUUID().toString();
-        Args call = issueCall(scenario, author, operationKey);
-
-        WriteOutputs.Saved first = session.ok("ledger_issue_save", call, WriteOutputs.Saved.class);
-        WriteOutputs.Saved again = session.ok("ledger_issue_save", call, WriteOutputs.Saved.class);
-        assertThat(again).isEqualTo(first);
-
-        ToolError conflict = session.failed("ledger_issue_save", call.with("title", "different content"));
-        assertThat(conflict.code()).isEqualTo("OPERATION_CONFLICT");
-        assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0762")
-    @Test
-    @DisplayName("MCW-038: whoami lists grants for a signed valid author, empty grants for an ungranted author, author_format_ok=false for malformed text, and is ATTESTATION_UNSIGNED for a plain author")
-    void whoami(McpSession session, Scenario scenario) {
-        String author = scenario.actorWith("who", "issue_create", "task_create");
-        WriteOutputs.Whoami who = session.ok(WHOAMI, Args.of().with(ATTESTATION, author), WriteOutputs.Whoami.class);
-        assertThat(who.author()).isEqualTo(author);
-        assertThat(who.authorFormatOk()).isTrue();
-        assertThat(who.grants()).containsExactly(
-                new WriteOutputs.ProjectGrant(scenario.projectId(), List.of("issue_create", "task_create"), Map.of()));
-
-        WriteOutputs.Whoami ungranted = session.ok(WHOAMI, Args.of().with(ATTESTATION, Scenario.NOGRANT),
-                WriteOutputs.Whoami.class);
-        assertThat(ungranted.author()).isEqualTo(Scenario.NOGRANT);
-        assertThat(ungranted.authorFormatOk()).isTrue();
-        assertThat(ungranted.grants()).isEmpty();
-
-        assertThat(session.ok(WHOAMI, Args.of().with(ATTESTATION, "claude"), WriteOutputs.Whoami.class)
-                .authorFormatOk()).isFalse();
-
-        session.refusedUnsigned(WHOAMI, Args.of().with(ATTESTATION, author), "ATTESTATION_UNSIGNED", author);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0759")

@@ -23,7 +23,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Base64;
@@ -37,13 +36,8 @@ import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthConsentService;
@@ -71,14 +65,13 @@ import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.KeyRing;
 import org.veridger.mcp.support.Ledger;
-import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.Scenario;
-import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WorkRuleOutputs;
@@ -87,28 +80,11 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 @VeridgerKind("INT")
-@McpServerTest
-@TestPropertySource(properties = {
-    "ledger.test.context=mcp-oauth-flow",
-    "ledger.mcp.max-request-size=4KB",
-    "ledger.mcp.oauth.enabled=true",
-    "ledger.mcp.oauth.dcr-enabled=true",
-    "ledger.mcp.oauth.public-url=http://127.0.0.1:8765/mcp",
-    "ledger.mcp.oauth.authorization-url=http://127.0.0.1:8766/oauth/authorize"
-})
-@ResourceLock(SharedResources.SERVER_START)
+@McpOAuthServerTest
 class OAuthServerFlowTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final String EXPECTED_RESOURCE = "http://127.0.0.1:8765/mcp";
-
-    @TempDir
-    static Path oauthKeyDir;
-
-    @DynamicPropertySource
-    static void registerOAuthKeyDirectory(DynamicPropertyRegistry registry) {
-        registry.add("ledger.mcp.oauth.key-directory", () -> oauthKeyDir.resolve("keys").toString());
-    }
 
     @LocalServerPort
     private int port;
