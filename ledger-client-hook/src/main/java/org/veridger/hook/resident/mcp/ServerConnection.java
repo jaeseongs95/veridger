@@ -3,6 +3,7 @@
 package org.veridger.hook.resident.mcp;
 
 import java.net.URI;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * The server that this PC works with, and how the agents of the PC reach it through this program.
@@ -16,7 +17,8 @@ record ServerConnection(URI server, String token, String agentSecret, int port) 
 
     /** The MCP address for the settings of the agents. */
     String agentAddress() {
-        return "http://" + AgentPort.HOST + ":" + port + AgentAccess.PATH;
+        return UriComponentsBuilder.newInstance().scheme("http").host(AgentPort.HOST).port(port).path(AgentAccess.PATH)
+                .toUriString();
     }
 
     @Override

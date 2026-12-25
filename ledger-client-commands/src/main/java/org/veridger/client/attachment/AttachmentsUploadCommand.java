@@ -90,7 +90,7 @@ public class AttachmentsUploadCommand implements Command {
                 .map(line -> listed(list, line))
                 .toList();
         if (paths.isEmpty()) {
-            throw invalid(list, "no files listed");
+            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, list.toString(), "no files listed");
         }
         return paths;
     }
@@ -114,10 +114,6 @@ public class AttachmentsUploadCommand implements Command {
             throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, another, file.toString(),
                     String.valueOf(another.getMessage()));
         }
-    }
-
-    private static UsageException invalid(Path path, String reason) {
-        return new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, path.toString(), reason);
     }
 
     private static UsageException unreadableFileList(Path path, Throwable cause) {
