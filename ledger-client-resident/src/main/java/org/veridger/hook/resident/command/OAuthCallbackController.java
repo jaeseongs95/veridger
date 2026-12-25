@@ -10,7 +10,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.veridger.client.mcp.OAuthCallbacks;
 
@@ -26,7 +26,7 @@ class OAuthCallbackController {
 
     private final OAuthCallbacks callbacks;
 
-    @RequestMapping(OAuthCallbacks.PATH)
+    @GetMapping(OAuthCallbacks.PATH)
     ResponseEntity<String> receive(HttpServletRequest request) {
         return callbacks.receive(request.getMethod(), request.getQueryString()).map(answer -> {
             ResponseEntity.BodyBuilder response = ResponseEntity.status(answer.status()).contentType(TEXT);
