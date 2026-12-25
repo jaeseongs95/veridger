@@ -42,6 +42,8 @@
   `ledger_batch`는 배치 전체에 키 하나를 받으며 배치는 하나의 요청입니다. 같은 키에 같은 연산이면 저장된 결과를 돌려주고, 같은 키에 다른 연산(추가, 삭제, 변경, 순서 바꿈)이거나 다른 도구이면 `OPERATION_CONFLICT`입니다. `artifact_chunk`와 `artifact_finish`는 `operationKey`를 받지 않습니다. 업로드는 `artifact_begin`의 `operationKey`로 시작하고,
   청크는 `uploadId`, `sequence`, `chunkSha256`으로, finish는 `attachmentId`로 멱등입니다.
 - **낙관적 잠금.** 수정과 전이는 `expected_version`을 가지며, 오래된 판은 `VERSION_CONFLICT`입니다.
+  관리 웹의 폼은 화면이 보여 준 것, 곧 행의 판이나 판이 없는 화면에서는 보인 값의 지문을 함께 보냅니다. 화면을 읽은 뒤 값이 바뀌었으면 폼을 거절하고(`VERSION_CONFLICT` 또는 `CHANGED_SINCE_READ`)
+  아무것도 저장하지 않습니다.
 - **프로젝트와 ID.** 이슈는 프로젝트에 속하며 `<CODE>-I-0001`, `<CODE>-I-0002`와 같은 ID를 받습니다(가져온 1.x 행은 `<CODE>-D-0001`을 유지합니다). ID 없이 만든 명세는 `<CODE>-S-0001`, 작업은 `<CODE>-T-0001`을 받습니다.
   명세, 작업, 마일스톤 기준에 호출자가 정하는 ID는 공백이 없는 1자 이상 120자 이하이며 대소문자와 문자 종류(`:`, `/`, `#`, `.`, `_`, `-` 등)를 가리지 않습니다.
   이미 있는 ID와 대소문자만 다르면 `DUPLICATE_KEY`로 거부하며, ID는 언제나 정확히 비교합니다. 호출자가 정하는 이슈 ID와 번호 형식 `<CODE>-S-0001` 또는 `<CODE>-T-0001`의 ID는 번호가 프로젝트의

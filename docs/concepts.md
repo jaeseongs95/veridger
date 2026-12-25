@@ -73,6 +73,9 @@
   `artifact_finish` take no `operationKey`: an upload starts with the `operationKey` of `artifact_begin`, a chunk is idempotent by its
   `uploadId`, `sequence` and `chunkSha256`, and finish by its `attachmentId`.
 - **Optimistic locking.** Edits and transitions carry `expected_version`; a stale version is `VERSION_CONFLICT`.
+  The forms of the admin web send what their page showed: the version of the row, or a fingerprint of the shown values where the page
+  has no version. When the values changed after the page was read, the form is refused (`VERSION_CONFLICT` or `CHANGED_SINCE_READ`)
+  and nothing is saved.
 - **Projects and ids.** An issue belongs to a project and gets the id `<CODE>-I-0001`, `<CODE>-I-0002`, and so on (imported 1.x rows
   keep `<CODE>-D-0001`). A specification without an id gets `<CODE>-S-0001`, and a task without an id gets `<CODE>-T-0001`. An id that
   a caller chooses for a specification, task or milestone criterion is 1 to 120 characters without whitespace, in any case and with any
