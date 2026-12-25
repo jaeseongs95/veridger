@@ -82,8 +82,8 @@ public class ServerToolApplication {
     private static int run(String[] args, List<String> basenames, CliOutput output) {
         // a command that stands alone comes first on its line, as the installers and the updaters write it
         return switch (args.length == 0 ? null : ServerCommand.parse(args[0]).orElse(null)) {
-            case INSTALL -> StandaloneCommand.run(new InstallCommand(output), args, basenames, output);
-            case HOST_UPDATE -> StandaloneCommand.run(new HostUpdateCommand(output), args, basenames, output);
+            case INSTALL -> StandaloneCommand.run(InstallCommand.create(output), args, basenames, output);
+            case HOST_UPDATE -> StandaloneCommand.run(HostUpdateCommand.create(output), args, basenames, output);
             case null, default -> SpringApplication.exit(application(basenames).run(args));
         };
     }
@@ -100,5 +100,15 @@ public class ServerToolApplication {
     @Bean
     ProcessUser processUser(ServiceAccountProperties service) {
         return new SystemProcessUser(service.account());
+    }
+
+    @Bean
+    InstallCommand installCommand(CliOutput output) {
+        return InstallCommand.create(output);
+    }
+
+    @Bean
+    HostUpdateCommand hostUpdateCommand(CliOutput output) {
+        return HostUpdateCommand.create(output);
     }
 }

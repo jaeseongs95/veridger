@@ -54,11 +54,7 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
     private final Path lib;
     private final List<Path> systemctlCandidates;
 
-    /** Creates a service controller probing {@code lib} for WinSW wrappers and default system paths for {@code systemctl}. */
-    public SystemHostUpdateServiceControl(HostCommands commands, Path lib) {
-        this(commands, lib, DEFAULT_SYSTEMCTL_PATHS);
-    }
-
+    /** Creates a service controller that looks for WinSW wrappers in {@code lib}, then for {@code systemctl} at the candidates. */
     SystemHostUpdateServiceControl(HostCommands commands, Path lib, List<Path> systemctlCandidates) {
         this.commands = Objects.requireNonNull(commands, "commands");
         this.lib = Objects.requireNonNull(lib, "lib").toAbsolutePath().normalize();

@@ -103,7 +103,7 @@ class ReleaseSignatureVerifierTest {
                 ascii(resource("other-signer.pub")));
         assertThatCode(() -> other.verify(sums, otherKey)).doesNotThrowAnyException();
         // and no vector of the test keys is a signature of the release key
-        ReleaseSignatureVerifier release = new ReleaseSignatureVerifier();
+        ReleaseSignatureVerifier release = new ReleaseSignatureVerifier(ReleaseSignatureVerifier.RELEASE_PUBLIC_KEY);
         assertThatThrownBy(() -> release.verify(sums, validSignature)).isInstanceOf(IOException.class);
     }
 

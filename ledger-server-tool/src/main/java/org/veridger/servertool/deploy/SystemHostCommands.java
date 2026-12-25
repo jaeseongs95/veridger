@@ -25,14 +25,12 @@ import java.util.concurrent.TimeoutException;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.stereotype.Component;
 
 /**
  * {@link HostCommands} boundary backed by {@link ProcessBuilder} with list-only arguments, case-insensitive
  * environment sanitization, bounded stream draining on threads of its own, and process-tree termination on timeout or
  * interruption.
  */
-@Component
 @Slf4j
 @NoArgsConstructor
 public final class SystemHostCommands implements HostCommands {
