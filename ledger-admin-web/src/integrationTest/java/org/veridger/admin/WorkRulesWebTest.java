@@ -15,12 +15,10 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
-import org.junit.jupiter.api.AutoClose;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -31,10 +29,10 @@ import org.veridger.admin.support.StaticAssets;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.attestation.ProductVersion;
-import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.PasskeyCeremonies;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -95,18 +93,9 @@ class WorkRulesWebTest {
     private final OAuthAdminService oauthAdmin;
     private final JdbcClient jdbc;
 
-    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    private Path work;
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private DevToolsBrowser browser;
-
-    @BeforeAll
-    void startTheBrowser(@TempDir Path work) throws Exception {
-        this.work = work;
-        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
-        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
-    }
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7936")
     @Test
@@ -788,7 +777,7 @@ class WorkRulesWebTest {
     private static final int FRAME_HEIGHT = 800;
 
     private JsonNode runInBrowser(String html, String scenario) throws Exception {
-        Files.writeString(work.resolve("before.js"), """
+        Files.writeString(browser.folder().resolve("before.js"), """
                 "use strict";
                 window.__wrErrors = [];
                 window.addEventListener("error", (e) => window.__wrErrors.push(String(e.message)));
@@ -796,14 +785,14 @@ class WorkRulesWebTest {
                   window.parent.postMessage(JSON.stringify(Object.assign({ pageErrors: window.__wrErrors }, data)), "*");
                 };
                 """);
-        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
                 })().catch((err) => window.wrDone({ scenarioError: String((err && err.stack) || err) }));
                 """);
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        Files.writeString(work.resolve("page.html"), page);
-        Files.writeString(work.resolve("outer.js"), """
+        Files.writeString(browser.folder().resolve("page.html"), page);
+        Files.writeString(browser.folder().resolve("outer.js"), """
                 "use strict";
                 window.addEventListener("message", (event) => {
                   const pre = document.createElement("pre");
@@ -812,13 +801,13 @@ class WorkRulesWebTest {
                   document.body.appendChild(pre);
                 });
                 """);
-        Path outer = work.resolve("outer.html");
+        Path outer = browser.folder().resolve("outer.html");
         Files.writeString(outer, """
                 <!DOCTYPE html><html><head><meta charset="utf-8"><script src="outer.js"></script></head><body style="margin:0">
                 <iframe id="screen" src="page.html" style="border:0;width:%dpx;height:%dpx"></iframe>
                 </body></html>
                 """.formatted(FRAME_WIDTH, FRAME_HEIGHT));
-        String json = browser.dumpDom(outer.toUri().toString(), Math.max(1400, FRAME_WIDTH + 40),
+        String json = browser.get().dumpDom(outer.toUri().toString(), Math.max(1400, FRAME_WIDTH + 40),
                 Math.max(1000, FRAME_HEIGHT + 40), 5000).results(RESULTS, "the scenario");
         JsonNode parsed = JSON.readTree(json);
         assertThat(parsed.path("scenarioError").isMissingNode()).as("scenario error: %s", parsed.path("scenarioError"))

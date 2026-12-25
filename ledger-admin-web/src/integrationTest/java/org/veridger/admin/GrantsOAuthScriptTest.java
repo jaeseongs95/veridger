@@ -17,12 +17,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import org.junit.jupiter.api.AutoClose;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -35,6 +33,7 @@ import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -182,18 +181,9 @@ class GrantsOAuthScriptTest {
     private final SessionAliasService aliases;
     private final OAuthAdminService oauthAdmin;
 
-    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    private Path work;
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private DevToolsBrowser browser;
-
-    @BeforeAll
-    void startTheBrowser(@TempDir Path work) throws Exception {
-        this.work = work;
-        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
-        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
-    }
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7699")
     @Test
@@ -856,9 +846,9 @@ class GrantsOAuthScriptTest {
      * are the pages {@code fetch} answers, by path and query.
      */
     private JsonNode run(String html, int width, int height, Map<String, String> pages, String scenario) throws Exception {
-        Files.writeString(work.resolve("before.js"), BEFORE + "window.awm.pages = "
+        Files.writeString(browser.folder().resolve("before.js"), BEFORE + "window.awm.pages = "
                 + JSON.writeValueAsString(new LinkedHashMap<>(pages)) + ";\n");
-        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
                 })().catch((failure) => {
                   window.awm.done({ scenarioError: String((failure && failure.stack) || failure) });
                 });
@@ -867,11 +857,11 @@ class GrantsOAuthScriptTest {
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         assertThat(page).contains("type=\"module\" src=\"js/admin/main.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
-        Files.writeString(work.resolve("page.html"), page);
-        Files.writeString(work.resolve("outer.js"), OUTER_SCRIPT);
-        Path outer = work.resolve("outer.html");
+        Files.writeString(browser.folder().resolve("page.html"), page);
+        Files.writeString(browser.folder().resolve("outer.js"), OUTER_SCRIPT);
+        Path outer = browser.folder().resolve("outer.html");
         Files.writeString(outer, OUTER.formatted(width, height));
-        return ScenarioResults.of(browser, outer, "awm-results", "the scenario", 1400, 1000);
+        return ScenarioResults.of(browser.get(), outer, "awm-results", "the scenario", 1400, 1000);
     }
 
     private static List<String> texts(JsonNode array) {

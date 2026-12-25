@@ -14,12 +14,10 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.RequiredArgsConstructor;
-import org.junit.jupiter.api.AutoClose;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -27,10 +25,10 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
-import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -103,18 +101,9 @@ class FourPagesUiScriptTest {
     private final RecordVerificationService verifications;
     private final SaveService saves;
 
-    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    private Path work;
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private DevToolsBrowser browser;
-
-    @BeforeAll
-    void startTheBrowser(@TempDir Path work) throws Exception {
-        this.work = work;
-        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
-        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
-    }
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7673")
     @Test
@@ -613,8 +602,8 @@ class FourPagesUiScriptTest {
     }
 
     private JsonNode run(String html, int width, int height, String scenario) throws Exception {
-        Files.writeString(work.resolve("before.js"), BEFORE);
-        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
+        Files.writeString(browser.folder().resolve("before.js"), BEFORE);
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
                 + "if (document.documentElement.dataset.vgGridsReady === \"false\") {\n"
                 + "  await new Promise((done) => document.addEventListener(\"veridger:grids-ready\", done, { once: true }));\n"
                 + "}\n"
@@ -628,11 +617,11 @@ class FourPagesUiScriptTest {
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        Files.writeString(work.resolve("page.html"), page);
-        Files.writeString(work.resolve("outer.js"), OUTER_SCRIPT);
-        Path outer = work.resolve("outer.html");
+        Files.writeString(browser.folder().resolve("page.html"), page);
+        Files.writeString(browser.folder().resolve("outer.js"), OUTER_SCRIPT);
+        Path outer = browser.folder().resolve("outer.html");
         Files.writeString(outer, OUTER.formatted(width, height));
-        return ScenarioResults.of(browser, outer, "uip-results", "the scenario", 1500, 1000);
+        return ScenarioResults.of(browser.get(), outer, "uip-results", "the scenario", 1500, 1000);
     }
 
 

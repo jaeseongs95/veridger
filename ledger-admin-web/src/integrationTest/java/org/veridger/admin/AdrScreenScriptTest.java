@@ -12,21 +12,19 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AutoClose;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
-import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
@@ -91,18 +89,9 @@ class AdrScreenScriptTest {
     private final Seeds seeds;
     private final AdrService adrs;
 
-    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    private Path work;
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private DevToolsBrowser browser;
-
-    @BeforeAll
-    void startTheBrowser(@TempDir Path work) throws Exception {
-        this.work = work;
-        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
-        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
-    }
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     /** An accepted record that supersedes {@code supersedes} (none when null). */
     private String accepted(Seeded project, String title, @Nullable List<String> supersedes) {
@@ -202,8 +191,8 @@ class AdrScreenScriptTest {
         Browser owner = Browser.signedIn(mvc);
         String html = owner.perform(owner.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
-        Files.writeString(work.resolve("before.js"), BEFORE);
-        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
+        Files.writeString(browser.folder().resolve("before.js"), BEFORE);
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
                 } catch (failure) {
                   window.adr.done({ scenarioError: String((failure && failure.stack) || failure) });
                 }
@@ -211,17 +200,17 @@ class AdrScreenScriptTest {
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        Files.writeString(work.resolve("page.html"), page);
+        Files.writeString(browser.folder().resolve("page.html"), page);
         // The page is shown in a frame of exactly the size of the screen: a window of a headless browser has a minimum
         // width, wider than a phone, so the frame is the window the page lays out and measures in.
-        Path file = work.resolve("host.html");
+        Path file = browser.folder().resolve("host.html");
         Files.writeString(file, """
                 <!DOCTYPE html>
                 <html><head><meta charset="utf-8"><script src="host.js"></script></head><body style="margin:0">
                 <iframe src="page.html" style="display:block;border:0;width:%dpx;height:%dpx"></iframe>
                 </body></html>
                 """.formatted(width, height));
-        Files.writeString(work.resolve("host.js"), """
+        Files.writeString(browser.folder().resolve("host.js"), """
                 "use strict";
                 window.addEventListener("message", (event) => {
                   const out = document.createElement("pre");
@@ -230,7 +219,7 @@ class AdrScreenScriptTest {
                   document.body.appendChild(out);
                 });
                 """);
-        return ScenarioResults.of(browser, file, "adr-results", "the scenario", 1400, 1000);
+        return ScenarioResults.of(browser.get(), file, "adr-results", "the scenario", 1400, 1000);
     }
 
 

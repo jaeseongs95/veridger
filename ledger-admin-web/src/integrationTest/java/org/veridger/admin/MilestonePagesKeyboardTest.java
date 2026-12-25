@@ -4,15 +4,12 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.Path;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.junit.jupiter.api.AutoClose;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -21,6 +18,7 @@ import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.DevToolsBrowser.Key;
 import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -94,14 +92,9 @@ class MilestonePagesKeyboardTest {
     private final MilestoneService milestones;
     private final ProjectAttributeService attributes;
 
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private DevToolsBrowser chrome;
-
-    @BeforeAll
-    void startTheBrowser(@TempDir Path work) throws Exception {
-        chrome = DevToolsBrowser.start(work, 1280, 800);
-    }
+    /** The browser of the tests. */
+    @RegisterExtension
+    private final TestBrowser chrome = TestBrowser.ofPages(1280, 800);
 
     private void open(DevToolsBrowser browser, String path) {
         open(browser, "en-US", path);
@@ -130,7 +123,7 @@ class MilestonePagesKeyboardTest {
     void theMenuOfARowIsUsedWithTheKeyboard() throws Exception {
         Seeded project = seeds.project();
         milestone(project);
-        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
             open(browser, "/milestones?project=" + project.project());
             assertThat(browser.evaluate(ROW).get("expanded").asString()).isEqualTo("false");
 
@@ -170,7 +163,7 @@ class MilestonePagesKeyboardTest {
         seeds.issue(project, "Another matter");
         seeds.issue(seeds.project(), "Slow in another project");
         milestones.changeItemLink(project.project(), milestone, HistoryEntity.ISSUE, linked, true);
-        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
             open(browser, "/milestones/workspace?kind=issue&milestoneId=" + milestone + "&project=" + project.project());
             browser.evaluate("document.querySelector('[data-modal-open=modal-milestone-link]').focus()");
             browser.press(Key.ENTER);
@@ -201,7 +194,7 @@ class MilestonePagesKeyboardTest {
         Seeded project = seeds.project();
         attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
         String milestone = milestone(project);
-        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
             open(browser, "ko-KR", "/milestones/workspace?kind=test_case&view=dropped&milestoneId=" + milestone + "&project="
                     + project.project());
             JsonNode views = browser.evaluate(VIEWS);
