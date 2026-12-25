@@ -121,9 +121,8 @@ public final class UpdateService {
 
     /**
      * The service of the application, whose version is the one of the build (the configured version when the build
-     * information names none). The staging runs on the task executor of Spring ({@code applicationTaskExecutor}: with
-     * {@code spring.threads.virtual.enabled} a virtual thread per task), whose threads and shutdown Spring owns, as for the
-     * other background work of the application.
+     * information names none). The staging runs on the task executor of Spring ({@code applicationTaskExecutor}), whose
+     * threads and shutdown Spring owns, as for the other background work of the application.
      */
     public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
             ChecksumVerifier verifier, UpdateQueue queue, Clock clock, BuildProperties build,

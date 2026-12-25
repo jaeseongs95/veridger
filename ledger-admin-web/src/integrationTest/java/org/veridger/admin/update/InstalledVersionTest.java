@@ -77,8 +77,8 @@ class InstalledVersionTest {
         build.setProperty("version", "10.0.3");
         return new ApplicationContextRunner()
                 .withUserConfiguration(UpdateService.class)
-                // the task executor of Spring that the service runs its staging on: in the application a virtual thread per task
-                .withBean("applicationTaskExecutor", Executor.class, InstalledVersionTest::virtualThreadExecutor)
+                // the task executor of Spring that the service runs its staging on
+                .withBean("applicationTaskExecutor", Executor.class, () -> new SimpleAsyncTaskExecutor("update-"))
                 .withBean(LedgerAdminProperties.class, () -> properties)
                 .withBean(SchemaVersionSource.class, () -> () -> 25)
                 .withBean(BuildProperties.class, () -> new BuildProperties(build))
@@ -86,11 +86,5 @@ class InstalledVersionTest {
                 .withBean(ChecksumVerifier.class, () -> mock(ChecksumVerifier.class))
                 .withBean(UpdateQueue.class, () -> queue)
                 .withBean(Clock.class, Clock::systemUTC);
-    }
-
-    private static Executor virtualThreadExecutor() {
-        SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor("update-");
-        executor.setVirtualThreads(true);
-        return executor;
     }
 }

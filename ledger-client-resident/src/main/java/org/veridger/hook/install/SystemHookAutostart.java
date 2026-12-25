@@ -376,7 +376,7 @@ public final class SystemHookAutostart implements HookAutostart {
 
         private BoundedCollector(String name, InputStream source) {
             this.source = source;
-            this.reader = Thread.ofVirtual().name(name).unstarted(this);
+            this.reader = Thread.ofPlatform().daemon().name(name).unstarted(this);
         }
 
         static BoundedCollector start(String name, InputStream source) {

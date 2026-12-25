@@ -12,6 +12,8 @@ import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.TimeZone;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -124,6 +126,20 @@ public final class BadCode {
         @Override
         public ThreadLocal<@Nullable String> get() {
             return new ThreadLocal<>();
+        }
+    }
+
+    public static final class Virtual implements Supplier<Thread> {
+        @Override
+        public Thread get() {
+            return Thread.ofVirtual().unstarted(() -> { });
+        }
+    }
+
+    public static final class VirtualPool implements Supplier<ExecutorService> {
+        @Override
+        public ExecutorService get() {
+            return Executors.newVirtualThreadPerTaskExecutor();
         }
     }
 

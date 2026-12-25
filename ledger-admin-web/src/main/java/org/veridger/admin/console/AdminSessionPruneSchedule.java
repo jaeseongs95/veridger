@@ -4,7 +4,6 @@ package org.veridger.admin.console;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.task.SimpleAsyncTaskSchedulerCustomizer;
 import org.springframework.boot.task.ThreadPoolTaskSchedulerCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -43,11 +42,6 @@ public class AdminSessionPruneSchedule implements SchedulingConfigurer {
 
     @Bean
     ThreadPoolTaskSchedulerCustomizer scheduledSessionPruneErrorLogging() {
-        return scheduler -> scheduler.setErrorHandler(failure -> LOG.error("admin session cleanup failed", failure));
-    }
-
-    @Bean
-    SimpleAsyncTaskSchedulerCustomizer virtualScheduledSessionPruneErrorLogging() {
         return scheduler -> scheduler.setErrorHandler(failure -> LOG.error("admin session cleanup failed", failure));
     }
 }

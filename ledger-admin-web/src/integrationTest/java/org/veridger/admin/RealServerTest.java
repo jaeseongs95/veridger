@@ -24,7 +24,6 @@ import org.veridger.admin.support.CaughtSessions;
 import org.veridger.admin.support.RealHttp;
 import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.admin.support.RealHttp.Reply;
-import org.veridger.admin.support.RemoteAddressProbe;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.testing.Waits;
@@ -35,8 +34,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /**
  * The cases that need a real servlet container, because they are about what Tomcat and the firewall do with HTTP
  * itself: the attributes of the session cookie and the session id after the sign-in (ADM-009, ADM-014, fixation), the
- * end of a session (ADM-012), the Host allow list (ADM-027), the paths that must never reach a handler (ADM-035) and the thread
- * that serves a request (REM-006).
+ * end of a session (ADM-012), the Host allow list (ADM-027), and the paths that must never reach a handler (ADM-035).
  */
 @VeridgerKind("INT")
 @AdminServerTest
@@ -47,9 +45,6 @@ class RealServerTest {
 
     @Autowired
     private CaughtSessions catcher;
-
-    @Autowired
-    private RemoteAddressProbe probe;
 
     @Autowired
     private EnrolmentCodes enrolmentCodes;
@@ -183,17 +178,6 @@ class RealServerTest {
 
         assertThat(answer.lines().findFirst().orElseThrow()).matches("HTTP/1\\.1 (400|404).*");
         assertThat(answer).doesNotContain("spring:").doesNotContain("root:");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7685")
-    @Test
-    @DisplayName("REM-006: the server serves a request on a virtual thread, so a check of a credential that waits beyond the budget holds no platform thread")
-    void rem006_requestsAreServedOnVirtualThreads() {
-        int before = probe.threads().size();
-
-        http().get("/api/session", "Accept", "application/json");
-
-        assertThat(probe.threads().subList(before, probe.threads().size())).extracting(Thread::isVirtual).containsExactly(true);
     }
 
     /** A request exactly as written (the JDK client normalizes what is sent), and the whole answer. */

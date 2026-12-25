@@ -1,9 +1,6 @@
 spring:
   application:
     name: ledger-mcp-server
-  threads:
-    virtual:
-      enabled: true
   servlet:
     multipart:
       # Match the application chunk size and allow for multipart headers and transfer fields.

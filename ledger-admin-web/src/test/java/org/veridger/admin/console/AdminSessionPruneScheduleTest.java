@@ -20,7 +20,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.concurrent.SimpleAsyncTaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.springframework.util.ErrorHandler;
@@ -64,17 +63,6 @@ class AdminSessionPruneScheduleTest {
         };
         schedule.scheduledSessionPruneErrorLogging().customize(poolScheduler);
         assertLogsTheFailure(poolHandler.get(), new IllegalStateException("pool cleanup failure"));
-
-        AtomicReference<@Nullable ErrorHandler> virtualHandler = new AtomicReference<>();
-        SimpleAsyncTaskScheduler virtualScheduler = new SimpleAsyncTaskScheduler() {
-            @Override
-            public void setErrorHandler(ErrorHandler errorHandler) {
-                super.setErrorHandler(errorHandler);
-                virtualHandler.set(errorHandler);
-            }
-        };
-        schedule.virtualScheduledSessionPruneErrorLogging().customize(virtualScheduler);
-        assertLogsTheFailure(virtualHandler.get(), new IllegalStateException("virtual cleanup failure"));
     }
 
     /** {@code handler}, given {@code failure}, writes one line of the level ERROR that carries it. */

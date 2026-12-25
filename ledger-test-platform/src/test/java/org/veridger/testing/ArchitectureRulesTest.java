@@ -48,6 +48,7 @@ class ArchitectureRulesTest {
                 List.of(BadCode.AmbientNow.class, BadCode.AmbientLocal.class, BadCode.AmbientOffset.class,
                         BadCode.DefaultZone.class, BadCode.DefaultTimeZone.class, BadCode.OldDate.class, BadCode.Millis.class),
                 ArchitectureRules.noThreadLocalAndNoMutableStatics(), List.of(BadCode.Local.class),
+                ArchitectureRules.noVirtualThreads(), List.of(BadCode.Virtual.class, BadCode.VirtualPool.class),
                 ArchitectureRules.staticFieldsAreFinal(), List.of(BadCode.MutableCounter.class));
         refused.forEach((rule, samples) -> assertThat(samples).allSatisfy(sample -> assertThat(
                 rule.evaluate(ArchitectureRules.classesOf(sample)).hasViolation())

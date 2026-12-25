@@ -158,6 +158,18 @@ public final class ArchitectureRules {
         return fields().that().areStatic().should().beFinal();
     }
 
+    /**
+     * No virtual threads: one that loads a class cannot leave its carrier while it waits for a lock (JDK 25). When such threads
+     * hold every carrier and the owner of the lock is a virtual thread too, the program stops for good.
+     */
+    public static ArchRule noVirtualThreads() {
+        return noClasses().should().callMethodWhere(DescribedPredicate.describe("starts virtual threads",
+                (JavaMethodCall call) -> VIRTUAL_THREADS.contains(call.getTarget().getName())));
+    }
+
+    private static final Set<String> VIRTUAL_THREADS = Set.of("ofVirtual", "startVirtualThread", "newVirtualThreadPerTaskExecutor",
+            "setVirtualThreads");
+
     private static final String JSON_MAPPER = "tools.jackson.databind.json.JsonMapper";
 
     /**

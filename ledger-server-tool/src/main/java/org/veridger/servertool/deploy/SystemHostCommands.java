@@ -147,7 +147,7 @@ public final class SystemHostCommands implements HostCommands {
     static DrainTask startDrainer(String name, InputStream source, long maxOutputBytes) {
         CompletableFuture<byte[]> output = new CompletableFuture<>();
         long maxBytes = Math.clamp(maxOutputBytes, 0L, MAX_ARRAY_BYTES);
-        Thread thread = Thread.ofVirtual().name(name).start(() -> {
+        Thread thread = Thread.ofPlatform().daemon().name(name).start(() -> {
             byte[] buffer = new byte[DRAIN_CHUNK_BYTES];
             ByteArrayOutputStream captured = new ByteArrayOutputStream();
             long retained = 0L;
