@@ -85,6 +85,9 @@ class CiWorkflowTest {
         Map<?, ?> uploaded = handedOver(build, "actions/upload-artifact@", "compiled-modules", compile);
         assertThat(uploaded.get("path")).isEqualTo("~" + cache);
         Map<?, ?> libraries = handedOver(build, "actions/cache/save@", "libraries-${{ github.run_id }}", collect);
+        Map<?, ?> earlier = handedOver(build.subList(0, compile), "actions/cache/restore@", "libraries-${{ github.run_id }}", 0);
+        assertThat(earlier.get("path")).as("where the libraries of the run before go").isEqualTo(libraries.get("path"));
+        assertThat("libraries-${{ github.run_id }}").startsWith(String.valueOf(earlier.get("restore-keys")));
 
         for (String name : List.of("ubuntu-group", "windows-group")) {
             Map<?, ?> group = job(REPOSITORY_CHECKS, name);

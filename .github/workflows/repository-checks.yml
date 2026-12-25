@@ -56,12 +56,27 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      # GitHub gives a run only the entries of its own branch and of main, so what a branch has downloaded reaches no other branch.
+      # A run on main starts without them: its entry, with which every new branch starts, holds only what main needs.
+      - name: Take the libraries of the run before
+        if: github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/libraries
+          key: libraries-${{ github.run_id }}
+          restore-keys: libraries-
+          enableCrossOsArchive: true
+
       # The build cache starts empty: the restored Gradle home may hold test results of an earlier run, and a group must never
       # take the result of a test from another run or another system.
       - name: Compile the modules and their tests
         run: |
           set -euo pipefail
           rm -rf "$HOME/.gradle/caches/build-cache-1"
+          if [[ -d .gradle/libraries/modules-2 ]]; then
+            rm -rf "$HOME/.gradle/caches/modules-2"
+            mv .gradle/libraries/modules-2 "$HOME/.gradle/caches/"
+          fi
           ./gradlew --no-daemon --parallel --max-workers=4 \
             classes testClasses testFixturesClasses integrationTestClasses processTestClasses repositoryScanTestClasses systemTestClasses
 
@@ -586,7 +601,19 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      # It runs beside the build job, so it can only have the libraries of the run before.
+      - name: Take the libraries of the run before
+        if: github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/libraries
+          key: libraries-${{ github.run_id }}
+          restore-keys: libraries-
+          enableCrossOsArchive: true
+
       - name: Check Third-Party Dependency Licenses
+        env:
+          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
         run: |
           ./gradlew --no-daemon --no-configuration-cache --no-parallel checkLicense
 
