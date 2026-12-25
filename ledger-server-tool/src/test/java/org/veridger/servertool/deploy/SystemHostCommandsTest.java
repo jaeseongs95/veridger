@@ -313,6 +313,10 @@ class SystemHostCommandsTest {
                     for (int i = 0; i < 128; i++) {
                         System.out.print(block);
                     }
+                    // a reader that has gone away is an error for a program that checks its output
+                    if (System.out.checkError()) {
+                        System.exit(3);
+                    }
                 },
                 "flood-both", ignored -> {
                     Thread stderrWriter = Thread.ofPlatform().start(() -> {

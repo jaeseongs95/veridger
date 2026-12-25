@@ -314,6 +314,7 @@ class CiHttpApiTest {
 
         HttpResponse<String> keyless = postJson("/api/ci/tests/ingest", bearer, body);
         assertThat(keyless.statusCode()).isEqualTo(400);
+        assertThat(keyless.headers().allValues("Set-Cookie")).as("a request of the CI starts no session").isEmpty();
         assertThat(keyless.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(mapper.readTree(keyless.body()).get("code").asString()).isEqualTo("VALIDATION_FAILED");
 
