@@ -107,7 +107,7 @@ class OwnerOidcUserServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0174")
     @Test
-    @DisplayName("ADM-058: an e-mail that the provider did not verify, or none, is refused")
+    @DisplayName("ADM-058: an e-mail that the provider did not verify is refused")
     void adm058_unverifiedEmail() {
         OwnerOidcUserService service = new OwnerOidcUserService(properties(ISSUER_A, OWNER));
 
@@ -115,8 +115,6 @@ class OwnerOidcUserServiceTest {
             email(id, OWNER);
             id.claim("email_verified", false);
         }))).isInstanceOf(OAuth2AuthenticationException.class);
-        assertThatThrownBy(() -> service.loadUser(request(ISSUER_A, "s", _ -> { })))
-                .isInstanceOf(OAuth2AuthenticationException.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0177")

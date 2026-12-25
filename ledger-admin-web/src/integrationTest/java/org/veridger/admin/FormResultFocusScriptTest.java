@@ -358,14 +358,19 @@ class FormResultFocusScriptTest extends AttachmentFolders {
 
         JsonNode result = run(Screen.DESKTOP, start, List.of(new Answer(saved, true)), """
                 const afr = window.afr;
+                // the body outlives the change of the page, so the window stays where it is unless the script moves it
+                document.body.style.minHeight = "300vh";
+                window.scrollTo(0, document.documentElement.scrollHeight);
                 afr.q("[data-modal-open='modal-milestone-add']").click();
+                const scrolled = window.scrollY;
                 await afr.send("#modal-milestone-add form", (form) => { form.name.value = "afr-added"; });
                 const r = afr.measure("none", "none");
                 r.heading = document.activeElement === afr.q("#main h1");
-                afr.done({ saved: r });
+                afr.done({ scrolled, saved: r });
                 """);
 
         assertSent(result, "/milestones", 1);
+        assertThat(result.get("scrolled").asDouble()).as("the window was scrolled down when the form was sent").isPositive();
         assertThat(result.get("saved").get("heading").asBoolean()).isTrue();
         assertThat(result.get("saved").get("scrollY").asDouble()).isZero();
     }

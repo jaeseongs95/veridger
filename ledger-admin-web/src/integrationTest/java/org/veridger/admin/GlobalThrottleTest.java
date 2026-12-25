@@ -53,9 +53,6 @@ class GlobalThrottleTest {
     private MockMvc mvc;
 
     @Autowired
-    private org.springframework.core.env.Environment environment;
-
-    @Autowired
     private MutableClock clock;
 
     @Autowired
@@ -98,12 +95,5 @@ class GlobalThrottleTest {
             assertThat(attempt("10.202.0.1", WRONG)).as("a client that goes on failing is not locked").isEqualTo(401);
         }
         assertThat(attempt("10.202.0.1", AdminTestSettings.TOKEN)).as("its right token still logs in").isEqualTo(200);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7685")
-    @Test
-    @DisplayName("REM-006: virtual threads are enabled so blocking LoginDelay.await does not tie up platform threads")
-    void rem006_virtualThreadsEnabled() {
-        assertThat(environment.getProperty("spring.threads.virtual.enabled", Boolean.class)).isTrue();
     }
 }

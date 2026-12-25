@@ -32,15 +32,16 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-050 (security audit D1, D5; changed by audit2 N1): the budget of token checks of all clients together does not
- * depend on the client address, and it slows the checks down instead of locking everybody out. Here three checks in
+ * depend on the client address, and it slows the checks down instead of locking everybody out. Here two checks in
  * all are the budget and every check beyond it waits 300 ms: a client with a new address that never failed, the owner
  * with the right token, still logs in (a global lock would be a denial of service of the only login). The delay is recorded,
- * not slept ({@link RecordingLoginDelay}), so the test asserts the delay each check was given, not how long it took.
+ * not slept ({@link RecordingLoginDelay}), so the test asserts the delay each check was given, not how long it took. The
+ * settings are those of {@link BudgetPathsTest}, in the same order, so both classes use one application.
  */
 @VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
-    AdminTestSettings.AGENT_TOKEN_PROPERTY, "ledger.admin.lockout.global-max-failures=3",
+    AdminTestSettings.AGENT_TOKEN_PROPERTY, "ledger.admin.lockout.global-max-failures=2",
     "ledger.admin.lockout.global-delay=300ms", AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG,
     AdminTestSettings.NO_JMX})
 @AutoConfigureMockMvc
@@ -76,10 +77,10 @@ class GlobalLockoutTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7680")
     @Test
-    @DisplayName("ADM-050 / LGN-004 / WCL-04 (changed by audit2 N1): after the budget of three checks from three addresses, the right token of a fourth address still logs in, given the delay; it is never 429; a wrong one is given the delay too; a success gives its count back and the delay ends with the window")
+    @DisplayName("ADM-050 / LGN-004 / WCL-04 (changed by audit2 N1): after the budget of two checks from two addresses, the right token of a third address still logs in, given the delay; it is never 429; a wrong one is given the delay too; a success gives its count back and the delay ends with the window")
     void adm050_theBudgetSlowsDownAndNeverLocks() throws Exception {
         clock.advance(Duration.ofSeconds(61));
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 2; i++) {
             assertThat(delayOf(WRONG, 401)).as("within the budget").isZero();
         }
 
@@ -98,11 +99,9 @@ class GlobalLockoutTest {
     void adm050_theWindowAppliesToTheBudgetToo() throws Exception {
         clock.advance(Duration.ofSeconds(120));
         bearer(new Browser(mvc), WRONG).andExpect(status().isUnauthorized());
-        bearer(new Browser(mvc), WRONG).andExpect(status().isUnauthorized());
         clock.advance(Duration.ofSeconds(61));
         bearer(new Browser(mvc), WRONG).andExpect(status().isUnauthorized());
-        bearer(new Browser(mvc), WRONG).andExpect(status().isUnauthorized());
 
-        bearer(new Browser(mvc), AdminTestSettings.TOKEN).andExpect(status().isOk());
+        assertThat(delayOf(AdminTestSettings.TOKEN, 200)).as("the second check of the new window, the third of both").isZero();
     }
 }

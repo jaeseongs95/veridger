@@ -183,20 +183,19 @@ class AdrScreenScriptTest {
                   near: near.map((li) => li.querySelector(".code").textContent),
                   current: near.filter((li) => li.getAttribute("aria-current") === "true")
                     .map((li) => li.querySelector(".code").tagName),
-                  all: [...document.querySelectorAll("#adr-chain details li")].length,
+                  all: [...document.querySelectorAll("#adr-chain details li .code")].map((id) => id.textContent),
                   warning: adr.q(".adr-superseded").getAttribute("role")
                 });
                 """);
 
         assertThat(texts(result.get("near"))).containsExactly(r1, r2, r3, r4, r5);
         assertThat(texts(result.get("current"))).containsExactly("SPAN");
-        assertThat(result.get("all").asInt()).isEqualTo(6);
+        assertThat(texts(result.get("all"))).as("the whole chain in reading order").containsExactly(r1, r2, r3, r4, r5, r6);
         assertThat(result.get("warning").asString()).isEqualTo("note");
         assertThat(result.get("focused").asBoolean()).isTrue();
         assertThat(result.get("opened").asBoolean()).isTrue();
         assertThat(texts(result.get("tabs"))).containsSubsequence("/adrs/" + r4, "/adrs/" + r1, "/adrs/" + r2,
                 "/adrs/" + r4, "/adrs/" + r5, "SUMMARY").doesNotContain("/adrs/" + r3);
-        assertThat(r6).isNotBlank();
     }
 
     private JsonNode run(String uri, int width, int height, String scenario) throws Exception {

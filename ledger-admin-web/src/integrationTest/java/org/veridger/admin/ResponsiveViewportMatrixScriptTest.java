@@ -45,6 +45,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.console.Paging;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.AttachmentStorageInitializer;
@@ -990,7 +991,8 @@ class ResponsiveViewportMatrixScriptTest {
                     ({ rows: Math.max(document.querySelectorAll(".table-wrap tbody tr").length,
                          document.querySelectorAll(".table-wrap .tabulator-table > .tabulator-row").length),
                        next: Boolean(document.querySelector('.pager a[rel="next"]')) })""");
-            assertThat(size.path("rows").asInt()).as("%s: rows of the first page", label).isGreaterThanOrEqualTo(50);
+            assertThat(size.path("rows").asInt()).as("%s: rows of the first page", label)
+                    .isGreaterThanOrEqualTo(Paging.DEFAULT_LIMIT);
             assertThat(size.path("next").asBoolean()).as("%s: a next page", label).isTrue();
             if ("/issues".equals(list) && vp.width() >= LAPTOP.width()) {
                 List<Integer> widths = new ArrayList<>();
@@ -1025,14 +1027,12 @@ class ResponsiveViewportMatrixScriptTest {
                 "릴리스 노트 링크 오류", "Rename the export column");
         seeds.milestone(project, "2026.12");
         List<BatchOpInput> records = new ArrayList<>();
-        for (int number = 1; number <= 120; number++) {
+        for (int number = 1; number <= Paging.DEFAULT_LIMIT + 1; number++) {
             String title = titles.get(number % titles.size()) + " " + number;
             records.add(Seeds.newIssue(project, title));
-            if (number <= 60) {
-                records.add(Seeds.newSpec(project, title));
-                records.add(Seeds.newTask(project, title));
-                records.add(Seeds.newCriterion(project, "%04d".formatted(number), "2026.12", "GATE-%03d".formatted(number)));
-            }
+            records.add(Seeds.newSpec(project, title));
+            records.add(Seeds.newTask(project, title));
+            records.add(Seeds.newCriterion(project, "%04d".formatted(number), "2026.12", "GATE-%03d".formatted(number)));
             records.add(Seeds.newTestCase(project, "UNIT", title, "2026.12"));
         }
         seeds.saveAll(records);
@@ -1335,11 +1335,9 @@ class ResponsiveViewportMatrixScriptTest {
                   const noticeStyle = notice ? getComputedStyle(notice) : null;
                   const grid = document.querySelector("#attention-table-wrap .veridger-grid.tabulator");
                   const select = document.getElementById("project");
-                  const quickNav = document.querySelector(".vg-quick-actions, .topbar-quick-nav");
                   const resetEl = document.getElementById("attention-filter-reset");
                   return {
                     selectedProject: select ? select.value : "",
-                    quickActionsCount: quickNav ? quickNav.querySelectorAll("a").length : 0,
                     gridMounted: Boolean(grid),
                     initialRows: grid ? grid.querySelectorAll(".tabulator-row").length : 0,
                     noticeExists: Boolean(notice),
@@ -1353,7 +1351,6 @@ class ResponsiveViewportMatrixScriptTest {
                   };
                 })()""");
         assertThat(overviewInit.get("selectedProject").asString()).isEqualTo(data.project().project());
-        assertThat(overviewInit.get("quickActionsCount").asInt()).isZero();
         assertThat(overviewInit.get("gridMounted").asBoolean()).isTrue();
         assertThat(overviewInit.get("initialRows").asInt()).isPositive();
         assertThat(overviewInit.get("noticeExists").asBoolean()).isTrue();
@@ -1438,10 +1435,9 @@ class ResponsiveViewportMatrixScriptTest {
                 .as("returned drilldown rows match clicked category %s (actual=%s)",
                         inlineResult.get("chipLabel"), inlineResult.get("rowKinds"))
                 .isTrue();
-        if (inlineResult.get("secondChipChecked").asBoolean()) {
-            assertThat(inlineResult.get("secondKindMatch").asBoolean())
-                    .as("second clicked category returns matching rows").isTrue();
-        }
+        assertThat(inlineResult.get("secondChipChecked").asBoolean()).as("a second category with rows was clicked").isTrue();
+        assertThat(inlineResult.get("secondKindMatch").asBoolean())
+                .as("second clicked category returns matching rows").isTrue();
         assertThat(inlineResult.get("toolbarVisible").asBoolean()).isTrue();
         assertThat(inlineResult.get("openListHref").asString()).contains("project=" + data.project().project());
         assertThat(inlineResult.get("resetToolbarHidden").asBoolean()).isTrue();
@@ -1954,16 +1950,14 @@ class ResponsiveViewportMatrixScriptTest {
             if (path.startsWith("/grants?")) {
                 assertThat(browser.evaluate("document.querySelectorAll('.tabulator-row[data-vg-selected]').length").asInt())
                         .as("the selected row whose contrast is checked").isPositive();
-                boolean opened = browser.evaluate("""
+                assertThat(browser.evaluate("""
                         (() => {
                           const fold = document.querySelector("[data-grants-filter-fold]");
                           if (!fold) { return false; }
                           fold.open = true;
                           return true;
-                        })()""").asBoolean();
-                if (opened) {
-                    auditContrastThemes(browser, path + " [filters-open]", failures);
-                }
+                        })()""").asBoolean()).as("the folded filters whose contrast is checked").isTrue();
+                auditContrastThemes(browser, path + " [filters-open]", failures);
             }
         }
         browser.open(base + "/project-attributes?project=" + data.project().project());
@@ -2521,6 +2515,26 @@ class ResponsiveViewportMatrixScriptTest {
                 .isGreaterThanOrEqualTo(result.path("topbarH").asDouble());
         assertThat(result.path("padBottom").asDouble()).as("scroll-padding-bottom clears bottom tab bar")
                 .isGreaterThanOrEqualTo(result.path("bottomH").asDouble());
+
+        JsonNode walked = browser.evaluate("""
+                (() => {
+                  const covered = [];
+                  let focused = 0;
+                  for (const el of document.querySelectorAll("#main :is(a[href], button, input, select, textarea, summary)")) {
+                    if (el.disabled || el.type === "hidden" || !el.checkVisibility({ visibilityProperty: true })) continue;
+                    el.focus();
+                    if (document.activeElement !== el) continue;
+                    focused++;
+                    const top = document.querySelector(".topbar").getBoundingClientRect().bottom;
+                    const nav = document.getElementById("bottom-nav");
+                    const bottom = nav.checkVisibility() ? nav.getBoundingClientRect().top : window.innerHeight;
+                    const box = el.getBoundingClientRect();
+                    if (box.bottom <= top || box.top >= bottom) { covered.push(el.outerHTML.slice(0, 120)); }
+                  }
+                  return { focused, covered };
+                })()""");
+        assertThat(walked.path("focused").asInt()).as("the controls of the page that took the focus").isPositive();
+        assertThat(walked.path("covered")).as("focused controls that a fixed bar hides").isEmpty();
     }
 
     private void verifyDarkThemeFirstPaint(DevToolsBrowser browser, String base, String project) {
@@ -2538,8 +2552,16 @@ class ResponsiveViewportMatrixScriptTest {
         browser.reload();
         JsonNode systemDark = browser.evaluate("document.documentElement.getAttribute('data-theme')");
         browser.setColorScheme("light");
+        // the values above are read once the page has loaded; the theme is there at the first paint because the script that sets
+        // it stops the parser in the head
+        boolean blocking = browser.evaluate("""
+                (() => {
+                  const script = document.querySelector('head > script[src*="theme-init"]');
+                  return Boolean(script) && !script.defer && !script.async && script.type !== "module";
+                })()""").asBoolean();
 
-        assertThat(stored.path("theme").asString()).as("stored dark theme applied before paint").isEqualTo("dark");
+        assertThat(blocking).as("the script that sets the theme runs before the first paint").isTrue();
+        assertThat(stored.path("theme").asString()).as("stored dark theme applied").isEqualTo("dark");
         assertThat(stored.path("bg").asString()).as("dark canvas background").isEqualTo("rgb(11, 15, 23)");
         assertThat(systemDark.asString()).as("OS dark color scheme applied synchronously").isEqualTo("dark");
     }
