@@ -29,7 +29,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * {@link HostCommands} boundary backed by {@link ProcessBuilder} with list-only arguments, case-insensitive
- * environment sanitization, virtual-thread bounded stream draining, and process-tree termination on timeout or
+ * environment sanitization, bounded stream draining on threads of its own, and process-tree termination on timeout or
  * interruption.
  */
 @Component
@@ -41,7 +41,7 @@ public final class SystemHostCommands implements HostCommands {
     private static final int DRAIN_CHUNK_BYTES = 8192;
     private static final int MAX_ARRAY_BYTES = Integer.MAX_VALUE - 8;
 
-    /** Running virtual-thread drainer paired with its isolated output future and parent-side pipe stream. */
+    /** Running drainer paired with its isolated output future and parent-side pipe stream. */
     record DrainTask(Thread thread, CompletableFuture<byte[]> output, InputStream source) {
     }
 
