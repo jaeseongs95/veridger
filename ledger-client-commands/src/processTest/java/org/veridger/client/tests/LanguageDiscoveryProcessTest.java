@@ -89,6 +89,7 @@ class LanguageDiscoveryProcessTest {
         assertThat(run.errorText()).as("a text that was cut says so").endsWith("[...]");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1629")
     @Test
     @DisplayName("a run gets the variables of the call and none of this process")
     void aRunGetsTheVariablesOfTheCall() throws IOException {

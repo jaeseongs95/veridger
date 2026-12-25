@@ -96,6 +96,7 @@ class ArchitectureTest {
                 .check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7912")
     @Test
     @DisplayName("a command of the client side takes the folder, the input and the language of its program from the call and not from its own process")
     void theClientCommandsTakeTheirProgramFromTheCall() {

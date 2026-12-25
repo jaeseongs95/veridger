@@ -20,7 +20,7 @@ class CallMemoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6968")
     @Test
-    @DisplayName("the budget is three quarters of the heap in mebibytes; a call takes eight times its length, at least one and at most the budget; the largest call the wire allows fits in the heap the launcher gives")
+    @DisplayName("the budget is three quarters of the heap in mebibytes; a call takes eight times its length, at least one and at most the budget; the largest call the wire allows fits in a heap of 512 MiB")
     void theShareOfACall() {
         CallMemory memory = new CallMemory(512 * MIB);
         assertThat(memory.total()).isEqualTo(384);

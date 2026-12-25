@@ -100,6 +100,7 @@ class LanguageDiscoveryTest {
         assertThat(refusalOfPython("310", py)).isEqualTo(ClientErrorCode.TESTS_DISCOVERY_FAILED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7911")
     @Test
     @DisplayName("the runtime is looked for on the PATH of the call, not on that of this process")
     void theRuntimeIsLookedForOnThePathOfTheCall() throws Exception {

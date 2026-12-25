@@ -30,9 +30,12 @@ import org.veridger.files.FileLocks;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class ResidentLauncher {
 
-    /** The options of the JVM of the resident program (see the measurements in the release notes of the change). */
-    static final List<String> JVM_OPTIONS = List.of("-XX:+UseSerialGC", "-Xmx512m", "-XX:TieredStopAtLevel=1",
-            "-XX:-UsePerfData", "-Xlog:disable", "-XX:+ExitOnOutOfMemoryError", "-Dspring.aot.enabled=true");
+    /**
+     * The options of the JVM of the resident program (see the measurements in the release notes of the change). The largest heap is
+     * the default of the JVM, a quarter of the memory of the PC: the commands of ledger-cli read results and sources that need it.
+     */
+    static final List<String> JVM_OPTIONS = List.of("-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData",
+            "-Xlog:disable", "-XX:+ExitOnOutOfMemoryError", "-Dspring.aot.enabled=true");
 
     /** How often a wait looks again at what it waits for. */
     static final long POLL_MILLIS = 20;

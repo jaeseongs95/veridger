@@ -13,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.support.CliExtension;
 import org.veridger.client.support.CliExtension.Cli;
@@ -31,6 +32,7 @@ class FolderOfTheCallTest {
         Files.writeString(folder.resolve(name), text, StandardCharsets.UTF_8);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10185")
     @ParameterizedTest
     @ValueSource(strings = {"attachments-prepare data.bin", "attachments-upload plan --operation-key=k --file-list=list.txt",
             "tests-convert junit.xml --out=out.ndjson", "tests-convert *.xml --out=out.ndjson", "tests-scan . --out=out.ndjson",
