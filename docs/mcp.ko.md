@@ -77,8 +77,8 @@
 
 모든 MCP 도구에서 `fields`로 `data` 안의 필요한 경로를 최대 16개 지정할 수 있습니다. 일괄 변경 전에
 `ledger_get`에 `["items.id","items.state","items.version","not_found"]`를 지정하는 식입니다.
-경로는 배열의 각 항목에 적용됩니다. 목록에서 `items`를 선택하면 `truncated`와 `next_cursor`도 받습니다.
-`ledger_get`은 `not_found`를 유지하고, `artifact_download_chunk`의 페이지에는 읽은 바이트 구간(`offsetBytes`, `size`, `totalBytes`)이 함께 반환됩니다.
+경로는 배열의 각 항목에 적용됩니다. `truncated`, `next_cursor`, `not_found`가 응답에 있으면 언제나 함께 반환됩니다.
+`artifact_download_chunk`의 페이지에는 읽은 바이트 구간(`offsetBytes`, `size`, `totalBytes`)이 함께 반환됩니다.
 클라이언트가 MCP `structuredContent`를 읽을 때는 `structured_only=true`로 중복 텍스트를 생략할 수 있습니다.
 같은 사유로 여러 건을 변경할 때는 `ledger_batch`의 `default_reason`을 한 번만 지정하세요. 각 항목에서
 `reason`으로 덮어쓸 수 있습니다. MCP로 받는 첨부 원문은 `artifact_download_chunk`에 필요한 바이트 범위를 지정하고 `["data","size","totalBytes"]`를 선택합니다(`data`는 Base64 페이지). `artifact_read`는 파일 내용을 돌려주지 않고 계획과 `downloadTicket`만 돌려줍니다.

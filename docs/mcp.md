@@ -80,8 +80,8 @@ The tools `execute_sql_reader` and `search_objects_reader` of 1.x were removed: 
 
 All MCP tools accept `fields` to return up to 16 selected paths inside `data`. For example, use
 `["items.id","items.state","items.version","not_found"]` with `ledger_get` before a bulk write.
-Paths apply to each array element. Selecting `items` on a page also returns `truncated` and `next_cursor`.
-`ledger_get` retains `not_found`. The pages of `artifact_download_chunk` retain their byte-range information (`offsetBytes`, `size`, `totalBytes`).
+Paths apply to each array element. `truncated`, `next_cursor` and `not_found` are always returned when the answer has them.
+The pages of `artifact_download_chunk` retain their byte-range information (`offsetBytes`, `size`, `totalBytes`).
 Use `structured_only=true` when the client consumes MCP `structuredContent`. The default also includes the JSON text copy.
 For author writes sharing a reason, provide `default_reason` once in `ledger_batch`. Items can override it with
 their own `reason`. For attachment text through MCP, request `["data","size","totalBytes"]` from `artifact_download_chunk` with the needed byte range (`data` is the base64 page); `artifact_read` returns no file content, only the plan and the `downloadTicket`.
