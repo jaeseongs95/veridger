@@ -33,6 +33,7 @@ public final class ResidentLife {
     private final ResidentAccountProperties account;
     private final ResidentProcess process;
     private final ServerConnections connections;
+    private final TrayNotice notice;
     private final CountDownLatch endRequested = new CountDownLatch(1);
 
     /**
@@ -57,6 +58,8 @@ public final class ResidentLife {
             connections.open(state, files);
             try (Published address = new Published(new AddressFile(state.addressFile()), pid)) {
                 address.write(new ResidentAddress(port, pid, process.startOfCurrent(), build, secret.value()), files);
+                // after the address: a client that waits for this start does not wait for the desktop
+                notice.show();
                 endRequested.await();
             }
         }
