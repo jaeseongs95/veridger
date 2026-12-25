@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.workrule.WorkRuleModels.ExportComparison;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
@@ -95,15 +96,13 @@ public class RulesExportCommand implements Command {
             throw new FailureException(ServerErrorCode.RULES_FILE_INVALID, outPath.toString());
         }
         byte[] actual = readNoFollow(outPath);
-        String effectiveLang = WorkRuleMarkdown.headerLang(actual).orElse(fallbackLang);
-        byte[] expected = target.call(() -> target.workRuleRead().renderMarkdown(projectId, effectiveLang))
-                .getBytes(StandardCharsets.UTF_8);
-        int diffLine = WorkRuleMarkdown.firstDiffLine(expected, actual);
-        if (diffLine != 0) {
+        ExportComparison compared = target.call(
+                () -> target.workRuleRead().compareExport(projectId, actual, fallbackLang));
+        if (!compared.matches()) {
             throw new OperatorStepException(ServerErrorCode.RULES_EXPORT_DRIFT, outPath.toString(),
-                    Integer.toString(diffLine));
+                    Integer.toString(compared.firstDifferentLine()));
         }
-        output.info(messages.get("rules-export.check-ok", projectId, outPath.toString(), effectiveLang));
+        output.info(messages.get("rules-export.check-ok", projectId, outPath.toString(), compared.lang()));
     }
 
     private void runExport(CliLedger target, String projectId, Path outPath, String lang, boolean force) {
