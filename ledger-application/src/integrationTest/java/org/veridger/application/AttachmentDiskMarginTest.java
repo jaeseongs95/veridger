@@ -127,6 +127,8 @@ class AttachmentDiskMarginTest {
             BeginFile declared = Objects.requireNonNull(Objects.requireNonNull(replayCmd.files()).getFirst());
             String attachmentId = UUID.randomUUID().toString();
             String uploadId = UUID.randomUUID().toString();
+            // the row stays in the database of the context, whose start check asks for the key file of every open upload
+            String keyId = Objects.requireNonNull(s.bean(AttachmentProperties.class).activeKeyId());
             Instant now = s.bean(Clock.class).instant().truncatedTo(ChronoUnit.MILLIS);
             Instant expiresAt = now.plus(properties.uploadTtl());
             s.ctx().tx(() -> {
@@ -134,7 +136,7 @@ class AttachmentDiskMarginTest {
                         uploadId, attachmentId, 0, AuthorId.of(actor), opKey,
                         Objects.requireNonNull(declared.fileName()), Objects.requireNonNull(declared.mediaType()),
                         declared.size(), Sha256.of(declared.sha256()), 0L, 0L, 0L, null, s.bean(StorageKeys.class).next(),
-                        Objects.requireNonNull(properties.activeKeyId()), UploadState.STAGING, expiresAt, now, now));
+                        keyId, UploadState.STAGING, expiresAt, now, now));
                 return Boolean.TRUE;
             });
 
