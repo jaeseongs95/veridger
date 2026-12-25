@@ -113,6 +113,10 @@ fi
 [ -n "$JAVA" ] || JAVA=$(command -v java) || die "java is not installed: pass --java=<path>"
 [ -f "$JAVA" ] && [ -x "$JAVA" ] || die "Java executable is not executable: $JAVA"
 
+# The admin web reads the status of the update, which Java creates with the mask of this process and does not change afterwards.
+# What has to stay private gets its mode from Java.
+umask 022
+
 if [ -n "${JAVA_GIVEN:-}" ]; then
   exec "$JAVA" $JVM_OPTS -jar "$PROGRAM" host-update apply \
     --name="$NAME" --lib="$LIB" --etc="$ETC" \
