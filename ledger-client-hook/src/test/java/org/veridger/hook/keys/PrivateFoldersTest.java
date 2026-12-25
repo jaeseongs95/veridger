@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.DirectoryLinks;
 
 /** Which folders the file tools of the agents stay out of. */
 @VeridgerKind("UNIT")
@@ -25,9 +26,11 @@ class PrivateFoldersTest {
         Path home = Files.createDirectory(temp.resolve("home"));
         Path hook = Files.createDirectories(home.resolve(".veridger").resolve("host-keys")).getParent();
         Path state = Files.createDirectory(temp.resolve("state"));
+        Path link = temp.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, keys);
         PrivateFolders folders = new PrivateFolders(new KeyStoreProperties(keys.toString(), home.toString()));
 
-        for (Path secret : new Path[] {keys, keys.resolve("a.key"), hook, hook.resolve("host-keys").resolve("a.key"),
+        for (Path secret : new Path[] {keys, keys.resolve("a.key"), link.resolve("a.key"), hook, hook.resolve("host-keys").resolve("a.key"),
                 state.resolve("connection"), state.resolve("new").resolve("file")}) {
             assertThat(folders.hold(secret, state)).as(secret.toString()).isTrue();
         }

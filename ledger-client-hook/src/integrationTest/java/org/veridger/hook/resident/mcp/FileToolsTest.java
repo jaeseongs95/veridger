@@ -27,15 +27,18 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationToken;
 import org.veridger.attestation.Sha256Hex;
+import org.veridger.hook.HookBeans;
 import org.veridger.hook.resident.mcp.RunningProgram.Agent;
 import org.veridger.hookclient.StateFolder;
 import tools.jackson.databind.JsonNode;
@@ -48,6 +51,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @ExtendWith(OutputCaptureExtension.class)
+@ResourceLock(HookBeans.LOGGING_OF_THE_JVM)
 class FileToolsTest {
 
     private static final String SESSION = "session-of-the-agent";
@@ -64,7 +68,7 @@ class FileToolsTest {
     @AutoClose
     private final RunningProgram program;
     @AutoClose
-    private final FakeServer server = new FakeServer();
+    private final FakeServer server = FakeServer.ofHttp1();
     private final Agent agent;
 
     FileToolsTest(@TempDir Path home) throws Exception {
@@ -152,6 +156,23 @@ class FileToolsTest {
         assertThat(tools.valueStream().map(tool -> tool.path("name").asString()))
                 .containsExactly("ledger_get", "artifact_upload", "artifact_download");
         assertThat(server.received().getFirst().headers()).as("the program reads the answer").doesNotContainKey("Accept-Encoding");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10180")
+    @Test
+    @DisplayName("a list of the tools that breaks off is a lost answer, not a list and not a mistake of the agent")
+    void aListThatBreaksOffIsALostAnswer() throws Exception {
+        server.answers((_, response) -> {
+            response.setContentType("application/json");
+            response.getOutputStream().write('{');
+            response.flushBuffer();
+            throw new ClientAbortException("the server goes away");
+        });
+
+        HttpResponse<String> answer = post("tools/list", Map.of());
+
+        assertThat(answer.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(answer.body()).path("error").path("message").asString("")).startsWith("SERVER_ANSWER_LOST: ");
     }
 
     // ---- who asks ----
@@ -277,7 +298,7 @@ class FileToolsTest {
                         (Function<StateFolder, Map<String, Object>>) state -> Map.of("attachmentId", ATTACHMENT, "folder",
                                 state.directory().toString())),
                 Arguments.argumentSet("a relative path", "artifact_upload",
-                        (Function<StateFolder, Map<String, Object>>) _ -> upload("report.md")));
+                        (Function<StateFolder, Map<String, Object>>) _ -> upload("build.gradle.kts")));
     }
 
     private static Map<String, Object> upload(String path) {
@@ -295,6 +316,79 @@ class FileToolsTest {
     }
 
     // ---- download ----
+
+    private JsonNode download() throws IOException, InterruptedException {
+        return signedCall("artifact_download", Map.of("attachmentId", ATTACHMENT, "folder", home.toString()));
+    }
+
+    private String errorOfTheDownload() throws Exception {
+        return mapper.readTree(post("tools/call", Map.of("name", "artifact_download", "arguments", program.signed(SESSION,
+                "artifact_download", Map.of("attachmentId", ATTACHMENT, "folder", home.toString())))).body())
+                .path("error").path("message").asString("");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10181")
+    @ParameterizedTest
+    @ValueSource(strings = {"artifact_status", "artifact_read"})
+    @DisplayName("what the server refuses in a download is the answer of the agent, with nothing written")
+    void theServerDecidesOnTheDownloadToo(String refusedTool) throws Exception {
+        Map<String, Object> refusal = Map.of("isError", true, "content", List.of(), "structuredContent",
+                Map.of("schemaVersion", "1.0.0", "ok", false, "error", Map.of("code", "GRANT_REQUIRED", "message", "no")));
+        server.answers((_, response) -> answer(response, tool -> Objects.equals(refusedTool, tool) ? refusal
+                : done(Map.of("files", List.of(kept(0, "one.txt", new byte[1]))))));
+
+        assertThat(download()).isEqualTo(mapper.valueToTree(refusal));
+
+        assertThat(home.resolve("one.txt")).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10182")
+    @ParameterizedTest
+    @ValueSource(strings = {"../outside.txt", "one.txt"})
+    @DisplayName("an attachment with a name that leads out of the folder, or with the same name twice, is refused before anything is written")
+    void aNameThatTheFolderCannotTakeIsRefused(String name) throws Exception {
+        server.answers((request, response) -> {
+            if (Objects.equals("/mcp", request.getRequestURI())) {
+                answer(response, tool -> done(Objects.equals("artifact_status", tool)
+                        ? Map.of("files", List.of(kept(0, "one.txt", new byte[1]), kept(1, name, new byte[1])))
+                        : Map.of("size", 1, "sha256", Sha256Hex.of(new byte[1]), "downloadTicket", TICKET)));
+            } else {
+                response.getOutputStream().write(new byte[1]);
+            }
+        });
+
+        assertThat(code(download())).isEqualTo("ATTACHMENTS_FILE_INVALID");
+
+        assertThat(calls()).extracting(call -> call.path("name").asString()).containsExactly("artifact_status");
+        assertThat(home.resolve("one.txt")).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10183")
+    @Test
+    @DisplayName("an answer of the server without a result is a lost answer")
+    void anAnswerWithoutAResultIsALostAnswer() throws Exception {
+        server.answers((_, response) -> {
+            response.setContentType("text/event-stream");
+            response.getOutputStream().write("event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}\n\n"
+                    .getBytes(StandardCharsets.UTF_8));
+        });
+
+        assertThat(errorOfTheDownload()).startsWith("SERVER_ANSWER_LOST: ");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10184")
+    @Test
+    @DisplayName("a server that goes away between the calls of a file tool is not reported as one that got nothing")
+    void aServerThatWentAwayHasGotACall() throws Exception {
+        server.answers((_, response) -> {
+            server.takesNoMoreConnections();
+            response.setHeader("Connection", "close");
+            answer(response, _ -> done(Map.of("files", List.of(kept(0, "one.txt", new byte[1])))));
+        });
+
+        assertThat(errorOfTheDownload()).startsWith("SERVER_ANSWER_LOST: ");
+        assertThat(calls()).hasSize(1);
+    }
 
     /** A server with an attachment of two files, which gives the content of the second one. */
     private FakeServer.Answer hasTwoFiles(byte[] first, byte[] second) {
@@ -316,7 +410,7 @@ class FileToolsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10174")
     @Test
     @DisplayName("a file that is in the folder already is not fetched again, so a download that broke off can be made again, and the answer names every file")
-    void aDownloadFetchesWhatIsMissing() throws Exception {
+    void aDownloadFetchesWhatIsMissing(CapturedOutput log) throws Exception {
         byte[] first = "first".getBytes(StandardCharsets.UTF_8);
         byte[] second = "second".getBytes(StandardCharsets.UTF_8);
         file("one.txt", first);
@@ -330,6 +424,7 @@ class FileToolsTest {
         assertThat(home.resolve("two.txt")).hasBinaryContent(second);
         assertThat(calls()).extracting(call -> call.path("name").asString()).containsExactly("artifact_status", "artifact_read");
         assertThat(result.toString()).doesNotContain(TICKET);
+        assertThat(log.getAll()).doesNotContain(TICKET);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10175")

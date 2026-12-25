@@ -30,6 +30,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
@@ -50,6 +51,7 @@ import org.veridger.testing.Waits;
  * {@link ResidentLife}: the program runs in this JVM the way its process starts it.
  */
 @VeridgerKind("INT")
+@ResourceLock(HookBeans.LOGGING_OF_THE_JVM)
 class ResidentServerLoopbackTest {
 
     private static final Duration HANGS = Duration.ofSeconds(30);

@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -35,6 +36,7 @@ import org.veridger.testing.BroadAccess;
 
 /** The word {@code connect}: what it saves and changes, what it refuses, and what happens when the port is taken. */
 @VeridgerKind("INT")
+@ResourceLock(HookBeans.LOGGING_OF_THE_JVM)
 class ConnectTest {
 
     @AutoClose
@@ -69,6 +71,7 @@ class ConnectTest {
             Agent first = program.connect(server.address("/first"), "token-1", "--port=" + port);
             assertThat(first.url().getPort()).isEqualTo(port);
             assertThat(callOf(first).path()).isEqualTo("/first");
+            assertThatThrownBy(() -> new Socket("127.0.0.2", port).close()).as("another address").isInstanceOf(ConnectException.class);
             assertThat(BroadAccess.ownerOnly(state.connectionFile())).isTrue();
 
             assertThat(program.connect(server.address("/second"), "token-2")).as("the settings of the agents").isEqualTo(first);
@@ -118,6 +121,38 @@ class ConnectTest {
 
             assertThat(program.connect(server.address("/mcp"), "token-1")).isEqualTo(agent);
             callOf(agent);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10178")
+    @Test
+    @DisplayName("a connection that cannot be saved changes nothing: exit 2, the connection of before goes on and the new port is closed")
+    void aConnectionThatCannotBeSavedChangesNothing() throws Exception {
+        try (RunningProgram program = RunningProgram.start(state)) {
+            Agent agent = program.connect(server.address("/first"), "token-1", "--port=" + port);
+            Files.delete(state.connectionFile());
+            Files.createDirectories(state.connectionFile().resolve("in-the-way"));
+            int otherPort = RunningProgram.freePort();
+
+            HookAnswer refused = program.call("token-2", "connect", server.address("/second").toString(), "--port=" + otherPort);
+
+            assertThat(refused.exit()).isEqualTo(2);
+            assertThat(text(refused.stderr())).contains("cannot be saved");
+            assertThat(callOf(agent).path()).isEqualTo("/first");
+            assertThatThrownBy(() -> new Socket("127.0.0.1", otherPort).close()).as("the new port").isInstanceOf(ConnectException.class);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10179")
+    @Test
+    @DisplayName("a damaged file of the connection leaves the hook calls alone, and connect makes a new one")
+    void aDamagedConnectionLeavesTheHookAlone() throws Exception {
+        Files.createDirectories(state.directory());
+        Files.writeString(state.connectionFile(), "server=https://ledger.example.com/mcp\n");
+        try (RunningProgram program = RunningProgram.start(state)) {
+            assertThat(text(program.call("").stderr())).startsWith("usage: ");
+
+            callOf(program.connect(server.address("/mcp"), "token-1", "--port=" + port));
         }
     }
 
