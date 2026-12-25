@@ -128,10 +128,12 @@ class ReleasePublishWorkflowTest {
         for (String asset : assets) {
             assertThat(sign).as(asset).contains(asset);
         }
-        assertThat(sign).contains("ls -A | sort", "(cd \"$dist\" && sha256sum -- $names)", "echo \"# veridger-release $TAG\"");
+        assertThat(sign).contains("find . -mindepth 1 -maxdepth 1 -printf '%f\\n' | sort",
+                "(cd \"$dist\" && sha256sum -- \"${names[@]}\")", "echo \"# veridger-release $TAG\"");
         // the second line is the schema the release needs, taken in both jobs from the names of the schema files of the tag
         String schemaLine = "echo \"# veridger-required-schema V$schema\"";
-        String schemaOfTheTag = "schema=\"$(ls -1 ledger-database/src/main/resources/db | sed -n 's/^V\\([1-9][0-9]*\\)__[a-z0-9_]*\\.sql$/\\1/p' | sort -n | tail -n 1)\"";
+        String schemaOfTheTag = "schema=\"$(find ledger-database/src/main/resources/db -mindepth 1 -maxdepth 1 -printf '%f\\n' | sed -n "
+                + "'s/^V\\([1-9][0-9]*\\)__[a-z0-9_]*\\.sql$/\\1/p' | sort -n | tail -n 1)\"";
         for (String job : List.of(build, sign)) {
             assertThat(job).contains(schemaOfTheTag, schemaLine);
             assertThat(index(job, "echo \"# veridger-release $TAG\"")).isLessThan(index(job, schemaLine));
