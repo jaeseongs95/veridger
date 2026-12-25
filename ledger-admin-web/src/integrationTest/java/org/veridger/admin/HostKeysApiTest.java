@@ -22,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -88,6 +89,7 @@ class HostKeysApiTest {
                 .param("label", label).query(String.class).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10198")
     @Test
     @DisplayName("a public key is registered under its label by the signed-in owner and listed with its fingerprint and who"
             + " registered it, without the key; the same registration again changes nothing and is 200, not 201")
@@ -112,6 +114,7 @@ class HostKeysApiTest {
         assertThat(all).doesNotContain(text(pair));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10199")
     @Test
     @DisplayName("the three lines that the hook command printed are registered in place of the key, and the answer names the"
             + " server they were printed for")
@@ -126,6 +129,7 @@ class HostKeysApiTest {
         assertThat(stored(label)).containsExactly(text(pair));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10200")
     @Test
     @DisplayName("a fingerprint that is missing or of another key, a bad label and a key that is live under another label are"
             + " refused by the name of the input or as a conflict, and nothing is registered")
@@ -152,6 +156,7 @@ class HostKeysApiTest {
         assertThat(audited(label)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10201")
     @Test
     @DisplayName("a private key, alone, as PEM or in the lines of the hook command, is refused as no public key and is neither"
             + " stored nor in the answer nor in the log, also when the requests are logged")
@@ -179,6 +184,7 @@ class HostKeysApiTest {
         assertThat(audited(label)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10202")
     @Test
     @DisplayName("a key is revoked by its label or its fingerprint: it leaves the list, its row stays, and revoking it again is"
             + " 404 NOT_FOUND")

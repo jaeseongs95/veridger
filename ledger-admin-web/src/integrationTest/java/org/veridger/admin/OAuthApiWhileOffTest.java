@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -28,6 +29,7 @@ class OAuthApiWhileOffTest {
     @Autowired
     private MockMvc mvc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10213")
     @Test
     @DisplayName("with ledger.admin.oauth.enabled unset the API registers, lists and revokes a client, lists the connections and reads the settings, as the console and the commands do")
     void theApiAnswersWhileOAuthIsOff() throws Exception {

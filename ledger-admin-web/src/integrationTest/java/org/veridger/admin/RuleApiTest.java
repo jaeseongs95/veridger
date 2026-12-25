@@ -23,6 +23,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.reauth.ReauthSession;
 import org.veridger.admin.support.AdminTest;
@@ -124,6 +125,7 @@ class RuleApiTest {
         ReauthSession.markVerified(owner.session(), StepUpState.METHOD_TOKEN, clock.instant());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10216")
     @Test
     @DisplayName("a publication names the draft revision of its preview: without it the answer is 400 for expectedDraftRev, after a draft was staged since it is 409 VERSION_CONFLICT, and nothing is published; with the revision of a new preview the drafts are published")
     void aPublicationPublishesWhatItsPreviewShowed() throws Exception {
@@ -152,6 +154,7 @@ class RuleApiTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10217")
     @Test
     @DisplayName("a set becomes one of every project, and is published as one, only with its code repeated and a re-authentication for each of the two: a wrong code is 400 for confirm and keeps the re-authentication, and without one the answer is 403 REAUTH_REQUIRED and nothing changed")
     void aChangeForEveryProjectIsConfirmedAndReauthenticated() throws Exception {
@@ -186,6 +189,7 @@ class RuleApiTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10218")
     @ParameterizedTest
     @ValueSource(strings = {"en", "ko"})
     @DisplayName("the exported document of a project, imported as it is, gives drafts with the same title, body, level, phases, role, kind, source quote and overridden rule; its preview shows them and stages nothing")
@@ -219,6 +223,7 @@ class RuleApiTest {
         assertThat(draftRev).isEqualTo((int) seeds.shownDraftRev(target));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10219")
     @Test
     @DisplayName("an import names the draft revision that its caller read: without it the answer is 400 for expectedDraftRev, after a draft was staged since it is 409 VERSION_CONFLICT, and no draft is added")
     void anImportFromAnOldReadIsRefused() throws Exception {
@@ -235,6 +240,7 @@ class RuleApiTest {
         assertThat(read.draftsOfSet(code)).extracting(DraftItemView::title).containsExactly("Staged since");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10220")
     @Test
     @DisplayName("the check of an exported document compares it in the language of its header: the same document matches, a changed one names its first different line, and one without content is 400 for content")
     void anExportedDocumentIsChecked() throws Exception {
@@ -252,6 +258,7 @@ class RuleApiTest {
                 .andExpect(jsonPath("$.errors[0].path").value("content"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10221")
     @Test
     @DisplayName("a shared set is added, listed, renamed and retired; a rename that names another name than the set has is 409 CHANGED_SINCE_READ, one that names none is 400 for expectedName, and the set keeps its name")
     void aSharedSetIsManaged() throws Exception {
@@ -273,6 +280,7 @@ class RuleApiTest {
         assertThat(read.findSet(code).state()).isEqualTo(WorkRuleSetState.RETIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10222")
     @Test
     @DisplayName("a shared set is linked to a project at its place and unlinked; each answer has the new revision of the rules of the project, or none when the set has published nothing")
     void aSharedSetIsLinkedAndUnlinked() throws Exception {

@@ -369,6 +369,7 @@ class WorkRuleLifecycleTest {
         assertThat(rev1.setRevNo()).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10214")
     @Test
     @DisplayName("an exported rule keeps its ADR when it is imported into the set of its project; a set whose project has no such ADR takes no rule of the document, and its drafts and their revision stay")
     void anImportedExportIsTakenAsAWhole(Scenario s) {
@@ -392,6 +393,7 @@ class WorkRuleLifecycleTest {
                 .containsExactly(tuple("Without a decision", null, 30), tuple("With a decision", adr.id(), 40));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10215")
     @Test
     @DisplayName("an import takes a document of 256 KiB of UTF-8 and refuses one byte more, however few characters it has")
     void anImportHasALimitInBytes(Scenario s) {

@@ -28,6 +28,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
@@ -134,6 +135,7 @@ class OAuthApiTest {
                 .filter(row -> row.contains(text)).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10204")
     @Test
     @DisplayName("a client with a secret is registered with 201; only that answer has the secret: the list has neither the secret nor its hash, and the audit row of the owner does not have it")
     void aClientSecretIsAnsweredOnce() throws Exception {
@@ -157,6 +159,7 @@ class OAuthApiTest {
                 .doesNotContain(secret, hash);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10205")
     @Test
     @DisplayName("a client without an authentication method is public and has no secret; an unknown method is 400 on auth_method with the methods there are, and registers nothing")
     void theAuthenticationMethodIsOptionalAndChecked() throws Exception {
@@ -178,6 +181,7 @@ class OAuthApiTest {
                 .query(String.class).list()).containsExactly(name);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10206")
     @Test
     @DisplayName("the revocation of a client ends its connections and says how many; the client leaves the list, and the same revocation again is 404")
     void aClientIsRevokedWithItsConnections() throws Exception {
@@ -193,6 +197,7 @@ class OAuthApiTest {
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10207")
     @Test
     @DisplayName("the connections of one client are read page by page with the cursor of each answer, each once and no other client's; a connection that is revoked leaves the list, and a cursor that no answer gave is 400")
     void connectionsAreListedAndRevoked() throws Exception {
@@ -225,6 +230,7 @@ class OAuthApiTest {
         return found;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10208")
     @Test
     @DisplayName("the revocation of every connection is 403 REAUTH_REQUIRED and ends none until the owner has authenticated again; then it ends them all, and the reason is in the audit trail")
     void everyConnectionIsRevokedAfterAReauthentication() throws Exception {
@@ -245,6 +251,7 @@ class OAuthApiTest {
         assertThat(audits("OAUTH_GRANT_REV_ALL", reason)).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10209")
     @Test
     @DisplayName("a signing key that only verifies is retired; the same request again says that it was retired already, with the same time; the answers hold the id, the outcome and the time, nothing of the key")
     void aSigningKeyIsRetired() throws Exception {
@@ -270,6 +277,7 @@ class OAuthApiTest {
                 .getEncoded());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10210")
     @Test
     @DisplayName("a rotation of the signing key is recorded with 201 and its note; while it waits, the rotation that a second owner asks for is 409 OAUTH_KEY_ROTATE_LIMIT and is not recorded")
     void oneRotationWaitsAtATime() throws Exception {
@@ -288,6 +296,7 @@ class OAuthApiTest {
                 .containsExactly(id);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10211")
     @Test
     @DisplayName("the settings are read with their fingerprint; the state is set with it and the other values stay; the answer has the fingerprint of the next change")
     void theStateIsSetOnWhatWasRead() throws Exception {
@@ -305,6 +314,7 @@ class OAuthApiTest {
         assertThat(settings.readStored().dcrMaxClients()).isEqualTo(33);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10212")
     @Test
     @DisplayName("a state decided on settings that somebody else changed since is 409 CHANGED_SINCE_READ, one without a fingerprint is 400 on shown, and ON is 400 on op_state: the stored settings stay as they are")
     void aChangeOfSomebodyElseIsNotOverwritten() throws Exception {

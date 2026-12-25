@@ -18,6 +18,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -66,6 +67,7 @@ class GrantsApiTest {
         return grants.live(author).stream().map(grant -> grant.projectId().value() + " " + grant.scope().token()).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10191")
     @Test
     @DisplayName("a grant is stored for each scope with the expiry and the note, recorded under the signed-in owner, and listed"
             + " with its id, the expiry in UTC, or null when it has no end")
@@ -101,12 +103,14 @@ class GrantsApiTest {
                 .andExpect(jsonPath("$.grants[?(@.author == '" + Seeds.AUTHOR + "')]").isNotEmpty());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10192")
     @Test
     @DisplayName("an author that is named but empty is refused, not read as every author")
     void anEmptyAuthorIsNotEveryAuthor() throws Exception {
         list(Browser.signedIn(mvc), "").andExpect(status().isBadRequest());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10193")
     @Test
     @DisplayName("a scope named twice is one grant, and granting a live scope again closes the old grant and leaves one with the"
             + " new expiry")
@@ -127,6 +131,7 @@ class GrantsApiTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10194")
     @Test
     @DisplayName("an unknown scope, no scope, an expiry without a zone, a past expiry and an empty one are refused by the name of"
             + " the input, and none of them grants anything")
@@ -151,6 +156,7 @@ class GrantsApiTest {
         assertThat(grants.live(author)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10195")
     @Test
     @DisplayName("a grant whose expiry has a misspelled name is refused, so it does not become a grant without an end")
     void refusesAMisspelledExpiry() throws Exception {
@@ -162,6 +168,7 @@ class GrantsApiTest {
         assertThat(grants.live(author)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10196")
     @Test
     @DisplayName("the grant form of the page that leaves the expiry empty still issues a grant without an end")
     void theFormWithoutAnExpiryGrantsWithoutAnEnd() throws Exception {
@@ -175,6 +182,7 @@ class GrantsApiTest {
         assertThat(grants.live(author)).singleElement().satisfies(grant -> assertThat(grant.expiresAt()).isNull());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10197")
     @Test
     @DisplayName("a revocation closes one scope, a project or everything of the author and says how many; again it closes none;"
             + " a scope without its project is refused and closes nothing")

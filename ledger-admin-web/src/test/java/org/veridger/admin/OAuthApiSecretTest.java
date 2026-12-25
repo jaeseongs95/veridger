@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.api.OAuthClientsApiController.ClientView;
 import org.veridger.admin.api.OAuthClientsApiController.CreatedClient;
@@ -17,6 +18,7 @@ import org.veridger.domain.rule.OAuthRegistrationKind;
 @VeridgerKind("UNIT")
 class OAuthApiSecretTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7919")
     @Test
     @DisplayName("the text of the answer to a registered client, which the debug log of the web framework writes, names the client and not its secret")
     void theTextOfTheAnswerHidesTheSecret() {

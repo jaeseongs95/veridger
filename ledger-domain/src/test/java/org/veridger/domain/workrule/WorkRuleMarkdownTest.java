@@ -192,6 +192,7 @@ class WorkRuleMarkdownTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7920")
     @ParameterizedTest
     @ValueSource(strings = {"en", "ko"})
     @DisplayName("the rules of an exported document are read back with every field, whatever the text of an author looks like")
@@ -212,6 +213,7 @@ class WorkRuleMarkdownTest {
                 new WorkRuleMarkdown.Snapshot("demo", 0L, null, List.of(), List.of()), lang))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7921")
     @ParameterizedTest
     @CsvSource({
         "- Kind: `PROCESS`, * Kind: PROCESS, 15",

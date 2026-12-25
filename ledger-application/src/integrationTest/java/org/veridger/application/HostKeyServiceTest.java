@@ -252,6 +252,7 @@ class HostKeyServiceTest {
         assertThat(Expect.firstIssue(missing).reason()).isEqualTo(ValidationReason.REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10203")
     @Test
     @DisplayName("SVC-HK-11 what the owner presents is registered only with the fingerprint of the key (white space and letter case do not matter); another one is refused with the fingerprint of the key, a missing one is REQUIRED, and a block names its server")
     void registersOnlyAfterTheComparison(LedgerAppContext ctx) {
