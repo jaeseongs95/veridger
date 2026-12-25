@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,7 +24,6 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.ProvidedPreset;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
@@ -40,22 +40,19 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class GrantsUxTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
     private static final Pattern SHOWN_GRANTS = Pattern.compile("data-grants=\"([^\"]*)\"");
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private GrantService grants;
+    private final GrantService grants;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
     private static String author(String prefix) {
         return "agent:" + prefix + "-" + SEQUENCE.incrementAndGet();

@@ -19,6 +19,7 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -26,7 +27,6 @@ import org.veridger.admin.app.LoopbackOnly;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.web.server.ConfigurableWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
@@ -44,13 +44,13 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminServerTest
+@RequiredArgsConstructor
 class LoopbackBindTest {
 
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private LoopbackOnly loopbackOnly;
+    private final LoopbackOnly loopbackOnly;
 
     /** A customizer at the order of the one of Spring Boot that applies {@code server.address}: it sets the address of the setting. */
     private record Setting(InetAddress address) implements WebServerFactoryCustomizer<ConfigurableWebServerFactory>, Ordered {

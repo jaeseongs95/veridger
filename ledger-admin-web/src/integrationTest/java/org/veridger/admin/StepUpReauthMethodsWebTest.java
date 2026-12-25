@@ -7,10 +7,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.veridger.admin.support.PasskeyCeremonies.post;
 
+import lombok.RequiredArgsConstructor;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -30,10 +30,10 @@ import org.veridger.testing.SoftwarePasskey;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class StepUpReauthMethodsWebTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7884")
     @Test

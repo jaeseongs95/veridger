@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,7 +17,6 @@ import org.veridger.application.admin.ChoiceLists;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.domain.rule.CodeGroup;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
@@ -33,6 +33,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = AdminTestInfrastructure.OWNER_PASSKEY_PROPERTY + "=false")
+@RequiredArgsConstructor
 class ListsBeyondOnePageTest {
 
     /** More rows than one page of the lists ({@link ChoiceLists#ALL}). */
@@ -40,14 +41,11 @@ class ListsBeyondOnePageTest {
     /** The number of the last row, as the codes of the rows hold it. */
     private static final String LAST = "%04d".formatted(ROWS);
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
-    @Autowired
-    private ChoiceLists choices;
+    private final ChoiceLists choices;
 
     private static boolean filled;
 

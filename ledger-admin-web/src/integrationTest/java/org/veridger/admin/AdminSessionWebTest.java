@@ -15,11 +15,11 @@ import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -60,6 +60,7 @@ import org.veridger.testing.SoftwarePasskey;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class AdminSessionWebTest {
 
     private static final String CHROME_WIN =
@@ -67,29 +68,21 @@ class AdminSessionWebTest {
     private static final String FIREFOX_LINUX =
             "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0";
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
-    @Autowired
-    private MutableClock clock;
+    private final MutableClock clock;
 
-    @Autowired
-    private AdminSessionService sessionService;
+    private final AdminSessionService sessionService;
 
-    @Autowired
-    private SignInChangeSweep signInChangeSweep;
+    private final SignInChangeSweep signInChangeSweep;
 
-    @Autowired
-    private EnrolmentCodes enrolmentCodes;
+    private final EnrolmentCodes enrolmentCodes;
 
-    @Autowired
-    private PasskeyService passkeys;
+    private final PasskeyService passkeys;
 
-    @Autowired
-    private PasskeyRepository passkeyRows;
+    private final PasskeyRepository passkeyRows;
 
     @AfterEach
     void restoreDefaultPolicy() {

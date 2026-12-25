@@ -7,14 +7,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -38,6 +39,7 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("INT")
 @AdminServerTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class TestTagsScriptTest {
 
     private static final int MANY = 300;
@@ -62,22 +64,18 @@ class TestTagsScriptTest {
 
     @LocalServerPort
     private int port;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private TestTagRepository tags;
-    @Autowired
-    private JdbcClient jdbc;
+    private final Seeds seeds;
+    private final ProjectAttributeService attributes;
+    private final GrantService grants;
+    private final TestTagRepository tags;
+    private final JdbcClient jdbc;
 
     /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
     @AutoClose
-    private final DevToolsBrowser chrome;
+    private DevToolsBrowser chrome;
 
-    TestTagsScriptTest(@TempDir Path work) throws Exception {
+    @BeforeAll
+    void startTheBrowser(@TempDir Path work) throws Exception {
         chrome = DevToolsBrowser.start(work, 1280, 800);
     }
 

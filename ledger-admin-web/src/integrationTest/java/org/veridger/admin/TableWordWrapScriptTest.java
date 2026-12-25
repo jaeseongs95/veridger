@@ -12,12 +12,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -57,6 +58,7 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("INT")
 @AdminTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class TableWordWrapScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.GRIDS, StaticAssets.MODULES);
@@ -124,32 +126,24 @@ class TableWordWrapScriptTest {
             });
             """;
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private SaveService saves;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private RecordVerificationService verifications;
-    @Autowired
-    private RecordDeliverableService deliverables;
-    @Autowired
-    private AdrService decisions;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private TestSyncService testSync;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final SaveService saves;
+    private final GrantService grants;
+    private final RecordVerificationService verifications;
+    private final RecordDeliverableService deliverables;
+    private final AdrService decisions;
+    private final ProjectAttributeService attributes;
+    private final TestSyncService testSync;
 
     /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    private final Path work;
+    private Path work;
     /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
     @AutoClose
-    private final DevToolsBrowser browser;
+    private DevToolsBrowser browser;
 
-    TableWordWrapScriptTest(@TempDir Path work) throws Exception {
+    @BeforeAll
+    void startTheBrowser(@TempDir Path work) throws Exception {
         this.work = work;
         StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
         Files.writeString(work.resolve("before.js"), BEFORE);

@@ -12,10 +12,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
@@ -60,35 +60,24 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class VerificationPagesTest {
 
     private static final String REASON = "the owner decided this at the console";
     private static final String WAIVER = "The printer of the check is broken until next week.";
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private RecordVerificationService records;
-    @Autowired
-    private RecordDeliverableService deliverables;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private VerificationRepository verifications;
-    @Autowired
-    private HistoryRepository history;
-    @Autowired
-    private IssueRepository issues;
-    @Autowired
-    private TaskRepository tasks;
-    @Autowired
-    private ProjectService projects;
-    @Autowired
-    private ThymeleafViewResolver viewResolver;
-    @Autowired
-    private WebApplicationContext webApplicationContext;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final RecordVerificationService records;
+    private final RecordDeliverableService deliverables;
+    private final GrantService grants;
+    private final VerificationRepository verifications;
+    private final HistoryRepository history;
+    private final IssueRepository issues;
+    private final TaskRepository tasks;
+    private final ProjectService projects;
+    private final ThymeleafViewResolver viewResolver;
+    private final WebApplicationContext webApplicationContext;
 
     private Seeded project() {
         Seeded project = seeds.project();

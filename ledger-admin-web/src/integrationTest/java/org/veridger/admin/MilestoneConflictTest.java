@@ -7,11 +7,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -32,18 +32,14 @@ import org.veridger.domain.rule.MilestoneStatus;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class MilestoneConflictTest {
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private MilestoneService milestones;
-    @Autowired
-    private MilestoneRepository rows;
-    @Autowired
-    private OwnerAuditRepository audits;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final MilestoneService milestones;
+    private final MilestoneRepository rows;
+    private final OwnerAuditRepository audits;
 
     /** A milestone that a page showed with version 0 and that another window has changed since. */
     private String changedMeanwhile(Seeded project) {

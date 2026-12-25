@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,6 @@ import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.application.attachment.StorageKeys;
 import org.veridger.database.repository.AttachmentStorageRepository;
 import org.veridger.domain.value.StorageKey;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -41,34 +41,26 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminServerTest
+@RequiredArgsConstructor
 class AttachmentsPageTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private AttachmentProperties properties;
+    private final AttachmentProperties properties;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private AttachmentStore store;
+    private final AttachmentStore store;
 
-    @Autowired
-    private AttachmentKeys keys;
+    private final AttachmentKeys keys;
 
-    @Autowired
-    private StorageKeys storageKeys;
+    private final StorageKeys storageKeys;
 
-    @Autowired
-    private AttachmentStorageRepository storages;
+    private final AttachmentStorageRepository storages;
 
-    @Autowired
-    private MutableClock clock;
+    private final MutableClock clock;
 
-    @Autowired
-    private AttachmentUploadPolicy uploadPolicy;
+    private final AttachmentUploadPolicy uploadPolicy;
 
     /** The page with every run of white space as one space, so that the markup is compared and not its line breaks. */
     private static String page(Browser browser, String language) throws Exception {

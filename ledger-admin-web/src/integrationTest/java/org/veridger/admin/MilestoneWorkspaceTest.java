@@ -24,13 +24,13 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
@@ -63,6 +63,7 @@ import org.veridger.testing.TestOwners;
 
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class MilestoneWorkspaceTest {
     private static final String MILESTONE = "6.0.0";
     private static final String TITLE = "Milestone workspace evidence";
@@ -72,28 +73,17 @@ class MilestoneWorkspaceTest {
     private static final Pattern MILESTONE_FIELD = Pattern.compile("name=\"milestoneId\" value=\"([^\"]*)\"");
     private static final Pattern STATUS_FIELD = Pattern.compile("name=\"status\" value=\"([^\"]*)\"");
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private MilestoneService milestones;
-    @Autowired
-    private RecordDeliverableService deliverables;
-    @Autowired
-    private HistoryQueryRepository history;
-    @Autowired
-    private OwnerAuditRepository audits;
-    @Autowired
-    private JdbcClient jdbc;
-    @Autowired
-    private ProjectService projects;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private TestSyncService testSync;
-    @Autowired
-    private GrantService grants;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final MilestoneService milestones;
+    private final RecordDeliverableService deliverables;
+    private final HistoryQueryRepository history;
+    private final OwnerAuditRepository audits;
+    private final JdbcClient jdbc;
+    private final ProjectService projects;
+    private final ProjectAttributeService attributes;
+    private final TestSyncService testSync;
+    private final GrantService grants;
 
     static Stream<Arguments> itemForms() {
         return Stream.of(

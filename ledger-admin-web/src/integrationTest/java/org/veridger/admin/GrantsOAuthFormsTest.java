@@ -13,9 +13,9 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
@@ -41,19 +41,16 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class GrantsOAuthFormsTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
     private static final Pattern CLIENT_ID = Pattern.compile("data-client-id=\"(oc_[^\"]++)\"");
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private SessionAliasService aliases;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final GrantService grants;
+    private final SessionAliasService aliases;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7696")
     @Test

@@ -12,7 +12,6 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -45,15 +44,18 @@ class EveryRouteTest {
     /** What the session of a one-time code reaches beside them: it registers a passkey and nothing else. */
     private static final List<String> OF_THE_ENROLMENT = List.of("GET /api/session", "GET /passkeys");
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    @Qualifier("requestMappingHandlerMapping")
-    private RequestMappingHandlerMapping mapping;
+    private final RequestMappingHandlerMapping mapping;
 
-    @Autowired
-    private EnrolmentCodes enrolmentCodes;
+    private final EnrolmentCodes enrolmentCodes;
+
+    EveryRouteTest(MockMvc mvc, @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mapping,
+            EnrolmentCodes enrolmentCodes) {
+        this.mvc = mvc;
+        this.mapping = mapping;
+        this.enrolmentCodes = enrolmentCodes;
+    }
 
     private static MockHttpServletRequestBuilder ask(Route route, Browser browser) {
         String address = route.address("P-TC-INT-0001");

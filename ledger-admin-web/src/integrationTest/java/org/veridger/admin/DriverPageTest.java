@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,7 +36,6 @@ import org.veridger.admin.support.TestDriverJar;
 import org.veridger.database.driver.DriverRegistration;
 import org.veridger.database.driver.EmbeddedDatabaseRefusal;
 import org.veridger.testing.OwnerOnlyFiles;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -61,6 +61,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("INT")
 @FullAdminTest
 @ExtendWith(OutputCaptureExtension.class)
+@RequiredArgsConstructor
 class DriverPageTest {
 
     /** The PostgreSQL driver jar where the build resolved it: outside the allowed directory. */
@@ -78,11 +79,9 @@ class DriverPageTest {
         }
     }
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
     private Optional<String> registrationText() throws IOException {
         return Files.exists(DriverFolders.REGISTRATION) ? Optional.of(Files.readString(DriverFolders.REGISTRATION)) : Optional.empty();

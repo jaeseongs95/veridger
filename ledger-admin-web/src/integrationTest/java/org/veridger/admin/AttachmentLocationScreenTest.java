@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,7 +28,6 @@ import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
 import org.veridger.testing.TestOwners;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -42,6 +42,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @FullAdminTest
+@RequiredArgsConstructor
 class AttachmentLocationScreenTest extends AttachmentFolders {
 
     private static final String NEW_UNAVAILABLE_EN = "The server cannot make a location of this name: a link, a file or a folder "
@@ -54,23 +55,17 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
     private static final String SELECT_UNAVAILABLE_KO = "서버가 이 저장 위치를 사용할 수 없습니다. 폴더가 있는지, 서비스 계정이 쓸 수 "
             + "있는지 확인하세요.";
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private AttachmentStore store;
+    private final AttachmentStore store;
 
-    @Autowired
-    private AttachmentLocationRepository locations;
+    private final AttachmentLocationRepository locations;
 
-    @Autowired
-    private AttachmentStorageRepository storages;
+    private final AttachmentStorageRepository storages;
 
-    @Autowired
-    private AttachmentUploadPolicy uploadPolicy;
+    private final AttachmentUploadPolicy uploadPolicy;
 
     @BeforeEach
     void folders() {

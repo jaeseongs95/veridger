@@ -13,12 +13,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -53,6 +54,7 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("INT")
 @AdminTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class FourPagesUiScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.GRIDS, StaticAssets.MODULES);
@@ -93,28 +95,22 @@ class FourPagesUiScriptTest {
             });
             """;
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private SessionAliasService aliases;
-    @Autowired
-    private ProjectService projects;
-    @Autowired
-    private RecordVerificationService verifications;
-    @Autowired
-    private SaveService saves;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final GrantService grants;
+    private final SessionAliasService aliases;
+    private final ProjectService projects;
+    private final RecordVerificationService verifications;
+    private final SaveService saves;
 
     /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    private final Path work;
+    private Path work;
     /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
     @AutoClose
-    private final DevToolsBrowser browser;
+    private DevToolsBrowser browser;
 
-    FourPagesUiScriptTest(@TempDir Path work) throws Exception {
+    @BeforeAll
+    void startTheBrowser(@TempDir Path work) throws Exception {
         this.work = work;
         StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
         browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);

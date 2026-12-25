@@ -8,9 +8,9 @@ import static org.hamcrest.Matchers.endsWith;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
@@ -30,13 +30,12 @@ import org.veridger.admin.support.Browser.Form;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class OAuthSurfaceOffTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7801")
     @Test

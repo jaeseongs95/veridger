@@ -15,9 +15,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
@@ -50,29 +50,24 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @FullAdminTest
+@RequiredArgsConstructor
 class GrantPresetWebTest {
 
     /** The button of a saved preset with the scopes read and verify, marked as sensitive. */
     private static final Pattern SENSITIVE_PRESET_BUTTON = Pattern.compile(
             "<button(?=[^>]*\\sdata-sensitive=\"true\")[^>]*\\sdata-custom-preset-scopes=\"read,verify\"");
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private GrantPresetService presetService;
+    private final GrantPresetService presetService;
 
-    @Autowired
-    private GrantService grantService;
+    private final GrantService grantService;
 
-    @Autowired
-    private OAuthAdminService oauthAdmin;
+    private final OAuthAdminService oauthAdmin;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7686")
     @Test

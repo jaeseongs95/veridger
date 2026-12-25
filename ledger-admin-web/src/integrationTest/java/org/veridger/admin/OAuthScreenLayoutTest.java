@@ -15,9 +15,9 @@ import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -44,6 +44,7 @@ import org.veridger.domain.rule.Scope;
  */
 @VeridgerKind("INT")
 @FullAdminTest
+@RequiredArgsConstructor
 class OAuthScreenLayoutTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
@@ -55,17 +56,13 @@ class OAuthScreenLayoutTest {
                     + "</legend>\\s*<details class=\"oauth-project-scopes\"( open=\"open\")?>\\s*<summary>(.*?)</summary>",
             Pattern.DOTALL);
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private OAuthAdminService oauthAdmin;
+    private final OAuthAdminService oauthAdmin;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7797")
     @Test

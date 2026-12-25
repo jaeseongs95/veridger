@@ -16,7 +16,6 @@ import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.MutableClock;
 import org.veridger.admin.support.RecordingLoginDelay;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -38,19 +37,22 @@ class GlobalLockoutTest {
     private static final String WRONG = "wrong-wrong-wrong-wrong";
     private static final Duration DELAY = Duration.ofMillis(300);
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private MutableClock clock;
+    private final MutableClock clock;
 
-    @Autowired
-    private RecordingLoginDelay delays;
+    private final RecordingLoginDelay delays;
 
     /** The time source of the product, which the tests replace by the ticker of the test clock. */
-    @Autowired
-    @Qualifier("monotonicNanos")
-    private LongSupplier ticker;
+    private final LongSupplier ticker;
+
+    GlobalLockoutTest(MockMvc mvc, MutableClock clock, RecordingLoginDelay delays,
+            @Qualifier("monotonicNanos") LongSupplier ticker) {
+        this.mvc = mvc;
+        this.clock = clock;
+        this.delays = delays;
+        this.ticker = ticker;
+    }
 
     private ResultActions bearer(Browser browser, String token) throws Exception {
         return browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)

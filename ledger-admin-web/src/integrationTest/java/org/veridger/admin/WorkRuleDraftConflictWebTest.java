@@ -10,11 +10,11 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -45,6 +45,7 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class WorkRuleDraftConflictWebTest {
 
     private static final AtomicInteger SEQ = new AtomicInteger();
@@ -54,20 +55,13 @@ class WorkRuleDraftConflictWebTest {
     private static final MultiValueMap<String, String> ACCEPT = Form.of("decision", "ACCEPT", "expectedVersion", "0", "reason",
             "Accept the better text");
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private WorkRuleReadService read;
-    @Autowired
-    private WorkRulePublishService publish;
-    @Autowired
-    private WorkRuleSetService sets;
-    @Autowired
-    private WorkRuleWriteService writes;
-    @Autowired
-    private GrantService grants;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final WorkRuleReadService read;
+    private final WorkRulePublishService publish;
+    private final WorkRuleSetService sets;
+    private final WorkRuleWriteService writes;
+    private final GrantService grants;
 
     /** The page that the rules of a set are edited on. */
     enum Kind {

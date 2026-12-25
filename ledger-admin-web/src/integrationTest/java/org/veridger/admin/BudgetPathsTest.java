@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -19,7 +20,6 @@ import org.veridger.admin.support.RecordingLoginDelay;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.testing.SoftwarePasskey;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -37,22 +37,19 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class BudgetPathsTest {
 
     private static final String WRONG_CODE = "AAAA-AAAA-AAAA-AAAA-AAAA";
     private static final Duration DELAY = Duration.ofMillis(300);
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private MutableClock clock;
+    private final MutableClock clock;
 
-    @Autowired
-    private RecordingLoginDelay delays;
+    private final RecordingLoginDelay delays;
 
-    @Autowired
-    private EnrolmentCodes enrolmentCodes;
+    private final EnrolmentCodes enrolmentCodes;
 
     /** A new window, and the number of delays recorded before the test starts. */
     private int freshWindow() {

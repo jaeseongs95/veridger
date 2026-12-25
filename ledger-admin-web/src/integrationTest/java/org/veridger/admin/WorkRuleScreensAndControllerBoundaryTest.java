@@ -10,9 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.Map;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -31,14 +31,12 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class WorkRuleScreensAndControllerBoundaryTest {
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private WorkRuleReadService workRulesRead;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final WorkRuleReadService workRulesRead;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7934")
     @Test

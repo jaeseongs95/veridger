@@ -11,6 +11,7 @@ import static org.veridger.admin.support.PasskeyCeremonies.post;
 import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,6 @@ import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.domain.model.PasskeyUser;
 import org.veridger.testing.SoftwarePasskey;
 import org.veridger.testing.TestOwners;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -47,22 +47,18 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = AdminTestInfrastructure.OWNER_PASSKEY_PROPERTY + "=false")
+@RequiredArgsConstructor
 class PasskeyRegistrationTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
-    @Autowired
-    private PasskeyService passkeys;
+    private final PasskeyService passkeys;
 
-    @Autowired
-    private PasskeyRepository repository;
+    private final PasskeyRepository repository;
 
-    @Autowired
-    private EnrolmentCodes enrolmentCodes;
+    private final EnrolmentCodes enrolmentCodes;
 
     private static String unique() {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 8);

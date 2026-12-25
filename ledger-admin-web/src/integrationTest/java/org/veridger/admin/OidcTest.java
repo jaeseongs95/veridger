@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
@@ -39,7 +40,6 @@ import org.veridger.admin.support.MutableClock;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.value.OwnerIdentity;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -62,6 +62,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class OidcTest {
 
     private static final String REDIRECT = "https://admin.example/login/oauth2/code/mock";
@@ -80,17 +81,13 @@ class OidcTest {
         PROVIDER.close();
     }
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
-    @Autowired
-    private org.veridger.application.admin.AdminSessionService sessions;
+    private final org.veridger.application.admin.AdminSessionService sessions;
 
-    @Autowired
-    private MutableClock clock;
+    private final MutableClock clock;
 
     /**
      * The authorization request of the browser: where it goes, with what, and the correlation cookie that the browser sends

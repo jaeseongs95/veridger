@@ -13,10 +13,10 @@ import java.util.Base64;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
@@ -41,6 +41,7 @@ import org.veridger.domain.value.OwnerIdentity;
  */
 @VeridgerKind("INT")
 @FullAdminTest
+@RequiredArgsConstructor
 class OAuthConsentUxTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
@@ -48,14 +49,11 @@ class OAuthConsentUxTest {
     private static final Pattern SUBMIT_BUTTON = Pattern.compile("<button type=\"submit\" name=\"decision\" value=\"([a-z]+)\"");
     private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private OAuthAdminService oauthAdmin;
+    private final OAuthAdminService oauthAdmin;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7785")
     @Test
