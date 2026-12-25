@@ -11,12 +11,14 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The body of a command on its way to the resident program. */
 @VeridgerKind("UNIT")
 class CommandRequestTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7917")
     @Test
     @DisplayName("the resident program reads the command line, the folder, the language, the variables, the settings and the input as the caller has them, and leaves what a later release has added")
     void theProgramReadsWhatTheCallerHas() throws IOException {

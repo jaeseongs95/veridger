@@ -22,6 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.testing.EnglishMessages;
 import org.veridger.commandline.testing.OpenCli;
@@ -113,7 +114,7 @@ class WorkRulesCommandsTest {
 
         // AC4: >256 KiB and invalid UTF-8 rejected
         Path tooLarge = tmp.resolve("large.md");
-        byte[] big = new byte[RulesImportCommand.MAX_IMPORT_BYTES + 1];
+        byte[] big = new byte[WorkRuleDraftService.MAX_IMPORT_BYTES + 1];
         Arrays.fill(big, (byte) 'a');
         Files.write(tooLarge, big);
         Outcome largeRes = run("rules-import", "--set=P1", "--from=" + tooLarge);

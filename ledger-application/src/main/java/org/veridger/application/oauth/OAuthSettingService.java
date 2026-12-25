@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -76,6 +77,10 @@ public class OAuthSettingService {
             @Nullable List<@Nullable String> dcrRedirectHosts) {
     }
 
+    /** The stored settings with their fingerprint ({@link #shown(OAuthSetting)}), for a client that sends it back with its change. */
+    public record ShownSetting(OAuthSetting stored, String shown) {
+    }
+
     private record ChangeOutcome(SettingRow before, OAuthSetting saved) {
     }
 
@@ -89,10 +94,19 @@ public class OAuthSettingService {
         return toDomain(repository.read());
     }
 
+    @Transactional(readOnly = true)
+    public ShownSetting readShown() {
+        return withShown(readStored());
+    }
+
     /** The {@link Shown} of the stored values that the settings form changes. */
     public static String shown(OAuthSetting stored) {
         return Shown.of(stored.opState(), stored.dcrEnabledFlag(), stored.dcrMaxClients(), stored.pruneRetentionSec(),
                 stored.dcrRedirectHosts());
+    }
+
+    private static ShownSetting withShown(OAuthSetting stored) {
+        return new ShownSetting(stored, shown(stored));
     }
 
     @Transactional(readOnly = true)
@@ -193,6 +207,21 @@ public class OAuthSettingService {
      * path is refused so the YAML ceiling cannot be bypassed.
      */
     public OAuthSetting narrowOperationalState(@Nullable OAuthOperationalState target, OwnerIdentity actor) {
+        return narrow(target, _ -> { }, actor);
+    }
+
+    /**
+     * As {@link #narrowOperationalState(OAuthOperationalState, OwnerIdentity)} for a client that read the settings before: the
+     * stored values have to be those it read ({@code shown}, see {@link #readShown()}), so that a state that somebody else set
+     * meanwhile is not replaced unseen.
+     */
+    public ShownSetting narrowOperationalState(@Nullable OAuthOperationalState target, @Nullable String shown,
+            OwnerIdentity actor) {
+        return withShown(narrow(target, stored -> Shown.require(shown, shown(stored), "oauth-setting", "1"), actor));
+    }
+
+    /** {@code check} gets the stored values under the lock that keeps them from changing, and refuses the change by throwing. */
+    private OAuthSetting narrow(@Nullable OAuthOperationalState target, Consumer<OAuthSetting> check, OwnerIdentity actor) {
         Objects.requireNonNull(actor, "actor");
         if (target == null) {
             throw ValidationException.invalid("op_state", ValidationReason.REQUIRED);
@@ -204,6 +233,7 @@ public class OAuthSettingService {
         Instant now = clock.instant();
         OAuthSetting saved = audit.recordFirst(actor, OwnerAction.OAUTH_SETTING_SET, "oauth-setting", () -> {
             SettingRow before = repository.read();
+            check.accept(toDomain(before));
             repository.update(target, before.dcrEnabledFlag(), before.dcrMaxClients(), before.pruneRetentionSec(),
                     before.dcrRedirectHostsJson(), actor.value(), now);
             OAuthSetting updated = new OAuthSetting(target, before.dcrEnabledFlag(), before.dcrMaxClients(),

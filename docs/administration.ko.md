@@ -79,7 +79,7 @@
 
 호스트 키는 PC(PC 계정과 MCP 서버 이름)를 증명하고, 그 PC의 각 세션이 무엇을 할 수 있는지는 부여가 정합니다. 라벨은 영문자나 숫자로 시작하고 영문자, 숫자, `.`, `_`, `-`가 이어지며 최대 100자이고 지문의 모양(16진수 64자)이 아니어야 합니다. 예: `work-pc`. `host-key-register`와 `host-key-revoke`는 소유자 감사 기록에 `HOST_KEY_REGISTERED`와 `HOST_KEY_REVOKED`를 남깁니다. MCP 도구나 관리 웹 화면으로는 키를 등록할 수 없습니다. PC 쪽 절차는 [에이전트 연동](client-hooks.ko.md#연결-확인)을 참조합니다.
 
-작업 규칙 CLI 명령(`rules-publish`, `rules-export`, `rules-import`, `rule-set`)은 호스트의 로컬 소유자 신뢰로 동작하며, 전체 프로젝트 세트의 전역 작업에는 `--confirm=<code>`가 필요합니다. `rules-export --check`는 파일이 다르거나 없으면 종료 코드 `3`(`OPERATOR_STEP`)으로 끝나며, 데이터베이스 접근이 없는 작업 공간에서는 MCP `ledger_rules`의 `markdown` 출력과 대조할 수 있습니다. `./AGENTS.md`, `./CLAUDE.md`, `./GEMINI.md` 같은 벤더 파일 경로는 `--out` 대상 예시일 뿐이며 자동으로 읽거나 실행하지 않고, `rules-import`는 `ADD` 초안만 적재할 뿐 자동 게시하지 않습니다.
+작업 규칙 CLI 명령(`rules-publish`, `rules-export`, `rules-import`, `rule-set`)은 호스트의 로컬 소유자 신뢰로 동작하며, 전체 프로젝트 세트의 전역 작업에는 `--confirm=<code>`가 필요합니다. `rules-export --check`는 파일이 다르거나 없으면 종료 코드 `3`(`OPERATOR_STEP`)으로 끝나며, 데이터베이스 접근이 없는 작업 공간에서는 MCP `ledger_rules`의 `markdown` 출력과 대조할 수 있습니다. `./AGENTS.md`, `./CLAUDE.md`, `./GEMINI.md` 같은 벤더 파일 경로는 `--out` 대상 예시일 뿐이며 자동으로 읽거나 실행하지 않고, `rules-import`는 `ADD` 초안만 적재할 뿐 자동 게시하지 않습니다. `rules-export`가 쓴 문서를 가져오면 규칙마다 모든 필드가 문서의 순서대로 되돌아오고, 규칙 번호는 그 세트에서 새로 매깁니다. 내보내기 형식과 다른 줄이 있으면 그 줄 번호와 함께 가져오기를 거절합니다. 그 밖의 문서에서는 목록 항목 하나가 규칙 하나가 됩니다.
 
 ## 테스트 결과 파일
 

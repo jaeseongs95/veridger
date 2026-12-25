@@ -14,12 +14,14 @@ import java.util.Random;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The build of the program file of the resident program. */
 @VeridgerKind("UNIT")
 class ResidentJarTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7918")
     @Test
     @DisplayName("the same program file has the same build wherever it lies and whenever it was written, also inside another jar; a file of the same size with another end is another build")
     void theBuildIsTheContent(@TempDir Path directory) throws Exception {

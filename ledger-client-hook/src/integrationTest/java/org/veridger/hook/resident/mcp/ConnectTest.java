@@ -88,6 +88,7 @@ class ConnectTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10187")
     @Test
     @DisplayName("mcp-check presents the token of the connection to the server of the connection only: another server gets no request without a token of its own")
     void theCheckOfTheServerUsesTheSavedToken() throws Exception {

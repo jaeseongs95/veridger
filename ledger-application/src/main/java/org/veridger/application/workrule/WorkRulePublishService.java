@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.admin.StepUpState;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
@@ -143,6 +144,23 @@ public class WorkRulePublishService {
                     newVersions, plan.retiredRuleIds());
         }
         return new PublishResult(code.value(), plan.nextRevNo(), plan.setSha256(), affected, newVersions);
+    }
+
+    /**
+     * Owner publish of the drafts that the caller read at {@code expectedDraftRev}, which is required. A set of every project is
+     * published only when {@code confirm} repeats its code and the session spends one re-authentication; whether it is one is
+     * asked of the locked set.
+     */
+    public PublishResult publishConfirmed(String rawSetCode, @Nullable String rawReason, @Nullable Long expectedDraftRev,
+            @Nullable String confirm, StepUpState stepUp, OwnerIdentity actor) {
+        WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
+        if (expectedDraftRev == null) {
+            throw ValidationException.invalid("expectedDraftRev", ValidationReason.REQUIRED);
+        }
+        return publishAsOwner(rawSetCode, rawReason, expectedDraftRev, actor, () -> {
+            WorkRuleSetService.requireConfirmed(code, confirm);
+            stepUp.requireAndConsume();
+        });
     }
 
     /**

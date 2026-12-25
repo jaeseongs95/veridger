@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.mcp.OAuthCallbacks;
 import org.veridger.commandline.CliOutput;
@@ -36,6 +37,7 @@ class ClientCommandsTest {
                 language, Map.of(), Map.of(), "");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10188")
     @Test
     @DisplayName("a command that runs while another one is on its way has its own folder, language and output, and changes nothing for the other one")
     void twoCallsAtOnceKeepWhatIsTheirs() throws Exception {
@@ -85,5 +87,19 @@ class ClientCommandsTest {
         // both say that --debug has no effect
         assertThat(first.warnings()).singleElement().asString().startsWith("warning: ");
         assertThat(second.warnings()).singleElement().asString().startsWith("경고: ");
+    }
+
+    @Test
+    @DisplayName("java.net.useSystemProxies has no effect on one command, which the command says and goes on")
+    void theProxiesOfTheSystemAreToldToHaveNoEffect() throws Exception {
+        Files.writeString(directory.resolve("data.bin"), "data");
+        RecordingOutput output = new RecordingOutput();
+
+        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty())) {
+            assertThat(commands.run(new CommandRequest(List.of("attachments-prepare", "data.bin"), directory.toString(), "en", Map.of(),
+                    Map.of("java.net.useSystemProxies", "true"), ""), output)).isZero();
+        }
+
+        assertThat(output.warnings()).singleElement().asString().startsWith("warning: the option -Djava.net.useSystemProxies has no effect");
     }
 }

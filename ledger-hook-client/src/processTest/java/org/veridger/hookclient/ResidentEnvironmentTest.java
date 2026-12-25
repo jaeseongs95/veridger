@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.ChildJvm;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -20,13 +21,15 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("CLI")
 class ResidentEnvironmentTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1638")
     @Test
-    @DisplayName("the resident program outlives the command that starts it, so it inherits the environment of the command without the CI token and the OIDC token of a pipeline")
+    @DisplayName("the resident program outlives the command that starts it, so it inherits the environment of the command without the tokens that the command takes from it: the CI token, the OIDC token and the token of the server")
     void theTokensOfAPipelineStayWithTheCommand(@TempDir Path dir) throws Exception {
         StubJar.create(dir, EnvironmentStub.class);
         ProcessBuilder command = ChildJvm.of(dir, Starter.class, List.of(), dir.toString());
         ChildEnvironment.put(command.environment(), "VERIDGER_CI_TOKEN", "ci-token-of-the-test");
         ChildEnvironment.put(command.environment(), "VERIDGER_OIDC_TOKEN", "oidc-token-of-the-test");
+        ChildEnvironment.put(command.environment(), "LEDGER_MCP_TOKEN", "mcp-token-of-the-test");
         ChildEnvironment.put(command.environment(), "VERIDGER_OTHER", "no-token");
 
         Process process = command.redirectErrorStream(true).redirectOutput(dir.resolve("starter.log").toFile()).start();

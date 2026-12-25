@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** To which program a command goes. The program of the hook is a server in this JVM, and its build is another one than of the jar. */
@@ -88,6 +89,7 @@ class CommandClientTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1636")
     @Test
     @DisplayName("a command goes to the program that runs, also when it is of another build, and an answer that ends without an exit code is a failure: the lines that came are printed, the reason is on the standard error and the exit code is 1")
     void anAnswerWithoutAnExitCodeIsAFailure() throws IOException {
@@ -101,6 +103,7 @@ class CommandClientTest {
         assertThat(setup.addressFile().read()).as("the program of the hook is not replaced").contains(address);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1637")
     @Test
     @DisplayName("where the program of the hook is of a release that takes no commands, the one of the jar runs them beside it; once the program of the hook takes commands, they go there and the other one is ended")
     void theCommandsMoveBackToTheProgramOfTheHook() throws Exception {

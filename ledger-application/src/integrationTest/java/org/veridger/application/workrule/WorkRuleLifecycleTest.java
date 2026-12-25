@@ -4,8 +4,10 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.veridger.apptest.Refusals.refusal;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -365,6 +367,42 @@ class WorkRuleLifecycleTest {
         assertThatThrownBy(() -> read.readRules(s.projectId(), "GENERAL", null, null, null, "markdown", "en", null))
                 .satisfies(refusal("format", ValidationReason.WORK_RULES_MARKDOWN_CONFLICT));
         assertThat(rev1.setRevNo()).isEqualTo(1L);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10214")
+    @Test
+    @DisplayName("an exported rule keeps its ADR when it is imported into the set of its project; a set whose project has no such ADR takes no rule of the document, and its drafts and their revision stay")
+    void anImportedExportIsTakenAsAWhole(Scenario s) {
+        AdrResult adr = s.bean(AdrService.class).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), null, null,
+                s.projectId(), "Decision", "ctx", "dec", null, null, null, null, "ACCEPTED", List.of(), null, null, Scenario.REASON));
+        s.stageDraft(s.code(), addDraft("Without a decision", "Body", "MUST", List.of("GENERAL"), null, null, 10));
+        s.stageDraft(s.code(), addDraft("With a decision", "Body", "SHOULD", List.of("GENERAL"), adr.id(), null, 20));
+        publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
+        String document = read.renderMarkdown(s.projectId(), "en");
+        String otherCode = "IMP" + s.code();
+        projects.add(new ProjectCommand("imp-" + s.projectId(), otherCode, "Other"), TestOwners.OWNER);
+        long before = s.shownDraftRev(otherCode);
+
+        assertThatThrownBy(() -> drafts.importMarkdown(otherCode, document, before, TestOwners.OWNER))
+                .satisfies(refusal("adr_ref", ValidationReason.WORK_RULE_ADR_INVALID, adr.id()));
+
+        assertThat(read.draftsOfSet(otherCode)).isEmpty();
+        assertThat(s.shownDraftRev(otherCode)).isEqualTo(before);
+        assertThat(drafts.importMarkdown(s.code(), document, s.shownDraftRev(s.code()), TestOwners.OWNER).items())
+                .extracting(DraftItemView::title, DraftItemView::adrRef, DraftItemView::sortOrder)
+                .containsExactly(tuple("Without a decision", null, 30), tuple("With a decision", adr.id(), 40));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10215")
+    @Test
+    @DisplayName("an import takes a document of 256 KiB of UTF-8 and refuses one byte more, however few characters it has")
+    void anImportHasALimitInBytes(Scenario s) {
+        String largest = "가".repeat(WorkRuleDraftService.MAX_IMPORT_BYTES / 3) + "a";
+        assertThat(largest.getBytes(StandardCharsets.UTF_8)).hasSize(WorkRuleDraftService.MAX_IMPORT_BYTES);
+
+        assertThat(drafts.previewImport(s.code(), largest).items()).isEmpty();
+        assertThatThrownBy(() -> drafts.previewImport(s.code(), largest + "a")).satisfies(refusal("content",
+                ValidationReason.WORK_RULES_IMPORT_TOO_LARGE, Integer.toString(WorkRuleDraftService.MAX_IMPORT_BYTES)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8886")

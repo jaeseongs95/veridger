@@ -23,7 +23,8 @@ import java.util.Map;
  * @param folder     the folder that the program was started in, absolute
  * @param language   the language tag of the program
  * @param variables  the environment variables that a command uses ({@link CommandClient#VARIABLES})
- * @param properties the settings of the product among the system properties of the program
+ * @param properties the system properties of the program that a command uses: the settings of the product and
+ *                   {@link CommandClient#PROPERTIES}
  * @param input      the first line of the standard input, or an empty text for a command that reads none
  */
 public record CommandRequest(List<String> arguments, String folder, String language, Map<String, String> variables,
@@ -98,7 +99,7 @@ public record CommandRequest(List<String> arguments, String folder, String langu
         return new String(bytes, StandardCharsets.UTF_8);
     }
 
-    /** The command line, the variables and the input can hold secrets. */
+    /** The command line, the variables, the properties and the input can hold secrets. */
     @Override
     public String toString() {
         return "CommandRequest[folder=" + folder + "]";
