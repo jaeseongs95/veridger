@@ -61,7 +61,7 @@ class CiUploadClientBoundaryTest {
     private static Uploader client(MockEnvironment env, TestUploadClient chunkUploader) {
         TransferEndpoint endpoint = new TransferEndpoint(mock(InstallDefaults.class));
         return new Uploader(
-                new CiUploadClient(endpoint, chunkUploader, new TransferHttp(MAPPER, TransferHttp.client()), MAPPER),
+                new CiUploadClient(endpoint, chunkUploader, TransferHttp.create(MAPPER, TransferHttp.client()), MAPPER),
                 Calls.with(env, new RecordingOutput(), mock(CliMessages.class)));
     }
 

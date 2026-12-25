@@ -49,12 +49,12 @@ public final class SystemHookAutostart implements HookAutostart {
     private final CommandRunner runner;
 
     /** Probes the given directories for scheduler executables and executes commands via {@link ProcessBuilder}. */
-    public SystemHookAutostart(List<Path> searchDirectories) {
-        this(directoryLocator(searchDirectories), new ProcessCommandRunner());
+    public static SystemHookAutostart create(List<Path> searchDirectories) {
+        return new SystemHookAutostart(directoryLocator(searchDirectories), new ProcessCommandRunner());
     }
 
-    /** Uses injected executable lookup and command execution seams for deterministic verification. */
-    public SystemHookAutostart(ExecutableLocator locator, CommandRunner runner) {
+    /** Probes with {@code locator} for a scheduler executable, whose commands {@code runner} executes. */
+    SystemHookAutostart(ExecutableLocator locator, CommandRunner runner) {
         Objects.requireNonNull(locator, "locator");
         this.runner = Objects.requireNonNull(runner, "runner");
         this.scheduler = probe(locator);

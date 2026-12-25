@@ -15,7 +15,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -121,11 +120,7 @@ class SchemaMigrationFailureTest {
     }
 
     private static CliMessages realMessages() {
-        ResourceBundleMessageSource source = new ResourceBundleMessageSource();
-        source.setBasename("server-messages");
-        source.setDefaultEncoding("UTF-8");
-        source.setFallbackToSystemLocale(false);
-        return new CliMessages(source);
+        return CliMessages.of(List.of("server-messages"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7532")

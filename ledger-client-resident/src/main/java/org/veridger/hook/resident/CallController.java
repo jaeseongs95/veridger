@@ -5,8 +5,7 @@ package org.veridger.hook.resident;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -22,31 +21,16 @@ import org.veridger.hookclient.Wire;
  * this far ({@link SecretFilter}). The size is checked from the declared length before a byte of the body is read.
  */
 @RestController
+@RequiredArgsConstructor
 final class CallController {
 
     private static final byte[] BUSY =
             "ledger: the resident hook program is busy with other large calls; try the call again\n".getBytes(StandardCharsets.UTF_8);
     private static final int EXIT_FAILED = 2;
-    /** How long a call waits for its share of the memory while other calls hold it. */
-    private static final Duration MEMORY_WAIT = Duration.ofSeconds(10);
 
     private final HookService service;
     private final CallMemory memory;
     private final Wire wire;
-    private final Duration memoryWait;
-
-    @Autowired
-    CallController(HookService service, CallMemory memory, Wire wire) {
-        this(service, memory, wire, MEMORY_WAIT);
-    }
-
-    /** The same with another wait for the memory (the tests of a busy program). */
-    CallController(HookService service, CallMemory memory, Wire wire, Duration memoryWait) {
-        this.service = service;
-        this.memory = memory;
-        this.wire = wire;
-        this.memoryWait = memoryWait;
-    }
 
     @PostMapping("/call")
     ResponseEntity<byte[]> call(HttpServletRequest request) throws IOException {
@@ -76,7 +60,7 @@ final class CallController {
 
     private boolean entered(int share) {
         try {
-            return memory.enter(share, memoryWait);
+            return memory.enter(share);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return false;

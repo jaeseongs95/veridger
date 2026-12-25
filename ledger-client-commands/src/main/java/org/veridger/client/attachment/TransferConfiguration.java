@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.client.attachment;
+
+import java.net.http.HttpClient;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.veridger.client.HttpConnections;
+import tools.jackson.databind.json.JsonMapper;
+
+/** The transfers of the commands; {@link AttachmentTransfers} makes them for a program that is no command line. */
+@Configuration(proxyBeanMethods = false)
+class TransferConfiguration {
+
+    /** The one HTTP client of every transfer; it ends with the program. */
+    @Bean
+    HttpClient transferClient(HttpConnections connections) {
+        return TransferHttp.client(connections);
+    }
+
+    @Bean
+    TransferHttp transferHttp(JsonMapper json, HttpClient transferClient) {
+        return TransferHttp.create(json, transferClient);
+    }
+
+    @Bean
+    DownloadClient downloadClient(TransferEndpoint endpoint, TransferHttp transfer) {
+        return new DownloadClient(endpoint, transfer, DownloadClient.IDLE);
+    }
+}

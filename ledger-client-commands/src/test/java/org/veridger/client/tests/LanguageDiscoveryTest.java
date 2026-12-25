@@ -45,7 +45,7 @@ class LanguageDiscoveryTest {
     @Test
     @DisplayName("the JS and Python sources are read by the discoverers of their languages, which this program carries")
     void theDiscoverersOfTheLanguagesFindTheTests() throws Exception {
-        LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2));
+        LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2), Tool::commands);
         Path js = source("cart.test.js", """
                 veridgerKind('UNIT');
                 describe('Cart', () => { it.each([1, 2])('handles %i', veridgerCase('SHOP-TC-UNIT-0001', () => {})); });
@@ -79,13 +79,13 @@ class LanguageDiscoveryTest {
     @DisplayName("a missing runtime stops the scan with the commands tried")
     void aMissingRuntimeStopsTheScan() throws Exception {
         Path py = source("test_bad.py", "def test_x(:\n    pass\n");
-        LanguageDiscovery noPython = new LanguageDiscovery(Duration.ofMinutes(2),
-                Map.of(Tool.PYTHON, List.of(List.of("veridger-no-such-python"))));
+        LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2), Tool::commands);
+        Map<String, String> noPython = onThePath(Files.createDirectory(root.resolve("empty")));
 
-        assertThatThrownBy(() -> noPython.discover(SourceScanLanguage.PYTHON, List.of(py), root, null, Calls.silent().variables()))
+        assertThatThrownBy(() -> discovery.discover(SourceScanLanguage.PYTHON, List.of(py), root, null, noPython))
                 .isInstanceOfSatisfying(FailureException.class, refused -> {
                     assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_RUNTIME_MISSING);
-                    assertThat(refused.arguments()).containsExactly("python", "veridger-no-such-python");
+                    assertThat(refused.arguments()).containsExactly("python", "python3, python");
                 });
     }
 
@@ -105,20 +105,26 @@ class LanguageDiscoveryTest {
     @DisplayName("the runtime is looked for on the PATH of the call, not on that of this process")
     void theRuntimeIsLookedForOnThePathOfTheCall() throws Exception {
         Path js = source("cart.test.js", "veridgerKind('UNIT');\ntest('a', () => {});\n");
-        Map<String, String> elsewhere = new HashMap<>(Calls.silent().variables());
-        elsewhere.replaceAll((name, value) -> "PATH".equalsIgnoreCase(name) ? root.toString() : value);
-        LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2));
+        Map<String, String> elsewhere = onThePath(root);
+        LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2), Tool::commands);
 
         assertThatThrownBy(() -> discovery.discover(SourceScanLanguage.JS, List.of(js), root, null, elsewhere))
                 .isInstanceOfSatisfying(FailureException.class,
                         refused -> assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_RUNTIME_MISSING));
     }
 
+    /** The variables of a call whose {@code PATH} is this folder alone. */
+    private static Map<String, String> onThePath(Path folder) {
+        Map<String, String> variables = new HashMap<>(Calls.silent().variables());
+        variables.replaceAll((name, value) -> "PATH".equalsIgnoreCase(name) ? folder.toString() : value);
+        return variables;
+    }
+
     /** What the scan says with a Python that gives {@code version} as its own. */
     private ErrorKey refusalOfPython(String version, Path source) {
         String print = "print(" + version + ")";
         LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2),
-                Map.of(Tool.PYTHON, List.of(List.of("python3", "-c", print), List.of("python", "-c", print))));
+                _ -> List.of(List.of("python3", "-c", print), List.of("python", "-c", print)));
         return catchThrowableOfType(FailureException.class,
                 () -> discovery.discover(SourceScanLanguage.PYTHON, List.of(source), root, null, Calls.silent().variables())).code();
     }
@@ -127,7 +133,7 @@ class LanguageDiscoveryTest {
     @Test
     @DisplayName("what a discoverer refuses comes back whole: a source that cannot be parsed with its line, and every file without a kind")
     void aRefusalOfTheDiscovererComesBackWhole() throws Exception {
-        LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2));
+        LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2), Tool::commands);
         Path bad = source("test_bad.py", "def test_x(:\n    pass\n");
         Path one = source("one.test.js", "test('one', () => {});\n");
         Path two = source("two.test.js", "test('two', () => {});\n");
@@ -146,7 +152,7 @@ class LanguageDiscoveryTest {
     @DisplayName("a discoverer that outlives its time is ended and the scan of that language is refused")
     void aDiscovererThatOutlivesItsTimeIsEnded() throws Exception {
         Path js = source("slow.test.js", "test('a', () => {});\n");
-        LanguageDiscovery hurried = new LanguageDiscovery(Duration.ofMillis(1));
+        LanguageDiscovery hurried = new LanguageDiscovery(Duration.ofMillis(1), Tool::commands);
 
         assertThatThrownBy(() -> hurried.discover(SourceScanLanguage.JS, List.of(js), root, null, Calls.silent().variables()))
                 .isInstanceOfSatisfying(FailureException.class, refused -> {

@@ -26,9 +26,8 @@ class CallControllerTest {
     private static final long MIB = 1024L * 1024L;
 
     private final Wire wire = new Wire();
-    private final CallMemory memory = new CallMemory(4 * MIB);
-    private final CallController controller = new CallController(HookBeans.service(), memory, wire,
-            Duration.ofMillis(200));
+    private final CallMemory memory = new CallMemory(4 * MIB, Duration.ofMillis(200));
+    private final CallController controller = new CallController(HookBeans.service(), memory, wire);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9801")
     @Test
@@ -37,7 +36,7 @@ class CallControllerTest {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/call");
         request.setContent(wire.encode(new HookCall(List.of(), new byte[0])));
 
-        assertThat(memory.enter(memory.total(), Duration.ZERO)).isTrue();
+        assertThat(memory.enter(memory.total())).isTrue();
         HookAnswer busy = answer(request);
         assertThat(busy.exit()).isEqualTo(2);
         assertThat(busy.stderr()).asString(StandardCharsets.UTF_8).contains("busy with other large calls");
@@ -45,7 +44,7 @@ class CallControllerTest {
 
         memory.leave(memory.total());
         assertThat(answer(request).stderr()).asString(StandardCharsets.UTF_8).contains("usage:");
-        assertThat(memory.enter(memory.total(), Duration.ZERO)).as("the answered call gave its share back").isTrue();
+        assertThat(memory.enter(memory.total())).as("the answered call gave its share back").isTrue();
     }
 
     private HookAnswer answer(MockHttpServletRequest request) throws IOException {

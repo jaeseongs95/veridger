@@ -90,7 +90,7 @@ final class WindowsAccess {
         HostAccounts accounts = new SystemHostAccounts();
         UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
         UserPrincipal administrators = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
-        return closedWith(system, administrators, new SystemProcessUser().current(fileSystem), FULL);
+        return closedWith(system, administrators, SystemProcessUser.create().current(fileSystem), FULL);
     }
 
     /**

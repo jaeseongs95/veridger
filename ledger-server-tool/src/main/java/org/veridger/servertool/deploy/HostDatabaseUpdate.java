@@ -224,7 +224,7 @@ public final class HostDatabaseUpdate {
         var entries = List.of(
                 WindowsAccess.allow(accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM), WindowsAccess.FULL, false),
                 WindowsAccess.allow(accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS), WindowsAccess.FULL, false),
-                WindowsAccess.allow(new SystemProcessUser().current(fileSystem), WindowsAccess.FULL, false));
+                WindowsAccess.allow(SystemProcessUser.create().current(fileSystem), WindowsAccess.FULL, false));
         return ownerOnly.protectedBy(new NewFile.Protection() {
             @Override
             public FileAttribute<?>[] fileAttributes() {

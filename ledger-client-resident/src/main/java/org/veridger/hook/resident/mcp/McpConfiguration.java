@@ -5,6 +5,7 @@ package org.veridger.hook.resident.mcp;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.boot.http.client.HttpRedirects;
+import org.springframework.boot.web.servlet.ServletContextInitializer;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,9 +19,12 @@ import tools.jackson.databind.json.JsonMapper;
 @Configuration(proxyBeanMethods = false)
 class McpConfiguration {
 
-    /** The servlet of the MCP address. It finds {@link McpAddress} by its own name, which is therefore the name of that bean. */
+    /**
+     * The servlet of the MCP address. It finds {@link McpAddress} by its own name, which is therefore the name of that bean. The bean
+     * has a type without parameters, because the code that Spring generates for it at build time names the type without them.
+     */
     @Bean
-    ServletRegistrationBean<HttpRequestHandlerServlet> mcpServlet() {
+    ServletContextInitializer mcpServlet() {
         ServletRegistrationBean<HttpRequestHandlerServlet> servlet =
                 new ServletRegistrationBean<>(new HttpRequestHandlerServlet(), AgentAccess.PATH);
         servlet.setName("mcpAddress");

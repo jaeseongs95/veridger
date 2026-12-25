@@ -51,7 +51,7 @@ class SecretStoreTest {
     Path tmp;
 
     private static SecretStore store(Path directory) {
-        return store(directory, new SystemProcessUser());
+        return store(directory, SystemProcessUser.create());
     }
 
     private static SecretStore store(Path directory, ProcessUser user) {
@@ -169,7 +169,8 @@ class SecretStoreTest {
         Path directory = tmp.resolve("secrets");
         Path file = store(directory).store(NAME, "v".toCharArray());
 
-        assertThat(new SystemProcessUser().current(directory.getFileSystem())).isEqualTo(Files.getOwner(directory)).isEqualTo(Files.getOwner(file));
+        assertThat(SystemProcessUser.create().current(directory.getFileSystem())).isEqualTo(Files.getOwner(directory))
+                .isEqualTo(Files.getOwner(file));
         assertThatCode(() -> store(directory).check(NAME)).doesNotThrowAnyException();
     }
 
@@ -259,7 +260,7 @@ class SecretStoreTest {
      */
     private static void assertOwnerAndServiceAcl(Path path) throws IOException {
         // the account of the process as the product looks it up (the store makes it the owner, SecretProtection.settle), not an assumption
-        UserPrincipal owner = new SystemProcessUser().current(FileSystems.getDefault());
+        UserPrincipal owner = SystemProcessUser.create().current(FileSystems.getDefault());
         UserPrincipal service = serviceAccount();
         List<AclEntry> entries = acl(path);
         assertThat(entries).as("the ACL of %s", path).hasSize(2).allSatisfy(entry -> assertThat(entry.type()).isEqualTo(AclEntryType.ALLOW));
@@ -290,7 +291,7 @@ class SecretStoreTest {
         assertThat(acl(directory)).filteredOn(entry -> entry.principal().equals(service)).singleElement()
                 .satisfies(entry -> assertThat(entry.permissions()).as("the service account may traverse the folder")
                         .contains(AclEntryPermission.EXECUTE));
-        UserPrincipal self = new SystemProcessUser().current(FileSystems.getDefault());
+        UserPrincipal self = SystemProcessUser.create().current(FileSystems.getDefault());
         assertThat(Files.getOwner(directory)).as("the account of the process owns it, not the group Administrators").isEqualTo(self);
         assertThat(Files.getOwner(file)).isEqualTo(self);
         assertThat(Files.readAllBytes(file)).isEqualTo(value.getBytes(UTF_8));
@@ -349,7 +350,7 @@ class SecretStoreTest {
     @DisplayName("PCS-030 a secret made in a folder that the service account may modify (the settings folder: an inherited entry) gets the same two entries and no write right for the service account")
     void pcs030_theInheritedEntryOfTheParentIsReplaced() throws IOException {
         assumeAclFileSystem();
-        UserPrincipal self = new SystemProcessUser().current(FileSystems.getDefault());
+        UserPrincipal self = SystemProcessUser.create().current(FileSystems.getDefault());
         Path parent = Files.createDirectories(tmp.resolve("etc"));
         AclEntry modify = AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(serviceAccount())
                 .setPermissions(EnumSet.complementOf(EnumSet.of(AclEntryPermission.WRITE_ACL, AclEntryPermission.WRITE_OWNER)))

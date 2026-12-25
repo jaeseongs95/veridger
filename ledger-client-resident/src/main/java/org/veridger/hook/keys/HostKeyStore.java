@@ -13,10 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 import org.veridger.hook.keys.HostKeyException.Reason;
-import org.veridger.hook.resident.ResidentAccountProperties;
 
 /**
  * The Ed25519 key pairs of this PC account, one file per MCP server in one folder. This package is the only place of the
@@ -33,19 +30,12 @@ import org.veridger.hook.resident.ResidentAccountProperties;
  * a link is followed); it is never overwritten, repaired or deleted. A missing file is created with a new key pair; if another
  * process created it in the meantime, the file of that process is read.
  */
-@Component
 @Slf4j
 public final class HostKeyStore {
 
     private final KeyFolder folder;
     private final @Nullable String userName;
-    private final KeyFileReader reader;
-
-    /** The store of the application: the folder and the account that the settings name. */
-    @Autowired
-    HostKeyStore(KeyStoreProperties properties, ResidentAccountProperties account, KeyFileReader reader) {
-        this(properties.folder(), account.userName(), reader);
-    }
+    private final KeyFileReader reader = new KeyFileReader();
 
     /**
      * A store in this folder, for the key files of the operating system account {@code userName}; nothing is created
@@ -53,13 +43,8 @@ public final class HostKeyStore {
      * refuses with {@link Reason#FOLDER_UNAVAILABLE}, so the hook can answer the host.
      */
     public HostKeyStore(KeyFolder folder, @Nullable String userName) {
-        this(folder, userName, new KeyFileReader());
-    }
-
-    private HostKeyStore(KeyFolder folder, @Nullable String userName, KeyFileReader reader) {
         this.folder = Objects.requireNonNull(folder, "folder");
         this.userName = userName;
-        this.reader = reader;
     }
 
     /**

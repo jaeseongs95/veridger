@@ -72,7 +72,8 @@ class OAuthTokenCacheBoundaryTest {
     }
 
     private OAuthTokenCache cache(JsonMapper mapper, UnaryOperator<FileProtection> protectionOf) {
-        return new OAuthTokenCache(mapper, ownerOfHome, directory, WellKnownAccounts.host(), protectionOf);
+        return new OAuthTokenCache(mapper, ownerOfHome, directory, WellKnownAccounts.host(), protectionOf,
+                OAuthTokenCache.LOCK_WAIT);
     }
 
     private static OAuthTokenCache.Entry entry(String clientId, String accessToken) {
@@ -99,7 +100,7 @@ class OAuthTokenCacheBoundaryTest {
     @Test
     @DisplayName("default constructor resolves the veridger oauth folder beneath user home")
     void defaultConstructorResolvesVeridgerOauthFolder() {
-        OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), new SystemProcessUser());
+        OAuthTokenCache cache = new OAuthConfiguration().oauthTokenCache(JsonMapper.builder().build(), SystemProcessUser.create());
         Path expected = Path.of(System.getProperty("user.home")).resolve(".veridger").resolve("oauth")
                 .toAbsolutePath().normalize();
 
@@ -114,7 +115,7 @@ class OAuthTokenCacheBoundaryTest {
         DirectoryLinks.createDirectoryLink(link, Files.createDirectory(home.resolve("deep")));
         OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome,
                 link.resolve("..").resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(),
-                _ -> new FileProtection.Unprotected());
+                _ -> new FileProtection.Unprotected(), OAuthTokenCache.LOCK_WAIT);
 
         assertThatThrownBy(() -> lockExpectingFailure(cache)).isInstanceOf(IOException.class)
                 .hasMessageContaining("symbolic link or reparse point");
@@ -127,8 +128,9 @@ class OAuthTokenCacheBoundaryTest {
     @DisplayName("locking on a file system without posix or acl protection fails explicitly")
     void lockRefusesUnsupportedFileSystem() throws IOException {
         try (FileSystem zip = FileSystems.newFileSystem(root.resolve("cache.zip"), Map.of("create", "true"))) {
-            OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), new SystemProcessUser(),
-                    zip.getPath("/home/.veridger/oauth"));
+            OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), SystemProcessUser.create(),
+                    zip.getPath("/home/.veridger/oauth"), WellKnownAccounts.host(), UnaryOperator.identity(),
+                    OAuthTokenCache.LOCK_WAIT);
 
             assertThatThrownBy(() -> lockExpectingFailure(cache))
                     .isInstanceOf(IOException.class)
@@ -321,7 +323,8 @@ class OAuthTokenCacheBoundaryTest {
     void aSwappedRecordIsNeverStored() {
         SwappedFile.assertNeverInstalled(home, folder -> {
             OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome,
-                    folder.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(), _ -> new FileProtection.Unprotected());
+                    folder.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(),
+                    _ -> new FileProtection.Unprotected(), OAuthTokenCache.LOCK_WAIT);
             try (OAuthTokenCache.Locked locked = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
                 locked.write(entry("client-1", "access-1"));
                 assertThat(locked.read()).hasValueSatisfying(read -> assertThat(read.accessToken()).isEqualTo("access-1"));
@@ -358,7 +361,7 @@ class OAuthTokenCacheBoundaryTest {
                 : "NOBODY\\" + account.name();
         OAuthTokenCache foreignCacheOwner = new OAuthTokenCache(JsonMapper.builder().build(),
                 _ -> stranger, foreignOauth, trustActualAsSystem,
-                _ -> new FileProtection.Acl(stranger));
+                _ -> new FileProtection.Acl(stranger), OAuthTokenCache.LOCK_WAIT);
         assertThatThrownBy(() -> lockExpectingFailure(foreignCacheOwner))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("not a private directory");
@@ -372,7 +375,7 @@ class OAuthTokenCacheBoundaryTest {
 
         OAuthTokenCache writableHomeCache = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome,
                 writableHome.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(),
-                _ -> new FileProtection.Acl(actualOwner));
+                _ -> new FileProtection.Acl(actualOwner), OAuthTokenCache.LOCK_WAIT);
         assertThatThrownBy(() -> lockExpectingFailure(writableHomeCache))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("lets another account change it");

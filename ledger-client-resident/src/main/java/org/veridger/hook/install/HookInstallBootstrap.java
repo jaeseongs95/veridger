@@ -90,7 +90,7 @@ public final class HookInstallBootstrap {
                 wrapperKind,
                 StandardCharsets.UTF_8,
                 pathEntries,
-                new SystemHookAutostart(schedulerDirs),
+                SystemHookAutostart.create(schedulerDirs),
                 new ResidentRunner(),
                 (_, call, eventJson, timeout) -> SystemHookAutostart.runSmokeCommand(call, eventJson, timeout),
                 jsonMapper);

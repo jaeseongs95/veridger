@@ -51,7 +51,7 @@ class UploadClientBoundaryTest {
 
     private UploadClient uploadClient() {
         return new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), TransferHttp.client()));
+                TransferHttp.create(JsonMapper.builder().build(), TransferHttp.client()));
     }
 
     private static String statusJson(String attachmentId, String fileName, long size,

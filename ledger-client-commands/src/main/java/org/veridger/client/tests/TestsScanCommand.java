@@ -25,9 +25,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
-import org.springframework.stereotype.Component;
 import org.veridger.adapter.junit5.TestCollection;
 import org.veridger.adapter.junit5.TestEntry;
 import org.veridger.attestation.ProductVersion;
@@ -44,7 +42,6 @@ import org.veridger.commandline.UsageException;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateTemp;
-import org.veridger.testformat.IngestLimits;
 import org.veridger.testformat.IngestProblem;
 import org.veridger.testformat.TestNames;
 import org.veridger.testformat.TestNdjsonWriter;
@@ -62,7 +59,6 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>Everything that is wrong with what the sources declare, in all languages, is told at once, and then nothing is written.
  */
-@Component
 @Slf4j
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestsScanCommand implements Command {
@@ -91,11 +87,6 @@ public class TestsScanCommand implements Command {
     private final int maxCases;
     private final LanguageDiscovery discovery;
     private final SourceFiles sources;
-
-    @Autowired
-    TestsScanCommand(CiUploadClient ciClient, JsonMapper json, LanguageDiscovery discovery, SourceFiles sources) {
-        this(ciClient, json, IngestLimits.MAX_CASES, discovery, sources);
-    }
 
     @Override
     public ClientCommand name() {

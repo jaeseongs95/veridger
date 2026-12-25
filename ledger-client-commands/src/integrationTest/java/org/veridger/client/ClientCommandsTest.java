@@ -70,7 +70,7 @@ class ClientCommandsTest {
             }
         };
 
-        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty());
+        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty(), _ -> { });
                 ExecutorService pool = Executors.newSingleThreadExecutor()) {
             Future<Integer> running = pool.submit(() -> commands.run(convertIn("first", "en"), held));
             assertThat(firstSpeaks.await(60, TimeUnit.SECONDS)).as("%s", first.warnings()).isTrue();
@@ -96,7 +96,7 @@ class ClientCommandsTest {
         Files.writeString(directory.resolve("data.bin"), "data");
         RecordingOutput output = new RecordingOutput();
 
-        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty())) {
+        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty(), _ -> { })) {
             assertThat(commands.run(new CommandRequest(List.of("attachments-prepare", "data.bin"), directory.toString(), "en", Map.of(),
                     Map.of("java.net.useSystemProxies", "true"), ""), output)).isZero();
         }

@@ -22,9 +22,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
-import org.springframework.stereotype.Component;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CommandCall;
@@ -38,7 +36,6 @@ import org.veridger.testformat.IngestProblem;
  * The source files of tests that the operands of a command name, found and read in one way for every command: a file given by its
  * name, and in a folder every Java file and the JS/TS and Python files with the name of a test. No link is followed.
  */
-@Component
 @RequiredArgsConstructor
 final class SourceFiles {
 
@@ -72,11 +69,6 @@ final class SourceFiles {
 
     private final int maxFiles;
     private final DirectoryLister lister;
-
-    @Autowired
-    SourceFiles() {
-        this(TestFileSet.MAX_FILES, Files::list);
-    }
 
     /** The files that {@code operands} name, as far as {@code --lang} and {@code --exclude} let them through. */
     Found find(CommandCall call, List<String> operands, Path projectRoot, ApplicationArguments arguments) {

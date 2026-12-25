@@ -37,7 +37,7 @@ class SecretStoreReadRuleTest {
     Path tmp;
 
     private static SecretStore store(Path directory) {
-        return new SecretStore(directory, directory.getParent(), new SystemProcessUser());
+        return new SecretStore(directory, directory.getParent(), SystemProcessUser.create());
     }
 
     private static void assumeProtectable(Path path) {
