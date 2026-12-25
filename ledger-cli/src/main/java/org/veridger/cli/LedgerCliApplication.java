@@ -6,7 +6,8 @@ import java.util.List;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.veridger.client.ClientApplication;
+import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.client.ClientCommands;
 import org.veridger.commandline.CliHelp;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.StandaloneCommand;
@@ -15,9 +16,9 @@ import org.veridger.database.time.JvmZone;
 import org.veridger.servertool.ServerToolApplication;
 
 /**
- * The command line program {@code ledger-cli}: it looks at the command and hands the command line to the side that has it, the
- * commands of the client ({@link ClientApplication}) or the ones of the server ({@link ServerToolApplication}). A request for help or
- * for the version is answered before either starts ({@link CliHelp}), and so is a line without a command of the program.
+ * The command lines of {@code ledger-cli} that the resident program of the PC does not run: the commands
+ * of the server ({@link ServerToolApplication}). A request for help or for the version, of any command, is answered before the
+ * application starts ({@link CliHelp}), and so is a line without a command of the program.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class LedgerCliApplication {
@@ -32,16 +33,15 @@ public final class LedgerCliApplication {
 
     /** Runs the command line and returns the exit code; {@code output} takes what is said before an application has started. */
     static int run(String[] args, CliOutput output) {
-        return Side.of(args).map(side -> switch (side) {
-            case CLIENT -> ClientApplication.run(args);
-            case SERVER -> ServerToolApplication.run(args, output);
-        }).orElseGet(() -> StandaloneCommand.refuse(program(), args, output));
+        return new DefaultApplicationArguments(args).getNonOptionArgs().stream().findFirst().flatMap(CliCommand::parse)
+                .map(_ -> ServerToolApplication.run(args, output))
+                .orElseGet(() -> StandaloneCommand.refuse(program(), args, output));
     }
 
     /** This program for its help: its commands and the base names of the messages of both sides. */
     static CliHelp.Program program() {
         return new CliHelp.Program("ledger-cli", LedgerCliApplication.class.getPackage().getImplementationVersion(),
                 List.of(CliCommand.values()),
-                Stream.concat(ClientApplication.BASENAMES.stream(), ServerToolApplication.BASENAMES.stream()).distinct().toList());
+                Stream.concat(ClientCommands.BASENAMES.stream(), ServerToolApplication.BASENAMES.stream()).distinct().toList());
     }
 }

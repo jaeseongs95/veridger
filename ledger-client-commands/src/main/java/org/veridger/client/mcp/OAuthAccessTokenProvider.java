@@ -3,20 +3,13 @@
 package org.veridger.client.mcp;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import java.awt.Desktop;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
 import java.net.URI;
-import java.net.URLDecoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
@@ -30,11 +23,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -60,7 +50,6 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.veridger.client.ClientErrorCode;
-import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.FailureException;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
@@ -72,12 +61,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** OAuth 2.1 Authorization Code + PKCE login and refresh for the standalone CLI. */
 @Component
-@Slf4j
 public class OAuthAccessTokenProvider {
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(20);
     private static final Duration LOGIN_TIMEOUT = Duration.ofMinutes(5);
     private static final Duration EXPIRY_SKEW = Duration.ofSeconds(30);
-    private static final byte[] IPV4_LOOPBACK = new byte[] {127, 0, 0, 1};
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
     /** The most that is read of a metadata document or of the answer to a client registration; a longer body is refused. */
     static final int MAX_RESPONSE_BYTES = 256 * 1024;
@@ -90,27 +77,29 @@ public class OAuthAccessTokenProvider {
     private final Duration requestTime;
     private final JsonMapper json;
     private final OAuthTokenCache tokenCache;
+    private final OAuthCallbacks callbacks;
     private final AuthorizationBrowser browser;
     private final Clock clock;
     private final RestClient tokenRestClient;
     private final java.security.SecureRandom random = new java.security.SecureRandom();
 
     @Autowired
-    public OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache) {
-        this(json, tokenCache, OAuthAccessTokenProvider::openBrowser, Clock.systemUTC(), HTTP_TIMEOUT);
+    public OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks) {
+        this(json, tokenCache, callbacks, OAuthAccessTokenProvider::openBrowser, Clock.systemUTC(), HTTP_TIMEOUT);
     }
 
-    OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache,
+    OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
             AuthorizationBrowser browser, Clock clock) {
-        this(json, tokenCache, browser, clock, HTTP_TIMEOUT);
+        this(json, tokenCache, callbacks, browser, clock, HTTP_TIMEOUT);
     }
 
-    OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache,
+    OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
             AuthorizationBrowser browser, Clock clock, Duration requestTime) {
         this.http = HttpClient.newBuilder().connectTimeout(requestTime).followRedirects(HttpClient.Redirect.NEVER).build();
         this.requestTime = requestTime;
         this.json = json;
         this.tokenCache = tokenCache;
+        this.callbacks = callbacks;
         this.browser = browser;
         this.clock = clock;
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(http);
@@ -156,8 +145,8 @@ public class OAuthAccessTokenProvider {
                 }
                 tokenEndpoint = authorization.tokenEndpoint();
             } catch (IOException | JacksonException | IllegalArgumentException unusable) {
-                LOG.warn("OAuth metadata discovery failed; exception chain (class names only): {}",
-                        exceptionChain(unusable));
+                call.output().warn("OAuth metadata discovery failed; exception chain (class names only): "
+                        + exceptionChain(unusable));
                 throw metadataFailed();
             }
 
@@ -178,8 +167,8 @@ public class OAuthAccessTokenProvider {
                             return refreshed.accessToken();
                         } catch (OAuth2AuthorizationException rejected) {
                             if (!"invalid_grant".equals(rejected.getError().getErrorCode())) {
-                                LOG.warn("OAuth token refresh was rejected; exception chain (class names only): {}",
-                                        exceptionChain(rejected));
+                                call.output().warn("OAuth token refresh was rejected; exception chain (class names only): "
+                                        + exceptionChain(rejected));
                                 throw failed();
                             }
                             cache.invalidate();
@@ -193,14 +182,14 @@ public class OAuthAccessTokenProvider {
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            LOG.warn("OAuth sign-in was interrupted; exception chain (class names only): {}",
-                    exceptionChain(interrupted));
+            call.output().warn("OAuth sign-in was interrupted; exception chain (class names only): "
+                    + exceptionChain(interrupted));
             throw failed();
         } catch (IOException | ExecutionException | TimeoutException | OAuth2AuthorizationException
                 | RestClientException | JacksonException | IllegalArgumentException
                 | SecurityException | UnsupportedOperationException failure) {
-            LOG.warn("OAuth sign-in failed; exception chain (class names only): {}",
-                    exceptionChain(failure));
+            call.output().warn("OAuth sign-in failed; exception chain (class names only): "
+                    + exceptionChain(failure));
             throw failed();
         }
     }
@@ -298,16 +287,10 @@ public class OAuthAccessTokenProvider {
             AuthorizationMetadata authorization, String requestedResource, String normalizedResource, String issuer,
             String tokenEndpoint, boolean requireHttps)
             throws IOException, InterruptedException, ExecutionException, TimeoutException {
-        HttpServer callback = null;
-        try {
-            callback = HttpServer.create(callbackBindAddress(), 0);
-            String redirectUri = "http://127.0.0.1:" + callback.getAddress().getPort() + "/oauth/callback";
-            String clientId = register(authorization.registrationEndpoint(), redirectUri);
-            String state = randomUrl();
-            CompletableFuture<Callback> completed = new CompletableFuture<>();
-            callback.createContext("/oauth/callback", exchange -> receive(call.messages(), exchange, state, completed));
-            callback.start();
-
+        String redirectUri = callbacks.redirectUri();
+        String clientId = register(authorization.registrationEndpoint(), redirectUri);
+        String state = randomUrl();
+        try (OAuthCallbacks.SignIn signIn = callbacks.open(state, call.messages())) {
             OAuth2AuthorizationRequest.Builder requestBuilder = OAuth2AuthorizationRequest.authorizationCode()
                     .authorizationUri(authorization.authorizationEndpoint())
                     .clientId(clientId)
@@ -325,7 +308,7 @@ public class OAuthAccessTokenProvider {
             call.output().info(call.messages().get("mcp.oauth.open", requestAddress));
             browser.open(browserAddress);
 
-            Callback result = completed.get(LOGIN_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+            OAuthCallbacks.Callback result = signIn.await(LOGIN_TIMEOUT);
             if (result.error() != null || result.code() == null || result.state() == null) {
                 throw failed();
             }
@@ -342,10 +325,6 @@ public class OAuthAccessTokenProvider {
             return new OAuthTokenCache.Entry(requestedResource, normalizedResource, issuer, clientId,
                     redirectUri, tokenEndpoint, values.accessToken(), values.refreshToken(),
                     values.expiresAtEpochMillis());
-        } finally {
-            if (callback != null) {
-                callback.stop(0);
-            }
         }
     }
 
@@ -485,70 +464,6 @@ public class OAuthAccessTokenProvider {
     }
 
     /**
-     * Answers one request of the browser to the loopback address. Only the redirect of the authorization server counts: a
-     * {@code GET} that carries the {@code state} of this sign-in. Any other request (another method, no {@code state} or
-     * another one) is answered and ignored, so that a page, a program of this machine or a guess cannot end the sign-in that
-     * the user is in. A request with the right {@code state} decides the sign-in once (an {@code error}, or no {@code code},
-     * is a failure; a {@code code} is the success); later requests are answered with that result and change nothing.
-     */
-    private static void receive(CliMessages messages, HttpExchange exchange, String expectedState,
-            CompletableFuture<Callback> completed) throws IOException {
-        if (!"GET".equals(exchange.getRequestMethod())) {
-            exchange.getResponseHeaders().set("Allow", "GET");
-            respond(messages, exchange, 405, "mcp.oauth.ignored");
-            return;
-        }
-        Callback callback;
-        try {
-            callback = parseQuery(exchange.getRequestURI().getRawQuery());
-        } catch (IllegalArgumentException malformed) {
-            respond(messages, exchange, 400, "mcp.oauth.ignored");
-            return;
-        }
-        if (!MessageDigest.isEqual(utf8(expectedState), utf8(callback.state()))) {
-            respond(messages, exchange, 400, "mcp.oauth.ignored");
-            return;
-        }
-        boolean success = callback.code() != null && callback.error() == null;
-        completed.complete(success ? callback : new Callback(null, callback.state(), "invalid_callback"));
-        Callback decided = completed.getNow(callback);
-        boolean accepted = decided.code() != null && decided.error() == null;
-        respond(messages, exchange, accepted ? 200 : 400, accepted ? "mcp.oauth.done" : "mcp.oauth.failed");
-    }
-
-    private static void respond(CliMessages messages, HttpExchange exchange, int status, String messageKey) throws IOException {
-        byte[] body = messages.get(messageKey).getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
-        if ("HEAD".equals(exchange.getRequestMethod())) {
-            exchange.sendResponseHeaders(status, -1);
-            exchange.close();
-            return;
-        }
-        exchange.sendResponseHeaders(status, body.length);
-        try (var response = exchange.getResponseBody()) {
-            response.write(body);
-        }
-    }
-
-    /** The UTF-8 bytes of the text; {@code null} for no text, which {@link MessageDigest#isEqual} compares as not equal. */
-    private static byte @Nullable [] utf8(@Nullable String text) {
-        return text == null ? null : text.getBytes(StandardCharsets.UTF_8);
-    }
-
-    private static Callback parseQuery(@Nullable String query) {
-        Map<String, String> values = new LinkedHashMap<>();
-        if (query != null) {
-            for (String pair : query.split("&")) {
-                int split = pair.indexOf('=');
-                if (split > 0) {
-                    values.put(decode(pair.substring(0, split)), decode(pair.substring(split + 1)));
-                }
-            }
-        }
-        return new Callback(values.get("code"), values.get("state"), values.get("error"));
-    }
-
-    /**
      * Reads a JSON document. Every address that is asked is held to the address rule ({@link #normalizeUri}), the first one
      * and each one that a redirect names; at most {@link #MAX_REDIRECTS} redirects are followed, and no more than
      * {@link #MAX_RESPONSE_BYTES} of the body are read. The redirects and the body share the time of one request. The JSON text
@@ -665,10 +580,6 @@ public class OAuthAccessTokenProvider {
         return URI.create(normalized.toString()).toASCIIString();
     }
 
-    private static String decode(String value) {
-        return URLDecoder.decode(value, StandardCharsets.UTF_8);
-    }
-
     private String randomUrl() {
         byte[] value = new byte[32];
         random.nextBytes(value);
@@ -683,10 +594,6 @@ public class OAuthAccessTokenProvider {
 
     private static boolean blank(@Nullable String value) {
         return value == null || value.isBlank();
-    }
-
-    static InetSocketAddress callbackBindAddress() throws IOException {
-        return new InetSocketAddress(InetAddress.getByAddress(IPV4_LOOPBACK), 0);
     }
 
     private static String exceptionChain(Throwable failure) {
@@ -750,9 +657,6 @@ public class OAuthAccessTokenProvider {
 
     /** The answer to the registration of a client as the server wrote it. */
     private record RegistrationDocument(@JsonProperty("client_id") @Nullable String clientId) {
-    }
-
-    private record Callback(@Nullable String code, @Nullable String state, @Nullable String error) {
     }
 
     private record TokenValues(String accessToken, @Nullable String refreshToken, @Nullable Long expiresAtEpochMillis) {

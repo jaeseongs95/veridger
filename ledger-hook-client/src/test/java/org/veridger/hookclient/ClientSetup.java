@@ -74,7 +74,7 @@ record ClientSetup(ClientEnvironment environment, StateFolder state, ResidentJar
     }
 
     HookClient hook() {
-        return new HookClient(jar, finder, client, launcher(), processes);
+        return new HookClient(jar, finder, client, launcher());
     }
 
     /** The address of a program of this build at {@code port} that is live for the whole test: it names this JVM. */

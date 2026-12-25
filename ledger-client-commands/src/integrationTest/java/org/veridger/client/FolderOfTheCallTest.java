@@ -12,13 +12,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.support.CliExtension;
 import org.veridger.client.support.CliExtension.Cli;
 import org.veridger.commandline.testing.Outcome;
-import org.veridger.commandline.testing.ProgramStart;
 import org.veridger.commandline.testing.RecordingOutput;
 
 @VeridgerKind("INT")
@@ -54,10 +54,28 @@ class FolderOfTheCallTest {
                 """);
         RecordingOutput output = new RecordingOutput();
 
-        Outcome outcome = cli.withBeans(ProgramStart.folder(folder)).run(folder.resolve("secrets"), output, line.split(" "));
+        Outcome outcome = cli.in(folder).run(folder.resolve("secrets"), output, line.split(" "));
 
         assertThat(outcome.failure()).isNull();
         assertThat(output.info()).isNotBlank();
         assertThat(Files.exists(folder.resolve("out.ndjson"))).isEqualTo(List.of(line.split(" ")).contains("--out=out.ndjson"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"attachments-prepare ./missing.bin, missing.bin",
+            "attachments-send ../missing.bin --upload-id=u --upload-ticket-file=ticket.txt, ../missing.bin",
+            "attachments-send data.bin --upload-id=u --upload-ticket-file=missing.txt, missing.txt",
+            "attachments-upload send --file-list=list.txt --staging=./missing.json, missing.json",
+            "attachments-download --plan=missing.json --out=new.bin, missing.json"})
+    @DisplayName("a refusal names a file as the person gave it, not where the call found it")
+    void aRefusalNamesTheFileAsItWasGiven(String line, Path shown, Cli cli) throws Exception {
+        write("data.bin", "data");
+        write("list.txt", "data.bin\n");
+        write("ticket.txt", "header.body.signature\n");
+
+        Outcome outcome = cli.in(folder).run(folder.resolve("secrets"), new RecordingOutput(), line.split(" "));
+
+        assertThat(outcome.code()).contains(ClientErrorCode.ATTACHMENTS_FILE_INVALID);
+        assertThat(outcome.refusal().orElseThrow().arguments().getFirst()).isEqualTo(shown.toString());
     }
 }

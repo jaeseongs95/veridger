@@ -9,7 +9,6 @@ import java.util.Optional;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 import org.veridger.domain.rule.Deprecations;
 
@@ -24,7 +23,7 @@ import org.veridger.domain.rule.Deprecations;
  * deprecated it, the major version that removes it and its replacement.
  */
 @Component
-public class CliRunner implements ApplicationRunner {
+public class CliRunner {
 
     /**
      * The two options of Spring Boot itself that have no dot ({@code --debug}, {@code --trace}); see
@@ -33,7 +32,6 @@ public class CliRunner implements ApplicationRunner {
     private static final Set<String> BOOT_FLAGS = Set.of("debug", "trace");
 
     private final Map<String, Command> commands = new HashMap<>();
-    private final CommandCall call;
     private final Deprecations deprecations;
 
     /**
@@ -41,13 +39,12 @@ public class CliRunner implements ApplicationRunner {
      * are of needs its command: one that has none stops the start and names the command.
      */
     @Autowired
-    CliRunner(List<Command> available, CommandCall call) {
-        this(available, call, Deprecations.PRODUCT);
+    CliRunner(List<Command> available) {
+        this(available, Deprecations.PRODUCT);
     }
 
     /** The same with another list of deprecations than the one of this release (the tests of the warning). */
-    CliRunner(List<Command> available, CommandCall call, Deprecations deprecations) {
-        this.call = call;
+    CliRunner(List<Command> available, Deprecations deprecations) {
         this.deprecations = deprecations;
         for (Command command : available) {
             commands.put(command.name().cliName(), command);
@@ -63,8 +60,8 @@ public class CliRunner implements ApplicationRunner {
         }
     }
 
-    @Override
-    public void run(ApplicationArguments arguments) {
+    /** Runs the command that this command line names, for the program that the call is of. */
+    public void run(ApplicationArguments arguments, CommandCall call) {
         refuseSecrets(arguments);
         String word = commandWord(arguments).orElseThrow(() -> new UsageException(ErrorCode.MISSING_COMMAND));
         Command target = Optional.ofNullable(commands.get(word))

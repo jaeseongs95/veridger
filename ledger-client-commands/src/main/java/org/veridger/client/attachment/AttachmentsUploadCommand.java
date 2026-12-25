@@ -73,7 +73,8 @@ public class AttachmentsUploadCommand implements Command {
     private void send(ApplicationArguments args, CommandCall call) {
         rejectOptions(args, OPERATION_KEY);
         List<Path> paths = filePaths(args, call);
-        Staging staging = readStaging(AttachmentsPrepareCommand.parsePath(call, CliOptions.required(args, STAGING)), paths.size());
+        String raw = CliOptions.required(args, STAGING);
+        Staging staging = readStaging(AttachmentsPrepareCommand.parsePath(call, raw), CommandCall.shown(raw), paths.size());
         BundleSent result = uploads.sendBundle(paths, staging, CliOptions.valueOrNull(args, URL));
         call.output().info(json.writeValueAsString(result));
     }
@@ -104,14 +105,14 @@ public class AttachmentsUploadCommand implements Command {
         }
     }
 
-    private Staging readStaging(Path file, int expected) {
+    private Staging readStaging(Path file, String shown, int expected) {
         try {
             return Staging.read(json, CliPaths.readText(file, MAX_STAGING_BYTES), expected);
         } catch (IOException | JacksonException failure) {
-            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, failure, file.toString(),
+            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, failure, shown,
                     "expected the artifact_begin data object");
         } catch (IllegalArgumentException another) {
-            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, another, file.toString(),
+            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, another, shown,
                     String.valueOf(another.getMessage()));
         }
     }

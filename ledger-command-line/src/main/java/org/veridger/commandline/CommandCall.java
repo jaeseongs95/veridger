@@ -47,6 +47,11 @@ public record CommandCall(Path folder, Map<String, String> variables, Environmen
         return PathGuards.userPath(folder, raw);
     }
 
+    /** How a message names the path that a person gave as {@code raw}: relative when it was given relative. */
+    public static String shown(String raw) {
+        return Path.of(raw).normalize().toString();
+    }
+
     /** {@link #path(String)}, or a usage error with {@code code}. */
     public Path path(String raw, ErrorKey code) {
         try {

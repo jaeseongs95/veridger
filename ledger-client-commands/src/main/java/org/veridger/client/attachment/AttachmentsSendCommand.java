@@ -58,7 +58,8 @@ public class AttachmentsSendCommand implements Command {
         String uploadId = CliOptions.required(arguments, UPLOAD_ID);
         String url = CliOptions.valueOrNull(arguments, URL);
         String ticket = TicketSource.read(call, CliOptions.required(arguments, UPLOAD_TICKET_FILE));
-        switch (client.send(file, uploadId, ticket, url)) {
+        switch (AttachmentsPrepareCommand.onGiven(file, operands.getFirst(),
+                () -> client.send(file, uploadId, ticket, url, call.output()))) {
             case UploadClient.Sent sent -> call.output().info(json.writeValueAsString(sent));
             case UploadClient.Stopped stopped -> throw new FailureException(ClientErrorCode.ATTACHMENTS_UPLOAD_STOPPED,
                     stopped.message(), String.valueOf(stopped.received()), String.valueOf(stopped.nextSequence()));

@@ -33,6 +33,7 @@ import org.veridger.commandline.FailureException;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.PackagedSeed;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.commandline.testing.TransferTestServer;
 import org.veridger.commandline.testing.TransferTestServer.Reply;
 import org.veridger.domain.rule.TransferLimits;
@@ -87,7 +88,7 @@ class UploadClientBoundaryTest {
             }
             return Reply.of(500, new byte[0]);
         })) {
-            assertThatThrownBy(() -> uploadClient().send(file, uploadId, TICKET, server.url()))
+            assertThatThrownBy(() -> uploadClient().send(file, uploadId, TICKET, server.url(), new RecordingOutput()))
                     .isInstanceOfSatisfying(UsageException.class, failure -> {
                         assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_FILE_INVALID);
                         assertThat(failure.arguments()).containsExactly(file.toString(), "NoSuchFileException");
@@ -124,7 +125,7 @@ class UploadClientBoundaryTest {
             // the answer of the second chunk breaks off (a 5xx would be sent again, see TestUploadClientBoundaryTest)
             return Reply.truncated("{\"sequence\":1".getBytes(StandardCharsets.UTF_8));
         })) {
-            UploadClient.Outcome outcome = uploadClient().send(file, uploadId, TICKET, server.url());
+            UploadClient.Outcome outcome = uploadClient().send(file, uploadId, TICKET, server.url(), new RecordingOutput());
 
             assertThat(outcome).isEqualTo(new UploadClient.Stopped("ATTACHMENTS_TRANSFER_FAILED",
                     TransferLimits.CHUNK_BYTES, 1L));
@@ -151,7 +152,7 @@ class UploadClientBoundaryTest {
             }
             return Reply.json(200, "{\"sequence\":0,\"received\":999}");
         })) {
-            UploadClient.Outcome outcome = uploadClient().send(file, uploadId, TICKET, server.url());
+            UploadClient.Outcome outcome = uploadClient().send(file, uploadId, TICKET, server.url(), new RecordingOutput());
 
             assertThat(outcome).isEqualTo(new UploadClient.Stopped("ATTACHMENTS_TRANSFER_FAILED", 0L, 0L));
         }
@@ -184,12 +185,15 @@ class UploadClientBoundaryTest {
             }
             return Reply.truncated("{\"sequence\":1".getBytes(StandardCharsets.UTF_8));
         })) {
-            UploadClient.Outcome outcome = uploadClient().send(file, uploadId, TICKET, server.url());
+            RecordingOutput output = new RecordingOutput();
+            UploadClient.Outcome outcome = uploadClient().send(file, uploadId, TICKET, server.url(), output);
 
             assertThat(outcome).isEqualTo(new UploadClient.Stopped("ATTACHMENTS_TRANSFER_FAILED",
                     TransferLimits.CHUNK_BYTES, 1L));
             assertThat(posts).hasValue(2);
             assertThat(gets).hasValue(2);
+            assertThat(output.warnings()).as("the caller is told").singleElement().asString()
+                    .contains("The status of upload " + uploadId + " could not be read");
         }
     }
 
@@ -275,7 +279,7 @@ class UploadClientBoundaryTest {
         })) {
             UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
                     new TransferHttp(JsonMapper.builder().build(), TransferHttp.client(), _ -> { }));
-            assertRefusedAsChanged(() -> client.send(file, firstUpload, TICKET, server.url()));
+            assertRefusedAsChanged(() -> client.send(file, firstUpload, TICKET, server.url(), new RecordingOutput()));
 
             // the first file of a bundle is measured, and is replaced while the server is asked for the second one
             replacedAt.set(secondUpload);

@@ -5,7 +5,9 @@ package org.veridger.client.attachment;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
@@ -51,8 +53,22 @@ public class AttachmentsPrepareCommand implements Command {
         }
         Path file = parsePath(call, operands.getFirst());
         String overrideName = CliOptions.valueOrNull(arguments, NAME);
-        PreparedFile prepared = PreparedFile.of(file, overrideName);
+        PreparedFile prepared = onGiven(file, operands.getFirst(), () -> PreparedFile.of(file, overrideName));
         call.output().info(json.writeValueAsString(prepared));
+    }
+
+    /** Works on a file that a person gave as {@code raw}: what refuses the file names it as the person did. */
+    static <T> T onGiven(Path file, String raw, Supplier<T> work) {
+        try {
+            return work.get();
+        } catch (UsageException refused) {
+            String[] words = refused.arguments().toArray(String[]::new);
+            if (words.length == 0 || !Objects.equals(words[0], file.toString())) {
+                throw refused;
+            }
+            words[0] = CommandCall.shown(raw);
+            throw new UsageException(refused.code(), refused, words);
+        }
     }
 
     static Path parsePath(CommandCall call, String raw) {

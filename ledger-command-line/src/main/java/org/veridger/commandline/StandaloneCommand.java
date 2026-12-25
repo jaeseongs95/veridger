@@ -64,13 +64,23 @@ public final class StandaloneCommand {
             work.run();
             return ExitStatus.SUCCESS.code();
         } catch (CliException refusal) {
-            CliErrorTranslator translator = new CliErrorTranslator(messages, List.copyOf(commands));
-            CliErrorTranslator.Report report = translator.translate(refusal);
-            output.warn(report.description());
-            if (report.action() != null) {
-                output.warn(report.action());
-            }
-            return new CliExitCodeMapper(translator).getExitCode(refusal);
+            return report(refusal, messages, commands, output);
         }
+    }
+
+    /**
+     * Writes a refusal to the warning stream of the output.
+     *
+     * @param commands the names of the commands of the program, in the order of the usage text
+     * @return the exit code of the refusal ({@link ExitStatus})
+     */
+    public static int report(CliException refusal, CliMessages messages, List<? extends CommandName> commands, CliOutput output) {
+        CliErrorTranslator translator = new CliErrorTranslator(messages, List.copyOf(commands));
+        CliErrorTranslator.Report report = translator.translate(refusal);
+        output.warn(report.description());
+        if (report.action() != null) {
+            output.warn(report.action());
+        }
+        return new CliExitCodeMapper(translator).getExitCode(refusal);
     }
 }

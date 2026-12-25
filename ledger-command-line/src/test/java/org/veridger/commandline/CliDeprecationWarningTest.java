@@ -73,7 +73,7 @@ class CliDeprecationWarningTest {
 
     private static List<String> run(Recorder command, String... args) {
         RecordingOutput output = new RecordingOutput();
-        new CliRunner(List.of(command), Calls.writing(output, messages()), LIST).run(new DefaultApplicationArguments(args));
+        new CliRunner(List.of(command), LIST).run(new DefaultApplicationArguments(args), Calls.writing(output, messages()));
         return output.warnings();
     }
 

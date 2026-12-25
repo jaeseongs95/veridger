@@ -15,6 +15,7 @@ import java.nio.channels.UnresolvedAddressException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,7 @@ import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.PackagedSeed;
 import org.veridger.commandline.UsageException;
 import org.veridger.commandline.testing.Calls;
+import org.veridger.commandline.testing.RecordingOutput;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -43,9 +45,11 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("UNIT")
 class McpCheckCommandUnitTest {
 
+    private static final URI SERVER = URI.create("https://ledger.example/mcp");
+
     private static McpCheckCommand command() {
         return new McpCheckCommand(new InstallDefaults(new PackagedSeed()),
-                new JacksonMcpJsonMapper(JsonMapper.builder().build()), mock(OAuthAccessTokenProvider.class));
+                new JacksonMcpJsonMapper(JsonMapper.builder().build()), mock(OAuthAccessTokenProvider.class), _ -> Optional.empty());
     }
 
     private static CommandCall callWith(Map<String, Object> settings, List<String> lines) {
@@ -72,14 +76,14 @@ class McpCheckCommandUnitTest {
         assertThatThrownBy(() -> missingToken.run(List.of(), new DefaultApplicationArguments(), blank))
                 .isInstanceOfSatisfying(FailureException.class,
                         e -> assertThat(e.code()).isEqualTo(ClientErrorCode.MCP_TOKEN_MISSING));
-        assertThatThrownBy(() -> McpCheckCommand.storedToken(blank))
+        assertThatThrownBy(() -> missingToken.storedToken(blank, SERVER))
                 .isInstanceOfSatisfying(FailureException.class,
                         e -> assertThat(e.code()).isEqualTo(ClientErrorCode.MCP_TOKEN_MISSING));
-        assertThatThrownBy(() -> McpCheckCommand.storedToken(callWith(Map.of(), lines)))
+        assertThatThrownBy(() -> missingToken.storedToken(callWith(Map.of(), lines), SERVER))
                 .isInstanceOfSatisfying(FailureException.class,
                         e -> assertThat(e.code()).isEqualTo(ClientErrorCode.MCP_TOKEN_MISSING));
 
-        assertThat(McpCheckCommand.storedToken(callWith(Map.of("ledger.mcp.token", "valid-token"), lines))).isEqualTo("valid-token");
+        assertThat(missingToken.storedToken(callWith(Map.of("ledger.mcp.token", "valid-token"), lines), SERVER)).isEqualTo("valid-token");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6347")
@@ -157,9 +161,9 @@ class McpCheckCommandUnitTest {
         McpCheckCommand cmd = command();
         String shown = "http://127.0.0.1:8080/mcp";
 
-        assertThat(cmd.callTool(shown, () -> "ok")).isEqualTo("ok");
+        assertThat(cmd.callTool(shown, new RecordingOutput(), () -> "ok")).isEqualTo("ok");
 
-        assertThatThrownBy(() -> cmd.callTool(shown, () -> {
+        assertThatThrownBy(() -> cmd.callTool(shown, new RecordingOutput(), () -> {
             throw new RuntimeException("outer Bearer secret-xyz",
                     new McpHttpClientTransportAuthorizationException("401 Bearer secret-xyz", null, null));
         })).isInstanceOfSatisfying(FailureException.class, e -> {
@@ -168,21 +172,21 @@ class McpCheckCommandUnitTest {
             assertThat(e.arguments()).doesNotContain("secret-xyz");
         });
 
-        assertThatThrownBy(() -> cmd.callTool(shown, () -> {
+        assertThatThrownBy(() -> cmd.callTool(shown, new RecordingOutput(), () -> {
             throw new RuntimeException("outer", new IOException("connection refused"));
         })).isInstanceOfSatisfying(FailureException.class, e -> {
             assertThat(e.code()).isEqualTo(ClientErrorCode.MCP_UNREACHABLE);
             assertThat(e.getCause()).isNull();
         });
 
-        assertThatThrownBy(() -> cmd.callTool(shown, () -> {
+        assertThatThrownBy(() -> cmd.callTool(shown, new RecordingOutput(), () -> {
             throw new RuntimeException("outer", new UnresolvedAddressException());
         })).isInstanceOfSatisfying(FailureException.class, e -> {
             assertThat(e.code()).isEqualTo(ClientErrorCode.MCP_UNREACHABLE);
             assertThat(e.getCause()).isNull();
         });
 
-        assertThatThrownBy(() -> cmd.callTool(shown, () -> {
+        assertThatThrownBy(() -> cmd.callTool(shown, new RecordingOutput(), () -> {
             throw new IllegalStateException("Bearer secret-must-not-appear");
         })).isInstanceOfSatisfying(FailureException.class, e -> {
             assertThat(e.code()).isEqualTo(ClientErrorCode.MCP_FAILED);

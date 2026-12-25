@@ -58,6 +58,7 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -79,6 +80,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 @VeridgerKind("INT")
 class OAuthAccessTokenProviderTest {
+
+    @RegisterExtension
+    private final CallbackServer signIns = new CallbackServer();
 
     @TempDir
     Path temporaryDirectory;
@@ -459,15 +463,6 @@ class OAuthAccessTokenProviderTest {
                 Files.deleteIfExists(linkedHome);
             }
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9246")
-    @Test
-    void callbackServerExplicitlyBindsIpv4LoopbackMatchingRedirectUri() throws IOException {
-        java.net.InetSocketAddress address = OAuthAccessTokenProvider.callbackBindAddress();
-        assertThat(address.getAddress()).isInstanceOf(java.net.Inet4Address.class);
-        assertThat(address.getAddress().getHostAddress()).isEqualTo("127.0.0.1");
-        assertThat(address.getPort()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9247")
@@ -1131,7 +1126,7 @@ class OAuthAccessTokenProviderTest {
 
     private OAuthLogin providerWith(OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
-        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, browser, clock), Calls.writing(output, messages()));
+        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock), Calls.writing(output, messages()));
     }
 
     /** The messages the provider prints, as plain English lines (the arguments of the cache warning joined). */
@@ -1200,7 +1195,7 @@ class OAuthAccessTokenProviderTest {
             List<Map<String, String>> authorizationRequests, AtomicInteger browserCalls) {
         JsonMapper mapper = JsonMapper.builder().build();
         OAuthTokenCache cache = new OAuthTokenCache(mapper, new SystemProcessUser(), cacheDirectory(home));
-        return new OAuthLogin(new OAuthAccessTokenProvider(mapper, cache, authorizationUri -> {
+        return new OAuthLogin(new OAuthAccessTokenProvider(mapper, cache, signIns.callbacks(), authorizationUri -> {
             browserCalls.incrementAndGet();
             Map<String, String> parameters = query(authorizationUri.getRawQuery());
             authorizationRequests.add(parameters);

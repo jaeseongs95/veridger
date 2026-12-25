@@ -29,6 +29,9 @@ dependencies {
     integrationTestImplementation(testFixtures(project(":ledger-client-commands")))
     integrationTestImplementation(testFixtures(project(":ledger-server-tool")))
     integrationTestImplementation("tools.jackson.core:jackson-databind")
+    // which command lines the resident program runs
+    integrationTestImplementation(project(":ledger-hook-client"))
+    processTestImplementation(project(":ledger-hook-client"))
     // the documents and the rules of the modules are compared with the code of these
     for (module in listOf(":ledger-application", ":ledger-attestation", ":ledger-release", ":ledger-seed", ":ledger-test-adapter",
         ":ledger-test-format")) {
@@ -38,13 +41,37 @@ dependencies {
     repositoryScanTestImplementation(libs.archunit)
 }
 
+// The start of the jar: the light client of the hook, which has the resident program run the commands of the client side, and the
+// one class before it, which hands every other command line to the launcher of Spring Boot. They lie outside BOOT-INF, so they run
+// without Spring.
+val start = sourceSets.create("start")
+val hookClientJar = configurations.create("hookClientJar") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+val residentJar = configurations.create("residentJar") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+dependencies {
+    add(start.implementationConfigurationName, project(":ledger-hook-client"))
+    add(hookClientJar.name, project(mapOf("path" to ":ledger-hook-client", "configuration" to "hookClientJar")))
+    add(residentJar.name, project(mapOf("path" to ":ledger-client-hook", "configuration" to "residentJar")))
+}
+
 tasks.bootJar {
     archiveFileName = "ledger-cli.jar"
+    from(start.output)
+    from(hookClientJar.elements.map { jars -> jars.map { zipTree(it) } }) {
+        exclude("META-INF/**")
+    }
+    // the program that is started where the hook has not started one, as the hook ships it
+    from(residentJar)
     // On Windows this program resolves well-known account SIDs via JNA in WindowsAccountNames (ledger-files). Java 25
     // restricts native access unless enabled, so the executable jar declares Enable-Native-Access in its manifest (JEP 472)
     // to avoid stderr warnings when launched with `java -jar`.
     manifest {
-        attributes("Enable-Native-Access" to "ALL-UNNAMED")
+        attributes("Enable-Native-Access" to "ALL-UNNAMED", "Main-Class" to "org.veridger.cli.start.Start")
     }
 }
 

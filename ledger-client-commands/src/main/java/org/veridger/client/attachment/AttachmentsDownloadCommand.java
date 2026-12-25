@@ -60,25 +60,25 @@ public class AttachmentsDownloadCommand implements Command {
         Path planPath = AttachmentsPrepareCommand.parsePath(call, CliOptions.required(arguments, PLAN));
         Path target = AttachmentsPrepareCommand.parsePath(call, CliOptions.required(arguments, OUT));
         DownloadClient.requireFree(target);
-        DownloadPlan plan = readPlan(planPath);
+        DownloadPlan plan = readPlan(planPath, CommandCall.shown(CliOptions.required(arguments, PLAN)));
         downloads.save(plan, target, CliOptions.valueOrNull(arguments, URL));
         call.output().info(json.writeValueAsString(new Saved(target.toString(), plan.size(), plan.sha256())));
     }
 
-    private DownloadPlan readPlan(Path path) {
+    private DownloadPlan readPlan(Path path, String shown) {
         try {
             return DownloadPlan.read(json, CliPaths.readText(path, MAX_PLAN_BYTES));
         } catch (CharacterCodingException badEncoding) {
-            throw invalid(path, "file is not valid UTF-8", badEncoding);
+            throw invalid(shown, "file is not valid UTF-8", badEncoding);
         } catch (IOException | JacksonException invalid) {
-            throw invalid(path, "expected the artifact_read data object", invalid);
+            throw invalid(shown, "expected the artifact_read data object", invalid);
         } catch (IllegalArgumentException incomplete) {
-            throw invalid(path, "expected a valid artifact_read plan", incomplete);
+            throw invalid(shown, "expected a valid artifact_read plan", incomplete);
         }
     }
 
-    private static UsageException invalid(Path path, String reason, Throwable cause) {
-        return new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, cause, path.toString(), reason);
+    private static UsageException invalid(String shown, String reason, Throwable cause) {
+        return new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, cause, shown, reason);
     }
 
     private record Saved(String path, long size, String sha256) {

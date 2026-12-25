@@ -2,17 +2,24 @@
 
 package org.veridger.hookclient;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
 /**
- * Entry point of {@code java -jar ledger-client-hook.jar <claude|codex|antigravity>}, {@code ... start} and {@code ... stop}: the one
- * class that reads the process (the properties, the environment, the standard streams) and hands the exit code to it.
+ * Entry point of {@code java -jar ledger-client-hook.jar <claude|codex|antigravity>}, {@code ... start} and {@code ... stop}, and the way
+ * of {@code ledger-cli} into this module ({@link #command}): the one class that reads the process (the properties, the environment,
+ * the standard streams) and hands the exit code to it.
  * A call to a running resident program loads nothing but {@code java.base}, the classes of this module and those of ledger-files; JNA
  * is loaded only on Windows, when the resident program is started.
  */
@@ -21,6 +28,9 @@ public final class Main {
 
     /** The environment variable that names the key folder: the contract with the installed host configurations and the owner. */
     static final String KEY_DIR_VARIABLE = "LEDGER_HOOK_KEY_DIR";
+
+    /** How an option ends that takes a ticket from the standard input ({@code --upload-ticket-file=-}). */
+    private static final String TICKET_FROM_INPUT = "ticket-file=-";
 
     static void main(String[] arguments) {
         System.exit(run(arguments));
@@ -38,6 +48,49 @@ public final class Main {
             System.err.flush();
             return 2;
         }
+    }
+
+    /** Has the resident program run a command line of {@code ledger-cli} that {@link CommandClient#takes} and returns the exit code. */
+    public static int command(String[] arguments) {
+        try {
+            return new CommandClient(environment()).run(request(arguments), System.out, System.err);
+        } catch (IOException | URISyntaxException unusable) {
+            System.err.println("ledger: the command could not be carried out: " + unusable.getMessage());
+            return 1;
+        }
+    }
+
+    private static CommandRequest request(String[] arguments) throws IOException {
+        Map<String, String> variables = new LinkedHashMap<>();
+        for (String name : CommandClient.VARIABLES) {
+            String value = System.getenv(name);
+            if (value != null) {
+                variables.put(name, value);
+            }
+        }
+        Map<String, String> properties = new LinkedHashMap<>();
+        for (String name : System.getProperties().stringPropertyNames()) {
+            if (name.startsWith("ledger.") || name.startsWith("veridger.")) {
+                properties.put(name, System.getProperty(name));
+            }
+        }
+        boolean ticket = false;
+        for (String argument : arguments) {
+            ticket |= argument.startsWith("--") && argument.endsWith(TICKET_FROM_INPUT);
+        }
+        return new CommandRequest(List.of(arguments), Path.of("").toAbsolutePath().toString(), Locale.getDefault().toLanguageTag(),
+                variables, properties, ticket ? firstLine(System.in) : "");
+    }
+
+    /** The first line of the input, with its end, so that a person at a terminal ends it with the Enter key; what is too long is cut. */
+    static String firstLine(InputStream in) throws IOException {
+        ByteArrayOutputStream line = new ByteArrayOutputStream();
+        int next = in.read();
+        while (next >= 0 && line.size() <= CommandRequest.MAX_LINE_BYTES) {
+            line.write(next);
+            next = next == '\n' ? -1 : in.read();
+        }
+        return line.toString(StandardCharsets.UTF_8);
     }
 
     static ClientEnvironment environment() throws URISyntaxException {

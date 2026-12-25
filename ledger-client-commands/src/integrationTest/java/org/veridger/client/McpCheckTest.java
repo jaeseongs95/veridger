@@ -75,7 +75,7 @@ class McpCheckTest {
 
     private static void assertNoSecret(CapturedOutput captured, RecordingOutput output) {
         assertThat(captured.getAll()).doesNotContain(TOKEN).doesNotContain(OTHER_TOKEN);
-        assertThat(output.info()).doesNotContain(TOKEN).doesNotContain(OTHER_TOKEN);
+        assertThat(output.info() + output.warnings()).doesNotContain(TOKEN, OTHER_TOKEN);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8999")
@@ -168,7 +168,7 @@ class McpCheckTest {
             assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(result.code()).contains(ClientErrorCode.MCP_AUTHORIZATION_REFUSED);
             assertThat(withToken.report(result)).doesNotContain(TOKEN);
-            assertThat(captured.getAll()).contains("the MCP check of").contains("exception chain").contains("Exception");
+            assertThat(output.warnings()).singleElement().asString().contains("the MCP check of", "exception chain", "Exception");
         }
         assertNoSecret(captured, output);
     }
@@ -187,7 +187,7 @@ class McpCheckTest {
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ClientErrorCode.MCP_UNREACHABLE);
-        assertThat(captured.getAll()).contains("exception chain").contains("Exception");
+        assertThat(output.warnings()).singleElement().asString().contains("exception chain", "Exception");
         assertThat(withToken.report(result)).contains(url).doesNotContain(TOKEN);
         assertNoSecret(captured, output);
     }

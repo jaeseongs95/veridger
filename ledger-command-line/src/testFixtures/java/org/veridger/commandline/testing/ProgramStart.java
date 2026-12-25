@@ -22,7 +22,6 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.env.MapPropertySource;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.StandardInput;
 
 /**
@@ -81,14 +80,6 @@ public final class ProgramStart {
             public InputStream stream() {
                 return shared;
             }
-        }, bean -> bean.setPrimary(true));
-    }
-
-    /** Lets the program run as if it had been started in {@code folder}. */
-    public static Consumer<GenericApplicationContext> folder(Path folder) {
-        return context -> context.registerBean("testCall", CommandCall.class, () -> {
-            CommandCall own = context.getBean("ownCall", CommandCall.class);
-            return new CommandCall(folder, own.variables(), own.settings(), own.input(), own.output(), own.messages());
         }, bean -> bean.setPrimary(true));
     }
 
