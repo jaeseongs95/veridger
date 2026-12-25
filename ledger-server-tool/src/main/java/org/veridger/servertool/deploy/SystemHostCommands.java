@@ -29,7 +29,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * {@link HostCommands} boundary backed by {@link ProcessBuilder} with list-only arguments, case-insensitive
- * environment sanitization, virtual-thread bounded stream draining, and process-tree termination on timeout or
+ * environment sanitization, bounded stream draining on threads of its own, and process-tree termination on timeout or
  * interruption.
  */
 @Component
@@ -41,7 +41,7 @@ public final class SystemHostCommands implements HostCommands {
     private static final int DRAIN_CHUNK_BYTES = 8192;
     private static final int MAX_ARRAY_BYTES = Integer.MAX_VALUE - 8;
 
-    /** Running virtual-thread drainer paired with its isolated output future and parent-side pipe stream. */
+    /** Running drainer paired with its isolated output future and parent-side pipe stream. */
     record DrainTask(Thread thread, CompletableFuture<byte[]> output, InputStream source) {
     }
 
@@ -147,7 +147,7 @@ public final class SystemHostCommands implements HostCommands {
     static DrainTask startDrainer(String name, InputStream source, long maxOutputBytes) {
         CompletableFuture<byte[]> output = new CompletableFuture<>();
         long maxBytes = Math.clamp(maxOutputBytes, 0L, MAX_ARRAY_BYTES);
-        Thread thread = Thread.ofVirtual().name(name).start(() -> {
+        Thread thread = Thread.ofPlatform().daemon().name(name).start(() -> {
             byte[] buffer = new byte[DRAIN_CHUNK_BYTES];
             ByteArrayOutputStream captured = new ByteArrayOutputStream();
             long retained = 0L;

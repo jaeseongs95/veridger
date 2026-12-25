@@ -84,7 +84,7 @@ public final class ResponseDeadline {
 
         GuardedBody(InputStream body) {
             super(body);
-            Thread.ofVirtual().name("response-deadline").start(this::abortWhenTimeIsUp);
+            Thread.ofPlatform().daemon().name("response-deadline").start(this::abortWhenTimeIsUp);
         }
 
         private void abortWhenTimeIsUp() {

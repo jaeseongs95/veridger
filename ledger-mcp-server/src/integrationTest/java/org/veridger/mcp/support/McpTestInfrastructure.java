@@ -16,7 +16,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.scheduling.concurrent.SimpleAsyncTaskScheduler;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.veridger.testing.TestOwners;
@@ -54,25 +54,23 @@ public class McpTestInfrastructure {
      * progress, so that no poll still runs when the copied database is dropped with the beans of the context
      * ({@code ClonedDatabaseConfiguration}): a poll on the dropped database finds no table and logs an error that is no failure of
      * the product (the log of a failed poll is the behavior that the product has, SchedulingErrorConfiguration). The scheduler's
-     * own handling of the event only stops new runs and lets a running poll go on. The scheduler is the virtual-thread
-     * {@link SimpleAsyncTaskScheduler} that Spring Boot declares because the server's {@code application.yml} enables
-     * {@code spring.threads.virtual.enabled}.
+     * own handling of the event only stops new runs and lets a running poll go on.
      */
     @Order(Ordered.HIGHEST_PRECEDENCE)
     @NullMarked
     @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     public static class SchedulerStoppedFirst implements ApplicationListener<ContextClosedEvent> {
 
-        private final SimpleAsyncTaskScheduler scheduler;
+        private final ThreadPoolTaskScheduler scheduler;
 
         @Override
         public void onApplicationEvent(ContextClosedEvent event) {
-            scheduler.close();
+            scheduler.shutdown();
         }
     }
 
     @Bean
-    SchedulerStoppedFirst schedulerStoppedFirst(SimpleAsyncTaskScheduler scheduler) {
+    SchedulerStoppedFirst schedulerStoppedFirst(ThreadPoolTaskScheduler scheduler) {
         return new SchedulerStoppedFirst(scheduler);
     }
 

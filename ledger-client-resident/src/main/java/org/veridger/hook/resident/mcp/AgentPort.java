@@ -52,7 +52,7 @@ public final class AgentPort implements ApplicationListener<WebServerInitialized
         Http11NioProtocol protocol = new Http11NioProtocol();
         protocol.setAddress(Inet4Address.ofLiteral(HOST));
         protocol.setPort(port);
-        // the virtual threads of the connector of Spring Boot
+        // the threads of the connector of Spring Boot
         protocol.setExecutor(running.getTomcat().getConnector().getProtocolHandler().getExecutor());
         Connector connector = new Connector(protocol);
         // bound by its start and released by its stop

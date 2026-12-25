@@ -25,7 +25,8 @@ final class IdleInput implements AutoCloseable {
 
     private final InputStream source;
     private final Duration idle;
-    private final ExecutorService reader = Executors.newVirtualThreadPerTaskExecutor();
+    private final ExecutorService reader = Executors.newSingleThreadExecutor(
+            Thread.ofPlatform().daemon().name("idle-input").factory());
 
     /** As {@link InputStream#read(byte[])}; a read that does not end within the idle time closes the stream and fails. */
     int read(byte[] buffer) throws IOException {

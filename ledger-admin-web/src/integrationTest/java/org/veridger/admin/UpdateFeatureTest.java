@@ -838,7 +838,7 @@ class UpdateFeatureTest {
         assertThat(recoveryService.startApplyLatest(TestOwners.OWNER).flashKey())
                 .isEqualTo("updates.queue.RECOVERY_REQUIRED");
 
-        // The service as Spring makes it for the application stages on the task executor of Spring, a virtual thread per task
+        // The service as Spring makes it for the application stages on the task executor of Spring
         java.util.concurrent.CountDownLatch ranInBackground = new java.util.concurrent.CountDownLatch(1);
         AtomicReference<@Nullable Thread> stager = new AtomicReference<>();
         UpdateQueue recording = new UpdateQueue() {
@@ -872,7 +872,6 @@ class UpdateFeatureTest {
         assertThat(ranInBackground.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         Thread staging = Objects.requireNonNull(stager.get());
         assertThat(staging).as("staged in the background, not on the calling thread").isNotSameAs(Thread.currentThread());
-        assertThat(staging.isVirtual()).as("the executor of Spring runs the staging on a virtual thread").isTrue();
 
         // Web endpoints: /updates/status tells the snapshot, and UpdateController POST /updates/apply flashes and redirects
         Browser browser = Browser.signedIn(mvc);

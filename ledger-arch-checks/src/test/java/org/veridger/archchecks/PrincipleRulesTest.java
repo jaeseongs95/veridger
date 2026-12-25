@@ -87,4 +87,23 @@ class PrincipleRulesTest {
         ArchitectureRules.noThreadLocalAndNoMutableStatics().check(ALL_MAIN);
         ArchitectureRules.staticFieldsAreFinal().check(ALL_MAIN);
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7935")
+    @Test
+    @DisplayName("no program works on virtual threads: neither its code nor its settings start any")
+    void noProgramWorksOnVirtualThreads() throws IOException {
+        ArchitectureRules.noVirtualThreads().check(ALL_MAIN);
+
+        List<Path> settings = new ArrayList<>();
+        for (Path sources : mainSources()) {
+            Path resources = sources.resolveSibling("resources");
+            if (Files.isDirectory(resources)) {
+                try (Stream<Path> files = Files.list(resources)) {
+                    files.filter(file -> file.getFileName().toString().startsWith("application")).forEach(settings::add);
+                }
+            }
+        }
+        assertThat(settings).as("the settings of the two servers and the resident program").hasSizeGreaterThanOrEqualTo(3)
+                .allSatisfy(file -> assertThat(file).content().doesNotContainPattern("virtual:|threads\\.virtual"));
+    }
 }
