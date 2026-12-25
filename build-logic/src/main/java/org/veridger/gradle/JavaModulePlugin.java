@@ -193,6 +193,8 @@ public class JavaModulePlugin implements Plugin<Project> {
     static final int PROCESSOR_TASKS = 1;
 
     private static void configureTest(Project project, Test test) {
+        // a test of Spring gets its beans through its constructor; without this, the constructor would need an annotation
+        test.systemProperty("spring.test.constructor.autowire.mode", "all");
         test.useJUnitPlatform();
         // All time is UTC: the JVM default zone is pinned for the tests as well.
         test.jvmArgs("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8");
