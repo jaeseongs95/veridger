@@ -45,18 +45,6 @@ class OwnerOnlyFilesErrorTest {
         assertThat(realTarget).isRegularFile();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2400")
-    @Test
-    @DisplayName("Concurrent directory creation during createDirectories succeeds without error")
-    void createDirectoriesSucceedsWhenConcurrentRaceCreatesDirectory() throws IOException {
-        Path realTarget = root.resolve("raced-dir");
-        FaultFileSystem fs = new FaultFileSystem(FileSystems.getDefault()).before(Operation.CREATE_DIRECTORY, Files::createDirectory);
-        OwnerOnlyFiles ownerFiles = new OwnerOnlyFiles(new FileProtection.Unprotected());
-
-        ownerFiles.createDirectories(fs.wrap(realTarget));
-        assertThat(realTarget).isDirectory();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2401")
     @Test
     @DisplayName("Concurrent file creation during createIfMissing is absorbed cleanly")

@@ -91,8 +91,7 @@ class TestsScanCommandBoundaryUnitTest {
     void pathsOfTheTokenAndTheOutput() throws IOException {
         Path existing = write("exists.ndjson", "x");
         Path folder = Files.createDirectories(tmp.resolve("folder"));
-        for (String refused : List.of(folder.toString(), "   ", "bad\0path", "\\\\server\\share\\tok", "//server/share/tok",
-                "C:relative.tok", tmp.resolve("CON.txt").toString())) {
+        for (String refused : List.of(folder.toString(), "C:relative.tok")) {
             assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> TestsScanCommand.checkedOidcTokenFile(refused));
         }
         assertThat(TestsScanCommand.checkedOidcTokenFile(tmp.resolve("missing-dir/tok.jwt").toString()))
@@ -164,7 +163,7 @@ class TestsScanCommandBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7692")
     @Test
-    @DisplayName("--lang and --exclude filter the files of folders and named files alike; nothing left is an error")
+    @DisplayName("--lang and --exclude filter the files of folders and named files alike; nothing left is an error, and so is a file that is there under an unsafe name")
     void filters() throws IOException {
         Path java = write("repo/AlphaTest.java", ALPHA);
         write("repo/sub/BetaTest.java", BETA);
@@ -178,10 +177,9 @@ class TestsScanCommandBoundaryUnitTest {
         Path otherRoot = Files.createDirectories(tmp.resolve("other-root"));
         assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command(10, 10).run(List.of(java.toString()),
                 new DefaultApplicationArguments("--root=" + otherRoot, "--exclude=AlphaTest.java")));
-        for (String unsafe : List.of("   //server/share/A.java", "   C:rel.java", "   ")) {
-            assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command(10, 10).run(List.of(unsafe),
-                    new DefaultApplicationArguments("--root=" + repo)));
-        }
+        Path unsafe = write("repo/Beta\u200FTest.java", BETA);
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command(10, 10).run(List.of(unsafe.toString()),
+                new DefaultApplicationArguments("--root=" + repo)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7693")

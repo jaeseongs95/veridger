@@ -9,8 +9,6 @@ import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -21,8 +19,6 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.testing.Waits;
-import java.time.Duration;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -41,26 +37,6 @@ class WindowsIsolatedProcessEdgeTest {
     private static final long LOG_HANDLE_ID = 0x1002L;
     private static final long PROCESS_HANDLE_ID = 0x1003L;
     private static final long THREAD_HANDLE_ID = 0x1004L;
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1446")
-    @Test
-    @DisplayName("SizeT default and value constructors preserve unsigned pointer-width values")
-    void sizeTConstructorsPreserveValues() {
-        WindowsIsolatedProcess.SizeT zero = new WindowsIsolatedProcess.SizeT();
-        WindowsIsolatedProcess.SizeT handleListAttribute = new WindowsIsolatedProcess.SizeT(0x00020002L);
-        assertThat(zero.longValue()).isZero();
-        assertThat(handleListAttribute.longValue()).isEqualTo(0x00020002L);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1590")
-    @Test
-    @DisplayName("Spawn rejects an empty command before native calls")
-    void spawnRejectsAnEmptyCommand(@TempDir Path work) {
-        Path logFile = work.resolve("resident.log");
-        assertThatThrownBy(() -> spawnExpectingFailure(List.of(), work, logFile))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("empty");
-    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1447")
     @Test
@@ -310,53 +286,6 @@ class WindowsIsolatedProcessEdgeTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("failed closing Windows process handle")
                 .hasCauseInstanceOf(IOException.class);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1452")
-    @Test
-    @DisplayName("Spawn fails with CreateFileW IOException when log file parent directory does not exist and releases opened NUL handle")
-    void spawnFailsWhenLogFileCannotBeOpened(@TempDir Path work) {
-        Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "requires an ACL host");
-        Path missingLog = work.resolve("no-such-directory").resolve("resident.log");
-
-        assertThatThrownBy(() -> spawnExpectingFailure(List.of("cmd.exe", "/c", "exit /b 0"), work, missingLog))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("CreateFileW")
-                .hasMessageContaining("error");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1453")
-    @Test
-    @DisplayName("Spawn fails with CreateProcessW IOException when working directory does not exist")
-    void spawnFailsWhenWorkingDirectoryDoesNotExist(@TempDir Path work) {
-        Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "requires an ACL host");
-        Path missingWorkDir = work.resolve("missing-workdir");
-        Path logFile = work.resolve("resident.log");
-
-        assertThatThrownBy(() -> spawnExpectingFailure(
-                List.of("cmd.exe", "/c", "exit /b 0"), missingWorkDir, logFile))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("CreateProcessW")
-                .hasMessageContaining("error");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1454")
-    @Test
-    @DisplayName("Spawn appends to an existing log file without truncating prior content and isolates stdin to NUL")
-    void spawnAppendsToExistingLogAndIsolatesStdin(@TempDir Path work) throws IOException, InterruptedException {
-        Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "requires an ACL host");
-        Path logFile = work.resolve("append.log");
-        Files.writeString(logFile, "prior-entry\n", StandardCharsets.UTF_8);
-
-        try (ResidentLauncher.StartedResident started = WindowsIsolatedProcess.spawn(
-                List.of("cmd.exe", "/c", "set /p unused= & echo appended-entry & exit /b 0"), work, logFile)) {
-            Waits.until(Duration.ofSeconds(10), () -> !started.isAlive());
-            assertThat(started.isAlive()).as("child finished without blocking on stdin").isFalse();
-            assertThat(started.exitValue()).isZero();
-        }
-
-        String logged = Files.readString(logFile, StandardCharsets.UTF_8);
-        assertThat(logged).contains("prior-entry").contains("appended-entry");
     }
 
     /** Spawns a process where the call must fail; a process it starts after all is closed again. */

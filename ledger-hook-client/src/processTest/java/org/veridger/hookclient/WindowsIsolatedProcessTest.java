@@ -25,21 +25,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("CLI")
 class WindowsIsolatedProcessTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1455")
-    @Test
-    @DisplayName("Win32 struct layouts match ABI sizes without loading kernel32")
-    void win32StructLayoutsHaveExactAbiSizes() {
-        boolean is64Bit = Native.POINTER_SIZE == Long.BYTES;
-        Pointer handle = Pointer.createConstant(0x1001L);
-        try (var securityAttributes = new WindowsIsolatedProcess.SecurityAttributes();
-                var startupInfo = new WindowsIsolatedProcess.StartupInfoEx(handle, handle, handle, handle);
-                var processInformation = new WindowsIsolatedProcess.ProcessInformation()) {
-            assertThat(securityAttributes.size()).isEqualTo(is64Bit ? 24 : 12);
-            assertThat(startupInfo.size()).isEqualTo(is64Bit ? 112 : 72);
-            assertThat(processInformation.size()).isEqualTo(is64Bit ? 24 : 16);
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1592")
     @Test
     @DisplayName("the startup information holds its length, the flag of the standard handles, the three handles and the attribute list at the offsets of the ABI, and zero everywhere else")
@@ -65,17 +50,18 @@ class WindowsIsolatedProcessTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1456")
     @Test
-    @DisplayName("Isolated Windows spawn captures stdout and stderr in logFile, reports exact exit codes including 259, and supports idempotent close")
+    @DisplayName("Isolated Windows spawn appends stdout and stderr to an existing logFile, reads NUL as stdin, reports exact exit codes including 259, and supports idempotent close")
     void spawnsIsolatedProcessCapturesLogsAndReadsExitCode(@TempDir Path work) throws Exception {
         Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "requires an ACL host");
-        Path logFile = work.resolve("resident.log");
+        Path logFile = Files.writeString(work.resolve("resident.log"), "prior-entry\n", StandardCharsets.UTF_8);
 
         ResidentLauncher.StartedResident secondClose;
         // Exit code 259 matches Win32 STILL_ACTIVE: WaitForSingleObject distinguishes running vs exited with 259.
         try (ResidentLauncher.StartedResident started = WindowsIsolatedProcess.spawn(
-                List.of("cmd.exe", "/c", "echo out-isolated & echo err-isolated 1>&2 & exit /b 259"), work, logFile)) {
+                List.of("cmd.exe", "/c", "set /p unused= & echo out-isolated & echo err-isolated 1>&2 & exit /b 259"),
+                work, logFile)) {
             Waits.until(Duration.ofSeconds(10), () -> !started.isAlive());
-            assertThat(started.isAlive()).as("child finished within 10s").isFalse();
+            assertThat(started.isAlive()).as("the child finished without waiting for input").isFalse();
             assertThat(started.exitValue()).isEqualTo(259);
             secondClose = started;
         }
@@ -86,7 +72,7 @@ class WindowsIsolatedProcessTest {
         }
 
         String logged = Files.readString(logFile, StandardCharsets.UTF_8);
-        assertThat(logged).contains("out-isolated").contains("err-isolated");
+        assertThat(logged).contains("prior-entry", "out-isolated", "err-isolated");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1457")
