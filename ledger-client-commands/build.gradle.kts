@@ -10,6 +10,8 @@ dependencies {
     api(project(":ledger-command-line"))
     // Reads and fingerprints keys, and the discovery of the server's address (JDK only, shared with the hook and the server).
     implementation(project(":ledger-attestation"))
+    // The rule for an address that a program of the client side connects to (WebAddress), shared with the client hook.
+    implementation(project(":ledger-hook-client"))
     // Release versions (SemVer), which the answers of a server are compared with.
     implementation(project(":ledger-release"))
     // The files of tests as the server reads them (a manifest, JUnit XML).

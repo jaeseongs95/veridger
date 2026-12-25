@@ -89,9 +89,8 @@ public final class ClientCommand {
                 hook.start();
                 return 0;
             }
-            // only a host sends an input; a command that a person types would wait for the end of the terminal
-            boolean fromHost = arguments.length == 1 && HookCall.HOST_WORDS.contains(arguments[0]);
-            HookCall call = new HookCall(List.of(arguments), fromHost ? readBounded(in, maxStdinBytes) : new byte[0]);
+            HookCall call = new HookCall(List.of(arguments),
+                    hasInput(arguments) ? readBounded(in, maxStdinBytes) : new byte[0]);
             if (call.answeredBySilence()) {
                 // the answer of the hook is known: no program is started or asked for it
                 return 0;
@@ -114,6 +113,15 @@ public final class ClientCommand {
             report(err, "ledger: hook I/O failure: " + failure.getClass().getSimpleName());
         }
         return EXIT_FAILED;
+    }
+
+    /**
+     * Whether the command has an input: the event of a host, or the token of {@code connect}. Any other command that a person
+     * types would wait for the end of the terminal.
+     */
+    private static boolean hasInput(String[] arguments) {
+        return arguments.length == 1 && HookCall.HOST_WORDS.contains(arguments[0])
+                || arguments.length > 1 && HookCall.CONNECT.equals(arguments[0]);
     }
 
     private static byte[] readBounded(InputStream in, int limit) throws IOException {

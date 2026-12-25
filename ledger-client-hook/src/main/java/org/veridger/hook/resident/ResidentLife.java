@@ -7,6 +7,7 @@ import java.util.concurrent.CountDownLatch;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.veridger.hook.resident.mcp.ServerConnections;
 import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.OwnerOnlyFiles;
 import org.veridger.hookclient.ResidentAddress;
@@ -31,6 +32,7 @@ public final class ResidentLife {
     private final ResidentSecret secret;
     private final ResidentAccountProperties account;
     private final ResidentProcess process;
+    private final ServerConnections connections;
     private final CountDownLatch endRequested = new CountDownLatch(1);
 
     /**
@@ -51,6 +53,8 @@ public final class ResidentLife {
                 LOG.info("another resident hook program holds the state folder");
                 return;
             }
+            // before a client can find the program, so that the saved connection is there when connect asks for another one
+            connections.open(state, files);
             try (Published address = new Published(new AddressFile(state.addressFile()), pid)) {
                 address.write(new ResidentAddress(port, pid, process.startOfCurrent(), build, secret.value()), files);
                 endRequested.await();

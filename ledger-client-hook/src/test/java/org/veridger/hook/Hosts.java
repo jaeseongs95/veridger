@@ -27,11 +27,12 @@ final class Hosts {
             "tests", "rules");
 
     /**
-     * The five attachment tools (ATA-021), written out here and not taken from the product. Their operation is the whole
+     * The five attachment tools (ATA-021) and the two file tools of the resident program, written out here and not taken from the product. Their operation is the whole
      * canonical snake_case name, which has no {@code ledger_} prefix; their claim carries no operation key, like whoami.
      */
     static final List<String> ARTIFACT_OPS = List.of(
-            "artifact_begin", "artifact_chunk", "artifact_finish", "artifact_status", "artifact_read");
+            "artifact_begin", "artifact_chunk", "artifact_finish", "artifact_status", "artifact_read",
+            "artifact_upload", "artifact_download");
 
     static final List<HostScenario> ALL = List.of(new ClaudeHost(), new CodexHost(), AntigravityHost.INSTANCE);
 

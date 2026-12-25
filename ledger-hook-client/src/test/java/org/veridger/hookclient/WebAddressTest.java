@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.client.net;
+package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -14,7 +14,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-/** The rule for every address the tool connects to or opens: {@code https}, or {@code http} for a loopback host only. */
+/** The rule for every address a program of the client side connects to or opens: {@code https}, or {@code http} for a loopback host only. */
 @VeridgerKind("UNIT")
 class WebAddressTest {
 

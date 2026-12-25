@@ -74,11 +74,11 @@ class InstallHookMatchersTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7158")
     @Test
-    @DisplayName("All five hook matchers select every attested write, read, and attachment tool from write-tool-vectors.json including ledger_test_case_save")
+    @DisplayName("All five hook matchers select every attested write, read, attachment, and client tool from write-tool-vectors.json including ledger_test_case_save")
     void allFiveMatchersCoverEveryContractTool() {
         JsonNode vectors = JSON.readTree(Repository.read("ledger-attestation/src/testFixtures/resources/contract/write-tool-vectors.json"));
         List<String> expectedTools = new ArrayList<>();
-        for (String group : List.of("write", "read", "attachment")) {
+        for (String group : List.of("write", "read", "attachment", "client")) {
             JsonNode arr = vectors.path(group);
             assertThat(arr.isArray()).as("%s in write-tool-vectors.json", group).isTrue();
             for (JsonNode item : arr) {

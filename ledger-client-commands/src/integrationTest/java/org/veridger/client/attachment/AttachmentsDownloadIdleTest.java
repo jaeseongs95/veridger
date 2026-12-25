@@ -53,9 +53,9 @@ class AttachmentsDownloadIdleTest {
                 "fileName", "unexpected.txt", "downloadTicket", TICKET, "size", ORIGINAL.length,
                 "sha256", Sha256.ofBytes(ORIGINAL).hex())));
         Path target = directory.resolve("agent copy.txt");
-        AttachmentsDownloadCommand command = new AttachmentsDownloadCommand(
-                new TransferEndpoint(new InstallDefaults(new PackagedSeed())), new TransferHttp(mapper, TransferHttp.client()), mapper,
-                new RecordingOutput(), Duration.ofMillis(200));
+        DownloadClient downloads = new DownloadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
+                new TransferHttp(mapper, TransferHttp.client()), Duration.ofMillis(200));
+        AttachmentsDownloadCommand command = new AttachmentsDownloadCommand(downloads, mapper, new RecordingOutput());
 
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.stalled(ORIGINAL))) {
             DefaultApplicationArguments arguments = new DefaultApplicationArguments("--plan=" + plan, "--out=" + target,

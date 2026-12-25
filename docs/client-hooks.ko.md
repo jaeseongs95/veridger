@@ -6,6 +6,57 @@
 
 호스트의 MCP 설정에서 인스턴스의 `/mcp` 주소를 Streamable HTTP 서버로 등록합니다. 같은 호스트에서는 기본 주소가 `http://127.0.0.1:8765/mcp`입니다. 인스턴스의 `ledger.mcp.token`을 Bearer 인증 정보로 사용합니다. 원격 인스턴스에는 운영자가 설정한 HTTPS 주소를 사용합니다. 훅을 실행할 수 없는 클라이언트는 OAuth로 연결합니다. [원격 MCP 클라이언트](remote-mcp-clients.ko.md)를 참고하세요.
 
+### 상주 프로그램을 거쳐 연결
+
+훅을 설치한 PC의 에이전트는 훅의 상주 프로그램을 거쳐 서버에 연결할 수도 있습니다. 그러면 에이전트 설정에는 PC 안의 주소와 이 PC에서만 쓸 수 있는 비밀 값만 두고, 서버 토큰은 한곳에만 저장합니다. 먼저 훅을 설치하고(아래 참조) 서버의 MCP 주소로 `connect`를 한 번 실행합니다. 토큰은 표준 입력을 끝까지 읽어 받으므로 파일이나 파이프로 주고, 인자로는 주지 않습니다.
+
+```text
+java -jar <plugin>/lib/ledger-client-hook.jar connect https://ledger.example.com/mcp < token.txt
+```
+
+PowerShell에는 `<`가 없으므로 `Get-Content token.txt | java -jar <plugin>\lib\ledger-client-hook.jar connect https://ledger.example.com/mcp`를 씁니다. 실행한 뒤 파일을 지웁니다. 명령은 에이전트에 넣을 주소와 머리글 두 줄을 출력합니다.
+
+```text
+url: http://127.0.0.1:18765/mcp
+header: Authorization: Bearer <local-secret>
+```
+
+| 에이전트 | 설정 |
+|---|---|
+| Claude Code | `claude mcp add --transport http ledger http://127.0.0.1:18765/mcp --header "Authorization: Bearer <local-secret>"` |
+| Codex, Antigravity | 호스트의 MCP 설정에서 출력된 주소를 Streamable HTTP 서버로 등록하고, 출력된 `Authorization` 머리글을 모든 요청에 보내게 합니다. |
+
+에이전트 설정에 이미 이 서버가 있으면 이름은 그대로 두고 주소와 머리글만 바꿉니다. PC의 호스트 키가 그 이름에 속하기 때문입니다.
+
+- 서버 주소는 `https`여야 하며, `http`는 같은 PC의 서버에만 쓸 수 있습니다. 사용자 이름, 쿼리, 프래그먼트가 있는 주소는 거부합니다.
+- 주소 뒤에 `--port=<port>`를 붙이면 18765 대신 다른 포트를 씁니다. 다른 프로그램이 그 포트를 쓰고 있으면 `connect`는 종료 코드 2로 실패하고 아무것도 바꾸지 않습니다.
+- 서버의 토큰이나 주소가 바뀌면 `connect`를 다시 실행합니다. 바로 적용되며 비밀 값과 포트가 그대로이므로 에이전트 설정은 고치지 않아도 됩니다. 다른 `--port`를 줄 때만 에이전트가 쓰는 주소가 바뀝니다.
+- 이 주소는 상주 프로그램이 실행 중일 때 응답합니다. 설치기는 프로그램이 로그인 때 시작하도록 등록합니다. 등록이 없으면 에이전트가 연결하기 전에 `java -jar ledger-client-hook.jar start`를 실행합니다. 연결은 다시 시작하거나 갱신해도 유지됩니다.
+- 훅에 `LEDGER_HOOK_KEY_DIR`을 설정했다면 `connect`를 실행할 때도 같은 값을 설정합니다. 키 폴더마다 프로그램과 연결이 따로 있습니다.
+- 프로그램은 연결 하나에만 속하는 머리글, 쿠키, `Authorization` 머리글을 빼고는 요청과 답을 그대로 전달하고, PC의 파일을 다루는 자체 도구 두 개를 더합니다(아래 참조). 호출에는 지금처럼 훅이 서명하고, 세션이 무엇을 할 수 있는지도 지금처럼 세션의 권한이 정합니다. 서버의 답이 없으면 에이전트는 다음 낱말로 시작하는 오류를 받습니다.
+
+| 오류 | 의미와 다음 조치 |
+|---|---|
+| `SERVER_UNREACHABLE` | 아무것도 보내지 않았습니다. 서버가 실행 중이고 PC에서 닿는지 확인한 뒤 호출을 다시 보냅니다. |
+| `SERVER_ANSWER_LOST` | 호출을 보냈지만 답이 오지 않았습니다. 같은 `operationKey`로 같은 호출을 다시 보냅니다. 이미 처리된 쓰기는 두 번 처리되지 않습니다. |
+| `SERVER_TOKEN_REFUSED` | 서버가 저장된 토큰을 거절합니다. 현재 토큰으로 `connect`를 실행합니다. |
+
+#### 한 번의 호출로 파일 올리기와 받기
+
+상주 프로그램을 거쳐 연결한 에이전트에는 도구가 두 개 더 있습니다. 이 도구는 상주 프로그램이 처리합니다. PC의 파일을 읽고 쓰는 일과 서버와 주고받는 일을 프로그램이 대신하므로, 에이전트는 `ledger-cli`도, `artifact_begin`, `artifact_finish`, `artifact_status`, `artifact_read` 단계도 쓰지 않아도 됩니다.
+
+| 파일 도구 | 인자 | 답 |
+|---|---|---|
+| `artifact_upload` | `operationKey`, 절대 경로 목록 `files`, 선택 인자 `purpose` = `evidence` | 봉인된 첨부의 `attachmentId`와 파일마다 이름, 크기, SHA-256 |
+| `artifact_download` | `attachmentId`, 이미 있는 폴더의 절대 경로 `folder` | 파일마다 경로, 크기, SHA-256 |
+
+- 다른 호출처럼 훅이 이 호출에 서명합니다. 프로그램은 그 서명을 확인하고 서버로 가는 호출에 같은 세션으로 서명합니다. 그래서 세션의 권한이 허용 여부를 정하고, 서버의 거절은 그대로 에이전트에 전달됩니다.
+- 호출이 실패하거나 답이 없으면 같은 호출을 다시 합니다. `operationKey`와 파일이 같은 업로드는 서버가 가진 위치부터 이어지고, 그사이 바뀐 파일은 `ARTIFACT_OPERATION_CONFLICT`로 거절됩니다. 다운로드는 폴더에 이미 받은 파일을 건너뜁니다.
+- 업로드가 봉인된 뒤 서버는 그 `operationKey`를 짧은 동안만 기억합니다(대략 `ledger.attachments.reaper-interval`, 기본 1분). 그 뒤에 같은 호출을 하면 같은 파일로 두 번째 첨부가 생기므로, 다음 업로드에는 새 키를 씁니다.
+- 파일의 규칙은 `ledger-cli attachments-upload`, `attachments-download`와 같습니다. 보통 파일만 다루고 링크는 거절하며, 이미 있는 것을 덮어쓰지 않습니다. 받을 파일과 이름이 같은 다른 파일이 있으면 호출을 거절하고 아무것도 쓰지 않습니다.
+- 홈 폴더의 `.veridger`, 키 폴더, 프로그램의 상태 폴더 안의 파일은 올리지 않고, 그 안에 받지도 않습니다.
+- 훅이 두 도구를 고르게 되어 있어야 합니다. 호출이 `HOST_ATTESTATION_REQUIRED`로 거절되면 이 버전의 설치기를 다시 실행하고 새 세션을 시작합니다.
+
 ## 훅 설치와 갱신
 
 에이전트가 실행되는 호스트에서 Java 25를 `PATH`에 두고 설치기를 실행합니다. Linux에서는 `sh deploy/install-hook.sh --hosts=codex,claude,antigravity`, Windows에서는 `deploy\install-hook.cmd --hosts=codex,claude,antigravity`를 실행합니다. 목록에서 실제로 쓰는 호스트만 지정합니다. 설치기는 자신이 속한 릴리스를 설치하며, `--version=vX.Y.Z`(또는 `latest`)로 다른 릴리스를 지정할 수 있고 같은 방식으로 검증합니다.
@@ -44,7 +95,7 @@ JNA도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르�
 `clients/claude`, `clients/codex`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 자신의 릴리스에 해당하는 훅 JAR를 내려받아 비공개 스테이징 디렉터리에서 `SHA256SUMS`의 서명(설치 안내의 릴리스 검증 참조)과 해시를 검증한 뒤 `ledger-hook-resident.jar install-hook`에 넘겨 백업을 남기며 Codex·Claude·Antigravity 설정을 안전하게 병합하고 상주 프로그램을 띄운 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25
 런타임이 필요하며, 훅이 없거나 실패하면 모든 읽기·쓰기·첨부 호출은 `HOST_ATTESTATION_REQUIRED`로 거절됩니다.
 
-훅은 Veridger의 서명 대상 49개 도구 전체에 서명합니다. 쓰기·세션 도구 23종(`ledger_whoami`, `ledger_rule_drafts`, `ledger_test_case_save` 포함), 읽기 도구 21종, 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)이며, 도구 이름은 `mcp__<server>__ledger_<op>` 또는 `mcp__<server>__<server>_ledger_<op>`입니다(Codex Apps는 `mcp__codex_apps__app_<app>_ledger_<op>`). `downloadTicket`으로 인가하는 `artifact_download_chunk`와 Veridger 외 도구만 변경 없이 통과합니다.
+훅은 도구 51개에 서명합니다. 49개는 서버의 서명 대상 도구로, 쓰기·세션 도구 23종(`ledger_whoami`, `ledger_rule_drafts`, `ledger_test_case_save` 포함), 읽기 도구 21종, 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)입니다. 2개는 상주 프로그램의 파일 도구 `artifact_upload`, `artifact_download`입니다. 도구 이름은 `mcp__<server>__ledger_<op>` 또는 `mcp__<server>__<server>_ledger_<op>`입니다(Codex Apps는 `mcp__codex_apps__app_<app>_ledger_<op>`). `downloadTicket`으로 인가하는 `artifact_download_chunk`와 Veridger 외 도구만 변경 없이 통과합니다.
 `_hostAttestation`의 값은 서명한 토큰 `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`입니다. 클라이언트 버전은 훅의 릴리스(`MAJOR.MINOR.PATCH`)입니다. 작성자는 `<vendor>:<session-id>`(예: `claude:1f2e3d4c` 또는 `codex:9a8b7c6d`)입니다.
 서명은 클라이언트 버전, 작성자, 도구, `operationKey`, 인자의 digest(RFC 8785 정규형의 SHA-256), 발급 시각, 호스트 키의 지문인 `keyId`를 대상으로 합니다.
 모델이 `_hostAttestation`을 직접 넣으면 훅이 호출을 거부합니다(`RESERVED_FIELD`). 한 호출에 서명한 토큰은 다른 도구, 다른 `operationKey`, 다른 인자에 쓸 수 없습니다.
@@ -73,10 +124,15 @@ JNA도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르�
   뜹니다(상태 폴더의 잠금이 하나, 프로그램 자신의 잠금이 또 하나). 이 시작은 약 1초 걸리며 부하가 걸린 PC에서는 더 걸립니다. 직접 복사한
   플러그인에는 설치기가 없으므로 복사하거나 갱신한 뒤 `start`를 한 번 실행합니다.
 - 상태 폴더 `~/.veridger/resident/<id>/`에는 주소 파일(포트, 프로세스 번호와 시작 시각, 판,
-  시작할 때마다 새로 만드는 비밀 값), 잠금 파일 둘, 프로그램의 출력이 담긴 `resident.log`(비밀 값은 절대 쓰지 않음)가 있습니다. 프로그램은
+  시작할 때마다 새로 만드는 비밀 값), 잠금 파일 둘, 프로그램의 출력이 담긴 `resident.log`(비밀 값은 절대 쓰지 않음), 그리고 `connect`를 실행한 뒤에는 `connection` 파일이 있습니다. 프로그램은
   시스템이 고른 포트에서 `127.0.0.1`로만 연결을 받습니다. 모든 요청은 주소 파일의 비밀 값을 가져야 하고, 값은 상수 시간으로 비교하며
   없으면 401로 거절하므로 같은 PC의 다른 계정은 프로그램을 부를 수 없습니다. 폴더와 파일은 소유자 전용입니다(POSIX 권한, 또는 파일
   시스템이 지원하는 경우 소유자만 허용하는 ACL).
+- `connection` 파일에는 서버의 주소와 토큰, 에이전트용 비밀 값과 포트가 있습니다. `connect`만 이 파일을 쓰며, 환경 변수나 설정으로는 토큰을
+  받을 서버를 바꿀 수 없습니다. `connect`를 실행한 뒤에는 프로그램이 `127.0.0.1`의 그 포트에서도 연결을 받습니다. `/mcp`는 에이전트용 비밀
+  값만 받고, 훅 호출은 주소 파일의 비밀 값만 받습니다. `/mcp`로 온 요청에 `Origin` 머리글이 있거나(브라우저의 화면) 호스트 이름이
+  `127.0.0.1`이나 `localhost`가 아니면 403으로 거절합니다. 프로그램은 서버의 리다이렉트를 따라가지 않습니다. 시작할 때 포트를 열지 못하면
+  프로그램은 훅에 계속 답하고 까닭을 `resident.log`에 적습니다. `connect`를 다시 실행하고, 포트를 계속 쓸 수 없으면 `--port`를 줍니다.
 - 프로그램은 `WARN` 수준부터 `resident.log`에 기록하므로, 잘 동작하는 프로그램은 그곳에 아무것도 쓰지 않습니다. 장애를 찾으며 더 보려면
   프로그램을 띄우는 프로세스의 환경에 `LOGGING_LEVEL_<LOGGER>`를 설정합니다. 예를 들어 훅 자체의 로거는
   `LOGGING_LEVEL_ORG_VERIDGER_HOOK=DEBUG`, 모든 로거는 `LOGGING_LEVEL_ROOT=DEBUG`입니다. 그 환경에서
@@ -92,5 +148,6 @@ JNA도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르�
   프로그램이 아직 시작 중이었다면, 메시지는 프로그램이 계속 시작 중이니 몇 초 뒤 호출을 다시 시도하라고 하고 그 `resident.log`의 경로를 알려 줍니다. 상태 폴더의
   `resident.log`를 읽고, `ledger-client-hook.jar`와 `ledger-hook-resident.jar`가 같은 폴더에 있는지, `java`가 JDK 25 이상인지 확인합니다.
   `java -jar ledger-client-hook.jar stop`은 이상하게 동작하는 프로그램을 끝내며, 다음 호출이 새 프로그램을 띄웁니다. 프로그램이 실행 중이
-  아닐 때는 `resident`와 `resident-runtime` 폴더를 지워도 됩니다.
-- 한계: 네트워크 수준의 인증은 `ledger.mcp.token`(및 `Host`와 `Origin` 허용 목록)에 의존합니다. 서명을 부여보다 먼저 검사하므로, 이 토큰만 가지고 등록된 호스트 키가 없는 쪽은 작성자로 읽거나 쓸 수 없습니다. 호스트 키는 다른 기계에서의 위조를 막을 뿐, 키 파일을 읽을 수 있는 같은 PC 계정의 다른 프로세스는 막지 못합니다. `ledger.mcp.token`과 호스트 키 폴더는 신뢰하는 소유자 호스트와 계정에만 두십시오.
+  아닐 때는 `resident`와 `resident-runtime` 폴더를 지워도 됩니다. `resident`를 지우면 저장한 연결도 없어지므로, `connect`를 다시 실행하고
+  에이전트에 새 비밀 값을 넣습니다.
+- 한계: 네트워크 수준의 인증은 `ledger.mcp.token`(및 `Host`와 `Origin` 허용 목록)에 의존합니다. 서명을 부여보다 먼저 검사하므로, 이 토큰만 가지고 등록된 호스트 키가 없는 쪽은 작성자로 읽거나 쓸 수 없습니다. 호스트 키는 다른 기계에서의 위조를 막을 뿐, 키 파일을 읽을 수 있는 같은 PC 계정의 다른 프로세스는 막지 못합니다. 저장한 연결도 마찬가지입니다. `ledger.mcp.token`, 호스트 키 폴더, 상태 폴더는 신뢰하는 소유자 호스트와 계정에만 두십시오.

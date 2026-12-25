@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.client.net;
+package org.veridger.hookclient;
 
 import java.net.InetAddress;
 import java.net.URI;
@@ -10,12 +10,13 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
 /**
- * The one rule for an address that this tool connects to or opens: {@code https}, or plain {@code http} for a loopback host
- * only ({@code localhost}, {@code 127.0.0.0/8}, {@code ::1}). Whatever the tool sends there (a bearer token, a ticket, the
- * bytes of a file, the sign-in of a user) never leaves the machine in the clear, and there is no option that allows more.
+ * The one rule for an address that a program of the client side connects to or opens: {@code https}, or plain {@code http} for a
+ * loopback host only ({@code localhost}, {@code 127.0.0.0/8}, {@code ::1}). Whatever the program sends there (a bearer token, a
+ * ticket, the bytes of a file, the sign-in of a user) never leaves the machine in the clear, and there is no option that allows more.
  *
- * <p>The attachment transfer, the {@code --url} of {@code mcp-check}, every address that the OAuth metadata of a server names
- * and the address that is opened in the browser are held to it. The rule says nothing about user information, a query or a
+ * <p>The server of the word {@code connect} and, in {@code ledger-cli}, the attachment transfer, the {@code --url} of
+ * {@code mcp-check}, every address that the OAuth metadata of a server names and the address that is opened in the browser are held
+ * to it. The rule says nothing about user information, a query or a
  * fragment: each caller decides that for itself, because what may be part of an address differs (a {@code --url} may carry
  * no query, an authorization endpoint may).
  *

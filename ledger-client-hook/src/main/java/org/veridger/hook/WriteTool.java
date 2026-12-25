@@ -11,15 +11,16 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 /**
- * The forty-nine tools of the server that carry the host attestation (the external contract): twenty-three ledger write/signed
- * tools, five snake_case attachment tools named {@code artifact_<operation>}, and twenty-one ledger read tools. Only
- * {@code artifact_download_chunk} (authorized by the short-lived {@code downloadTicket} issued by {@code artifact_read})
- * is deliberately absent.
+ * The fifty-one tools that carry the host attestation (the external contract). Forty-nine are tools of the server: twenty-three
+ * ledger write/signed tools, five snake_case attachment tools named {@code artifact_<operation>}, and twenty-one ledger read tools.
+ * Only {@code artifact_download_chunk} (authorized by the short-lived {@code downloadTicket} issued by {@code artifact_read})
+ * is deliberately absent. Two, {@code artifact_upload} and {@code artifact_download}, are tools of the resident program itself: it
+ * checks the attestation of the hook and signs the calls to the server that follow ({@link CallAttestations}).
  *
  * <p>The twenty-one mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami},
- * {@code ledger_rule_drafts}, the five attachment tools, and the twenty-one read tools do not: their claim's operation
- * key is empty. A call of {@code artifact_begin} is made idempotent by its own {@code operationKey}, which the digest of the
- * arguments covers; the calls that send a chunk and finish are bound to the upload by {@code uploadId} / {@code attachmentId};
+ * {@code ledger_rule_drafts}, the seven attachment tools, and the twenty-one read tools do not: their claim's operation
+ * key is empty. A call of {@code artifact_begin} or {@code artifact_upload} is made idempotent by its own {@code operationKey},
+ * which the digest of the arguments covers; the calls that send a chunk and finish are bound to the upload by {@code uploadId} / {@code attachmentId};
  * read tools take no {@code operationKey}.
  */
 @RequiredArgsConstructor
@@ -52,6 +53,8 @@ public enum WriteTool {
     ARTIFACT_FINISH("artifact_finish", false),
     ARTIFACT_STATUS("artifact_status", false),
     ARTIFACT_READ("artifact_read", false),
+    ARTIFACT_UPLOAD("artifact_upload", false),
+    ARTIFACT_DOWNLOAD("artifact_download", false),
     GET("ledger_get", false),
     ISSUE("ledger_issue", false),
     SPEC("ledger_spec", false),

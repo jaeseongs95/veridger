@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.client.net;
+package org.veridger.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -16,10 +16,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.hookclient.WebAddress;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 
-/** the rule for an address lives in one class, and the code that connects to or opens an address uses it. */
+/** The rule for an address lives in one class of the client side, and the commands that connect to or open an address use it. */
 @VeridgerKind("UNIT")
 class WebAddressRuleScanTest {
 
@@ -35,9 +36,6 @@ class WebAddressRuleScanTest {
         List<String> others = new java.util.ArrayList<>();
         try (Stream<Path> walk = Files.walk(MAIN_SOURCES)) {
             for (Path file : walk.filter(path -> path.getFileName().toString().endsWith(".java")).sorted().toList()) {
-                if ("WebAddress.java".equals(file.getFileName().toString())) {
-                    continue;
-                }
                 if (OWN_RULE.matcher(CodingScan.strip(file)).find()) {
                     others.add(file.toString());
                 }

@@ -30,7 +30,6 @@ import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
-import org.veridger.client.net.WebAddress;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
@@ -40,6 +39,7 @@ import org.veridger.commandline.FailureException;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.UsageException;
 import org.veridger.domain.rule.ToolContract;
+import org.veridger.hookclient.WebAddress;
 import tools.jackson.databind.json.JsonMapper;
 
 /**

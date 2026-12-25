@@ -25,7 +25,7 @@ import tools.jackson.databind.node.ObjectNode;
  * of the arguments the hook hands the host (RFC 8785 canonical form, SHA-256: {@link ArgumentsDigest}; the operation key is
  * already in them, the attestation is not) and the time of the injected clock. The operation key is the argument
  * {@code operationKey}, exactly as the model gave it; the hook never makes one up and adds nothing to the arguments but the
- * attestation: a call without a key is signed with the empty key and the server refuses it. whoami and the five attachment
+ * attestation: a call without a key is signed with the empty key and the server refuses it. whoami and the attachment
  * tools have no operation key in the claim ({@code WriteTool.carriesOperationKey}): the claim is empty (the digest of the
  * arguments covers the {@code operationKey} of {@code artifact_begin}). The digest covers the whole arguments object
  * whatever its size (an attachment chunk is up to 349528 base64 characters): the hook neither limits nor truncates the

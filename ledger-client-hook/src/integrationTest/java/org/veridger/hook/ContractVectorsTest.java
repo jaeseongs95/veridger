@@ -112,27 +112,30 @@ class ContractVectorsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9336")
     @Test
-    @DisplayName("HK-043 the attested tools of the hook are exactly the 23 write, 5 attachment, and 21 read tool vectors (49 total), in the same order")
+    @DisplayName("HK-043 the attested tools of the hook are exactly the 23 write, 5 attachment, 2 client, and 21 read tool vectors (51 total), in the same order")
     void writeToolsAreTheVectors() {
         JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
         List<String> expected = new ArrayList<>(texts(tools.path("write")));
         expected.addAll(texts(tools.path("attachment")));
+        expected.addAll(texts(tools.path("client")));
         expected.addAll(texts(tools.path("read")));
         assertThat(Arrays.stream(WriteTool.values()).map(WriteTool::canonicalName).toList()).isEqualTo(expected);
-        assertThat(expected).hasSize(49);
+        assertThat(expected).hasSize(51);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9792")
     @Test
-    @DisplayName("HK-043 the tool lists that the hook tests write out are the write, read, and attachment tool vectors, each as a set")
+    @DisplayName("HK-043 the tool lists that the hook tests write out are the write, read, and attachment tool vectors, the client tools among the last, each as a set")
     void theWrittenOutToolListsAreTheVectors() {
         JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
         assertThat(Hosts.WRITE_OPS.stream().map(Hosts::canonical)).doesNotHaveDuplicates()
                 .containsExactlyInAnyOrderElementsOf(texts(tools.path("write")));
         assertThat(Hosts.READ_OPS.stream().map(Hosts::canonical)).doesNotHaveDuplicates()
                 .containsExactlyInAnyOrderElementsOf(texts(tools.path("read")));
+        List<String> artifacts = new ArrayList<>(texts(tools.path("attachment")));
+        artifacts.addAll(texts(tools.path("client")));
         assertThat(Hosts.ARTIFACT_OPS.stream().map(Hosts::canonical)).doesNotHaveDuplicates()
-                .containsExactlyInAnyOrderElementsOf(texts(tools.path("attachment")));
+                .containsExactlyInAnyOrderElementsOf(artifacts);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9339")

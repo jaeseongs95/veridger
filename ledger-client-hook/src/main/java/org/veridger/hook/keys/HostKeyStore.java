@@ -3,11 +3,15 @@
 package org.veridger.hook.keys;
 
 import java.io.IOException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -30,6 +34,7 @@ import org.veridger.hook.resident.ResidentAccountProperties;
  * process created it in the meantime, the file of that process is read.
  */
 @Component
+@Slf4j
 public final class HostKeyStore {
 
     private final KeyFolder folder;
@@ -84,6 +89,47 @@ public final class HostKeyStore {
             return create(new KeyFileWriter(protection), file, keyFile);
         } catch (IOException failure) {
             throw new HostKeyException(Reason.IO_FAILED, failure);
+        }
+    }
+
+    /**
+     * The key pair of this PC account with this fingerprint ({@link HostKey#keyId}), for whichever server it is; nothing is created.
+     * A key file that cannot be used is no key: it does not stand in the way of the others. The calls of {@link #load} do not
+     * wait for this one: whoever knows the fingerprint of a key has seen its file complete.
+     *
+     * @throws HostKeyException when the folder cannot be read
+     */
+    public Optional<HostKey> find(String keyId) {
+        Path directory = directory();
+        if (!Files.isDirectory(directory)) {
+            return Optional.empty();
+        }
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, "*" + HostKeyFile.FILE_SUFFIX)) {
+            for (Path file : files) {
+                Optional<HostKey> found = usable(file).filter(key -> Objects.equals(keyId, key.keyId()));
+                if (found.isPresent()) {
+                    return found;
+                }
+            }
+            return Optional.empty();
+        } catch (IOException | DirectoryIteratorException failure) {
+            throw new HostKeyException(Reason.IO_FAILED, failure);
+        }
+    }
+
+    /** The key that {@link #load} would give from this file: the file has the name of the server that it names. */
+    private Optional<HostKey> usable(Path file) {
+        try {
+            byte[] content = reader.read(file);
+            try {
+                HostKeyFile keyFile = HostKeyFile.named(content);
+                return file.endsWith(keyFile.fileName()) ? Optional.of(keyFile.parse(content)) : Optional.empty();
+            } finally {
+                Arrays.fill(content, (byte) 0);
+            }
+        } catch (IOException | HostKeyException unusable) {
+            LOG.debug("a file of the key folder is no usable key", unusable);
+            return Optional.empty();
         }
     }
 

@@ -44,7 +44,7 @@ public final class HookConfigMerger {
                     + "review_correct|whoami|adr_save|test_case_save|test_sync|test_results|rule_propose|rules_ack|"
                     + "rule_drafts|rule_decide|rules_publish|get|issue|spec|task|criterion|history|search|issues|"
                     + "specs|tasks|criteria|attention|stats|projects|codes|adr|adrs|verifications|verification|tests|"
-                    + "rules)|artifact_(begin|chunk|finish|status|read))$";
+                    + "rules)|artifact_(begin|chunk|finish|status|read|upload|download))$";
 
     /** Exact tool matcher written into Antigravity configurations. */
     public static final String ANTIGRAVITY_MATCHER =
@@ -53,7 +53,7 @@ public final class HookConfigMerger {
                     + "correct|batch|review|review_correct|whoami|adr_save|test_case_save|test_sync|test_results|"
                     + "rule_propose|rules_ack|rule_drafts|rule_decide|rules_publish|get|issue|spec|task|criterion|"
                     + "history|search|issues|specs|tasks|criteria|attention|stats|projects|codes|adr|adrs|"
-                    + "verifications|verification|tests|rules)|artifact_(begin|chunk|finish|status|read)))$";
+                    + "verifications|verification|tests|rules)|artifact_(begin|chunk|finish|status|read|upload|download)))$";
     private static final String HOOK_JAR_MARKER = "ledger-client-hook.jar";
     private static final String ANTIGRAVITY_SECTION = "veridger-host-attestation";
     private static final String PRIOR_PG_SECTION = "pg-ledger-host-attestation";

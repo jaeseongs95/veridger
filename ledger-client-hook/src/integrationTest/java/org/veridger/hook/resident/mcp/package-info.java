@@ -2,6 +2,6 @@
 
 /** Tests of this package: a value is never null unless its type says {@code @Nullable}. */
 @NullMarked
-package org.veridger.client.net;
+package org.veridger.hook.resident.mcp;
 
 import org.jspecify.annotations.NullMarked;

@@ -28,8 +28,8 @@ PostgreSQL에는 장부와 추가 전용 이력이 저장되며, CLI가 스키�
 | `ledger-server-tool` | 서버 쪽 명령. 장부 데이터베이스에 하는 소유자의 작업, 설치, 호스트 업데이트, 첨부 관리와 주입 가능 호스트 명령 경계(`HostCommands` / `SystemHostCommands`) |
 | `ledger-cli` | 프로그램 `ledger-cli.jar`. 명령줄을 그 명령이 있는 쪽에 넘깁니다 |
 | `ledger-seed` | 새 설치의 시드 번들 읽기 코드. 클래스패스 리소스로 담은 텍스트 파일 두 개에서 기본 이슈 분류와 설치 기본값을 읽고 모든 줄을 검사합니다. 명령줄 모듈만 사용합니다 |
-| `ledger-hook-client` | 훅의 가벼운 클라이언트(`ledger-client-hook.jar`), 통신 형식, 상태 폴더, 주소 파일. 코드가 쓰는 JDK 모듈은 `java.base`뿐이고, jar에는 `ledger-files`와 JNA의 클래스도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르는 호출은 클라이언트와 `ledger-files`의 클래스만 불러오며 JNA 클래스는 불러오지 않습니다. 클라이언트 코드에서 JNA는 Windows에서 물려줄 핸들 목록을 명시해 상주 프로그램을 띄우는 격리 경계 안에만 있습니다(`ledger-files`의 JNA 경계는 그 모듈 행 참조). `kernel32`가 없는 호스트만 그 경계를 지원하지 않는 호스트로 보며, 그 밖의 네이티브 연결 실패는 오류입니다 |
-| `ledger-client-hook` | 훅의 상주 프로그램(`ledger-hook-resident.jar`, Spring Boot 애플리케이션)과 기능 탐지 기반 사용자 자동 시작 스케줄러 경계(`HookAutostart` / `SystemHookAutostart`) |
+| `ledger-hook-client` | 훅의 가벼운 클라이언트(`ledger-client-hook.jar`), 통신 형식, 상태 폴더와 그 파일, 클라이언트 쪽 프로그램이 접속하는 주소의 규칙. 코드가 쓰는 JDK 모듈은 `java.base`뿐이고, jar에는 `ledger-files`와 JNA의 클래스도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르는 호출은 클라이언트와 `ledger-files`의 클래스만 불러오며 JNA 클래스는 불러오지 않습니다. 클라이언트 코드에서 JNA는 Windows에서 물려줄 핸들 목록을 명시해 상주 프로그램을 띄우는 격리 경계 안에만 있습니다(`ledger-files`의 JNA 경계는 그 모듈 행 참조). `kernel32`가 없는 호스트만 그 경계를 지원하지 않는 호스트로 보며, 그 밖의 네이티브 연결 실패는 오류입니다 |
+| `ledger-client-hook` | 훅의 상주 프로그램(`ledger-hook-resident.jar`, Spring Boot 애플리케이션), PC의 에이전트가 보낸 요청을 서버에 전달하는 MCP 주소, 그 주소에서 `ledger-client-commands`의 전송 코드를 쓰는 파일 도구 두 개, 기능 탐지 기반 사용자 자동 시작 스케줄러 경계(`HookAutostart` / `SystemHookAutostart`) |
 | `ledger-test-adapter` | Veridger 테스트 매니페스트 v3와 결과 NDJSON 파일을 쓰는 파일 전용 JUnit 5 / JUnit Platform 테스트 클라이언트 어댑터(`ledger-test-adapter.jar`, Java 25, 런타임 의존성 없음) |
 | `ledger-system-test` | 시험 코드만 있는 모듈: 빌드한 jar를 그 컴퓨터의 PostgreSQL에 대해 실행하는, 패키지된 제품의 시스템 시험 |
 | `ledger-arch-checks` | 시험 코드만 있는 모듈: 모듈 간 아키텍처, 빌드 스크립트, SQL·트랜잭션 경계 및 의존성 규칙 검증 |

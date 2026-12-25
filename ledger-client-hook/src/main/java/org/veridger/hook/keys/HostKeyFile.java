@@ -44,7 +44,8 @@ record HostKeyFile(String server) {
     private static final String SERVER_PREFIX = "server=";
     private static final String PRIVATE_PREFIX = "private-key=";
     private static final String PUBLIC_PREFIX = "public-key=";
-    private static final String FILE_SUFFIX = ".key";
+    /** The end of the name of every key file. */
+    static final String FILE_SUFFIX = ".key";
     private static final int LINES = 3;
 
     /**
@@ -60,6 +61,15 @@ record HostKeyFile(String server) {
 
     private static boolean hasLineBreak(String text) {
         return text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0;
+    }
+
+    /**
+     * The key file of the server that the content names, whatever the rest of the content is.
+     *
+     * @throws HostKeyException {@link Reason#CORRUPT} or {@link Reason#SERVER_INVALID} if the content names none
+     */
+    static HostKeyFile named(byte[] content) {
+        return new HostKeyFile(value(decode(content).lines().findFirst().orElse(""), SERVER_PREFIX));
     }
 
     /** The name of the key file inside the folder. */
