@@ -379,4 +379,24 @@ class HookCallTimingTest {
             assertThat(rig.ticker.elapsedMillis()).isEqualTo(HookClient.START_COMMAND_DEADLINE_MILLIS);
         }
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10176")
+    @Test
+    @DisplayName("a command that a person runs waits for a start that takes longer than a host call may, and gets its answer")
+    void theCommandOfAPersonWaitsForASlowStart(@TempDir Path dir) throws IOException {
+        try (TimingRig rig = new TimingRig(dir)) {
+            rig.programs(TimingRig.readyAfter(9_500));
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+            int exit = new ClientCommand(rig.hook(), Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
+                    new String[] {"connect", "https://ledger.example.com/mcp"},
+                    new ByteArrayInputStream("the token".getBytes(StandardCharsets.UTF_8)),
+                    new PrintStream(out, true, StandardCharsets.UTF_8),
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+
+            assertThat(exit).isZero();
+            assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("the token");
+            assertThat(rig.starts).hasSize(1);
+        }
+    }
 }
