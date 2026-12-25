@@ -8,11 +8,11 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Isolated;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.logging.LogLevel;
 import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -35,12 +35,15 @@ import org.veridger.mcp.support.RawHttp.Reply;
 @McpServerTest
 @ExtendWith(OutputCaptureExtension.class)
 @Isolated("captures the output of the JVM")
+@RequiredArgsConstructor
 class SecretNeverShownTest {
 
     private static final String SECRET = McpTestSettings.TOKEN;
     private static final Header BEARER = Header.bearer(SECRET);
     /** What logs at DEBUG meanwhile, so that the lines that could show the secret are there to look at. */
     private static final List<String> LOGGED = List.of("org.springframework.security", "org.veridger.mcp");
+
+    private final LoggingSystem logging;
 
     private static void requireNoSecret(String what, Reply reply) {
         assertThat(reply.body()).as("body of %s", what).doesNotContain(SECRET);
@@ -58,8 +61,7 @@ class SecretNeverShownTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0659")
     @Test
     @DisplayName("SEC-008: the secret appears in no response body or header (health, Actuator paths, refusals, a bad frame, a failing route), in no log line and in no thread dump of the running server")
-    void sec008_theSecretIsNeverShown(RawHttp http, CapturedOutput output,
-            @Autowired LoggingSystem logging) {
+    void sec008_theSecretIsNeverShown(RawHttp http, CapturedOutput output) {
         LOGGED.forEach(logger -> logging.setLogLevel(logger, LogLevel.DEBUG));
         try {
             showNothing(http, output);

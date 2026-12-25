@@ -10,13 +10,13 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
@@ -41,6 +41,7 @@ import org.veridger.mcp.support.WriteCase;
 @VeridgerKind("INT")
 @McpServerTest
 @Execution(ExecutionMode.CONCURRENT)
+@RequiredArgsConstructor
 class EveryToolTest {
 
     private static final String ATTESTATION = "_hostAttestation";
@@ -49,6 +50,8 @@ class EveryToolTest {
     private static final List<String> BY_CAPABILITY = List.of("artifact_chunk", "artifact_download_chunk");
     /** The arguments of the 1.x contract; {@code author_id} is a filter of the history now and nowhere else an argument. */
     private static final List<String> REMOVED = List.of("author_id", "request_id", "batch_request_id");
+
+    private final KeyRing keys;
 
     /** A tool that takes the attestation of the host, with the arguments of a call that is right but for the attestation. */
     private record SignedTool(String tool, BiFunction<McpSession, Seed, Object> arguments) {
@@ -125,8 +128,7 @@ class EveryToolTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("signed")
     @DisplayName("every tool but those of a capability refuses a call without an attestation, with a blank one, with a plain author and with one signed for another tool")
-    void everyToolAsksForTheAttestationOfTheHost(SignedTool signed, McpSession session, SharedSeed shared,
-            @Autowired KeyRing keys) {
+    void everyToolAsksForTheAttestationOfTheHost(SignedTool signed, McpSession session, SharedSeed shared) {
         keys.enroll();
         Args call = signed.unsigned(session, shared.data());
         session.refusedUnsigned(signed.tool(), call, "HOST_ATTESTATION_REQUIRED");

@@ -7,9 +7,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.security.web.SecurityFilterChain;
@@ -39,6 +39,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@RequiredArgsConstructor
 class OAuthDisabledDefaultInstallTest {
 
     /**
@@ -60,8 +61,7 @@ class OAuthDisabledDefaultInstallTest {
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1036")
     @Test

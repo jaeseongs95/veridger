@@ -21,9 +21,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -62,6 +62,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@RequiredArgsConstructor
 class CiHttpApiTest {
 
     private static final String OIDC_ISSUER = "https://oidc.example.test";
@@ -69,35 +70,16 @@ class CiHttpApiTest {
 
     private final HttpClient http = HttpClient.newHttpClient();
 
-    @Autowired
-    private Environment environment;
-
-    @Autowired
-    private JsonMapper mapper;
-
-    @Autowired
-    private LedgerJson ledgerJson;
-
-    @Autowired
-    private ProjectAttributeService attrs;
-
-    @Autowired
-    private MilestoneService milestones;
-
-    @Autowired
-    private CiTokenService ciTokens;
-
-    @Autowired
-    private OidcTrustService trusts;
-
-    @Autowired
-    private CiOidcExchangeService exchanges;
-
-    @Autowired
-    private StubOidcKeys oidcKeys;
-
-    @Autowired
-    private Clock clock;
+    private final Environment environment;
+    private final JsonMapper mapper;
+    private final LedgerJson ledgerJson;
+    private final ProjectAttributeService attrs;
+    private final MilestoneService milestones;
+    private final CiTokenService ciTokens;
+    private final OidcTrustService trusts;
+    private final CiOidcExchangeService exchanges;
+    private final StubOidcKeys oidcKeys;
+    private final Clock clock;
 
     private URI url(String path) {
         return URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port") + path);

@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -28,7 +29,6 @@ import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.MessageSource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -40,9 +40,12 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@RequiredArgsConstructor
 class TransportTest {
 
     private static final Header BEARER = Header.bearer(McpTestSettings.TOKEN);
+
+    private final MessageSource messages;
 
     // ------------------------------------------------------------------------------------------------ MCC-014
 
@@ -232,8 +235,7 @@ class TransportTest {
     @MethodSource("languages")
     @DisplayName("MCC-021 (superseded: model-facing text is English only): an error call returns the English message "
             + "and the same token whatever Accept-Language says")
-    void anErrorIsEnglishWhateverTheLanguage(String language, RawHttp http, McpSession session,
-            @Autowired MessageSource messages) {
+    void anErrorIsEnglishWhateverTheLanguage(String language, RawHttp http, McpSession session) {
         String sessionId = http.openSession(BEARER);
         String english = messages.getMessage("error.HOST_ATTESTATION_REQUIRED", null, Locale.ENGLISH);
         String korean = messages.getMessage("error.HOST_ATTESTATION_REQUIRED", null, Locale.KOREAN);

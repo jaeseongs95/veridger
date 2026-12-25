@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,6 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
@@ -40,12 +40,15 @@ import tools.jackson.databind.JsonNode;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@RequiredArgsConstructor
 class AttachmentDownloadChunkTest {
 
     private static final String TOOL = "artifact_download_chunk";
     private static final int CHUNK = AttachmentProperties.CHUNK_BYTES;
     private static final int TAIL = 10;
     private static final int LENGTH = CHUNK + TAIL;
+
+    private final AttachmentDownloadTickets tickets;
 
     /** An uploaded file: its author, its attachment and its original bytes. */
     private record Stored(String author, String attachmentId, byte[] body) {
@@ -134,8 +137,7 @@ class AttachmentDownloadChunkTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0788")
     @Test
     @DisplayName("ATA-052 a signed ticket for an attachment the reader may not read, one that does not exist or a file that is not there is ARTIFACT_NOT_FOUND")
-    void aTicketForAnotherAttachmentIsRefused(McpSession session, Scenario scenario,
-            @Autowired AttachmentDownloadTickets tickets) {
+    void aTicketForAnotherAttachmentIsRefused(McpSession session, Scenario scenario) {
         Stored mine = upload(session, scenario, "dl-mine", 300);
         Stored theirs = upload(session, scenario, "dl-theirs", 200);
         String missing = UUID.randomUUID().toString();
