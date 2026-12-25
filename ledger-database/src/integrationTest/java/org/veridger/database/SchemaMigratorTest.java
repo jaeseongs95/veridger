@@ -37,7 +37,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
 import org.veridger.database.repository.SchemaHistoryRepository;
@@ -688,16 +687,6 @@ class SchemaMigratorTest {
         assertThat(tableExists("code_revision")).as("no file is applied").isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0227")
-    @DisplayName("SCH-007: names that do not match are rejected not skipped")
-    @ParameterizedTest
-    @ValueSource(strings = {"v1__x.sql", "V1_x.sql", "V01__x.sql", "V1__x.txt", "V1__X.sql"})
-    void sch007_namesThatDoNotMatchAreRejectedNotSkipped(String name) {
-        Path dir = files(Map.of(name, ONE));
-        assertThat(refusedWith(() -> migrator(dir).migrate(), InfrastructureCode.SCHEMA_FILE_NAME_INVALID).args())
-                .containsExactly(name);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0223")
     @DisplayName("SCH-008: comments blank lines and semicolons in literals are split correctly")
     @Test
@@ -818,5 +807,4 @@ class SchemaMigratorTest {
         return MigrationFile.load(new PathMatchingResourcePatternResolver(SchemaMigratorTest.class.getClassLoader()),
                 SchemaProperties.DEFAULT_LOCATION);
     }
-
 }

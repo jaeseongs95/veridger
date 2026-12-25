@@ -33,11 +33,7 @@ import tools.jackson.databind.PropertyNamingStrategies;
 /**
  * Turns the violations of Jakarta Validation into the domain's {@link ValidationException} (code VALIDATION_FAILED, the
  * wire name of the property as the path). It is the one place that does; the method validation of the services and
- * the batch both use it.
- *
- * <p>It is a plain class and not a bean on purpose: the method validation advice that uses it is created inside a
- * {@code BeanPostProcessor}, which Spring instantiates before any ordinary bean exists, so the processor makes this
- * class with {@code new} and no container can inject it there.
+ * the batch both use it. The one of a whole request is a bean of {@link LedgerValidationConfiguration}.
  */
 @RequiredArgsConstructor
 public final class ViolationTranslator {

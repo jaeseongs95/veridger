@@ -3,8 +3,9 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowable;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -21,15 +22,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
-import org.springframework.core.NestedExceptionUtils;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -106,11 +105,6 @@ class SchemaCatalogTest {
     private LedgerTestContext ctx;
     private JdbcClient jdbc;
 
-    /** A storage key that no other test of the shared test schema uses (32 hex characters; the column is unique). */
-    private static String uniqueKey() {
-        return java.util.UUID.randomUUID().toString().replace("-", "");
-    }
-
     @BeforeEach
     void setUp(LedgerTestContext context) {
         ctx = context;
@@ -136,16 +130,6 @@ class SchemaCatalogTest {
             }
             return names;
         });
-    }
-
-    /** SCH-032 (F10): the three columns whose natural names are reserved words of SQL:2003 are named without them. */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0474")
-    @DisplayName("SCH-032: no column is named with a word sql2003 reserves")
-    @Test
-    void sch032_noColumnIsNamedWithAWordSql2003Reserves() {
-        Set<String> names = columns().stream().map(Column::key).collect(java.util.stream.Collectors.toSet());
-        assertThat(names).contains("history.occurred_at", "owner_audit.occurred_at", "session_grant.grant_scope")
-                .doesNotContain("history.at", "owner_audit.at", "session_grant.scope");
     }
 
     private record Column(String table, String name, int type, boolean nullable, @Nullable String defaultValue) {
@@ -179,6 +163,29 @@ class SchemaCatalogTest {
                 .contains("source_ref", "owner_key", "project_id");
     }
 
+    /**
+     * The file has one line for each primary, unique and foreign key: a migration that adds, changes or drops one changes the file
+     * too, so no key goes by accident. That PostgreSQL refuses a row that breaks a key needs no test.
+     */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10140")
+    @DisplayName("the primary, unique and foreign keys of the tables are exactly the designed ones")
+    @Test
+    void theKeysAreExactlyTheDesignedOnes() throws IOException {
+        List<String> designed = new ClassPathResource("schema-keys.txt", SchemaCatalogTest.class)
+                .getContentAsString(StandardCharsets.UTF_8).lines().toList();
+
+        assertThat(jdbc.sql("""
+                SELECT t.relname || ' ' || c.conname || ' ' || pg_get_constraintdef(c.oid)
+                FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
+                WHERE c.contype IN ('p', 'u', 'f') AND t.relnamespace = CAST(current_schema() AS regnamespace)
+                UNION ALL
+                SELECT t.relname || ' ' || x.relname || ' UNIQUE INDEX ' || substring(pg_get_indexdef(i.indexrelid) FROM '\\(.*')
+                FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_class x ON x.oid = i.indexrelid
+                WHERE i.indisunique AND t.relnamespace = CAST(current_schema() AS regnamespace)
+                AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid AND c.contype IN ('p', 'u'))
+                """).query(String.class).list()).containsExactlyInAnyOrderElementsOf(designed);
+    }
+
     @RequiredArgsConstructor
     private enum SchemaObjectView {
         TRIGGERS("SELECT COUNT(*) FROM information_schema.triggers WHERE event_object_schema = :schema"),
@@ -186,6 +193,15 @@ class SchemaCatalogTest {
         SEQUENCES("SELECT COUNT(*) FROM information_schema.sequences WHERE sequence_schema = :schema");
 
         private final String countSql;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0464")
+    @DisplayName("ATA-015: where a stored file is and the key that encrypts it are columns of attachment_storage and of no other table of an attachment")
+    @Test
+    void ata015_theLocationAndTheKeyLiveInAttachmentStorage() {
+        assertThat(columns()).filteredOn(c -> Set.of("storage_key", "key_id").contains(c.name())
+                && c.table().startsWith("attachment")).extracting(Column::key)
+                .containsExactlyInAnyOrder("attachment_storage.storage_key", "attachment_storage.key_id");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9555")
@@ -197,13 +213,6 @@ class SchemaCatalogTest {
         assertThat(jdbc.sql(view.countSql).param("schema", schema).query(Integer.class).single()).isZero();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0462")
-    @DisplayName("REPO-002: no boolean columns")
-    @Test
-    void repo002_noBooleanColumns() {
-        assertThat(columns()).noneMatch(c -> c.type() == Types.BOOLEAN || c.type() == Types.BIT);
-    }
-
     /** The application checks the values that it writes: the constraints of the records and of the parameters of the repositories. */
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9556")
     @DisplayName("the schema has no CHECK")
@@ -212,22 +221,6 @@ class SchemaCatalogTest {
         assertThat(jdbc.sql("SELECT c.conname FROM pg_constraint c WHERE c.contype = 'c' "
                 + "AND c.connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())")
                 .query(String.class).list()).isEmpty();
-    }
-
-    /** The enum-valued columns of REPO-002 are text; their closed value sets come from the Java enums. */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0463")
-    @DisplayName("REPO-002: an enum column is text")
-    @ParameterizedTest
-    @CsvSource({"common_code.state", "deliverable.origin", "request_receipt.operation"})
-    void repo002_anEnumColumnIsText(String column) {
-        String table = column.substring(0, column.indexOf('.'));
-        String name = column.substring(column.indexOf('.') + 1);
-        assertThat(columns()).filteredOn(c -> Objects.equals(c.table(), table) && Objects.equals(c.name(), name)).singleElement()
-                .satisfies(c -> assertThat(c.type()).isEqualTo(Types.VARCHAR));
-    }
-
-    private static String sqlState(Throwable e) {
-        return ((SQLException) NestedExceptionUtils.getMostSpecificCause(e)).getSQLState();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0478")
@@ -277,42 +270,6 @@ class SchemaCatalogTest {
                         + rs.getString(3)).list()).containsExactly("character varying/128/NO");
         assertThat(columns().stream().filter(c -> table.equals(c.table())).map(Column::name))
                 .contains("operation_key").doesNotContain("request_id");
-    }
-
-    /** OPK-013: the primary key pk_request_receipt covers author_id and operation_key, in this order (a key per author). */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0468")
-    @Test
-    void opk013_theReceiptPrimaryKeyCoversAuthorAndOperationKey() {
-        assertThat(jdbc.sql("SELECT kcu.column_name FROM information_schema.table_constraints tc "
-                + "JOIN information_schema.key_column_usage kcu ON kcu.constraint_name = tc.constraint_name "
-                + "AND kcu.constraint_schema = tc.constraint_schema AND kcu.table_name = tc.table_name "
-                + "WHERE tc.table_schema = CURRENT_SCHEMA AND tc.table_name = 'request_receipt' "
-                + "AND tc.constraint_type = 'PRIMARY KEY' AND tc.constraint_name = 'pk_request_receipt' "
-                + "ORDER BY kcu.ordinal_position").query(String.class).list())
-                .containsExactly("author_id", "operation_key");
-    }
-
-    /** RUN-010, RUN-016: the key is (version, attempt). */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9557")
-    @DisplayName("SCH-012 / RUN-016: an attempt is recorded once")
-    @Test
-    void run016_anAttemptIsRecordedOnce() {
-        String insert = "INSERT INTO schema_history (version, attempt, script, digest, applied_at, outcome) VALUES "
-                + "(98, :attempt, 'V98__x.sql', :digest, TIMESTAMP '2026-11-05 10:00:00', :outcome)";
-        String digest = "a".repeat(64);
-        try {
-            jdbc.sql(insert).param("attempt", 1).param("digest", digest).param("outcome", "FAILED").update();
-            jdbc.sql(insert).param("attempt", 2).param("digest", digest).param("outcome", "SUCCEEDED").update();
-
-            assertThat(catchThrowable(() -> jdbc.sql(insert).param("attempt", 2).param("digest", digest)
-                    .param("outcome", "FAILED").update())).as("the same (version, attempt)")
-                    .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
-            assertThat(jdbc.sql("SELECT attempt FROM schema_history WHERE version = 98 ORDER BY attempt")
-                    .query(Integer.class).list()).containsExactly(1, 2);
-        } finally {
-            // the schema of the class is shared by its tests (SCH-012 counts the failed attempts of a migrated schema): leave it as found
-            jdbc.sql("DELETE FROM schema_history WHERE version = 98").update();
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0475")
@@ -372,156 +329,6 @@ class SchemaCatalogTest {
                 .as("the seed codes start at version 0").isEqualTo(1);
     }
 
-    /** SCH-037 (TX-03): V6 makes the key of a driver registration unique, so that a database refuses the second claim. */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0461")
-    @DisplayName("SCH-037: the key of a driver registration is unique")
-    @Test
-    void sch037_theKeyOfADriverRegistrationIsUnique() {
-        assertThat(columns()).filteredOn(c -> Objects.equals(c.table(), "driver_audit_key")).singleElement().satisfies(c -> {
-            assertThat(c.name()).isEqualTo("registration_key");
-            assertThat(c.type()).isEqualTo(Types.VARCHAR);
-            assertThat(c.nullable()).isFalse();
-        });
-        String key = java.util.UUID.randomUUID().toString().replace("-", "").repeat(2);
-        jdbc.sql("INSERT INTO driver_audit_key (registration_key) VALUES (:key)").param("key", key).update();
-
-        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> jdbc
-                .sql("INSERT INTO driver_audit_key (registration_key) VALUES (:key)").param("key", key).update());
-
-        assertThat(thrown).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
-        assertThat(sqlState(thrown)).startsWith("23");
-    }
-
-    /**
-     * SCH-038 (PSK-DB-01): V7 adds the passkey tables (the credential id is the key, a revocation and a code hash are unique, no
-     * column is a boolean or a BLOB).
-     */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0480")
-    @Test
-    @DisplayName("PSK-DB-01 (SCH-038): the passkey tables of V7 key a credential by its id, refuse a second revocation or code hash, and hold no BLOB, binary or boolean column")
-    void sch038_thePasskeyTables() {
-        String credential = "cred-" + java.util.UUID.randomUUID();
-        String insert = "INSERT INTO owner_passkey (credential_id, user_id, public_key, signature_count, uv_initialized, "
-                + "backup_eligible, backup_state, attestation_object, label, fingerprint, registered_by, registered_at) "
-                + "VALUES (:id, 'u', 'AAAA', 0, 1, 0, 0, 'BBBB', 'k', '0000-0000-0000-0000', 'cli:owner', "
-                + "TIMESTAMP '2026-11-15 10:00:00')";
-        jdbc.sql(insert).param("id", credential).update();
-
-        assertThat(sqlState(org.assertj.core.api.Assertions.catchThrowable(
-                () -> jdbc.sql(insert).param("id", credential).update()))).startsWith("23");
-        assertThat(columns()).filteredOn(c -> c.table().startsWith("owner_passkey"))
-                .noneMatch(c -> c.type() == Types.BLOB || c.type() == Types.BINARY || c.type() == Types.VARBINARY
-                        || c.type() == Types.LONGVARBINARY || c.type() == Types.BOOLEAN || c.type() == Types.BIT);
-        String revoke = "INSERT INTO owner_passkey_revocation (credential_id, revoked_by, revoked_at) VALUES (:id, "
-                + "'cli:owner', TIMESTAMP '2026-11-15 10:00:00')";
-        jdbc.sql(revoke).param("id", credential).update();
-        assertThat(sqlState(org.assertj.core.api.Assertions.catchThrowable(
-                () -> jdbc.sql(revoke).param("id", credential).update()))).startsWith("23");
-
-        String hash = java.util.UUID.randomUUID().toString().replace("-", "").repeat(2);
-        String code = "INSERT INTO owner_passkey_code (code_hash, issued_by, issued_at, expires_at) VALUES (:hash, "
-                + "'cli:owner', TIMESTAMP '2026-11-15 10:00:00', TIMESTAMP '2026-11-15 10:15:00')";
-        jdbc.sql(code).param("hash", hash).update();
-        assertThat(sqlState(org.assertj.core.api.Assertions.catchThrowable(
-                () -> jdbc.sql(code).param("hash", hash).update()))).startsWith("23");
-    }
-
-    /**
-     * ATA-015 (design 5): V8 holds the metadata of the attachments and not their content: no column of a BLOB, BYTEA, CLOB or
-     * long text type, no foreign key on the two tables or on history.attachment_id, the key of an operation is unique per owner,
-     * the state is checked, and the attachment column of history is a nullable VARCHAR.
-     */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0464")
-    @DisplayName("ATA-015: the attachment tables hold metadata only")
-    @Test
-    void ata015_theAttachmentTablesHoldMetadataOnly() {
-        List<Column> own = columns().stream().filter(c -> Objects.equals(c.table(), "upload_staging")
-                || Objects.equals(c.table(), "attachment") || Objects.equals(c.table(), "attachment_file")
-                || Objects.equals(c.table(), "attachment_storage")).toList();
-        assertThat(own.stream().map(Column::key)).contains("upload_staging.attachment_id", "upload_staging.seq",
-                "upload_staging.owner", "upload_staging.operation_key", "upload_staging.declared_sha256",
-                "upload_staging.stored_bytes", "upload_staging.next_sequence", "upload_staging.last_chunk_sha256",
-                "upload_staging.storage_key", "upload_staging.key_id", "upload_staging.state",
-                "attachment.id", "attachment.created_by", "attachment.created_at",
-                "attachment_file.attachment_id", "attachment_file.seq", "attachment_file.file_name",
-                "attachment_file.media_type", "attachment_file.size_bytes", "attachment_file.content_sha256",
-                "attachment_storage.attachment_id", "attachment_storage.seq", "attachment_storage.rev",
-                "attachment_storage.storage_key", "attachment_storage.key_id", "attachment_storage.created_at");
-        assertThat(own.stream().map(Column::key)).as("the key of a file is (attachment_id, seq): no id column")
-                .doesNotContain("attachment_file.id", "attachment_storage.id");
-        // primary keys: attachment_file (attachment_id, seq) and attachment_storage (attachment_id, seq, rev)
-        assertThat(primaryKeyColumns("attachment_file")).containsExactly("1:attachment_id", "2:seq");
-        assertThat(primaryKeyColumns("attachment_storage")).containsExactly("1:attachment_id", "2:seq", "3:rev");
-        assertThat(own.stream().map(Column::key)).as("the location and the key live in attachment_storage")
-                .doesNotContain("attachment.storage_key", "attachment.key_id",
-                        "attachment_file.storage_key", "attachment_file.key_id");
-        assertThat(own).as("no body column of any kind")
-                .noneMatch(c -> c.type() == Types.BLOB || c.type() == Types.CLOB || c.type() == Types.BINARY
-                        || c.type() == Types.VARBINARY || c.type() == Types.LONGVARBINARY || c.type() == Types.LONGVARCHAR
-                        || c.type() == Types.BOOLEAN || c.type() == Types.BIT || c.type() == Types.OTHER);
-        assertThat(columns()).filteredOn(c -> Objects.equals(c.key(), "history.attachment_id")).singleElement()
-                .satisfies(c -> {
-                    assertThat(c.type()).isEqualTo(Types.VARCHAR);
-                    assertThat(c.nullable()).isTrue();
-                });
-        // no foreign key: none of the four tables nor history.attachment_id has one
-        long foreignKeys = withConnection(c -> {
-            long count = 0;
-            for (String table : List.of("upload_staging", "attachment", "attachment_file", "attachment_storage")) {
-                try (ResultSet rs = c.getMetaData().getImportedKeys(c.getCatalog(), c.getSchema(), table)) {
-                    while (rs.next()) {
-                        count++;
-                    }
-                }
-                try (ResultSet rs = c.getMetaData().getExportedKeys(c.getCatalog(), c.getSchema(), table)) {
-                    while (rs.next()) {
-                        count++;
-                    }
-                }
-            }
-            try (ResultSet rs = c.getMetaData().getImportedKeys(c.getCatalog(), c.getSchema(), "history")) {
-                while (rs.next()) {
-                    if (Objects.equals(rs.getString("FKCOLUMN_NAME").toLowerCase(Locale.ROOT), "attachment_id")) {
-                        count++;
-                    }
-                }
-            }
-            return count;
-        });
-        assertThat(foreignKeys).isZero();
-        // (owner, operation_key, seq) is unique and state is checked
-        String insert = "INSERT INTO upload_staging (id, attachment_id, seq, owner, operation_key, file_name, media_type, "
-                + "declared_size, declared_sha256, received_bytes, stored_bytes, next_sequence, storage_key, key_id, state, "
-                + "expires_at, created_at, updated_at) VALUES (:id, :att, 0, 'claude:a', 'op-1', 'f.txt', 'text/plain', 1, "
-                + ":sha, 0, 0, 0, :sk, 'k1', :state, TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 10:00:00', "
-                + "TIMESTAMP '2026-11-05 10:00:00')";
-        String sha = "a".repeat(64);
-        try {
-            jdbc.sql(insert).param("id", "11111111-1111-1111-1111-111111111111")
-                    .param("att", "aaaaaaaa-1111-1111-1111-111111111111").param("sha", sha)
-                    .param("sk", uniqueKey()).param("state", "STAGING").update();
-            Throwable sameOperation = catchThrowable(() -> jdbc.sql(insert)
-                    .param("id", "22222222-2222-2222-2222-222222222222")
-                    .param("att", "bbbbbbbb-2222-2222-2222-222222222222")
-                    .param("sha", sha).param("sk", uniqueKey()).param("state", "STAGING").update());
-            assertThat(sameOperation).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
-        } finally {
-            jdbc.sql("DELETE FROM upload_staging WHERE id = '11111111-1111-1111-1111-111111111111'").update();
-        }
-    }
-
-    private List<String> primaryKeyColumns(String table) {
-        return withConnection(c -> {
-            List<String> columns = new ArrayList<>();
-            try (ResultSet rs = c.getMetaData().getPrimaryKeys(c.getCatalog(), c.getSchema(), table)) {
-                while (rs.next()) {
-                    columns.add(rs.getInt("KEY_SEQ") + ":" + rs.getString("COLUMN_NAME").toLowerCase(Locale.ROOT));
-                }
-            }
-            return columns.stream().sorted().toList();
-        });
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0473")
     @DisplayName("SCH-017: counters and revision row")
     @Test
@@ -548,24 +355,6 @@ class SchemaCatalogTest {
         // ANSI-014 (catalog): no column of any type has a time default
         assertThat(columns()).noneMatch(c -> c.defaultValue() != null
                 && TIME_DEFAULT.matcher(c.defaultValue().toUpperCase(Locale.ROOT)).find());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0471")
-    @Test
-    void specParentCompositeFkRefusesCrossProjectParent() {
-        Seed seed = new Seed(ctx);
-        Project p1 = seed.project();
-        Project p2 = seed.project();
-        String insert = "INSERT INTO spec (id, id_key, project_id, parent_id, title, status, version, created_at, "
-                + "updated_at, created_by) VALUES (:id, :key, :project, :parent, 't', 'DRAFT', 1, "
-                + "TIMESTAMP '2026-11-19 10:00:00', TIMESTAMP '2026-11-19 10:00:00', 'claude:a')";
-        jdbc.sql(insert).param("id", "SP-P1-ROOT").param("key", "SP-P1-ROOT")
-                .param("project", p1.id().value()).param("parent", null).update();
-        Throwable crossProject = catchThrowable(() -> jdbc.sql(insert)
-                .param("id", "SP-P2-CHILD").param("key", "SP-P2-CHILD")
-                .param("project", p2.id().value()).param("parent", "SP-P1-ROOT").update());
-        assertThat(crossProject).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(sqlState(crossProject)).startsWith("23");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0460")

@@ -70,6 +70,7 @@ class GrantPresetTest {
         assertThat(GrantPreset.normalizeNameKey("구현\u3000에이전트")).isEqualTo("구현 에이전트");
         assertThat(GrantPreset.normalizeNameKey("\u00A0구현\u00A0\u3000에이전트\u3000")).isEqualTo("구현 에이전트");
         assertThat(GrantPreset.normalizeNameKey("\u00A0\u3000")).isEmpty();
+        assertThat(GrantPreset.normalizeNameKey("admin" + Character.toString(0x3164))).as("a Hangul filler").isEqualTo("admin");
         // Unicode NFD decomposes to the same normalized key as NFC
         String hangulNfd = Normalizer.normalize("구현 에이전트", Normalizer.Form.NFD);
         assertThat(hangulNfd).isNotEqualTo("구현 에이전트");

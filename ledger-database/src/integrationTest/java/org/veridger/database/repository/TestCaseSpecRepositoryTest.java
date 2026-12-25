@@ -3,7 +3,6 @@
 package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import java.time.Instant;
 import java.util.List;
@@ -11,7 +10,6 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -87,18 +85,5 @@ class TestCaseSpecRepositoryTest {
         assertThat(links.casesOfSpec(login)).isEmpty();
         assertThat(links.casesOfSpec(logout)).containsExactly(link(0, logout));
         assertThat(ctx.tx(() -> links.unlinkSpec(login))).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9981")
-    @Test
-    @DisplayName("a link to a case of another project or to an unknown specification is refused by the database")
-    void aLinkToNothingIsRefused() {
-        String other = new Seed(ctx).project().id().value();
-
-        assertThatExceptionOfType(DataIntegrityViolationException.class)
-                .isThrownBy(() -> links.link(new Link(other, cases.getFirst(), login, "claude:a", T0)))
-                .withMessageContaining("fk_tcsp_case");
-        assertThatExceptionOfType(DataIntegrityViolationException.class)
-                .isThrownBy(() -> links.link(link(0, "none"))).withMessageContaining("fk_tcsp_spec");
     }
 }

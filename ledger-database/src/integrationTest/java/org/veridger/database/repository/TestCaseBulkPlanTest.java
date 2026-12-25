@@ -33,12 +33,12 @@ import org.veridger.domain.value.Sha256;
 @ExtendWith(LedgerDatabaseExtension.class)
 class TestCaseBulkPlanTest {
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
-    /** The largest number of cases of one sync (the limit of a file of cases). */
-    private static final int CASES = 100_000;
+    /** The cases of a large first sync: a read of the project for each chunk of 500 would read them twenty times. */
+    private static final int CASES = 10_000;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9961")
     @Test
-    @DisplayName("TCM-BULK-01: after the first sync of 100,000 cases, each chunk of the read of the enabled cases of the milestone in the same transaction reads its own rows and not the project's")
+    @DisplayName("TCM-BULK-01: after the first sync of 10,000 cases, each chunk of the read of the enabled cases of the milestone in the same transaction reads its own rows and not the project's")
     void theReadAfterALargeFirstSyncReadsOnlyItsOwnRows() {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             readAfterALargeFirstSync(ctx);

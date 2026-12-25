@@ -66,15 +66,6 @@ class ReceiptAndJsonTest {
                 LedgerTestContext.START);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0138")
-    @DisplayName("REPO-017: a second insert of the same operation key is a duplicate key")
-    @Test
-    void repo017_aSecondInsertOfTheSameOperationKeyIsADuplicateKey() {
-        OperationKey id = new OperationKey(UUID.randomUUID().toString());
-        ctx.tx(() -> receipts.insert(reserve(id)));
-        assertThatThrownBy(() -> ctx.tx(() -> receipts.insert(reserve(id)))).isInstanceOf(DuplicateKeyException.class);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0141")
     @DisplayName("REPO-041: a receipt round trips and the response is filled in once")
     @Test

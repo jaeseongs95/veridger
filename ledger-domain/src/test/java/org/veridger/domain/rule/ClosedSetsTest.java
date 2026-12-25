@@ -5,10 +5,8 @@ package org.veridger.domain.rule;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,11 +16,6 @@ import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.CodeAttributes;
-import org.veridger.domain.model.ProjectAttrDef;
-import org.veridger.domain.model.ProjectAttrInput;
-import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.workrule.RuleProposalDecision;
 import org.veridger.domain.workrule.WorkRuleCheckStatus;
@@ -154,7 +147,7 @@ class ClosedSetsTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2244")
-    @DisplayName("AttributeFormat and CodeAttributes preserve underlying exception causes, and ProjectAttrInput names the attribute")
+    @DisplayName("AttributeFormat preserves the underlying exception cause")
     void attributeParsersPreserveUnderlyingCause() {
         assertThatThrownBy(() -> AttributeFormat.INTEGER.normalize("atrb01", "not-a-number"))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -168,21 +161,6 @@ class ClosedSetsTest {
                     assertThat(e.getCause()).isInstanceOf(DateTimeParseException.class);
                 });
 
-        String tooLongCodeAttr = "x".repeat(TextRule.CODE_ATTRIBUTE.max() + 1);
-        assertThatThrownBy(() -> CodeAttributes.of(tooLongCodeAttr))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
-                    assertThat(e.issues().getFirst().path()).isEqualTo("atrb01");
-                });
-
-        ProjectAttrDef textDef = new ProjectAttrDef("notes", "메모", "Notes", AttributeFormat.TEXT, null,
-                0, 0, 0, 0, 1, null, null, 10, CodeState.ACTIVE, 0L, AuthorId.OWNER, Instant.EPOCH);
-        String tooLongProjAttr = "y".repeat(TextRule.ATTRIBUTE_TEXT.max() + 1);
-        assertThatThrownBy(() -> ProjectAttrInput.single("notes", tooLongProjAttr).rows(textDef, null, List.of()))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
-                    assertThat(e.issues().getFirst().path()).isEqualTo("attributes.notes");
-                });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5901")

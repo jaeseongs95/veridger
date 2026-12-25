@@ -88,8 +88,8 @@ public class CiTokenRepository {
     }
 
     public boolean revoke(String id, Instant revokedAt, String revokedBy) {
-        // the end is never before the beginning: the clock may have been set back in between
-        return jdbc.sql("UPDATE test_ci_token SET revoked_at = CASE WHEN created_at > :at THEN created_at ELSE :at END, revoked_by = :by "
+        return jdbc.sql("UPDATE test_ci_token SET " + EndTime.set("revoked_at", "created_at", "at")
+                + ", revoked_by = :by "
                 + "WHERE id = :id AND revoked_at IS NULL")
                 .param("at", UtcTime.toDb(revokedAt))
                 .param("by", revokedBy)

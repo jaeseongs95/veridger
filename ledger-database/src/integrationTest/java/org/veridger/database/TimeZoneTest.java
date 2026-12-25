@@ -199,7 +199,7 @@ class TimeZoneTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9826")
     @DisplayName("SVC-TZ-01 / REPO-030: a session that is not utc stops the application with SESSION_ZONE_NOT_UTC and no connection string, and utc starts it")
     @Test
-    void svcTz01_aSessionThatIsNotUtcStopsTheApplicationAndUtcStartsIt() {
+    void svcTz01_aSessionThatIsNotUtcStopsTheApplicationAndUtcStartsIt(LedgerTestContext utc) {
         try (LedgerTestContext seoul = LedgerTestContext.createOnCopy("Asia/Seoul")) {
             UtcSessionCheck check = org.veridger.testing.database.TestSchemaServices.utcCheck(seoul.pool(),
                     Clock.systemUTC());
@@ -211,10 +211,8 @@ class TimeZoneTest {
             assertThatThrownBy(() -> startWithGuard(seoul)).isInstanceOf(BeanCreationException.class)
                     .hasStackTraceContaining("SESSION_ZONE_NOT_UTC");
         }
-        try (LedgerTestContext utc = LedgerTestContext.create("UTC")) {
-            org.veridger.testing.database.TestSchemaServices.utcCheck(utc.pool(), Clock.systemUTC()).verify();
-            startWithGuard(utc).close();
-        }
+        org.veridger.testing.database.TestSchemaServices.utcCheck(utc.pool(), Clock.systemUTC()).verify();
+        startWithGuard(utc).close();
         UtcSessionCheck.verifyJvmZone();
     }
 

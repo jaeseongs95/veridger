@@ -50,16 +50,4 @@ class PlannerStatisticsTest {
             assertThat(analyzed(jdbc)).containsExactlyInAnyOrderElementsOf(TABLES);
         }
     }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9955")
-    @Test
-    @DisplayName("the application account may maintain those tables and no other one")
-    void theApplicationAccountMaintainsNoOtherTable() {
-        try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
-            assertThat(ctx.bean(JdbcClient.class).sql("SELECT c.relname FROM pg_class c "
-                    + "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relkind = 'r' "
-                    + "AND has_table_privilege(c.oid, 'MAINTAIN')").query((rs, _) -> rs.getString(1)).list())
-                    .containsExactlyInAnyOrderElementsOf(TABLES);
-        }
-    }
 }

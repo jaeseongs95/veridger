@@ -9,6 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
 import lombok.AccessLevel;
@@ -59,6 +61,14 @@ public final class SchemaFiles {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** The statements of the shipped schema file with the name ending {@code name} that hold {@code part}. */
+    public static List<String> statements(String name, String part) {
+        return MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION).stream()
+                .filter(file -> file.fileName().endsWith(name))
+                .flatMap(file -> Arrays.stream(file.text().replaceAll("--[^\\n]*", "").split(";")))
+                .filter(statement -> statement.contains(part)).toList();
     }
 
     /** A migrator of {@code schema} over the schema files at {@code location}, on a clock fixed at {@code at}. */

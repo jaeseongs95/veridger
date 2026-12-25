@@ -127,25 +127,6 @@ class AttachmentRepositoryTest {
         assertThat(storages.replacedAt(second.storageKey())).isEmpty();
     }
 
-    /** ATA-033: two rekeys that read the same current copy insert the same (attachment_id, seq, rev); the second fails. */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0208")
-    @Test
-    void ata033_theSecondRekeyOfTheSameFileEndsWithThePrimaryKeyViolation(LedgerTestContext ctx) {
-        AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);
-        String attachmentId = "bbbbbbbb-0000-0000-0000-000000000003";
-        ctx.txVoid(() -> {
-            storages.insert(new AttachmentStorage(attachmentId, 0, 0, StorageKey.of("7".repeat(32)), "key-a", T0));
-            storages.insert(new AttachmentStorage(attachmentId, 0, 1, StorageKey.of("8".repeat(32)), "key-b",
-                    T0.plusSeconds(1)));
-        });
-        AttachmentStorage loser = new AttachmentStorage(attachmentId, 0, 1, StorageKey.of("9".repeat(32)), "key-c",
-                T0.plusSeconds(2));
-        assertThatThrownBy(() -> ctx.txVoid(() -> storages.insert(loser)))
-                .isInstanceOf(DuplicateKeyException.class);
-        assertThat(storages.current(attachmentId, 0)).hasValueSatisfying(
-                current -> assertThat(current.storageKey()).isEqualTo(StorageKey.of("8".repeat(32))));
-    }
-
     /** (V27): the counters of the quota gate are changed by delta, replaced as a whole and refused below zero. */
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9527")
     @Test

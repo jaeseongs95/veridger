@@ -90,18 +90,6 @@ class CiTokenRepositoryTest {
         assertThat(ctx.tx(() -> tokens.touchLastUsed(stored.id(), T0.plusSeconds(10)))).as("an ended token is not used").isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9844")
-    @Test
-    @DisplayName("a token that is revoked after the clock was set back is revoked, at the time it was made")
-    void aTokenIsRevokedAlthoughTheClockWentBack() {
-        CiToken stored = token(project.id().value(), null, "set back", T0);
-        insert(stored);
-
-        assertThat(ctx.tx(() -> tokens.revoke(stored.id(), T0.minusSeconds(1), "token:owner"))).isTrue();
-
-        assertThat(tokens.findById(stored.id()).orElseThrow().revokedAt()).isEqualTo(T0);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7426")
     @Test
     @DisplayName("the tokens of a project are listed newest first, a tie by id; the tokens of another project are not among them")

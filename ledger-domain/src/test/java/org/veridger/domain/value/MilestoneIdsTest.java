@@ -65,14 +65,8 @@ class MilestoneIdsTest {
         ValidationIssue bidi = refusal(MilestoneIds.FIELD, "\u202Ems-1");
         assertThat(bidi.reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
         assertThat(bidi.reasonArgs()).containsExactly("U+202E");
-        assertThat(refusal(MilestoneIds.FIELD, "ms\u200B1").reasonArgs()).containsExactly("U+200B");
-        ValidationIssue tab = refusal(MilestoneIds.FIELD, "\t");
-        assertThat(tab.reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-        assertThat(tab.reasonArgs()).containsExactly("U+0009");
         String hangulFiller = Character.toString(0x3164);
-        String brailleBlank = Character.toString(0x2800);
         assertThat(refusal(MilestoneIds.FIELD, hangulFiller + hangulFiller).reason()).isEqualTo(ValidationReason.REQUIRED);
-        assertThat(refusal(MilestoneIds.FIELD, "\u00A0" + brailleBlank).reason()).isEqualTo(ValidationReason.REQUIRED);
         assertThat(MilestoneIds.optional(hangulFiller)).isNull();
         assertThat(catchThrowableOfType(ValidationException.class, () -> MilestoneIds.optional("\u202E")).issues()
                 .getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);

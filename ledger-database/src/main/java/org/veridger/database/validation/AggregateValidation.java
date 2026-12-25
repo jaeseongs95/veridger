@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 public class AggregateValidation implements BeforeConvertCallback<Object> {
 
     private final ObjectProvider<Validator> validator;
-    private final ViolationTranslator translator = new ViolationTranslator();
+    private final ViolationTranslator translator;
 
     @Override
     public Object onBeforeConvert(Object aggregate) {

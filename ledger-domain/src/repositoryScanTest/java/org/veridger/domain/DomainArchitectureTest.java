@@ -2,7 +2,12 @@
 
 package org.veridger.domain;
 
+import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.type;
+import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nameMatching;
+import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,6 +31,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.archfixture.BadCode;
 import org.veridger.archfixture.Side;
 import org.veridger.archfixture.SwitchOverEnum;
+import org.veridger.domain.value.JsonDocument;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
@@ -110,6 +117,17 @@ class DomainArchitectureTest {
     void arc022_dom035_aggregatesAreRecordsWithoutBooleansOrLocalTime() {
         ArchitectureRules.modelTypesAreRecordsEnumsOrInterfaces().check(MAIN);
         ArchitectureRules.aggregatesHaveNoBooleanNorLocalTime().check(MAIN);
+    }
+
+    @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7884")
+    @DisplayName("what is blank, what is trimmed and which characters are refused is decided by VisibleText alone: no other class has a rule of its own")
+    void theTextRuleIsInOnePlace() {
+        // the text of a JSON document is a machine format: the parser reads its white space
+        noClasses().that().doNotBelongToAnyOf(VisibleText.class, JsonDocument.class)
+                .should().callMethodWhere(target(owner(type(String.class))).and(target(nameMatching("strip\\w*|trim|isBlank"))))
+                .orShould().callMethodWhere(target(owner(type(Character.class))).and(target(nameMatching("getType|isWhitespace|isSpaceChar|isISOControl"))))
+                .check(MAIN);
     }
 
     @DisplayName("ARC-032: no vendor names")

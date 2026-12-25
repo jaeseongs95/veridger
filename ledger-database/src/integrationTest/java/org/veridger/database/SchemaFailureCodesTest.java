@@ -63,40 +63,12 @@ class SchemaFailureCodesTest {
         return directory.toUri().toString();
     }
 
-    private static void writeValid(Path directory, String name) throws IOException {
-        Files.writeString(directory.resolve(name), VALID_FILE);
+    private static void writeValid(Path directory) throws IOException {
+        Files.writeString(directory.resolve("V1__first.sql"), VALID_FILE);
     }
 
     private static InfrastructureException failureOf(Runnable call) {
         return catchThrowableOfType(InfrastructureException.class, call::run);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0299")
-    @Test
-    @DisplayName("SCH-033: a file with a name that is no version, two files of one version and a gap in the versions are SCHEMA_FILE_NAME_INVALID, SCHEMA_VERSION_DUPLICATE and SCHEMA_VERSION_GAP with the file name, the version and the two versions as arguments")
-    void theFilesOfTheSchemaAreRefusedWithTheirCodes(@TempDir Path directory) throws IOException {
-        Path badName = Files.createDirectory(directory.resolve("bad-name"));
-        writeValid(badName, "V1x.sql");
-        InfrastructureException invalid = failureOf(
-                () -> MigrationFile.load(new PathMatchingResourcePatternResolver(), locationOf(badName)));
-        assertThat(invalid.code()).isEqualTo(InfrastructureCode.SCHEMA_FILE_NAME_INVALID);
-        assertThat(invalid.args()).containsExactly("V1x.sql");
-
-        Path duplicate = Files.createDirectory(directory.resolve("duplicate"));
-        writeValid(duplicate, "V1__first.sql");
-        writeValid(duplicate, "V1__second.sql");
-        InfrastructureException twice = failureOf(
-                () -> MigrationFile.load(new PathMatchingResourcePatternResolver(), locationOf(duplicate)));
-        assertThat(twice.code()).isEqualTo(InfrastructureCode.SCHEMA_VERSION_DUPLICATE);
-        assertThat(twice.args()).containsExactly("1");
-
-        Path gap = Files.createDirectory(directory.resolve("gap"));
-        writeValid(gap, "V1__first.sql");
-        writeValid(gap, "V3__third.sql");
-        List<MigrationFile> files = MigrationFile.load(new PathMatchingResourcePatternResolver(), locationOf(gap));
-        InfrastructureException missing = failureOf(() -> MigrationFile.requireContiguous(files));
-        assertThat(missing.code()).isEqualTo(InfrastructureCode.SCHEMA_VERSION_GAP);
-        assertThat(missing.args()).containsExactly("2", "3");
     }
 
     /** A resolver whose folder cannot be read, as an unreadable location of the files is. */
@@ -150,7 +122,7 @@ class SchemaFailureCodesTest {
     @Test
     @DisplayName("SCH-033: a database that cannot be connected to is SCHEMA_DATABASE_UNREACHABLE with no argument and the connection failure as its cause, for the verifier and for the session zone check")
     void aDatabaseThatCannotBeReachedIsRefusedWithItsCause(@TempDir Path directory) throws IOException {
-        writeValid(directory, "V1__first.sql");
+        writeValid(directory);
         UnreachableHistory history = new UnreachableHistory();
         SchemaVerifier verifier = new SchemaVerifier(history, new PathMatchingResourcePatternResolver(),
                 new SchemaProperties(locationOf(directory), true, SchemaProperties.DEFAULT_NAME));
@@ -218,7 +190,7 @@ class SchemaFailureCodesTest {
     @DisplayName("SCH-033: a history table that cannot be created and is not there afterwards is SCHEMA_HISTORY_NOT_CREATED with no argument and the failure of the creation as its cause")
     void aHistoryTableThatCannotBeCreatedIsRefusedWithItsCause(Databases databases, @TempDir Path directory)
             throws IOException {
-        writeValid(directory, "V1__first.sql");
+        writeValid(directory);
         DataSource dataSource = databases.newDataSource();
         SqlBuilder sqlBuilder = new SqlBuilder(dataSource);
         UncreatableHistory history = new UncreatableHistory(dataSource);

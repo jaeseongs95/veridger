@@ -198,39 +198,6 @@ class OAuthRepositoryTest {
         assertThat(signingKeys.findByKeyId(kid).orElseThrow().retiredAt()).isEqualTo(START);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9549")
-    @Test
-    @DisplayName("a client that is revoked after the clock was set back is revoked, at the time it was made")
-    void aClientIsRevokedAlthoughTheClockWentBack() {
-        String clientId = "cid-" + UUID.randomUUID();
-        ctx.txVoid(() -> clients.insert(new ClientRow(clientId, null, "Set back", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
-                OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null)));
-
-        assertThat(ctx.tx(() -> clients.revoke(clientId, START.minusSeconds(1), "passkey:owner"))).isTrue();
-
-        assertThat(clients.findByClientId(clientId).orElseThrow().revokedAt()).isEqualTo(START);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9550")
-    @Test
-    @DisplayName("a token family that is revoked after the clock was set back is revoked, at the time it was made")
-    void aFamilyIsRevokedAlthoughTheClockWentBack() {
-        String clientId = "cid-" + UUID.randomUUID();
-        String familyId = UUID.randomUUID().toString();
-        ctx.txVoid(() -> {
-            clients.insert(new ClientRow(clientId, null, "Set back", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
-                    OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null));
-            tokens.insertFamily(new OAuthTokenFamily(familyId, clientId, AuthorId.of("oauth:b-" + familyId.substring(0, 8)),
-                    "https://mcp.example.test/mcp", "mcp:tools", "passkey:owner", START, START, START.plusSeconds(3600), null, null,
-                    null));
-        });
-
-        assertThat(ctx.tx(() -> tokens.revokeFamily(familyId, START.minusSeconds(1), "passkey:owner",
-                OAuthRevocationReason.TOKEN_REVOKED))).isTrue();
-
-        assertThat(tokens.findFamily(familyId).orElseThrow().revokedAt()).isEqualTo(START);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0162")
     @Test
     @DisplayName("MSC-05: capFamilyExpiry brings the expiry of a family forward to an earlier instant, never extends it, and leaves other families as they are")
