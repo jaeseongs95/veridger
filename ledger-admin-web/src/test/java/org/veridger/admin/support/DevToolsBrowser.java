@@ -128,7 +128,8 @@ public final class DevToolsBrowser implements AutoCloseable {
         Files.createDirectories(profile);
         List<String> command = new ArrayList<>(List.of(HeadlessBrowser.executable(), "--headless=new", "--disable-gpu",
                 "--force-device-scale-factor=1", "--force-color-profile=srgb", "--lang=" + locale,
-                "--disable-backgrounding-occluded-windows",
+                // Windows gives the process of a page that is not in view the lowest priority: on a busy machine it does not get to end
+                "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
                 "--window-size=" + width + "," + height, "--remote-debugging-address=127.0.0.1",
                 "--remote-debugging-port=0", "--user-data-dir=" + profile));
