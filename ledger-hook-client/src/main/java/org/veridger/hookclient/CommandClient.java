@@ -54,6 +54,17 @@ public final class CommandClient {
             "MISE_DATA_DIR", "MISE_CONFIG_DIR", "MISE_NODE_VERSION", "MISE_PYTHON_VERSION", "NODENV_ROOT", "NODENV_VERSION",
             "UV_PYTHON");
 
+    /**
+     * The system properties that a command uses besides the settings of the product, the one list of them: the certificates and the
+     * proxy of the connections that Java makes for the process.
+     */
+    static final List<String> PROPERTIES = List.of(
+            "javax.net.ssl.trustStore", "javax.net.ssl.trustStoreType", "javax.net.ssl.trustStoreProvider",
+            "javax.net.ssl.trustStorePassword", "javax.net.ssl.keyStore", "javax.net.ssl.keyStoreType",
+            "javax.net.ssl.keyStoreProvider", "javax.net.ssl.keyStorePassword",
+            "https.proxyHost", "https.proxyPort", "http.proxyHost", "http.proxyPort", "proxyHost", "proxyPort", "http.nonProxyHosts",
+            "java.net.useSystemProxies");
+
     private static final int EXIT_FAILED = 1;
 
     private final ClientEnvironment environment;

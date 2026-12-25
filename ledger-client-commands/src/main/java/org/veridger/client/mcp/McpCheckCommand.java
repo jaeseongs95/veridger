@@ -29,6 +29,7 @@ import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
@@ -80,6 +81,7 @@ public class McpCheckCommand implements Command {
     private final McpJsonMapper json;
     private final OAuthAccessTokenProvider tokens;
     private final SavedConnection connection;
+    private final HttpConnections connections;
 
     /** The {@code JsonMapper} bean of Spring Boot, as the MCP client of this command writes its JSON with it. */
     @Bean
@@ -208,6 +210,7 @@ public class McpCheckCommand implements Command {
                 .endpoint(path(uri))
                 .jsonMapper(json)
                 .connectTimeout(timeout)
+                .customizeClient(connections::applyTo)
                 .addHttpRequestCustomizer((request, _, _, _, _) ->
                         request.header("Authorization", "Bearer " + token))
                 .build();

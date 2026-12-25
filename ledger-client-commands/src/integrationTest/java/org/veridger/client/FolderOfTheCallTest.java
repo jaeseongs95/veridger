@@ -61,6 +61,7 @@ class FolderOfTheCallTest {
         assertThat(Files.exists(folder.resolve("out.ndjson"))).isEqualTo(List.of(line.split(" ")).contains("--out=out.ndjson"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10189")
     @ParameterizedTest
     @CsvSource({"attachments-prepare ./missing.bin, missing.bin",
             "attachments-send ./missing.bin --upload-id=0f5f1d3a-7a64-4a7e-9d53-2f0f6a3f7c11 --upload-ticket-file=ticket.txt, missing.bin",

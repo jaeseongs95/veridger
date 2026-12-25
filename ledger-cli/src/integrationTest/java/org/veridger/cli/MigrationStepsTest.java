@@ -53,6 +53,7 @@ class MigrationStepsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10190")
     @Test
     @DisplayName("the resident program runs every command of the client side and none of the server side; of tests-migrate it runs the steps that need no database")
     void theResidentProgramRunsTheCommandsOfTheClientSide() {

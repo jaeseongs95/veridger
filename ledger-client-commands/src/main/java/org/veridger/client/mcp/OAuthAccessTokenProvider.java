@@ -54,6 +54,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.FailureException;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
@@ -90,8 +91,9 @@ public class OAuthAccessTokenProvider {
     private final java.security.SecureRandom random = new java.security.SecureRandom();
 
     @Autowired
-    public OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks) {
-        this(json, tokenCache, callbacks, OAuthAccessTokenProvider::openBrowser, Clock.systemUTC(), HTTP_TIMEOUT);
+    public OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
+            HttpConnections connections) {
+        this(json, tokenCache, callbacks, OAuthAccessTokenProvider::openBrowser, Clock.systemUTC(), HTTP_TIMEOUT, connections);
     }
 
     OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
@@ -101,7 +103,14 @@ public class OAuthAccessTokenProvider {
 
     OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
             AuthorizationBrowser browser, Clock clock, Duration requestTime) {
-        this.http = HttpClient.newBuilder().connectTimeout(requestTime).followRedirects(HttpClient.Redirect.NEVER).build();
+        this(json, tokenCache, callbacks, browser, clock, requestTime, HttpConnections.ofThisProcess());
+    }
+
+    private OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
+            AuthorizationBrowser browser, Clock clock, Duration requestTime, HttpConnections connections) {
+        HttpClient.Builder client = HttpClient.newBuilder().connectTimeout(requestTime).followRedirects(HttpClient.Redirect.NEVER);
+        connections.applyTo(client);
+        this.http = client.build();
         this.requestTime = requestTime;
         this.json = json;
         this.tokenCache = tokenCache;

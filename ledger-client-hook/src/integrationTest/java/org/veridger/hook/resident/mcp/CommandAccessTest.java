@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
 
@@ -23,6 +24,7 @@ import org.veridger.hook.HookBeans;
 @ResourceLock(HookBeans.LOGGING_OF_THE_JVM)
 class CommandAccessTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10186")
     @Test
     @DisplayName("the address of the commands and the one that a browser comes back to refuse a request without the secret of the program (401), with the secret of the agents (401) and, also with the right secret, one that a page has sent (403); with the secret alone the request is read (400 for one that is no command)")
     void onlyTheOwnerOfTheSecretRunsACommand(@TempDir Path home) throws Exception {

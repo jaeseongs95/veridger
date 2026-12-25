@@ -31,6 +31,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.client.HttpConnections;
 import org.veridger.commandline.FailureException;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.value.Sha256;
@@ -162,9 +163,15 @@ final class TransferHttp {
 
     /** The one HTTP client of every transfer; it ends with the program. */
     @Bean
+    static HttpClient client(HttpConnections connections) {
+        HttpClient.Builder client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER);
+        connections.applyTo(client);
+        return client.build();
+    }
+
+    /** The same with the connections of this process. */
     static HttpClient client() {
-        return HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER)
-                .build();
+        return client(HttpConnections.ofThisProcess());
     }
 
     /** A request to {@code uri} that names the version of this program. */

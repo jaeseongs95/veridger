@@ -50,6 +50,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.testing.Calls;
@@ -83,7 +84,7 @@ class OAuthAccessTokenProviderBoundaryTest {
             OAuthTokenCache cache = mockCache(locked);
 
             OAuthLogin provider = new OAuthLogin(new OAuthAccessTokenProvider(
-                    JsonMapper.builder().build(), cache, signIns.callbacks()), Calls.writing(new RecordingOutput(), messages()));
+                    JsonMapper.builder().build(), cache, signIns.callbacks(), HttpConnections.ofThisProcess()), Calls.writing(new RecordingOutput(), messages()));
 
             assertThat(provider.login(server.endpoint("/mcp"))).isEqualTo("cached-token");
             assertThat(server.registrations()).isEmpty();
