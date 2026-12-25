@@ -438,23 +438,6 @@ public final class DevToolsBrowser implements AutoCloseable {
         settle();
     }
 
-    /** Writes a picture of the whole page (as high as its content, at least the window) as PNG. */
-    public void capture(Path file, int minimumHeight) throws IOException {
-        int height = Math.max(minimumHeight, contentHeight());
-        metrics(height);
-        settle();
-        height = Math.max(minimumHeight, contentHeight());
-        metrics(height);
-        settle();
-        ObjectNode clip = object().put("x", 0).put("y", 0).put("width", width).put("height", height).put("scale", 1);
-        ObjectNode parameters = object().put("format", "png").put("fromSurface", true).put("captureBeyondViewport", false);
-        parameters.set("clip", clip);
-        JsonNode picture = call("Page.captureScreenshot", parameters);
-        Files.createDirectories(file.toAbsolutePath().getParent());
-        Files.write(file, Base64.getDecoder().decode(picture.path("data").asString()));
-        metrics(minimumHeight);
-    }
-
     /** Writes a picture of the exact current fixed viewport (width x height) without stretching the height. */
     public void captureViewport(Path file) throws IOException {
         settle();
@@ -462,11 +445,6 @@ public final class DevToolsBrowser implements AutoCloseable {
         JsonNode picture = call("Page.captureScreenshot", parameters);
         Files.createDirectories(file.toAbsolutePath().getParent());
         Files.write(file, Base64.getDecoder().decode(picture.path("data").asString()));
-    }
-
-    private int contentHeight() {
-        return (int) Math.ceil(call("Page.getLayoutMetrics", JSON.createObjectNode()).path("cssContentSize")
-                .path("height").asDouble());
     }
 
     /** Waits for the fonts, any Tabulator grids, and two frames, so that the layout and the scripts of the page have run. */
