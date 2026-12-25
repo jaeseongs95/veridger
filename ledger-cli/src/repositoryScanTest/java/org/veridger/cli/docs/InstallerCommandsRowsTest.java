@@ -54,14 +54,14 @@ class InstallerCommandsRowsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6147")
     @Test
-    @DisplayName("INS-023: install.sh starts only native bootstrap tools and ledger-cli.jar, never package managers, database tools, scripting engines, or Cloudflare")
+    @DisplayName("INS-023: install.sh starts only native bootstrap tools and ledger-server-tool.jar, never package managers, database tools, scripting engines, or Cloudflare")
     void ins023_theShellInstallerStartsNoForbiddenCommand() {
         Set<String> forbidden = Set.of("wget", "git", "apt", "apt-get", "yum", "dnf", "zypper", "pip", "pip3", "npm", "psql",
                 "createuser", "createdb", "certbot", "cloudflared", "rpm", "dpkg", "apk", "brew", "snap",
                 "powershell", "powershell.exe", "pwsh", "python", "python3");
         List<String> code = words("deploy/install.sh", "#");
 
-        assertThat(code).as("the scan read the code of the script").contains("curl", "ssh-keygen", "sha256sum", "ledger-cli.jar");
+        assertThat(code).as("the scan read the code of the script").contains("curl", "ssh-keygen", "sha256sum", "ledger-server-tool.jar");
         assertThat(code.stream().filter(forbidden::contains)).isEmpty();
         assertThat(Repository.read("deploy/install.sh").toLowerCase(Locale.ROOT)).doesNotContain("cloudflare");
         assertThat(wordsAsWritten("deploy/install.sh", "#")).doesNotContain("pg_dump");
@@ -69,14 +69,14 @@ class InstallerCommandsRowsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6148")
     @Test
-    @DisplayName("INS-033: install.cmd starts only stock Windows bootstrap tools, copy, rmdir, and ledger-cli.jar, never scripting engines, package installers, registry tools, takeown, cacls, or Cloudflare")
+    @DisplayName("INS-033: install.cmd starts only stock Windows bootstrap tools, copy, rmdir, and ledger-server-tool.jar, never scripting engines, package installers, registry tools, takeown, cacls, or Cloudflare")
     void ins033_theWindowsInstallerStartsOnlyTheAllowedCommands() {
         Set<String> forbidden = Set.of("winget", "choco", "chocolatey", "scoop", "msiexec", "reg", "regedit", "cacls",
                 "takeown", "cloudflared", "cloudflare", "powershell", "powershell.exe", "pwsh", "python", "python3");
         List<String> code = words("deploy/install.cmd", "rem ");
 
         assertThat(code).as("the commands that the installer starts")
-                .contains("curl.exe", "ssh-keygen.exe", "certutil.exe", "icacls.exe", "copy", "rmdir", "ledger-cli.jar");
+                .contains("curl.exe", "ssh-keygen.exe", "certutil.exe", "icacls.exe", "copy", "rmdir", "ledger-server-tool.jar");
         assertThat(code.stream().filter(forbidden::contains)).isEmpty();
         assertThat(Repository.read("deploy/install.cmd").toLowerCase(Locale.ROOT)).doesNotContain("cloudflare");
     }

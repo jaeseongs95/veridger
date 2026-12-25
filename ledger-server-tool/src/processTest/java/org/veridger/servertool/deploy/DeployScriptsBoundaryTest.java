@@ -67,7 +67,8 @@ class DeployScriptsBoundaryTest {
     /** The two installers: the JARs they stage, the one they start, and an option that keeps a run without questions. */
     @RequiredArgsConstructor
     enum Installer {
-        SERVER("install", "ledger-cli.jar", List.of("ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar"),
+        SERVER("install", "ledger-server-tool.jar",
+                List.of("ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar", "ledger-server-tool.jar"),
                 "--non-interactive", "--name"),
         HOOK("install-hook", "ledger-hook-resident.jar",
                 List.of("ledger-client-hook.jar", "ledger-hook-resident.jar", "ledger-cli.jar"), "--no-autostart", "--data-dir");
@@ -212,6 +213,53 @@ class DeployScriptsBoundaryTest {
         fault.after(release, installer);
 
         assertRefused(sandbox.run(shell, script, baseArguments(installer, release)));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Shell.class)
+    @DisplayName("the installer starts ledger-server-tool.jar, and ledger-cli.jar for a release that has no such jar, local or downloaded; a jar that the signed list names and the folder lacks is refused")
+    void releaseWithoutTheServerTool(Shell shell) throws Exception {
+        Path script = sandbox.copy(shell, Installer.SERVER.script);
+        String toolLine = sha256(sandbox.fakeJar()) + "  ledger-server-tool.jar\n";
+        Path release = signedRelease(Installer.SERVER, text -> text);
+        Files.delete(release.resolve("ledger-server-tool.jar"));
+        Result missing = sandbox.run(shell, script, baseArguments(Installer.SERVER, release));
+        assertRefused(missing);
+        assertThat(missing.output()).contains("ledger-server-tool.jar is missing");
+
+        Path older = signedRelease(Installer.SERVER, text -> {
+            assertThat(text).contains(toolLine);
+            return text.replace(toolLine, "");
+        });
+        Result unlisted = sandbox.run(shell, script, baseArguments(Installer.SERVER, older));
+        assertRefused(unlisted);
+        assertThat(unlisted.output()).contains("SHA256SUMS has no entry for ledger-server-tool.jar");
+
+        Files.delete(older.resolve("ledger-server-tool.jar"));
+        serve(older);
+        for (List<String> arguments : List.of(baseArguments(Installer.SERVER, older), downloadArguments(Installer.SERVER, TAG))) {
+            Result started = sandbox.run(shell, script, arguments);
+            assertThat(started.exitCode()).as(started.output()).isZero();
+            assertThat(started.arguments()).startsWith("install");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Shell.class)
+    @DisplayName("the updater runs ledger-server-tool.jar, and ledger-cli.jar in an installation that has no such jar")
+    void updaterOfAnInstallationWithoutTheServerTool(Shell shell) throws Exception {
+        Path script = sandbox.copy(shell, "veridger-updater");
+        List<String> base = updaterArguments();
+        Path lib = sandbox.root().resolve("lib");
+        Files.writeString(lib.resolve("ledger-cli.jar"), "no jar that Java could start");
+        Result tool = sandbox.run(shell, script, base);
+        assertThat(tool.exitCode()).as(tool.output()).isZero();
+        assertThat(tool.arguments()).startsWith("host-update", "apply");
+
+        Files.move(lib.resolve("ledger-server-tool.jar"), lib.resolve("ledger-cli.jar"), StandardCopyOption.REPLACE_EXISTING);
+        Result older = sandbox.run(shell, script, base);
+        assertThat(older.exitCode()).as(older.output()).isZero();
+        assertThat(older.arguments()).startsWith("host-update", "apply");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1487")
@@ -637,7 +685,7 @@ class DeployScriptsBoundaryTest {
         assertThat(noRequest.arguments()).contains("--health-ceiling=600");
         Result absent = sandbox.run(shell, script, with(base, "--lib=" + sandbox.root().resolve("absent")));
         assertRefused(absent);
-        assertThat(absent.output()).contains("ledger-cli.jar");
+        assertThat(absent.output()).contains("ledger-server-tool.jar");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1508")
@@ -647,8 +695,8 @@ class DeployScriptsBoundaryTest {
     void updateReplacesRunningFiles(Shell shell) throws Exception {
         Path script = sandbox.copy(shell, "veridger-updater");
         List<String> base = updaterArguments();
-        Path jar = sandbox.root().resolve("lib").resolve("ledger-cli.jar");
-        Files.writeString(jar.resolveSibling("ledger-cli.jar.new"), "new");
+        Path jar = sandbox.root().resolve("lib").resolve("ledger-server-tool.jar");
+        Files.writeString(jar.resolveSibling("ledger-server-tool.jar.new"), "new");
 
         Result replacedJar = sandbox.run(shell, script, base, Map.of(DeployScriptSandbox.REPLACE, jar.toString()));
         assertThat(replacedJar.exitCode()).as(replacedJar.output()).isZero();
@@ -712,7 +760,7 @@ class DeployScriptsBoundaryTest {
 
     private List<String> updaterArguments() throws IOException {
         Path lib = Files.createDirectories(sandbox.root().resolve("lib"));
-        Files.copy(sandbox.fakeJar(), lib.resolve("ledger-cli.jar"), StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(sandbox.fakeJar(), lib.resolve("ledger-server-tool.jar"), StandardCopyOption.REPLACE_EXISTING);
         Path etc = Files.createDirectories(sandbox.root().resolve("etc"));
         return List.of("--name=x", "--lib=" + lib, "--etc=" + etc, "--mcp-port=8765", "--admin-port=65535", "--repo=a/b",
                 "--health-ceiling=600", "--java=" + DeployScriptSandbox.java());

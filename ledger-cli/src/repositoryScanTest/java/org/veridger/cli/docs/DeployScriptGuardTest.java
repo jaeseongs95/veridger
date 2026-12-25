@@ -109,17 +109,17 @@ class DeployScriptGuardTest {
     @DisplayName("each thin deploy script invokes its target Java command and keeps trust-boundary checks")
     void scriptsInvokeTargetCommandsAndKeepTrustBoundaryChecks() {
         assertThat(commandLines("deploy/install.sh"))
-                .contains("/ledger-cli.jar\" install ", "-Y verify ", "\"$RELEASE_SIGNING_KEY\" >",
+                .contains("/ledger-server-tool.jar\n", "-jar \"$program\" install ", "-Y verify ", "\"$RELEASE_SIGNING_KEY\" >",
                         "sha256sum <", "umask 077", "[ ! -L ");
         assertThat(commandLines("deploy/install.cmd"))
-                .contains("\\ledger-cli.jar\" %VI_CMD_ARGS%", "-Y verify ", "%RELEASE_SIGNING_KEY%>",
+                .contains("\"VI_PROGRAM=ledger-server-tool.jar\"", "\\%VI_PROGRAM%\" %VI_CMD_ARGS%", "-Y verify ", "%RELEASE_SIGNING_KEY%>",
                         "\"%VI_CERTUTIL%\" -hashfile ", "\"%VI_ICACLS%\" ", "%%~aI");
 
-        // The updaters leave the signature to ledger-cli.jar: what they check themselves are the options and the paths.
+        // The updaters leave the signature to ledger-server-tool.jar: what they check themselves are the options and the paths.
         assertThat(commandLines("deploy/veridger-updater.sh"))
-                .contains("/ledger-cli.jar\" host-update apply ", "umask 077", "[ ! -L ");
+                .contains("/ledger-server-tool.jar\n", "-jar \"$PROGRAM\" host-update apply ", "umask 077", "[ ! -L ");
         assertThat(commandLines("deploy/veridger-updater.cmd"))
-                .contains("\\ledger-cli.jar\" host-update apply ", "\"%VU_ICACLS%\" ", "%%~aI");
+                .contains("\"VU_PROGRAM=ledger-server-tool.jar\"", "\\%VU_PROGRAM%\" host-update apply ", "\"%VU_ICACLS%\" ", "%%~aI");
 
         assertThat(commandLines("deploy/install-hook.sh"))
                 .contains("/ledger-hook-resident.jar\" ", "set -- install-hook ", "-Y verify ", "\"$RELEASE_SIGNING_KEY\" >",

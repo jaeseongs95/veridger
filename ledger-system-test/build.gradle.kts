@@ -12,6 +12,7 @@ plugins {
 }
 
 evaluationDependsOn(":ledger-cli")
+evaluationDependsOn(":ledger-server-tool")
 evaluationDependsOn(":ledger-mcp-server")
 evaluationDependsOn(":ledger-admin-web")
 
@@ -38,12 +39,13 @@ dependencies {
 
 val hookRuntime = project(":ledger-client-hook").tasks.named<Copy>("stageHookRuntime")
 val cliJar = project(":ledger-cli").tasks.named<Jar>("bootJar")
+val serverToolJar = project(":ledger-server-tool").tasks.named<Jar>("bootJar")
 val mcpJar = project(":ledger-mcp-server").tasks.named<Jar>("bootJar")
 val adminJar = project(":ledger-admin-web").tasks.named<Jar>("bootJar")
 val adapterJar = project(":ledger-test-adapter").tasks.named<Jar>("jar")
 
 tasks.named<Test>("systemTest") {
-    dependsOn(cliJar, mcpJar, adminJar, hookRuntime, adapterJar)
+    dependsOn(cliJar, serverToolJar, mcpJar, adminJar, hookRuntime, adapterJar)
     // The classes share one installation (MCP server, admin web, CLI, resident hook). PackagedProductSystemTest installs, restarts
     // and stops one of its own. Each is on a schema and ports of its own, with pools of two connections. The child JVMs set how
     // many classes run at the same time. Fixed, also when -Pledger.test.forks is passed.
@@ -56,10 +58,11 @@ tasks.named<Test>("systemTest") {
     })
     // The paths are passed in, never guessed. The jars are inputs, so a change of a product jar runs the test again
     // (the database is an input too, which is why the test is never up to date, see the root build).
-    inputs.files(cliJar, mcpJar, adminJar, hookRuntime, adapterJar)
+    inputs.files(cliJar, serverToolJar, mcpJar, adminJar, hookRuntime, adapterJar)
     // the paths are resolved lazily at execution time so parallel IDE sync does not realize other projects' bootJar tasks
     // without holding their project locks
     val cliJarFile = cliJar.flatMap { it.archiveFile }
+    val serverToolJarFile = serverToolJar.flatMap { it.archiveFile }
     val mcpJarFile = mcpJar.flatMap { it.archiveFile }
     val adminJarFile = adminJar.flatMap { it.archiveFile }
     val adapterJarFile = adapterJar.flatMap { it.archiveFile }
@@ -67,6 +70,7 @@ tasks.named<Test>("systemTest") {
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf(
             "-Dledger.cli.jar=${cliJarFile.get().asFile.absolutePath}",
+            "-Dledger.server-tool.jar=${serverToolJarFile.get().asFile.absolutePath}",
             "-Dledger.mcp.jar=${mcpJarFile.get().asFile.absolutePath}",
             "-Dledger.admin.jar=${adminJarFile.get().asFile.absolutePath}",
             "-Dledger.hook.jar=${hookJarFile.get().asFile.absolutePath}",

@@ -107,6 +107,16 @@ public record InstallPlan(
         return jars.resolve(DeployLayout.CLI_JAR);
     }
 
+    /** The installed jar that has the commands of the server ({@link DeployLayout#serverCommands}). */
+    public Path installedServerCommands() {
+        return DeployLayout.serverCommands(lib);
+    }
+
+    /** The staged jar that has the commands of the server ({@link DeployLayout#serverCommands}). */
+    public Path stagedServerCommands() {
+        return DeployLayout.serverCommands(jars);
+    }
+
     public Path installedDriverJar() {
         return etc.resolve("drivers").resolve(driverFileName);
     }

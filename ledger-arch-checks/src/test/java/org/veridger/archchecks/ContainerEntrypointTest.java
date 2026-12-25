@@ -45,7 +45,7 @@ class ContainerEntrypointTest {
         String script = Files.readString(BuildScriptRulesTest.repoRoot().resolve("deploy/docker/entrypoint.sh"));
         assertThat(script).contains(LIB_DIR);
         Files.writeString(work.resolve("entrypoint.sh"), script.replace(LIB_DIR, "LIB_DIR=\".\""));
-        for (String component : List.of("mcp-server", "admin-web", "cli")) {
+        for (String component : List.of("mcp-server", "admin-web", "server-tool", "cli")) {
             Files.writeString(work.resolve("ledger-" + component + ".jar"), "jar");
         }
         Path java = Files.writeString(work.resolve("java"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
@@ -83,6 +83,8 @@ class ContainerEntrypointTest {
     void theArgumentsOfTheProgramStayWhole() throws IOException, InterruptedException {
         assertThat(javaArguments("", "cli", "mcp-check", "--name=two words", "*"))
                 .containsExactly("-Duser.timezone=UTC", "-Duser.home=/tmp/veridger-cli", "-jar", jar("cli"), "mcp-check", "--name=two words", "*");
+        assertThat(javaArguments("", "server-tool", "migrate", "--stdin"))
+                .containsExactly("-Duser.timezone=UTC", "-jar", jar("server-tool"), "migrate", "--stdin");
         assertThat(javaArguments("   ", "admin-web")).containsExactly("-Duser.timezone=UTC", "-XX:+ExitOnOutOfMemoryError",
                 "-XX:TieredStopAtLevel=1", "-jar", jar("admin-web"));
     }

@@ -62,7 +62,7 @@ class HostFilesUnitTest {
         // save(missing) returns Optional.empty()
         assertThat(hostFiles.save(tempDir.resolve("does-not-exist"))).isEmpty();
 
-        // copyProduct copies all three product jars + driver jar
+        // copyProduct copies the product jars + driver jar; a release without the server tool leaves none of another release
         Path jars = Files.createDirectories(tempDir.resolve("jars"));
         Files.writeString(jars.resolve(DeployLayout.CLI_JAR), "cli");
         Files.writeString(jars.resolve(DeployLayout.MCP_JAR), "mcp");
@@ -76,6 +76,13 @@ class HostFilesUnitTest {
         assertThat(Files.readString(lib.resolve(DeployLayout.MCP_JAR))).isEqualTo("mcp");
         assertThat(Files.readString(lib.resolve(DeployLayout.ADMIN_JAR))).isEqualTo("admin");
         assertThat(Files.readString(drivers.resolve("postgresql-42.jar"))).isEqualTo("driver");
+        assertThat(DeployLayout.serverCommands(lib)).isEqualTo(lib.resolve(DeployLayout.CLI_JAR));
+        Files.writeString(jars.resolve(DeployLayout.SERVER_TOOL_JAR), "server tool");
+        hostFiles.copyProduct(jars, driver, lib, drivers);
+        assertThat(DeployLayout.serverCommands(lib)).isEqualTo(lib.resolve(DeployLayout.SERVER_TOOL_JAR)).hasContent("server tool");
+        Files.delete(jars.resolve(DeployLayout.SERVER_TOOL_JAR));
+        hostFiles.copyProduct(jars, driver, lib, drivers);
+        assertThat(lib.resolve(DeployLayout.SERVER_TOOL_JAR)).doesNotExist();
 
         // failure(IOException) formats every branch cleanly without leaking exception message text
         FailureException backupDiffers = HostFiles.failure(

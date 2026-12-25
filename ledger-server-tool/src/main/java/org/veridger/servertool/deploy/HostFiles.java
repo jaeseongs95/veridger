@@ -59,10 +59,19 @@ final class HostFiles {
         PosixAccess.restore(saved.path(), saved.state());
     }
 
-    /** The three jars of the product to {@code lib} and the JDBC driver jar to {@code drivers}. */
+    /**
+     * The jars of the product to {@code lib} and the JDBC driver jar to {@code drivers}. A release without
+     * {@code ledger-server-tool.jar} leaves none of another release beside its {@code ledger-cli.jar}.
+     */
     void copyProduct(Path jars, Path driver, Path lib, Path drivers) throws IOException {
         for (String jar : List.of(DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR)) {
             files.copy(jars.resolve(jar), lib.resolve(jar));
+        }
+        Path tool = jars.resolve(DeployLayout.SERVER_TOOL_JAR);
+        if (Files.isRegularFile(tool, LinkOption.NOFOLLOW_LINKS)) {
+            files.copy(tool, lib.resolve(DeployLayout.SERVER_TOOL_JAR));
+        } else {
+            Files.deleteIfExists(lib.resolve(DeployLayout.SERVER_TOOL_JAR));
         }
         files.copy(driver, drivers.resolve(driver.getFileName().toString()));
     }

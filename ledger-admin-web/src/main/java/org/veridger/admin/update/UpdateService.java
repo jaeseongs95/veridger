@@ -43,7 +43,7 @@ public final class UpdateService {
 
     /** Server JARs downloaded, verified against {@code SHA256SUMS}, and staged for host update. */
     public static final List<String> SERVER_JARS = List.of(
-            "ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar");
+            "ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar", "ledger-server-tool.jar");
     private static final String SHA256SUMS = "SHA256SUMS";
     /** The OpenSSH signature of {@code SHA256SUMS}, made with the release key by the release workflow. */
     private static final String SHA256SUMS_SIGNATURE = "SHA256SUMS.sig";

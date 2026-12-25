@@ -60,9 +60,11 @@ class HostUpdateApplyServiceTest {
     private static final byte[] OLD_CLI = "old-cli-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] OLD_MCP = "old-mcp-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] OLD_ADMIN = "old-admin-jar".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] OLD_TOOL = "old-server-tool-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] NEW_CLI = "new-cli-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] NEW_MCP = "new-mcp-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] NEW_ADMIN = "new-admin-jar".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] NEW_TOOL = "new-server-tool-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] VALID_SIG = "valid-sig".getBytes(StandardCharsets.UTF_8);
     private static final String MANIFEST_FLOOR_VERSION = "17.1.0";
 
@@ -377,6 +379,7 @@ class HostUpdateApplyServiceTest {
         assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(NEW_CLI);
         assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.MCP_JAR))).isEqualTo(NEW_MCP);
         assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.ADMIN_JAR))).isEqualTo(NEW_ADMIN);
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.SERVER_TOOL_JAR))).isEqualTo(NEW_TOOL);
         assertThat(Files.readString(fixture.lib.resolve(HostUpdateApplyService.INSTALLED_VERSION_FILE)).strip())
                 .isEqualTo("17.0.3");
         assertThat(fixture.readStatus().state()).isEqualTo(HostUpdateStatus.State.SUCCEEDED);
@@ -388,6 +391,31 @@ class HostUpdateApplyServiceTest {
         try (var libEntries = Files.list(fixture.lib)) {
             assertThat(libEntries.filter(p -> p.getFileName().toString().startsWith(".veridger-upd-"))).isEmpty();
         }
+    }
+
+    @Test
+    @DisplayName("an installation without ledger-server-tool.jar, as the updater of 18.0.0 leaves it, gets the jar with the update; a failed update takes it away again, and any other missing jar stops the update")
+    void anInstallationWithoutTheServerToolGetsIt(@TempDir Path root) throws Exception {
+        Fixture updated = new Fixture(root.resolve("updated"), "17.0.2", true);
+        Files.delete(updated.lib.resolve(DeployLayout.SERVER_TOOL_JAR));
+        updated.stageRelease("17.0.3");
+        assertThat(updated.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+        assertThat(Files.readAllBytes(updated.lib.resolve(DeployLayout.SERVER_TOOL_JAR))).isEqualTo(NEW_TOOL);
+
+        Fixture rolledBack = new Fixture(root.resolve("rolled-back"), "17.0.2", true);
+        Files.delete(rolledBack.lib.resolve(DeployLayout.SERVER_TOOL_JAR));
+        rolledBack.stageRelease("17.0.3");
+        rolledBack.healthyAfterRollback = true;
+        rolledBack.probeFailure = new IllegalStateException("probe failure");
+        assertThat(rolledBack.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
+        assertThat(rolledBack.lib.resolve(DeployLayout.SERVER_TOOL_JAR)).doesNotExist();
+        assertThat(Files.readAllBytes(rolledBack.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
+
+        Fixture incomplete = new Fixture(root.resolve("incomplete"), "17.0.2", true);
+        Files.delete(incomplete.lib.resolve(DeployLayout.ADMIN_JAR));
+        incomplete.stageRelease("17.0.3");
+        assertThat(incomplete.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
+        assertThat(Files.readAllBytes(incomplete.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7393")
@@ -605,6 +633,7 @@ class HostUpdateApplyServiceTest {
             Files.write(lib.resolve(DeployLayout.CLI_JAR), OLD_CLI);
             Files.write(lib.resolve(DeployLayout.MCP_JAR), OLD_MCP);
             Files.write(lib.resolve(DeployLayout.ADMIN_JAR), OLD_ADMIN);
+            Files.write(lib.resolve(DeployLayout.SERVER_TOOL_JAR), OLD_TOOL);
             if (installedVersion != null) {
                 Files.writeString(lib.resolve(HostUpdateApplyService.INSTALLED_VERSION_FILE), installedVersion + "\n");
             }
@@ -743,6 +772,7 @@ class HostUpdateApplyServiceTest {
             jars.put(DeployLayout.CLI_JAR, newCli);
             jars.put(DeployLayout.MCP_JAR, NEW_MCP);
             jars.put(DeployLayout.ADMIN_JAR, NEW_ADMIN);
+            jars.put(DeployLayout.SERVER_TOOL_JAR, NEW_TOOL);
 
             StringBuilder request = new StringBuilder();
             request.append("targetVersion=").append(version).append('\n');
