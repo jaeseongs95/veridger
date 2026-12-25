@@ -143,8 +143,8 @@ class UsageTest {
         assertThat(refused.outcome().exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(refused.outcome().code()).contains(expected);
         assertUsageOfOnly(refused.printed(), CliCommand.parse(line[0]).orElseThrow(), bundle("messages.properties"));
-        // the user information and the query of the addresses among the lines
-        assertThat(refused.printed()).doesNotContain("user:password", "password@host", "token=abc");
+        // the password and the token of the addresses among the lines, alone or with what stands around them
+        assertThat(refused.printed()).doesNotContain("hidden-word", "hidden-token");
         // FUP-USG-05: the refusal carries the command
         assertThat(((UsageException) refused.outcome().refusal().orElseThrow()).command())
                 .contains(CliCommand.parse(line[0]).orElseThrow());
@@ -278,9 +278,9 @@ class UsageTest {
                         ErrorCode.TOO_MANY_ARGUMENTS),
                 Arguments.of(new String[] { "mcp-check", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS),
                 Arguments.of(new String[] { "mcp-check", "--url=ftp://host/mcp" }, ErrorCode.INVALID_OPTION_VALUE),
-                Arguments.of(new String[] { "mcp-check", "--url=https://user:password@host/mcp" },
+                Arguments.of(new String[] { "mcp-check", "--url=https://user:hidden-word@host/mcp" },
                         ErrorCode.INVALID_OPTION_VALUE),
-                Arguments.of(new String[] { "mcp-check", "--url=https://host/mcp?token=abc" }, ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of(new String[] { "mcp-check", "--url=https://host/mcp?token=hidden-token" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "oauth-client-add", "only-name" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "oauth-client-add", "name", "https://cb.example/oauth", "--auth-method=bogus" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "oauth-client-add", "name", "https://cb.example/oauth", "--unknown=1" }, ErrorCode.UNKNOWN_OPTION),
