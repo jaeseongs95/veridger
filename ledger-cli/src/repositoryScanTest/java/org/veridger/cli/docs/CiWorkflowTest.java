@@ -82,9 +82,9 @@ class CiWorkflowTest {
                 .as("the tasks of the build job").hasSizeGreaterThan(1).startsWith("./gradlew")
                 .filteredOn(word -> !"./gradlew".equals(word))
                 .allSatisfy(task -> assertThat(task).matches("classes|\\w+Classes"));
-        Map<?, ?> uploaded = artifact(build, "actions/upload-artifact@", "compiled-modules", compile);
+        Map<?, ?> uploaded = handedOver(build, "actions/upload-artifact@", "compiled-modules", compile);
         assertThat(uploaded.get("path")).isEqualTo("~" + cache);
-        Object libraries = artifact(build, "actions/upload-artifact@", "libraries", collect).get("path");
+        Map<?, ?> libraries = handedOver(build, "actions/cache/save@", "libraries-${{ github.run_id }}", collect);
 
         for (String name : List.of("ubuntu-group", "windows-group")) {
             Map<?, ?> group = job(REPOSITORY_CHECKS, name);
@@ -95,24 +95,27 @@ class CiWorkflowTest {
             // the set-up restores the Gradle home, so what is downloaded before it would be lost
             int setUp = only(steps, "uses", "gradle/actions/setup-gradle@");
             int checks = only(steps, "run", "--no-daemon");
-            assertThat(artifact(steps.subList(0, checks), "actions/download-artifact@", "compiled-modules", setUp).get("path"))
+            List<Map<?, ?>> before = steps.subList(0, checks);
+            assertThat(handedOver(before, "actions/download-artifact@", "compiled-modules", setUp).get("path"))
                     .as(name).isEqualTo("~" + cache);
-            assertThat(artifact(steps.subList(0, checks), "actions/download-artifact@", "libraries", setUp).get("path"))
-                    .as(name).isEqualTo(((Map<?, ?>) steps.get(checks).get("env")).get("GRADLE_RO_DEP_CACHE"))
-                    .isEqualTo(libraries);
+            Map<?, ?> taken = handedOver(before, "actions/cache/restore@", "libraries-${{ github.run_id }}", setUp);
+            assertThat(taken.get("path")).as(name).isEqualTo(libraries.get("path"));
+            assertThat(taken.get("enableCrossOsArchive")).as(name).isEqualTo(libraries.get("enableCrossOsArchive")).isEqualTo(true);
+            assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("GRADLE_RO_DEP_CACHE")).as(name)
+                    .isEqualTo("${{ github.workspace }}/" + libraries.get("path"));
         }
     }
 
-    /** The inputs of the only step after the position {@code after} that hands over the artifact of this name with this action. */
-    private static Map<?, ?> artifact(List<Map<?, ?>> steps, String action, String name, int after) {
+    /** The inputs of the only step after the position {@code after} that hands over the files of this name or key with this action. */
+    private static Map<?, ?> handedOver(List<Map<?, ?>> steps, String action, String name, int after) {
         List<Map<?, ?>> found = new ArrayList<>();
         for (Map<?, ?> step : steps.subList(after + 1, steps.size())) {
             if (text(step, "uses").startsWith(action) && step.get("with") instanceof Map<?, ?> with
-                    && name.equals(with.get("name"))) {
+                    && (name.equals(with.get("name")) || name.equals(with.get("key")))) {
                 found.add(with);
             }
         }
-        assertThat(found).as("the steps of %s with the artifact %s", action, name).hasSize(1);
+        assertThat(found).as("the steps of %s with %s", action, name).hasSize(1);
         return found.getFirst();
     }
 

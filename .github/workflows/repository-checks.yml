@@ -19,11 +19,6 @@ concurrency:
   # Preserve the verification record of each run on main and release branches.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
-env:
-  # Starts the names of the saved Gradle homes. The homes saved without it name the address of a private mirror, which must not
-  # reach an artifact, so they are never restored.
-  GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: central-
-
 jobs:
   # The modules are compiled once, before any test: a commit that does not compile stops here, and no group is started. The
   # groups of both systems restore the compiled classes from the build cache of this job and run only their tests.
@@ -32,6 +27,10 @@ jobs:
     name: build the modules and their tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+      NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+      NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,6 +45,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+
+      - name: Configure Gradle Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
@@ -75,25 +78,23 @@ jobs:
           if-no-files-found: error
 
       # A dry run runs no task, but it resolves what the checks of every module need. The groups then read the libraries from this
-      # job, and only what a task looks up while it runs is still downloaded there.
+      # job, and only what a task looks up while it runs is still downloaded there. They go through the cache and not through an
+      # artifact: they name the address of the mirror, and the artifacts of a public repository are public.
       - name: Collect the libraries of the checks
         run: |
           set -euo pipefail
           ./gradlew --no-daemon --parallel --max-workers=4 --quiet --dry-run check jacocoTestReport > /dev/null
-          mkdir -p "$RUNNER_TEMP/libraries"
-          cp -r "$HOME/.gradle/caches/modules-2" "$RUNNER_TEMP/libraries/"
+          mkdir -p .gradle/libraries
+          cp -r "$HOME/.gradle/caches/modules-2" .gradle/libraries/
           # a read-only cache has no locks and is never cleaned up
-          find "$RUNNER_TEMP/libraries" \( -name '*.lock' -o -name gc.properties \) -delete
+          find .gradle/libraries \( -name '*.lock' -o -name gc.properties \) -delete
 
-      - name: Upload the libraries
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Hand the libraries to the groups
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: libraries
-          path: ${{ runner.temp }}/libraries
-          # the libraries are compressed already
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
+          path: .gradle/libraries
+          key: libraries-${{ github.run_id }}
+          enableCrossOsArchive: true
 
   ubuntu-group:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -118,6 +119,10 @@ jobs:
             modules: "ledger-admin-web"
           - group: system
             modules: "ledger-system-test"
+    env:
+      NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+      NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+      NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
     services:
       postgres:
         image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
@@ -188,6 +193,10 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      - name: Configure Gradle Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
@@ -204,11 +213,13 @@ jobs:
           name: compiled-modules
           path: ~/.gradle/caches/build-cache-1
 
-      - name: Download the libraries
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Take the libraries of the build job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: libraries
-          path: ${{ runner.temp }}/libraries
+          path: .gradle/libraries
+          key: libraries-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
 
       - name: Provision test PostgreSQL roles and database
         env:
@@ -240,7 +251,7 @@ jobs:
           # The tests of the pytest adapter fail, and are not skipped, when no Python with pytest is there.
           VERIDGER_REQUIRE_PYTEST: "true"
           # Gradle reads the libraries of the build job here and downloads only what is missing.
-          GRADLE_RO_DEP_CACHE: ${{ runner.temp }}/libraries
+          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
         run: |
           set -euo pipefail
           tasks=()
@@ -303,6 +314,10 @@ jobs:
             modules: "ledger-admin-web"
           - group: system
             modules: "ledger-system-test"
+    env:
+      NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+      NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+      NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -344,6 +359,10 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      - name: Configure Gradle Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
@@ -360,11 +379,13 @@ jobs:
           name: compiled-modules
           path: ~/.gradle/caches/build-cache-1
 
-      - name: Download the libraries
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Take the libraries of the build job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: libraries
-          path: ${{ runner.temp }}/libraries
+          path: .gradle/libraries
+          key: libraries-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
 
       - name: Disable Windows Defender real-time scanning for CI runner
         shell: pwsh
@@ -482,7 +503,7 @@ jobs:
           # The tests of the pytest adapter fail, and are not skipped, when no Python with pytest is there.
           VERIDGER_REQUIRE_PYTEST: "true"
           # Gradle reads the libraries of the build job here and downloads only what is missing.
-          GRADLE_RO_DEP_CACHE: ${{ runner.temp }}/libraries
+          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
           # The runner has administrator rights and is thrown away after the job, so the tests of the Windows scripts may run with
           # them (the scripts then stage in the Windows folder); with this variable those tests fail, and are not skipped.
           VERIDGER_DISPOSABLE_HOST: "true"
@@ -536,6 +557,10 @@ jobs:
     name: third-party licenses
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+      NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+      NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -550,6 +575,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+
+      - name: Configure Gradle Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
@@ -602,6 +631,9 @@ jobs:
       task-id: ${{ steps.analysis.outputs.task_id }}
     env:
       SONAR_PROJECT_KEY: veridger-release
+      NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+      NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+      NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -618,6 +650,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+
+      - name: Configure Gradle Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2

@@ -218,7 +218,7 @@ Gradle property, it takes the token from the first line of the file.
 
 The repository checks compile the modules and their tests once, in the job `build`, before any test. Its build cache starts
 empty and goes to the test groups of Ubuntu and Windows as the artifact `compiled-modules`, so a group restores the compiled
-classes and runs its tests on its own system. The same job collects the libraries of all checks in the artifact `libraries`,
+classes and runs its tests on its own system. The same job collects the libraries of all checks in a cache entry of the run,
 which the groups read as a read-only dependency cache (`GRADLE_RO_DEP_CACHE`), so a library is downloaded once in a run and
 not by every group. When the build fails, no group starts and the required checks fail.
 
