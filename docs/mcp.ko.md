@@ -17,7 +17,7 @@
 | `ledger_task_save` | author | 작업을 만들거나 수정합니다(`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`); 작업을 만들 때는 `project_id`, `title`, `purpose`, `success_condition`이 필요하며 뒤의 둘은 빈 문자열도 됩니다 |
 | `ledger_criterion_save` | author | 마일스톤 기준을 만들거나 수정합니다(`project_id`, `id`, `milestone`, `milestone_id`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`); `milestone`(이름)이나 `milestone_id`는 기존 `ACTIVE` 마일스톤을 가리켜야 하며, 둘 다 주면 같은 마일스톤이어야 합니다 |
 | `ledger_transition` | author | 작성자 채널 상태를 바꿉니다(`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
-| `ledger_record_deliverable` | author | `issue`, `spec`, `task`에 새 산출물을 등록하며 선택으로 해결·완료를 보고하거나(`mark_done`), 기존 산출물의 점검 정보를 바꿉니다 |
+| `ledger_record_deliverable` | author | `issue`, `spec`, `task`에 새 산출물을 등록하며 선택으로 해결·완료를 보고하거나(`mark_done`), 기존 산출물의 점검 정보를 바꿉니다. 점검 정보를 바꾸거나 `mark_done=true`를 줄 때는 대상의 `expected_version`이 필요하고, 산출물을 더하기만 할 때는 필요 없습니다 |
 | `ledger_record_case` | author | 이슈 아래에 관찰된 사례를 추가합니다(`MERGED` 이슈는 거절되며 병합 대상을 알려 줍니다) |
 | `ledger_record_verification` | author | 이슈·명세·작업을 어떻게 점검했는지 기록합니다: 방법, 번호 매긴 점검 항목, 결과, 환경, 증빙 첨부([검증 기록](#검증-기록) 참고) |
 | `ledger_link` | author | 이슈, 명세, 작업, 기준, 테스트 케이스와 그 마일스톤·명세를 연결(`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec`, `test_case_milestone`, `test_case_spec`, `issue_rule` 또는 이슈 `RELATION_KIND` 코드)하거나 연결을 제거합니다 |
@@ -100,19 +100,28 @@
 `ledger_criterion_save`의 `milestone`이나 `milestone_id`로 하나의 마일스톤에 속합니다(둘 다 주면 같은 마일스톤이어야
 하며, 아니면 현재 이름을 담아 `milestone_id`에 `VALIDATION_FAILED`를 돌려줍니다).
 
+새 이름, 새 설명, 이동에는 `expected_version`도 필요합니다. `ledger_projects(include_milestones=true)`가 마일스톤과 함께
+보여 주는 `version`을 넣습니다. 읽은 뒤에 다른 사람이 마일스톤을 바꾸었으면 `VERSION_CONFLICT`로 거절되므로 다시 읽고 새로
+판단하세요. 응답에는 새 `version`이 담깁니다. 연결과 해제만 할 때는 판이 필요 없고 판이 바뀌지도 않으며, 다른 마일스톤을 옮기느라
+자리가 밀린 마일스톤의 판도 그대로입니다.
+
+```json
+{"op":"milestone","project_id":"studio","milestone_id":"<id>","name":"Review 3","expected_version":4}
+```
+
 프로젝트의 마일스톤에는 순서(`sort_order`, 첫 마일스톤이 1)가 있습니다. 마일스톤을 옮기려면 `milestone_id`와 함께
 `move_before_id`나 `move_after_id`(같은 프로젝트의 다른 마일스톤 id), `move_to`(`first` 또는 `last`) 중 정확히 하나를
 지정합니다. 프로젝트 전체를 1..n으로 다시 매기며 응답에 새 `sort_order`가 담깁니다. 옮기기에는 `milestone_update`
 권한이 필요하며 `CLOSED`·`ARCHIVED` 마일스톤도 옮길 수 있습니다.
 
 ```json
-{"op":"milestone","project_id":"studio","milestone_id":"<id>","move_after_id":"<other id>"}
+{"op":"milestone","project_id":"studio","milestone_id":"<id>","move_after_id":"<other id>","expected_version":5}
 ```
 
 마일스톤 등록·이름 변경·설명 변경·이동은 각각 그 마일스톤의 이력 행 하나를 남깁니다(`ledger_history`의
 `entity=milestone`). 이동으로 자리가 밀린 마일스톤에는 이력을 남기지 않습니다.
 
-프로젝트 순서대로 나열한 활성 마일스톤 목록(각각 `milestone_id`, `sort_order`)과 미완료·전체 항목 건수(`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`) 및
+프로젝트 순서대로 나열한 활성 마일스톤 목록(각각 `milestone_id`, `version`, `sort_order`)과 미완료·전체 항목 건수(`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`) 및
 기준 준비 현황 요약은 `ledger_projects(project=..., include_milestones=true)`에서 조회합니다
 (`include_inactive=true`로 `CLOSED`·`ARCHIVED` 마일스톤도 함께 조회). `closed_without_verification`은 `NOT_AN_ISSUE`나 `MERGED`로 닫은 연결된 이슈와
 `CANCELLED`가 된 연결된 명세·작업의 수이며, `ledger_stats`도 마일스톤 하나를 지정하면 알려 줍니다. 준비 상태는 이 항목들을 끝난 것으로 셉니다. 아무도 검증하지는 않았습니다. 준비 현황과 차단 요인(`CRITERION_NOT_MET`,
@@ -330,7 +339,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `ATTESTATION_TIME_WINDOW` | 발급 시각이 서버 시각에서 `ledger.attestation.window`보다 벌어져 있습니다. 클라이언트 PC의 시계를 확인합니다. |
 | `SESSION_NOT_GRANTED` | 대상 프로젝트에서 해당 세션의 유효 권한을 확인합니다. |
 | `NOT_FOUND` | ID를 확인합니다. 세션에 활성 권한이 하나도 없는 프로젝트의 항목도 똑같이 응답하므로, `ledger_whoami`에서 권한이 있는 프로젝트도 확인합니다. |
-| `VERSION_CONFLICT` | 최신 행 버전과 달라진 내용을 확인하고 다시 시도합니다. |
+| `VERSION_CONFLICT` | 항목이나 마일스톤의 최신 버전과 달라진 내용을 확인하고 다시 시도합니다. |
 | `OPERATION_CONFLICT` | 기존 키는 원래 요청을 재시도할 때만 사용합니다. 다른 쓰기에는 새 키를 씁니다. |
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | 해당 프로젝트의 활성 `verify` 권한이 있는 세션에서 `ledger_review` 또는 `ledger_review_correct`로 검증을 지정·철회·정정합니다. `ledger_transition`, `ledger_correct`, `ledger_batch`로는 할 수 없습니다. |
 | `SAME_SESSION` | 해당 기록의 독립성 요건을 충족하는 검토자에게 맡깁니다. |

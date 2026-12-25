@@ -86,13 +86,13 @@ class RecordDeliverableRowsTest {
     void fix07_sameDeliverableWithChangedCheck(Scenario s) {
         SaveResult issue = s.newIssue("amend the check");
         String ref = Scenario.ref('a');
-        RecordDeliverableResult first = record(s, Scenario.AUTHOR, command(issue.id(), ref, "https://ci.example/1",
-                "failed", null, true));
+        RecordDeliverableResult first = record(s, Scenario.AUTHOR, s.justRead(command(issue.id(), ref, "https://ci.example/1",
+                "failed", null, true)));
         int issueHistory = s.history(HistoryEntity.ISSUE, issue.id()).size();
         String amender = s.actorWith("deliverable");
 
-        RecordDeliverableResult amended = record(s, amender, command(issue.id(), ref, "https://ci.example/1",
-                "passed", null, null));
+        RecordDeliverableResult amended = record(s, amender, s.justRead(command(issue.id(), ref, "https://ci.example/1",
+                "passed", null, null)));
 
         assertThat(amended.deliverableId()).isEqualTo(first.deliverableId());
         assertThat(amended.version()).isEqualTo(3);

@@ -69,9 +69,9 @@ class SecurityRemediationTest {
         deliverables.recordDeliverable(sourceDeliverer, s.withEvidence(sourceDeliverer, new RecordDeliverableCommand(Scenario.uuid(), "issue",
                 source.id(), "code_change", Scenario.ref('s'), Scenario.REASON, null, "source fix", null, null, null,
                 false)));
-        deliverables.recordDeliverable(sourceAmender, s.withEvidence(sourceAmender, new RecordDeliverableCommand(Scenario.uuid(), "issue",
+        deliverables.recordDeliverable(sourceAmender, s.withEvidence(sourceAmender, s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "issue",
                 source.id(), "code_change", Scenario.ref('s'), Scenario.REASON, null, "source fix", "ci-check-1",
-                "passed", null, false)));
+                "passed", null, false))));
         transition.transition(sourceResolver, s.withEvidence(sourceResolver, new TransitionCommand(Scenario.uuid(), "issue", source.id(),
                 s.issue(source.id()).version(), "RESOLVED", Scenario.REASON, null, null, null)));
         transition.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", source.id(),

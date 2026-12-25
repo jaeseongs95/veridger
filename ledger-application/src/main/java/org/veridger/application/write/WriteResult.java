@@ -172,10 +172,11 @@ public sealed interface WriteResult {
 
     /**
      * The answer of a milestone operation; {@code sortOrder} is the place of the milestone in its project after the operation
-     * (absent in an answer stored before 15.0.0 and replayed).
+     * (absent in an answer stored before 15.0.0 and replayed), and {@code version} its version (absent in one stored before
+     * 18.1.0).
      */
     record MilestoneResult(String projectId, String milestoneId, String name, boolean created, @Nullable Long sortOrder,
-            int linked, int unlinked, String author, String reason) implements WriteResult {
+            @Nullable Long version, int linked, int unlinked, String author, String reason) implements WriteResult {
     }
 
     record RuleProposeResult(WriteStatus status, String proposalId, String projectId, String setCode, String action,

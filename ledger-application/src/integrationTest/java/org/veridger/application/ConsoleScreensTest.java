@@ -300,7 +300,7 @@ class ConsoleScreensTest {
         assertThat(refusedAdd.read().attributes()).containsEntry("addForm", form);
         String renamedId = s.bean(MilestoneService.class).list(s.projectId()).stream()
                 .filter(m -> "2.0.0".equals(m.name())).findFirst().orElseThrow().id();
-        screens.update(s.projectId(), renamedId, "2.0.1", "renamed", form, "ACTIVE", added);
+        screens.update(s.projectId(), s.readMilestone(renamedId), "2.0.1", "renamed", form, "ACTIVE", added);
         assertThat(added.read().attributes()).containsEntry("editForm", form);
         assertThat(Objects.requireNonNull(screens.page(s.projectId()).attributes().get("milestones")).toString())
                 .contains("2.0.1");
@@ -417,7 +417,7 @@ class ConsoleScreensTest {
         SaveResult criterion = s.newCriterion("old1", "OLD", "C-OLD");
         String oldId = milestones.list(s.projectId(), true).stream().filter(m -> "OLD".equals(m.name())).findFirst()
                 .orElseThrow().id();
-        milestones.changeStatus(s.projectId(), oldId, MilestoneStatus.ARCHIVED, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(oldId), MilestoneStatus.ARCHIVED, true, TestOwners.OWNER);
 
         var archived = screens.criteria(new CriterionRequest(s.projectId(), null, "OLD", 50, null, false), NO_DATES);
         var unnamed = screens.criteria(new CriterionRequest(s.projectId(), null, null, 50, null, false), NO_DATES);

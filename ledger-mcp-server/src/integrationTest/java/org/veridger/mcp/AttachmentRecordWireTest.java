@@ -278,11 +278,13 @@ class AttachmentRecordWireTest {
         Args deliverable = Ledger.withAttachment(session,
                 Calls.RecordDeliverable.ofIssue(targetId, "archived", author), archived)
                 .with("target_entity", kind.token())
-                .with("mark_done", false);
+                .with("mark_done", false).without("expected_version");
         session.ok("ledger_record_deliverable", deliverable, WriteOutputs.DeliverableRecorded.class);
         String report = Ledger.uploadEvidence(session, author);
         session.ok("ledger_record_deliverable", deliverable.with("operationKey", Calls.freshKey())
-                .with("check_ref", "CI report").with("check_result", "passed").with("attachment_id", report),
+                .with("check_ref", "CI report").with("check_result", "passed").with("attachment_id", report)
+                .with("expected_version", session.ok("ledger_get", Map.of("ids", List.of(targetId)), ReadOutputs.Got.class)
+                        .items().getFirst().version()),
                 WriteOutputs.DeliverableRecorded.class);
 
         for (String id : List.of(archived, report)) {

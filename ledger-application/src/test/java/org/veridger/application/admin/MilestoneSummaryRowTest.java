@@ -73,7 +73,7 @@ class MilestoneSummaryRowTest {
         when(milestones.insert(eq("p1"), anyString(), eq("2.0.0"), eq(null))).thenReturn(1L);
 
         Outcome outcome = service.applyAuthorizedChange(
-                new Change("p1", null, "2.0.0", true, null, null, Set.of(), Set.of()));
+                new Change("p1", null, "2.0.0", true, null, null, Set.of(), Set.of(), null));
 
         assertThat(outcome.created()).isTrue();
         InOrder order = inOrder(milestones, testRuns);
@@ -86,9 +86,9 @@ class MilestoneSummaryRowTest {
     @DisplayName("editing a milestone that exists creates no summary row")
     void batchEditCreatesNoSummaryRow() {
         when(milestones.find("p1", "3.0.0")).thenReturn(Optional.of(
-                new MilestoneRepository.Stored("mid-3", "3.0.0", null, MilestoneStatus.ACTIVE, 1L)));
+                new MilestoneRepository.Stored("mid-3", "3.0.0", null, MilestoneStatus.ACTIVE, 1L, 0L)));
 
-        service.applyAuthorizedChange(new Change("p1", null, "3.0.0", false, "now described", null, Set.of(), Set.of()));
+        service.applyAuthorizedChange(new Change("p1", null, "3.0.0", false, "now described", null, Set.of(), Set.of(), 0L));
 
         verify(milestones, never()).insert(any(), any(), any(), any());
         verify(testRuns, never()).ensureSummary(any(), any());

@@ -115,7 +115,7 @@ class VerificationRuleTest {
                     new TransitionCommand(Scenario.uuid(), kind.token(), id, version(s, kind, id), done(kind),
                             Scenario.REASON, Scenario.EVIDENCE, null, null, attachment)).historyId();
             case DELIVERABLE -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                    s.withEvidence(Scenario.AUTHOR, deliverable(kind.token(), id, 'b', true)))
+                    s.withEvidence(Scenario.AUTHOR, s.justRead(deliverable(kind.token(), id, 'b', true))))
                     .transitionHistoryId();
             case BATCH_TRANSITION -> ((TransitionResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                     List.of(new BatchOpInput.Transition(kind.token(), id, version(s, kind, id), done(kind),
@@ -125,7 +125,7 @@ class VerificationRuleTest {
                     .bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                             List.of(new BatchOpInput.RecordDeliverable(kind.token(), id, "code_change", Scenario.ref('b'),
                                     Scenario.REASON, "repo/e2e", "Deliverable for " + id, null, null, null, true,
-                                    attachment)))
+                                    attachment, null, version(s, kind, id))))
                     .results().getFirst()).transitionHistoryId();
             case CONSOLE -> completeAsOwner(s, kind, id, null);
         };
@@ -402,7 +402,7 @@ class VerificationRuleTest {
         String id = s.newIssue("deliverable only").id();
 
         Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, deliverable("issue", id, 'c', true))),
+                s.withEvidence(Scenario.AUTHOR, s.justRead(deliverable("issue", id, 'c', true)))),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_id = ?").param(id).query(Long.class).single()).isZero();
 
@@ -982,7 +982,7 @@ class VerificationRuleTest {
                 new BatchOpInput.Correct(taskPass.historyId(), "Retracting the sole task pass in batch.", null),
                 new BatchOpInput.RecordDeliverable("task", taskForDeliverable, "code_change", Scenario.ref('d'),
                         Scenario.REASON, "repo/e2e", "Deliverable after same-batch retraction", null, null, null, true,
-                        s.archivedAttachment(Scenario.AUTHOR), null))),
+                        s.archivedAttachment(Scenario.AUTHOR), null, s.task(taskForDeliverable).version()))),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(deliverableFailure.args()).containsExactly("task", taskForDeliverable, "NONE", "-");
         assertThat(s.task(taskForDeliverable).state().name()).isEqualTo("PLANNED");
@@ -1047,7 +1047,7 @@ class VerificationRuleTest {
         assertThat(transFail.args()).containsExactly("task", movedTask, "LATEST_FAILED", newerFail.id());
 
         LedgerException delivFail = Expect.failure(() -> s.bean(RecordDeliverableService.class).recordDeliverable(
-                Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, deliverable("task", movedTask, 'm', true))),
+                Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.justRead(deliverable("task", movedTask, 'm', true)))),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(delivFail.args()).containsExactly("task", movedTask, "LATEST_FAILED", newerFail.id());
 

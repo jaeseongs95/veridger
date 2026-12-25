@@ -51,8 +51,8 @@ public class MilestoneWorkspaceController {
         }
     }
 
-    /** The name and the description of the milestone as they were typed. */
-    public record EditForm(@Nullable String name, @Nullable String description) {
+    /** The name and the description of the milestone as they were typed, and the version of the milestone they were typed for. */
+    public record EditForm(@Nullable Long version, @Nullable String name, @Nullable String description) {
     }
 
     /** An item that the dialog offers for a link; {@code state} is the name of its state. */
@@ -80,7 +80,7 @@ public class MilestoneWorkspaceController {
     @PostMapping("/edit")
     String edit(@ModelAttribute Shown shown, @ModelAttribute EditForm form, HttpServletRequest request,
             RedirectAttributes redirect) {
-        screens.update(shown.request(), form.name(), form.description(), form, failure(request, shown));
+        screens.update(shown.request(), form.version(), form.name(), form.description(), form, failure(request, shown));
         return saved(shown, "milestones.saved", redirect);
     }
 
@@ -99,9 +99,10 @@ public class MilestoneWorkspaceController {
     }
 
     @PostMapping("/status")
-    String status(@ModelAttribute Shown shown, @RequestParam String status, @RequestParam(defaultValue = "false") boolean force,
-            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes redirect) {
-        boolean changed = screens.changeStatus(shown.request(), status, force, owner, failure(request, shown));
+    String status(@ModelAttribute Shown shown, @RequestParam(required = false) @Nullable Long version,
+            @RequestParam String status, @RequestParam(defaultValue = "false") boolean force, OwnerIdentity owner,
+            HttpServletRequest request, RedirectAttributes redirect) {
+        boolean changed = screens.changeStatus(shown.request(), version, status, force, owner, failure(request, shown));
         return saved(shown, FlashKeys.milestoneSingleStatus(changed), redirect);
     }
 

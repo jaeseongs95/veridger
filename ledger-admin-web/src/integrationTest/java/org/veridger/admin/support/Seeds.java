@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.attachment.AttachmentFlow;
@@ -175,6 +176,17 @@ public class Seeds {
     public String milestoneId(Seeded seeded, String name) {
         return milestones.list(seeded.project(), true).stream().filter(m -> java.util.Objects.equals(name, m.name()))
                 .findFirst().orElseThrow().id();
+    }
+
+    /** A milestone of the project as a page that is opened now shows it, for a change by the service. */
+    public ReadMilestone readMilestone(Seeded seeded, String milestoneId) {
+        return new ReadMilestone(milestoneId, milestones.readiness(seeded.project(), true).stream()
+                .filter(row -> row.id().equals(milestoneId)).findFirst().orElseThrow().version());
+    }
+
+    /** The version of {@link #readMilestone} as a form sends it. */
+    public String milestoneVersion(Seeded seeded, String milestoneId) {
+        return String.valueOf(readMilestone(seeded, milestoneId).version());
     }
 
     public void milestone(Seeded seeded, String name) {

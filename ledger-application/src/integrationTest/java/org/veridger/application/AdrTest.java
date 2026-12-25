@@ -396,7 +396,7 @@ class AdrTest {
         s.ensureMilestone("M2");
         String m2 = s.bean(MilestoneService.class).list(s.projectId(), true).stream()
                 .filter(m -> "M2".equals(m.name())).findFirst().orElseThrow().id();
-        s.bean(MilestoneService.class).changeStatus(s.projectId(), m2, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(m2), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
                 new LinkInput("milestone", "M2", null))))).isEqualTo(TransitionCode.MILESTONE_NOT_ACTIVE);
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
@@ -680,7 +680,7 @@ class AdrTest {
         AdrResult adr = accepted(s, "Milestone ID linking");
 
         // Rename the milestone, then link and unlink via its stable milestone_id
-        milestoneService.update(s.projectId(), milestoneId, "M-NEW-NAME", null);
+        milestoneService.update(s.projectId(), s.readMilestone(milestoneId), "M-NEW-NAME", null);
         AdrResult linked = adrs(s).save(Scenario.AUTHOR,
                 links(adr.id(), adr.version(), new LinkInput("milestone", milestoneId, null)));
         assertThat(linked.historyId()).isPositive();

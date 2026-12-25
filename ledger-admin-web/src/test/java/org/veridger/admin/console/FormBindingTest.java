@@ -107,8 +107,8 @@ class FormBindingTest {
 
     static Stream<Sent> itemForms() {
         return Stream.of(
-                new Sent("project=p&milestoneId=m&name=n&description=d&tab=t",
-                        new MilestonesController.MilestoneForm("p", "m", "n", "d", "t")),
+                new Sent("project=p&milestoneId=m&version=2&name=n&description=d&tab=t",
+                        new MilestonesController.MilestoneForm("p", "m", 2L, "n", "d", "t")),
                 new Sent("name=n&nameKo=nk&nameEn=ne&type=t&codeGroup=cg&multi=true&main=false&required=true&maxCount=4"
                         + "&defaultValue=dv&showWhen=sw&sortOrder=7&state=s&version=2",
                         new ProjectAttributesController.DefinitionForm("n", "nk", "ne", "t", "cg", true, false, true, 4,

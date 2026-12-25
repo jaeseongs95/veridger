@@ -176,8 +176,8 @@ class BeforeDataTest {
                         org.veridger.domain.model.Deliverable.locationKeyOf("repo/e2e"))
                 .orElseThrow());
         RecordDeliverableResult update = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
-                        Scenario.REASON, "repo/e2e", "Deliverable summary", "ci-1", "passed", null, null)));
+                s.withEvidence(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
+                        Scenario.REASON, "repo/e2e", "Deliverable summary", "ci-1", "passed", null, null))));
         assertThat(s.before(update.historyId(), Snapshot.DeliverableRow.class)).isEqualTo(old);
     }
 

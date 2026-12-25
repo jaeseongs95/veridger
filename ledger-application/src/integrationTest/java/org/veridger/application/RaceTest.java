@@ -234,9 +234,9 @@ class RaceTest {
             String entity = target.getKey();
             assertThat(uncommittedMove(s, mover, entity, target.getValue(), p2).commitAgainst(() -> s
                     .bean(RecordDeliverableService.class).recordDeliverable(p1Only, s.withEvidence(p1Only,
-                            new RecordDeliverableCommand(Scenario.uuid(), entity, target.getValue(), "code_change",
+                            s.justRead(new RecordDeliverableCommand(Scenario.uuid(), entity, target.getValue(), "code_change",
                                     Scenario.ref(entity.charAt(0)), Scenario.REASON, "repo/e2e", "summary", null, null, null,
-                                    true)))))
+                                    true))))))
                     .as(entity).contains(TrustCode.SESSION_NOT_GRANTED);
             assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_entity = ? AND target_id = ?")
                     .param(entity.toUpperCase(Locale.ROOT)).param(target.getValue()).query(Long.class).single())

@@ -241,11 +241,12 @@ class CompletionPurposeTest {
                 agent.evidence("The change of the total")));
         agent.ask("ledger_record_deliverable", with(deliverable, Map.of("mark_done", false))).data();
 
-        assertThat(agent.ask("ledger_record_deliverable", deliverable).refusal()).isEqualTo("VERIFICATION_REQUIRED");
+        assertThat(agent.ask("ledger_record_deliverable", with(deliverable, Map.of("expected_version", agent.version(record)))).refusal())
+                .isEqualTo("VERIFICATION_REQUIRED");
         assertNotReported(agent, unit, record);
 
         agent.checks(unit, record, "PASS");
-        agent.ask("ledger_record_deliverable", deliverable).data();
+        agent.ask("ledger_record_deliverable", with(deliverable, Map.of("expected_version", agent.version(record)))).data();
         assertThat(agent.state(record)).isEqualTo(unit.reported());
     }
 

@@ -56,6 +56,7 @@ public class MilestonePages {
     public String data(Readiness m) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("id", m.id());
+        data.put("version", m.version());
         data.put("name", m.name());
         data.put("description", m.description() == null ? "" : m.description());
         data.put("status", m.status().name());

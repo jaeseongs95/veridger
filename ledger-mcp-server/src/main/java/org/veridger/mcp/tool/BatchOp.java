@@ -94,13 +94,14 @@ public sealed interface BatchOp {
             @JsonProperty("check_result") @Choice(from = CheckResult.class) String checkResult,
             @JsonProperty("checked_at") String checkedAt, @JsonProperty("mark_done") Boolean markDone,
             @JsonProperty("attachment_id") String attachmentId,
-            @JsonProperty("tests_waived_reason") String testsWaivedReason) implements BatchOp {
+            @JsonProperty("tests_waived_reason") String testsWaivedReason,
+            @JsonProperty("expected_version") Long expectedVersion) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.RecordDeliverable(targetEntity, targetId, kind, deliverableRef,
                     reasonOr(defaultReason), location, summary, checkRef, checkResult, checkedAt, markDone, attachmentId,
-                    testsWaivedReason);
+                    testsWaivedReason, expectedVersion);
         }
     }
 
@@ -218,12 +219,13 @@ public sealed interface BatchOp {
             @JsonProperty("unlink_items") MilestoneItems unlinkItems,
             @JsonProperty("move_before_id") String moveBeforeId,
             @JsonProperty("move_after_id") String moveAfterId,
-            @JsonProperty("move_to") String moveTo) implements BatchOp {
+            @JsonProperty("move_to") String moveTo,
+            @JsonProperty("expected_version") Long expectedVersion) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.Milestone(projectId, name, reasonOr(defaultReason), create, milestoneId,
-                    description, linkItems, unlinkItems, moveBeforeId, moveAfterId, moveTo);
+                    description, linkItems, unlinkItems, moveBeforeId, moveAfterId, moveTo, expectedVersion);
         }
     }
 }

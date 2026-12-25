@@ -119,11 +119,14 @@ public class CatalogService {
         }
     }
 
-    /** A milestone of a project listing; the milestones of a project are listed by {@code sortOrder}, the first first. */
+    /**
+     * A milestone of a project listing; the milestones of a project are listed by {@code sortOrder}, the first first.
+     * {@code version} is what a change of the milestone names as the version it was decided on.
+     */
     public record MilestoneView(String milestoneId, String name, long sortOrder, @Nullable String description,
             String status, long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks,
             long totalTasks, long criteriaTotal, long criteriaMet, long criteriaNotMet,
-            long criteriaAwaitingVerification, long closedUnverified) {}
+            long criteriaAwaitingVerification, long closedUnverified, long version) {}
 
     /** A project as listed with its milestones; {@code milestones} is {@code null} when not requested. */
     public record ProjectListing(ProjectView project, @Nullable List<MilestoneView> milestones) {
@@ -182,7 +185,7 @@ public class CatalogService {
                                         r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(),
                                         r.openTasks(), r.totalTasks(), r.criteriaTotal(), r.criteriaMet(),
                                         r.criteriaNotMet(), r.criteriaAwaitingVerification(),
-                                        r.closedUnverified()))
+                                        r.closedUnverified(), r.version()))
                                 .toList()));
     }
 

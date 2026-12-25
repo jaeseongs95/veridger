@@ -123,7 +123,7 @@ class MilestoneNameRepairServiceTest {
         // every carried milestone is now reached by its name: filtered, renamed, given a criterion
         assertThat(s.bean(ListService.class).criteria(new CriteriaQuery(project, null, "1.0 (3)", 50, null)).items())
                 .extracting(ListService.CriterionItem::id).containsExactly(carried);
-        service.update(project, "ms-ws-lead", "1.0-legacy", null);
+        service.update(project, s.readMilestone(project, "ms-ws-lead"), "1.0-legacy", null);
         assertThat(milestones.findById(project, "ms-ws-lead").orElseThrow().name()).isEqualTo("1.0-legacy");
         assertThat(s.criterionMilestone(carried)).isEqualTo("1.0-legacy");
         assertThat(s.criterionMilestone(s.newCriterion("long", cutLong, "GATE-L").id())).isEqualTo(cutLong);
@@ -186,7 +186,7 @@ class MilestoneNameRepairServiceTest {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(interrupted);
             }
-            return service.changeStatuses(second, List.of(closing), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+            return service.changeStatuses(second, List.of(s.readMilestone(second, closing)), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
         }));
         assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
 

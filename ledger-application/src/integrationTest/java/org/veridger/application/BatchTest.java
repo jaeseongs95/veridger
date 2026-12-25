@@ -66,7 +66,7 @@ class BatchTest {
         var create = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, true,
                 "First milestone", null, null);
         var edit = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false,
-                "Updated description", null, null);
+                null, "Updated description", null, null, null, null, null, 0L);
         var link = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false, null,
                 new BatchOpInput.MilestoneItems(null, List.of(spec), null), null);
 

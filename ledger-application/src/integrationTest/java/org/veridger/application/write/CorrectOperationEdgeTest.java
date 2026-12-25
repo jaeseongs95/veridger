@@ -109,23 +109,23 @@ class CorrectOperationEdgeTest {
         deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
                 Scenario.uuid(), "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON,
                 "repo/e2e", "issue sum", "chk-1", "failed", null, false)));
-        RecordDeliverableResult issueEdit = deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(
+        RecordDeliverableResult issueEdit = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(
                 Scenario.uuid(), "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON,
-                "repo/e2e", "issue sum", "chk-1", "passed", null, false));
+                "repo/e2e", "issue sum", "chk-1", "passed", null, false)));
 
         deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
                 Scenario.uuid(), "spec", spec.id(), "document", Scenario.ref('b'), Scenario.REASON,
                 "repo/e2e", "spec sum", "chk-2", "failed", null, false)));
-        RecordDeliverableResult specEdit = deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(
+        RecordDeliverableResult specEdit = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(
                 Scenario.uuid(), "spec", spec.id(), "document", Scenario.ref('b'), Scenario.REASON,
-                "repo/e2e", "spec sum", "chk-2", "passed", null, false));
+                "repo/e2e", "spec sum", "chk-2", "passed", null, false)));
 
         deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
                 Scenario.uuid(), "task", task.id(), "code_change", Scenario.ref('c'), Scenario.REASON,
                 "repo/e2e", "task sum", "chk-3", "failed", null, false)));
-        RecordDeliverableResult taskEdit = deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(
+        RecordDeliverableResult taskEdit = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(
                 Scenario.uuid(), "task", task.id(), "code_change", Scenario.ref('c'), Scenario.REASON,
-                "repo/e2e", "task sum", "chk-3", "passed", null, false));
+                "repo/e2e", "task sum", "chk-3", "passed", null, false)));
 
         for (long editId : List.of(issueEdit.historyId(), specEdit.historyId(), taskEdit.historyId())) {
             assertThat(correct.correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), editId, Scenario.REASON))

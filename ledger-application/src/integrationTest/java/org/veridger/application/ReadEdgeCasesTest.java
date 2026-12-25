@@ -236,7 +236,8 @@ class ReadEdgeCasesTest {
                 new RecordDeliverableCommand(command.operationKey(),
                         command.targetEntity(), command.targetId(), kind, command.deliverableRef(), command.reason(),
                         command.location(), command.summary(), command.checkRef(), command.checkResult(),
-                        command.checkedAt(), command.markDone(), command.attachmentId())));
+                        command.checkedAt(), command.markDone(), command.attachmentId(),
+                        command.testsWaivedReason(), command.expectedVersion())));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8571")

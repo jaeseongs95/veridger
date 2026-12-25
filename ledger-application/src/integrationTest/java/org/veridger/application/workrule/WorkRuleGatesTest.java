@@ -272,9 +272,9 @@ class WorkRuleGatesTest {
                 List.of(new TargetInput("issue", issue.id())), "general ver",
                 List.of(new ItemInput("general", "ran", "ok", "ok", "PASS", null)),
                 "PASS", Scenario.REASON, null, null, List.of()));
-        assertThatThrownBy(() -> deliverables.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+        assertThatThrownBy(() -> deliverables.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
                 "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON, "repo", "summary",
-                null, null, null, true, s.archivedAttachment(Scenario.AUTHOR))))
+                null, null, null, true, s.archivedAttachment(Scenario.AUTHOR)))))
                 .isInstanceOfSatisfying(TransitionException.class,
                         e -> assertThat(e.code()).isEqualTo(TransitionCode.RULES_UNCHECKED));
 

@@ -390,7 +390,7 @@ class PackagedProductSystemTest {
         String cueSheetAttachment = archiveEvidence("codex", secondHostId, secondAuthor, "cue-sheet.txt", cueSheet);
         JsonNode deliverable = writeAs("codex", secondHostId, secondAuthor, "ledger_record_deliverable", Map.of("target_entity", "spec",
                 "target_id", specId, "kind", "document", "deliverable_ref", "doc:lighting-sheet-v1",
-                "summary", "final lighting cue sheet", "mark_done", true, "reason", REASON,
+                "summary", "final lighting cue sheet", "mark_done", true, "expected_version", 1, "reason", REASON,
                 "attachment_id", cueSheetAttachment));
         assertThat(deliverable.path("target_state").asString()).isEqualTo("COMPLETED");
         assertThat(deliverable.path("version").asLong()).isEqualTo(2);

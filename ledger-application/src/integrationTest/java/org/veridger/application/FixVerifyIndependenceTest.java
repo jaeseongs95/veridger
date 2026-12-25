@@ -64,7 +64,7 @@ class FixVerifyIndependenceTest {
     @DisplayName("SVC-FIX-10: the author of a deliverable cannot verify it (SAME_SESSION) whatever its external check says, and an independent session can")
     void fix10_theAuthorCannotVerifyItsOwnDeliverable(String result, Scenario s) {
         SaveResult issue = s.newIssue("own fix " + result);
-        record(s, Scenario.AUTHOR, deliverable(issue.id(), 'a', "chk-1", result));
+        record(s, Scenario.AUTHOR, s.justRead(deliverable(issue.id(), 'a', "chk-1", result)));
 
         Expect.fails(() -> verify(s, Scenario.AUTHOR, issue.id(), 2), TransitionCode.SAME_SESSION);
         assertThat(s.issue(issue.id()).status()).as("the refused verification changed nothing").isEqualTo(IssueStatus.RESOLVED);
@@ -80,8 +80,8 @@ class FixVerifyIndependenceTest {
     @DisplayName("SVC-FIX-10: a failed check by the author and a second deliverable by another session without a check are both verifiable by an independent session, and each keeps its own check conclusion")
     void fix10_mixedChecksAreVerifiableByAnIndependentSession(Scenario s) {
         SaveResult issue = s.newIssue("mixed checks");
-        record(s, Scenario.AUTHOR, deliverable(issue.id(), 'a', "chk-1", "failed"));
-        record(s, Scenario.REVIEWER, deliverable(issue.id(), 'b', null, null));
+        record(s, Scenario.AUTHOR, s.justRead(deliverable(issue.id(), 'a', "chk-1", "failed")));
+        record(s, Scenario.REVIEWER, s.justRead(deliverable(issue.id(), 'b', null, null)));
         String independent = s.actorWith("verify");
 
         verify(s, independent, issue.id(), 3);

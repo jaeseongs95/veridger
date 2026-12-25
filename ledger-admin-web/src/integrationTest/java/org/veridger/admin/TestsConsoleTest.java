@@ -325,7 +325,7 @@ class TestsConsoleTest {
         assertThat(cases.milestoneLinks(project.project(), emptyMsId)).hasSize(2);
 
         // A closed milestone offers neither action
-        milestones.changeStatus(project.project(), emptyMsId, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(project.project(), seeds.readMilestone(project, emptyMsId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
         assertThat(owner.perform(owner.get(workspace + emptyMsId)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString()).contains("Module one check").doesNotContain("modal-link-cases", "modal-carry-over");
 

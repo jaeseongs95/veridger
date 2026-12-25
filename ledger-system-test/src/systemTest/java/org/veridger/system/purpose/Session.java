@@ -70,6 +70,13 @@ record Session(InstalledProduct product, String vendor, String id, String projec
         return row(record).path("version").asLong();
     }
 
+    /** The version of a milestone of the project, as the list of the milestones shows it. */
+    long milestoneVersion(String name) {
+        return does("ledger_projects", Map.of("project", project, "include_milestones", true)).path("items").get(0).path("milestones")
+                .valueStream().filter(milestone -> milestone.path("name").asString().equals(name)).findFirst().orElseThrow()
+                .path("version").asLong(-1);
+    }
+
     private JsonNode row(String record) {
         return does("ledger_get", Map.of("ids", List.of(record))).path("items").get(0);
     }
@@ -102,9 +109,14 @@ record Session(InstalledProduct product, String vendor, String id, String projec
 
     /** The deliverable that {@link #delivers} records, under a name of its own; it asks for the completion of its record. */
     Map<String, Object> deliverable(Unit unit, String record) {
+        return deliverable(unit, record, version(record));
+    }
+
+    /** Like {@link #deliverable(Unit, String)}, for a session that names the version of the record without reading it. */
+    static Map<String, Object> deliverable(Unit unit, String record, long version) {
         return Map.of("target_entity", unit.token(), "target_id", record, "kind", "code_change", "deliverable_ref",
-                "change-" + UUID.randomUUID(), "summary", "The total subtracts the discount", "mark_done", true, "reason",
-                REASON);
+                "change-" + UUID.randomUUID(), "summary", "The total subtracts the discount", "mark_done", true,
+                "expected_version", version, "reason", REASON);
     }
 
     /** Reports the work as done in the way of the guide: a check that passed, then the deliverable with its evidence. */

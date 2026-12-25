@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="dialogRefused" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="formErrorCode" type="java.lang.Object"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="parameters" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <body>
@@ -34,25 +35,38 @@
   </svg>
 </button>
 
+<!-- a change of a milestone that somebody else had changed was refused: the page is made anew, so it shows the milestone as it is now -->
+<p th:fragment="changedMeanwhile" th:if="${formErrorCode == 'VERSION_CONFLICT' and !#bools.isTrue(dialogRefused)}" class="alert alert-warning"
+   data-milestone-conflict th:text="#{milestones.conflict.status}">Somebody else changed the milestone.</p>
+
 <!-- a change of the status of the milestone that holds the form; the script asks first when something would be left -->
-<form th:fragment="statusForm(action, parameters, milestoneId, target, label, look, role)" method="post" th:action="${action}"
+<form th:fragment="statusForm(action, parameters, milestoneId, version, target, label, look, role)" method="post" th:action="${action}"
       data-spa-preserve-scroll data-milestone-single-form th:attr="data-target-status=${target}">
   <th:block th:replace="~{milestone-parts :: sentAlong(${parameters})}"></th:block>
   <input th:unless="${#maps.containsKey(parameters, 'milestoneId')}" type="hidden" name="milestoneId" th:value="${milestoneId}">
+  <input type="hidden" name="version" th:value="${version}">
   <input type="hidden" name="status" th:value="${target}">
   <input type="hidden" name="force" value="false">
   <button type="submit" th:class="${look}" th:attr="role=${role}" th:text="${label}">Close</button>
 </form>
 
-<!-- the dialog that names a milestone and describes it: a new one, or one that exists (the script fills it from its row) -->
-<dialog th:fragment="milestoneForm(dialogId, title, action, parameters, milestoneId, typedName, typedDescription, refused)"
+<!-- the dialog that names a milestone and describes it: a new one, or one that exists (the script fills it from its row), with the
+     version that is changed; a refused form keeps the version it was opened with, and latestHref loads the present one -->
+<dialog th:fragment="milestoneForm(dialogId, title, action, parameters, milestoneId, version, typedName, typedDescription, refused, latestHref)"
         th:id="${dialogId}" class="modal-dialog" th:attr="aria-labelledby=${dialogId + '-title'},data-open-on-load=${refused}">
   <div th:replace="~{milestone-parts :: dialogHeader(${dialogId + '-title'}, ${title})}"></div>
   <div class="modal-body">
     <div th:replace="~{milestone-parts :: refusal(${refused})}"></div>
+    <div th:if="${refused and formErrorCode == 'VERSION_CONFLICT'}" class="alert alert-warning" data-milestone-conflict>
+      <p th:text="#{milestones.conflict.edit}">Somebody else changed the milestone.</p>
+      <div class="form-actions">
+        <a class="button secondary btn-sm" th:href="${latestHref}" data-spa-bypass="true" th:text="#{status.reloadLatest}">Load latest</a>
+      </div>
+    </div>
     <form method="post" th:action="${action}" class="form-wide" data-send-once>
       <th:block th:replace="~{milestone-parts :: sentAlong(${parameters})}"></th:block>
       <input th:if="${milestoneId != null}" type="hidden" name="milestoneId" th:value="${milestoneId}" data-milestone-field="id">
+      <input th:if="${version != null}" type="hidden" name="version" th:value="${version}" data-milestone-field="version">
       <div class="form-field">
         <label for="milestone-name" th:for="${dialogId + '-name'}" th:text="#{milestones.name}">Milestone name</label>
         <input id="milestone-name" th:id="${dialogId + '-name'}" type="text" name="name" required maxlength="100" autocomplete="off"
