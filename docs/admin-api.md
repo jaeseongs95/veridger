@@ -133,7 +133,7 @@ These requests do what the commands `project-add` and `project-attr-set` do.
 | Request | What it does | Answer |
 |---|---|---|
 | `POST /api/projects` | adds a project | `201`, `id`, `code`, `title`, `displayName`, `active`, `version` |
-| `GET /api/projects/{projectId}/attributes` | shows the attributes of a project | `200`, `project`, `version`, `attributes` |
+| `GET /api/projects/{projectId}/attributes` | shows the attributes of a project | `200`, `version`, `project`, `attributes` |
 | `PATCH /api/projects/{projectId}/attributes` | changes attributes of a project | `200`, the same as the `GET` |
 
 ### Add a project

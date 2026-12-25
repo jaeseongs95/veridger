@@ -129,7 +129,7 @@ curl --header @header.txt --header "Accept: application/json" "http://localhost:
 | 요청 | 하는 일 | 답 |
 |---|---|---|
 | `POST /api/projects` | 프로젝트를 추가합니다 | `201`, `id`, `code`, `title`, `displayName`, `active`, `version` |
-| `GET /api/projects/{projectId}/attributes` | 프로젝트의 속성을 봅니다 | `200`, `project`, `version`, `attributes` |
+| `GET /api/projects/{projectId}/attributes` | 프로젝트의 속성을 봅니다 | `200`, `version`, `project`, `attributes` |
 | `PATCH /api/projects/{projectId}/attributes` | 프로젝트의 속성을 바꿉니다 | `200`, `GET`과 같은 답 |
 
 ### 프로젝트 추가
