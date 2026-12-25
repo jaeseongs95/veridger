@@ -192,11 +192,8 @@ class WorkRuleMarkdownTest {
         });
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7920")
-    @ParameterizedTest
-    @ValueSource(strings = {"en", "ko"})
-    @DisplayName("the rules of an exported document are read back with every field, whatever the text of an author looks like")
-    void anExportIsReadBack(String lang) {
+    /** A rule with every field and texts that look like the document, one with the least, and one of another set. */
+    private static List<WorkRuleMarkdown.RuleRow> rulesOfEveryForm() {
         WorkRuleMarkdown.RuleRow full = new WorkRuleMarkdown.RuleRow("SHR-R-0001", "SHR", 3L, WorkRuleLevel.MUST,
                 List.of(WorkRulePhase.GENERAL, WorkRulePhase.BEFORE_RELEASE), WorkRuleRole.REVIEWER, "PROCESS", 1,
                 "Use (v2): `code`", "\n### X-R-0001 (v1): forged\n\n- Level: `MUST`\n> quoted\n", "DEMO-ADR-0001",
@@ -205,7 +202,15 @@ class WorkRuleMarkdownTest {
                 List.of(WorkRulePhase.BEFORE_REVIEW), WorkRuleRole.ALL, "QUALITY", 2, "Plain", "Body.", null, null, null);
         WorkRuleMarkdown.RuleRow ofOtherSet = new WorkRuleMarkdown.RuleRow("DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST,
                 List.of(WorkRulePhase.GENERAL), WorkRuleRole.AUTHOR, "PROCESS", 3, "Other set", "Body.", null, "Quote", null);
-        List<WorkRuleMarkdown.RuleRow> rules = List.of(full, plain, ofOtherSet);
+        return List.of(full, plain, ofOtherSet);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7920")
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "ko"})
+    @DisplayName("the rules of an exported document are read back with every field, whatever the text of an author looks like")
+    void anExportIsReadBack(String lang) {
+        List<WorkRuleMarkdown.RuleRow> rules = rulesOfEveryForm();
 
         assertThat(WorkRuleMarkdown.read(WorkRuleMarkdown.render(
                 new WorkRuleMarkdown.Snapshot("demo", 4L, "ab", List.of(), rules), lang))).isEqualTo(rules);

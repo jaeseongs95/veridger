@@ -164,14 +164,18 @@ final class TransferHttp {
     /** The one HTTP client of every transfer; it ends with the program. */
     @Bean
     static HttpClient client(HttpConnections connections) {
-        HttpClient.Builder client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER);
-        connections.applyTo(client);
-        return client.build();
+        return clientWith(connections);
     }
 
     /** The same with the connections of this process. */
     static HttpClient client() {
-        return client(HttpConnections.ofThisProcess());
+        return clientWith(HttpConnections.ofThisProcess());
+    }
+
+    private static HttpClient clientWith(HttpConnections connections) {
+        HttpClient.Builder client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER);
+        connections.applyTo(client);
+        return client.build();
     }
 
     /** A request to {@code uri} that names the version of this program. */
