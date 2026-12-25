@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.veridger.admin.LedgerAdminApplication;
+import org.veridger.admin.api.CodesApiController;
 
 /**
  * The routes of the application, from the mapping that Spring MVC serves from: a route that is added is in the list by itself.
@@ -63,6 +65,9 @@ public final class AdminRoutes {
         });
         List<Route> all = routes.stream().distinct().sorted(Comparator.comparing(Route::toString)).toList();
         assertThat(all).as("the routes of the application").hasSizeGreaterThan(100);
+        assertThat(mapping.getHandlerMethods().values()).as("the controllers of the management API are part of the application")
+                .anyMatch(handler -> Objects.equals(handler.getBeanType().getPackageName(),
+                        CodesApiController.class.getPackageName()));
         assertThat(all).as("the routes below /api").anyMatch(route -> route.ofTheApi() && !route.writes())
                 .anyMatch(route -> route.ofTheApi() && route.writes() && route.readsFields());
         return all;
