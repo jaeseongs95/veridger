@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
@@ -42,9 +43,6 @@ public class RulesImportCommand implements Command {
     static final String SET = "set";
     static final String FROM = "from";
     static final String DRY_RUN = "dry-run";
-
-    /** Hard byte cap for untrusted Markdown import input (256 KiB). */
-    public static final int MAX_IMPORT_BYTES = 256 * 1024;
 
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
@@ -92,7 +90,7 @@ public class RulesImportCommand implements Command {
     private static String readStrictUtf8NoFollow(Path path) {
         byte[] bytes;
         try {
-            bytes = PathGuards.readPlainFile(path, MAX_IMPORT_BYTES);
+            bytes = PathGuards.readPlainFile(path, WorkRuleDraftService.MAX_IMPORT_BYTES);
         } catch (IOException failure) {
             throw new FailureException(ServerErrorCode.RULES_FILE_INVALID, failure, path.toString());
         }

@@ -239,6 +239,10 @@ public enum ValidationReason {
     WORK_RULE_ADR_INVALID("reason.WORK_RULE_ADR_INVALID"),
     /** Markdown format cannot be combined with phase, role, since_rev, or fields. */
     WORK_RULES_MARKDOWN_CONFLICT("reason.WORK_RULES_MARKDOWN_CONFLICT"),
+    /** An exported rule document has a line that an export does not have there; args: the number of the line. */
+    WORK_RULES_EXPORT_DAMAGED("reason.WORK_RULES_EXPORT_DAMAGED"),
+    /** A rule document is larger than an import takes; args: the limit in bytes. */
+    WORK_RULES_IMPORT_TOO_LARGE("reason.WORK_RULES_IMPORT_TOO_LARGE"),
     /** {0} = rule id: an NA verification item that names a rule requires a non-blank actual reason. */
     WORK_RULE_NA_REASON_REQUIRED("reason.WORK_RULE_NA_REASON_REQUIRED"),
     /** An inactive project cannot be selected as the default project. */
