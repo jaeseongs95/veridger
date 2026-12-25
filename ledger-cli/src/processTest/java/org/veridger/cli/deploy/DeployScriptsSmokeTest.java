@@ -209,13 +209,15 @@ class DeployScriptsSmokeTest {
     }
 
     private static void assertHostUpdateApplyHandoff(String output) {
+        assertThat(output).contains(USER_TZ_UTC);
         List<String> forwardedArgs = forwardedArgs(output);
         assertThat(forwardedArgs).startsWith("host-update", "apply");
         assertThat(forwardedArgs).contains(
                 "--name=veridger",
                 "--mcp-port=8765",
                 "--admin-port=8865",
-                "--repo=" + REPO);
+                "--repo=" + REPO,
+                "--health-ceiling=600");
         assertThat(forwardedArgs).anyMatch(arg -> arg.startsWith("--lib="));
         assertThat(forwardedArgs).anyMatch(arg -> arg.startsWith("--etc="));
     }

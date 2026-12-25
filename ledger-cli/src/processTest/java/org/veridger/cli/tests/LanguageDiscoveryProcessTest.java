@@ -92,18 +92,27 @@ class LanguageDiscoveryProcessTest {
     void aRunThatHangsIsEndedWithItsChildren() throws Exception {
         Path work = Files.createDirectories(dir.resolve("work"));
         Path pidFile = dir.resolve("child.pid");
+        List<String> parent = List.of(java(), "-cp", classes().toString(), "Tree", "parent", pidFile.toString(), java(),
+                classes().toString());
         Optional<ProcessHandle> child = Optional.empty();
         try {
-            Run run = LanguageDiscovery.run(List.of(java(), "-cp", classes().toString(), "Tree", "parent",
-                    pidFile.toString(), java(), classes().toString()), work, Duration.ofSeconds(10));
+            // a run whose time is over before the parent has started its child shows nothing yet: a slow machine gets more time
+            Duration time = Duration.ofSeconds(1);
+            do {
+                time = time.multipliedBy(2);
+                assertThat(LanguageDiscovery.run(parent, work, time).timedOut()).isTrue();
+            } while (!isWritten(pidFile) && time.compareTo(Duration.ofMinutes(1)) < 0);
 
-            assertThat(run.timedOut()).isTrue();
-            assertThat(pidFile).as("the parent started its child before its time ran out").isRegularFile();
+            assertThat(pidFile).as("the parent started its child before its time ran out").isNotEmptyFile();
             child = ProcessHandle.of(Long.parseLong(Files.readString(pidFile).strip()));
             assertThat(child.filter(ProcessHandle::isAlive)).as("the child of the run is ended").isEmpty();
         } finally {
             child.filter(ProcessHandle::isAlive).ifPresent(ProcessHandle::destroyForcibly);
         }
+    }
+
+    private static boolean isWritten(Path file) throws IOException {
+        return Files.isRegularFile(file) && Files.size(file) > 0;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1588")
@@ -139,7 +148,7 @@ class LanguageDiscoveryProcessTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1589")
     @Test
     @DisplayName("the JS and Python sources of the contract vectors give, through the discoverers tests-scan runs, the tests, kinds and "
-            + "numbers the contract names, and the refused ones name their problems")
+            + "numbers the contract names, and a refused one names its problem")
     void theDiscoverersFollowTheVectors() throws Exception {
         JsonNode sources = ManifestContractVectorsTest.vectors().required("sources");
         LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2));
@@ -152,10 +161,10 @@ class LanguageDiscoveryProcessTest {
                         ManifestContractVectorsTest.describe(test.name(), test.caseKind(), test.caseIds()))).as(title)
                         .containsExactlyElementsOf(ManifestContractVectorsTest.expectedTests(entry));
             }
-            for (JsonNode entry : sources.required("refused").required(language.token())) {
-                assertThat(discover(discovery, language, entry).refusal()).as(entry.required("why").asString())
-                        .contains(ManifestContractVectorsTest.texts(entry.required("mentions")));
-            }
+            // the adapter of the language checks that the discoverer refuses each of them; here one shows that tests-scan is told
+            JsonNode refused = sources.required("refused").required(language.token()).required(0);
+            assertThat(discover(discovery, language, refused).refusal()).as(refused.required("why").asString())
+                    .contains(ManifestContractVectorsTest.texts(refused.required("mentions")));
         }
     }
 }

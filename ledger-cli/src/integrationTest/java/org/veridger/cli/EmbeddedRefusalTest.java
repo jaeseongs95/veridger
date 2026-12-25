@@ -6,10 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,8 +27,8 @@ import org.veridger.testing.database.TestDatabaseSettings;
 /**
  * SET-031: {@code driver-register} refuses the embedded database H2 as the ledger database (user: 「dbms 설치가 전제라니까?」),
  * through the check the admin web shares ({@code DriverRegistrar}): a JDBC URL {@code jdbc:h2:} or a driver class of the H2
- * package is {@code DRIVER_INVALID} with the one reason, and the registration file is not written. The same command for the
- * driver and the URL of the test database is accepted, so the refusal is not a refusal of everything.
+ * package is {@code DRIVER_INVALID} with the one reason, and the registration file is not written. That the same
+ * command accepts the driver and the URL of the test database is a test of {@link DriverRegisterTest}.
  */
 @VeridgerKind("INT")
 @ExtendWith(CliExtension.class)
@@ -88,15 +86,5 @@ class EmbeddedRefusalTest {
         assertThat(result.code()).contains(ErrorCode.DRIVER_INVALID);
         assertThat(result.refusal().orElseThrow().arguments()).containsExactly(EmbeddedDatabaseRefusal.REASON);
         assertThat(file).doesNotExist();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8980")
-    @Test
-    @DisplayName("SET-031 the driver and the URL of the test database are accepted as before: the refusal is the refusal of H2 only")
-    void theTestDatabaseIsAccepted(Cli cli) {
-        Outcome result = register(cli, TestDatabaseSettings.fromSystemProperties().url(), PostgresDriverJar.DRIVER_CLASS);
-
-        assertThat(result.exitCode()).isZero();
-        assertThat(List.of(file)).allSatisfy(registration -> assertThat(registration).exists());
     }
 }

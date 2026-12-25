@@ -104,7 +104,9 @@ class HostKeyCommandsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8981")
     @Test
-    @DisplayName("CLI-HK-01 host-key-register on the real wiring stores one live host_key row with the label, the fingerprint, the canonical key and cli:<process user>, and prints them")
+    @DisplayName("CLI-HK-01 host-key-register on the real wiring stores one live host_key row with the label, the fingerprint, "
+            + "the canonical key and cli:<process user>, and prints them; the owner audit trail has it with the actor "
+            + "cli:<process user>, the operation HOST_KEY_REGISTERED, the label as subject and the fingerprint in the detail")
     void storesTheKey(Cli cli) {
         KeyPair pair = pair();
         RecordingOutput output = new RecordingOutput();
@@ -122,16 +124,6 @@ class HostKeyCommandsTest {
         assertThat(live.getFirst().get("registered_by")).isEqualTo("cli:" + USER);
         assertThat(database.jdbc().sql(CLOSED_KEYS).query().listOfRows()).isEmpty();
         assertThat(output.info()).contains(LABEL).contains(fingerprint(pair));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8982")
-    @Test
-    @DisplayName("CLI-HK-02 the registration is in the owner audit trail: actor cli:<process user>, operation HOST_KEY_REGISTERED, the label as subject and the fingerprint in the detail")
-    void auditsTheRegistration() {
-        KeyPair pair = pair();
-
-        assertThat(register(new RecordingOutput(), LABEL, pair).exitCode()).isZero();
-
         List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).query().listOfRows();
         assertThat(audit).hasSize(1);
         assertThat(audit.getFirst().get("actor")).isEqualTo("cli:" + USER);

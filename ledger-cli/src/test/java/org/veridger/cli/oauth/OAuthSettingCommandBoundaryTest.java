@@ -82,7 +82,7 @@ class OAuthSettingCommandBoundaryTest {
         // 1. Default all-null setting
         when(settingService.readStored()).thenReturn(OAuthSetting.defaults());
         command.run(List.of(), new DefaultApplicationArguments());
-        assertThat(output.info()).contains("ON").contains("config").contains("loopback-only").contains("-");
+        assertThat(output.info()).endsWith(" ON config config config loopback-only - -");
 
         // 2. Populated setting with dcrEnabledFlag = 1 ("on")
         RecordingOutput outOn = new RecordingOutput();
@@ -90,8 +90,7 @@ class OAuthSettingCommandBoundaryTest {
         when(settingService.readStored()).thenReturn(new OAuthSetting(OAuthOperationalState.ON, 1, 25, 3600,
                 List.of("app.example", "ui.example"), "passkey:owner", NOW));
         cmdOn.run(List.of(), new DefaultApplicationArguments());
-        assertThat(outOn.info()).contains("on").contains("25").contains("3600s").contains("app.example,ui.example")
-                .contains("passkey:owner").contains(NOW.toString());
+        assertThat(outOn.info()).endsWith(" ON on 25 3600s app.example,ui.example passkey:owner " + NOW);
 
         // 3. Populated setting with dcrEnabledFlag = 0 ("off")
         RecordingOutput outOff = new RecordingOutput();
@@ -99,7 +98,7 @@ class OAuthSettingCommandBoundaryTest {
         when(settingService.readStored()).thenReturn(new OAuthSetting(OAuthOperationalState.PAUSED, 0, 10, 900,
                 List.of(), "cli:ops", NOW));
         cmdOff.run(List.of(), new DefaultApplicationArguments());
-        assertThat(outOff.info()).contains("PAUSED").contains("off").contains("10").contains("900s");
+        assertThat(outOff.info()).endsWith(" PAUSED off 10 900s loopback-only cli:ops " + NOW);
 
         // 4. Local state narrowing via --state=paused
         RecordingOutput outUpdate = new RecordingOutput();

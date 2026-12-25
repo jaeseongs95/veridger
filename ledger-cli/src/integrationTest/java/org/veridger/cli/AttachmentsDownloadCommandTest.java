@@ -234,14 +234,17 @@ class AttachmentsDownloadCommandTest {
                 .contains(ErrorCode.TOO_MANY_ARGUMENTS);
         assertThat(withoutServer(program, plan, target).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
         String sha = Sha256.ofBytes(ORIGINAL).hex();
+        int size = ORIGINAL.length;
+        // each plan with fields breaks one rule and holds to the others
         String[] invalid = {
-                "null", "{", "{}", "{\"size\":-1}",
-                mapper.writeValueAsString(Map.of("size", ORIGINAL.length)),
-                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", "invalid")),
-                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha)),
-                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha, "downloadTicket", "a")),
-                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha,
-                        "downloadTicket", "a".repeat(2049)))
+                "null", "{", "{}",
+                mapper.writeValueAsString(Map.of("sha256", sha, "downloadTicket", TICKET)),
+                mapper.writeValueAsString(Map.of("size", -1, "sha256", sha, "downloadTicket", TICKET)),
+                mapper.writeValueAsString(Map.of("size", size, "downloadTicket", TICKET)),
+                mapper.writeValueAsString(Map.of("size", size, "sha256", "invalid", "downloadTicket", TICKET)),
+                mapper.writeValueAsString(Map.of("size", size, "sha256", sha)),
+                mapper.writeValueAsString(Map.of("size", size, "sha256", sha, "downloadTicket", "a")),
+                mapper.writeValueAsString(Map.of("size", size, "sha256", sha, "downloadTicket", "a".repeat(2049) + ".b"))
         };
         for (String body : invalid) {
             Files.writeString(plan, "﻿" + body);

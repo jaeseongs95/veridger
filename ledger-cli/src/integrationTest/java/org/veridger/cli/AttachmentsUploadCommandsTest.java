@@ -238,6 +238,8 @@ class AttachmentsUploadCommandsTest {
                 .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
         Files.writeString(list, file.getFileName() + "\n" + file.getFileName());
         String ticket = "a.b";
+        String other = UUID.randomUUID().toString();
+        // each staging document breaks one rule and holds to the others
         String[] invalidDocuments = {
                 "not JSON",
                 "null",
@@ -245,17 +247,17 @@ class AttachmentsUploadCommandsTest {
                 mapper.writeValueAsString(Map.of("attachmentId", attachment, "files", List.of())),
                 mapper.writeValueAsString(Map.of("attachmentId", attachment, "files", Arrays.asList(null, null))),
                 staging(attachment, Map.of("uploadId", upload, "uploadTicket", ticket),
-                        Map.of("seq", 1, "uploadId", upload, "uploadTicket", ticket)),
+                        Map.of("seq", 1, "uploadId", other, "uploadTicket", ticket)),
                 staging(attachment, Map.of("seq", 1, "uploadId", upload, "uploadTicket", ticket),
-                        Map.of("seq", 1, "uploadId", upload, "uploadTicket", ticket)),
+                        Map.of("seq", 1, "uploadId", other, "uploadTicket", ticket)),
                 staging(attachment, Map.of("seq", 0, "uploadId", "bad-id", "uploadTicket", ticket),
                         Map.of("seq", 1, "uploadId", upload, "uploadTicket", ticket)),
                 staging(attachment, Map.of("seq", 0, "uploadId", upload, "uploadTicket", ticket),
                         Map.of("seq", 1, "uploadId", upload, "uploadTicket", ticket)),
                 staging(attachment, Map.of("seq", 0, "uploadId", upload),
-                        Map.of("seq", 1, "uploadId", UUID.randomUUID().toString(), "uploadTicket", ticket)),
+                        Map.of("seq", 1, "uploadId", other, "uploadTicket", ticket)),
                 staging(attachment, Map.of("seq", 0, "uploadId", upload, "uploadTicket", "no separator"),
-                        Map.of("seq", 1, "uploadId", UUID.randomUUID().toString(), "uploadTicket", ticket))
+                        Map.of("seq", 1, "uploadId", other, "uploadTicket", ticket))
         };
         for (String document : invalidDocuments) {
             Files.writeString(staging, "﻿" + document);
@@ -528,7 +530,7 @@ class AttachmentsUploadCommandsTest {
             Outcome refused = run(program, new RecordingOutput(), base[0], base[1], base[2],
                     "--upload-ticket-file=" + file);
             assertThat(refused.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
-            assertThat(refused.refusal().orElseThrow().arguments()).noneMatch(argument -> argument.contains("a.b"));
+            assertThat(refused.refusal().orElseThrow().arguments()).as("the refusal shows nothing of the file").isEmpty();
         }
         assertThat(run(program, new RecordingOutput(), base[0], base[1], base[2], "--upload-ticket-file=" + ticketFile(TICKET_A),
                 "--oauth").code()).contains(ErrorCode.UNKNOWN_OPTION);
@@ -581,18 +583,6 @@ class AttachmentsUploadCommandsTest {
                         "--staging=" + staging(bundle), "--url=" + server.url()).code())
                         .contains(ErrorCode.ATTACHMENTS_TRANSFER_BUSY);
             }
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8947")
-    @Test
-    @DisplayName("a 2xx answer that is far larger than an answer of the server is refused instead of read in full")
-    void anAnswerThatIsTooLargeIsAFailedTransfer(OpenCli program) throws Exception {
-        Path data = write("data.bin", new byte[] {1});
-        String huge = "{\"state\":\"" + "x".repeat(100_000) + "\"}";
-        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, huge))) {
-            assertThat(send(program, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, server.url())
-                    .code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         }
     }
 

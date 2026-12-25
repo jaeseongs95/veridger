@@ -257,34 +257,6 @@ class RenderDeployCommandTest {
         assertThat(files(windows).stream().filter(p -> p.getFileName().toString().endsWith(".backup"))).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9198")
-    @Test
-    @DisplayName("INS-042 a foreign file and a backup of that name both there: DEPLOY_WRITE_FAILED (exit 1), nothing of either is overwritten")
-    void ins042_aBackupIsNeverOverwritten(OpenCli program) throws IOException {
-        runAgainstAnotherBackup(program);
-    }
-
-    /** What a run left that was refused because of a foreign unit beside a backup of other bytes. */
-    private record RefusedRun(Outcome result, Path unit, Path backup) {
-    }
-
-    /** Runs the command on a foreign unit beside a backup of other bytes: it is refused and changes neither file. */
-    private RefusedRun runAgainstAnotherBackup(OpenCli program) throws IOException {
-        Path unit = tmp.resolve("root").resolve("etc/systemd/system/veridger.service");
-        Files.createDirectories(unit.getParent());
-        Files.writeString(unit, FOREIGN_UNIT + "# second\n", StandardCharsets.UTF_8);
-        Path backup = unit.resolveSibling("veridger.service.backup");
-        Files.writeString(backup, FOREIGN_UNIT, StandardCharsets.UTF_8);
-
-        Outcome result = run(program, new RecordingOutput(), tmp.resolve("root"), LINUX);
-
-        assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
-        assertThat(result.code()).contains(ErrorCode.DEPLOY_WRITE_FAILED);
-        assertThat(Files.readString(unit, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT + "# second\n");
-        assertThat(Files.readString(backup, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT);
-        return new RefusedRun(result, unit, backup);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9199")
     @Test
     @DisplayName("a foreign file and a backup of the same bytes (a rollback copied the backup back): the run goes on, the backup is as it was, the file is the rendered one and the output names the backup")
@@ -313,10 +285,21 @@ class RenderDeployCommandTest {
     @Test
     @DisplayName("a foreign file and a backup of other bytes: DEPLOY_WRITE_FAILED (exit 1, the code is unchanged) naming both files; nothing of either is changed")
     void reh2Ins04_aBackupOfOtherBytesNamesBothFiles(OpenCli program) throws IOException {
-        RefusedRun refused = runAgainstAnotherBackup(program);
+        Path root = tmp.resolve("root");
+        Path unit = root.resolve("etc/systemd/system/veridger.service");
+        Files.createDirectories(unit.getParent());
+        Files.writeString(unit, FOREIGN_UNIT + "# second\n", StandardCharsets.UTF_8);
+        Path backup = unit.resolveSibling("veridger.service.backup");
+        Files.writeString(backup, FOREIGN_UNIT, StandardCharsets.UTF_8);
 
-        List<String> arguments = refused.result().refusal().orElseThrow().arguments();
-        assertThat(arguments.getFirst()).contains(refused.unit().toString()).contains(refused.backup().toString());
+        Outcome result = run(program, new RecordingOutput(), root, LINUX);
+
+        assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(result.code()).contains(ErrorCode.DEPLOY_WRITE_FAILED);
+        assertThat(Files.readString(unit, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT + "# second\n");
+        assertThat(Files.readString(backup, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT);
+        List<String> arguments = result.refusal().orElseThrow().arguments();
+        assertThat(arguments.getFirst()).contains(unit.toString()).contains(backup.toString());
         assertThat(String.join(" ", arguments)).doesNotContain("FileAlreadyExistsException");
     }
 
@@ -361,12 +344,11 @@ class RenderDeployCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9202")
     @Test
     @DisplayName("INS-020 a missing required option or a surplus operand is a usage error and writes nothing")
-    void ins020_usageErrors(Cli cli) {
+    void ins020_usageErrors(OpenCli program) {
         Path root = tmp.resolve("root");
 
-        Outcome missing = cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), "render-deploy", "--java=/usr/bin/java",
-                "--root=" + root);
-        Outcome surplus = cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), "render-deploy", "extra");
+        Outcome missing = program.run(new RecordingOutput(), "render-deploy", "--java=/usr/bin/java", "--root=" + root);
+        Outcome surplus = program.run(new RecordingOutput(), "render-deploy", "extra");
 
         assertThat(missing.code()).contains(ErrorCode.MISSING_ARGUMENT);
         assertThat(surplus.code()).contains(ErrorCode.TOO_MANY_ARGUMENTS);

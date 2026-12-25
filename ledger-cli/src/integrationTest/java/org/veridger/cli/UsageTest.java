@@ -77,30 +77,6 @@ class UsageTest {
         });
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9092")
-    @Test
-    @DisplayName("CLI-001 no argument is MISSING_COMMAND, an unknown command (also the dropped category-add) is UNKNOWN_COMMAND: exit 2 and the usage text lists every command, in English")
-    void usageListsEveryCommandInEnglish(Cli cli, CapturedOutput captured) throws IOException {
-        LocaleContextHolder.setLocale(Locale.ENGLISH);
-        try {
-            Outcome none = run(cli);
-            assertThat(none.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-            assertThat(none.code()).contains(ErrorCode.MISSING_COMMAND);
-            String usage = captured.getAll();
-            assertThat(usage).contains(bundle("messages.properties").getProperty("usage.header"));
-            for (CliCommand command : CliCommand.values()) {
-                assertThat(usage).as("usage line of %s", command.cliName())
-                        .contains(bundle("messages.properties").getProperty(command.usageKey()));
-            }
-
-            Outcome unknown = run(cli, "category-add", "DEFECT_CATEGORY", "X");
-            assertThat(unknown.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-            assertThat(unknown.code()).contains(ErrorCode.UNKNOWN_COMMAND);
-        } finally {
-            LocaleContextHolder.resetLocaleContext();
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9093")
     @Test
     @DisplayName("CLI-001 the usage text of the Korean bundle lists every command too")
@@ -158,13 +134,17 @@ class UsageTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9095")
     @ParameterizedTest(name = "{0} is {1}")
     @MethodSource("refusedKnownCommands")
-    @DisplayName("FUP-USG-01 / FUP-USG-05 a usage error after the command is known prints the usage line of that command only, in English (FUP-USG-04: the deploy commands and the commands of the database too)")
+    @DisplayName("FUP-USG-01 / FUP-USG-05 a usage error after the command is known prints the usage line of that command only, "
+            + "in English, before any database or network work (FUP-USG-04: the deploy commands and the commands of the "
+            + "database too), and nothing secret of the line")
     void aKnownCommandShowsItsOwnUsage(String[] line, ErrorCode expected, Cli cli, CapturedOutput captured) throws IOException {
         RefusedStart refused = refusedInEnglish(cli, captured, line);
 
         assertThat(refused.outcome().exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(refused.outcome().code()).contains(expected);
         assertUsageOfOnly(refused.printed(), CliCommand.parse(line[0]).orElseThrow(), bundle("messages.properties"));
+        // the user information and the query of the addresses among the lines
+        assertThat(refused.printed()).doesNotContain("user:password", "password@host", "token=abc");
         // FUP-USG-05: the refusal carries the command
         assertThat(((UsageException) refused.outcome().refusal().orElseThrow()).command())
                 .contains(CliCommand.parse(line[0]).orElseThrow());
@@ -191,7 +171,8 @@ class UsageTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9097")
     @ParameterizedTest(name = "{0}")
     @MethodSource("noKnownCommand")
-    @DisplayName("FUP-USG-03 / FUP-USG-05 without a command, or with a word that is no command, the list of every command is shown (the user has to choose one)")
+    @DisplayName("FUP-USG-03 / FUP-USG-05 without a command, or with a word that is no command, the list of every command is "
+            + "shown in English below its header (the user has to choose one)")
     void withoutAKnownCommandEveryCommandIsListed(String[] line, ErrorCode expected, Cli cli, CapturedOutput captured)
             throws IOException {
         LocaleContextHolder.setLocale(Locale.ENGLISH);
@@ -202,6 +183,7 @@ class UsageTest {
             assertThat(result.code()).contains(expected);
             // FUP-USG-05: no command is known, so the refusal carries none
             assertThat(((UsageException) result.refusal().orElseThrow()).command()).isEmpty();
+            assertThat(captured.getAll()).contains(bundle("messages.properties").getProperty("usage.header"));
             for (CliCommand command : CliCommand.values()) {
                 assertThat(captured.getAll()).as("usage line of %s", command.cliName())
                         .contains(bundle("messages.properties").getProperty(command.usageKey()));
@@ -339,17 +321,5 @@ class UsageTest {
                 Arguments.of(new String[] { "rule-set" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "rule-set", "bogus" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "mcp-check", "--force" }, ErrorCode.UNKNOWN_OPTION));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9100")
-    @ParameterizedTest(name = "{0} is {1}")
-    @MethodSource("refusedCommandLines")
-    @DisplayName("CLI-039 a wrong command line of the new commands is a usage error (exit 2) before any database or network work")
-    void wrongCommandLinesAreUsageErrors(String[] line, ErrorCode expected, Cli cli, CapturedOutput captured) {
-        RefusedStart refused = refusedInEnglish(cli, captured, line);
-
-        assertThat(refused.outcome().exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(refused.outcome().code()).contains(expected);
-        assertThat(refused.printed()).doesNotContain("password").doesNotContain("token=abc");
     }
 }

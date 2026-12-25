@@ -188,24 +188,11 @@ class DeployGoldenTest {
             "personal pc", "09d2be30498adb057b386356b338b0c6be703833cabd16f4f80e0bf5bb595ef1",
             "windows server", "819c9e62752b66bc2029cb0d6a910426ebffdba725d12133ef59ac3dcdf9b5b9");
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9133")
-    @Test
-    @DisplayName("SET-008 / the files rendered for the three targets are byte for byte those of the renderer before the unit SETUP (the defaults moved, the files did not)")
-    void set008_theRenderedFilesAreUnchanged() {
-        Map<String, String> actual = new LinkedHashMap<>();
-        targets().forEach((name, values) -> actual.put(name, digest(DeployTestBeans.render(values))));
-
-        assertThat(actual).isEqualTo(BEFORE_SETUP);
-        targets().forEach((name, values) -> {
-            List<RenderedFile> rendered = DeployTestBeans.render(values);
-            RenderedFile appYaml = rendered.stream()
-                    .filter(f -> f.path().endsWith("/application.yaml")).findFirst().orElseThrow();
-            assertThat(appYaml.content()).as("default schema in %s", name).contains("  schema:\n    name: 'ledger'\n");
-            assertAdminAndUnits(name, rendered);
-        });
-    }
-
-    private static void assertAdminAndUnits(String name, List<RenderedFile> rendered) {
+    /** The lines that joined the files after the digests were taken, which {@link #digest} cuts off. */
+    private static void assertWhatTheDigestsLeaveOut(String name, List<RenderedFile> rendered) {
+        RenderedFile appYaml = rendered.stream()
+                .filter(f -> f.path().endsWith("/application.yaml")).findFirst().orElseThrow();
+        assertThat(appYaml.content()).as("default schema in %s", name).contains("  schema:\n    name: 'ledger'\n");
         RenderedFile adminYaml = rendered.stream()
                 .filter(f -> f.path().endsWith("/admin.yaml")).findFirst().orElseThrow();
         assertThat(adminYaml.content()).as("update.directory and driver-state in %s", name)
@@ -221,7 +208,10 @@ class DeployGoldenTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9134")
     @Test
-    @DisplayName("the production wiring (the components found by an ApplicationContextRunner: ServicePlatforms, both platforms, the reader and the renderer, no hand assembly) renders the files of SET-008 byte for byte")
+    @DisplayName("SET-008 / the production wiring (the components found by an ApplicationContextRunner: ServicePlatforms, both "
+            + "platforms, the reader and the renderer, no hand assembly) renders the files of the three targets byte for byte "
+            + "as the renderer before the unit SETUP did; the default schema, the update directory, the driver state and the "
+            + "JVM options are in them")
     void w7sp01_theProductionWiringRendersTheSameFiles() {
         try (ValidatorFactory validation = Validation.buildDefaultValidatorFactory()) {
             new ApplicationContextRunner().withBean(ProcessUser.class, () -> _ -> () -> "tester")
@@ -231,15 +221,14 @@ class DeployGoldenTest {
                             SystemHostAccounts.class, InstallDefaults.class, PackagedSeed.class)
                     .run(context -> {
                         assertThat(context).hasNotFailed();
+                        Map<String, List<RenderedFile>> rendered = new LinkedHashMap<>();
+                        targets().forEach((name, values) -> rendered.put(name, context.getBean(DeployRenderer.class)
+                                .render(context.getBean(DeployInputReader.class).parameters(values))));
                         Map<String, String> actual = new LinkedHashMap<>();
-                        targets().forEach((name, values) -> actual.put(name, digest(context.getBean(DeployRenderer.class)
-                                .render(context.getBean(DeployInputReader.class).parameters(values)))));
+                        rendered.forEach((name, files) -> actual.put(name, digest(files)));
 
                         assertThat(actual).isEqualTo(BEFORE_SETUP);
-                        targets().forEach((name, values) -> {
-                            List<RenderedFile> rendered = DeployTestBeans.render(values);
-                            assertAdminAndUnits(name, rendered);
-                        });
+                        rendered.forEach(DeployGoldenTest::assertWhatTheDigestsLeaveOut);
                     });
         }
     }

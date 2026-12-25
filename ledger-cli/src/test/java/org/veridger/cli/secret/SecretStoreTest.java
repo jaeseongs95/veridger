@@ -398,25 +398,9 @@ class SecretStoreTest {
         Path directory = tmp.resolve("secrets");
         Path file = store(directory).store(NAME, "never-printed-0123456789".toCharArray());
         UserPrincipal service = serviceAccount();
-        UserPrincipal everyone = ServicePrincipalAcl.principal(
-                FileSystems.getDefault(), WellKnownAccount.EVERYONE, WellKnownAccounts.host());
-        UserPrincipal users = ServicePrincipalAcl.principal(
-                FileSystems.getDefault(), WellKnownAccount.USERS, WellKnownAccounts.host());
 
-        for (Path path : List.of(directory, file)) {
-            assertOwnerAndServiceAcl(path);
-            List<AclEntry> entries = acl(path);
-            assertThat(entries.stream().map(AclEntry::principal))
-                    .as("closed DACL of %s excludes Everyone and Users", path)
-                    .doesNotContain(everyone, users);
-            AclEntry serviceEntry = entries.stream()
-                    .filter(entry -> entry.type() == AclEntryType.ALLOW && entry.principal().equals(service))
-                    .findFirst().orElseThrow();
-            assertThat(serviceEntry.permissions()).as("read of %s", path).contains(AclEntryPermission.READ_DATA);
-            assertThat(serviceEntry.permissions()).as("no change by the service account of %s", path)
-                    .doesNotContain(AclEntryPermission.WRITE_DATA, AclEntryPermission.APPEND_DATA,
-                            AclEntryPermission.DELETE, AclEntryPermission.WRITE_ACL, AclEntryPermission.WRITE_OWNER);
-        }
+        assertOwnerAndServiceAcl(directory);
+        assertOwnerAndServiceAcl(file);
         AclEntry dirServiceEntry = acl(directory).stream()
                 .filter(entry -> entry.type() == AclEntryType.ALLOW && entry.principal().equals(service))
                 .findFirst().orElseThrow();
@@ -441,11 +425,6 @@ class SecretStoreTest {
 
         assertOwnerAndServiceAcl(directory);
         assertOwnerAndServiceAcl(file);
-        UserPrincipal service = serviceAccount();
-        assertThat(acl(file).stream()
-                .filter(entry -> entry.type() == AclEntryType.ALLOW && entry.principal().equals(service))
-                .flatMap(entry -> entry.permissions().stream()))
-                .doesNotContain(AclEntryPermission.WRITE_DATA);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6426")

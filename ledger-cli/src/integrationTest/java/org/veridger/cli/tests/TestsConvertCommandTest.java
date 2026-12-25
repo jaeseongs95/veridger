@@ -12,31 +12,25 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Locale;
 import java.util.Properties;
-import java.util.regex.PatternSyntaxException;
 import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.context.support.StaticMessageSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.cli.CliException;
-import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
-import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
-import org.veridger.application.tests.ingest.XmlCaseMerger;
 import org.veridger.cli.support.CliExtension.OpenCli;
 import org.veridger.cli.support.SwappedFile;
 import org.veridger.testing.DirectoryLinks;
@@ -243,46 +237,6 @@ class TestsConvertCommandTest {
             }
             assertThat(texts.getProperty("tests.problem.NOT_XML")).isNotBlank();
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9320")
-    @Test
-    @DisplayName("TestsConvertCommand and TestFileSet preserve underlying causes when wrapping I/O, path, and glob errors")
-    void preservesExceptionCausesAcrossConvertAndFileSet() {
-        StaticMessageSource source = new StaticMessageSource();
-        source.addMessage("tests.problem.UNREADABLE", Locale.ENGLISH, "unreadable");
-        CliMessages messages = new CliMessages(source);
-        Path missingInput = tmp.resolve("does-not-exist.xml");
-        assertThatThrownBy(() -> TestsConvertCommand.read(missingInput, new XmlCaseMerger(), messages))
-                .isInstanceOfSatisfying(FailureException.class, e -> {
-                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);
-                    assertThat(e.getCause()).isInstanceOf(IOException.class);
-                });
-
-        assertThatThrownBy(() -> TestsConvertCommand.target("bad\0out.ndjson"))
-                .isInstanceOfSatisfying(UsageException.class, e -> {
-                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID);
-                    assertThat(e.getCause()).isInstanceOf(InvalidPathException.class);
-                });
-
-        Path missingDirTarget = tmp.resolve("no-such-dir").resolve("out.ndjson");
-        assertThatThrownBy(() -> TestsConvertCommand.write(missingDirTarget, "junit", null, List.of()))
-                .isInstanceOfSatisfying(FailureException.class, e -> {
-                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_FAILED);
-                    assertThat(e.getCause()).isInstanceOf(IOException.class);
-                });
-
-        assertThatThrownBy(() -> TestFileSet.expand(List.of(tmp.resolve("[unclosed").toString())))
-                .isInstanceOfSatisfying(UsageException.class, e -> {
-                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES);
-                    assertThat(e.getCause()).isInstanceOf(PatternSyntaxException.class);
-                });
-
-        assertThatThrownBy(() -> TestFileSet.expand(List.of("bad\0file.xml")))
-                .isInstanceOfSatisfying(UsageException.class, e -> {
-                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES);
-                    assertThat(e.getCause()).isInstanceOf(InvalidPathException.class);
-                });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7411")

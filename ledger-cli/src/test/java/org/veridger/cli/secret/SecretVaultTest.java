@@ -18,6 +18,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.cli.support.RequiresOwnerOnlyStorage;
 import org.veridger.cli.support.RequiresPosixPermissions;
 
 /**
@@ -77,7 +78,7 @@ class SecretVaultTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6430")
     @Test
-    @RequiresPosixPermissions
+    @RequiresOwnerOnlyStorage
     @DisplayName("SPL-002 exists and load look in the folder of the name; a secret of another folder is not seen")
     void spl002_existsAndLoadFollowTheFolder() throws IOException {
         Files.createDirectories(etc());
@@ -98,7 +99,7 @@ class SecretVaultTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6431")
     @Test
-    @RequiresPosixPermissions
+    @RequiresOwnerOnlyStorage
     @DisplayName("SPL-002 a name that is no secret of the product is refused by every operation before anything is made or read")
     void spl002_unknownNamesAreRefused() throws IOException {
         Files.createDirectories(etc());
@@ -115,7 +116,7 @@ class SecretVaultTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6432")
     @Test
-    @RequiresPosixPermissions
+    @RequiresOwnerOnlyStorage
     @DisplayName("SPL-011 a file where the secret directory belongs is UNEXPECTED_FILE_TYPE from check and from store, before anything is made or written")
     void spl011_aFileInsteadOfTheSecretDirectoryIsRefused() throws IOException {
         Files.createDirectories(etc());
@@ -136,7 +137,7 @@ class SecretVaultTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6433")
     @Test
-    @RequiresPosixPermissions
+    @RequiresOwnerOnlyStorage
     @DisplayName("SPL-002 the settings folder belongs to the installation: without it nothing is made (PARENT_MISSING), as for the secret directory before")
     void spl002_theSettingsFolderMustExist() {
         SecretVault vault = vault();
