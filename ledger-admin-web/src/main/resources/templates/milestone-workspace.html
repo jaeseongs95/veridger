@@ -46,6 +46,7 @@
     <span class="breadcrumb-sep" aria-hidden="true">/</span>
     <span th:text="${projectName}">Project</span>
   </nav>
+  <p th:replace="~{milestone-parts :: changedMeanwhile}"></p>
   <div class="page-header" th:with="data=${@milestonePages.data(milestone)}" th:data-milestone="${data}">
     <div class="page-header-text milestone-heading">
       <h1 th:text="${milestone.name()}">Milestone</h1>
@@ -55,12 +56,12 @@
     </div>
     <div class="page-header-actions">
       <button type="button" class="secondary" data-modal-open="modal-milestone-edit" th:text="#{common.edit}">Edit</button>
-      <th:block th:if="${open}"><form th:replace="~{milestone-parts :: statusForm(${statusAction}, ${shownParameters}, ${milestone.id()}, 'CLOSED', #{milestones.action.close}, 'secondary', null)}"></form></th:block>
-      <th:block th:unless="${open}"><form th:replace="~{milestone-parts :: statusForm(${statusAction}, ${shownParameters}, ${milestone.id()}, 'ACTIVE', #{milestones.action.restore}, 'secondary', null)}"></form></th:block>
+      <th:block th:if="${open}"><form th:replace="~{milestone-parts :: statusForm(${statusAction}, ${shownParameters}, ${milestone.id()}, ${milestone.version()}, 'CLOSED', #{milestones.action.close}, 'secondary', null)}"></form></th:block>
+      <th:block th:unless="${open}"><form th:replace="~{milestone-parts :: statusForm(${statusAction}, ${shownParameters}, ${milestone.id()}, ${milestone.version()}, 'ACTIVE', #{milestones.action.restore}, 'secondary', null)}"></form></th:block>
       <th:block th:if="${status != 'ARCHIVED'}">
         <button th:replace="~{milestone-parts :: menuButton('milestone-menu', #{milestones.menu(${milestone.name()})})}"></button>
         <div id="milestone-menu" class="menu" role="menu" popover th:attr="aria-label=#{milestones.menu(${milestone.name()})}">
-          <form th:replace="~{milestone-parts :: statusForm(${statusAction}, ${shownParameters}, ${milestone.id()}, 'ARCHIVED', #{milestones.action.archive}, null, 'menuitem')}"></form>
+          <form th:replace="~{milestone-parts :: statusForm(${statusAction}, ${shownParameters}, ${milestone.id()}, ${milestone.version()}, 'ARCHIVED', #{milestones.action.archive}, null, 'menuitem')}"></form>
         </div>
       </th:block>
     </div>
@@ -359,7 +360,7 @@
   </section>
 
   <th:block th:replace="~{milestone-parts :: milestoneForm('modal-milestone-edit', #{milestones.edit}, @{/milestones/workspace/edit}, ${shownParameters}, null,
-                      ${editForm?.name()}, ${editForm?.description()}, ${editForm != null})}"></th:block>
+                      ${editForm?.version() ?: ''}, ${editForm?.name()}, ${editForm?.description()}, ${editForm != null}, ${shownHref})}"></th:block>
   <th:block th:replace="~{milestone-parts :: lifecycleDialog(${statusAction}, ${statusAction}, ${shownParameters})}"></th:block>
 
   <dialog th:if="${open and ownKind and kind != 'criterion'}" id="modal-milestone-link" class="modal-dialog" aria-labelledby="modal-milestone-link-title"

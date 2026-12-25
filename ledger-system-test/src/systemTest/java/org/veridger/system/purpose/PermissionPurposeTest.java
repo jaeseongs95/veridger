@@ -542,7 +542,7 @@ class PermissionPurposeTest {
                     colleague.check(Unit.TASK, colleague.creates(Unit.TASK), "PASS"));
             case MILESTONE_CREATE -> batch(operation("milestone", Map.of("project_id", VAULT, "name", "Summer", "create", true)));
             case MILESTONE_UPDATE -> batch(operation("milestone", Map.of("project_id", VAULT, "name", MILESTONE,
-                    "description", "The totals")));
+                    "description", "The totals", "expected_version", colleague.milestoneVersion(MILESTONE))));
             case ADR_CREATE -> call("ledger_adr_save", with(created, decision()));
             case ADR_UPDATE -> call("ledger_adr_save", with(edited, Map.of("id",
                     colleague.does("ledger_adr_save", with(created, decision())).path("id").asString())));

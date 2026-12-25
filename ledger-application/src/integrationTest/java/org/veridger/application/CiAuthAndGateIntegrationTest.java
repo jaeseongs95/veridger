@@ -477,7 +477,7 @@ class CiAuthAndGateIntegrationTest {
                 .filter(r -> msId.equals(r.id())).findFirst().orElseThrow();
         assertThat(afterOff.testsUnmet()).isEqualTo(1L);
         assertThat(afterOff.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);
-        Expect.fails(() -> milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false,
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, false,
                 TestOwners.OWNER), TransitionCode.MILESTONE_NOT_READY);
 
         // Toggle test_ci_gate N -> Y via ProjectService.edit: tests_unmet MUST drop back to 0 and close(force=false) MUST succeed!
@@ -488,7 +488,7 @@ class CiAuthAndGateIntegrationTest {
                 .filter(r -> msId.equals(r.id())).findFirst().orElseThrow();
         assertThat(afterOn.testsUnmet()).isZero();
         assertThat(afterOn.readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
-        assertThat(milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false, TestOwners.OWNER))
+        assertThat(milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, false, TestOwners.OWNER))
                 .isTrue();
     }
 

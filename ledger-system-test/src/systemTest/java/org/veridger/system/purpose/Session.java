@@ -70,6 +70,13 @@ record Session(InstalledProduct product, String vendor, String id, String projec
         return row(record).path("version").asLong();
     }
 
+    /** The version of a milestone of the project, as the list of the milestones shows it. */
+    long milestoneVersion(String name) {
+        return does("ledger_projects", Map.of("project", project, "include_milestones", true)).path("items").get(0).path("milestones")
+                .valueStream().filter(milestone -> milestone.path("name").asString().equals(name)).findFirst().orElseThrow()
+                .path("version").asLong(-1);
+    }
+
     private JsonNode row(String record) {
         return does("ledger_get", Map.of("ids", List.of(record))).path("items").get(0);
     }

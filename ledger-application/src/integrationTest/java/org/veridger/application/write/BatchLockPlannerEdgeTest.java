@@ -205,9 +205,9 @@ class BatchLockPlannerEdgeTest {
                 new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", "Purpose", null, null, null,
                         null, null, null, null, null, null, List.of(milestoneId), null, null, Scenario.REASON),
                 new BatchOpInput.Milestone(s.projectId(), "renamed", Scenario.REASON, false, milestoneId, null, null, null,
-                        null, null, null),
+                        null, null, null, s.readMilestone(milestoneId).version()),
                 new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, false, milestoneId, null, null,
-                        new BatchOpInput.MilestoneItems(null, null, List.of(s.taskId(1))), null, null, null));
+                        new BatchOpInput.MilestoneItems(null, null, List.of(s.taskId(1))), null, null, null, null));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10027")
@@ -275,7 +275,7 @@ class BatchLockPlannerEdgeTest {
 
         s.ctx().tx(() -> plannerPinning(s, pin).acquireLocks(AuthorId.of(Scenario.AUTHOR), List.of(
                 new BatchOpInput.Milestone(s.projectId(), "new-name", Scenario.REASON, false, sorted.getFirst(), null, null,
-                        null, null, null, null),
+                        null, null, null, null, 0L),
                 new BatchOpInput.TestScope(s.projectId(), "task", "none", "add", sorted.getLast(), null, "include", "tag", "a",
                         null, Scenario.REASON),
                 new BatchOpInput.TestScope(s.projectId(), "task", "none", "add", null, "new-name", "include", "tag", "a",
@@ -443,7 +443,7 @@ class BatchLockPlannerEdgeTest {
         SaveResult crit = s.newCriterion("ws-1", "M-WS", "C1");
         String milestoneId = s.criterion(crit.id()).milestoneId();
         BatchOpInput.Milestone rename = new BatchOpInput.Milestone(s.projectId(), "　M-WS-NEW ", Scenario.REASON,
-                false, milestoneId, null, null, null, null, null, null);
+                false, milestoneId, null, null, null, null, null, null, 0L);
 
         BatchBuffer buffer = s.ctx().tx(() -> s.bean(BatchLockPlanner.class).acquireLocks(AuthorId.of(Scenario.AUTHOR),
                 List.of(rename)));
@@ -456,7 +456,7 @@ class BatchLockPlannerEdgeTest {
 
         // a change by the name with that white space around it reaches the milestone and pins nothing either
         BatchOpInput.Milestone same = new BatchOpInput.Milestone(s.projectId(), " M-WS-NEW　", Scenario.REASON,
-                false, "described", null, null);
+                false, null, "described", null, null, null, null, null, 1L);
         BatchBuffer unchanged = s.ctx().tx(() -> s.bean(BatchLockPlanner.class).acquireLocks(
                 AuthorId.of(Scenario.AUTHOR), List.of(same)));
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(same));

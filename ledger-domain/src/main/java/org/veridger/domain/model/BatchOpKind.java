@@ -27,7 +27,7 @@ public enum BatchOpKind implements Token {
     CORRECT("correct", Set.of("history_id", "reason"), Set.of("attachment_id")),
     MILESTONE("milestone", Set.of("project_id", "reason"),
             Set.of("name", "milestone_id", "create", "description", "move_before_id", "move_after_id", "move_to", "link_items",
-                    "unlink_items")),
+                    "unlink_items", "expected_version")),
     RECORD_VERIFICATION("record_verification",
             Set.of("project_id", "targets", "method_summary", "items", "result", "reason"),
             Set.of("performed_at", "environment", "attachment_ids")),

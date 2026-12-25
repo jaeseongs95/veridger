@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.MilestoneService.LinkCandidate;
+import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.admin.MilestoneService.Readiness;
 import org.veridger.application.admin.TestScreens.RunItemView;
 import org.veridger.application.admin.TestScreens.RunListRequest;
@@ -118,18 +119,21 @@ public class MilestoneWorkspaceScreens {
                 : milestones.linkCandidates(project, milestoneId, itemKind(kind), contains, MAX_CANDIDATES);
     }
 
-    public boolean changeStatus(WorkspaceRequest shown, String status, boolean force, OwnerIdentity actor,
+    public boolean changeStatus(WorkspaceRequest shown, @Nullable Long version, String status, boolean force, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> page(shown));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
-        return milestones.changeStatus(shown.project(), shown.milestoneId(), target, force, actor);
+        return milestones.changeStatus(shown.project(), new ReadMilestone(shown.milestoneId(), version), target, force, actor);
     }
 
-    /** Renames the milestone or changes its description; a refusal shows the page with what was typed ({@code input}). */
-    public void update(WorkspaceRequest shown, @Nullable String name, @Nullable String description, Object input,
+    /**
+     * Renames the milestone or changes its description; a refusal shows the page with what was typed and the version it was typed
+     * for ({@code input}).
+     */
+    public void update(WorkspaceRequest shown, @Nullable Long version, @Nullable String name, @Nullable String description, Object input,
             FailurePage<PageModel> failure) {
         failure.show(() -> refused(shown, "editForm", input));
-        milestones.update(shown.project(), shown.milestoneId(), name, description);
+        milestones.update(shown.project(), new ReadMilestone(shown.milestoneId(), version), name, description);
     }
 
     public void createItem(OwnerIdentity owner, WorkspaceRequest shown, ItemForm form, FailurePage<PageModel> failure) {

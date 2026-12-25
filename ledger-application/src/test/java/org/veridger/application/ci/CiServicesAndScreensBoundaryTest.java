@@ -391,7 +391,7 @@ class CiServicesAndScreensBoundaryTest {
 
         // Default TTL when null + milestone lookup & null-milestone issuance + listByProject
         when(milestones.findById("DEMO", "ms_1"))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored("ms_1", "1.0", "", MilestoneStatus.ACTIVE, 1L)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("ms_1", "1.0", "", MilestoneStatus.ACTIVE, 1L, 0L)));
         IssuedToken issued = service.issue(new IssueCommand("DEMO", " ms_1 ", "nightly", null), ACTOR);
         assertThat(issued.token().milestoneId()).isEqualTo("ms_1");
         assertThat(issued.token().expiresAt()).isEqualTo(NOW.plus(Duration.ofDays(CiTokenService.DEFAULT_TTL_DAYS)));

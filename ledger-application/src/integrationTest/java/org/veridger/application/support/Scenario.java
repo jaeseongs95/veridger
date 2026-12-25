@@ -17,6 +17,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.admin.ProjectGrantTerms;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
@@ -374,6 +375,17 @@ public final class Scenario {
     public @Nullable Long versionOf(String entity, String id) {
         return bean(EntityLookupRepository.class).findAny(Set.of(id)).stream()
                 .filter(row -> row.entity().token().equals(entity)).map(row -> row.row().version()).findFirst().orElse(null);
+    }
+
+    /** A milestone of the project of this scenario as somebody who reads it now names it for a change. */
+    public ReadMilestone readMilestone(String milestoneId) {
+        return readMilestone(projectId, milestoneId);
+    }
+
+    /** A milestone of a project as somebody who reads it now names it for a change; an unknown one is named with version 0. */
+    public ReadMilestone readMilestone(String project, String milestoneId) {
+        return new ReadMilestone(milestoneId, bean(MilestoneService.class).readiness(project, true).stream()
+                .filter(row -> row.id().equals(milestoneId)).map(MilestoneService.Readiness::version).findFirst().orElse(0L));
     }
 
     /** A new deliverable that completes its target, by an author who has just read the target. */

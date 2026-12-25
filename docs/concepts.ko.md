@@ -41,7 +41,9 @@
   키는 작성자에게 속합니다(`artifact_begin`의 키와 같습니다). 다른 작성자는 같은 키로 자기 쓰기를 할 수 있습니다. 작성자의 키가 이미 다른 작업, 내용 또는 채널에 묶여 있으면 `OPERATION_CONFLICT`로 거절됩니다. 서버는 키를 대신 만들지 않으며, 키가 없거나 비어 있으면 `VALIDATION_FAILED`(경로 `operationKey`)로 거절됩니다.
   `ledger_batch`는 배치 전체에 키 하나를 받으며 배치는 하나의 요청입니다. 같은 키에 같은 연산이면 저장된 결과를 돌려주고, 같은 키에 다른 연산(추가, 삭제, 변경, 순서 바꿈)이거나 다른 도구이면 `OPERATION_CONFLICT`입니다. `artifact_chunk`와 `artifact_finish`는 `operationKey`를 받지 않습니다. 업로드는 `artifact_begin`의 `operationKey`로 시작하고,
   청크는 `uploadId`, `sequence`, `chunkSha256`으로, finish는 `attachmentId`로 멱등입니다.
-- **낙관적 잠금.** 수정과 전이는 `expected_version`을 가지며, 오래된 판은 `VERSION_CONFLICT`입니다.
+- **낙관적 잠금.** 수정과 전이는 `expected_version`을 가지며, 오래된 판은 `VERSION_CONFLICT`입니다. 기록된 산출물을 고치거나
+  대상을 완료하는(`mark_done=true`) 산출물은 대상의 판을, 마일스톤의 이름·설명·순서·상태 변경은 마일스톤의 판을 가지며 같은
+  규칙을 따릅니다. 더하기만 하는 산출물과 연결에는 판이 필요 없습니다.
 - **프로젝트와 ID.** 이슈는 프로젝트에 속하며 `<CODE>-I-0001`, `<CODE>-I-0002`와 같은 ID를 받습니다(가져온 1.x 행은 `<CODE>-D-0001`을 유지합니다). ID 없이 만든 명세는 `<CODE>-S-0001`, 작업은 `<CODE>-T-0001`을 받습니다.
   명세, 작업, 마일스톤 기준에 호출자가 정하는 ID는 공백이 없는 1자 이상 120자 이하이며 대소문자와 문자 종류(`:`, `/`, `#`, `.`, `_`, `-` 등)를 가리지 않습니다.
   이미 있는 ID와 대소문자만 다르면 `DUPLICATE_KEY`로 거부하며, ID는 언제나 정확히 비교합니다. 호출자가 정하는 이슈 ID와 번호 형식 `<CODE>-S-0001` 또는 `<CODE>-T-0001`의 ID는 번호가 프로젝트의

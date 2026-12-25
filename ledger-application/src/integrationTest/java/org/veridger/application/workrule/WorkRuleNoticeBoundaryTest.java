@@ -150,7 +150,7 @@ class WorkRuleNoticeBoundaryTest {
                         0, hid, author, "ledger_author", "COMPLETE", null),
                 new TestScopeResult(WriteStatus.COMMITTED, p1, "task", saved.id(), "M1", "ADD", 1, 1, 0, hid, author,
                         "ledger_author"),
-                new MilestoneResult(p1, "M1", "v1", true, 1L, 0, 0, author, Scenario.REASON),
+                new MilestoneResult(p1, "M1", "v1", true, 1L, 0L, 0, 0, author, Scenario.REASON),
                 new RuleProposeResult(WriteStatus.COMMITTED, s.code() + "-P-0001", p1, s.code(), "ADD", hid, author,
                         "ledger_author"),
                 new RuleDecideResult(WriteStatus.COMMITTED, s.code() + "-P-0001", p1, s.code(), "ACCEPTED", 1L, hid,
@@ -176,13 +176,13 @@ class WorkRuleNoticeBoundaryTest {
         assertThat(noticeService.forBatch(new BatchResult(WriteStatus.COMMITTED, 0, List.of()), List.of(p1))).isEmpty();
         assertThat(noticeService.forBatch(
                 new BatchResult(WriteStatus.COMMITTED, 1,
-                        List.of(new MilestoneResult(p1, "M1", "v1", true, 1L, 0, 0, AuthorId.OWNER.value(), "r"))),
+                        List.of(new MilestoneResult(p1, "M1", "v1", true, 1L, 0L, 0, 0, AuthorId.OWNER.value(), "r"))),
                 List.of(p1))).isEmpty();
 
         BatchResult mixedBatch = new BatchResult(WriteStatus.COMMITTED, 3, List.of(
                 new RulesAckResult(WriteStatus.COMMITTED, p1, 1L, "sha", true, hid, author, "ledger_author"),
                 saved,
-                new MilestoneResult(p1, "M1", "v1", false, 1L, 0, 0, author, "r")));
+                new MilestoneResult(p1, "M1", "v1", false, 1L, 0L, 0, 0, author, "r")));
         assertThat(noticeService.forBatch(mixedBatch, Arrays.asList(null, "  ", project2)))
                 .extracting(RuleNotice::projectId)
                 .containsExactlyInAnyOrder(p1, project2);

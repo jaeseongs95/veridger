@@ -32,6 +32,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
@@ -154,8 +155,8 @@ class ReadContractTest {
                 });
         milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true);
         milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true);
-        milestones.update(seed.project(), scenario.bean(MilestoneRepository.class).find(seed.project(), original)
-                .orElseThrow().id(), renamed, "운영 검토에 사용");
+        milestones.update(seed.project(), new ReadMilestone(scenario.bean(MilestoneRepository.class)
+                .find(seed.project(), original).orElseThrow().id(), 0L), renamed, "운영 검토에 사용");
 
         List<String> ids = List.of(seed.issue(), seed.spec(), "missing-record", seed.resolved());
         Args lookup = Args.of().with("ids", ids).with("include_details", true);
@@ -278,6 +279,7 @@ class ReadContractTest {
         String renamed = "운영 검토 확정본";
         var rename = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", renamed)
                 .with("milestone_id", result.path("milestone_id").asString())
+                .with("expected_version", result.path("version").asLong())
                 .with("unlink_items", Map.of("issue", List.of(seed.resolved())));
         var edited = session.call("ledger_batch", batch.with("operationKey", Calls.freshKey()).with("ops", List.of(rename)));
         JsonNode changed = session.mapper().valueToTree(edited.structuredContent()).path("data").path("results").get(0);
@@ -553,7 +555,7 @@ class ReadContractTest {
         milestones.add(seed.project(), closedName, null);
         String closedId = milestones.list(seed.project(), true).stream()
                 .filter(m -> closedName.equals(m.name())).findFirst().orElseThrow().id();
-        milestones.changeStatus(seed.project(), closedId, MilestoneStatus.CLOSED, true,
+        milestones.changeStatus(seed.project(), new ReadMilestone(closedId, 0L), MilestoneStatus.CLOSED, true,
                 org.veridger.testing.TestOwners.OWNER);
 
         var activeOnly = session.readItems(session.call("ledger_projects",
@@ -607,7 +609,7 @@ class ReadContractTest {
         milestones.add(seed.project(), original, null);
         String milestoneId = milestones.list(seed.project(), true).stream()
                 .filter(m -> original.equals(m.name())).findFirst().orElseThrow().id();
-        milestones.update(seed.project(), milestoneId, renamed, "renamed scope");
+        milestones.update(seed.project(), new ReadMilestone(milestoneId, 0L), renamed, "renamed scope");
 
         WriteOutputs.Saved issue = session.ok("ledger_issue_save",
                 Args.from(session.mapper(), Calls.IssueSave.create(seed.project(), "issue by mid", Scenario.AUTHOR))

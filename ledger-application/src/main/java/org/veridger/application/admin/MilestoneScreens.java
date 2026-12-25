@@ -2,6 +2,7 @@
 
 package org.veridger.application.admin;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +12,10 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
+import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.admin.MilestoneService.Readiness;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
@@ -43,29 +47,54 @@ public class MilestoneScreens {
         milestones.add(project, name, description);
     }
 
-    /** Renames the milestone of {@code milestoneId} or changes its description (the form names it by its id). */
-    public void update(@Nullable String project, @Nullable String milestoneId, @Nullable String name, @Nullable String description, Object input,
+    /**
+     * Renames the milestone that the owner read or changes its description. A refusal shows the form with what was typed and the
+     * version it was opened with ({@code input}), so sending it again does not overwrite what somebody else saved meanwhile.
+     */
+    public void update(@Nullable String project, ReadMilestone read, @Nullable String name, @Nullable String description, Object input,
             @Nullable String currentTab, FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(pageModel(project, MilestoneTab.orActive(currentTab), "editForm", input)));
-        milestones.update(project, milestoneId, name, description);
+        milestones.update(project, read, name, description);
     }
 
-    public MilestoneService.BulkStatusResult changeStatus(String project, String milestoneId, String status,
+    public MilestoneService.BulkStatusResult changeStatus(String project, ReadMilestone read, String status,
             boolean force, @Nullable String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
         String safeTab = MilestoneTab.orActive(currentTab);
         failure.show(() -> PageModel.of(pageModel(project, safeTab)));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
-        boolean changed = milestones.changeStatus(project, milestoneId, target, force, actor);
-        return new MilestoneService.BulkStatusResult(target, changed ? List.of(milestoneId) : List.of(),
+        boolean changed = milestones.changeStatus(project, read, target, force, actor);
+        return new MilestoneService.BulkStatusResult(target, changed ? List.of(String.valueOf(read.milestoneId())) : List.of(),
                 changed ? 0 : 1);
     }
 
-    public MilestoneService.BulkStatusResult changeStatuses(String project, List<String> milestoneIds, String status,
-            boolean force, String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
+    /** Changes the status of the selected milestones: the version of the first is the first of {@code versions}, and so on. */
+    public MilestoneService.BulkStatusResult changeStatuses(String project, @Nullable List<String> milestoneIds,
+            @Nullable List<String> versions, String status, boolean force, String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
         String safeTab = MilestoneTab.orActive(currentTab);
         failure.show(() -> PageModel.of(pageModel(project, safeTab)));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
-        return milestones.changeStatuses(project, milestoneIds, target, force, actor);
+        return milestones.changeStatuses(project, read(milestoneIds, versions), target, force, actor);
+    }
+
+    private static List<ReadMilestone> read(@Nullable List<String> milestoneIds, @Nullable List<String> versions) {
+        List<String> ids = milestoneIds == null ? List.of() : milestoneIds;
+        List<String> given = versions == null ? List.of() : versions;
+        if (ids.size() != given.size()) {
+            throw ValidationException.invalid("versions", ValidationReason.REQUIRED_TO_EDIT);
+        }
+        List<ReadMilestone> read = new ArrayList<>(ids.size());
+        for (int i = 0; i < ids.size(); i++) {
+            read.add(new ReadMilestone(ids.get(i), version(given.get(i))));
+        }
+        return read;
+    }
+
+    private static Long version(String text) {
+        try {
+            return Long.valueOf(text);
+        } catch (NumberFormatException _) {
+            throw ValidationException.invalid("versions", ValidationReason.NOT_AN_INTEGER, text);
+        }
     }
 
     private Map<String, @Nullable Object> pageModel(@Nullable String requested, String statusTab) {

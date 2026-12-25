@@ -40,7 +40,7 @@ class BatchWireTest {
                     "description",
                     new BatchOpInput.MilestoneItems(List.of("P-I-0001"), List.of("P-S-0001"), null),
                     new BatchOpInput.MilestoneItems(List.of("P-I-0002"), null, List.of("P-T-0001")), "ms-before",
-                    "ms-after", "first");
+                    "ms-after", "first", 1L);
             case RECORD_VERIFICATION -> new BatchOpInput.RecordVerification("project",
                     List.of(new RecordVerificationCommand.TargetInput("issue", "P-I-0001")), "method",
                     List.of(new RecordVerificationCommand.ItemInput("what", "how", "expected", "actual", "PASS")), "PASS",

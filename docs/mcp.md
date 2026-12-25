@@ -105,20 +105,29 @@ or `default_reason` on the batch. To create a record and attach it to an `ACTIVE
 to one milestone set via `milestone` or `milestone_id` on `ledger_criterion_save` (when both are given they must name the same
 milestone, else `VALIDATION_FAILED` on `milestone_id` with the current name).
 
+A new name, a new description and a move also need `expected_version`, the `version` that
+`ledger_projects(include_milestones=true)` lists with the milestone. When somebody changed the milestone since you read it, the
+call is refused with `VERSION_CONFLICT`; read it again and decide anew. The answer carries the new `version`. Linking and
+unlinking alone need no version and do not change it, and neither does making room for a milestone that is moved:
+
+```json
+{"op":"milestone","project_id":"studio","milestone_id":"<id>","name":"Review 3","expected_version":4}
+```
+
 The milestones of a project have an order (`sort_order`, 1 for the first). To move one, pass `milestone_id` and exactly one
 of `move_before_id` or `move_after_id` (the id of another milestone of the project) or `move_to` (`first` or `last`); the
 project is numbered from 1 to n again and the answer carries the new `sort_order`. Moving needs `milestone_update` and works for
 `CLOSED` and `ARCHIVED` milestones too:
 
 ```json
-{"op":"milestone","project_id":"studio","milestone_id":"<id>","move_after_id":"<other id>"}
+{"op":"milestone","project_id":"studio","milestone_id":"<id>","move_after_id":"<other id>","expected_version":5}
 ```
 
 Creating, renaming, describing, and moving a milestone each write one history row of the milestone (`entity=milestone`
 in `ledger_history`); the milestones moved aside by a move get none.
 
 Use `ledger_projects(project=..., include_milestones=true)` to list active milestones in the order of the project, each
-with its `milestone_id`, `sort_order` and open/total item counts
+with its `milestone_id`, `version`, `sort_order` and open/total item counts
 (`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`) and criterion readiness summaries
 (add `include_inactive=true` to include `CLOSED` and `ARCHIVED` milestones). `closed_without_verification`, which `ledger_stats`
 also gives for one milestone, counts the linked issues that were closed as `NOT_AN_ISSUE` or `MERGED` and the linked specs and
@@ -350,7 +359,7 @@ A project's effective work rules merge its linked global (`all-projects`) sets, 
 | `ATTESTATION_TIME_WINDOW` | The issue time is outside `ledger.attestation.window` from the server time. Check the clock of the client PC. |
 | `SESSION_NOT_GRANTED` | Confirm the session's live scope on the target project. |
 | `NOT_FOUND` | Check the ID. A record of a project in which the session has no live permission gives the same answer, so also check the projects in `ledger_whoami`. |
-| `VERSION_CONFLICT` | Read the latest row version and review the changes before trying again. |
+| `VERSION_CONFLICT` | Read the latest version of the record or milestone and review the changes before trying again. |
 | `OPERATION_CONFLICT` | Reuse the existing key only with the original request. Use a fresh key for a different write. |
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | Set, withdraw or correct a verification with `ledger_review` or `ledger_review_correct` from a session with a live `verify` grant on the project; `ledger_transition`, `ledger_correct` and `ledger_batch` cannot. |
 | `SAME_SESSION` | Assign a reviewer who meets the independence requirements for the record. |

@@ -5,12 +5,14 @@ package org.veridger.application.admin;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -23,6 +25,7 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.ReopenedMilestones;
+import org.veridger.application.write.Rows;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -65,16 +68,18 @@ public class MilestoneService {
      * identifier is either a UUID (every milestone made by the console or by an author) or a composite that the schema
      * migration of the milestones made from a project ({@code [A-Za-z0-9_-]}, at most 64 characters) and the name of an
      * older milestone record (at most 100 characters), {@code msc:<project>:<name>}. Percent-encoded as a browser sends a
-     * form, the widest such identifier, with a name of 100 four-byte characters, is 1,273 bytes, and 50 of them with the
-     * other fields of the form take about 64,600 of the 65,536 bytes, so the widest selection fits the default limit. The
-     * 200-character check of an identifier is not that budget: an identifier of 200 four-byte characters would take 2,400
-     * bytes encoded, so 50 of them would not fit, but no stored milestone has one (such a request is refused as too large,
-     * as any request above the limit is). An owner who sets a smaller request limit narrows this guarantee.
+     * form, the widest such identifier, with a name of 100 four-byte characters, is 1,273 bytes, and 50 of them, each
+     * with its version, and the other fields of the form take about 65,200 of the 65,536 bytes, so the widest selection fits the
+     * default limit. The 200-character check of an identifier is not that budget: an identifier of 200 four-byte characters
+     * would take 2,400 bytes encoded, so 50 of them would not fit, but no stored milestone has one (such a request is refused
+     * as too large, as any request above the limit is). An owner who sets a smaller request limit narrows this guarantee.
      */
     public static final int MAX_BULK_STATUS = 50;
 
     /** The length of {@code milestone.id} ({@code VARCHAR(200)}), in characters (code points) as the database counts them. */
     private static final int MAX_BLOCKED_SUMMARY_ITEMS = 5;
+
+    private static final String EXPECTED_VERSION = "expected_version";
 
     /** A milestone; {@code sortOrder} is its place in the order of its project (a larger value is a later milestone). */
     public record Milestone(String id, String name, @Nullable String description, MilestoneStatus status,
@@ -94,14 +99,14 @@ public class MilestoneService {
      * criteria, the criteria that are neither met, not met nor awaiting verification, and the readiness state they make. The
      * {@code unverified} counts are the items that were rejected, merged or cancelled, which the state takes as done.
      * {@code testsTotal} and {@code testsUnmet} count the linked test cases of a project whose test gate is on, and are zero for
-     * any other project, whose tests keep no milestone from being closed. The screens and the overview read this, not the row of
-     * the repository.
+     * any other project, whose tests keep no milestone from being closed. {@code version} is what a change of the milestone that
+     * is decided on these values names. The screens and the overview read this, not the row of the repository.
      */
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
             long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder, long testsUnmet,
-            long testsTotal, long unverifiedIssues, long unverifiedSpecs, long unverifiedTasks) {
+            long testsTotal, long unverifiedIssues, long unverifiedSpecs, long unverifiedTasks, long version) {
 
         public Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
                 long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
@@ -109,7 +114,7 @@ public class MilestoneService {
                 long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder) {
             this(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
                     criteriaTotal, criteriaMet, criteriaNotMet, criteriaAwaitingVerification, criteriaRemaining,
-                    readinessState, sortOrder, 0L, 0L, 0L, 0L, 0L);
+                    readinessState, sortOrder, 0L, 0L, 0L, 0L, 0L, 0L);
         }
 
         /** The items that count as done although nobody verified them. */
@@ -147,9 +152,12 @@ public class MilestoneService {
                     row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
                     row.criteriaTotal(), row.criteriaMet(), row.criteriaNotMet(), row.criteriaAwaitingVerification(),
                     row.criteriaRemaining(), row.readinessState(), row.sortOrder(), row.testsUnmet(),
-                    row.testsTotal(), row.unverifiedIssues(), row.unverifiedSpecs(), row.unverifiedTasks());
+                    row.testsTotal(), row.unverifiedIssues(), row.unverifiedSpecs(), row.unverifiedTasks(), row.version());
         }
     }
+
+    /** A milestone that a caller changes, and the version it had when the caller read it. */
+    public record ReadMilestone(@Nullable String milestoneId, @Nullable Long version) {}
 
     public record BulkStatusResult(MilestoneStatus status, List<String> changed, int unchangedCount) {}
 
@@ -173,10 +181,18 @@ public class MilestoneService {
     /**
      * A change of one milestone by an author. {@code milestoneId} names an existing milestone (then {@code name} is its new
      * name, if any); without it {@code name} is the current name, or the name of the milestone to create. {@code move} moves
-     * the milestone in the order of its project, or is null.
+     * the milestone in the order of its project, or is null. {@code expectedVersion} is the version that the author read: a
+     * change that gives a name, a description or a move to an existing milestone needs it, a change of links alone does not.
      */
     public record Change(String projectId, @Nullable String milestoneId, @Nullable String name, boolean create,
-            @Nullable String description, @Nullable Move move, Set<ItemRef> linked, Set<ItemRef> unlinked) {}
+            @Nullable String description, @Nullable Move move, Set<ItemRef> linked, Set<ItemRef> unlinked,
+            @Nullable Long expectedVersion) {
+
+        /** Whether the change is one of the milestone itself and not only of its links. */
+        boolean editsMilestone() {
+            return (milestoneId != null && name != null) || description != null || move != null;
+        }
+    }
 
     /**
      * A move in the order of a project (ascending: the first milestone has sort order 1): directly before or after another
@@ -225,10 +241,10 @@ public class MilestoneService {
     }
 
     /**
-     * What a change did: the milestone, its place in the order of its project afterwards, the links it changed, and the
-     * changes of the milestone itself for its history row (empty when the milestone itself did not change).
+     * What a change did: the milestone, its place in the order of its project and its version afterwards, the links it changed,
+     * and the changes of the milestone itself for its history row (empty when the milestone itself did not change).
      */
-    public record Outcome(String id, String name, boolean created, long sortOrder, List<ItemRef> linked,
+    public record Outcome(String id, String name, boolean created, long sortOrder, long version, List<ItemRef> linked,
             List<ItemRef> unlinked, ChangeSet changes) {}
 
     private final ProjectPinner projectPinner;
@@ -384,16 +400,19 @@ public class MilestoneService {
     }
 
     /**
-     * Renames the milestone of {@code milestoneId} or changes its description from the owner console; a change is a history
-     * row of the milestone.
+     * Renames the milestone that the owner read or changes its description from the owner console; a change is a history row
+     * of the milestone.
+     *
+     * @throws ConflictException VERSION_CONFLICT when the milestone changed since it was read
      */
-    public void update(@Nullable String rawProject, @Nullable String rawMilestoneId, @Nullable String rawName, @Nullable String rawDescription) {
+    public void update(@Nullable String rawProject, ReadMilestone read, @Nullable String rawName, @Nullable String rawDescription) {
         ProjectId project = ProjectId.of(rawProject);
-        String milestoneId = MilestoneIds.required(rawMilestoneId);
+        String milestoneId = MilestoneIds.required(read.milestoneId());
         String name = TextRule.MILESTONE_NAME.required(rawName);
         String description = TextRule.MILESTONE_DESCRIPTION.optional(rawDescription);
         projectPinner.pin(project);
         MilestoneRepository.Stored current = requireMilestoneId(project, milestoneId);
+        requireVersion("version", read.version(), current);
         if (!Objects.equals(name, current.name())) {
             requireAvailableName(project, name);
         }
@@ -407,42 +426,49 @@ public class MilestoneService {
     }
 
     /**
-     * Transitions a single milestone's lifecycle status ({@code ACTIVE}, {@code CLOSED}, {@code ARCHIVED}) by canonical
-     * {@code milestoneId}, enforcing the readiness guard unless {@code force} is {@code true} or {@code target} is
+     * Transitions a single milestone's lifecycle status ({@code ACTIVE}, {@code CLOSED}, {@code ARCHIVED}) as
+     * {@link #changeStatuses} does, enforcing the readiness guard unless {@code force} is {@code true} or {@code target} is
      * {@code ACTIVE}.
      */
-    public boolean changeStatus(String rawProject, @Nullable String milestoneId, MilestoneStatus target, boolean force,
+    public boolean changeStatus(String rawProject, ReadMilestone read, MilestoneStatus target, boolean force,
             OwnerIdentity actor) {
-        String canonicalId = MilestoneIds.required("milestone_id", milestoneId);
-        return !changeStatuses(rawProject, List.of(canonicalId), target, force, actor).changed().isEmpty();
+        String canonicalId = MilestoneIds.required("milestone_id", read.milestoneId());
+        return !changeStatuses(rawProject, List.of(new ReadMilestone(canonicalId, read.version())), target, force, actor)
+                .changed().isEmpty();
     }
 
     /**
      * Atomically transitions up to {@value #MAX_BULK_STATUS} milestones in one project under a single Tier-1 project
-     * pin, recording one {@code owner_audit} row per milestone whose status actually changed.
+     * pin, recording one {@code owner_audit} row per milestone whose status actually changed. When one of them changed since
+     * the owner read it, none is changed.
      *
      * <p>The readiness check under the Tier-1 project lock is an operational guardrail for owner lifecycle transitions;
      * concurrent issue, specification, or task state transitions do not take the Tier-1 project lock.
+     *
+     * @throws ConflictException VERSION_CONFLICT when one of the milestones changed since it was read, also when it has the
+     *         status {@code target} now
      */
-    public BulkStatusResult changeStatuses(String rawProject, @Nullable List<String> rawIds, MilestoneStatus target,
+    public BulkStatusResult changeStatuses(String rawProject, @Nullable List<ReadMilestone> read, MilestoneStatus target,
             boolean force, OwnerIdentity actor) {
         Objects.requireNonNull(target);
         Objects.requireNonNull(actor);
         ProjectId project = ProjectId.of(rawProject);
-        if (rawIds == null || rawIds.isEmpty() || rawIds.size() > MAX_BULK_STATUS) {
+        if (read == null || read.isEmpty() || read.size() > MAX_BULK_STATUS) {
             throw ValidationException.invalid("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1",
                     String.valueOf(MAX_BULK_STATUS));
         }
-        Set<String> deduped = new LinkedHashSet<>(rawIds.size());
-        for (String rawId : rawIds) {
-            deduped.add(MilestoneIds.required("milestone_ids", rawId));
+        Map<String, Set<@Nullable Long>> versionsById = new TreeMap<>();
+        for (ReadMilestone milestone : read) {
+            versionsById.computeIfAbsent(MilestoneIds.required("milestone_ids", milestone.milestoneId()), _ -> new HashSet<>())
+                    .add(milestone.version());
         }
-        List<String> sortedIds = deduped.stream().sorted().toList();
         projectPinner.pin(project);
-        List<MilestoneRepository.Stored> resolved = new ArrayList<>(sortedIds.size());
-        for (String id : sortedIds) {
-            resolved.add(requireMilestoneId(project, id));
-        }
+        List<MilestoneRepository.Stored> resolved = new ArrayList<>(versionsById.size());
+        versionsById.forEach((id, versions) -> {
+            MilestoneRepository.Stored current = requireMilestoneId(project, id);
+            versions.forEach(version -> requireVersion("version", version, current));
+            resolved.add(current);
+        });
         List<MilestoneRepository.Stored> toChange = resolved.stream()
                 .filter(milestone -> milestone.status() != target).toList();
         int unchangedCount = resolved.size() - toChange.size();
@@ -489,6 +515,9 @@ public class MilestoneService {
                 throw ValidationException.invalid(change.move().anchorField() == null ? "move_to"
                         : change.move().anchorField(), ValidationReason.EXISTS_ONLY_FOR, "edit");
             }
+            if (change.expectedVersion() != null) {
+                throw ValidationException.invalid(EXPECTED_VERSION, ValidationReason.EXISTS_ONLY_FOR, "edit");
+            }
             if (name == null) {
                 throw ValidationException.invalid("name", ValidationReason.REQUIRED);
             }
@@ -496,7 +525,7 @@ public class MilestoneService {
             String id = UUID.randomUUID().toString();
             long sortOrder = milestones.insert(project.value(), id, name, description);
             testRuns.ensureSummary(project.value(), id);
-            current = new MilestoneRepository.Stored(id, name, description, MilestoneStatus.ACTIVE, sortOrder);
+            current = new MilestoneRepository.Stored(id, name, description, MilestoneStatus.ACTIVE, sortOrder, 0L);
             changes = changes.with("name", null, name).withIfChanged("description", null, description)
                     .with("sort_order", null, Long.toString(sortOrder));
         } else {
@@ -504,6 +533,9 @@ public class MilestoneService {
                 throw ValidationException.invalid("name", ValidationReason.REQUIRED);
             }
             current = milestoneId != null ? requireMilestoneId(project, milestoneId) : requireMilestone(project, name);
+            if (change.expectedVersion() != null || change.editsMilestone()) {
+                requireVersion(EXPECTED_VERSION, change.expectedVersion(), current);
+            }
             String newName = name == null ? current.name() : name;
             boolean metadataChanged = !Objects.equals(current.name(), newName) || change.description() != null;
             if (!change.linked().isEmpty() || metadataChanged) {
@@ -514,25 +546,33 @@ public class MilestoneService {
             }
             if (metadataChanged) {
                 String newDescription = change.description() == null ? current.description() : description;
-                linkHistory.holdNumbers();
-                milestones.update(project.value(), current.id(), newName, newDescription);
                 changes = changes.withIfChanged("name", current.name(), newName)
                         .withIfChanged("description", current.description(), newDescription);
-                current = new MilestoneRepository.Stored(current.id(), newName, newDescription, current.status(),
-                        current.sortOrder());
+                if (!changes.isEmpty()) {
+                    linkHistory.holdNumbers();
+                    milestones.update(project.value(), current.id(), newName, newDescription);
+                    current = new MilestoneRepository.Stored(current.id(), newName, newDescription, current.status(),
+                            current.sortOrder(), current.version() + 1);
+                }
             }
             if (change.move() != null) {
                 long placed = move(project, current, change.move());
                 if (placed != current.sortOrder()) {
+                    long version = current.version();
+                    if (changes.isEmpty()) {
+                        // one change makes the version one higher, also when it gives a new name and a new place
+                        milestones.raiseVersion(project.value(), current.id());
+                        version++;
+                    }
                     changes = changes.with("sort_order", Long.toString(current.sortOrder()), Long.toString(placed))
                             .with("position", null, change.move().position());
                     current = new MilestoneRepository.Stored(current.id(), current.name(), current.description(),
-                            current.status(), placed);
+                            current.status(), placed, version);
                 }
             }
         }
         String id = current.id();
-        return new Outcome(id, current.name(), change.create(), current.sortOrder(),
+        return new Outcome(id, current.name(), change.create(), current.sortOrder(), current.version(),
                 change.linked().stream()
                         .filter(item -> milestones.linkItem(project.value(), item.entity(), item.id(), id))
                         .toList(),
@@ -633,6 +673,19 @@ public class MilestoneService {
     private void requireAvailableName(ProjectId project, String name) {
         if (milestones.find(project.value(), name).isPresent()) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(name));
+        }
+    }
+
+    /**
+     * Refuses a change that was decided on another version of the milestone than {@code current}, which is read while the project
+     * is pinned, so nobody changes it before this change is written.
+     */
+    private static void requireVersion(String field, @Nullable Long read, MilestoneRepository.Stored current) {
+        if (read == null) {
+            throw ValidationException.invalid(field, ValidationReason.REQUIRED_TO_EDIT);
+        }
+        if (read != current.version()) {
+            throw Rows.versionConflict(HistoryEntity.MILESTONE.token(), current.name(), read, current.version());
         }
     }
 

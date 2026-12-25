@@ -59,6 +59,11 @@ class BatchOpKindTest {
                 "expected_version", "to", "reason");
         assertThat(BatchOpKind.RECORD_DELIVERABLE.allowedKeys()).contains("location", "check_ref", "check_result",
                 "checked_at", "mark_done");
+        // both write over what others may have changed only in some of their uses, so the version is not required of every one
+        assertThat(List.of(BatchOpKind.RECORD_DELIVERABLE, BatchOpKind.MILESTONE)).allSatisfy(kind -> {
+            assertThat(kind.allowedKeys()).contains("expected_version");
+            assertThat(kind.requiredKeys()).doesNotContain("expected_version");
+        });
         assertThat(BatchOpKind.RECORD_CASE.requiredKeys()).containsExactlyInAnyOrder("issue_id", "observation",
                 "reason");
         assertThat(BatchOpKind.LINK.allowedKeys()).contains("remove");

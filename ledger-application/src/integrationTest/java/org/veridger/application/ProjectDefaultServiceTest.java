@@ -175,7 +175,7 @@ class ProjectDefaultServiceTest {
         milestones.add(p1, "v1.0.0", "Release one");
         Map<String, String> projectNames = choices.projectNamesById();
         assertThat(projectNames).containsEntry(p2, "Deactivate Target").containsKey(p1);
-        milestones.changeStatus(p2, milestones.list(p2).getFirst().id(), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(p2, s.readMilestone(p2, milestones.list(p2).getFirst().id()), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
         s.ctx().spy().clear();
         Map<String, String> milestoneNames = choices.milestoneNamesById(List.of(p1, p2, p1));
         assertThat(s.ctx().spy().statements()).filteredOn(sql -> sql.contains("FROM milestone")).hasSize(1);

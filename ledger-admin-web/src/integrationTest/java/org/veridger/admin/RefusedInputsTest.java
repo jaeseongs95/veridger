@@ -104,7 +104,7 @@ class RefusedInputsTest {
         seeds.milestone(project, "Second");
 
         assertThat(refused(owner, "/milestones?project=" + project.project(), "/milestones/edit", Form.of("project",
-                project.project(), "milestoneId", seeds.milestoneId(project, "Second"), "name", "First"),
+                project.project(), "milestoneId", seeds.milestoneId(project, "Second"), "version", "0", "name", "First"),
                 status().isConflict())).contains("<div class=\"alert-title\">Could not save the form</div>");
     }
 

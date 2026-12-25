@@ -105,7 +105,7 @@ final class BatchDigest {
                 .text("name", input.name()).text("reason", input.reason()).text("create", text(input.create()))
                 .text("milestone_id", input.milestoneId()).text("description", input.description())
                 .text("move_before_id", input.moveBeforeId()).text("move_after_id", input.moveAfterId())
-                .text("move_to", input.moveTo())
+                .text("move_to", input.moveTo()).text("expected_version", text(input.expectedVersion()))
                 .with("link_items", milestoneItems(input.linkItems())).with("unlink_items", milestoneItems(input.unlinkItems()));
     }
 
