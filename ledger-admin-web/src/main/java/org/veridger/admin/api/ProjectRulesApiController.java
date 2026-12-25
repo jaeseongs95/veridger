@@ -2,7 +2,6 @@
 
 package org.veridger.admin.api;
 
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
@@ -39,10 +38,6 @@ public class ProjectRulesApiController {
 
     /** The new revision of the rules of the project; null when the set has published nothing, so that no rule changed. */
     public record ChangedLink(@Nullable AffectedProjectRev affectedProject) {
-
-        static ChangedLink of(Optional<AffectedProjectRev> affected) {
-            return new ChangedLink(affected.orElse(null));
-        }
     }
 
     private final WorkRuleReadService rules;
@@ -63,12 +58,12 @@ public class ProjectRulesApiController {
     @PostMapping("/api/projects/{projectId}/rule-sets")
     @ResponseStatus(HttpStatus.CREATED)
     ChangedLink link(@PathVariable("projectId") String projectId, @RequestBody NewLink request, OwnerIdentity actor) {
-        return ChangedLink.of(sets.linkSharedSet(projectId, request.setCode(), request.sortOrder(), actor));
+        return new ChangedLink(sets.linkSharedSet(projectId, request.setCode(), request.sortOrder(), actor).orElse(null));
     }
 
     @DeleteMapping("/api/projects/{projectId}/rule-sets/{setCode}")
     ChangedLink unlink(@PathVariable("projectId") String projectId, @PathVariable("setCode") String setCode,
             OwnerIdentity actor) {
-        return ChangedLink.of(sets.unlinkSharedSet(projectId, setCode, actor));
+        return new ChangedLink(sets.unlinkSharedSet(projectId, setCode, actor).orElse(null));
     }
 }
