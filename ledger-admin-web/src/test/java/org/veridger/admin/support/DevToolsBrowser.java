@@ -128,7 +128,8 @@ public final class DevToolsBrowser implements AutoCloseable {
         Files.createDirectories(profile);
         List<String> command = new ArrayList<>(List.of(HeadlessBrowser.executable(), "--headless=new", "--disable-gpu",
                 "--force-device-scale-factor=1", "--force-color-profile=srgb", "--lang=" + locale,
-                "--disable-backgrounding-occluded-windows",
+                // Windows gives the process of a page that is not in view the lowest priority: on a busy machine it does not get to end
+                "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
                 "--window-size=" + width + "," + height, "--remote-debugging-address=127.0.0.1",
                 "--remote-debugging-port=0", "--user-data-dir=" + profile));
@@ -324,9 +325,19 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     /** Switches the emulated {@code prefers-color-scheme} ({@code "light"} or {@code "dark"}). */
     public void setColorScheme(String scheme) {
+        emulateMedia(scheme, "none");
+    }
+
+    /** Draws the pages in the forced colors of a high contrast theme ({@code forced-colors: active}). */
+    public void forceColors() {
+        emulateMedia("light", "active");
+    }
+
+    private void emulateMedia(String scheme, String forcedColors) {
         ObjectNode media = object();
         media.putArray("features").add(object().put("name", "prefers-color-scheme").put("value", scheme))
-                .add(object().put("name", "prefers-reduced-motion").put("value", "reduce"));
+                .add(object().put("name", "prefers-reduced-motion").put("value", "reduce"))
+                .add(object().put("name", "forced-colors").put("value", forcedColors));
         call("Emulation.setEmulatedMedia", media);
     }
 

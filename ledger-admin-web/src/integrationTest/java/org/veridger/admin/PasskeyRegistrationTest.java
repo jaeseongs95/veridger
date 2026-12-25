@@ -14,6 +14,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.TestPropertySource;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.Browser;
@@ -31,8 +32,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
@@ -47,12 +46,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@TestPropertySource(properties = AdminTestInfrastructure.OWNER_PASSKEY_PROPERTY + "=false")
 class PasskeyRegistrationTest {
-
-    @DynamicPropertySource
-    static void withoutTheOwnerPasskey(DynamicPropertyRegistry registry) {
-        registry.add(AdminTestInfrastructure.OWNER_PASSKEY_PROPERTY, () -> "false");
-    }
 
     @Autowired
     private MockMvc mvc;

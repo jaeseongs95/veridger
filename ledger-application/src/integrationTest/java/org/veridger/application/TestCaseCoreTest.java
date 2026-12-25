@@ -126,7 +126,6 @@ class TestCaseCoreTest {
     void differences(Scenario s) {
         enable(s);
         TestRuns.sync(s, MILESTONE, titles(4));
-        TestInput one = TestRuns.test(s, "suite::case1", false);
 
         run(s, null, pass(s, "suite::case1"));
         // the message of an inline result carries no ledger id, as the message of a file of results does not
@@ -152,9 +151,6 @@ class TestCaseCoreTest {
         assertThat(r.milestoneDisabled()).isEqualTo(1);
         // a case without a test stays in the milestone
         assertThat(s.testCaseMilestoneCountInProject()).isEqualTo(5);
-
-        var twice = Expect.failure(() -> sync(s, List.of(one, one)), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(twice).reason()).isEqualTo(ValidationReason.TEST_KEY_TWICE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7385")

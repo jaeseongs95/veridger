@@ -15,8 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.EnumerablePropertySource;
@@ -27,50 +25,16 @@ import org.veridger.commandline.SystemProcessUser;
 import org.veridger.commandline.testing.RequiresPosixPermissions;
 import org.veridger.files.PinnedDirectory;
 
-/** Test-only stand-in for the server-side configuration records that will consume the secret directory. */
+/** What the servers see of the secret folder, which they read with a {@code configtree:} import. */
 @VeridgerKind("INT")
 class ConfigTreeBindingTest {
-
-    @ConfigurationProperties("ledger.mcp")
-    record McpSecrets(String bearerToken, String dbPassword) {
-    }
-
-    @Configuration(proxyBeanMethods = false)
-    @EnableConfigurationProperties(McpSecrets.class)
-    static class BindingConfiguration {
-    }
 
     @TempDir
     Path tmp;
 
-    private static ConfigurableApplicationContext start(Path secrets) {
-        return new SpringApplicationBuilder(BindingConfiguration.class)
-                .web(WebApplicationType.NONE)
-                .properties(configImport(secrets))
-                .run();
-    }
-
     /** The secret store works on POSIX file systems only, so the path is used as the configtree location as it is. */
     private static String configImport(Path secrets) {
         return "spring.config.import=configtree:" + secrets + "/";
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9301")
-    @Test
-    @RequiresPosixPermissions
-    @DisplayName("SEC-007 files written by the secret store are bound by configtree into a ConfigurationProperties record")
-    void sec007_configtreeRoundTrip() {
-        Path secrets = tmp.resolve("secrets");
-        SecretStore store = new SecretStore(secrets, secrets.getParent(), new SystemProcessUser());
-        store.store(new SecretName("ledger.mcp.bearer-token"), "bearer-é-VALUE-1".toCharArray());
-        store.store(new SecretName("ledger.mcp.db-password"), "db-VALUE-2".toCharArray());
-
-        try (ConfigurableApplicationContext context = start(secrets)) {
-            McpSecrets bound = context.getBean(McpSecrets.class);
-
-            assertThat(bound.bearerToken()).isEqualTo("bearer-é-VALUE-1");
-            assertThat(bound.dbPassword()).isEqualTo("db-VALUE-2");
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9303")

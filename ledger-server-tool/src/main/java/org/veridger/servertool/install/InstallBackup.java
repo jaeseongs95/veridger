@@ -126,6 +126,7 @@ final class InstallBackup implements AutoCloseable {
         List<Path> paths = new ArrayList<>();
         Path lib = plan.lib();
         paths.add(lib.resolve(DeployLayout.CLI_JAR));
+        paths.add(lib.resolve(DeployLayout.SERVER_TOOL_JAR));
         paths.add(lib.resolve(DeployLayout.MCP_JAR));
         paths.add(lib.resolve(DeployLayout.ADMIN_JAR));
         if (plan.platformKind() == InstallPlatform.Kind.WINDOWS) {

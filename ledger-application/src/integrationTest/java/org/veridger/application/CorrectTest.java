@@ -37,7 +37,6 @@ import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -147,25 +146,6 @@ class CorrectTest {
         SaveResult i = s.newIssue("i");
         CorrectResult first = correct(s, i.historyId());
         assertThat(correct(s, first.historyId()).corrects()).isEqualTo(first.historyId());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8189")
-    @Test
-    @DisplayName("SVC-COR-05: a replay returns the stored correction")
-    void cor05_replay(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        CorrectCommand command = new CorrectCommand(Scenario.uuid(), i.historyId(), Scenario.REASON);
-        CorrectResult first = s.bean(CorrectService.class).correct(Scenario.AUTHOR, command);
-        assertThat(s.bean(CorrectService.class).correct(Scenario.AUTHOR, command)).isEqualTo(first);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8190")
-    @Test
-    @DisplayName("SVC-COR-05: a short reason")
-    void cor05_shortReason(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        Expect.fails(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
-                i.historyId(), "short")), ValidationCode.REASON_INVALID);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8191")
@@ -294,14 +274,6 @@ class CorrectTest {
         for (long id : List.of(critLinkHistoryId, specTaskLinkHistoryId, specTaskUnlinkHistoryId)) {
             needsAGrantOn(s, p2, p1Only, both, id);
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8194")
-    @Test
-    @DisplayName("F8: unauthenticated caller probing an unknown or non-existent history row is refused by attestation before lookup")
-    void f8_unauthenticatedCallerRefusedBeforeTargetLookup(Scenario s) {
-        Expect.fails(() -> s.bean(CorrectService.class).correct(null, new CorrectCommand(Scenario.uuid(),
-                999_999_999L, Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8195")

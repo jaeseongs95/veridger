@@ -8,8 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.util.unit.DataSize;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -26,15 +24,7 @@ public abstract class AttachmentFolders {
     protected static final Path DIRECTORY = BASE.resolve("attachments");
     protected static final Path ALTERNATE = BASE.resolve("alternate");
     protected static final Path KEY_DIRECTORY = BASE.resolve("keys");
-    protected static final String KEY_ID = newKey();
-
-    @DynamicPropertySource
-    static void attachments(DynamicPropertyRegistry registry) {
-        registry.add("ledger.attachments.directory", DIRECTORY::toString);
-        registry.add("ledger.attachments.allowed-directories[0]", ALTERNATE::toString);
-        registry.add("ledger.attachments.key-directory", KEY_DIRECTORY::toString);
-        registry.add("ledger.attachments.active-key-id", () -> KEY_ID);
-    }
+    protected static final String KEY_ID = newKey(DIRECTORY, KEY_DIRECTORY);
 
     private static Path base() {
         try {
@@ -44,8 +34,9 @@ public abstract class AttachmentFolders {
         }
     }
 
-    private static String newKey() {
-        AttachmentProperties properties = new AttachmentProperties(DIRECTORY, KEY_DIRECTORY, "placeholder",
+    /** Makes a key in the key folder as the CLI makes it; returns its id. */
+    static String newKey(Path directory, Path keyDirectory) {
+        AttachmentProperties properties = new AttachmentProperties(directory, keyDirectory, "placeholder",
                 DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4, DataSize.ofMegabytes(64),
                 Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1));
         return new AttachmentKeys(properties, new PrivateFiles(), new SecureRandom()).create();

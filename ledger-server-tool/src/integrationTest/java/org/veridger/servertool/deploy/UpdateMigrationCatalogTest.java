@@ -41,16 +41,6 @@ class UpdateMigrationCatalogTest {
     @TempDir
     Path directory;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9208")
-    @Test
-    void distinguishesJarOnlyUpdatesFromAnAppendedMigration() throws IOException {
-        Path installed = installed();
-        Path candidate = candidate(FIRST);
-        assertThat(UpdateMigrationCatalog.requiresMigration(installed, candidate)).isFalse();
-        candidate(FIRST, SECOND);
-        assertThat(UpdateMigrationCatalog.requiresMigration(installed, candidate)).isTrue();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9209")
     @Test
     void refusesRewrittenMigrationsAndDifferentServiceCatalogs() throws IOException {

@@ -52,7 +52,7 @@ class MilestoneMoveHistoryTest {
         link(s, "M-B", List.of(moved.id()), null);
         link(s, "M-A", null, List.of(reference.id()));
         // a link to a milestone that is closed is removed and recorded the same way
-        milestones.changeStatus(s.projectId(), milestoneBId(s), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneBId(s)), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
 
         SaveResult edit = s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("task", moved.id(), moved.version(), Map.of("project_id", target)));

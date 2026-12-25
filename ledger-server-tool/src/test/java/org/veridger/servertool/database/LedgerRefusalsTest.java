@@ -106,14 +106,25 @@ class LedgerRefusalsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6266")
     @Test
-    @DisplayName("CLI-HK-13 host-key-register: DUPLICATE_KEY is HOST_KEY_IN_USE and a validation failure of the label is INVALID_HOST_LABEL, without an argument (no value the owner typed is echoed); every other refusal is LEDGER_REFUSED")
+    @DisplayName("CLI-HK-13 host-key-register: DUPLICATE_KEY is HOST_KEY_IN_USE and a validation failure of the label, the key, the block or the fingerprint is INVALID_HOST_LABEL, INVALID_PUBLIC_KEY, INVALID_KEY_BLOCK or FINGERPRINT_MISMATCH; no value the owner typed is echoed, only the fingerprint of the key itself; every other refusal is LEDGER_REFUSED")
     void hostKeyRegister() {
         assertRefusedAs(new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("host key label work-pc")),
                 Context.HOST_KEY_REGISTER, ServerErrorCode.HOST_KEY_IN_USE);
         assertRefusedAs(ValidationException.invalid("label", ValidationReason.MUST_MATCH, "[A-Z]"),
                 Context.HOST_KEY_REGISTER, ServerErrorCode.INVALID_HOST_LABEL);
-        assertRefusedAs(ValidationException.invalid("public_key", ValidationReason.REQUIRED),
-                Context.HOST_KEY_REGISTER, ServerErrorCode.LEDGER_REFUSED, "VALIDATION_FAILED: public_key REQUIRED");
+        for (ValidationReason reason : List.of(ValidationReason.REQUIRED, ValidationReason.MUST_BE_ED25519_PUBLIC_KEY)) {
+            assertRefusedAs(ValidationException.invalid("public_key", reason), Context.HOST_KEY_REGISTER,
+                    ServerErrorCode.INVALID_PUBLIC_KEY);
+        }
+        for (ValidationReason reason : List.of(ValidationReason.MUST_BE_HOST_KEY_BLOCK,
+                ValidationReason.KEY_BLOCK_FINGERPRINT_DIFFERS)) {
+            assertRefusedAs(ValidationException.invalid("public_key", reason), Context.HOST_KEY_REGISTER,
+                    ServerErrorCode.INVALID_KEY_BLOCK);
+        }
+        assertRefusedAs(ValidationException.invalid("fingerprint", ValidationReason.KEY_FINGERPRINT_DIFFERS, "ab12"),
+                Context.HOST_KEY_REGISTER, ServerErrorCode.FINGERPRINT_MISMATCH, "ab12");
+        assertRefusedAs(ValidationException.invalid("grant_note", ValidationReason.MUST_NOT_BE_BLANK),
+                Context.HOST_KEY_REGISTER, ServerErrorCode.LEDGER_REFUSED, "VALIDATION_FAILED: grant_note MUST_NOT_BE_BLANK");
         assertRefusedAs(new LookupException(LookupCode.NOT_FOUND, List.of("host key", "x")), Context.HOST_KEY_REGISTER,
                 ServerErrorCode.LEDGER_REFUSED, "NOT_FOUND");
         // the same refusals in the other contexts are not translated for the registration

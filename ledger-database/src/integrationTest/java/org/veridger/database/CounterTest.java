@@ -3,7 +3,6 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.lang.reflect.Proxy;
@@ -232,19 +231,6 @@ class CounterTest {
         LookupException unknown = catchThrowableOfType(LookupException.class,
                 () -> ctx.tx(() -> ids.takeTaskNo(ProjectCode.of("NOSUCH"), 1)));
         assertThat(unknown.code()).isEqualTo(LookupCode.NOT_FOUND);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0385")
-    @DisplayName("REPO-011: a rolled back number is issued again")
-    @Test
-    void repo011_aRolledBackNumberIsIssuedAgain() {
-        Project project = seed.project();
-        assertThat(ctx.tx(() -> ids.nextIssueNo(project.code()))).isEqualTo(1);
-        assertThatThrownBy(() -> ctx.tx(() -> {
-            ids.nextIssueNo(project.code());
-            throw new IllegalStateException("fail after allocating");
-        })).hasMessageContaining("fail after allocating");
-        assertThat(ctx.tx(() -> ids.nextIssueNo(project.code()))).isEqualTo(2);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7413")

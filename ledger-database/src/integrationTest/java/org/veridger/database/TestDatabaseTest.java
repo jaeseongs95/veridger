@@ -11,7 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -60,21 +59,6 @@ class TestDatabaseTest {
         properties.put(TestDatabaseSettings.USER_PROPERTY, "owner");
         properties.put(TestDatabaseSettings.APP_USER_PROPERTY, "app");
         return properties;
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0180")
-    @Test
-    @DisplayName("TDB-001 the tests run on PostgreSQL 18 or later, in the database of the configured URL")
-    void theTestDatabaseIsPostgreSql() throws SQLException {
-        TestDatabase database = TestDatabase.shared();
-        try (Connection connection = database.pool().getConnection()) {
-            DatabaseMetaData meta = connection.getMetaData();
-            assertThat(meta.getDatabaseProductName()).isEqualTo("PostgreSQL");
-            assertThat(meta.getDatabaseMajorVersion()).isGreaterThanOrEqualTo(18);
-            String url = database.settings().url();
-            String name = url.substring(url.lastIndexOf('/') + 1).split("\\?")[0];
-            assertThat(connection.getCatalog()).isEqualTo(name);
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0182")

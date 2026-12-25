@@ -16,16 +16,6 @@ import org.veridger.domain.value.CodeValue;
 @VeridgerKind("UNIT")
 class ProjectAttrValueTest {
 
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2221")
-    void projectAttrValueRejectsMixedCodeTextAndInvalidMainFlag() {
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, null, "text", 0));
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", null, null, null, 0));
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "both", 0));
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, -1));
-        Expect.assertNotStorable(new ProjectAttrValue("memo", ProjectAttrValue.SINGLE, null, null, "txt", 1));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5889")
     @Test
     @DisplayName("a code is main or not, a text never is; the value shown is the code or the text; a value is a code with its group or a "
@@ -44,6 +34,9 @@ class ProjectAttrValueTest {
         assertThat(main.display()).isEqualTo("WEB");
         assertThat(text.display()).isEqualTo("x");
         Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, null, null, 0));
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "-", CodeGroup.PROJECT_KIND, null, "x", 0));
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "-", null, null, null, 0));
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, -1));
         Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", null, CodeValue.of("WEB"), null, 0));
         Expect.assertNotStorable(new ProjectAttrValue("kind", "-", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "x", 0));
         Expect.assertNotStorable(new ProjectAttrValue("memo", "-", null, null, "x", 1));

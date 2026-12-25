@@ -99,12 +99,17 @@ public final class PrincipleRules {
      * @param allowed  the allow list of each rule id (key to reason); a rule that is not in the map has none
      */
     public static List<Rule> all(JavaClasses classes, Path mainJava, Map<String, Map<String, String>> allowed) {
+        return all(classes, List.of(mainJava), allowed);
+    }
+
+    /** The same rules for several modules together: their production classes, the main sources of each, and one allow list. */
+    public static List<Rule> all(JavaClasses classes, List<Path> mainJava, Map<String, Map<String, String>> allowed) {
         return List.of(
                 rule(OPTIONAL_STORED, () -> optionalStoredOrPassed(classes), allowed),
                 rule(OPTIONAL_GET, () -> optionalGet(classes), allowed),
                 rule(FILE_WRITE_IN_TRANSACTION, () -> fileWritesInTransactions(classes), allowed),
-                rule(VARIABLE_EQUALS, () -> variableEquals(mainJava), allowed),
-                rule(NO_EMBEDDED_PROFILE, () -> embeddedProfile(mainJava), allowed),
+                rule(VARIABLE_EQUALS, () -> mainJava.stream().flatMap(root -> variableEquals(root).stream()).toList(), allowed),
+                rule(NO_EMBEDDED_PROFILE, () -> mainJava.stream().flatMap(root -> embeddedProfile(root).stream()).toList(), allowed),
                 rule(NO_NON_DEFAULT_PROPAGATION, () -> nonDefaultPropagation(classes), allowed));
     }
 
@@ -268,8 +273,7 @@ public final class PrincipleRules {
             }
             // Spring: propagation = Propagation.X; Jakarta: value = TxType.X
             for (String property : List.of("propagation", "value")) {
-                Optional<Object> value = annotation.tryGetExplicitlyDeclaredProperty(property);
-                if (value.isPresent() && value.get() instanceof JavaEnumConstant constant
+                if (annotation.tryGetExplicitlyDeclaredProperty(property).orElse("") instanceof JavaEnumConstant constant
                         && FORBIDDEN_PROPAGATIONS.contains(constant.name())) {
                     return Optional.of(constant.name());
                 }

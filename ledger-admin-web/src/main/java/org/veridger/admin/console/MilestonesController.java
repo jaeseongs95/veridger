@@ -17,6 +17,7 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneScreens;
+import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.admin.MilestoneTab;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.value.OwnerIdentity;
@@ -25,8 +26,9 @@ import org.veridger.domain.value.OwnerIdentity;
 @RequiredArgsConstructor
 public class MilestonesController {
 
-    public record MilestoneForm(@Nullable String project, @Nullable String milestoneId, @Nullable String name, @Nullable String description,
-            @Nullable String tab) {}
+    /** The dialog of a milestone; {@code version} is the version that the dialog was opened with, absent for a new milestone. */
+    public record MilestoneForm(@Nullable String project, @Nullable String milestoneId, @Nullable Long version,
+            @Nullable String name, @Nullable String description, @Nullable String tab) {}
 
     private final MilestoneScreens screens;
     private final ChoiceLists choices;
@@ -51,16 +53,17 @@ public class MilestonesController {
 
     @PostMapping("/milestones/edit")
     String edit(@ModelAttribute MilestoneForm form, HttpServletRequest request, RedirectAttributes flash) {
-        screens.update(form.project(), form.milestoneId(), form.name(), form.description(), form,
-                form.tab(), pages.failure(request, "milestones"));
+        screens.update(form.project(), new ReadMilestone(form.milestoneId(), form.version()), form.name(), form.description(),
+                form, form.tab(), pages.failure(request, "milestones"));
         return saved(form.project(), MilestoneTab.orActive(form.tab()), FlashKeys.FlashMessage.of("milestones.saved"), flash);
     }
 
     @PostMapping("/milestones/status")
-    String status(@RequestParam String project, @RequestParam String milestoneId, @RequestParam String status,
+    String status(@RequestParam String project, @RequestParam String milestoneId,
+            @RequestParam(required = false) @Nullable Long version, @RequestParam String status,
             @RequestParam(defaultValue = "false") boolean force, @RequestParam(defaultValue = "") String tab,
             OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
-        var result = screens.changeStatus(project, milestoneId, status, force, tab, owner,
+        var result = screens.changeStatus(project, new ReadMilestone(milestoneId, version), status, force, tab, owner,
                 pages.failure(request, "milestones"));
         return saved(project, FlashKeys.milestoneTab(tab), FlashKeys.milestoneStatus(result), flash);
     }
@@ -70,8 +73,8 @@ public class MilestonesController {
             @RequestParam String status, @RequestParam(defaultValue = "false") boolean force,
             @RequestParam(defaultValue = "") String tab, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        var result = screens.changeStatuses(project, params.get("milestoneIds"), status, force, tab, owner,
-                pages.failure(request, "milestones"));
+        var result = screens.changeStatuses(project, params.get("milestoneIds"), params.get("versions"), status, force,
+                tab, owner, pages.failure(request, "milestones"));
         return saved(project, FlashKeys.milestoneTab(tab), FlashKeys.milestoneStatus(result), flash);
     }
 

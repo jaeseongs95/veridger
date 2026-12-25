@@ -45,6 +45,10 @@ class MilestoneOrderContractTest {
                 .items().getFirst().milestones());
     }
 
+    private static long versionOf(McpSession session, String project, String name) {
+        return milestones(session, project).stream().filter(m -> name.equals(m.name())).findFirst().orElseThrow().version();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0891")
     @Test
     @DisplayName("MSO-19: ledger_batch creates milestones last (sort_order in the answer) and moves one by milestone_id; ledger_projects lists them by sort_order with milestone_id; ledger_history lists the milestone rows with entity=milestone, oldest first; a list filter by an unknown name or id is NOT_FOUND and one by the id finds the item; move_to with create and two move arguments are VALIDATION_FAILED")
@@ -63,8 +67,11 @@ class MilestoneOrderContractTest {
 
         JsonNode moved = result(session, Args.of().with("op", "milestone").with("project_id", project)
                 .with("milestone_id", second.path("milestone_id").asString())
-                .with("move_before_id", first.path("milestone_id").asString()));
+                .with("move_before_id", first.path("milestone_id").asString())
+                .with("expected_version", versionOf(session, project, "order-b")));
         assertThat(moved.path("sort_order").asLong()).isEqualTo(first.path("sort_order").asLong());
+        assertThat(moved.path("version").asLong()).as("the answer gives the version that the list shows then")
+                .isEqualTo(versionOf(session, project, "order-b")).isEqualTo(second.path("version").asLong() + 1);
         assertThat(milestones(session, project)).filteredOn(m -> m.name().startsWith("order-"))
                 .extracting(ReadOutputs.MilestoneSummary::name).containsExactly("order-b", "order-a");
         assertThat(milestones(session, project)).extracting(ReadOutputs.MilestoneSummary::sortOrder).isSorted();
@@ -91,7 +98,8 @@ class MilestoneOrderContractTest {
                 .isEqualTo("VALIDATION_FAILED");
         assertThat(session.failed("ledger_batch", batch(Args.of().with("op", "milestone").with("project_id", project)
                 .with("milestone_id", second.path("milestone_id").asString()).with("move_to", "first")
-                .with("move_after_id", first.path("milestone_id").asString()))).code())
+                .with("move_after_id", first.path("milestone_id").asString())
+                .with("expected_version", versionOf(session, project, "order-b")))).code())
                 .isEqualTo("VALIDATION_FAILED");
     }
 }

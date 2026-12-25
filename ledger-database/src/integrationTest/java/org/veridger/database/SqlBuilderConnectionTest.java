@@ -27,7 +27,6 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.database.driver.DatabaseProductName;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.testing.database.TestDatabase;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -116,18 +115,6 @@ class SqlBuilderConnectionTest {
                 throw e.getCause();
             }
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0107")
-    @Test
-    @DisplayName("SQB-009 the product of the test database is detected as PostgreSQL, and the clause is the one of that product")
-    void thePostgreSqlOfTheTestsIsDetected() throws SQLException {
-        DataSource pool = TestDatabase.shared().pool();
-        try (Connection connection = pool.getConnection()) {
-            SqlBuilder.requirePostgreSqlProduct(DatabaseProductName.of(connection));
-            SqlBuilder.requireSame(TestDatabase.shared().settings().url(), DatabaseProductName.of(connection));
-        }
-        assertThat(new SqlBuilder(pool).generateLimit("?")).isEqualTo(ROW_LIMIT);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0108")

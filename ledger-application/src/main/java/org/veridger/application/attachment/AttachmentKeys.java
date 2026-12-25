@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -50,7 +51,7 @@ public class AttachmentKeys {
 
     private final AttachmentProperties properties;
     private final PrivateFiles files;
-    @Qualifier(AttachmentConfiguration.RANDOM)
+    @Qualifier(LedgerIdConfiguration.RANDOM)
     private final SecureRandom random;
 
     /** The key that new uploads are written with. */

@@ -34,6 +34,7 @@ import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.attachment.AttachmentLocations.Change;
+import org.veridger.database.validation.ViolationTranslator;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.LedgerSession.Flag;
@@ -157,7 +158,7 @@ class ConsolePresentersTest {
     @Test
     @DisplayName("the pending failure of a form is raised only when the form did not bind")
     void pendingFailure() {
-        FormErrors forms = new FormErrors();
+        FormErrors forms = new FormErrors(new ViolationTranslator());
         MapBindingResult clean = new MapBindingResult(new HashMap<>(), "form");
         MapBindingResult failed = new MapBindingResult(new HashMap<>(), "form");
         failed.rejectValue("code", "invalid");

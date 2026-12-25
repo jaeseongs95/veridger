@@ -18,13 +18,12 @@ import org.veridger.client.ClientErrorCode;
 import org.veridger.client.attachment.CiUploadClient;
 import org.veridger.client.attachment.PreparedFile;
 import org.veridger.client.attachment.TestUploadClient;
-import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.CliPaths;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
+import org.veridger.commandline.NewTarget;
 import org.veridger.commandline.UsageException;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.files.PrivateTemp;
@@ -65,8 +64,6 @@ public class TestsUploadCommand implements Command {
     private final TestUploadClient client;
     private final CiUploadClient ciClient;
     private final JsonMapper json;
-    private final CliOutput output;
-    private final CliMessages messages;
 
     @Override
     public ClientCommand name() {
@@ -80,9 +77,9 @@ public class TestsUploadCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (CliOptions.flag(arguments, CI)) {
-            runCi(operands, arguments);
+            runCi(operands, arguments, call);
             return;
         }
         reject(arguments, PROJECT, MILESTONE, MILESTONE_ID, RUN_KEY, ENVIRONMENT, OIDC, OIDC_TOKEN_FILE, SYNC,
@@ -94,7 +91,7 @@ public class TestsUploadCommand implements Command {
         List<String> files = operands.subList(1, operands.size());
         if ("plan".equals(mode)) {
             reject(arguments, STAGING, URL);
-            output.info(json.writeValueAsString(plan(files, CliOptions.valueOrNull(arguments, OUT))));
+            call.output().info(json.writeValueAsString(plan(call, files, CliOptions.valueOrNull(arguments, OUT))));
         } else if ("send".equals(mode)) {
             reject(arguments, OUT);
             if (files.isEmpty()) {
@@ -103,15 +100,15 @@ public class TestsUploadCommand implements Command {
             if (files.size() > 1) {
                 throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
             }
-            TestUploadClient.Staging staging = TestStagingFile.read(CliOptions.required(arguments, STAGING), json);
-            Path file = CliPaths.input(files.getFirst(), ClientErrorCode.TESTS_NO_FILES);
-            output.info(json.writeValueAsString(client.send(file, staging, CliOptions.valueOrNull(arguments, URL))));
+            TestUploadClient.Staging staging = TestStagingFile.read(call, CliOptions.required(arguments, STAGING), json);
+            Path file = call.input(files.getFirst(), ClientErrorCode.TESTS_NO_FILES);
+            call.output().info(json.writeValueAsString(client.send(file, staging, CliOptions.valueOrNull(arguments, URL))));
         } else {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
     }
 
-    private void runCi(List<String> operands, ApplicationArguments arguments) {
+    private void runCi(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         reject(arguments, STAGING);
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
@@ -127,7 +124,7 @@ public class TestsUploadCommand implements Command {
         if (oidcTokenFileText != null && !oidc) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
-        Path oidcTokenFile = oidcTokenFileText == null ? null : TestsScanCommand.checkedOidcTokenFile(oidcTokenFileText);
+        Path oidcTokenFile = oidcTokenFileText == null ? null : TestsScanCommand.checkedOidcTokenFile(call, oidcTokenFileText);
         boolean sync = CliOptions.flag(arguments, SYNC);
         String runKey = CliOptions.valueOrNull(arguments, RUN_KEY);
         String environment = CliOptions.valueOrNull(arguments, ENVIRONMENT);
@@ -143,32 +140,32 @@ public class TestsUploadCommand implements Command {
             if (runKey != null || environment != null || out != null) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
-            Path manifest = CliPaths.input(operands.getFirst(), ClientErrorCode.TESTS_NO_FILES);
-            checkManifest(manifest);
-            String response = ciClient.upload(new CiUploadClient.Request(manifest,
+            Path manifest = call.input(operands.getFirst(), ClientErrorCode.TESTS_NO_FILES);
+            TestsSyncCommand.readManifest(manifest, call.messages());
+            String response = ciClient.upload(call, new CiUploadClient.Request(manifest,
                     TestIngestFormat.MANIFEST_NDJSON.name(), projectId, milestone, milestoneId, null, null, true, oidc,
                     oidcTokenFile, url, operationKey));
-            output.info(response);
+            call.output().info(response);
             return;
         }
 
-        List<Path> files = TestFileSet.expand(operands);
+        List<Path> files = TestFileSet.expand(call, operands);
         Path tempDir = null;
         Path tempMerged = null;
         try {
             Plan prepared;
             if (files.size() == 1 && out == null) {
-                prepared = checked(files.getFirst());
+                prepared = checked(call, files.getFirst());
             } else if (out != null) {
-                prepared = mergeTo(files, TestsConvertCommand.target(out));
+                prepared = mergeTo(call, files, NewTarget.checked(call, out));
             } else {
                 tempDir = PrivateTemp.directory("veridger-ci-");
                 tempMerged = tempDir.resolve("results.ndjson");
-                prepared = mergeTo(files, tempMerged);
+                prepared = mergeTo(call, files, tempMerged);
             }
-            String response = ciClient.upload(new CiUploadClient.Request(Path.of(prepared.file()), prepared.format(),
+            String response = ciClient.upload(call, new CiUploadClient.Request(Path.of(prepared.file()), prepared.format(),
                     projectId, milestone, milestoneId, runKey, environment, false, oidc, oidcTokenFile, url, operationKey));
-            output.info(response);
+            call.output().info(response);
         } catch (IOException io) {
             // only the private temporary folder throws here: a file merged into --out reports its own failure
             throw new FailureException(ErrorCode.TESTS_OUT_FAILED, io, "temp", io.getClass().getSimpleName());
@@ -179,34 +176,34 @@ public class TestsUploadCommand implements Command {
     }
 
     /** One file is checked as it is; several, or any with {@code --out}, are merged into one file of results at {@code --out}. */
-    private Plan plan(List<String> operands, @Nullable String out) {
+    private Plan plan(CommandCall call, List<String> operands, @Nullable String out) {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
-        List<Path> files = TestFileSet.expand(operands);
+        List<Path> files = TestFileSet.expand(call, operands);
         if (files.size() == 1 && out == null) {
-            return checked(files.getFirst());
+            return checked(call, files.getFirst());
         }
         if (out == null) {
             throw new UsageException(ErrorCode.TESTS_OUT_INVALID, "--out");
         }
-        return mergeTo(files, TestsConvertCommand.target(out));
+        return mergeTo(call, files, NewTarget.checked(call, out));
     }
 
-    private Plan mergeTo(List<Path> files, Path target) {
+    private Plan mergeTo(CommandCall call, List<Path> files, Path target) {
         XmlCaseMerger merger = new XmlCaseMerger();
         for (Path file : files) {
-            TestsConvertCommand.read(file, merger, messages);
+            TestsConvertCommand.read(file, merger, call.messages());
         }
         if (merger.size() == 0) {
-            throw refused(files.getFirst(), IngestProblem.NO_RESULTS, 0, null);
+            throw refused(call, files.getFirst(), IngestProblem.NO_RESULTS, 0, null);
         }
         TestsConvertCommand.write(target, TestsConvertCommand.DEFAULT_SUITE, null, merger.results());
         return plan(target, TestIngestFormat.TEST_NDJSON, merger.size());
     }
 
     /** Reads the whole file as the server will, so a file the server would refuse is refused here first. */
-    private Plan checked(Path file) {
+    private Plan checked(CommandCall call, Path file) {
         int[] results = {0};
         TestIngestFormat[] format = new TestIngestFormat[1];
         try {
@@ -230,23 +227,19 @@ public class TestsUploadCommand implements Command {
                 }
             });
         } catch (IngestFormatException refused) {
-            throw refused(file, refused.problem(), refused.line(), refused);
+            throw refused(call, file, refused.problem(), refused.line(), refused);
         } catch (IOException unreadable) {
-            throw refused(file, IngestProblem.UNREADABLE, 0, unreadable);
+            throw refused(call, file, IngestProblem.UNREADABLE, 0, unreadable);
         }
         if (results[0] == 0) {
-            throw refused(file, IngestProblem.NO_RESULTS, 0, null);
+            throw refused(call, file, IngestProblem.NO_RESULTS, 0, null);
         }
         return plan(file, format[0], results[0]);
     }
 
-    private void checkManifest(Path file) {
-        TestsSyncCommand.readManifest(file, messages);
-    }
-
-    private FailureException refused(Path file, IngestProblem problem, long line, @Nullable Throwable cause) {
+    private static FailureException refused(CommandCall call, Path file, IngestProblem problem, long line, @Nullable Throwable cause) {
         return new FailureException(ClientErrorCode.TESTS_FILE_INVALID, cause, file.toString(),
-                messages.get(TestsConvertCommand.problemKey(problem)), Long.toString(line));
+                call.messages().get(TestsConvertCommand.problemKey(problem)), Long.toString(line));
     }
 
     private static Plan plan(Path file, TestIngestFormat format, int results) {

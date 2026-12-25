@@ -23,11 +23,14 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -224,6 +227,24 @@ class StepUpReauthPolicyTest {
                 passkeyOwner, passkeyRequest, NO_RECOVERY));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7924")
+    @ParameterizedTest
+    @EnumSource(value = SignInMethod.class, names = "TOKEN", mode = EnumSource.Mode.EXCLUDE)
+    @DisplayName("where the owner signs in with a passkey or OpenID Connect, the admin token as a bearer is never the proof of a re-authentication")
+    void theBearerTokenProvesNothingWhereItIsNotTheSignIn(SignInMethod signIn) {
+        LedgerAdminProperties properties = properties(signIn);
+        Authentication bearer = new AdminTokenProvider(properties, new LoginAttempts(properties, () -> 0L), NO_DELAY)
+                .authenticate(new BearerTokenAuthenticationToken(OWNER_TOKEN));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setUserPrincipal(bearer);
+        when(owners.of(bearer)).thenReturn(OwnerIdentity.of("token:owner"));
+
+        StepUpState state = new StepUpReauthResolver(owners, FIXED_CLOCK).resolve(request);
+
+        assertThat(state.verified()).isFalse();
+        assertRefused(state::requireAndConsume);
+    }
+
     private MockHttpServletRequest signedIn(OwnerIdentity owner) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setUserPrincipal(authentication);
@@ -247,13 +268,17 @@ class StepUpReauthPolicyTest {
     }
 
     private static LedgerAdminProperties tokenProperties() {
+        return properties(SignInMethod.TOKEN);
+    }
+
+    private static LedgerAdminProperties properties(SignInMethod signIn) {
         return new LedgerAdminProperties(
                 OWNER_TOKEN, AGENT_TOKEN, List.of("127.0.0.1"), DataSize.ofKilobytes(64),
                 Path.of("/etc/veridger/driver-state/jdbc-driver.yaml"), Path.of("/etc/veridger/drivers"),
                 new LedgerAdminProperties.Lockout(Duration.ofMinutes(1), 5, Duration.ofSeconds(1)),
                 new LedgerAdminProperties.Oidc(null, null),
                 new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)),
-                SignInMethod.TOKEN,
+                signIn,
                 new LedgerAdminProperties.Passkey("localhost", List.of("http://localhost:8081"), "Veridger"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
                         List.of("github.com"), Path.of("/etc/veridger/update"), Duration.ofSeconds(10), "16.0.0", null));

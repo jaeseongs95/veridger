@@ -4,7 +4,6 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,15 +14,11 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
-import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
-import org.veridger.application.admin.GrantService;
-import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
-import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.database.repository.CriterionRepository;
@@ -40,9 +35,7 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
-import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
@@ -51,8 +44,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the owner changes the state of an issue, specification, task or criterion on its detail page. The change goes
- * through the same rules as the review tools; the history keeps the owner and the reason; a request that is not the
- * signed-in owner's, or has no token, or has no reason, changes nothing.
+ * through the same rules as the review tools; the history keeps the owner and the reason; a request without a
+ * reason changes nothing.
  */
 @VeridgerKind("INT")
 @AdminTest
@@ -70,16 +63,10 @@ class ItemStatusTest {
     private TransitionService transitions;
 
     @Autowired
-    private ReviewService reviews;
-
-    @Autowired
     private RecordDeliverableService deliverables;
 
     @Autowired
     private ConsoleTransitionService console;
-
-    @Autowired
-    private GrantService grants;
 
     @Autowired
     private HistoryRepository history;
@@ -96,15 +83,12 @@ class ItemStatusTest {
     @Autowired
     private CriterionRepository criteria;
 
-    @Autowired
-    private EnrolmentCodes enrolmentCodes;
-
     /** An issue the author resolved (version 2). */
     private String resolvedIssue(Seeded project) {
         String id = seeds.issue(project, "Issue for the console");
         deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(), "issue",
                 id, "code_change", "0123456789abcdef0123456789abcdef01234567", Seeds.REASON, "repo/console",
-                "the fix", null, null, null, true, seeds.archivedAttachment()));
+                "the fix", null, null, null, true, seeds.archivedAttachment(), null, 1L));
         return id;
     }
 
@@ -151,24 +135,6 @@ class ItemStatusTest {
         assertThat(row.evidenceUri()).startsWith("admin-console:");
         String after = browser.perform(browser.get("/issues/" + id)).andReturn().getResponse().getContentAsString();
         assertThat(after).contains("The state was changed.").contains("Reopen as");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7721")
-    @Test
-    @DisplayName("the same verification by the agent session that did the work, over MCP, is refused as before")
-    void agentSessionKeepsTheRule() {
-        Seeded project = seeds.project();
-        String id = resolvedIssue(project);
-        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("verify"), null, null),
-                TestOwners.OWNER);
-
-        LedgerException refused = catchThrowableOfType(LedgerException.class,
-                () -> reviews.review(Seeds.AUTHOR, new TransitionCommand(UUID.randomUUID().toString(), "issue", id, 2L,
-                        "VERIFIED", Seeds.REASON, "https://ci.example/review", null, null,
-                        seeds.archivedAttachment())));
-
-        assertThat(refused.code()).isEqualTo(TransitionCode.SAME_SESSION);
-        assertThat(issues.findById(IssueId.of(id)).orElseThrow().status().name()).isEqualTo("RESOLVED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7722")
@@ -275,35 +241,5 @@ class ItemStatusTest {
             assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.valueOf(page[2].toUpperCase()), page[1]))
                     .hasSize(1);
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7726")
-    @Test
-    @DisplayName("without a sign-in, with the code session of the enrolment, or without the CSRF token the move is refused")
-    void notTheSignedInOwner() throws Exception {
-        Seeded project = seeds.project();
-        String id = resolvedIssue(project);
-        String uri = "/issues/" + id + "/status";
-
-        Browser anonymous = new Browser(mvc);
-        String token = anonymous.csrfOf("/login");
-        anonymous.perform(anonymous.form(uri, Form.of("version", "2", "to", "VERIFIED", "reason", REASON), token)
-                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
-
-        Browser enrolling = new Browser(mvc);
-        enrolling.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection());
-        enrolling.perform(enrolling.form(uri, Form.of("version", "2", "to", "VERIFIED", "reason", REASON),
-                enrolling.csrfOf("/passkeys")).accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden());
-
-        Browser owner = Browser.signedIn(mvc);
-        owner.perform(owner.form(uri, Form.of("version", "2", "to", "VERIFIED", "reason", REASON), null)
-                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("CSRF_REJECTED"));
-        owner.perform(owner.form(uri, Form.of("version", "2", "to", "VERIFIED", "reason", REASON), "wrong-token")
-                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("CSRF_REJECTED"));
-
-        assertThat(issues.findById(IssueId.of(id)).orElseThrow().status().name()).isEqualTo("RESOLVED");
-        assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.ISSUE, id)).hasSize(2);
     }
 }

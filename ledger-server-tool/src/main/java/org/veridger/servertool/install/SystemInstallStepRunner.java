@@ -45,8 +45,8 @@ import org.veridger.servertool.secret.SecretInput;
 import org.veridger.servertool.secret.StdinSecretInput;
 
 /**
- * Concrete {@link InstallStepRunner} executing all verified {@code ledger-cli.jar} subcommands through
- * {@link HostCommands} with sanitized environments, secret-free command lines, and temporary owner-only stdin files
+ * Concrete {@link InstallStepRunner} executing the subcommands of the verified release jar
+ * ({@link InstallPlan#installedServerCommands}) through {@link HostCommands} with sanitized environments, secret-free command lines, and temporary owner-only stdin files
  * wiped and deleted in {@code finally}.
  */
 final class SystemInstallStepRunner implements InstallStepRunner {
@@ -95,7 +95,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         args.add("render-deploy");
         args.add("--check");
         args.addAll(plan.renderArguments());
-        requireSuccess(runJar(plan, plan.stagedCliJar(), args, null, false), "render-deploy --check");
+        requireSuccess(runJar(plan, plan.stagedServerCommands(), args, null, false), "render-deploy --check");
     }
 
     @Override
@@ -109,7 +109,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
             args.add("--winsw=" + plan.winsw());
         }
         args.addAll(plan.renderArguments());
-        requireSuccess(runJar(plan, plan.stagedCliJar(), args, null, false), "prepare-host");
+        requireSuccess(runJar(plan, plan.stagedServerCommands(), args, null, false), "prepare-host");
     }
 
     @Override
@@ -119,7 +119,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
             args.add("secret-set");
             args.add("ledger.jdbc.password");
             args.add("--if-absent");
-            requireSuccess(runJar(plan, plan.installedCliJar(), args, null, platform.requiresServiceUser()),
+            requireSuccess(runJar(plan, plan.installedServerCommands(), args, null, platform.requiresServiceUser()),
                     "secret-set ledger.jdbc.password");
             return;
         }
@@ -130,7 +130,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
                     args.add("ledger.jdbc.password");
                     args.add("--if-absent");
                     args.add("--stdin");
-                    requireSuccess(runJar(plan, plan.installedCliJar(), args, secretFile,
+                    requireSuccess(runJar(plan, plan.installedServerCommands(), args, secretFile,
                             platform.requiresServiceUser()), "secret-set ledger.jdbc.password");
                 });
     }
@@ -142,7 +142,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         args.add("ledger.admin.token");
         args.add("--print");
         CommandResult result = requireSuccess(
-                runJar(plan, plan.installedCliJar(), args, null, platform.requiresServiceUser()),
+                runJar(plan, plan.installedServerCommands(), args, null, platform.requiresServiceUser()),
                 "token-generate ledger.admin.token");
         return result.stdout();
     }
@@ -155,7 +155,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         args.add("--print");
         args.add("--copy-to=ledger.admin.agent-token");
         CommandResult result = requireSuccess(
-                runJar(plan, plan.installedCliJar(), args, null, platform.requiresServiceUser()),
+                runJar(plan, plan.installedServerCommands(), args, null, platform.requiresServiceUser()),
                 "token-generate ledger.mcp.token");
         return result.stdout();
     }
@@ -167,7 +167,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         args.add("--jar=" + plan.layout().etc() + "/drivers/" + plan.driverFileName());
         args.add("--class=" + plan.options().driverClass());
         CommandResult result = requireSuccess(
-                runJar(plan, plan.installedCliJar(), args, null, platform.requiresServiceUser()),
+                runJar(plan, plan.installedServerCommands(), args, null, platform.requiresServiceUser()),
                 "driver-register");
         return result.stdout();
     }
@@ -178,7 +178,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
                 "host-update", "init-attachment-key",
                 "--etc=" + plan.etc(),
                 "--service-account=" + plan.serviceAccount());
-        requireSuccess(runJar(plan, plan.installedCliJar(), args, null, false), "host-update init-attachment-key");
+        requireSuccess(runJar(plan, plan.installedServerCommands(), args, null, false), "host-update init-attachment-key");
     }
 
     @Override
@@ -196,7 +196,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
                             "--jdbc-url=" + plan.options().jdbcUrl(),
                             "--app-account=" + plan.options().appAccount(),
                             "--stdin");
-                    requireSuccess(runJar(plan, plan.installedCliJar(), args, secretFile, false),
+                    requireSuccess(runJar(plan, plan.installedServerCommands(), args, secretFile, false),
                             "host-update provision");
                 });
     }
@@ -206,13 +206,13 @@ final class SystemInstallStepRunner implements InstallStepRunner {
             throws IOException, InterruptedException {
         List<String> args = setupArgs(plan);
         if (useProvisionedOwnerPassword) {
-            requireSuccess(runJar(plan, plan.installedCliJar(), args, plan.ownerPasswordFile(),
+            requireSuccess(runJar(plan, plan.installedServerCommands(), args, plan.ownerPasswordFile(),
                     platform.requiresServiceUser()), "setup");
             return;
         }
         withSecretFile(plan, platform.requiresServiceUser(),
                 "Database DDL owner password (" + plan.options().ownerAccount() + "): ", secretFile ->
-                        requireSuccess(runJar(plan, plan.installedCliJar(), args, secretFile,
+                        requireSuccess(runJar(plan, plan.installedServerCommands(), args, secretFile,
                                 platform.requiresServiceUser()), "setup"));
     }
 

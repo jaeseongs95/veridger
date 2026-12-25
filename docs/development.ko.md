@@ -30,10 +30,10 @@ pytest 어댑터 시험에는 `.github/scripts/pytest-requirements.txt`의 도�
 | 묶음 | 시험이 쓸 수 있는 것 | 실행 방식 |
 |---|---|---|
 | `test` | 시험의 JVM과 임시 디렉터리 아래의 파일 | 한 JVM에서 시험 클래스를 동시에 실행합니다. JVM 전체 상태(시스템 속성, 기본 로캘, 루트 로거)를 바꾸는 시험은 `@Isolated`로 표시해 혼자 실행합니다 |
-| `integrationTest` | 시험 데이터베이스, Spring 컨텍스트, 루프백 HTTP | 시험 JVM 여러 개가 동시에 돌며, 시험 클래스나 Spring 컨텍스트마다 자기 데이터베이스를 씁니다. `ledger-mcp-server`와 `ledger-client-hook`은 그 대신 한 JVM에서 시험 클래스를 동시에 실행합니다 |
+| `integrationTest` | 시험 데이터베이스, Spring 컨텍스트, 루프백 HTTP | 시험 JVM 여러 개가 동시에 돌며, 시험 클래스나 Spring 컨텍스트마다 자기 데이터베이스를 씁니다. `ledger-mcp-server`와 `ledger-client-resident`은 그 대신 한 JVM에서 시험 클래스를 동시에 실행합니다 |
 | `processTest` | 자식 프로세스: Java 프로그램, 셸, 헤드리스 브라우저 | 시험이 자기가 띄운 프로세스를 기다리므로, 대부분의 모듈은 한 JVM에서 시험 클래스를 동시에 실행합니다. 제품의 실제 시간 제한을 그대로 지키게 하는 시험에는 `timed` 태그가 있습니다. 클라이언트 훅의 모듈에서 이 시험은 별도 태스크 `timedProcessTest`이며, 이번 실행의 다른 시험 태스크가 모두 끝난 뒤에 혼자 돕니다 |
 | `repositoryScanTest` | 텍스트로 읽는 저장소 파일(소스, 빌드 파일, 문서) | 읽는 파일이 바뀔 때만 다시 실행합니다 |
-| `systemTest` | 시험 데이터베이스 위에 설치해 프로세스로 띄운 제품의 패키지 jar(`ledger-system-test`), Spring 컨텍스트로 띄운 서버와 프로세스로 띄운 빌드된 클라이언트 훅(`ledger-mcp-server`) | `ledger-system-test`는 한 JVM에서 시험 클래스를 동시에 실행합니다. 목적 시험은 설치본 하나를 같이 쓰고, 나머지 클래스는 저마다 자기 설치본을 씁니다. 띄우는 프로그램이 모두 합쳐 메모리를 몇 GB 쓰므로 이번 실행의 다른 시험 태스크가 끝난 뒤에 돕니다. `ledger-mcp-server`는 시험 JVM 하나를 씁니다 |
+| `systemTest` | 시험 데이터베이스 위에 설치해 프로세스로 띄운 제품의 패키지 jar(`ledger-system-test`), Spring 컨텍스트로 띄운 서버와 프로세스로 띄운 빌드된 클라이언트 훅(`ledger-mcp-server`) | `ledger-system-test`는 한 JVM에서 시험 클래스를 동시에 실행합니다. 시험 클래스는 설치본 하나를 같이 쓰고, `PackagedProductSystemTest`만 자기 설치본을 설치하고 다시 띄우고 멈춥니다. 띄우는 프로그램이 모두 합쳐 메모리를 몇 GB 쓰므로 이번 실행의 다른 시험 태스크가 끝난 뒤에 돕니다. `ledger-mcp-server`는 시험 JVM 하나를 씁니다 |
 
 목적 시험은 `ledger-system-test`의 `org.veridger.system.purpose` 패키지에 있는 시스템 시험입니다. 클래스마다 `Purpose.java`에 적은
 제품의 목적 하나를 확인합니다. 세션은 자기가 한 일을 스스로 승인할 수 없고, 증거 없이 다 했다고 보고할 수 없으며, 소유자가 허락한
@@ -102,7 +102,7 @@ Docker와 함께 빈 상태로 다시 시작하며, init 스크립트가 계정�
 업그레이드 시험은 그 대신 이전 스키마 버전의 템플릿(`<database>_tpv<version>_<digest>`, 그 버전을 처음 요청할 때 만듦)에서 복제한 데이터베이스를 받습니다.
 템플릿은 다음 실행에도 남고 스키마 파일이 바뀌면 새로 만들어집니다. 복제본은 시험이 끝나면 삭제하고, 중단된 실행이 남긴 것은 다음 실행이 삭제합니다.
 표를 직접 만드는 시험(마이그레이션, `setup`, 시스템 시험)은 그 대신 자기만의 빈 스키마에서 동작합니다.
-그래서 소유자 계정에는 데이터베이스 생성 권한(`CREATEDB`)이 필요합니다. 모듈의 통합 시험은 시험 JVM 두 개에서 동시에 돌며, JVM마다 자기 복제본을 씁니다.
+그래서 소유자 계정에는 데이터베이스 생성 권한(`CREATEDB`)이 필요합니다. 모듈의 통합 시험은 시험 JVM 여러 개에서 동시에 돌며, JVM마다 자기 복제본을 씁니다.
 연결 수가 적은 인스턴스에서는 `-Pledger.test.forks=1`로 JVM 하나에서 돌립니다.
 
 다른 PostgreSQL은 명령줄 또는 `~/.gradle/gradle.properties`의 Gradle 속성으로 지정합니다. 아래 값은 기본값인 `dev/test-db`의
@@ -136,7 +136,7 @@ JVM이 인식하는 프로세서 수(`-Pledger.test.activeProcessorCount`)를 �
 `org.gradle.parallel`). IDE 동기화의 모델 생성도 병렬로 합니다(`org.gradle.tooling.parallel`). Gradle 데몬과 파일 감시는 기본값 그대로 두며, 데몬 없이 실행하려면 명령에 `--no-daemon`을 붙입니다. 아무것도 바꾸지 않고 `./gradlew build`를 두 번째로 실행하면
 구성을 다시 쓰고, 입력이 바뀐 태스크만 실행합니다. 시험 데이터베이스를 쓰는 모듈(`ledger-database`, `ledger-application`, `ledger-mcp-server`,
 `ledger-admin-web`, `ledger-server-tool`, `ledger-cli`, `ledger-system-test`, `ledger-test-platform`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
-매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 자기만의 데이터베이스나 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(모든 모듈의 소형 시험, `repositoryScanTest`, 데이터베이스 시험이 없는 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. `processTest`도 데이터베이스를 쓰지 않으며 함께 돕니다. `ledger-system-test`의 `systemTest`와 그다음의 `timedProcessTest`만 이번 실행의 다른 시험 태스크가 모두 끝나기를 기다립니다. 기계의 제한(워커 수,
+매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 자기만의 데이터베이스나 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(모든 모듈의 소형 시험, `repositoryScanTest`, 데이터베이스 시험이 없는 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. 소형 시험과 `repositoryScanTest`는 시험 JVM 하나가 프로세서를 모두 쓰므로 이 태스크는 한 번에 하나만 돕니다. 여럿이 함께 돌면 시험이 연 브라우저의 프로세스처럼 우선순위가 낮은 프로세스가 끝나지 못해 메모리를 계속 차지합니다. `processTest`도 데이터베이스를 쓰지 않으며 함께 돕니다. `ledger-system-test`의 `systemTest`와 그다음의 `timedProcessTest`만 이번 실행의 다른 시험 태스크가 모두 끝나기를 기다립니다. 기계의 제한(워커 수,
 시험 JVM, 힙, 프로세서)은 저장소 설정이 아니므로, 위 속성과 함께 예를 들어 `--max-workers=1`처럼 명령 인자로 줍니다.
 
 ### 의존성 검증
@@ -166,13 +166,13 @@ IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없
 ## 구성
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-release`, `ledger-web`, `ledger-test-format`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-command-line`, `ledger-client-commands`, `ledger-server-tool`, `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-test-adapter`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다. `ledger-test-platform`은 시험 코드 전용으로, 모든 모듈의 시험이 함께 쓰는 지원 코드를 담습니다. 기본 부분은 제품 모듈에 의존하지 않으며 공유 아키텍처·소스 규칙과, 다시 쓴 시험을 장부 시험 사례에 계속 연결하는 `ledger-test-adapter`의 `@VeridgerCase` 표지를 제공합니다. 기능 `database`는 템플릿 시험 데이터베이스와 그 복제본을 담으며 통합 시험만 사용합니다. 어떤 main 코드도 이 모듈에 의존하지 않습니다.
+  `ledger-command-line`, `ledger-client-commands`, `ledger-server-tool`, `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-resident`, `ledger-test-adapter`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다. `ledger-test-platform`은 시험 코드 전용으로, 모든 모듈의 시험이 함께 쓰는 지원 코드를 담습니다. 기본 부분은 제품 모듈에 의존하지 않으며 공유 아키텍처·소스 규칙과, 다시 쓴 시험을 장부 시험 사례에 계속 연결하는 `ledger-test-adapter`의 `@VeridgerCase` 표지를 제공합니다. 기능 `database`는 템플릿 시험 데이터베이스와 그 복제본을 담으며 통합 시험만 사용합니다. 어떤 main 코드도 이 모듈에 의존하지 않습니다.
 - `adapters/`: Gradle(`adapters/gradle`), Maven(`adapters/maven`), Jest·Vitest(`adapters/js`), pytest(`adapters/pytest`)용 파일 전용 테스트 클라이언트 어댑터 래퍼와 플러그인입니다.
 - `clients/claude`, `clients/codex`, `clients/antigravity`: 클라이언트별 플러그인의 매니페스트와 README이며, 빌드가 훅의 두 jar와 함께
-  `ledger-client-hook/build/client-plugins`에 모읍니다.
+  `ledger-client-resident/build/client-plugins`에 모읍니다.
 - `docs/`: 가이드, 릴리스 노트 형식, 릴리스 노트.
 - `dev/test-db/`: 모듈 시험의 Docker 시험 데이터베이스(`compose.yaml`, init 스크립트, 공개한 시험용 비밀번호).
-- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드. `build-logic/`: id로 적용하는 convention plugin. `veridger.java-module`은 모든 모듈이, `veridger.database-tests`와 `veridger.mutation-tests`는 필요한 모듈이, `veridger.timed-process-tests`는 프로세스 시험이 프로그램을 실제 시간 제한으로 시험하는 모듈(`ledger-client-hook`, `ledger-hook-client`)이, `veridger.root-checks`는 루트 프로젝트가 적용합니다. `veridger.java-module`은 모든 모듈에 `test`(소형 시험) 외에 `integrationTest`(시험 DB, Spring 컨텍스트), `processTest`(자식 프로세스), `repositoryScanTest`(저장소 파일을 텍스트로 읽는 시험), `systemTest`(패키지된 제품) 시험 묶음을 주며, 각각 `src/<suite>/java`에 두고 `check`가 실행합니다. 그 폴더가 없는 묶음에는 시험이 없고, 시스템 시험은 `ledger-system-test`에만 있습니다([시험 묶음](#시험-묶음) 참고).
+- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드. `build-logic/`: id로 적용하는 convention plugin. `veridger.java-module`은 모든 모듈이, `veridger.database-tests`와 `veridger.mutation-tests`는 필요한 모듈이, `veridger.timed-process-tests`는 프로세스 시험이 프로그램을 실제 시간 제한으로 시험하는 모듈(`ledger-client-resident`, `ledger-hook-client`)이, `veridger.root-checks`는 루트 프로젝트가 적용합니다. `veridger.java-module`은 모든 모듈에 `test`(소형 시험) 외에 `integrationTest`(시험 DB, Spring 컨텍스트), `processTest`(자식 프로세스), `repositoryScanTest`(저장소 파일을 텍스트로 읽는 시험), `systemTest`(패키지된 제품) 시험 묶음을 주며, 각각 `src/<suite>/java`에 두고 `check`가 실행합니다. 그 폴더가 없는 묶음에는 시험이 없고, 시스템 시험은 `ledger-system-test`에만 있습니다([시험 묶음](#시험-묶음) 참고).
 - `deploy/`: 설치기(`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`)와 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)입니다.
 - 1.x 구현(DBHub, Node, PostgreSQL 함수)은 2.x 이상의 일부가 아니며 더 이상 저장소에 없습니다. 소스는 태그 `v1.1.0`에서 볼 수 있습니다.
 
@@ -202,7 +202,10 @@ Quality Gate의 조건입니다. 릴리스해도 되는지는 [목적 시험](#�
 
 저장소 검사는 시험보다 먼저 `build` 작업에서 모듈과 시험 코드를 한 번 컴파일합니다. 이 작업의 빌드 캐시는 빈 상태에서 시작해
 `compiled-modules` 아티팩트로 Ubuntu·Windows 시험 묶음에 전달되므로, 각 묶음은 컴파일된 클래스를 받아 시험만 자기 운영체제에서
-돌립니다. 빌드가 실패하면 시험 묶음은 시작하지 않고 필수 검사는 실패합니다.
+돌립니다. 같은 작업이 모든 검사의 라이브러리를 그 실행의 캐시 항목으로 모으고 각 묶음은 이를 읽기 전용 의존성
+캐시(`GRADLE_RO_DEP_CACHE`)로 읽으므로, 라이브러리는 묶음마다가 아니라 실행마다 한 번 내려받습니다. 같은 브랜치의 다음
+실행은 그 항목으로 시작해 새로 필요한 것만 내려받습니다. GitHub는 이 항목을 다른 브랜치에 주지 않으며, `main`의 항목만 모든
+브랜치가 받습니다. 빌드가 실패하면 시험 묶음은 시작하지 않고 필수 검사는 실패합니다.
 
 워크플로의 Gradle 의존성 캐시는 모든 브랜치와 풀 리퀘스트의 실행이 복원하는 `main`의 실행(푸시 또는 수동 실행)에서만 저장합니다.
 풀 리퀘스트를 포함한 그 밖의 실행은 읽기만 합니다. 릴리스를 병합하면

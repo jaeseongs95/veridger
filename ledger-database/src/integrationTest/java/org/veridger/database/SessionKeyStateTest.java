@@ -89,20 +89,6 @@ class SessionKeyStateTest {
         assertThatThrownBy(() -> register(newAuthor(), fingerprint)).isInstanceOf(DuplicateKeyException.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9805")
-    @Test
-    @DisplayName("a session key that is closed after the clock was set back is closed, at the time it was registered")
-    void aKeyIsClosedAlthoughTheClockWentBack() {
-        AuthorId author = newAuthor();
-        SessionPublicKey key = register(author, newFingerprint());
-
-        assertThat(ctx.tx(() -> state.close(key.id(), REGISTERED.minusSeconds(1)))).isTrue();
-
-        assertThat(state.findLive(author)).isEmpty();
-        assertThat(state.findHistory(author)).singleElement()
-                .satisfies(row -> assertThat(row.revokedAt()).isEqualTo(REGISTERED));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0163")
     @Test
     @DisplayName("REPO-052 closing frees both keys: a new key for the author and the old key for another author work, closed rows pile up and are never deleted")

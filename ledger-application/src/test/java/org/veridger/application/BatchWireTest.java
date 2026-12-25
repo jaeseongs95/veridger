@@ -31,7 +31,7 @@ class BatchWireTest {
             case TRANSITION -> new BatchOpInput.Transition("issue", "id", 1L, "OPEN", "reason", "uri", "sha",
                     "target", "attachment", "waiver");
             case RECORD_DELIVERABLE -> new BatchOpInput.RecordDeliverable("issue", "id", "code_change", "ref", "reason",
-                    "loc", "summary", "check", "passed", "time", true, "attachment", "waiver");
+                    "loc", "summary", "check", "passed", "time", true, "attachment", "waiver", 1L);
             case RECORD_CASE -> new BatchOpInput.RecordCase("issue", "seen", "reason", "evidence", "quote", "time",
                     "attachment");
             case LINK -> new BatchOpInput.Link("kind", "a", "b", "reason", false);
@@ -40,7 +40,7 @@ class BatchWireTest {
                     "description",
                     new BatchOpInput.MilestoneItems(List.of("P-I-0001"), List.of("P-S-0001"), null),
                     new BatchOpInput.MilestoneItems(List.of("P-I-0002"), null, List.of("P-T-0001")), "ms-before",
-                    "ms-after", "first");
+                    "ms-after", "first", 1L);
             case RECORD_VERIFICATION -> new BatchOpInput.RecordVerification("project",
                     List.of(new RecordVerificationCommand.TargetInput("issue", "P-I-0001")), "method",
                     List.of(new RecordVerificationCommand.ItemInput("what", "how", "expected", "actual", "PASS")), "PASS",

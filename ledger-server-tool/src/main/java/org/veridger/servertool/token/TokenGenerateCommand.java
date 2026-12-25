@@ -15,6 +15,7 @@ import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
 import org.veridger.servertool.ServerCommand;
@@ -55,7 +56,7 @@ public class TokenGenerateCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         String wanted = CliOptions.onlyOperand(operands);
         boolean print = CliOptions.flag(arguments, PRINT);
         SecretName name = new SecretName(wanted);

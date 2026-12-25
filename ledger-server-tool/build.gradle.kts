@@ -7,6 +7,8 @@ plugins {
     // the tests use the test PostgreSQL instance
     id("veridger.database-tests")
     `java-test-fixtures`
+    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-server-tool.jar); version managed at the root.
+    id("org.springframework.boot")
 }
 
 dependencies {
@@ -15,6 +17,8 @@ dependencies {
     // domain: the same modules the admin web uses for its console. The database beans exist only when a JDBC driver is registered
     // (org.veridger.servertool.database), because secret-set and driver-register must run before any JDBC driver exists on this machine.
     implementation(project(":ledger-application"))
+    // the time zone of the JVM (JvmZone)
+    implementation(project(":ledger-database"))
     // Bean Validation for the @Validated settings records: a bad value stops the startup (version from the Boot BOM)
     implementation("org.springframework.boot:spring-boot-starter-validation")
     // Reads and fingerprints the public key of a session key (JDK only, shared with the hook and the server).
@@ -59,6 +63,20 @@ dependencies {
     }
     repositoryScanTestImplementation(libs.archunit)
 }
+
+tasks.bootJar {
+    archiveFileName = "ledger-server-tool.jar"
+    // On Windows this program resolves well-known account SIDs via JNA in WindowsAccountNames (ledger-files). Java 25
+    // restricts native access unless enabled, so the executable jar declares Enable-Native-Access in its manifest (JEP 472)
+    // to avoid stderr warnings when launched with `java -jar`.
+    manifest {
+        attributes("Enable-Native-Access" to "ALL-UNNAMED")
+    }
+}
+
+// The jar for the tests of another module that run the program.
+val programJar = configurations.consumable("programJar")
+artifacts.add(programJar.name, tasks.bootJar)
 
 // The helpers of the small tests are used by the other suites too.
 for (suite in listOf("integrationTest", "processTest", "repositoryScanTest")) {

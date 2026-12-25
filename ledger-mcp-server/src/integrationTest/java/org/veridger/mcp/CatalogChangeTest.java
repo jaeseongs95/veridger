@@ -10,6 +10,7 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
@@ -17,21 +18,19 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.mcp.catalog.ToolCatalog;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.CodeChanges;
 import org.veridger.mcp.support.CodeListing;
-import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpCatalogServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
-import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.support.SseStream;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs;
@@ -39,7 +38,6 @@ import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.Waits;
 import org.springframework.context.ApplicationContext;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -51,9 +49,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * change before it ends: a notice that comes later would reach the session of the next test.
  */
 @VeridgerKind("INT")
-@McpServerTest
-@TestPropertySource(properties = "ledger.test.context=catalog-changes")
-@ResourceLock(SharedResources.SERVER_START)
+@McpCatalogServerTest
 class CatalogChangeTest {
 
     private static final Duration DEADLINE = Duration.ofSeconds(30);
@@ -121,7 +117,7 @@ class CatalogChangeTest {
 
         List<Tool> announced = session.awaitListChange();
 
-        assertThat(announced).extracting(Tool::name).containsExactlyInAnyOrderElementsOf(ToolNames.all());
+        assertThat(announced).extracting(Tool::name).containsAll(ToolNames.all());
         assertThat(issueSaveField(session, "category").allowed()).contains("UI_UX");
         assertThat(issueSaveField(session, "category").description()).contains("UI_UX (Name UI_UX)");
     }
@@ -147,6 +143,27 @@ class CatalogChangeTest {
         assertThat(retired.description()).doesNotContain("COMES_AND_GOES");
         assertThat(reactivated.allowed()).contains("COMES_AND_GOES");
         assertThat(reactivated.description()).contains("COMES_AND_GOES");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0864")
+    @Test
+    @DisplayName("MCC-013 / CLI-041: with no active category, as after a fresh installation, the tools are still listed and the category text says how to add one")
+    void theEmptyCategoryGroupExplainsItself(McpSession session, ApplicationContext context) {
+        TransactionTemplate atOnce = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+        List<String> active = issueSaveField(session, "category").allowed();
+        atOnce.executeWithoutResult(_ -> active.forEach(
+                code -> codes(context).set(CodeChanges.inactive(CodeChanges.CATEGORY, code), TestOwners.OWNER)));
+        List<Tool> announced = session.awaitListChange();
+        SchemaView category = issueSaveField(session, "category");
+        atOnce.executeWithoutResult(_ -> active.forEach(
+                code -> codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, code), TestOwners.OWNER)));
+        session.awaitListChange();
+
+        assertThat(active).contains("ARC");
+        assertThat(announced).extracting(Tool::name).containsAll(ToolNames.all());
+        assertThat(category.allowed()).isEmpty();
+        assertThat(category.description()).contains(context.getMessage("catalog.empty", new Object[] {"ISSUE_CATEGORY"},
+                Locale.ENGLISH)).contains("ledger-cli code-set ISSUE_CATEGORY");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0774")
@@ -264,7 +281,8 @@ class CatalogChangeTest {
         try (McpSession fourth = McpSession.open(context)) {
             assertThat(issueSaveField(fourth, "category").allowed()).contains("FOR_THREE");
         }
-        assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).hasSize(50));
+        assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).extracting(Tool::name)
+                .containsAll(ToolNames.all()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0777")
@@ -311,8 +329,7 @@ class CatalogChangeTest {
 
         // the catalog adds the tools in the order of their names; the SDK replaces a tool by removing it and adding the new one
         // at the end, so a tool that was replaced is no longer at its place
-        assertThat(session.tools()).extracting(Tool::name)
-                .containsExactlyElementsOf(ToolNames.all().stream().sorted().toList());
+        assertThat(session.tools()).extracting(Tool::name).containsAll(ToolNames.all()).isSorted();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0775")

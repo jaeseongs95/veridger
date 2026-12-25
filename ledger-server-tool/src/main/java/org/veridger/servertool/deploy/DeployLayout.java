@@ -4,6 +4,9 @@ package org.veridger.servertool.deploy;
 
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Pattern;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -84,6 +87,7 @@ public record DeployLayout(Platform platform,
     public static final String MCP_JAR = "ledger-mcp-server.jar";
     public static final String ADMIN_JAR = "ledger-admin-web.jar";
     public static final String CLI_JAR = "ledger-cli.jar";
+    public static final String SERVER_TOOL_JAR = "ledger-server-tool.jar";
     /** Where systemd reads the units of the administrator (Spring Boot, "Installing Spring Boot Applications"). */
     public static final String UNIT_DIRECTORY = "/etc/systemd/system";
 
@@ -103,6 +107,15 @@ public record DeployLayout(Platform platform,
     /** The layout of a Windows instance below one directory (for example {@code C:/ProgramData/<name>}). */
     public static DeployLayout windows(String name, String home) {
         return new DeployLayout(Platform.WINDOWS, name, home + "/lib", home + HostDefaults.WINDOWS_SETTINGS, home + "/data", home + "/logs");
+    }
+
+    /**
+     * The jar in {@code folder} that has the commands of the server: {@code ledger-server-tool.jar}, or {@code ledger-cli.jar} where
+     * that one is absent. A release before 18.1.0 has no other, and the updater of 18.0.0 installs the three jars that it knows.
+     */
+    public static Path serverCommands(Path folder) {
+        Path tool = folder.resolve(SERVER_TOOL_JAR);
+        return Files.isRegularFile(tool, LinkOption.NOFOLLOW_LINKS) ? tool : folder.resolve(CLI_JAR);
     }
 
     /** Where the files of the attachments are kept: {@code <data>/attachments}, the setting {@code ledger.attachments.directory}. */

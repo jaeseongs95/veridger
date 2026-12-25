@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
@@ -1439,8 +1440,7 @@ class AdminPageScriptsTest {
                   looks: [...document.querySelectorAll("#main [id]")].map((el) => [el.id, look(el)]) });
                 """;
         for (String windowSize : List.of("1280,900", "390,844")) {
-            JsonNode result = runWithSwitches(page(body, false), scenario, windowSize,
-                    List.of("--force-high-contrast"));
+            JsonNode result = runInFrames(page(body, false), scenario, windowSize, DevToolsBrowser::forceColors);
 
             assertThat(result.get("forced").asBoolean()).as("the browser draws in forced colors").isTrue();
             assertThat(result.get("cards").asBoolean()).as("the rows are cards at %s", windowSize)
@@ -1624,8 +1624,7 @@ class AdminPageScriptsTest {
                   sizes: [...document.querySelectorAll("#main a, #main summary")].map((el) => { const box = el.getBoundingClientRect();
                     return [el.textContent, Math.min(box.width, box.height)]; }) });
                 """;
-        JsonNode touch = runWithSwitches(page(body, false), scenario, "1280,900",
-                List.of("--touch-events=enabled", "--blink-settings=primaryPointerType=2,availablePointerTypes=2"));
+        JsonNode touch = runInFrames(page(body, false), scenario, "1280,900", page -> page.setViewport(1280, 900, true));
         JsonNode desktop = run(page(body, false), scenario, "1280,900");
 
         assertThat(touch.get("coarse").asBoolean()).as("the pointer is a finger").isTrue();
@@ -1804,7 +1803,7 @@ class AdminPageScriptsTest {
         }
         return """
                 <!DOCTYPE html>
-                <html lang="en"><head><meta charset="utf-8"><title>Test</title>
+                <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test</title>
                 <script src="before.js"></script>
                 %s
                 </head><body>
@@ -1824,13 +1823,6 @@ class AdminPageScriptsTest {
                 Integer.parseInt(size[1]), 5000));
     }
 
-    /** The same in a browser of its own, for what only the switches of a browser that starts can set. */
-    private JsonNode runWithSwitches(String html, String scenario, String windowSize, List<String> switches)
-            throws Exception {
-        return results(HeadlessBrowser.dumpDom(Files.createTempDirectory(work, "own"), write(html, scenario).toUri().toString(),
-                windowSize, 5000, switches));
-    }
-
     private static JsonNode results(HeadlessBrowser.Dump dump) {
         String raw = dump.results(RESULTS, "the scenario");
         assertThat(raw).as("the scenario wrote no results; log: %s", dump.log()).isNotBlank();
@@ -1843,8 +1835,15 @@ class AdminPageScriptsTest {
      * machine its time can be up before the frames that the scenario waits for are drawn.
      */
     private JsonNode runInFrames(String html, String scenario, String windowSize) throws Exception {
+        return runInFrames(html, scenario, windowSize, _ -> { });
+    }
+
+    /** The same with {@code device} applied to the page before it opens: the forced colors or the touch screen of a device. */
+    private JsonNode runInFrames(String html, String scenario, String windowSize, Consumer<DevToolsBrowser> device)
+            throws Exception {
         String[] size = windowSize.split(",");
         try (DevToolsBrowser page = browser.page(Integer.parseInt(size[0]), Integer.parseInt(size[1]))) {
+            device.accept(page);
             page.open(write(html, scenario).toUri().toString());
             return read(page.evaluate("window.t.finished.then(() => document.getElementById(\"results\").textContent)")
                     .asString());

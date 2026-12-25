@@ -24,6 +24,7 @@ class HostUpdateRequestStatusTest {
     private static final String CLI_HASH = "a".repeat(64);
     private static final String MCP_HASH = "B".repeat(64);
     private static final String ADMIN_HASH = "c".repeat(64);
+    private static final String TOOL_HASH = "d".repeat(64);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7404")
     @Test
@@ -36,7 +37,8 @@ class HostUpdateRequestStatusTest {
                 + "requestedAt=2026-12-21T07:30:00Z\n"
                 + "sha256.ledger-cli.jar=" + CLI_HASH + "\n"
                 + "sha256.ledger-mcp-server.jar=" + MCP_HASH + "\n"
-                + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n";
+                + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n"
+                + "sha256.ledger-server-tool.jar=" + TOOL_HASH + "\n";
 
         HostUpdateRequest parsed = HostUpdateRequest.parse(content.getBytes(StandardCharsets.UTF_8));
 
@@ -46,7 +48,8 @@ class HostUpdateRequestStatusTest {
         assertThat(parsed.requestedAt()).isEqualTo("2026-12-21T07:30:00Z");
         assertThat(parsed.sha256ByJar()).containsEntry(DeployLayout.CLI_JAR, CLI_HASH)
                 .containsEntry(DeployLayout.MCP_JAR, "b".repeat(64))
-                .containsEntry(DeployLayout.ADMIN_JAR, ADMIN_HASH);
+                .containsEntry(DeployLayout.ADMIN_JAR, ADMIN_HASH)
+                .containsEntry(DeployLayout.SERVER_TOOL_JAR, TOOL_HASH);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7405")
@@ -56,7 +59,8 @@ class HostUpdateRequestStatusTest {
         String content = "targetVersion=17.1.2\n"
                 + "sha256.ledger-cli.jar=" + CLI_HASH + "\n"
                 + "sha256.ledger-mcp-server.jar=" + "b".repeat(64) + "\n"
-                + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n";
+                + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n"
+                + "sha256.ledger-server-tool.jar=" + TOOL_HASH + "\n";
 
         HostUpdateRequest parsed = HostUpdateRequest.parse(content.getBytes(StandardCharsets.UTF_8));
         assertThat(parsed.tagName()).isEqualTo("v17.1.2");
@@ -70,7 +74,8 @@ class HostUpdateRequestStatusTest {
         String content = "targetVersion=" + version + "\n"
                 + "sha256.ledger-cli.jar=" + CLI_HASH + "\n"
                 + "sha256.ledger-mcp-server.jar=" + "b".repeat(64) + "\n"
-                + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n";
+                + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n"
+                + "sha256.ledger-server-tool.jar=" + TOOL_HASH + "\n";
 
         assertThatThrownBy(() -> HostUpdateRequest.parse(content.getBytes(StandardCharsets.UTF_8)))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -84,14 +89,16 @@ class HostUpdateRequestStatusTest {
                 + "tagName=v17.1.1\n"
                 + "sha256.ledger-cli.jar=" + CLI_HASH + "\n"
                 + "sha256.ledger-mcp-server.jar=" + "b".repeat(64) + "\n"
-                + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n";
+                + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n"
+                + "sha256.ledger-server-tool.jar=" + TOOL_HASH + "\n";
         assertThatThrownBy(() -> HostUpdateRequest.parse(mismatchedTag.getBytes(StandardCharsets.UTF_8)))
                 .isInstanceOf(IllegalArgumentException.class);
 
         String missingDigest = "targetVersion=17.1.2\n"
                 + "sha256.ledger-cli.jar=" + CLI_HASH + "\n"
                 + "sha256.ledger-mcp-server.jar=nothex\n"
-                + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n";
+                + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n"
+                + "sha256.ledger-server-tool.jar=" + TOOL_HASH + "\n";
         assertThatThrownBy(() -> HostUpdateRequest.parse(missingDigest.getBytes(StandardCharsets.UTF_8)))
                 .isInstanceOf(IllegalArgumentException.class);
 

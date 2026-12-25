@@ -39,5 +39,8 @@ public final class ConcurrentClasses {
         test.systemProperty(PARALLEL + "enabled", true);
         test.systemProperty(PARALLEL + "mode.default", "same_thread");
         test.systemProperty(PARALLEL + "mode.classes.default", "concurrent");
+        // Spring pauses a context that no class uses, but a class counts as a user only some time after it has got the context: in
+        // between, the end of another class can stop what the first one works with (the MCP transport then refuses its requests).
+        test.systemProperty("spring.test.context.cache.pause", "never");
     }
 }

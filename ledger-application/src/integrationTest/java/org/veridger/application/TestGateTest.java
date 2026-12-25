@@ -370,7 +370,7 @@ class TestGateTest {
     private static RecordDeliverableCommand deliverable(String task, @Nullable String testsWaiver) {
         return new RecordDeliverableCommand(Scenario.uuid(), "task", task, "code_change", Scenario.ref('g'),
                 Scenario.REASON, "repo/e2e", "Deliverable for " + task, null, null, null, true, null,
-                testsWaiver);
+                testsWaiver, 1L);
     }
 
     private static TransitionResult batchComplete(Scenario s, String task, @Nullable String testsWaiver) {
@@ -398,7 +398,7 @@ class TestGateTest {
         assertThat(blocked.testsUnmet()).isEqualTo(1);
         assertThat(blocked.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);
         MilestoneService milestones = s.bean(MilestoneService.class);
-        Expect.fails(() -> milestones.changeStatus(s.projectId(), blocked.id(), MilestoneStatus.CLOSED, false,
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), s.readMilestone(blocked.id()), MilestoneStatus.CLOSED, false,
                 TestOwners.OWNER), TransitionCode.MILESTONE_NOT_READY);
 
         TestRuns.attribute(s, "test_gate", "N");
@@ -410,7 +410,7 @@ class TestGateTest {
         publish(s, "PASS", "a::two");
         assertThat(readiness(s).testsUnmet()).isZero();
         assertThat(readiness(s).readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
-        assertThat(milestones.changeStatus(s.projectId(), blocked.id(), MilestoneStatus.CLOSED, false, TestOwners.OWNER))
+        assertThat(milestones.changeStatus(s.projectId(), s.readMilestone(blocked.id()), MilestoneStatus.CLOSED, false, TestOwners.OWNER))
                 .isTrue();
     }
 

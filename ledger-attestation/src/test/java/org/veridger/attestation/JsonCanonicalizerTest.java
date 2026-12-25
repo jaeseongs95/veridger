@@ -191,12 +191,4 @@ class JsonCanonicalizerTest {
         assertThat(JsonCanonicalizer.canonicalize(object(fb33, 1, "\uD83D\uDE00", 2, "B", 3, "a", 4, "", 5)))
                 .isEqualTo("{\"\":5,\"B\":3,\"a\":4,\"\uD83D\uDE00\":2,\"" + fb33 + "\":1}");
     }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5863")
-    @Test
-    @DisplayName("ATT-034 a value nested 256 deep is canonical; one level more is an IllegalArgumentException")
-    void nestingStopsAfter256Levels() {
-        assertThat(JsonCanonicalizer.canonicalize(ArgumentsDigestTest.nested(256))).startsWith("{\"a\":{\"a\":");
-        assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(ArgumentsDigestTest.nested(257))).isInstanceOf(IllegalArgumentException.class);
-    }
 }

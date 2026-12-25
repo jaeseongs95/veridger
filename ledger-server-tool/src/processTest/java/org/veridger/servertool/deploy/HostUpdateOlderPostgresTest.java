@@ -18,6 +18,7 @@ import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,8 +37,17 @@ class HostUpdateOlderPostgresTest {
 
     private static final String URL = "jdbc:postgresql://127.0.0.1:1/ledger";
 
+    /** The JAR of the driver, which is the same for each test. */
+    @TempDir
+    static Path driver;
+
     @TempDir
     Path directory;
+
+    @BeforeAll
+    static void compileTheDriver() throws IOException {
+        driverJar(driver);
+    }
 
     private Path lib;
     private Path etc;
@@ -50,7 +60,7 @@ class HostUpdateOlderPostgresTest {
         etc = Files.createDirectory(root.resolve("etc"));
         Files.writeString(etc.resolve("application.yaml"), "ledger.jdbc.url: " + URL + "\nledger.jdbc.username: ledger_app\n");
         Path program = Path.of(ProcessHandle.current().info().command().orElseThrow());
-        HostDatabaseUpdate.provision(lib, etc, driverJar(root), program, "ledger_owner", URL, "ledger_app",
+        HostDatabaseUpdate.provision(lib, etc, driver.toRealPath().resolve("driver.jar"), program, "ledger_owner", URL, "ledger_app",
                 _ -> "unused".toCharArray());
         Files.createFile(lib.resolve(".schema-updates"));
         writeApplication(lib.resolve(DeployLayout.CLI_JAR), "db/V1__init.sql");
@@ -107,7 +117,7 @@ class HostUpdateOlderPostgresTest {
     }
 
     /** {@link OlderPostgresDriver} under the class name of the PostgreSQL driver, which is the one the host update loads. */
-    private static Path driverJar(Path root) throws IOException {
+    private static void driverJar(Path root) throws IOException {
         Path classes = Files.createDirectory(root.resolve("classes"));
         Path source = Files.writeString(root.resolve("Driver.java"),
                 "package org.postgresql; public class Driver extends " + OlderPostgresDriver.class.getName() + " { }");
@@ -128,6 +138,5 @@ class HostUpdateOlderPostgresTest {
                 out.closeEntry();
             }
         }
-        return jar;
     }
 }

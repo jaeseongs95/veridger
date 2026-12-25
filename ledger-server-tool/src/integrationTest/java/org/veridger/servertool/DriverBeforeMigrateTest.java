@@ -65,7 +65,8 @@ class DriverBeforeMigrateTest {
         drivers = OwnerOnlyFiles.restrict(Files.createDirectories(root.resolve("drivers"))).toRealPath();
         file = root.resolve("config").resolve("jdbc-driver.yaml");
         jar = OwnerOnlyFiles.copy(PostgresDriverJar.path(), drivers.resolve("postgresql.jar")).toRealPath();
-        database = TestLedgerDatabase.empty();
+        // an upgrade is pending: migrate has the newest schema file to apply
+        database = TestLedgerDatabase.oneFileBehind();
     }
 
     @AfterEach
@@ -113,6 +114,8 @@ class DriverBeforeMigrateTest {
     @Test
     @DisplayName("driver-register again on a database whose schema is not migrated (dropped): exit 0, the file is replaced, the output says that migrate or setup records the audit row; no error is swallowed")
     void drv01_registersBeforeTheSchemaExists(Cli cli) {
+        database.close();
+        database = TestLedgerDatabase.empty();
         registeredOnce(cli);
         var firstTime = registered().registeredAt();
         RecordingOutput output = new RecordingOutput();

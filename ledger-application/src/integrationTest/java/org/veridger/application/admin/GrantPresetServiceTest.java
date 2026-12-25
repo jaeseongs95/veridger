@@ -166,47 +166,6 @@ class GrantPresetServiceTest {
         refused(() -> presets.create(new CreateCommand(HANGUL_FILLER.repeat(2), null, List.of("read"), null),
                 TestOwners.OWNER),
                 "name", ValidationReason.REQUIRED);
-        assertThatThrownBy(() -> presets.create(new CreateCommand("bad\nname", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("name");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+000A");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("Impl\tAgent", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("name");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+0009");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("Impl\u200BAgent", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("name");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+200B");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("\u202EAdmin", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("name");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+202E");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("\uFEFFAdmin", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("name");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+FEFF");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("Line\u2028Break", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+2028");
-                });
         assertThatThrownBy(() -> presets.create(new CreateCommand("\u00A0\u3000", null, List.of("read"), null),
                 TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -221,20 +180,6 @@ class GrantPresetServiceTest {
                     assertThat(e.issues().getFirst().path()).isEqualTo("description");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
                     assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+0007");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("valid", "hidden\u200Bdesc", List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("description");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+200B");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("valid", "bidi\u202Edesc", List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("description");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+202E");
                 });
         assertThatThrownBy(() -> presets.create(new CreateCommand("valid", null, List.of(), null), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {

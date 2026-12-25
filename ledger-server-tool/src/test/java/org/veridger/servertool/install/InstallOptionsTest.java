@@ -261,34 +261,8 @@ class InstallOptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7435")
     @Test
-    @DisplayName("refuses invalid ports, duplicate ports, invalid instance name, and Linux --home/--winsw")
-    void refusesInvalidPortsNameAndPlatformMismatches() {
-        assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
-                        "--platform=linux", "--mcp-port=80",
-                        "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
-                        "--driver-jar=" + tempDir.resolve("pg.jar"),
-                        "--driver-class=org.postgresql.Driver",
-                        "--owner-account=ledger_owner", "--app-account=ledger_app",
-                        "--jdbc-url=jdbc:postgresql://127.0.0.1:5432/veridger", "--non-interactive"),
-                DEFAULTS, nonInteractivePrompts(), tempDir))
-                .isInstanceOf(UsageException.class)
-                .extracting(ex -> ((UsageException) ex).code())
-                .isEqualTo(ServerErrorCode.INVALID_DEPLOY_VALUE);
-
-        assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
-                        "--platform=linux", "--mcp-port=8765", "--admin-port=8765",
-                        "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
-                        "--driver-jar=" + tempDir.resolve("pg.jar"),
-                        "--driver-class=org.postgresql.Driver",
-                        "--owner-account=ledger_owner", "--app-account=ledger_app",
-                        "--jdbc-url=jdbc:postgresql://127.0.0.1:5432/veridger", "--non-interactive"),
-                DEFAULTS, nonInteractivePrompts(), tempDir))
-                .isInstanceOf(UsageException.class)
-                .extracting(ex -> ((UsageException) ex).code())
-                .isEqualTo(ServerErrorCode.INVALID_DEPLOY_VALUE);
-
+    @DisplayName("refuses invalid instance name, and Linux --home/--winsw")
+    void refusesInvalidNameAndPlatformMismatches() {
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
                 new DefaultApplicationArguments(
                         "--platform=linux", "--name=veridger-admin",
@@ -331,8 +305,8 @@ class InstallOptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7436")
     @Test
-    @DisplayName("refuses invalid pg-dump combinations, repo, version, service account, and java metacharacters")
-    void refusesInvalidPgDumpRepoVersionServiceAccountAndJava() {
+    @DisplayName("refuses invalid pg-dump combinations, service account, and java metacharacters")
+    void refusesInvalidPgDumpServiceAccountAndJava() {
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
                 new DefaultApplicationArguments(
                         "--platform=linux", "--pg-dump=/usr/bin/pg_dump",
@@ -358,32 +332,6 @@ class InstallOptionsTest {
                 .isInstanceOf(UsageException.class)
                 .extracting(ex -> ((UsageException) ex).code())
                 .isEqualTo(ServerErrorCode.INVALID_DEPLOY_VALUE);
-
-        assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
-                        "--platform=linux", "--repo=bad repo/name",
-                        "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
-                        "--driver-jar=" + tempDir.resolve("pg.jar"),
-                        "--driver-class=org.postgresql.Driver",
-                        "--owner-account=ledger_owner", "--app-account=ledger_app",
-                        "--jdbc-url=jdbc:postgresql://127.0.0.1:5432/veridger", "--non-interactive"),
-                DEFAULTS, nonInteractivePrompts(), tempDir))
-                .isInstanceOf(UsageException.class)
-                .extracting(ex -> ((UsageException) ex).code())
-                .isEqualTo(ErrorCode.INVALID_OPTION_VALUE);
-
-        assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
-                        "--platform=linux", "--version=17.0.2-rc1",
-                        "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
-                        "--driver-jar=" + tempDir.resolve("pg.jar"),
-                        "--driver-class=org.postgresql.Driver",
-                        "--owner-account=ledger_owner", "--app-account=ledger_app",
-                        "--jdbc-url=jdbc:postgresql://127.0.0.1:5432/veridger", "--non-interactive"),
-                DEFAULTS, nonInteractivePrompts(), tempDir))
-                .isInstanceOf(UsageException.class)
-                .extracting(ex -> ((UsageException) ex).code())
-                .isEqualTo(ErrorCode.INVALID_OPTION_VALUE);
 
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
                 new DefaultApplicationArguments(

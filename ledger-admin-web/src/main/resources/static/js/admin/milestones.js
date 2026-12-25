@@ -9,7 +9,7 @@ import { onModalOpen, openModal } from "./modal.js";
 
 /**
  * What the page says of the milestone that holds {@code element} (data-milestone), or null when it cannot be read.
- * @returns {{id: string, name: string, status: string, state: string, remaining: number, unverified: number, hidden: string,
+ * @returns {{id: string, version: number, name: string, status: string, state: string, remaining: number, unverified: number, hidden: string,
  *   work: string, criteria: string, tests: string}|null}
  */
 function milestoneOf(element) {
@@ -23,6 +23,14 @@ function listItem(text) {
   const item = document.createElement("li");
   item.textContent = text;
   return item;
+}
+
+function hiddenInput(name, value) {
+  const input = document.createElement("input");
+  input.type = "hidden";
+  input.name = name;
+  input.value = String(value);
+  return input;
 }
 
 /** Shows {@code text} in the part of the dialog that {@code selector} names, or hides the part when there is none. */
@@ -91,13 +99,11 @@ function askLifecycle(dialog, target, milestones, { single = false, skipped = 0,
   const field = single ? "milestoneId" : "milestoneIds";
   // the page of one milestone names it in the form already
   const named = form.querySelector(`input[name="${field}"]`) !== null;
-  inputs.replaceChildren(...(named ? [] : milestones).map((milestone) => {
-    const hidden = document.createElement("input");
-    hidden.type = "hidden";
-    hidden.name = field;
-    hidden.value = milestone.id;
-    return hidden;
-  }));
+  // each milestone goes with the version that the question was asked about
+  inputs.replaceChildren(...milestones.flatMap((milestone) => [
+    ...(named ? [] : [hiddenInput(field, milestone.id)]),
+    hiddenInput(single ? "version" : "versions", milestone.version),
+  ]));
   openModal(dialog, trigger);
 }
 

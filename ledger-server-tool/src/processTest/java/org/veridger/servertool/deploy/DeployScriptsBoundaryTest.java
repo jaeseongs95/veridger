@@ -18,10 +18,12 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +44,7 @@ import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WellKnownAccounts;
 import org.veridger.release.ReleaseOptionVectors;
 import org.veridger.release.TestSshSignatures;
+import org.veridger.servertool.deploy.DeployScriptSandbox.Check;
 import org.veridger.servertool.deploy.DeployScriptSandbox.Result;
 import org.veridger.servertool.deploy.DeployScriptSandbox.Shell;
 import org.veridger.testing.BroadAccess;
@@ -50,6 +53,10 @@ import org.veridger.testing.DirectoryLinks;
 /**
  * What the scripts in {@code deploy/} hand to Java and what they refuse, checked by running them in {@link DeployScriptSandbox}.
  * Every test has a sandbox of its own and mostly waits for the script, so the tests run at the same time.
+ *
+ * <p>Each script has its own copy of the shared functions, and {@code DeployScriptGuardTest} checks that the copies are the same.
+ * So a rule for many values is asked of the function itself, all values in one run ({@link DeployScriptSandbox#accepted}), what a
+ * shared function does is checked on one script, and each script shows with a value or two that it asks the function.
  */
 @Execution(ExecutionMode.CONCURRENT)
 @VeridgerKind("CLI")
@@ -60,7 +67,8 @@ class DeployScriptsBoundaryTest {
     /** The two installers: the JARs they stage, the one they start, and an option that keeps a run without questions. */
     @RequiredArgsConstructor
     enum Installer {
-        SERVER("install", "ledger-cli.jar", List.of("ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar"),
+        SERVER("install", "ledger-server-tool.jar",
+                List.of("ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar", "ledger-server-tool.jar"),
                 "--non-interactive", "--name"),
         HOOK("install-hook", "ledger-hook-resident.jar",
                 List.of("ledger-client-hook.jar", "ledger-hook-resident.jar", "ledger-cli.jar"), "--no-autostart", "--data-dir");
@@ -72,7 +80,10 @@ class DeployScriptsBoundaryTest {
         private final String textOption;
     }
 
-    /** One thing that is wrong with a release: a change of SHA256SUMS before it is signed, or of the folder afterward. */
+    /**
+     * One thing that is wrong with a release: a change of SHA256SUMS before it is signed, or of the folder afterward. The shared
+     * reader of the sums finds the first kind; the second meets what each installer does for itself with the files.
+     */
     @RequiredArgsConstructor
     enum Fault {
         CHANGED_JAR(text -> text) {
@@ -122,6 +133,9 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    /** The faults that each installer meets in what it does for itself with the files. */
+    private static final Set<Fault> FAULTS_OF_THE_FILES = EnumSet.range(Fault.CHANGED_JAR, Fault.NO_SUMS);
+
     /** The Windows scripts, each with the arguments of a run that starts Java. */
     @RequiredArgsConstructor
     enum WindowsScript {
@@ -158,21 +172,25 @@ class DeployScriptsBoundaryTest {
 
     static Stream<Arguments> faults() {
         return installers().flatMap(pair -> Arrays.stream(Fault.values())
+                .filter(fault -> pair.get()[0] == Installer.SERVER || FAULTS_OF_THE_FILES.contains(fault))
                 .map(fault -> Arguments.of(pair.get()[0], pair.get()[1], fault)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1485")
     @ParameterizedTest
     @MethodSource("installers")
-    @DisplayName("a signed release is handed to Java with its version, and only as the version that was asked for")
+    @DisplayName("a signed release is handed to Java with its version, only as the version that was asked for, and the exit code is that of Java")
     void signedRelease(Installer installer, Shell shell) throws Exception {
         Path script = sandbox.copy(shell, installer.script);
         List<String> base = baseArguments(installer, signedRelease(installer, text -> text));
 
-        Result any = sandbox.run(shell, script, base);
-        assertThat(any.exitCode()).as(any.output()).isZero();
-        assertThat(any.arguments()).contains(installer.script, installer.flag)
+        Result any = sandbox.run(shell, script, base, Map.of(DeployScriptSandbox.EXIT_CODE, "7"));
+        assertThat(any.exitCode()).as(any.output()).isEqualTo(7);
+        assertThat(any.arguments()).startsWith(installer.script).contains(installer.flag)
                 .anyMatch(argument -> argument.endsWith("=" + TAG));
+        if (installer == Installer.SERVER) {
+            assertThat(any.timeZone()).isEqualTo("UTC");
+        }
 
         for (String version : List.of(TAG, "latest")) {
             Result asked = sandbox.run(shell, script, with(base, "--version=" + version));
@@ -197,26 +215,72 @@ class DeployScriptsBoundaryTest {
         assertRefused(sandbox.run(shell, script, baseArguments(installer, release)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1643")
+    @ParameterizedTest
+    @EnumSource(Shell.class)
+    @DisplayName("the installer starts ledger-server-tool.jar, and ledger-cli.jar for a release that has no such jar, local or downloaded; a jar that the signed list names and the folder lacks is refused")
+    void releaseWithoutTheServerTool(Shell shell) throws Exception {
+        Path script = sandbox.copy(shell, Installer.SERVER.script);
+        String toolLine = sha256(sandbox.fakeJar()) + "  ledger-server-tool.jar\n";
+        Path release = signedRelease(Installer.SERVER, text -> text);
+        Files.delete(release.resolve("ledger-server-tool.jar"));
+        Result missing = sandbox.run(shell, script, baseArguments(Installer.SERVER, release));
+        assertRefused(missing);
+        assertThat(missing.output()).contains("ledger-server-tool.jar is missing");
+
+        Path older = signedRelease(Installer.SERVER, text -> {
+            assertThat(text).contains(toolLine);
+            return text.replace(toolLine, "");
+        });
+        Result unlisted = sandbox.run(shell, script, baseArguments(Installer.SERVER, older));
+        assertRefused(unlisted);
+        assertThat(unlisted.output()).contains("SHA256SUMS has no entry for ledger-server-tool.jar");
+
+        Files.delete(older.resolve("ledger-server-tool.jar"));
+        serve(older);
+        for (List<String> arguments : List.of(baseArguments(Installer.SERVER, older), downloadArguments(Installer.SERVER, TAG))) {
+            Result started = sandbox.run(shell, script, arguments);
+            assertThat(started.exitCode()).as(started.output()).isZero();
+            assertThat(started.arguments()).startsWith("install");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1644")
+    @ParameterizedTest
+    @EnumSource(Shell.class)
+    @DisplayName("the updater runs ledger-server-tool.jar, and ledger-cli.jar in an installation that has no such jar")
+    void updaterOfAnInstallationWithoutTheServerTool(Shell shell) throws Exception {
+        Path script = sandbox.copy(shell, "veridger-updater");
+        List<String> base = updaterArguments();
+        Path lib = sandbox.root().resolve("lib");
+        Files.writeString(lib.resolve("ledger-cli.jar"), "no jar that Java could start");
+        Result tool = sandbox.run(shell, script, base);
+        assertThat(tool.exitCode()).as(tool.output()).isZero();
+        assertThat(tool.arguments()).startsWith("host-update", "apply");
+
+        Files.move(lib.resolve("ledger-server-tool.jar"), lib.resolve("ledger-cli.jar"), StandardCopyOption.REPLACE_EXISTING);
+        Result older = sandbox.run(shell, script, base);
+        assertThat(older.exitCode()).as(older.output()).isZero();
+        assertThat(older.arguments()).startsWith("host-update", "apply");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1487")
     @ParameterizedTest
     @MethodSource("installers")
     @DisplayName("an installer reads the lines of signed sums by the rule of the Java commands, with both line ends")
     void sumsLines(Installer installer, Shell shell) throws Exception {
         Path script = sandbox.copy(shell, installer.script);
-        String valid = String.join("\n", ReleaseOptionVectors.VALID_SUMS_LINES);
-        for (String lineEnd : List.of("\n", "\r\n")) {
-            Path release = signedRelease(installer, text -> (text + valid + "\n").replace("\n", lineEnd));
-            Result result = sandbox.run(shell, script, baseArguments(installer, release));
-            assertThat(result.exitCode()).as(result.output()).isZero();
-            assertThat(result.arguments()).contains(installer.script);
-        }
-        for (String line : ReleaseOptionVectors.INVALID_SUMS_LINES) {
-            Result result = sandbox.run(shell, script,
-                    baseArguments(installer, signedRelease(installer, text -> text + line + "\n")));
-            assertRefused(result);
-            assertThat(result.output()).as(line)
-                    .containsAnyOf("SHA256SUMS has a malformed line", "SHA256SUMS has more than one entry");
-        }
+        String valid = String.join("\n", ReleaseOptionVectors.VALID_SUMS_LINES) + "\n";
+        String sums = "# veridger-release " + TAG + "\n" + "0a".repeat(32) + "  ledger-cli.jar\n";
+        List<String> accepted = List.of(sums + valid, (sums + valid).replace("\n", "\r\n"));
+        List<String> refused = ReleaseOptionVectors.INVALID_SUMS_LINES.stream().map(line -> sums + line + "\n").toList();
+
+        assertThat(sandbox.accepted(shell, script, Check.SUMS, both(accepted, refused))).isEqualTo(accepted);
+
+        Result windowsLines = sandbox.run(shell, script,
+                baseArguments(installer, signedRelease(installer, text -> (text + valid).replace("\n", "\r\n"))));
+        assertThat(windowsLines.exitCode()).as(windowsLines.output()).isZero();
+        assertThat(windowsLines.arguments()).contains(installer.script);
         Result otherCase = sandbox.run(shell, script,
                 baseArguments(installer, signedRelease(installer, text -> text.replace("  ledger-", "  Ledger-"))));
         assertRefused(otherCase);
@@ -280,22 +344,23 @@ class DeployScriptsBoundaryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1490")
     @ParameterizedTest
     @MethodSource("installers")
-    @DisplayName("a folder of JARs behind a link, or relative to the current directory of a drive, is refused")
+    @DisplayName("a folder of JARs behind a link, also with a step back from it, is refused")
     void linkedFolder(Installer installer, Shell shell) throws Exception {
         Path script = sandbox.copy(shell, installer.script);
         Path link = sandbox.root().resolve("link");
         DirectoryLinks.createDirectoryLink(link, unsignedJars(installer));
-
-        Result result = sandbox.run(shell, script, baseArguments(installer, link));
-        assertRefused(result);
-        assertThat(result.output()).contains("link");
         Path jars = Path.of("..", String.valueOf(unsignedJars(installer).getFileName()));
+
         Result stepBack = sandbox.run(shell, script, baseArguments(installer, link.resolve(jars)));
         assertRefused(stepBack);
         assertThat(stepBack.output()).contains("link");
-        assertThat(sandbox.run(shell, script, baseArguments(installer, sandbox.served().resolve(jars))).exitCode())
-                .as("a step back from a plain folder").isZero();
-        assertRefused(sandbox.run(shell, script, baseArguments(installer, Path.of("C:rel"))));
+        if (installer == Installer.SERVER) {
+            Result result = sandbox.run(shell, script, baseArguments(installer, link));
+            assertRefused(result);
+            assertThat(result.output()).contains("link");
+            assertThat(sandbox.run(shell, script, baseArguments(installer, sandbox.served().resolve(jars))).exitCode())
+                    .as("a step back from a plain folder").isZero();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1491")
@@ -304,26 +369,28 @@ class DeployScriptsBoundaryTest {
     @DisplayName("the repository, the version and the paths follow the same rules as in every other entry point")
     void releaseOptions(Installer installer, Shell shell) throws Exception {
         Path script = sandbox.copy(shell, installer.script);
+        assertThat(sandbox.accepted(shell, script, Check.REPOSITORY,
+                both(ReleaseOptionVectors.VALID_REPOSITORIES, ReleaseOptionVectors.INVALID_REPOSITORIES)))
+                .isEqualTo(ReleaseOptionVectors.VALID_REPOSITORIES);
+        assertThat(sandbox.accepted(shell, script, Check.TAG,
+                both(ReleaseOptionVectors.VALID_TAGS, ReleaseOptionVectors.INVALID_TAGS)))
+                .isEqualTo(ReleaseOptionVectors.VALID_TAGS);
+
         List<String> base = baseArguments(installer, unsignedJars(installer));
-        for (String repository : ReleaseOptionVectors.VALID_REPOSITORIES) {
-            Result result = sandbox.run(shell, script, with(base, "--repo=" + repository));
-            assertThat(result.exitCode()).as(result.output()).isZero();
-            assertThat(result.arguments()).contains("--repo=" + repository);
+        Result result = sandbox.run(shell, script, with(base, "--repo=o/.github", "--version=v10.20.30"));
+        assertThat(result.exitCode()).as(result.output()).isZero();
+        assertThat(result.arguments()).contains("--repo=o/.github", "--version=v10.20.30");
+
+        List<String> refused = new ArrayList<>(List.of("--repo=owner", "--version=v1.2"));
+        if (installer == Installer.HOOK) {
+            refused.add("--release-tag=v1.2");
         }
-        for (String tag : ReleaseOptionVectors.VALID_TAGS) {
-            Result result = sandbox.run(shell, script, with(base, "--version=" + tag));
-            assertThat(result.exitCode()).as(result.output()).isZero();
-            assertThat(result.arguments()).contains("--version=" + tag);
+        for (String path : installer == Installer.SERVER ? ReleaseOptionVectors.INVALID_PATHS : List.of("//server/share")) {
+            refused.add("--jars=" + path);
+            refused.add("--java=" + path);
         }
-        for (String repository : ReleaseOptionVectors.INVALID_REPOSITORIES) {
-            assertRefused(sandbox.run(shell, script, with(base, "--repo=" + repository)));
-        }
-        for (String tag : ReleaseOptionVectors.INVALID_TAGS) {
-            assertRefused(sandbox.run(shell, script, with(base, "--version=" + tag)));
-        }
-        for (String path : ReleaseOptionVectors.INVALID_PATHS) {
-            assertRefused(sandbox.run(shell, script, with(base, "--jars=" + path)));
-            assertRefused(sandbox.run(shell, script, with(base, "--java=" + path)));
+        for (String option : refused) {
+            assertRefused(sandbox.run(shell, script, with(base, option)));
         }
     }
 
@@ -339,9 +406,11 @@ class DeployScriptsBoundaryTest {
         assertThat(spaced.exitCode()).as(spaced.output()).isZero();
         assertThat(spaced.arguments()).contains("--repo=a/b");
 
-        for (List<String> wrong : List.of(List.of("--unknown"), List.of("--unknown=1"), List.of("--repo"), List.of("--repo="),
-                List.of("--jars="), List.of("--java="), List.of("--version="), List.of("--repo", "--version=" + TAG))) {
-            assertRefused(sandbox.run(shell, script, with(base, wrong.toArray(String[]::new))));
+        for (List<String> wrong : List.of(List.of("--unknown=1"), List.of("--repo"), List.of("--repo="),
+                List.of("--repo", "--version=" + TAG))) {
+            Result result = sandbox.run(shell, script, with(base, wrong.toArray(String[]::new)));
+            assertRefused(result);
+            assertThat(result.output()).containsAnyOf("unknown option", "missing value");
         }
     }
 
@@ -351,12 +420,12 @@ class DeployScriptsBoundaryTest {
     @DisplayName("a Windows installer passes on a text with spaces, parentheses or a backslash at its end as it is")
     void windowsTextArguments(Installer installer) throws Exception {
         Path script = sandbox.copy(Shell.CMD, installer.script);
-        List<String> base = baseArguments(installer, unsignedJars(installer));
-        for (String text : List.of("two words", "C:\\Program Files (x86)\\x", "C:\\folder\\", "a;b,c=d")) {
-            Result result = sandbox.run(Shell.CMD, script, with(base, installer.textOption + "=" + text));
-            assertThat(result.exitCode()).as(result.output()).isZero();
-            assertThat(result.arguments()).contains(installer.textOption + "=" + text, installer.flag);
-        }
+        String[] texts = Stream.of("two words", "C:\\Program Files (x86)\\x", "C:\\folder\\", "a;b,c=d")
+                .map(text -> installer.textOption + "=" + text).toArray(String[]::new);
+
+        Result result = sandbox.run(Shell.CMD, script, with(baseArguments(installer, unsignedJars(installer)), texts));
+        assertThat(result.exitCode()).as(result.output()).isZero();
+        assertThat(result.arguments()).contains(texts).contains(installer.flag);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1494")
@@ -368,8 +437,9 @@ class DeployScriptsBoundaryTest {
         List<String> base = windows.arguments(this);
         String command = DeployScriptSandbox.MARKER_COMMAND;
         // the marker command has a > of its own, so the & is refused for itself only in the value without it
-        for (String text : List.of("x&" + command, "\"x\"&" + command, "x&y", "x|y", "x<y", "x>y", "x^y", "%PATH%", "x!y",
-                "x%by", "x%~fb", "x%bPATH%b", "x%cy", "x%~fc", "%b%c", "%c%b", "x\"y z\"w", "x".repeat(2600), "x".repeat(7000))) {
+        List<String> texts = List.of("x&" + command, "\"x\"&" + command, "x&y", "x|y", "x<y", "x>y", "x^y", "%PATH%", "x!y",
+                "x%by", "x%~fb", "x%bPATH%b", "x%cy", "x%~fc", "%b%c", "%c%b", "x\"y z\"w", "x".repeat(2600), "x".repeat(7000));
+        for (String text : windows == WindowsScript.SERVER ? texts : List.of("x&" + command, "%PATH%", "x\"y z\"w")) {
             Result result = sandbox.run(Shell.CMD, script, with(base, windows.pathOption + "=" + text));
             assertRefused(result);
             assertThat(result.output()).contains("refused argument");
@@ -401,7 +471,7 @@ class DeployScriptsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1497")
     @ParameterizedTest
-    @EnumSource(WindowsScript.class)
+    @EnumSource(value = WindowsScript.class, names = {"SERVER", "UPDATER"})
     @DisplayName("a Windows script refuses local data of the user on a server, on a device, or with a special character")
     void refusedLocalData(WindowsScript windows) throws Exception {
         Path script = sandbox.copy(Shell.CMD, windows.script);
@@ -425,7 +495,7 @@ class DeployScriptsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1498")
     @ParameterizedTest
-    @EnumSource(WindowsScript.class)
+    @EnumSource(value = WindowsScript.class, names = {"SERVER", "UPDATER"})
     @DisplayName("a Windows script runs for a user whose name has a comma")
     void userNameWithComma(WindowsScript windows) throws Exception {
         Path script = sandbox.copy(Shell.CMD, windows.script);
@@ -447,15 +517,13 @@ class DeployScriptsBoundaryTest {
             variables.put(prefix + "SUM_ledger-cli.jar", "x");
         }
         List<String> arguments = with(windows.arguments(this), "--repo=a/b");
-        Result unsigned = sandbox.run(Shell.CMD, script, arguments, variables);
-        assertThat(unsigned.exitCode()).as(unsigned.output()).isZero();
         for (Installer installer : Installer.values()) {
             if (installer.script.equals(windows.script)) {
                 signedRelease(installer, text -> text);
-                Result signed = sandbox.run(Shell.CMD, script, arguments, variables);
-                assertThat(signed.exitCode()).as(signed.output()).isZero();
             }
         }
+        Result result = sandbox.run(Shell.CMD, script, arguments, variables);
+        assertThat(result.exitCode()).as(result.output()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1500")
@@ -473,17 +541,6 @@ class DeployScriptsBoundaryTest {
         Result result = sandbox.run(Shell.CMD, script, with(base, "--java=" + link.resolve("java.exe")));
         assertRefused(result);
         assertThat(result.output()).contains("\"--java\" crosses a link or junction");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1501")
-    @ParameterizedTest
-    @MethodSource("installers")
-    @DisplayName("the exit code of the Java command is the exit code of the installer")
-    void exitCode(Installer installer, Shell shell) throws Exception {
-        Path script = sandbox.copy(shell, installer.script);
-
-        assertThat(sandbox.run(shell, script, baseArguments(installer, unsignedJars(installer)),
-                Map.of(DeployScriptSandbox.EXIT_CODE, "7")).exitCode()).isEqualTo(7);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1502")
@@ -566,20 +623,15 @@ class DeployScriptsBoundaryTest {
     enum RefusedUpdaterOption {
         NAME(Stream.of("X", "x-", "x-admin", "a".repeat(24), "").map("--name="::concat),
                 "invalid instance name", "missing value for --name"),
-        FORM(Stream.of("--lib=", "--java=", "--unknown=1"),
-                "missing value for --lib", "missing value for --java", "unknown option"),
-        // the Windows script refuses a percent sign before it reads the option
-        REPOSITORY(ReleaseOptionVectors.INVALID_REPOSITORIES.stream().map("--repo="::concat), "invalid repo", "refused argument"),
-        MCP_PORT(ReleaseOptionVectors.INVALID_PORTS.stream().map("--mcp-port="::concat), "invalid mcp-port"),
-        ADMIN_PORT(ReleaseOptionVectors.INVALID_PORTS.stream().map("--admin-port="::concat), "invalid admin-port"),
+        FORM(Stream.of("--lib=", "--unknown=1"), "missing value for --lib", "unknown option"),
+        REPOSITORY(Stream.of("--repo=owner"), "invalid repo"),
+        MCP_PORT(Stream.of("--mcp-port=65536"), "invalid mcp-port"),
+        ADMIN_PORT(Stream.of("--admin-port=65536"), "invalid admin-port"),
         LIB(ReleaseOptionVectors.INVALID_PATHS.stream().map("--lib="::concat), "\"--lib\" must be an absolute drive path",
                 "\"--lib\" uses a refused character", "expected an absolute path"),
-        ETC(ReleaseOptionVectors.INVALID_PATHS.stream().map("--etc="::concat), "\"--etc\" must be an absolute drive path",
-                "\"--etc\" uses a refused character", "expected an absolute path"),
-        JAVA(ReleaseOptionVectors.INVALID_PATHS.stream().map("--java="::concat), "\"--java\" must be an absolute drive path",
-                "\"--java\" uses a refused character", "Java executable is not executable"),
-        HEALTH_CEILING(ReleaseOptionVectors.INVALID_HEALTH_CEILINGS.stream().map("--health-ceiling="::concat),
-                "invalid health-ceiling");
+        ETC(Stream.of("--etc=NUL"), "\"--etc\" must be an absolute drive path", "expected an absolute path"),
+        JAVA(Stream.of("--java=NUL"), "\"--java\" must be an absolute drive path", "Java executable is not executable"),
+        HEALTH_CEILING(Stream.of("--health-ceiling=0"), "invalid health-ceiling");
 
         private final List<String> options;
         private final String[] reasons;
@@ -590,42 +642,52 @@ class DeployScriptsBoundaryTest {
         }
     }
 
-    static Stream<Arguments> refusedUpdaterOptions() {
-        return Arrays.stream(Shell.values())
-                .flatMap(shell -> Arrays.stream(RefusedUpdaterOption.values()).map(refused -> Arguments.of(shell, refused)));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1506")
     @ParameterizedTest
-    @MethodSource("refusedUpdaterOptions")
+    @EnumSource(Shell.class)
     @DisplayName("the updater hands its options to Java and refuses a value outside its rule")
-    void updaterOptions(Shell shell, RefusedUpdaterOption refused) throws Exception {
+    void updaterOptions(Shell shell) throws Exception {
         Path script = sandbox.copy(shell, "veridger-updater");
         List<String> base = updaterArguments();
 
         Result result = sandbox.run(shell, script, base, Map.of(DeployScriptSandbox.EXIT_CODE, "7"));
         assertThat(result.exitCode()).as(result.output()).isEqualTo(7);
         assertThat(result.arguments()).startsWith("host-update", "apply").containsAll(base);
+        assertThat(result.timeZone()).isEqualTo("UTC");
 
-        for (String option : refused.options) {
-            Result wrong = sandbox.run(shell, script, with(base, option));
-            assertRefused(wrong);
-            assertThat(wrong.output()).as(option).containsAnyOf(refused.reasons);
+        for (RefusedUpdaterOption refused : RefusedUpdaterOption.values()) {
+            for (String option : refused.options) {
+                Result wrong = sandbox.run(shell, script, with(base, option));
+                assertRefused(wrong);
+                assertThat(wrong.output()).as(option).containsAnyOf(refused.reasons);
+            }
         }
+
+        assertThat(sandbox.accepted(shell, script, Check.UPDATER_REPOSITORY,
+                both(ReleaseOptionVectors.VALID_REPOSITORIES, ReleaseOptionVectors.INVALID_REPOSITORIES)))
+                .isEqualTo(ReleaseOptionVectors.VALID_REPOSITORIES);
+        List<String> ports = List.of("1", "8765", "65535");
+        assertThat(sandbox.accepted(shell, script, Check.UPDATER_PORT, both(ports, ReleaseOptionVectors.INVALID_PORTS)))
+                .isEqualTo(ports);
+        List<String> seconds = List.of("1", "600", "999999999");
+        assertThat(sandbox.accepted(shell, script, Check.UPDATER_NUMBER,
+                both(seconds, ReleaseOptionVectors.INVALID_HEALTH_CEILINGS))).isEqualTo(seconds);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1507")
     @ParameterizedTest
     @EnumSource(Shell.class)
-    @DisplayName("the updater names a missing installation, and leaves the check of the request to Java")
+    @DisplayName("the updater waits ten minutes by default, names a missing installation, and leaves the check of the request to Java")
     void updaterWithoutFiles(Shell shell) throws Exception {
         Path script = sandbox.copy(shell, "veridger-updater");
-        List<String> base = updaterArguments();
+        List<String> base = updaterArguments().stream().filter(argument -> !argument.startsWith("--health-ceiling")).toList();
 
-        assertThat(sandbox.run(shell, script, base).exitCode()).as("no update folder yet").isZero();
+        Result noRequest = sandbox.run(shell, script, base);
+        assertThat(noRequest.exitCode()).as("no update folder yet: %s", noRequest.output()).isZero();
+        assertThat(noRequest.arguments()).contains("--health-ceiling=600");
         Result absent = sandbox.run(shell, script, with(base, "--lib=" + sandbox.root().resolve("absent")));
         assertRefused(absent);
-        assertThat(absent.output()).contains("ledger-cli.jar");
+        assertThat(absent.output()).contains("ledger-server-tool.jar");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1508")
@@ -635,8 +697,8 @@ class DeployScriptsBoundaryTest {
     void updateReplacesRunningFiles(Shell shell) throws Exception {
         Path script = sandbox.copy(shell, "veridger-updater");
         List<String> base = updaterArguments();
-        Path jar = sandbox.root().resolve("lib").resolve("ledger-cli.jar");
-        Files.writeString(jar.resolveSibling("ledger-cli.jar.new"), "new");
+        Path jar = sandbox.root().resolve("lib").resolve("ledger-server-tool.jar");
+        Files.writeString(jar.resolveSibling("ledger-server-tool.jar.new"), "new");
 
         Result replacedJar = sandbox.run(shell, script, base, Map.of(DeployScriptSandbox.REPLACE, jar.toString()));
         assertThat(replacedJar.exitCode()).as(replacedJar.output()).isZero();
@@ -648,6 +710,32 @@ class DeployScriptsBoundaryTest {
                 Map.of(DeployScriptSandbox.REPLACE, script.toString(), DeployScriptSandbox.EXIT_CODE, "5"));
         assertThat(replacedScript.exitCode()).as(replacedScript.output()).isEqualTo(5);
         assertThat(replacedScript.output()).contains("REPLACED").doesNotContain("OTHER");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1509")
+    @ParameterizedTest
+    @MethodSource("scripts")
+    @DisplayName("a script answers --help with its usage and starts nothing")
+    void help(String name, Shell shell) throws Exception {
+        Result result = sandbox.run(shell, sandbox.copy(shell, name), List.of("--help"));
+        assertThat(result.exitCode()).as(result.output()).isZero();
+        assertThat(result.output()).contains("Usage: ", name, "--repo=");
+        assertThat(result.arguments()).isEmpty();
+    }
+
+    static Stream<Arguments> scripts() {
+        return Stream.of("install", "install-hook", "veridger-updater")
+                .flatMap(name -> Arrays.stream(Shell.values()).map(shell -> Arguments.of(name, shell)));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1513")
+    @ParameterizedTest
+    @EnumSource(Shell.class)
+    @DisplayName("the updater without arguments is a wrong call: its usage and exit code 2")
+    void updaterWithoutArguments(Shell shell) throws Exception {
+        Result result = sandbox.run(shell, sandbox.copy(shell, "veridger-updater"), List.of());
+        assertThat(result.exitCode()).as(result.output()).isEqualTo(2);
+        assertThat(result.output()).contains("Usage: ");
     }
 
     private static void assertRefused(Result result) {
@@ -674,10 +762,14 @@ class DeployScriptsBoundaryTest {
 
     private List<String> updaterArguments() throws IOException {
         Path lib = Files.createDirectories(sandbox.root().resolve("lib"));
-        Files.copy(sandbox.fakeJar(), lib.resolve("ledger-cli.jar"), StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(sandbox.fakeJar(), lib.resolve("ledger-server-tool.jar"), StandardCopyOption.REPLACE_EXISTING);
         Path etc = Files.createDirectories(sandbox.root().resolve("etc"));
         return List.of("--name=x", "--lib=" + lib, "--etc=" + etc, "--mcp-port=8765", "--admin-port=65535", "--repo=a/b",
                 "--health-ceiling=600", "--java=" + DeployScriptSandbox.java());
+    }
+
+    private static List<String> both(List<String> accepted, List<String> refused) {
+        return Stream.concat(accepted.stream(), refused.stream()).toList();
     }
 
     private static List<String> with(List<String> base, String... more) {

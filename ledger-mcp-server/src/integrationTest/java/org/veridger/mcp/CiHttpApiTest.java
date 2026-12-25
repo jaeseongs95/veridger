@@ -31,7 +31,6 @@ import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.ci.CiOidcExchangeService;
 import org.veridger.application.ci.CiTokenService;
-import org.veridger.application.ci.OidcJwtVerifier;
 import org.veridger.application.ci.OidcKeySource;
 import org.veridger.application.ci.OidcTrustService;
 import org.veridger.application.json.LedgerJson;
@@ -46,6 +45,7 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.StubOidcKeys;
 import org.veridger.mcp.support.TestCaseCalls;
 import org.veridger.mcp.support.TransferHttp;
 import org.veridger.mcp.support.TransferHttp.Chunk;
@@ -92,6 +92,9 @@ class CiHttpApiTest {
 
     @Autowired
     private CiOidcExchangeService exchanges;
+
+    @Autowired
+    private StubOidcKeys oidcKeys;
 
     @Autowired
     private Clock clock;
@@ -311,6 +314,7 @@ class CiHttpApiTest {
 
         HttpResponse<String> keyless = postJson("/api/ci/tests/ingest", bearer, body);
         assertThat(keyless.statusCode()).isEqualTo(400);
+        assertThat(keyless.headers().allValues("Set-Cookie")).as("a request of the CI starts no session").isEmpty();
         assertThat(keyless.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(mapper.readTree(keyless.body()).get("code").asString()).isEqualTo("VALIDATION_FAILED");
 
@@ -411,8 +415,8 @@ class CiHttpApiTest {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         KeyPair pair = generator.generateKeyPair();
-        OidcKeySource keys = (_, _, _) -> List.of(
-                new OidcKeySource.VerificationKey("rsa-1", "RS256", pair.getPublic()));
+        oidcKeys.put(OIDC_ISSUER, (_, _, _) -> List.of(
+                new OidcKeySource.VerificationKey("rsa-1", "RS256", pair.getPublic())));
         Instant now = clock.instant();
         Map<String, Object> claims = new LinkedHashMap<>();
         claims.put("iss", OIDC_ISSUER);
@@ -430,8 +434,7 @@ class CiHttpApiTest {
         signature.initSign(pair.getPrivate());
         signature.update((header + "." + payload).getBytes(StandardCharsets.US_ASCII));
         String jwt = header + "." + payload + "." + b64Url(signature.sign());
-        CiOidcExchangeService.ExchangeResult exchanged = exchanges.withVerifier(
-                new OidcJwtVerifier(keys, ledgerJson, clock)).exchange(project, jwt, null);
+        CiOidcExchangeService.ExchangeResult exchanged = exchanges.exchange(project, jwt, null);
         assertThat(exchanged.scopes()).contains("test_sync");
         return exchanged.accessToken();
     }

@@ -22,11 +22,12 @@ import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
+import org.springframework.stereotype.Component;
 import org.veridger.client.ClientErrorCode;
-import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.CliPaths;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.UsageException;
@@ -37,6 +38,7 @@ import org.veridger.testformat.IngestProblem;
  * The source files of tests that the operands of a command name, found and read in one way for every command: a file given by its
  * name, and in a folder every Java file and the JS/TS and Python files with the name of a test. No link is followed.
  */
+@Component
 @RequiredArgsConstructor
 final class SourceFiles {
 
@@ -68,15 +70,19 @@ final class SourceFiles {
     record Found(List<SourceFile> files, int tooLarge) {
     }
 
-    private final CliMessages messages;
     private final int maxFiles;
     private final DirectoryLister lister;
 
+    @Autowired
+    SourceFiles() {
+        this(TestFileSet.MAX_FILES, Files::list);
+    }
+
     /** The files that {@code operands} name, as far as {@code --lang} and {@code --exclude} let them through. */
-    Found find(List<String> operands, Path projectRoot, ApplicationArguments arguments) {
+    Found find(CommandCall call, List<String> operands, Path projectRoot, ApplicationArguments arguments) {
         Set<SourceScanLanguage> languages = languages(CliOptions.valueOrNull(arguments, LANG));
         List<PathGlob> excludes = excludes(arguments.getOptionValues(EXCLUDE));
-        List<SourceFile> named = collect(operands, projectRoot, languages, excludes);
+        List<SourceFile> named = collect(call, operands, projectRoot, languages, excludes);
         if (named.isEmpty()) {
             throw new UsageException(ClientErrorCode.TESTS_NO_FILES, String.join(", ", operands));
         }
@@ -87,7 +93,7 @@ final class SourceFiles {
             try {
                 attrs = Files.readAttributes(file.path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             } catch (IOException unreadable) {
-                throw invalid(file.path, IngestProblem.UNREADABLE, unreadable);
+                throw invalid(call, file.path, IngestProblem.UNREADABLE, unreadable);
             }
             if (PathGuards.isLinkOrReparse(attrs) || !attrs.isRegularFile()) {
                 continue;
@@ -102,25 +108,25 @@ final class SourceFiles {
     }
 
     /** The text of a source file, which must be UTF-8; a byte order mark is its first character. */
-    String text(Path file) {
+    String text(CommandCall call, Path file) {
         try {
             return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(PathGuards.readPlainFile(file, MAX_FILE_BYTES))).toString();
         } catch (CharacterCodingException notUtf8) {
-            throw invalid(file, IngestProblem.BAD_ENCODING, notUtf8);
+            throw invalid(call, file, IngestProblem.BAD_ENCODING, notUtf8);
         } catch (IOException unreadable) {
-            throw invalid(file, IngestProblem.UNREADABLE, unreadable);
+            throw invalid(call, file, IngestProblem.UNREADABLE, unreadable);
         }
     }
 
-    /** The plain folder that {@code --root} names, or the current one. */
-    static Path root(ApplicationArguments arguments) {
+    /** The plain folder that {@code --root} names, or the one of the call. */
+    static Path root(CommandCall call, ApplicationArguments arguments) {
         String raw = CliOptions.valueOrNull(arguments, ROOT_OPTION);
         if (raw == null) {
-            return Path.of("").toAbsolutePath().normalize();
+            return call.folder().normalize();
         }
-        Path root = CliPaths.input(raw, ErrorCode.INVALID_OPTION_VALUE);
+        Path root = call.input(raw, ErrorCode.INVALID_OPTION_VALUE);
         try {
             BasicFileAttributes attrs = Files.readAttributes(root, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             if (PathGuards.isLinkOrReparse(attrs) || !attrs.isDirectory()) {
@@ -134,24 +140,24 @@ final class SourceFiles {
 
     /** The path of {@code file} below the project root with {@code /} between folders; the name alone of a file elsewhere. */
     static String relativize(Path file, Path projectRoot) {
-        Path normFile = file.toAbsolutePath().normalize();
+        Path normFile = file.normalize();
         if (normFile.startsWith(projectRoot)) {
             return projectRoot.relativize(normFile).toString().replace('\\', '/');
         }
         return normFile.getFileName().toString();
     }
 
-    private FailureException invalid(Path path, IngestProblem problem, @Nullable IOException cause) {
-        String reason = messages.get(TestsConvertCommand.problemKey(problem));
+    private static FailureException invalid(CommandCall call, Path path, IngestProblem problem, @Nullable IOException cause) {
+        String reason = call.messages().get(TestsConvertCommand.problemKey(problem));
         return cause == null ? new FailureException(ClientErrorCode.TESTS_FILE_INVALID, path.toString(), reason, "0")
                 : new FailureException(ClientErrorCode.TESTS_FILE_INVALID, cause, path.toString(), reason, "0");
     }
 
-    private List<SourceFile> collect(List<String> operands, Path projectRoot, Set<SourceScanLanguage> languages,
-            List<PathGlob> excludes) {
+    private List<SourceFile> collect(CommandCall call, List<String> operands, Path projectRoot,
+            Set<SourceScanLanguage> languages, List<PathGlob> excludes) {
         Map<Path, SourceScanLanguage> found = new LinkedHashMap<>();
         for (String rawOperand : operands) {
-            Path path = CliPaths.input(rawOperand, ClientErrorCode.TESTS_NO_FILES);
+            Path path = call.input(rawOperand, ClientErrorCode.TESTS_NO_FILES);
             BasicFileAttributes attrs;
             try {
                 attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
@@ -167,7 +173,7 @@ final class SourceFiles {
                     found.putIfAbsent(path, lang);
                 }
             } else if (attrs.isDirectory()) {
-                walkDirectory(path, projectRoot, languages, excludes, found, 0);
+                walkDirectory(call, path, projectRoot, languages, excludes, found, 0);
             } else {
                 throw new UsageException(ClientErrorCode.TESTS_NO_FILES, rawOperand);
             }
@@ -186,17 +192,17 @@ final class SourceFiles {
      * Walks one folder. Its entries are listed and the listing is closed before any subfolder is entered, so a walk holds one
      * open folder at a time however deep it goes.
      */
-    private void walkDirectory(Path dir, Path projectRoot, Set<SourceScanLanguage> languages,
+    private void walkDirectory(CommandCall call, Path dir, Path projectRoot, Set<SourceScanLanguage> languages,
             List<PathGlob> excludes, Map<Path, SourceScanLanguage> found, int depth) {
         if (depth > MAX_WALK_DEPTH) {
-            throw invalid(dir, IngestProblem.UNREADABLE, null);
+            throw invalid(call, dir, IngestProblem.UNREADABLE, null);
         }
-        for (Path child : sortedEntries(dir)) {
+        for (Path child : sortedEntries(call, dir)) {
             BasicFileAttributes attrs;
             try {
                 attrs = Files.readAttributes(child, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             } catch (IOException unreadable) {
-                throw invalid(dir, IngestProblem.UNREADABLE, unreadable);
+                throw invalid(call, dir, IngestProblem.UNREADABLE, unreadable);
             }
             if (PathGuards.isLinkOrReparse(attrs)) {
                 continue;
@@ -204,7 +210,7 @@ final class SourceFiles {
             String fileName = child.getFileName().toString();
             if (attrs.isDirectory()) {
                 if (!DEFAULT_SKIPPED_DIRS.contains(fileName) && passesExcludes(child, projectRoot, excludes)) {
-                    walkDirectory(child, projectRoot, languages, excludes, found, depth + 1);
+                    walkDirectory(call, child, projectRoot, languages, excludes, found, depth + 1);
                     if (found.size() > maxFiles) {
                         return;
                     }
@@ -212,7 +218,7 @@ final class SourceFiles {
             } else if (attrs.isRegularFile()) {
                 SourceScanLanguage lang = languageOfWalkedFile(fileName, languages);
                 if (lang != null && passesExcludes(child, projectRoot, excludes)) {
-                    found.putIfAbsent(child.toAbsolutePath().normalize(), lang);
+                    found.putIfAbsent(child, lang);
                     if (found.size() > maxFiles) {
                         return;
                     }
@@ -222,11 +228,11 @@ final class SourceFiles {
     }
 
     /** The entries of {@code dir} by name; the listing is closed when this returns. */
-    private List<Path> sortedEntries(Path dir) {
+    private List<Path> sortedEntries(CommandCall call, Path dir) {
         try (Stream<Path> stream = lister.list(dir)) {
             return stream.sorted(Comparator.comparing(p -> p.getFileName().toString())).toList();
         } catch (IOException unreadable) {
-            throw invalid(dir, IngestProblem.UNREADABLE, unreadable);
+            throw invalid(call, dir, IngestProblem.UNREADABLE, unreadable);
         }
     }
 
@@ -277,7 +283,7 @@ final class SourceFiles {
         if (excludes.isEmpty()) {
             return true;
         }
-        Path normalized = path.toAbsolutePath().normalize();
+        Path normalized = path.normalize();
         Path rel = normalized.startsWith(projectRoot) ? projectRoot.relativize(normalized) : normalized.getFileName();
         for (PathGlob matcher : excludes) {
             if (matcher.matches(rel) || matcher.matches(normalized.getFileName())) {

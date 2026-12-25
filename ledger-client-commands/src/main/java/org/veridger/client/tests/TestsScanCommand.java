@@ -21,8 +21,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.adapter.junit5.TestCollection;
@@ -31,11 +34,9 @@ import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.attachment.CiUploadClient;
-import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.CliPaths;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.NewTarget;
@@ -63,6 +64,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestsScanCommand implements Command {
 
     static final String OUT = "out";
@@ -79,8 +81,6 @@ public class TestsScanCommand implements Command {
     static final String OPERATION_KEY = "operation-key";
 
     static final String TOOL = "ledger-cli tests-scan";
-    /** How long the discoverer of one language may run over all its files. */
-    static final java.time.Duration DISCOVERY_TIME = java.time.Duration.ofMinutes(5);
     private static final int PREVIEW_TESTS = 5;
     private static final List<String> CI_ONLY_OPTIONS = List.of(
             PROJECT, MILESTONE, MILESTONE_ID, OIDC, OIDC_TOKEN_FILE, URL, OPERATION_KEY);
@@ -88,31 +88,13 @@ public class TestsScanCommand implements Command {
 
     private final CiUploadClient ciClient;
     private final JsonMapper json;
-    private final CliOutput output;
-    private final CliMessages messages;
     private final int maxCases;
     private final LanguageDiscovery discovery;
     private final SourceFiles sources;
 
-    @org.springframework.beans.factory.annotation.Autowired
-    TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages) {
-        this(ciClient, json, output, messages, TestFileSet.MAX_FILES, IngestLimits.MAX_CASES);
-    }
-
-    TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages,
-            int maxFiles, int maxCases) {
-        this(ciClient, json, output, messages, maxFiles, maxCases, new LanguageDiscovery(DISCOVERY_TIME), Files::list);
-    }
-
-    TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages,
-            int maxFiles, int maxCases, LanguageDiscovery discovery, SourceFiles.DirectoryLister lister) {
-        this.discovery = discovery;
-        this.sources = new SourceFiles(messages, maxFiles, lister);
-        this.ciClient = ciClient;
-        this.json = json;
-        this.output = output;
-        this.messages = messages;
-        this.maxCases = maxCases;
+    @Autowired
+    TestsScanCommand(CiUploadClient ciClient, JsonMapper json, LanguageDiscovery discovery, SourceFiles sources) {
+        this(ciClient, json, IngestLimits.MAX_CASES, discovery, sources);
     }
 
     @Override
@@ -127,7 +109,7 @@ public class TestsScanCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -145,10 +127,10 @@ public class TestsScanCommand implements Command {
         if (framework != null && !FRAMEWORK_NAME.matcher(framework).matches()) {
             throw new UsageException(ClientErrorCode.TESTS_FRAMEWORK_INVALID, framework);
         }
-        Path projectRoot = SourceFiles.root(arguments);
+        Path projectRoot = SourceFiles.root(call, arguments);
 
         String outOption = CliOptions.valueOrNull(arguments, OUT);
-        Path target = outOption == null ? null : NewTarget.checked(outOption);
+        Path target = outOption == null ? null : NewTarget.checked(call, outOption);
 
         String projectId = null;
         String milestone = null;
@@ -169,25 +151,25 @@ public class TestsScanCommand implements Command {
             if (oidcTokenFileText != null && !oidc) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
-            oidcTokenFile = oidcTokenFileText == null ? null : checkedOidcTokenFile(oidcTokenFileText);
+            oidcTokenFile = oidcTokenFileText == null ? null : checkedOidcTokenFile(call, oidcTokenFileText);
             url = CliOptions.valueOrNull(arguments, URL);
             ciClient.validateUrl(url);
             operationKey = CiUploadClient.operationKey(CliOptions.required(arguments, OPERATION_KEY));
         }
 
-        ScanOutcome scanned = scan(sources.find(operands, projectRoot, arguments), projectRoot, framework);
+        ScanOutcome scanned = scan(call, sources.find(call, operands, projectRoot, arguments), projectRoot, framework);
 
         if (unnumbered) {
-            output.info(json.writeValueAsString(scanned.toUnnumbered()));
+            call.output().info(json.writeValueAsString(scanned.toUnnumbered()));
             return;
         }
         if (target == null && !ci) {
-            output.info(json.writeValueAsString(scanned.toSummary(null, null)));
+            call.output().info(json.writeValueAsString(scanned.toSummary(null, null)));
             return;
         }
         if (scanned.tests.isEmpty()) {
             throw new FailureException(ClientErrorCode.TESTS_FILE_INVALID, operands.getFirst(),
-                    messages.get(TestsConvertCommand.problemKey(IngestProblem.NO_CASES)), "0");
+                    call.messages().get(TestsConvertCommand.problemKey(IngestProblem.NO_CASES)), "0");
         }
         String writtenSuite = suite == null ? scanned.onlyFramework() : suite;
 
@@ -205,10 +187,10 @@ public class TestsScanCommand implements Command {
                     writeManifest(tempFile, writtenSuite, scanned.tests);
                     uploadFile = tempFile;
                 }
-                String response = ciClient.upload(new CiUploadClient.Request(uploadFile,
+                String response = ciClient.upload(call, new CiUploadClient.Request(uploadFile,
                         TestIngestFormat.MANIFEST_NDJSON.name(), Objects.requireNonNull(projectId), milestone,
                         milestoneId, null, null, true, oidc, oidcTokenFile, url, Objects.requireNonNull(operationKey)));
-                output.info(response);
+                call.output().info(response);
             } catch (IOException io) {
                 // only the private temporary folder throws here: a manifest written to --out reports its own failure
                 throw new FailureException(ErrorCode.TESTS_OUT_FAILED, io, "temp", io.getClass().getSimpleName());
@@ -220,7 +202,7 @@ public class TestsScanCommand implements Command {
         }
 
         writeManifest(Objects.requireNonNull(target), writtenSuite, scanned.tests);
-        output.info(json.writeValueAsString(scanned.toSummary(writtenSuite, target)));
+        call.output().info(json.writeValueAsString(scanned.toSummary(writtenSuite, target)));
     }
 
     /** The name that {@code option} gives a suite or a variant, or null when it is not given. */
@@ -232,24 +214,24 @@ public class TestsScanCommand implements Command {
         return name;
     }
 
-    private ScanOutcome scan(SourceFiles.Found found, Path projectRoot, @Nullable String framework) {
+    private ScanOutcome scan(CommandCall call, SourceFiles.Found found, Path projectRoot, @Nullable String framework) {
         List<JavaSourceFile> javaFiles = new ArrayList<>();
         Map<SourceScanLanguage, List<Path>> delegated = new EnumMap<>(SourceScanLanguage.class);
         for (SourceFiles.SourceFile file : found.files()) {
             if (file.language() == SourceScanLanguage.JAVA) {
-                javaFiles.add(JavaSourceFile.parse(sources.text(file.path()), SourceFiles.relativize(file.path(), projectRoot)));
+                javaFiles.add(JavaSourceFile.parse(sources.text(call, file.path()), SourceFiles.relativize(file.path(), projectRoot)));
             } else {
                 // JS/TS and Python are read by the parsers of their own languages (LanguageDiscovery).
                 delegated.computeIfAbsent(file.language(), ignored -> new ArrayList<>()).add(file.path());
             }
         }
-        return collect(javaFiles, delegated, projectRoot, framework,
+        return collect(call, javaFiles, delegated, projectRoot, framework,
                 new ScanCounts(found.files().size() + found.tooLarge(), found.tooLarge()));
     }
 
     /** Puts the tests of all languages together, so that a number on two tests is found whatever they are written in. */
-    private ScanOutcome collect(List<JavaSourceFile> javaFiles, Map<SourceScanLanguage, List<Path>> delegated, Path projectRoot,
-            @Nullable String framework, ScanCounts counts) {
+    private ScanOutcome collect(CommandCall call, List<JavaSourceFile> javaFiles, Map<SourceScanLanguage, List<Path>> delegated,
+            Path projectRoot, @Nullable String framework, ScanCounts counts) {
         TestCollection collection = new TestCollection(maxCases);
         List<String> refusals = new ArrayList<>();
         Map<SourceScanLanguage, Integer> byLanguage = new EnumMap<>(SourceScanLanguage.class);
@@ -259,7 +241,8 @@ public class TestsScanCommand implements Command {
             int known = collection.tests().size();
             byLanguage.put(SourceScanLanguage.JAVA, known);
             for (Map.Entry<SourceScanLanguage, List<Path>> group : delegated.entrySet()) {
-                LanguageDiscovery.Discovery found = discovery.discover(group.getKey(), group.getValue(), projectRoot, framework);
+                LanguageDiscovery.Discovery found = discovery.discover(group.getKey(), group.getValue(), projectRoot, framework,
+                        call.variables());
                 if (found.refusal() != null) {
                     refusals.add(found.refusal());
                 }
@@ -272,7 +255,7 @@ public class TestsScanCommand implements Command {
             }
         } catch (IllegalStateException tooMany) {
             throw new FailureException(ClientErrorCode.TESTS_FILE_INVALID, tooMany, projectRoot.toString(),
-                    messages.get(TestsConvertCommand.problemKey(IngestProblem.TOO_MANY_CASES)), "0");
+                    call.messages().get(TestsConvertCommand.problemKey(IngestProblem.TOO_MANY_CASES)), "0");
         }
         refusals.addAll(0, collection.problems(true).stream().map(problem -> "- " + problem).toList());
         if (!refusals.isEmpty()) {
@@ -288,8 +271,8 @@ public class TestsScanCommand implements Command {
         return new ScanOutcome(counts, collection.tests(), byLanguage, displayNames);
     }
 
-    static Path checkedOidcTokenFile(String raw) {
-        Path p = CliPaths.given(raw, ErrorCode.INVALID_OPTION_VALUE);
+    static Path checkedOidcTokenFile(CommandCall call, String raw) {
+        Path p = call.path(raw, ErrorCode.INVALID_OPTION_VALUE);
         Path parent = p.getParent();
         if (parent != null) {
             NewTarget.refuseLinks(parent, raw, ErrorCode.INVALID_OPTION_VALUE, false);

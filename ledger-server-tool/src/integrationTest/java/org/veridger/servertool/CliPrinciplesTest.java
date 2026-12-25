@@ -4,13 +4,11 @@ package org.veridger.servertool;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.Path;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Import;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -19,11 +17,11 @@ import org.veridger.commandline.CliClockConfiguration;
 import org.veridger.commandline.CliException;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
+import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.database.LedgerDatabaseConfiguration;
 import org.veridger.servertool.support.CliExtension;
-import org.veridger.servertool.support.CliExtension.Cli;
 
 /**
  * CLI-PRN-09 and CLI-PRN-10: the clock of the tool and the cause of an option that is no number.
@@ -31,9 +29,6 @@ import org.veridger.servertool.support.CliExtension.Cli;
 @VeridgerKind("INT")
 @ExtendWith(CliExtension.class)
 class CliPrinciplesTest {
-
-    @TempDir
-    Path tmp;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8951")
     @Test
@@ -51,8 +46,8 @@ class CliPrinciplesTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8952")
     @Test
     @DisplayName("CLI-PRN-10 code-set --sort=abc is INVALID_OPTION_VALUE (exit 2), the number format failure is the cause of the refusal, and the value is in no argument of it")
-    void aSortThatIsNoNumberKeepsItsCause(Cli cli) {
-        Outcome result = cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), "code-set", "ISSUE_CATEGORY", "BUG",
+    void aSortThatIsNoNumberKeepsItsCause(OpenCli program) {
+        Outcome result = program.run(new RecordingOutput(), "code-set", "ISSUE_CATEGORY", "BUG",
                 "ko-name", "--sort=abc-4711");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());

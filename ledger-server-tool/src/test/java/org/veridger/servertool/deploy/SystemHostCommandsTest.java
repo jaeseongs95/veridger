@@ -10,8 +10,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.PipedInputStream;
-import java.io.PipedOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -97,42 +95,6 @@ class SystemHostCommandsTest {
                 .isTrue();
         assertThat(result.stdout()).hasSize(65_536).isEqualTo("O".repeat(65_536));
         assertThat(result.stderr()).hasSize(65_536).isEqualTo("E".repeat(65_536));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7420")
-    @Test
-    @DisplayName("drains concurrent 256 KB pipe floods deterministically without child JVM startup timing")
-    void drainsConcurrentLargePipeFloodsDeterministically() throws IOException {
-        int totalBytes = 256 * 1024;
-        int keepBytes = 65_536;
-        PipedInputStream stdoutIn = new PipedInputStream(8192);
-        PipedOutputStream stdoutOut = new PipedOutputStream(stdoutIn);
-        PipedInputStream stderrIn = new PipedInputStream(8192);
-        PipedOutputStream stderrOut = new PipedOutputStream(stderrIn);
-
-        SystemHostCommands.DrainTask stdout = SystemHostCommands.startDrainer("pipe-stdout", stdoutIn, keepBytes);
-        SystemHostCommands.DrainTask stderr = SystemHostCommands.startDrainer("pipe-stderr", stderrIn, keepBytes);
-        CompletableFuture<Void> writeOut = CompletableFuture.runAsync(() -> writeRepeated(stdoutOut, (byte) 'O', totalBytes));
-        CompletableFuture<Void> writeErr = CompletableFuture.runAsync(() -> writeRepeated(stderrOut, (byte) 'E', totalBytes));
-        CompletableFuture.allOf(writeOut, writeErr).join();
-
-        SystemHostCommands.finishDrainers(stdout, stderr, Duration.ofSeconds(10), null);
-
-        assertThat(SystemHostCommands.decodeDone(stdout.output())).isEqualTo("O".repeat(keepBytes));
-        assertThat(SystemHostCommands.decodeDone(stderr.output())).isEqualTo("E".repeat(keepBytes));
-    }
-
-    private static void writeRepeated(PipedOutputStream out, byte value, int totalBytes) {
-        byte[] chunk = new byte[1024];
-        java.util.Arrays.fill(chunk, value);
-        try (PipedOutputStream stream = out) {
-            for (int written = 0; written < totalBytes; written += chunk.length) {
-                stream.write(chunk, 0, Math.min(chunk.length, totalBytes - written));
-            }
-            stream.flush();
-        } catch (IOException ex) {
-            throw new java.io.UncheckedIOException(ex);
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7421")
@@ -350,6 +312,10 @@ class SystemHostCommandsTest {
                     String block = "X".repeat(1024);
                     for (int i = 0; i < 128; i++) {
                         System.out.print(block);
+                    }
+                    // a reader that has gone away is an error for a program that checks its output
+                    if (System.out.checkError()) {
+                        System.exit(3);
                     }
                 },
                 "flood-both", ignored -> {

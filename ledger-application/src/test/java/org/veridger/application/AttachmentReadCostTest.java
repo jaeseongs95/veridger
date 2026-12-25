@@ -5,6 +5,7 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -79,12 +80,32 @@ class AttachmentReadCostTest {
         AttachmentStore.Page page = store.read(written.key(), written.keyId(), SEGMENT - 5, 10);
         assertThat(page.data()).isEqualTo(Arrays.copyOfRange(written.plain(), SEGMENT - 5, SEGMENT + 5));
 
+        cutTail();
+
+        assertThatThrownBy(() -> store.read(written.key(), written.keyId(), 0, 10)).isInstanceOfSatisfying(
+                InfrastructureException.class, failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7888")
+    @Test
+    @DisplayName("a stream of the whole file gives its bytes and reads the file once, and a cut-off tail is found")
+    void aStreamReadsTheFileOnce() throws IOException {
+        counting.reset();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        assertThat(store.stream(written.key(), written.keyId(), out)).isEqualTo((long) SEGMENTS * SEGMENT);
+        assertThat(out.toByteArray()).isEqualTo(written.plain());
+        assertThat(counting.bytesRead()).as("every byte of the file is read once").isEqualTo(fileSize);
+
+        cutTail();
+        assertThatThrownBy(() -> store.stream(written.key(), written.keyId(), new ByteArrayOutputStream())).isInstanceOfSatisfying(
+                InfrastructureException.class, failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
+    }
+
+    private void cutTail() throws IOException {
         Path file = fixture.fileOf(written.key());
         byte[] all = Files.readAllBytes(file);
         assertThat(file.toFile().setWritable(true)).isTrue();
         Files.write(file, Arrays.copyOf(all, all.length - 3));
-
-        assertThatThrownBy(() -> store.read(written.key(), written.keyId(), 0, 10)).isInstanceOfSatisfying(
-                InfrastructureException.class, failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
     }
 }

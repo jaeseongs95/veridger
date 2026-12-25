@@ -124,7 +124,7 @@ public final class SecurityFailures implements AuthenticationEntryPoint, Authent
             problem = new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of());
         } else {
             // somebody is signed in (an anonymous request goes to the entry point), but with an authority that does not
-            // reach this path: the enrolment session of a one-time code, or a bearer of the read-only endpoints
+            // reach this path: the enrolment session of a one-time code, or a bearer token that only reads the JSON endpoints
             problem = new ErrorResponseException(HttpStatus.FORBIDDEN,
                     problems.problem(HttpStatus.FORBIDDEN, AdminProblems.FORBIDDEN, locales.resolveLocale(request)),
                     failure);

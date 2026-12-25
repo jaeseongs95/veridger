@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.security;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.NullMarked;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
@@ -44,7 +45,7 @@ public final class RequestSizeFilter extends BoundedBodyFilter {
     }
 
     @Override
-    protected long limit() {
+    protected long limit(HttpServletRequest request) {
         long maxBytes = maxBytes();
         if (maxBytes < DEFAULT_MAX_BYTES) {
             return maxBytes;

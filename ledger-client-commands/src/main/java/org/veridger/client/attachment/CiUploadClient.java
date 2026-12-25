@@ -7,7 +7,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
@@ -23,6 +22,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.PlainFile;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.UsageException;
@@ -91,7 +91,6 @@ public class CiUploadClient {
     private final TransferHttp transfer;
     /** Writes the JSON bodies of the requests; the answers are read by {@code transfer} */
     private final JsonMapper json;
-    private final Environment environment;
 
     /**
      * The value of {@code --operation-key}: the key the caller chose for one logical run (for example the id of the CI job),
@@ -118,7 +117,7 @@ public class CiUploadClient {
      * Stages {@code request.file()}, streams chunks if the server requires them, and publishes results (or syncs the
      * test manifest when {@code request.sync()} is {@code true}). Returns the server's final JSON response body.
      */
-    public String upload(Request request) {
+    public String upload(CommandCall call, Request request) {
         // Validate URL transport policy (https or loopback http only, no userinfo/query/fragment) BEFORE reading any secret
         URI base = validateUrl(request.urlOption());
         PreparedFile.Measure local = PreparedFile.measure(request.file());
@@ -127,21 +126,19 @@ public class CiUploadClient {
         String stageKey = run.derive(0).value();
         String publishKey = run.derive(1).value();
 
-        try (HttpClient client = TransferHttp.client()) {
-            String bearer = resolveBearer(client, base, request);
-            Staged staged = stageFile(client, base, bearer, request, local, stageKey);
-            if ("STAGED".equals(staged.state()) && staged.uploadTicket() != null && !staged.uploadTicket().isBlank()) {
-                TestUploadClient.Staging staging = new TestUploadClient.Staging(
-                        staged.ingestId(), staged.size(), staged.sha256(), staged.uploadTicket(), staged.transferUrl());
-                chunkUploader.send(request.file(), staging, request.urlOption());
-            }
-            return finalizeIngest(client, base, bearer, request, staged.ingestId(), publishKey);
+        String bearer = resolveBearer(call.settings(), base, request);
+        Staged staged = stageFile(base, bearer, request, local, stageKey);
+        if ("STAGED".equals(staged.state()) && staged.uploadTicket() != null && !staged.uploadTicket().isBlank()) {
+            TestUploadClient.Staging staging = new TestUploadClient.Staging(
+                    staged.ingestId(), staged.size(), staged.sha256(), staged.uploadTicket(), staged.transferUrl());
+            chunkUploader.send(request.file(), staging, request.urlOption());
         }
+        return finalizeIngest(base, bearer, request, staged.ingestId(), publishKey);
     }
 
-    private String resolveBearer(HttpClient client, URI base, Request request) {
+    private String resolveBearer(Environment settings, URI base, Request request) {
         if (!request.oidc()) {
-            String token = firstNonBlank(environment.getProperty(CI_TOKEN_ENV), environment.getProperty(CI_TOKEN_PROP));
+            String token = firstNonBlank(settings.getProperty(CI_TOKEN_ENV), settings.getProperty(CI_TOKEN_PROP));
             if (token == null) {
                 throw new FailureException(ClientErrorCode.CI_TOKEN_MISSING, CI_TOKEN_ENV);
             }
@@ -149,7 +146,7 @@ public class CiUploadClient {
         }
         String oidcJwt = request.oidcTokenFile() != null
                 ? readTokenFile(request.oidcTokenFile())
-                : firstNonBlank(environment.getProperty(OIDC_TOKEN_ENV), environment.getProperty(OIDC_TOKEN_PROP));
+                : firstNonBlank(settings.getProperty(OIDC_TOKEN_ENV), settings.getProperty(OIDC_TOKEN_PROP));
         if (oidcJwt == null) {
             throw new FailureException(ClientErrorCode.CI_TOKEN_MISSING, OIDC_TOKEN_ENV);
         }
@@ -163,14 +160,14 @@ public class CiUploadClient {
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
                 .build();
-        ExchangeAnswer answer = transfer.answer(base, transfer.send(client, httpReq, base), ExchangeAnswer.class);
+        ExchangeAnswer answer = transfer.answer(base, transfer.send(httpReq, base), ExchangeAnswer.class);
         if (answer.accessToken() == null || answer.accessToken().isBlank()) {
             throw TransferHttp.failed(base, "MissingAccessToken");
         }
         return answer.accessToken().strip();
     }
 
-    private Staged stageFile(HttpClient client, URI base, String bearer, Request request,
+    private Staged stageFile(URI base, String bearer, Request request,
             PreparedFile.Measure local, String operationKey) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("project_id", request.projectId());
@@ -190,7 +187,7 @@ public class CiUploadClient {
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body), StandardCharsets.UTF_8))
                 .build();
-        IngestAnswer staged = transfer.answer(base, transfer.send(client, httpReq, base), IngestAnswer.class);
+        IngestAnswer staged = transfer.answer(base, transfer.send(httpReq, base), IngestAnswer.class);
         String ingestId = staged.ingestId();
         if (ingestId == null || ingestId.isBlank()) {
             throw TransferHttp.failed(base, "MissingIngestId");
@@ -199,7 +196,7 @@ public class CiUploadClient {
                 staged.uploadTicket(), staged.transferUrl());
     }
 
-    private String finalizeIngest(HttpClient client, URI base, String bearer, Request request, String ingestId,
+    private String finalizeIngest(URI base, String bearer, Request request, String ingestId,
             String operationKey) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("project_id", request.projectId());
@@ -219,7 +216,7 @@ public class CiUploadClient {
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body), StandardCharsets.UTF_8))
                 .build();
-        return transfer.text(base, transfer.send(client, httpReq, base));
+        return transfer.text(base, transfer.send(httpReq, base));
     }
 
     private @Nullable String readTokenFile(Path file) {

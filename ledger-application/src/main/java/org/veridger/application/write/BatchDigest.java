@@ -49,7 +49,8 @@ final class BatchDigest {
                     .text("location", d.location()).text("summary", d.summary()).text("check_ref", d.checkRef())
                     .text("check_result", d.checkResult()).text("checked_at", d.checkedAt())
                     .text("mark_done", text(d.markDone())).text("attachment_id", d.attachmentId())
-                    .text("tests_waived_reason", d.testsWaivedReason());
+                    .text("tests_waived_reason", d.testsWaivedReason())
+                    .text("expected_version", text(d.expectedVersion()));
             case BatchOpInput.RecordCase c -> CanonicalPayload.Fields.empty().text("op", "record_case")
                     .text("issue_id", c.issueId()).text("observation", c.observation()).text("reason", c.reason())
                     .text("evidence", c.evidence()).text("source_quote", c.sourceQuote())
@@ -104,7 +105,7 @@ final class BatchDigest {
                 .text("name", input.name()).text("reason", input.reason()).text("create", text(input.create()))
                 .text("milestone_id", input.milestoneId()).text("description", input.description())
                 .text("move_before_id", input.moveBeforeId()).text("move_after_id", input.moveAfterId())
-                .text("move_to", input.moveTo())
+                .text("move_to", input.moveTo()).text("expected_version", text(input.expectedVersion()))
                 .with("link_items", milestoneItems(input.linkItems())).with("unlink_items", milestoneItems(input.unlinkItems()));
     }
 

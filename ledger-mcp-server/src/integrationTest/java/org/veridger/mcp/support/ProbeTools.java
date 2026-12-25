@@ -10,7 +10,7 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
- * Tool adapters of the tests, wired as Spring {@link ToolAdapter} beans in {@code RuntimeToolTest}. They are real
+ * Tool adapters of the tests, wired as Spring {@link ToolAdapter} beans in {@link CatalogServer}. They are real
  * adapters (the same kind of class as the tools of the server), not stand-ins: one that works and two that fail in the
  * way an unexpected runtime exception or the database fails, with texts that must never reach a model.
  */

@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -30,9 +32,15 @@ import org.veridger.files.FileLocks;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class ResidentLauncher {
 
-    /** The options of the JVM of the resident program (see the measurements in the release notes of the change). */
-    static final List<String> JVM_OPTIONS = List.of("-XX:+UseSerialGC", "-Xmx512m", "-XX:TieredStopAtLevel=1",
-            "-XX:-UsePerfData", "-Xlog:disable", "-XX:+ExitOnOutOfMemoryError");
+    /**
+     * The options of the JVM of the resident program (see the measurements in the release notes of the change). The largest heap is
+     * the default of the JVM, a quarter of the memory of the PC: the commands of ledger-cli read results and sources that need it.
+     */
+    static final List<String> JVM_OPTIONS = List.of("-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData",
+            "-Xlog:disable", "-XX:+ExitOnOutOfMemoryError", "-Dspring.aot.enabled=true");
+
+    /** The environment variables of the tokens that a command takes from its caller; they come with the command. */
+    static final Set<String> TOKENS_OF_A_COMMAND = Set.of("VERIDGER_CI_TOKEN", "VERIDGER_OIDC_TOKEN", "LEDGER_MCP_TOKEN");
 
     /** How often a wait looks again at what it waits for. */
     static final long POLL_MILLIS = 20;
@@ -86,6 +94,18 @@ public final class ResidentLauncher {
      * @param deadlineMillis how long to wait for the start, from now
      */
     public ResidentAddress ensureRunning(long deadlineMillis) throws ResidentException {
+        return ensureRunning(deadlineMillis, true);
+    }
+
+    /**
+     * {@link #ensureRunning(long)} for a command of a person, beside a program of another build that goes on running from its copy,
+     * so the copies of the other builds stay.
+     */
+    ResidentAddress ensureRunningBesideAnother() throws ResidentException {
+        return ensureRunning(HookClient.START_COMMAND_DEADLINE_MILLIS, false);
+    }
+
+    private ResidentAddress ensureRunning(long deadlineMillis, boolean alone) throws ResidentException {
         Deadline end = Deadline.after(deadlineMillis, ticker);
         try {
             OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
@@ -105,7 +125,7 @@ public final class ResidentLauncher {
                         + "ready in time; it goes on starting: " + retryHint(state.logFile()), stillStarting);
             }
             try (lock) {
-                return startUnderLock(files, end);
+                return startUnderLock(files, end, alone);
             }
         } catch (IOException failure) {
             throw new ResidentException("the resident hook program cannot be started: " + failure.getMessage(), failure);
@@ -144,6 +164,21 @@ public final class ResidentLauncher {
         return GoneWait.GONE;
     }
 
+    /**
+     * Waits until a program that did not take a call is gone. One that is still alive after the whole wait is not ending, it is
+     * broken (a program that ends leaves within seconds), so it is ended.
+     *
+     * @return false when the limit ended the wait: the program may still be ending, and nothing is ended for want of time
+     */
+    boolean awaitEndOf(ResidentAddress refused, Deadline limit) throws ResidentException {
+        GoneWait gone = awaitGone(refused, limit);
+        if (gone == GoneWait.WAITED_IN_FULL) {
+            processes.destroy(refused);
+            awaitGone(refused, limit);
+        }
+        return gone != GoneWait.OUT_OF_TIME;
+    }
+
     /** The log file of the program of this key folder, which the messages of a failed start name. */
     Path logFile() {
         return state.logFile();
@@ -157,7 +192,7 @@ public final class ResidentLauncher {
         return "try the call again in a few seconds (the log of the resident hook program is " + logFile + ")";
     }
 
-    private ResidentAddress startUnderLock(OwnerOnlyFiles files, Deadline end) throws IOException, ResidentException {
+    private ResidentAddress startUnderLock(OwnerOnlyFiles files, Deadline end, boolean alone) throws IOException, ResidentException {
         ResidentFinder.Lookup found = finder.find(jar.build());
         if (found instanceof ResidentFinder.Lookup.Usable(ResidentAddress usable)) {
             return usable;
@@ -167,7 +202,9 @@ public final class ResidentLauncher {
         }
         ResidentRuntime runtime = new ResidentRuntime(environment.home(), files, ticker);
         Path copy = runtime.install(jar);
-        runtime.pruneOtherBuilds(jar.build());
+        if (alone) {
+            runtime.pruneOtherBuilds(jar.build());
+        }
         files.createIfMissing(state.logFile());
         try (StartedResident started = spawn(copy)) {
             while (!end.passed()) {
@@ -238,7 +275,8 @@ public final class ResidentLauncher {
             return spawnDirect(detached(command));
         }
         if (WindowsIsolatedProcess.isSupported()) {
-            return WindowsIsolatedProcess.spawn(command, environment.temporary(), state.logFile());
+            return WindowsIsolatedProcess.spawn(command, withoutTokensOfACommand(new ProcessBuilder()).environment(),
+                    environment.temporary(), state.logFile());
         }
         return spawnDirect(command);
     }
@@ -252,8 +290,18 @@ public final class ResidentLauncher {
         return shell.isAbsolute() && Files.isExecutable(shell);
     }
 
+    /**
+     * The tokens that a pipeline gives a command in its environment are for that one command. The program outlives the command, and
+     * another process of the account could read them in its environment.
+     */
+    private static ProcessBuilder withoutTokensOfACommand(ProcessBuilder builder) {
+        // Windows does not regard the case of a name
+        builder.environment().keySet().removeIf(name -> TOKENS_OF_A_COMMAND.contains(name.toUpperCase(Locale.ROOT)));
+        return builder;
+    }
+
     private StartedResident spawnDirect(List<String> command) throws IOException {
-        ProcessBuilder builder = new ProcessBuilder(command).directory(environment.temporary().toFile())
+        ProcessBuilder builder = withoutTokensOfACommand(new ProcessBuilder(command)).directory(environment.temporary().toFile())
                 .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(state.logFile().toFile()));
         Process process = builder.start();
         // no input: the program reads nothing from the client, and an open pipe would tie it to this process

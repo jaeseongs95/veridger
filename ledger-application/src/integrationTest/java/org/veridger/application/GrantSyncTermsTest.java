@@ -61,7 +61,7 @@ class GrantSyncTermsTest {
     @DisplayName("a new expiry alone is stored for every permission that stays: later, earlier, removed and set")
     void theExpiryAloneIsStored(String before, String after, Scenario s) {
         String author = "claude:terms-" + Scenario.uuid();
-        grant(s, author, SCOPES, before, "kept note");
+        grant(s, author, SCOPES, before.isEmpty() ? null : before, "kept note");
 
         GrantService.SyncResult result = sync(s, author, SCOPES, after, "kept note");
 

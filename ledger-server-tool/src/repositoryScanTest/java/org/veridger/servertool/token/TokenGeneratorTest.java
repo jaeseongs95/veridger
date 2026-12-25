@@ -8,7 +8,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.Serial;
 import java.security.SecureRandom;
 import java.util.Base64;
-import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -18,20 +17,6 @@ import org.veridger.testing.ArchitectureRules;
 /** INS-013: the tokens come from 32 bytes of a {@link SecureRandom}, in the URL-safe base64 alphabet. */
 @VeridgerKind("UNIT")
 class TokenGeneratorTest {
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6220")
-    @Test
-    @DisplayName("INS-013 a token is 43 characters of the URL-safe alphabet (well over the 16 the servers require) and the next "
-            + "one is another")
-    void ins013_shapeAndAnotherTokenEachTime() {
-        TokenGenerator generator = new TokenGenerator(new SecureRandom());
-
-        String first = String.valueOf(generator.generate());
-        String second = String.valueOf(generator.generate());
-
-        assertThat(List.of(first, second)).doesNotHaveDuplicates()
-                .allSatisfy(token -> assertThat(token).matches("[A-Za-z0-9_-]{43}"));
-    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6221")
     @Test

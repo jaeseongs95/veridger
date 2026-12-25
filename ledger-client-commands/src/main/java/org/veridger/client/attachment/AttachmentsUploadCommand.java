@@ -2,26 +2,22 @@
 
 package org.veridger.client.attachment;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.CliPaths;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
 import org.veridger.files.PathGuards;
@@ -38,14 +34,12 @@ public class AttachmentsUploadCommand implements Command {
     private static final String STAGING = "staging";
     private static final String URL = "url";
 
-    private static final Pattern ID = Pattern.compile("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     /** The most a file list may hold, and the data of {@code artifact_begin} with one ticket for each file. */
     private static final int MAX_LIST_BYTES = 4 * 1024 * 1024;
     private static final int MAX_STAGING_BYTES = 4 * 1024 * 1024;
 
     private final UploadClient uploads;
     private final JsonMapper json;
-    private final CliOutput output;
 
     @Override
     public ClientCommand name() {
@@ -58,34 +52,35 @@ public class AttachmentsUploadCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         String mode = CliOptions.onlyOperand(operands);
         if ("plan".equals(mode)) {
-            plan(arguments);
+            plan(arguments, call);
         } else if ("send".equals(mode)) {
-            send(arguments);
+            send(arguments, call);
         } else {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
     }
 
-    private void plan(ApplicationArguments args) {
+    private void plan(ApplicationArguments args, CommandCall call) {
         rejectOptions(args, STAGING, URL);
         String operationKey = CiUploadClient.operationKey(CliOptions.required(args, OPERATION_KEY));
-        List<PreparedFile> files = filePaths(args).stream().map(file -> PreparedFile.of(file, null)).toList();
-        output.info(json.writeValueAsString(new Plan(operationKey, files)));
+        List<PreparedFile> files = filePaths(args, call).stream().map(file -> PreparedFile.of(file, null)).toList();
+        call.output().info(json.writeValueAsString(new Plan(operationKey, files)));
     }
 
-    private void send(ApplicationArguments args) {
+    private void send(ApplicationArguments args, CommandCall call) {
         rejectOptions(args, OPERATION_KEY);
-        List<Path> paths = filePaths(args);
-        Staging staging = readStaging(AttachmentsPrepareCommand.parsePath(CliOptions.required(args, STAGING)), paths.size());
+        List<Path> paths = filePaths(args, call);
+        String raw = CliOptions.required(args, STAGING);
+        Staging staging = readStaging(AttachmentsPrepareCommand.parsePath(call, raw), CommandCall.shown(raw), paths.size());
         BundleSent result = uploads.sendBundle(paths, staging, CliOptions.valueOrNull(args, URL));
-        output.info(json.writeValueAsString(result));
+        call.output().info(json.writeValueAsString(result));
     }
 
-    private static List<Path> filePaths(ApplicationArguments args) {
-        Path list = AttachmentsPrepareCommand.parsePath(CliOptions.required(args, FILE_LIST)).toAbsolutePath();
+    private static List<Path> filePaths(ApplicationArguments args, CommandCall call) {
+        Path list = AttachmentsPrepareCommand.parsePath(call, CliOptions.required(args, FILE_LIST));
         String raw;
         try {
             raw = CliPaths.readText(list, MAX_LIST_BYTES);
@@ -96,7 +91,7 @@ public class AttachmentsUploadCommand implements Command {
                 .map(line -> listed(list, line))
                 .toList();
         if (paths.isEmpty()) {
-            throw invalid(list, "no files listed");
+            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, list.toString(), "no files listed");
         }
         return paths;
     }
@@ -104,44 +99,22 @@ public class AttachmentsUploadCommand implements Command {
     /** The file that one line of {@code list} names, relative to the folder of the list. */
     private static Path listed(Path list, String line) {
         try {
-            return PathGuards.userPath(list.resolveSibling(PathGuards.requireSafeText(line)).toString());
+            return PathGuards.userPath(Objects.requireNonNull(list.getParent()), line);
         } catch (InvalidPathException refused) {
             throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, refused, line, refused.getReason());
         }
     }
 
-    private Staging readStaging(Path file, int expected) {
-        RawStaging staging;
+    private Staging readStaging(Path file, String shown, int expected) {
         try {
-            // the JSON text null is read as no object at all
-            staging = json.readerFor(RawStaging.class).readValue(CliPaths.readText(file, MAX_STAGING_BYTES));
+            return Staging.read(json, CliPaths.readText(file, MAX_STAGING_BYTES), expected);
         } catch (IOException | JacksonException failure) {
-            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, failure, file.toString(),
+            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, failure, shown,
                     "expected the artifact_begin data object");
+        } catch (IllegalArgumentException another) {
+            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, another, shown,
+                    String.valueOf(another.getMessage()));
         }
-        if (staging == null || invalidId(staging.attachmentId()) || staging.files() == null
-                || staging.files().size() != expected) {
-            throw invalid(file, "staged attachment does not match the file list");
-        }
-        Set<String> ids = new HashSet<>();
-        List<StagedFile> validated = new ArrayList<>(expected);
-        for (int index = 0; index < expected; index++) {
-            RawStagedFile entry = staging.files().get(index);
-            if (entry == null || entry.seq() == null || entry.seq() != index || invalidId(entry.uploadId())
-                    || TransferHttp.invalidTicket(entry.uploadTicket()) || !ids.add(entry.uploadId())) {
-                throw invalid(file, "staging entries must have unique upload IDs in file sequence order");
-            }
-            validated.add(new StagedFile(entry.seq(), entry.uploadId(), entry.uploadTicket()));
-        }
-        return new Staging(staging.attachmentId(), List.copyOf(validated), staging.transferUrl());
-    }
-
-    private static boolean invalidId(@Nullable String id) {
-        return id == null || !ID.matcher(id).matches();
-    }
-
-    private static UsageException invalid(Path path, String reason) {
-        return new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, path.toString(), reason);
     }
 
     private static UsageException unreadableFileList(Path path, Throwable cause) {
@@ -158,23 +131,6 @@ public class AttachmentsUploadCommand implements Command {
     }
 
     private record Plan(String operationKey, List<PreparedFile> files) {
-    }
-
-    /** The data object of {@code artifact_begin}; {@code transferUrl} is the address the server gave for the transfer, or null. */
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    private record RawStaging(@Nullable String attachmentId, @Nullable List<@Nullable RawStagedFile> files,
-            @Nullable String transferUrl) {
-    }
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    private record RawStagedFile(@Nullable Integer seq, @Nullable String uploadId, @Nullable String uploadTicket) {
-    }
-
-    /** The data object of {@code artifact_begin}; {@code transferUrl} is the address the server gave for the transfer, or null. */
-    record Staging(String attachmentId, List<StagedFile> files, @Nullable String transferUrl) {
-    }
-
-    record StagedFile(int seq, String uploadId, String uploadTicket) {
     }
 
     record BundleSent(String attachmentId, List<FileSent> files) {

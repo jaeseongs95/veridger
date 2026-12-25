@@ -24,6 +24,7 @@ import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.CliPaths;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.CommandName;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
@@ -98,9 +99,14 @@ public final class HostUpdateCommand implements Command {
     private final HostAccounts accounts;
     private final HostDatabaseUpdate.PosixFileWriter posix;
 
-    @Autowired
+    /** The command that {@code main} runs without the application context, which has no bean to give. */
     public HostUpdateCommand(CliOutput output) {
-        this(output, StandardInput::ofProcess, new SystemHostAccounts(), HostDatabaseUpdate::writePinned);
+        this(output, new SystemHostAccounts());
+    }
+
+    @Autowired
+    HostUpdateCommand(CliOutput output, HostAccounts accounts) {
+        this(output, StandardInput::ofProcess, accounts, HostDatabaseUpdate::writePinned);
     }
 
     @Override
@@ -116,7 +122,7 @@ public final class HostUpdateCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }

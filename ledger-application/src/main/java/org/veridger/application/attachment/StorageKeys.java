@@ -5,6 +5,7 @@ package org.veridger.application.attachment;
 import java.security.SecureRandom;
 import java.util.HexFormat;
 import lombok.RequiredArgsConstructor;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.domain.value.StorageKey;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -17,7 +18,7 @@ public class StorageKeys {
 
     private static final int BYTES = 16;
 
-    @Qualifier(AttachmentConfiguration.RANDOM)
+    @Qualifier(LedgerIdConfiguration.RANDOM)
     private final SecureRandom random;
 
     /** A new storage key; nothing of the file is in it. */

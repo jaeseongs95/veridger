@@ -4,18 +4,14 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.database.jdbc.LedgerJdbcConfiguration;
+import org.veridger.database.support.LedgerDataJdbcTest;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.database.schema.LedgerSchemaConfiguration;
-import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.model.SessionGrant;
@@ -28,59 +24,21 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectId;
-import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Import;
-import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.ContextConfiguration;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * REPO-061 (F10), as a {@code @DataJdbcTest} slice (principle 7.2: a Spring Data JDBC repository is tested with the Data
- * JDBC slice on the PostgreSQL of the test PC): the three records whose column names are not the names of their components
- * ({@code at} is stored in {@code occurred_at}, {@code scope} in {@code grant_scope}, because AT and SCOPE are reserved
- * words of SQL:2003) are written and read through their repositories, and the text of the columns is what the schema files
- * say. The schema (one of its own, {@code ledger.schema.name}) is built by the real {@code db/V*.sql} files when the
- * context starts.
+ * REPO-061 (F10): the three records whose column names are not the names of their components ({@code at} is stored in
+ * {@code occurred_at}, {@code scope} in {@code grant_scope}, because AT and SCOPE are reserved words of SQL:2003) are written and
+ * read through their repositories, and the text of the columns is what the schema files say.
  */
-// The DataSource is the one of the test database support (the shared pool, every connection in the schema of this context), so
-// Boot's own replacement of the database is switched off (Replace.NONE).
 @VeridgerKind("INT")
-@DataJdbcTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = ReservedWordColumnsDataJdbcTest.Slice.class, initializers = ClonedDatabaseInitializer.class)
+@LedgerDataJdbcTest
 class ReservedWordColumnsDataJdbcTest {
 
     private static final Instant WHEN = Instant.parse("2026-11-05T10:00:00.123456Z");
-
-    /** The slice: the ledger's Spring Data JDBC configuration, the schema services, and the clock and client they need. */
-    @Configuration(proxyBeanMethods = false)
-    @Import({LedgerJdbcConfiguration.class, LedgerSchemaConfiguration.class, ClonedDataSourceConfiguration.class})
-    static class Slice {
-
-        @Bean
-        Clock clock() {
-            return Clock.systemUTC();
-        }
-
-        @Bean
-        JdbcClient jdbcClient(DataSource dataSource) {
-            return JdbcClient.create(dataSource);
-        }
-
-        /** Builds the schema once, when the context starts (DDL is not part of the rolled back test transaction). */
-        @Bean
-        SmartInitializingSingleton schemaIsMigrated(SchemaMigrator migrator) {
-            return migrator::migrate;
-        }
-    }
 
     @Autowired
     private JdbcClient jdbc;

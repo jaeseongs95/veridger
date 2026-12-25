@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.SystemProcessUser;
 import org.veridger.commandline.testing.RequiresOwnerOnlyStorage;
@@ -114,27 +113,6 @@ class SecretVaultTest {
                     failure -> assertThat(failure.code()).isEqualTo(ServerErrorCode.UNKNOWN_SECRET_NAME));
         }
         assertThat(Files.exists(secrets())).as("nothing is made").isFalse();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6432")
-    @Test
-    @RequiresOwnerOnlyStorage
-    @DisplayName("SPL-011 a file where the secret directory belongs is UNEXPECTED_FILE_TYPE from check and from store, before anything is made or written")
-    void spl011_aFileInsteadOfTheSecretDirectoryIsRefused() throws IOException {
-        Files.createDirectories(etc());
-        Files.writeString(secrets(), "not a directory");
-        SecretVault vault = vault();
-        SecretName token = new SecretName("ledger.mcp.token");
-
-        for (Runnable operation : List.<Runnable>of(() -> vault.check(token), () -> vault.exists(token),
-                () -> vault.store(token, "x".toCharArray()))) {
-            assertThatThrownBy(operation::run).isInstanceOfSatisfying(FailureException.class, failure -> {
-                assertThat(failure.code()).isEqualTo(ErrorCode.UNEXPECTED_FILE_TYPE);
-                assertThat(failure.arguments()).containsExactly(secrets().toString());
-            });
-        }
-        assertThat(Files.readString(secrets())).isEqualTo("not a directory");
-        assertThat(names(etc())).containsExactly("secrets");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6433")

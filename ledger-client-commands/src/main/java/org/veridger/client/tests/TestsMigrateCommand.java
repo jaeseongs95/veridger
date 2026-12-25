@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -27,11 +29,10 @@ import org.veridger.client.tests.MigrationPlan.Plan;
 import org.veridger.client.tests.MigrationPlan.Report;
 import org.veridger.client.tests.MigrationSource.Edit;
 import org.veridger.client.tests.SourceEdits.ByteEdit;
-import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.CliPaths;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.NewTarget;
@@ -65,6 +66,7 @@ import tools.jackson.databind.json.JsonMapper;
  * interruption goes on where it stopped, and running it once more changes nothing.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestsMigrateCommand implements Command {
 
     private static final int MAX_KINDS_FILE_BYTES = 65_536;
@@ -72,17 +74,8 @@ public class TestsMigrateCommand implements Command {
 
     private final JsonMapper json;
     private final StepFiles files;
-    private final CliOutput output;
     private final LanguageDiscovery languages;
     private final SourceFiles sources;
-
-    TestsMigrateCommand(JsonMapper json, StepFiles files, CliOutput output, CliMessages messages) {
-        this.json = json;
-        this.files = files;
-        this.output = output;
-        this.languages = new LanguageDiscovery(TestsScanCommand.DISCOVERY_TIME);
-        this.sources = new SourceFiles(messages, TestFileSet.MAX_FILES, Files::list);
-    }
 
     @Override
     public ClientCommand name() {
@@ -95,12 +88,12 @@ public class TestsMigrateCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         MigrationStep step = MigrationStep.of(operands, arguments);
         List<String> rest = operands.subList(1, operands.size());
         switch (step) {
-            case PLAN -> plan(rest, arguments);
-            case APPLY -> apply(CliOptions.onlyOperand(rest), SourceFiles.root(arguments));
+            case PLAN -> plan(rest, arguments, call);
+            case APPLY -> apply(call, CliOptions.onlyOperand(rest), SourceFiles.root(call, arguments));
             // the server side has these
             case EXPORT, RENUMBER -> throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
@@ -108,20 +101,20 @@ public class TestsMigrateCommand implements Command {
 
     // --- plan
 
-    private void plan(List<String> operands, ApplicationArguments arguments) {
+    private void plan(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
-        Path root = SourceFiles.root(arguments);
+        Path root = SourceFiles.root(call, arguments);
         String out = CliOptions.required(arguments, MigrationStep.OUT);
-        Path target = NewTarget.checked(out);
-        Path renumberTarget = NewTarget.checked(renumberName(out));
+        Path target = NewTarget.checked(call, out);
+        Path renumberTarget = NewTarget.checked(call, renumberName(out));
         String casesFile = CliOptions.valueOrNull(arguments, MigrationStep.CASES);
-        Cases cases = casesFile == null ? null : files.read(casesFile, Cases.class);
+        Cases cases = casesFile == null ? null : files.read(call, casesFile, Cases.class);
         TestKindRules rules = rules(root, arguments.getOptionValues(MigrationStep.KIND));
-        List<String> jsOptions = jsOptions(CliOptions.valueOrNull(arguments, MigrationStep.JS_SDK));
+        List<String> jsOptions = jsOptions(call, CliOptions.valueOrNull(arguments, MigrationStep.JS_SDK));
 
-        SourceFiles.Found found = sources.find(operands, root, arguments);
+        SourceFiles.Found found = sources.find(call, operands, root, arguments);
         Map<String, String> texts = new HashMap<>();
         List<JavaMigrationReader.Source> javaFiles = new ArrayList<>();
         Map<SourceScanLanguage, List<Path>> scripts = new EnumMap<>(SourceScanLanguage.class);
@@ -130,7 +123,7 @@ public class TestsMigrateCommand implements Command {
                 throw new UsageException(ClientErrorCode.TESTS_MIGRATE_OUTSIDE_ROOT, file.path().toString(), root.toString());
             }
             String path = SourceFiles.relativize(file.path(), root);
-            String text = sources.text(file.path());
+            String text = sources.text(call, file.path());
             texts.put(path, text);
             if (file.language() == SourceScanLanguage.JAVA) {
                 javaFiles.add(new JavaMigrationReader.Source(JavaSourceFile.parse(text, path), text));
@@ -141,7 +134,7 @@ public class TestsMigrateCommand implements Command {
         List<MigrationSource> read = new ArrayList<>(JavaMigrationReader.read(javaFiles));
         Set<String> readByJava = Set.copyOf(read.stream().map(MigrationSource::path).toList());
         scripts.forEach((language, files) -> read.addAll(List.of(json.readValue(languages.readForMigration(language, files, root,
-                language == SourceScanLanguage.JS ? jsOptions : List.of()), MigrationSource[].class))));
+                language == SourceScanLanguage.JS ? jsOptions : List.of(), call.variables()), MigrationSource[].class))));
 
         MigrationPlanner.Decision decision = MigrationPlanner.decide(read, rules, cases);
         List<FileChange> changes = new ArrayList<>();
@@ -152,7 +145,7 @@ public class TestsMigrateCommand implements Command {
             write(renumberTarget, new Renumber(cases.projectId(), decision.renumber()));
         }
         write(target, new Plan(decision.report(), changes));
-        output.info(json.writeValueAsString(Summary.of(found, changes.size(), decision.report(), target,
+        call.output().info(json.writeValueAsString(Summary.of(found, changes.size(), decision.report(), target,
                 renumbers ? renumberTarget : null)));
     }
 
@@ -183,11 +176,11 @@ public class TestsMigrateCommand implements Command {
         return rules;
     }
 
-    private static List<String> jsOptions(@Nullable String sdk) {
+    private static List<String> jsOptions(CommandCall call, @Nullable String sdk) {
         if (sdk == null) {
             return List.of();
         }
-        Path file = CliPaths.input(sdk, ErrorCode.INVALID_OPTION_VALUE);
+        Path file = call.input(sdk, ErrorCode.INVALID_OPTION_VALUE);
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
@@ -214,8 +207,8 @@ public class TestsMigrateCommand implements Command {
 
     // --- apply
 
-    private void apply(String raw, Path root) {
-        Plan plan = files.read(raw, Plan.class);
+    private void apply(CommandCall call, String raw, Path root) {
+        Plan plan = files.read(call, raw, Plan.class);
         List<FileChange> open = new ArrayList<>();
         List<String> refused = new ArrayList<>();
         for (FileChange change : plan.files()) {
@@ -238,7 +231,7 @@ public class TestsMigrateCommand implements Command {
         }
         boolean kindsFileIsDone = plan.report().undecidedKinds().isEmpty()
                 && Files.isRegularFile(root.resolve(TestKindRules.FILE_NAME), LinkOption.NOFOLLOW_LINKS);
-        output.info(json.writeValueAsString(new Applied(open.size(), plan.files().size() - open.size(),
+        call.output().info(json.writeValueAsString(new Applied(open.size(), plan.files().size() - open.size(),
                 plan.report().undecidedKinds().size(), plan.report().oldMarkersLeft(),
                 kindsFileIsDone ? TestKindRules.FILE_NAME : null)));
     }
@@ -246,7 +239,7 @@ public class TestsMigrateCommand implements Command {
     /** The file that a plan names below {@code root}; a path that leads elsewhere is no path of a plan. */
     private static Path resolve(Path root, String path) {
         try {
-            Path file = PathGuards.userPath(root.resolve(PathGuards.requireSafeText(path)).toString());
+            Path file = PathGuards.userPath(root, path);
             if (file.startsWith(root) && !Objects.equals(file, root)) {
                 return file;
             }

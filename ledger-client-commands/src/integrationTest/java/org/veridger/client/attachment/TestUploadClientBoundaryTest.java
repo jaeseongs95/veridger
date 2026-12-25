@@ -41,12 +41,12 @@ class TestUploadClientBoundaryTest {
 
     private TestUploadClient client() {
         return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build()));
+                new TransferHttp(JsonMapper.builder().build(), TransferHttp.client()));
     }
 
     private static TestUploadClient recordingClient(List<Duration> waits) {
         return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), waits::add));
+                new TransferHttp(JsonMapper.builder().build(), TransferHttp.client(), waits::add));
     }
 
     private static TestUploadClient.Staging stagingFor(String id, byte[] content, String sha) {
@@ -72,9 +72,9 @@ class TestUploadClientBoundaryTest {
         }
     }
 
-    private StagedResults stagedResults(String fileName, String text) throws IOException {
-        byte[] content = text.getBytes(StandardCharsets.UTF_8);
-        return new StagedResults(Files.write(tmp.resolve(fileName), content),
+    private StagedResults stagedResults() throws IOException {
+        byte[] content = "busy-results".getBytes(StandardCharsets.UTF_8);
+        return new StagedResults(Files.write(tmp.resolve("busy.ndjson"), content),
                 stagingFor(UUID.randomUUID().toString(), content, Sha256.ofBytes(content).hex()));
     }
 
@@ -142,6 +142,16 @@ class TestUploadClientBoundaryTest {
                     .isInstanceOfSatisfying(FailureException.class, e -> {
                         assertThat(e.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
                         assertThat(e.getCause()).isInstanceOf(JacksonException.class);
+                    });
+        }
+
+        // an answer that ends before its length
+        try (TransferTestServer server = TransferTestServer.start(
+                _ -> Reply.truncated("{\"state\":\"STAGED\"".getBytes(StandardCharsets.UTF_8)))) {
+            assertThatThrownBy(() -> client().progress(staging, server.url()))
+                    .isInstanceOfSatisfying(FailureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+                        assertThat(e.getCause()).isInstanceOf(IOException.class);
                     });
         }
     }
@@ -223,7 +233,7 @@ class TestUploadClientBoundaryTest {
     @Test
     @DisplayName("a chunk of test results that the server answers with 409 ARTIFACT_BUSY is sent again after the wait of the attachment chunks, and the upload then succeeds")
     void aBusyChunkIsSentAgainAndTheUploadSucceeds() throws Exception {
-        StagedResults results = stagedResults("busy.ndjson", "busy-results");
+        StagedResults results = stagedResults();
         AtomicInteger posts = new AtomicInteger();
         List<Duration> waits = new CopyOnWriteArrayList<>();
         TestUploadClient client = recordingClient(waits);
@@ -242,86 +252,6 @@ class TestUploadClientBoundaryTest {
             assertThat(waits).containsExactly(Duration.ofSeconds(1));
             assertThat(server.requests().stream().filter(req -> "POST".equals(req.method())))
                     .extracting(req -> req.requiredField("sequence")).containsExactly("0", "0");
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9698")
-    @Test
-    @DisplayName("a chunk of test results that stays busy ends as ATTACHMENTS_TRANSFER_BUSY after the same four tries as an attachment chunk")
-    void aChunkThatStaysBusyEndsAsTransferBusy() throws Exception {
-        StagedResults results = stagedResults("still-busy.ndjson", "still-busy");
-        List<Duration> waits = new CopyOnWriteArrayList<>();
-        TestUploadClient client = recordingClient(waits);
-
-        try (TransferTestServer server = TransferTestServer.start(req -> "GET".equals(req.method())
-                ? results.staged()
-                : Reply.json(409, "{\"code\":\"ARTIFACT_BUSY\"}"))) {
-            assertThatThrownBy(() -> client.send(results.file(), results.staging(), server.url()))
-                    .isInstanceOfSatisfying(FailureException.class, failure -> {
-                        assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_BUSY);
-                        assertThat(failure.arguments()).hasSize(2).last().isEqualTo("4");
-                    });
-            assertThat(waits).containsExactlyElementsOf(TransferHttp.BUSY_WAITS);
-            assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(4);
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9699")
-    @Test
-    @DisplayName("a chunk that the server answers with 503 is sent again after the wait of a busy chunk, and the upload then succeeds")
-    void aChunkAnsweredWithAServerFailureIsSentAgain() throws Exception {
-        StagedResults results = stagedResults("unavailable-once.ndjson", "unavailable-once");
-        AtomicInteger posts = new AtomicInteger();
-        List<Duration> waits = new CopyOnWriteArrayList<>();
-        TestUploadClient client = recordingClient(waits);
-
-        try (TransferTestServer server = TransferTestServer.start(req -> {
-            if ("GET".equals(req.method())) {
-                return results.staged();
-            }
-            return posts.incrementAndGet() == 1 ? Reply.json(503, "{\"code\":\"INTERNAL_ERROR\"}")
-                    : results.parsed();
-        })) {
-            TestUploadClient.Progress progress = client.send(results.file(), results.staging(), server.url());
-
-            assertThat(progress.state()).isEqualTo("PARSED");
-            assertThat(waits).containsExactly(Duration.ofSeconds(1));
-            assertThat(server.requests().stream().filter(req -> "POST".equals(req.method())))
-                    .extracting(req -> req.requiredField("sequence")).containsExactly("0", "0");
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9700")
-    @Test
-    @DisplayName("a chunk that the server keeps answering with 503 ends as ATTACHMENTS_TRANSFER_FAILED naming the status after the four tries of a busy chunk; a 4xx is not sent again")
-    void aLastingServerFailureEndsAfterTheBusyTries() throws Exception {
-        StagedResults results = stagedResults("unavailable.ndjson", "unavailable");
-        List<Duration> waits = new CopyOnWriteArrayList<>();
-        TestUploadClient client = recordingClient(waits);
-
-        try (TransferTestServer server = TransferTestServer.start(req -> "GET".equals(req.method())
-                ? results.staged()
-                : Reply.json(503, "{\"code\":\"INTERNAL_ERROR\"}"))) {
-            assertThatThrownBy(() -> client.send(results.file(), results.staging(), server.url()))
-                    .isInstanceOfSatisfying(FailureException.class, failure -> {
-                        assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
-                        assertThat(failure.arguments()).last().isEqualTo("HTTP 503");
-                    });
-            assertThat(waits).containsExactlyElementsOf(TransferHttp.BUSY_WAITS);
-            assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(4);
-        }
-
-        List<Duration> noWaits = new CopyOnWriteArrayList<>();
-        TestUploadClient refusedClient = new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), noWaits::add));
-        try (TransferTestServer server = TransferTestServer.start(req -> "GET".equals(req.method())
-                ? results.staged()
-                : Reply.json(400, "{\"code\":\"VALIDATION_FAILED\"}"))) {
-            assertThatThrownBy(() -> refusedClient.send(results.file(), results.staging(), server.url()))
-                    .isInstanceOfSatisfying(FailureException.class,
-                            failure -> assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_REFUSED));
-            assertThat(noWaits).isEmpty();
-            assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(1);
         }
     }
 

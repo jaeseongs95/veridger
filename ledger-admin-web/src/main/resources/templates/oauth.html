@@ -11,6 +11,8 @@
 <!--/*@thymesVar id="clientNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="clientPaging" type="org.veridger.admin.console.Paging"*/-->
 <!--/*@thymesVar id="clientRedirectsText" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="ciTrustStateForm" type="org.veridger.admin.console.OAuthClientsController.CiTrustStateForm"*/-->
+<!--/*@thymesVar id="clientShown" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="clientTotal" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="clients" type="java.util.List<org.veridger.domain.model.OAuthClient>"*/-->
 <!--/*@thymesVar id="connectionPaging" type="org.veridger.admin.console.Paging"*/-->
@@ -41,6 +43,7 @@
 <!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="recentKeyRequests" type="java.util.List<org.veridger.domain.model.OAuthKeyRequest>"*/-->
 <!--/*@thymesVar id="registerForm" type="org.veridger.admin.console.OAuthClientsController.ClientForm"*/-->
+<!--/*@thymesVar id="resetTokenPolicyForm" type="org.veridger.admin.console.OAuthClientsController.ResetTokenPolicyForm"*/-->
 <!--/*@thymesVar id="resourceSetting" type="java.lang.String"*/-->
 <!--/*@thymesVar id="retireKeyForm" type="org.veridger.admin.console.OAuthClientsController.RetireKeyForm"*/-->
 <!--/*@thymesVar id="returnTo" type="java.lang.String"*/-->
@@ -347,7 +350,7 @@
               <div class="action-btn-group">
                 <button th:if="${c.isLive() and c.registrationKind().name() == 'MANUAL'}" type="button" class="secondary btn-sm"
                         data-modal-open="modal-edit-client"
-                        th:attr="data-edit-client-id=${c.clientId()},data-client-name=${c.clientName()},data-redirect-uris=${clientRedirectsText.getOrDefault(c.clientId(), '')},aria-label=#{oauth.clients.editFor(${c.clientName()})}"
+                        th:attr="data-edit-client-id=${c.clientId()},data-client-name=${c.clientName()},data-redirect-uris=${clientRedirectsText.getOrDefault(c.clientId(), '')},data-shown=${clientShown.get(c.clientId())},aria-label=#{oauth.clients.editFor(${c.clientName()})}"
                         th:text="#{oauth.clients.editAction}">Edit…</button>
                 <button th:if="${c.isLive()}" type="button" class="secondary danger-outline btn-sm"
                         data-modal-open="modal-revoke-client"
@@ -568,6 +571,7 @@
       Database settings can only narrow the server's local.yaml ceiling and take effect on the MCP server within 5 seconds without a restart. Changing DCR settings requires fresh step-up verification.
     </p>
     <form method="post" th:action="@{/oauth/settings}" class="form-wide">
+      <input type="hidden" name="shown" th:value="${settingForm.shown()}">
       <input type="hidden" name="returnTo" th:value="${returnTo}">
       <div class="form-grid">
         <div class="form-field">
@@ -644,6 +648,7 @@
       (<th:block th:replace="~{fragments :: time(${tokenPolicy.updatedAt()})}"></th:block>)
     </p>
     <form method="post" th:action="@{/oauth/token-policy}" class="oauth-token-policy-form">
+      <input type="hidden" name="shown" th:value="${tokenPolicyForm.shown()}">
       <input type="hidden" name="returnTo" th:value="${returnTo}">
       <div class="form-grid">
         <div class="form-field">
@@ -672,6 +677,8 @@
       </div>
     </form>
     <form th:if="${tokenPolicy.overridden()}" method="post" th:action="@{/oauth/token-policy/reset}" class="oauth-token-policy-reset">
+      <input type="hidden" name="shown"
+             th:value="${resetTokenPolicyForm != null ? resetTokenPolicyForm.shown() : tokenPolicyForm.shown()}">
       <input type="hidden" name="returnTo" th:value="${returnTo}">
       <button type="submit" class="secondary btn-sm" th:text="#{oauth.tokenPolicy.reset}">Reset to server config</button>
     </form>
@@ -784,7 +791,8 @@
               <div class="action-btn-group">
                 <form th:if="${p.state().name() == 'ACTIVE'}" method="post" th:action="@{/oauth/ci/trust/state}">
                   <input type="hidden" name="policyId" th:value="${p.id()}">
-                  <input type="hidden" name="version" th:value="${p.version()}">
+                  <input type="hidden" name="version"
+                         th:value="${ciTrustStateForm != null and ciTrustStateForm.policyId() == p.id() ? ciTrustStateForm.version() : p.version()}">
                   <input type="hidden" name="state" value="PAUSED">
                   <input type="hidden" name="returnTo" th:value="${returnTo}">
                   <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{ci.oidc.pause}: ${p.label()}|"
@@ -792,7 +800,8 @@
                 </form>
                 <form th:if="${p.state().name() == 'PAUSED'}" method="post" th:action="@{/oauth/ci/trust/state}">
                   <input type="hidden" name="policyId" th:value="${p.id()}">
-                  <input type="hidden" name="version" th:value="${p.version()}">
+                  <input type="hidden" name="version"
+                         th:value="${ciTrustStateForm != null and ciTrustStateForm.policyId() == p.id() ? ciTrustStateForm.version() : p.version()}">
                   <input type="hidden" name="state" value="ACTIVE">
                   <input type="hidden" name="returnTo" th:value="${returnTo}">
                   <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{ci.oidc.activate}: ${p.label()}|"
@@ -801,7 +810,8 @@
                 <form th:if="${p.state().name() != 'REVOKED'}" method="post" th:action="@{/oauth/ci/trust/state}"
                       th:attr="data-confirm-title=#{confirm.oidcTrust.title},data-confirm-body=#{confirm.oidcTrust.body(${p.label()})},data-confirm-submit=#{confirm.oidcTrust.submit}">
                   <input type="hidden" name="policyId" th:value="${p.id()}">
-                  <input type="hidden" name="version" th:value="${p.version()}">
+                  <input type="hidden" name="version"
+                         th:value="${ciTrustStateForm != null and ciTrustStateForm.policyId() == p.id() ? ciTrustStateForm.version() : p.version()}">
                   <input type="hidden" name="state" value="REVOKED">
                   <input type="hidden" name="returnTo" th:value="${returnTo}">
                   <button type="submit" class="secondary danger-outline btn-sm"
@@ -952,6 +962,7 @@
       </div>
       <form method="post" th:action="@{/oauth/clients/edit}" class="form-wide" id="oauth-edit-client-form">
         <input type="hidden" id="edit-client-id" name="clientId" th:value="${editClientForm != null ? editClientForm.clientId() : ''}">
+        <input type="hidden" id="edit-client-shown" name="shown" th:value="${editClientForm != null ? editClientForm.shown() : ''}">
         <input type="hidden" name="returnTo" th:value="${returnTo}">
         <div class="form-field">
           <label for="edit-client-name" th:text="#{oauth.register.name}">Client name</label>

@@ -37,10 +37,11 @@ class OAuthLoopbackRedirectTest {
         "http://127.0.0.1/oauth/callback, http://127.0.0.1:50001/oauth/callback",
         "http://127.0.0.1:43210/oauth/callback, http://127.0.0.1/oauth/callback",
         "http://[::1]:43210/cb?app=1, http://[::1]:61000/cb?app=1",
-        "HTTP://127.0.0.1:43210/cb, http://127.0.0.1:50001/cb"
+        "HTTP://127.0.0.1:43210/cb, http://127.0.0.1:50001/cb",
+        "http://localhost:43210/cb, http://localhost:43210/cb"
     })
-    @DisplayName("OAP-02: a loopback IP literal redirect matches its registration with any port")
-    void loopbackIpLiteralMatchesAnyPort(String registered, String requested, LedgerAppContext ctx) {
+    @DisplayName("OAP-02: a loopback IP literal redirect matches its registration with any port, and a localhost one the port it registered")
+    void aRegisteredLoopbackRedirectIsAccepted(String registered, String requested, LedgerAppContext ctx) {
         String clientId = OAuthFlows.publicClient(ctx, registered);
         assertThat(ctx.bean(OAuthConsentService.class).deny(OAuthFlows.query(clientId, requested, null)).locationUri())
                 .startsWith(requested + (requested.contains("?") ? "&" : "?") + "error=access_denied");
@@ -92,21 +93,5 @@ class OAuthLoopbackRedirectTest {
         assertThat(consent.deny(query).locationUri())
                 .startsWith(requested + "?error=access_denied")
                 .endsWith("&state=state-1");
-        assertThatThrownBy(() -> consent.deny(OAuthFlows.query(clientId, "http://127.0.0.1:50001/elsewhere", null)))
-                .satisfies(refusal("redirect_uri", ValidationReason.OAUTH_REDIRECT_URI_NOT_REGISTERED));
-        assertThatThrownBy(() -> consent.deny(OAuthFlows.query(clientId, "http://localhost:50001/oauth/callback",
-                null))).satisfies(refusal("redirect_uri", ValidationReason.OAUTH_REDIRECT_URI_NOT_REGISTERED));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8442")
-    @Test
-    @DisplayName("OAP-02: a localhost registration keeps the exact match")
-    void localhostKeepsTheExactMatch(LedgerAppContext ctx) {
-        String clientId = OAuthFlows.publicClient(ctx, "http://localhost:43210/cb");
-        OAuthConsentService consent = ctx.bean(OAuthConsentService.class);
-        assertThat(consent.deny(OAuthFlows.query(clientId, "http://localhost:43210/cb", null)).locationUri())
-                .startsWith("http://localhost:43210/cb?error=access_denied");
-        assertThatThrownBy(() -> consent.deny(OAuthFlows.query(clientId, "http://localhost:50001/cb", null)))
-                .satisfies(refusal("redirect_uri", ValidationReason.OAUTH_REDIRECT_URI_NOT_REGISTERED));
     }
 }

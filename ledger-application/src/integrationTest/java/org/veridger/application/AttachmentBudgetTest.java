@@ -9,13 +9,12 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.attachment.AttachmentFlow;
-import org.veridger.application.support.AttachmentContext;
+import org.veridger.application.support.EmptiedAttachmentContext;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -25,8 +24,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * made unreadable.
  */
 @VeridgerKind("INT")
-@AttachmentContext
-@TestPropertySource(properties = {"ledger.attachments.max-file-bytes=2KB", "ledger.attachments.attachment-budget-bytes=4KB"})
+@EmptiedAttachmentContext
 class AttachmentBudgetTest {
 
     private static final int KIB = 1024;

@@ -12,8 +12,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.GrantService;
-import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
@@ -78,22 +76,22 @@ class MilestoneUnificationTest {
                 .filter(m -> "v13.0".equals(m.name())).findFirst().orElseThrow().id();
         SaveResult criterion = s.newCriterion("lc-1", "v13.0", "GATE-1");
 
-        Expect.fails(() -> milestones.changeStatus(s.projectId(), "NO-SUCH", MilestoneStatus.CLOSED, false, TestOwners.OWNER),
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), s.readMilestone("NO-SUCH"), MilestoneStatus.CLOSED, false, TestOwners.OWNER),
                 LookupCode.NOT_FOUND);
         // Criterion is still PLANNED (BLOCKED) -> force=false refuses with MILESTONE_NOT_READY
-        Expect.fails(() -> milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false, TestOwners.OWNER),
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, false, TestOwners.OWNER),
                 TransitionCode.MILESTONE_NOT_READY);
 
-        assertThat(milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, true, TestOwners.OWNER)).isTrue();
-        assertThat(milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false, TestOwners.OWNER)).isFalse();
-        assertThat(milestones.changeStatus(s.projectId(), msId, MilestoneStatus.ARCHIVED, true, TestOwners.OWNER)).isTrue();
-        assertThat(milestones.changeStatus(s.projectId(), msId, MilestoneStatus.ACTIVE, false, TestOwners.OWNER)).isTrue();
+        assertThat(milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, true, TestOwners.OWNER)).isTrue();
+        assertThat(milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, false, TestOwners.OWNER)).isFalse();
+        assertThat(milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.ARCHIVED, true, TestOwners.OWNER)).isTrue();
+        assertThat(milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.ACTIVE, false, TestOwners.OWNER)).isTrue();
 
         List<OwnerAuditEntry> audits = s.bean(OwnerAuditRepository.class).findBySubjectOrderById(s.projectId());
         assertThat(audits).extracting(OwnerAuditEntry::operation).contains(
                 OwnerAction.MILESTONE_CLOSED, OwnerAction.MILESTONE_ARCHIVED, OwnerAction.MILESTONE_RESTORED);
 
-        milestones.update(s.projectId(), msId, "v13.1", "Renamed release");
+        milestones.update(s.projectId(), s.readMilestone(msId), "v13.1", "Renamed release");
         assertThat(s.criterionMilestone(criterion.id())).isEqualTo("v13.1");
         assertThat(s.bean(DetailService.class).criterion(criterion.id()).milestone()).isEqualTo("v13.1");
     }
@@ -126,7 +124,7 @@ class MilestoneUnificationTest {
         String msId = milestones.list(s.projectId()).stream()
                 .filter(m -> "M-ACT".equals(m.name())).findFirst().orElseThrow().id();
         for (MilestoneStatus blocked : List.of(MilestoneStatus.CLOSED, MilestoneStatus.ARCHIVED)) {
-            milestones.changeStatus(s.projectId(), msId, blocked, true, TestOwners.OWNER);
+            milestones.changeStatus(s.projectId(), s.readMilestone(msId), blocked, true, TestOwners.OWNER);
 
             Expect.fails(() -> saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                     Fields.of(s.issueFields("blocked-issue")), Scenario.REASON, "M-ACT")),
@@ -154,7 +152,7 @@ class MilestoneUnificationTest {
             // Renaming or editing description of a CLOSED/ARCHIVED milestone via MCP batch is refused
             Expect.fails(() -> batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
                     s.projectId(), "M-RENAMED", Scenario.REASON, false, msId, "mutated", null, null, null, null,
-                    null))),
+                    null, s.readMilestone(msId).version()))),
                     TransitionCode.MILESTONE_NOT_ACTIVE);
         }
 
@@ -166,25 +164,6 @@ class MilestoneUnificationTest {
                 Scenario.REASON, false, null, null,
                 new BatchOpInput.MilestoneItems(List.of(issue.id()), null, null))));
         assertThat(s.bean(DetailService.class).issue(issue.id()).milestones()).isEmpty();
-
-        // Moving a free-form spec or task to another project clears stale milestone_item links in the old project
-        String secondProject = s.projectId() + "b";
-        s.bean(ProjectService.class).add(new ProjectCommand(secondProject, s.code() + "B", "Second Project"),
-                TestOwners.OWNER);
-        s.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, secondProject,
-                List.of("spec_create", "spec_update", "task_create", "task_update"), null, null), TestOwners.OWNER);
-        milestones.changeStatus(s.projectId(), msId, MilestoneStatus.ACTIVE, false, TestOwners.OWNER);
-        SaveResult movableSpec = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "spec",
-                "FREE-SPEC-MOVE", 0L, Fields.of(s.specFields("movable")), Scenario.REASON, "M-ACT"));
-        SaveResult movableTask = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task",
-                "FREE-TASK-MOVE", 0L, Fields.of(s.taskFields("movable")), Scenario.REASON, "M-ACT"));
-        saves.save(Scenario.AUTHOR, s.edit("spec", movableSpec.id(), 1L, Map.of("project_id", secondProject)));
-        saves.save(Scenario.AUTHOR, s.edit("task", movableTask.id(), 1L, Map.of("project_id", secondProject)));
-        milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
-        saves.save(Scenario.AUTHOR, s.edit("spec", movableSpec.id(), 2L, Map.of("project_id", s.projectId())));
-        saves.save(Scenario.AUTHOR, s.edit("task", movableTask.id(), 2L, Map.of("project_id", s.projectId())));
-        assertThat(s.bean(DetailService.class).spec(movableSpec.id()).milestones()).isEmpty();
-        assertThat(s.bean(DetailService.class).task(movableTask.id()).milestones()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8379")
@@ -202,7 +181,7 @@ class MilestoneUnificationTest {
                 .filter(m -> "REL-1".equals(m.name())).findFirst().orElseThrow().id();
         String relOldId = milestones.list(s.projectId(), true).stream()
                 .filter(m -> "REL-OLD".equals(m.name())).findFirst().orElseThrow().id();
-        milestones.changeStatus(s.projectId(), relOldId, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(relOldId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
 
         SaveResult openIssue = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("open-i")), Scenario.REASON, "REL-1"));
@@ -313,7 +292,7 @@ class MilestoneUnificationTest {
                 .extracting(SearchService.Hit::id).contains(openIssue.id(), cMet.id());
 
         // Archiving REL-1 hides its criteria from unscoped attention, but explicit milestone scope still surfaces them
-        milestones.changeStatus(s.projectId(), rel1Id, MilestoneStatus.ARCHIVED, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(rel1Id), MilestoneStatus.ARCHIVED, true, TestOwners.OWNER);
         assertThat(attentionService.attentionPage(new AttentionQuery(s.projectId(), null, null, 50, null), false)
                 .items()).extracting(HydratedItem::id).doesNotContain(cNotMet.id(), cCompleted.id());
         assertThat(attentionService.attentionPage(new AttentionQuery(s.projectId(), null, "REL-1", 50, null), false)
@@ -362,31 +341,31 @@ class MilestoneUnificationTest {
 
         // Mixing READY_TO_CLOSE + EMPTY with force=false fails atomically with MILESTONE_NOT_READY
         int auditsBefore = audits.findBySubjectOrderById(s.projectId()).size();
-        Expect.fails(() -> milestones.changeStatuses(s.projectId(), List.of(readyId, emptyId),
+        Expect.fails(() -> milestones.changeStatuses(s.projectId(), List.of(s.readMilestone(readyId), s.readMilestone(emptyId)),
                 MilestoneStatus.CLOSED, false, TestOwners.OWNER), TransitionCode.MILESTONE_NOT_READY);
         assertThat(milestones.list(s.projectId(), false)).extracting(MilestoneService.Milestone::id)
                 .contains(readyId, emptyId);
         assertThat(audits.findBySubjectOrderById(s.projectId())).hasSize(auditsBefore);
 
         // Pure READY_TO_CLOSE bulk close (with duplicate ID) succeeds without force and records 1 audit row each
-        var closed = milestones.changeStatuses(s.projectId(), List.of(readyId, readyId2, readyId),
-                MilestoneStatus.CLOSED, false, TestOwners.OWNER);
+        var closed = milestones.changeStatuses(s.projectId(), List.of(s.readMilestone(readyId), s.readMilestone(readyId2),
+                s.readMilestone(readyId)), MilestoneStatus.CLOSED, false, TestOwners.OWNER);
         assertThat(closed.changed()).containsExactlyInAnyOrder("한글/1.0", "release-2");
         assertThat(closed.unchangedCount()).isZero();
         assertThat(audits.findBySubjectOrderById(s.projectId())).hasSize(auditsBefore + 2);
 
         // Force-close emptyId, then re-send [emptyId (already CLOSED), readyId (already CLOSED)] -> pure no-op, no audit
-        milestones.changeStatus(s.projectId(), emptyId, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(emptyId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
         int auditsAfterForce = audits.findBySubjectOrderById(s.projectId()).size();
-        var noop = milestones.changeStatuses(s.projectId(), List.of(emptyId, readyId),
+        var noop = milestones.changeStatuses(s.projectId(), List.of(s.readMilestone(emptyId), s.readMilestone(readyId)),
                 MilestoneStatus.CLOSED, false, TestOwners.OWNER);
         assertThat(noop.changed()).isEmpty();
         assertThat(noop.unchangedCount()).isEqualTo(2);
         assertThat(audits.findBySubjectOrderById(s.projectId())).hasSize(auditsAfterForce);
 
         // Re-activate readyId without force, then send [emptyId (already CLOSED), readyId (ACTIVE READY)] -> no-op excluded before guard!
-        milestones.changeStatus(s.projectId(), readyId, MilestoneStatus.ACTIVE, false, TestOwners.OWNER);
-        var partial = milestones.changeStatuses(s.projectId(), List.of(emptyId, readyId),
+        milestones.changeStatus(s.projectId(), s.readMilestone(readyId), MilestoneStatus.ACTIVE, false, TestOwners.OWNER);
+        var partial = milestones.changeStatuses(s.projectId(), List.of(s.readMilestone(emptyId), s.readMilestone(readyId)),
                 MilestoneStatus.CLOSED, false, TestOwners.OWNER);
         assertThat(partial.changed()).containsExactly("한글/1.0");
         assertThat(partial.unchangedCount()).isEqualTo(1);
@@ -396,7 +375,7 @@ class MilestoneUnificationTest {
         s.bean(ProjectService.class).add(new ProjectCommand(otherProject, s.code() + "X", "Other"), TestOwners.OWNER);
         milestones.add(otherProject, "OTHER-MS", null);
         String otherId = milestones.list(otherProject, true).getFirst().id();
-        Expect.fails(() -> milestones.changeStatuses(s.projectId(), List.of(blockedId, otherId),
+        Expect.fails(() -> milestones.changeStatuses(s.projectId(), List.of(s.readMilestone(blockedId), s.readMilestone(otherId)),
                 MilestoneStatus.ARCHIVED, true, TestOwners.OWNER), LookupCode.NOT_FOUND);
         assertThat(milestones.list(s.projectId(), false)).extracting(MilestoneService.Milestone::id).contains(blockedId);
 

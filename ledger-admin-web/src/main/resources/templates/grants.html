@@ -16,6 +16,7 @@
 <!--/*@thymesVar id="knownHosts" type="java.util.List<java.lang.String>"*/-->
 <!--/*@thymesVar id="listHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="matchingCount" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="noAliasShown" type="java.lang.String"*/-->
 <!--/*@thymesVar id="noneCount" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="noneHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
@@ -237,7 +238,7 @@
             <button type="button" class="ghost btn-sm" th:attr="data-copy=${author},aria-label=#{grants.detail.copyId}"
                     th:text="#{common.copy}">Copy</button>
             <button type="button" id="session-alias-edit" class="secondary btn-sm" data-modal-open="modal-session-alias"
-                    th:attr="data-author=${author},data-author-label=${label},data-alias=${sessionDetail.session().alias() ?: ''},data-form-result=${focusTarget == 'session-alias-edit'} ? 'true',data-grants-focus=${focusTarget == 'session-alias-edit'} ? 'true'"
+                    th:attr="data-author=${author},data-author-label=${label},data-alias=${sessionDetail.session().alias() ?: ''},data-shown-alias=${sessionDetail.shownAlias()},data-form-result=${focusTarget == 'session-alias-edit'} ? 'true',data-grants-focus=${focusTarget == 'session-alias-edit'} ? 'true'"
                     th:text="#{grants.session.editAlias}">Edit alias</button>
           </div>
           <dl class="facts session-facts">
@@ -260,7 +261,7 @@
           <h3 id="session-projects-title" th:text="#{grants.detail.projects}">Permissions by project</h3>
           <button th:if="${!#lists.isEmpty(card.availableProjects())}" type="button" class="secondary btn-sm"
                   data-modal-open="modal-add-project" data-grant-mode="session"
-                  th:attr="data-author=${author},data-alias=${sessionDetail.session().alias() ?: ''},data-author-label=${label},data-available-projects=${card.availableProjectsCsv()}"
+                  th:attr="data-author=${author},data-alias=${sessionDetail.session().alias() ?: ''},data-shown-alias=${sessionDetail.shownAlias()},data-author-label=${label},data-available-projects=${card.availableProjectsCsv()}"
                   th:text="#{grants.session.addProject}">+ Project</button>
         </div>
         <p th:if="${#lists.isEmpty(card.projects())}" class="muted" th:text="#{grants.session.noProjects}">No project permissions yet.</p>
@@ -505,6 +506,8 @@
         <input type="hidden" name="returnTo" th:value="${returnTo}">
         <input id="enrolled-author" name="author" type="hidden"
                th:value="${authorGrantForm != null ? authorGrantForm.resolvedAuthor() : ''}">
+        <input id="enrolled-shown-alias" name="shownAlias" type="hidden" th:attr="data-none=${noAliasShown}"
+               th:value="${authorGrantForm != null ? authorGrantForm.shownAlias() : noAliasShown}">
         <div class="form-grid" th:with="split=${authorGrantForm?.split(knownHosts)}">
           <!--/*@thymesVar id="split" type="org.veridger.admin.console.SessionAuthorInput.Split"*/-->
           <div class="form-field">
@@ -541,11 +544,14 @@
           </div>
           <div class="form-field">
             <label for="enrolled-project" th:text="#{common.project}">Project</label>
-            <select id="enrolled-project" name="project" required>
+            <select id="enrolled-project" name="project" required
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('authorProject')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('authorProject')} ? 'enrolled-project-error'">
               <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
                       th:text="${p.displayName()}"
                       th:selected="${authorGrantForm != null and p.id() == authorGrantForm.project()}">p1</option>
             </select>
+            <p th:replace="~{fragments :: inputError('authorProject', 'enrolled-project-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="enrolled-expires" th:text="#{grants.expires.short}">Expires (UTC, empty: never)</label>
@@ -681,6 +687,8 @@
       <form method="post" th:action="@{/grants/alias}" class="form-wide">
         <input type="hidden" id="session-alias-author" name="author"
                th:value="${aliasForm != null ? aliasForm.author() : ''}">
+        <input type="hidden" id="session-alias-shown" name="shownAlias"
+               th:value="${aliasForm != null ? aliasForm.shownAlias() : ''}">
         <input type="hidden" name="returnTo" th:value="${returnTo}">
         <div class="form-field">
           <label for="session-alias-name" th:text="#{grants.session.alias}">Session alias</label>

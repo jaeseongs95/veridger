@@ -105,12 +105,8 @@ class SourceLedgerIdsTest {
     @Test
     @DisplayName("No Java source and no Gradle build script names an id, a review round or a finding of the internal records")
     void noSourceNamesAnInternalRecord() {
-        List<String> found = new ArrayList<>();
-        for (String source : sources()) {
-            for (String disclosure : disclosures(Repository.read(source))) {
-                found.add(source + ":" + disclosure);
-            }
-        }
+        List<String> found = sources().parallelStream().flatMap(source -> disclosures(Repository.read(source)).stream()
+                .map(disclosure -> source + ":" + disclosure)).toList();
 
         assertThat(found).isEmpty();
     }

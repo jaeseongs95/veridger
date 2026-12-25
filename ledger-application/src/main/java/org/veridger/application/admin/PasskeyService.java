@@ -16,6 +16,8 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.PasskeyCodeRepository;
 import org.veridger.database.repository.PasskeyRepository;
@@ -104,7 +106,8 @@ public class PasskeyService {
     private final AdminSessionRepository adminSessions;
     private final OwnerAuditWriter audit;
     private final Clock clock;
-    private final SecureRandom random = new SecureRandom();
+    @Qualifier(LedgerIdConfiguration.RANDOM)
+    private final SecureRandom random;
 
     /**
      * Issues a one-time code (the earlier unused one ends). With {@code removeExisting} every live passkey is closed first, in

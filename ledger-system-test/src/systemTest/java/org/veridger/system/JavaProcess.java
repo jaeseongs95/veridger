@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -124,6 +125,17 @@ final class JavaProcess {
     }
 
     /**
+     * Runs {@code ledger-cli} on the PC of the hook: a command of the client side goes to the resident program of this home folder and
+     * these keys, or starts it.
+     */
+    static Result runCli(Path work, Path home, Path keys, Map<String, String> environment, @Nullable String stdin, int seconds, Path jar,
+            String... arguments) throws IOException {
+        Map<String, String> all = new HashMap<>(environment);
+        all.put("LEDGER_HOOK_KEY_DIR", keys.toString());
+        return run(work, List.of("-Duser.home=" + home), all, stdin, seconds, jar, arguments);
+    }
+
+    /**
      * Starts {@code java <java arguments>} and leaves it running (the server). Its standard output and error are one file
      * of the work directory; the standard input is closed at once.
      */
@@ -163,8 +175,8 @@ final class JavaProcess {
         ProcessBuilder builder = new ProcessBuilder(command).directory(work.toFile());
         builder.environment().keySet().removeIf(name -> {
             String upper = name.toUpperCase(java.util.Locale.ROOT);
-            return upper.equals("CLASSPATH") || upper.equals("JAVA_TOOL_OPTIONS") || upper.equals("_JAVA_OPTIONS")
-                    || upper.equals("JDK_JAVA_OPTIONS") || upper.startsWith("LEDGER_") || upper.startsWith("SPRING_");
+            return "CLASSPATH".equals(upper) || "JAVA_TOOL_OPTIONS".equals(upper) || "_JAVA_OPTIONS".equals(upper)
+                    || "JDK_JAVA_OPTIONS".equals(upper) || upper.startsWith("LEDGER_") || upper.startsWith("SPRING_");
         });
         builder.environment().putAll(environment);
         return builder;

@@ -5,7 +5,7 @@ package org.veridger.servertool.install;
 import java.io.IOException;
 
 /**
- * Boundary invoking verified {@code ledger-cli.jar} subcommands and post-start health checks during installation.
+ * Boundary invoking verified {@code ledger-server-tool.jar} subcommands and post-start health checks during installation.
  */
 interface InstallStepRunner {
 

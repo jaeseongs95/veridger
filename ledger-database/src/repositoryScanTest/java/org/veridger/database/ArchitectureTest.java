@@ -17,7 +17,6 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,38 +24,19 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.CodingScan;
-import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
-import org.veridger.testing.TestSources;
-import java.util.Map;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-/** The ARC rules that apply to the database module (the shared rules come from the domain test fixtures). */
+/**
+ * The ARC rules that the database module chooses. The rules that every module keeps are checked for all of them in
+ * {@code ledger-arch-checks}.
+ */
 @VeridgerKind("UNIT")
 class ArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.database");
     private static final Path MAIN_JAVA = Path.of("src", "main", "java");
-
-    /** Principle rule allow list for this module (key to reason). */
-    private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of(
-            PrincipleRules.OPTIONAL_STORED, Map.of(
-                    "LedgerJdbcConfiguration.jdbcMappingContext",
-                    "it overrides AbstractJdbcConfiguration.jdbcMappingContext of Spring Data JDBC, whose signature takes an "
-                            + "Optional<NamingStrategy>; an override cannot change the type of a parameter"));
-
-    static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(MAIN, MAIN_JAVA, PRINCIPLE_ALLOWED).stream();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6472")
-    @ParameterizedTest
-    @MethodSource("principleRules")
-    void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
-        assertThat(rule.problems()).isEmpty();
-    }
 
     /** One rule of the catalogue under its ID. */
     private record Rule(String id, ArchRule rule) {
@@ -68,11 +48,8 @@ class ArchitectureTest {
 
     static Stream<Rule> rules() {
         return Stream.of(
-                new Rule("ARC-001 the compiled classes do not need Lombok (it is used at compile time only)", ArchitectureRules.noLombok()),
                 new Rule("ARC-004 no process execution", ArchitectureRules.noProcessExecution()),
                 new Rule("ARC-006 no standard streams, SLF4J only", ArchitectureRules.noStandardStreamsAndOtherLoggers()),
-                new Rule("ARC-018 no ThreadLocal", ArchitectureRules.noThreadLocalAndNoMutableStatics()),
-                new Rule("ARC-018 static fields are final", ArchitectureRules.staticFieldsAreFinal()),
                 new Rule("ARC-019/024 no ambient time", ArchitectureRules.noAmbientTime()),
                 // The configuration of a second data source makes the JdbcClient of that data source (principle 3.9): the
                 // application account of the check of setup (ApplicationAccountConfiguration). A second class is a finding.
@@ -170,28 +147,17 @@ class ArchitectureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6477")
     @Test
-    @DisplayName("ARC-036 catch rules: no SQLException catch outside the driver boundary, no empty catch, no broad catch")
-    void arc036_catchRules() {
+    @DisplayName("ARC-036 no main class outside the driver boundary catches SQLException, not even to throw it again")
+    void onlyTheDriverBoundaryCatchesSqlException() {
         classes().that().resideOutsideOfPackage("org.veridger.database.driver..")
                 .should(notCatchSqlException()).check(MAIN);
-        assertThat(CodingScan.catchProblems(Set.of(), "driver", TestSources.mainAndTestJavaRoots())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6478")
-    @Test
-    @DisplayName("ARC-037 string rules: literal first in equals, no == against a string literal")
-    void arc037_stringRules() {
-        assertThat(CodingScan.stringProblems(TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6479")
     @Test
-    @DisplayName("ARC-032/033 and the text part of ARC-002: no vendor name, no operating system detection, no --add-opens or --enable-preview in the build file")
+    @DisplayName("ARC-032 and the text part of ARC-002: no vendor name, no --add-opens or --enable-preview in the build file")
     void sourceRules() {
         assertThat(SourceRules.vendorNames(MAIN_JAVA)).isEmpty();
-        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots())).isEmpty();
-        ArchitectureRules.noOperatingSystemDetection().check(MAIN);
-        ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
         assertThat(SourceRules.forbiddenBuildSwitches(List.of(Path.of("build.gradle.kts")))).isEmpty();
     }
 }

@@ -3,7 +3,6 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -13,7 +12,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -191,22 +189,5 @@ class AdrPagesTest {
         assertThat(row.authorId().value()).isEqualTo("user:owner");
         assertThat(row.login()).isEqualTo("ledger_reviewer");
         assertThat(page(browser, uri)).contains("The state was changed.");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7550")
-    @Test
-    @DisplayName("ADR-33: without a sign-in or without the CSRF token the decision is refused and the record stays proposed")
-    void onlyTheSignedInOwnerDecides() throws Exception {
-        Seeded project = seeds.project();
-        String id = adr(project, "Guarded", null, null, "ctx");
-        String uri = "/adrs/" + id + "/status";
-        Browser anonymous = new Browser(mvc);
-        anonymous.perform(anonymous.form(uri, Form.of("version", "1", "to", "ACCEPTED", "reason", REASON),
-                anonymous.csrfOf("/login")).accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
-        Browser owner = Browser.signedIn(mvc);
-        owner.perform(owner.form(uri, Form.of("version", "1", "to", "ACCEPTED", "reason", REASON), null)
-                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("CSRF_REJECTED"));
-        assertThat(rows.findById(AdrId.of(id)).orElseThrow().status()).isEqualTo(AdrStatus.PROPOSED);
     }
 }

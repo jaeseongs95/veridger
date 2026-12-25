@@ -28,7 +28,7 @@ import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilter
 @Documented
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
-    AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP,
+    AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.LOW_BUDGET, AdminTestSettings.DELAY_BEYOND_THE_BUDGET,
     AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG,
     AdminTestSettings.NO_JMX})
 @AutoConfigureMockMvc

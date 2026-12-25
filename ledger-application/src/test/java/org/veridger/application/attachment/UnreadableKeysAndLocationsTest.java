@@ -94,11 +94,11 @@ class UnreadableKeysAndLocationsTest {
 
         for (Path unreadable : List.of(root, place)) {
             faults.failing(Operation.READ_ATTRIBUTES, unreadable::equals);
-            assertThat(locations.create("archive", OWNER)).as("%s", unreadable).isEqualTo(Change.UNAVAILABLE);
+            assertThat(locations.create("archive", "not compared", OWNER)).as("%s", unreadable).isEqualTo(Change.UNAVAILABLE);
         }
         verifyNoInteractions(repository, uploads, audit);
 
         faults.failing(Operation.READ_ATTRIBUTES, _ -> false);
-        assertThat(locations.create("archive", OWNER)).isEqualTo(Change.NOT_EMPTY);
+        assertThat(locations.create("archive", "not compared", OWNER)).isEqualTo(Change.NOT_EMPTY);
     }
 }

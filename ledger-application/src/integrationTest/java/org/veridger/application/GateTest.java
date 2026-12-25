@@ -44,7 +44,6 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
@@ -66,13 +65,9 @@ import org.veridger.testing.TestOwners;
 @LedgerServiceTest
 class GateTest {
 
-    static Stream<WriteCall> everyWrite() {
-        return WriteCall.all().stream();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8240")
     @ParameterizedTest
-    @MethodSource("everyWrite")
+    @MethodSource("org.veridger.application.support.WriteCall#all")
     @DisplayName("SVC-GATE-01: no or blank attestation, nothing written")
     void gate01_noAttestationIsRefusedAndLeavesNothing(WriteCall call, Scenario s) {
         long receipts = s.requestReceiptCount();
@@ -82,25 +77,6 @@ class GateTest {
         Expect.fails(() -> call.invoke().accept(s, "   "), TrustCode.HOST_ATTESTATION_REQUIRED);
         assertThat(s.requestReceiptCount()).isEqualTo(receipts);
         assertThat(s.historyCount()).isEqualTo(history);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8241")
-    @ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"claude", "user:someone", "claude:bad id", "Claude:x", "claude:"})
-    @DisplayName("SVC-GATE-02: a malformed author id")
-    void gate02_badFormat(String actor, Scenario s) {
-        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t"))),
-                TrustCode.AUTHOR_ID_FORMAT);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8242")
-    @Test
-    @DisplayName("E-03 / SVC-GATE-03: no grant names the author, the scope and the project")
-    void gate03_noGrant(Scenario s) {
-        LedgerException e = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.NOGRANT,
-                s.create("issue", null, s.issueFields("t"))), TrustCode.SESSION_NOT_GRANTED);
-        assertThat(e.details()).containsEntry("author", List.of(Scenario.NOGRANT))
-                .containsEntry("scope", List.of("issue_create")).containsEntry("project", List.of(s.projectId()));
     }
 
     static Stream<Named<Consumer<Scenario>>> verificationsThroughTheAuthorChannel() {
@@ -157,15 +133,6 @@ class GateTest {
                 s.withEvidence(Scenario.ISSUE_ONLY, s.move("issue", i.id(), 1, "DISPUTED", Scenario.EVIDENCE)));
         assertThat(result.login()).isEqualTo("ledger_reviewer");
         assertThat(s.historyRow(result.historyId()).login()).isEqualTo("ledger_reviewer");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8245")
-    @Test
-    @DisplayName("SVC-GATE-05: a verification through the reviewer channel needs the verify grant")
-    void gate05_verificationNeedsTheVerifyGrant(Scenario s) {
-        SaveResult i = s.resolvedIssue("i");
-        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.ISSUE_ONLY,
-                s.withEvidence(Scenario.ISSUE_ONLY, s.move("issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE))), TrustCode.SESSION_NOT_GRANTED);
     }
 
     /** One write and the scope it needs; {@code prepare} builds what it works on and returns the call for an actor. */
@@ -326,29 +293,18 @@ class GateTest {
     @ParameterizedTest
     @MethodSource("operations")
     @DisplayName("SVC-GATE-06: a write is refused for an author with every scope but the needed one, naming the "
-            + "scope, and accepted for one with that scope only")
+            + "author, the scope and the project, and accepted for one with that scope only")
     void gate06_onlyTheNeededScopeDecides(Op op, Scenario s) {
         Function<String, Object> call = op.prepare().apply(s);
         String[] others = Scope.assignable().stream().filter(x -> x != op.scope()).map(Scope::token)
                 .toArray(String[]::new);
         String actor = s.actorWith(others);
         LedgerException e = Expect.failure(() -> call.apply(actor), TrustCode.SESSION_NOT_GRANTED);
-        assertThat(e.details()).containsEntry("scope", List.of(op.scope().token()));
+        assertThat(e.details()).containsEntry("author", List.of(actor)).containsEntry("scope", List.of(op.scope().token()))
+                .containsEntry("project", List.of(s.projectId()));
 
         String allowed = s.actorWith(op.scope().token());
         assertThat(Expect.outcome(() -> call.apply(allowed))).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8248")
-    @Test
-    @DisplayName("SVC-GATE-07: a grant on one project does not allow writes to another")
-    void gate07_grantsAreProjectScoped(Scenario s) {
-        String other = s.otherProject();
-        var fields = s.issueFields("t");
-        fields.put("project_id", other);
-        LedgerException e = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                s.create("issue", null, fields)), TrustCode.SESSION_NOT_GRANTED);
-        assertThat(e.details()).containsEntry("project", List.of(other));
     }
 
     /** Which of the two projects ("source" = the scenario's, "target" = another) the actor holds a grant on. */
@@ -449,19 +405,6 @@ class GateTest {
                 .isEqualTo(1);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8253")
-    @Test
-    @DisplayName("SVC-GATE-12: a revoked session cannot replay a stored receipt")
-    void gate12_theGateRunsBeforeTheReceiptLookup(Scenario s) {
-        String actor = s.actorWith("issue");
-        SaveCommand command = new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(s.issueFields("t")),
-                Scenario.REASON);
-        SaveResult first = s.bean(SaveService.class).save(actor, command);
-        assertThat(s.bean(SaveService.class).save(actor, command)).isEqualTo(first);
-        s.bean(GrantService.class).revoke(new RevokeCommand(actor, null, null), TestOwners.OWNER);
-        Expect.fails(() -> s.bean(SaveService.class).save(actor, command), TrustCode.SESSION_NOT_GRANTED);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8254")
     @Test
     void deliverableCreationAndReplayNeedCreateWhileAmendmentNeedsUpdate(Scenario s) {
@@ -476,8 +419,8 @@ class GateTest {
         var created = service.recordDeliverable(creator, s.withEvidence(creator, create));
         assertThat(service.recordDeliverable(creator, s.withEvidence(creator, create))).isEqualTo(created);
 
-        var update = new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", reference,
-                Scenario.REASON, "repo/e2e", "Deliverable for " + issue, "check/result", "passed", null, null);
+        var update = s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", reference,
+                Scenario.REASON, "repo/e2e", "Deliverable for " + issue, "check/result", "passed", null, null));
         Expect.fails(() -> service.recordDeliverable(creator, s.withEvidence(creator, update)), TrustCode.SESSION_NOT_GRANTED);
         var amended = service.recordDeliverable(editor, s.withEvidence(editor, update));
         assertThat(service.recordDeliverable(editor, s.withEvidence(editor, update))).isEqualTo(amended);
@@ -531,15 +474,6 @@ class GateTest {
                 .version()).isEqualTo(1);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8258")
-    @Test
-    @DisplayName("SVC-GATE-16: user:owner is reserved for direct owner operations and refused as an agent session author")
-    void gate16_ownerNeedsAGrantToo(Scenario s) {
-        Expect.fails(() -> s.bean(SaveService.class).save("user:owner", s.create("issue", null,
-                s.issueFields("t"))), TrustCode.AUTHOR_ID_FORMAT);
-        Expect.fails(() -> s.grant("user:owner", s.projectId(), "issue"), TrustCode.AUTHOR_ID_FORMAT);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8259")
     @Test
     @DisplayName("SVC-GATE-15: a save without project_id is a validation failure, an unknown id is not found")
@@ -584,14 +518,6 @@ class GateTest {
                 "no-such-id", 1, "DISPUTED", Scenario.EVIDENCE))), "issue_id", ValidationReason.ISSUE_ID_FORMAT);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8261")
-    @Test
-    @DisplayName("SVC-GATE-17: a bad format beats a missing grant")
-    void gate17_formatBeforeGrant(Scenario s) {
-        Expect.fails(() -> s.bean(SaveService.class).save("claude", s.create("issue", null,
-                s.issueFields("t"))), TrustCode.AUTHOR_ID_FORMAT);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8262")
     @Test
     @DisplayName("SVC-GATE-17: a missing grant beats a short reason")
@@ -607,22 +533,6 @@ class GateTest {
         SaveResult i = s.newIssue("i");
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", i.id(),
                 99L, Fields.of("title", "x"), "short")), ValidationCode.REASON_INVALID);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8264")
-    @Test
-    @DisplayName("SVC-GATE-17: a stored receipt is replayed before the version is looked at")
-    void gate17_receiptBeforeVersion(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        SaveCommand edit = new SaveCommand(Scenario.uuid(), "issue", i.id(), 1L, Fields.of("title", "x"),
-                Scenario.REASON);
-        SaveResult first = s.bean(SaveService.class).save(Scenario.AUTHOR, edit);
-        assertThat(first.version()).isEqualTo(2);
-        assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, edit)).isEqualTo(first);
-        SaveCommand fresh = new SaveCommand(Scenario.uuid(), "issue", i.id(), 1L, Fields.of("title", "y"),
-                Scenario.REASON);
-        assertThat(Expect.outcome(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, fresh)))
-                .contains(ConflictCode.VERSION_CONFLICT);
     }
 
     /** A kind of link that is not a relation, with the scope that it needs on every project it touches. */

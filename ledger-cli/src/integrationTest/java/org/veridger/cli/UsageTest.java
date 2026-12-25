@@ -5,11 +5,8 @@ package org.veridger.cli;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Properties;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,7 +14,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -38,36 +37,19 @@ import org.veridger.commandline.testing.RecordingOutput;
  * CLI-001, CLI-002 and CLI-039: the command line itself. No database is involved: the usage and the refusals of the
  * arguments come before any database work.
  *
- * <p>A refused command line is started once and what it printed is kept: the tests that look at the same line look at that run.
+ * <p>The lines run in the open programs of both sides, whose reports are read; that a start prints the report is
+ * {@link ShippedJarTest}. What every command does with an option it does not declare is checked once, over all commands
+ * ({@link #everyCommandRefusesAnUnknownOption}); the lists of lines hold what a command checks itself.
  */
 @VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, ProgramExtension.class })
 class UsageTest {
-
-    /** What a start of the application with a refused command line left; the outcome is kept without the closed application. */
-    private record RefusedStart(Outcome outcome, String printed) {
-    }
-
-    private static final Map<List<String>, RefusedStart> REFUSED_IN_ENGLISH = new ConcurrentHashMap<>();
 
     @TempDir
     Path tmp;
 
     private Outcome run(Program cli, String... args) {
         return cli.run(tmp.resolve("secrets"), new RecordingOutput(), args);
-    }
-
-    /** The start with this line in English: the first test that asks for the line makes it. */
-    private RefusedStart refusedInEnglish(Program cli, CapturedOutput captured, String... line) {
-        return REFUSED_IN_ENGLISH.computeIfAbsent(List.of(line), _ -> {
-            LocaleContextHolder.setLocale(Locale.ENGLISH);
-            try {
-                Outcome outcome = run(cli, line);
-                return new RefusedStart(new Outcome(outcome.exitCode(), outcome.failure(), null), captured.getAll());
-            } finally {
-                LocaleContextHolder.resetLocaleContext();
-            }
-        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9093")
@@ -118,10 +100,7 @@ class UsageTest {
     static Stream<Arguments> refusedKnownCommands() {
         return Stream.concat(refusedCommandLines(), Stream.of(
                 Arguments.of(new String[] { "render-deploy" }, ErrorCode.MISSING_ARGUMENT),
-                Arguments.of(new String[] { "render-deploy", "--bogus=1" }, ErrorCode.UNKNOWN_OPTION),
-                Arguments.of(new String[] { "grant", "claude:a", "p" }, ErrorCode.MISSING_ARGUMENT),
-                Arguments.of(new String[] { "secret-set", "name", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS),
-                Arguments.of(new String[] { "secret-set", "name", "--force" }, ErrorCode.UNKNOWN_OPTION)));
+                Arguments.of(new String[] { "secret-set", "name", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9095")
@@ -130,32 +109,53 @@ class UsageTest {
     @DisplayName("FUP-USG-01 / FUP-USG-05 a usage error after the command is known prints the usage line of that command only, "
             + "in English, before any database or network work (FUP-USG-04: the deploy commands and the commands of the "
             + "database too), and nothing secret of the line")
-    void aKnownCommandShowsItsOwnUsage(String[] line, ErrorKey expected, Program cli, CapturedOutput captured) {
-        RefusedStart refused = refusedInEnglish(cli, captured, line);
+    void aKnownCommandShowsItsOwnUsage(String[] line, ErrorKey expected, OpenProgram program, CapturedOutput captured) {
+        String report = refused(program, expected, line);
 
-        assertThat(refused.outcome().exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(refused.outcome().code()).contains(expected);
-        assertUsageOfOnly(refused.printed(), CliCommand.parse(line[0]).orElseThrow(), Bundles.ENGLISH.load());
+        assertUsageOfOnly(report, CliCommand.parse(line[0]).orElseThrow(), Bundles.ENGLISH.load());
         // the password and the token of the addresses among the lines, alone or with what stands around them
-        assertThat(refused.printed()).doesNotContain("hidden-word", "hidden-token");
-        // FUP-USG-05: the refusal carries the command
-        assertThat(((UsageException) refused.outcome().refusal().orElseThrow()).command().map(CommandName::cliName))
-                .contains(line[0]);
+        assertThat(captured.getAll() + report).doesNotContain("hidden-word", "hidden-token");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9096")
-    @ParameterizedTest(name = "{0} is {1}")
-    @MethodSource("refusedKnownCommands")
-    @DisplayName("FUP-USG-02 the same in Korean: the Korean header and the Korean usage line of that command only")
-    void aKnownCommandShowsItsOwnUsageInKorean(String[] line, ErrorKey expected, OpenProgram program) {
-        LocaleContextHolder.setLocale(Locale.KOREAN);
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10146")
+    @ParameterizedTest
+    @EnumSource(CliCommand.class)
+    @DisplayName("every command refuses an option that it does not declare, with its own usage line, before it does anything")
+    void everyCommandRefusesAnUnknownOption(CliCommand command, OpenProgram program) {
+        String report = refused(program, ErrorCode.UNKNOWN_OPTION, command.cliName(), "--no-such-option=1");
+
+        assertUsageOfOnly(report, command, Bundles.ENGLISH.load());
+    }
+
+    /** Runs a line that is refused as a usage error of its command, and gives the report in English. */
+    private static String refused(OpenProgram program, ErrorKey expected, String... line) {
+        LocaleContextHolder.setLocale(Locale.ENGLISH);
         try {
             OpenCli side = program.of(line);
             Outcome result = side.run(new RecordingOutput(), line);
 
             assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
             assertThat(result.code()).contains(expected);
-            assertUsageOfOnly(side.report(result), CliCommand.parse(line[0]).orElseThrow(), Bundles.KOREAN.load());
+            // FUP-USG-05: the refusal carries the command
+            assertThat(((UsageException) result.refusal().orElseThrow()).command().map(CommandName::cliName)).contains(line[0]);
+            return side.report(result);
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9096")
+    @ParameterizedTest
+    @ValueSource(strings = { "mcp-check", "migrate" })
+    @DisplayName("FUP-USG-02 the same in Korean on both sides: the Korean header and the Korean usage line of that command only")
+    void aKnownCommandShowsItsOwnUsageInKorean(String command, OpenProgram program) {
+        LocaleContextHolder.setLocale(Locale.KOREAN);
+        try {
+            OpenCli side = program.of(command, "extra");
+            Outcome result = side.run(new RecordingOutput(), command, "extra");
+
+            assertThat(result.code()).contains(ErrorCode.TOO_MANY_ARGUMENTS);
+            assertUsageOfOnly(side.report(result), CliCommand.parse(command).orElseThrow(), Bundles.KOREAN.load());
         } finally {
             LocaleContextHolder.resetLocaleContext();
         }
@@ -205,20 +205,6 @@ class UsageTest {
                 "mcp-check", "render-deploy", "prepare-host", "install-default", "install", "host-update");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9099")
-    @Test
-    @DisplayName("CLI-002 a command starts no web server: the application is not a web application and has no server port")
-    void noServerPort(Program cli) {
-        for (String command : List.of("mcp-check", "secret-set")) {
-            Outcome result = run(cli, command);
-
-            assertThat(result.context()).as(command).isNotNull();
-            assertThat(result.context().getEnvironment().getProperty("spring.main.web-application-type")).isEqualTo("none");
-            assertThat(result.context().getEnvironment().getProperty("local.server.port")).isNull();
-            assertThat(result.context().getClass().getName()).doesNotContain("Web");
-        }
-    }
-
     static Stream<Arguments> refusedCommandLines() {
         return Stream.of(
                 Arguments.of(new String[] { "migrate", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS),
@@ -231,7 +217,6 @@ class UsageTest {
                 Arguments.of(new String[] { "code-set", "G", "C", "n", "--sort=abc" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "code-set", "G", "C", "n", "--sort" }, ErrorCode.MISSING_OPTION_VALUE),
                 Arguments.of(new String[] { "code-set", "G", "C", "n", "--inactive=yes" }, ErrorCode.INVALID_OPTION_VALUE),
-                Arguments.of(new String[] { "code-set", "G", "C", "n", "--bogus=1" }, ErrorCode.UNKNOWN_OPTION),
                 Arguments.of(new String[] { "codes", "A", "B" }, ErrorCode.TOO_MANY_ARGUMENTS),
                 Arguments.of(new String[] { "grant", "claude:a", "p" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "grant", "claude:a", "p", "issue_create", "--note" }, ErrorCode.MISSING_OPTION_VALUE),
@@ -252,12 +237,10 @@ class UsageTest {
                 Arguments.of(new String[] { "attachments-prepare" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "attachments-prepare", "a", "b" }, ErrorCode.TOO_MANY_ARGUMENTS),
                 Arguments.of(new String[] { "attachments-prepare", "a", "--name" }, ErrorCode.MISSING_OPTION_VALUE),
-                Arguments.of(new String[] { "attachments-prepare", "a", "--bogus=1" }, ErrorCode.UNKNOWN_OPTION),
                 Arguments.of(new String[] { "attachments-send" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "attachments-send", "a", "b" }, ErrorCode.TOO_MANY_ARGUMENTS),
                 Arguments.of(new String[] { "attachments-send", "a" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "attachments-send", "a", "--upload-id=1", "--url" }, ErrorCode.MISSING_OPTION_VALUE),
-                Arguments.of(new String[] { "attachments-send", "a", "--upload-id=1", "--bogus=1" }, ErrorCode.UNKNOWN_OPTION),
                 Arguments.of(new String[] { "attachments-download" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "attachments-download", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS),
                 Arguments.of(new String[] { "attachments-upload" }, ErrorCode.MISSING_ARGUMENT),
@@ -276,7 +259,6 @@ class UsageTest {
                 Arguments.of(new String[] { "mcp-check", "--url=https://host/mcp?token=hidden-token" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "oauth-client-add", "only-name" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "oauth-client-add", "name", "https://cb.example/oauth", "--auth-method=bogus" }, ErrorCode.INVALID_OPTION_VALUE),
-                Arguments.of(new String[] { "oauth-client-add", "name", "https://cb.example/oauth", "--unknown=1" }, ErrorCode.UNKNOWN_OPTION),
                 Arguments.of(new String[] { "oauth-client-list", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS),
                 Arguments.of(new String[] { "oauth-client-revoke" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "oauth-client-revoke", "a", "b" }, ErrorCode.TOO_MANY_ARGUMENTS),
@@ -312,7 +294,6 @@ class UsageTest {
                         ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "rules-import" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "rule-set" }, ErrorCode.MISSING_ARGUMENT),
-                Arguments.of(new String[] { "rule-set", "bogus" }, ErrorCode.INVALID_OPTION_VALUE),
-                Arguments.of(new String[] { "mcp-check", "--force" }, ErrorCode.UNKNOWN_OPTION));
+                Arguments.of(new String[] { "rule-set", "bogus" }, ErrorCode.INVALID_OPTION_VALUE));
     }
 }

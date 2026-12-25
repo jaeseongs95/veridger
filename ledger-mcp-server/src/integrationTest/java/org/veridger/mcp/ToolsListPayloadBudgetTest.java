@@ -5,8 +5,6 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
-import io.modelcontextprotocol.spec.McpSchema.Tool;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -23,20 +21,6 @@ import org.veridger.mcp.support.SharedSeed;
 @VeridgerKind("INT")
 @McpServerTest
 class ToolsListPayloadBudgetTest {
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9684")
-    @Test
-    @DisplayName("tools/list serves the 50 tools, and its size is reported for the reader: no limit is set on it")
-    void theSizeOfTheToolsListIsReported(McpSession session, TestReporter reporter) {
-        List<Tool> tools = session.tools();
-
-        assertThat(tools).hasSize(50);
-
-        String json = session.mapper().writeValueAsString(tools);
-        reporter.publishEntry(Map.of(
-                "toolsListChars", Integer.toString(json.length()),
-                "toolsListBytes", Integer.toString(json.getBytes(StandardCharsets.UTF_8).length)));
-    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9933")
     @Test

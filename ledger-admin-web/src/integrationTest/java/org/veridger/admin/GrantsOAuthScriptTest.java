@@ -22,16 +22,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
@@ -39,10 +38,13 @@ import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.SessionAliasService;
+import org.veridger.application.admin.Shown;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.domain.model.SessionGrant;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -57,8 +59,7 @@ import tools.jackson.databind.json.JsonMapper;
  * gave it, and a form the scripts let through is stopped and recorded.
  */
 @VeridgerKind("INT")
-@AdminTest
-@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
+@FullAdminTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class GrantsOAuthScriptTest {
 
@@ -764,6 +765,54 @@ class GrantsOAuthScriptTest {
     }
 
     /** The address of the consent page for a request of a new client. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10139")
+    @Test
+    @DisplayName("a dialog of a list sends back what the page showed of the row whose button opened it: the name of a session in the rename and in the project dialog, the values of an OAuth client, and the version of a common code in its editor and in the change of its state, whose code cannot be changed to another; the dialog that adds one, opened after an edit, carries none")
+    void theDialogsSendWhatThePageShowedOfTheirRow() throws Exception {
+        Fixture fixture = sessions(2);
+        oauthAdmin.registerManualClient(new ManualClientCommand("Shown " + SEQUENCE.incrementAndGet(),
+                List.of("https://shown.example.test/cb"), OAuthClientAuthMethod.NONE), TestOwners.OWNER);
+        Browser owner = Browser.signedIn(mvc);
+        String openAndRead = """
+                const awm = window.awm;
+                const open = (selector, field) => {
+                  const trigger = awm.q(selector);
+                  trigger.click();
+                  const value = awm.q(field).value;
+                  document.querySelector("dialog[open]").close();
+                  return { row: trigger.dataset.shownAlias ?? trigger.dataset.shown ?? trigger.dataset.version, value };
+                };
+                """;
+
+        JsonNode sessions = run(render(owner, "/grants?host=" + fixture.host() + "&session=" + fixture.named()), 1280, 800,
+                Map.of(), openAndRead + """
+                awm.done({ rename: open("[data-modal-open='modal-session-alias']", "#session-alias-shown"),
+                  project: open("[data-modal-open='modal-add-project'][data-author]", "#enrolled-shown-alias"),
+                  session: open("[data-modal-open='modal-add-project']:not([data-author])", "#enrolled-shown-alias") });
+                """);
+        JsonNode clients = run(render(owner, "/oauth"), 1280, 800, Map.of(), openAndRead + """
+                awm.done({ edit: open("[data-modal-open='modal-edit-client']", "#edit-client-shown") });
+                """);
+        JsonNode codes = run(render(owner, "/codes"), 1280, 800, Map.of(), openAndRead + """
+                const edit = open("[data-modal-open='modal-code-editor'][data-code-action='edit']", "#code-version");
+                const locked = awm.q("#code").readOnly;
+                const add = open("[data-modal-open='modal-code-editor'][data-code-action='add']", "#code-version");
+                awm.done({ edit, locked, add, free: !awm.q("#code").readOnly,
+                  state: open("[data-modal-open='modal-code-state']", "#code-state-version") });
+                """);
+
+        String name = Shown.of(aliases.sessionsFor(List.of(fixture.named())).getLast().alias());
+        assertThat(sessions.at("/rename/value").asString()).isEqualTo(name);
+        assertThat(sessions.at("/project/value").asString()).isEqualTo(name);
+        assertThat(sessions.at("/session/value").asString()).as("a session that is not listed").isEqualTo(Form.UNNAMED);
+        assertThat(clients.at("/edit/value").asString()).isNotEmpty().isEqualTo(clients.at("/edit/row").asString());
+        assertThat(codes.at("/edit/value").asString()).isNotEmpty().isEqualTo(codes.at("/edit/row").asString());
+        assertThat(codes.at("/state/value").asString()).isNotEmpty().isEqualTo(codes.at("/state/row").asString());
+        assertThat(codes.at("/locked").asBoolean()).isTrue();
+        assertThat(codes.at("/add/value").asString()).isEmpty();
+        assertThat(codes.at("/free").asBoolean()).isTrue();
+    }
+
     private String consentPath(String clientName) {
         String callback = "http://127.0.0.1:54321/callback";
         DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(clientName, List.of(callback),
@@ -792,7 +841,7 @@ class GrantsOAuthScriptTest {
         }
         String named = host + ":zz-named";
         aliases.grant(new GrantCommand(named, project.project(), List.of("issue_create", "verify"), null, null), "Named " + host,
-                TestOwners.OWNER);
+                Shown.of((Object) null), TestOwners.OWNER);
         grants.grant(new GrantCommand(named, other.project(), List.of("task_create"), null, null), TestOwners.OWNER);
         return new Fixture(host, named, project.project());
     }

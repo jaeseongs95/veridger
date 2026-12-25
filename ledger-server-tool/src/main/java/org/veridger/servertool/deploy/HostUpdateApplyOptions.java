@@ -66,7 +66,7 @@ public record HostUpdateApplyOptions(
 
     /** Server JARs replaced atomically as one release set. */
     public static final List<String> SERVER_JARS = List.of(
-            DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR);
+            DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR, DeployLayout.SERVER_TOOL_JAR);
 
     private static final Pattern INSTANCE_PATTERN = Pattern.compile(DeployForms.NAME);
     private static final int MIN_PORT = 1;

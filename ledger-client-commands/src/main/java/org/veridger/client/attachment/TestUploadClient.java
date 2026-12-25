@@ -5,7 +5,6 @@ package org.veridger.client.attachment;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -49,9 +48,7 @@ public class TestUploadClient {
     /** Where the transfer of the staged file stands. */
     public Progress progress(Staging staging, @Nullable String urlOption) {
         URI base = endpoint.resolve(urlOption, staging.transferUrl());
-        try (HttpClient client = TransferHttp.client()) {
-            return checked(base, staging, readProgress(client, base, staging));
-        }
+        return checked(base, staging, readProgress(base, staging));
     }
 
     /**
@@ -65,29 +62,27 @@ public class TestUploadClient {
             throw new UsageException(ClientErrorCode.TESTS_UPLOAD_MISMATCH, file.toString());
         }
         URI base = endpoint.resolve(urlOption, staging.transferUrl());
-        try (HttpClient client = TransferHttp.client()) {
-            Progress at = checked(base, staging, readProgress(client, base, staging));
-            if (!"STAGED".equals(at.state())) {
-                return at;
-            }
-            try (FileChannel channel = local.file().open(file)) {
-                while (at.received() < local.size()) {
-                    int length = (int) Math.min(TransferLimits.CHUNK_BYTES, local.size() - at.received());
-                    byte[] data = TransferHttp.readChunk(channel, at.received(), length);
-                    Progress next = checked(base, staging, sendChunk(client, base, staging, at.sequence(), data));
-                    if (next.sequence() != at.sequence() + 1 || next.received() != at.received() + length) {
-                        throw TransferHttp.failed(base, "InvalidChunkAcknowledgement");
-                    }
-                    at = next;
-                }
-            } catch (IOException unreadable) {
-                throw new UsageException(ClientErrorCode.TESTS_UPLOAD_MISMATCH, unreadable, file.toString());
-            }
-            if (!Objects.equals(local, PreparedFile.measure(file))) {
-                throw new UsageException(ClientErrorCode.TESTS_UPLOAD_MISMATCH, file.toString());
-            }
+        Progress at = checked(base, staging, readProgress(base, staging));
+        if (!"STAGED".equals(at.state())) {
             return at;
         }
+        try (FileChannel channel = local.file().open(file)) {
+            while (at.received() < local.size()) {
+                int length = (int) Math.min(TransferLimits.CHUNK_BYTES, local.size() - at.received());
+                byte[] data = TransferHttp.readChunk(channel, at.received(), length);
+                Progress next = checked(base, staging, sendChunk(base, staging, at.sequence(), data));
+                if (next.sequence() != at.sequence() + 1 || next.received() != at.received() + length) {
+                    throw TransferHttp.failed(base, "InvalidChunkAcknowledgement");
+                }
+                at = next;
+            }
+        } catch (IOException unreadable) {
+            throw new UsageException(ClientErrorCode.TESTS_UPLOAD_MISMATCH, unreadable, file.toString());
+        }
+        if (!Objects.equals(local, PreparedFile.measure(file))) {
+            throw new UsageException(ClientErrorCode.TESTS_UPLOAD_MISMATCH, file.toString());
+        }
+        return at;
     }
 
     /** The answer of the server, held to the staged file: the same file, and a position inside it. */
@@ -100,14 +95,14 @@ public class TestUploadClient {
         return progress;
     }
 
-    private Progress readProgress(HttpClient client, URI base, Staging staging) {
-        return transfer.progress(client, base, TransferHttp.TEST_INGEST_PATH, "ingestId", staging.ingestId(),
+    private Progress readProgress(URI base, Staging staging) {
+        return transfer.progress(base, TransferHttp.TEST_INGEST_PATH, "ingestId", staging.ingestId(),
                 staging.ticket(), Progress.class);
     }
 
     /** Sends one chunk; a busy server is asked again ({@link TransferHttp#sendChunk}). */
-    private Progress sendChunk(HttpClient client, URI base, Staging staging, int sequence, byte[] data) {
-        return transfer.sendChunk(client, base, TransferHttp.TEST_INGEST_PATH, staging.ticket(),
+    private Progress sendChunk(URI base, Staging staging, int sequence, byte[] data) {
+        return transfer.sendChunk(base, TransferHttp.TEST_INGEST_PATH, staging.ticket(),
                 new TransferHttp.Chunk("ingestId", staging.ingestId(), sequence, data), Progress.class);
     }
 }

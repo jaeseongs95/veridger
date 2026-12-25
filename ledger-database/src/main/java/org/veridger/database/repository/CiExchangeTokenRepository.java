@@ -62,9 +62,8 @@ public class CiExchangeTokenRepository {
 
     /** Immediately revokes every unrevoked short-lived exchange token minted from {@code trustId}. */
     public int revokeByTrustId(String trustId, Instant revokedAt) {
-        // the end is never before the beginning: the clock may have been set back in between
-        return jdbc.sql("UPDATE test_ci_exchange SET revoked_at = CASE WHEN created_at > :at THEN created_at ELSE :at END "
-                + "WHERE trust_id = :trustId AND revoked_at IS NULL")
+        return jdbc.sql("UPDATE test_ci_exchange SET " + EndTime.set("revoked_at", "created_at", "at")
+                + " WHERE trust_id = :trustId AND revoked_at IS NULL")
                 .param("at", UtcTime.toDb(revokedAt))
                 .param("trustId", trustId)
                 .update();

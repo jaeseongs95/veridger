@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.apptest.StubOidcKeys;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
@@ -33,7 +34,6 @@ import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.ci.CiOidcExchangeService;
 import org.veridger.application.ci.CiTokenService;
-import org.veridger.application.ci.OidcJwtVerifier;
 import org.veridger.application.ci.OidcKeySource;
 import org.veridger.application.ci.OidcTrustService;
 import org.veridger.application.json.LedgerJson;
@@ -289,7 +289,8 @@ class CiAuthAndGateIntegrationTest {
                     new OidcKeySource.VerificationKey("ec-1", "ES256", ecPair.getPublic()));
         };
         LedgerJson json = s.bean(LedgerJson.class);
-        CiOidcExchangeService exchange = exchangeWith(s, stubKeys);
+        s.bean(StubOidcKeys.class).put(issuer, stubKeys);
+        CiOidcExchangeService exchange = s.bean(CiOidcExchangeService.class);
 
         Instant now = s.bean(Clock.class).instant();
         // Reject alg=none
@@ -371,12 +372,6 @@ class CiAuthAndGateIntegrationTest {
         assertThat(exchange.exchange(s.projectId(), afterThePause, null).accessToken()).startsWith("vdc_");
     }
 
-    /** The exchange service with a verifier that takes its keys from {@code keys}. */
-    private static CiOidcExchangeService exchangeWith(Scenario s, OidcKeySource keys) {
-        return s.bean(CiOidcExchangeService.class).withVerifier(
-                new OidcJwtVerifier(keys, s.bean(LedgerJson.class), s.bean(Clock.class)));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0026")
     @Test
     @DisplayName("jti-less OIDC JWT rejects padded and flipped-trailing-bit Base64URL replay variants without issuing a second token")
@@ -395,7 +390,8 @@ class CiAuthAndGateIntegrationTest {
         OidcKeySource stubKeys = (_, _, _) -> List.of(
                 new OidcKeySource.VerificationKey("ec-r1", "ES256", ecPair.getPublic()));
         LedgerJson json = s.bean(LedgerJson.class);
-        CiOidcExchangeService exchange = exchangeWith(s, stubKeys);
+        s.bean(StubOidcKeys.class).put(issuer, stubKeys);
+        CiOidcExchangeService exchange = s.bean(CiOidcExchangeService.class);
 
         Instant now = s.bean(Clock.class).instant();
         // jti-less ES256 JWT: 64-byte signature encodes to 86 Base64URL chars with 4 unused low bits
@@ -477,7 +473,7 @@ class CiAuthAndGateIntegrationTest {
                 .filter(r -> msId.equals(r.id())).findFirst().orElseThrow();
         assertThat(afterOff.testsUnmet()).isEqualTo(1L);
         assertThat(afterOff.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);
-        Expect.fails(() -> milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false,
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, false,
                 TestOwners.OWNER), TransitionCode.MILESTONE_NOT_READY);
 
         // Toggle test_ci_gate N -> Y via ProjectService.edit: tests_unmet MUST drop back to 0 and close(force=false) MUST succeed!
@@ -488,7 +484,7 @@ class CiAuthAndGateIntegrationTest {
                 .filter(r -> msId.equals(r.id())).findFirst().orElseThrow();
         assertThat(afterOn.testsUnmet()).isZero();
         assertThat(afterOn.readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
-        assertThat(milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false, TestOwners.OWNER))
+        assertThat(milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, false, TestOwners.OWNER))
                 .isTrue();
     }
 

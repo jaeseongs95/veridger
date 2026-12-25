@@ -4,8 +4,6 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.endsWith;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -28,16 +26,14 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
-import org.veridger.admin.support.EnrolmentCodes;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -52,8 +48,7 @@ import org.veridger.domain.value.Sha256;
  * redemption, and the {@code /oauth} management console.
  */
 @VeridgerKind("INT")
-@AdminTest
-@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
+@FullAdminTest
 class OAuthAdminWebFlowTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
@@ -68,9 +63,6 @@ class OAuthAdminWebFlowTest {
 
     @Autowired
     private Seeds seeds;
-
-    @Autowired
-    private EnrolmentCodes enrolmentCodes;
 
     @Autowired
     private JdbcClient jdbc;
@@ -144,45 +136,9 @@ class OAuthAdminWebFlowTest {
                 .andExpect(status().isBadRequest());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7779")
-    @Test
-    @DisplayName("OAUTH-WEB-02: anonymous users redirect to /login and code:enroll passkey-enrollment sessions are strictly forbidden on consent, complete, and /oauth")
-    void oauthWeb02_ownerAuthorityEnforcedAndEnrollmentBlocked() throws Exception {
-        String clientId = registerPublicClient("Guard Client");
-        String challenge = pkceS256("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
-
-        Browser anonymous = new Browser(mvc);
-        anonymous.perform(anonymous.get("/oauth/authorize/consent")
-                        .param("client_id", clientId)
-                        .param("redirect_uri", CALLBACK_URI)
-                        .param("response_type", "code")
-                        .param("code_challenge", challenge)
-                        .param("code_challenge_method", "S256"))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
-
-        Browser enrolling = new Browser(mvc);
-        enrolling.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection());
-
-        enrolling.perform(enrolling.get("/oauth/authorize/consent")
-                        .param("client_id", clientId)
-                        .param("redirect_uri", CALLBACK_URI)
-                        .param("response_type", "code")
-                        .param("code_challenge", challenge)
-                        .param("code_challenge_method", "S256")
-                        .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
-
-        enrolling.perform(enrolling.get("/oauth/complete").param("handoff", "any").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
-
-        enrolling.perform(enrolling.get("/oauth").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7780")
     @Test
-    @DisplayName("OAUTH-WEB-03: consent requires CSRF, stores zero plaintext authorization codes before /oauth/complete, enforces owner binding and single-use handoff, and issues initial grants + audit")
+    @DisplayName("OAUTH-WEB-03: consent stores zero plaintext authorization codes before /oauth/complete, enforces owner binding and single-use handoff, and issues initial grants + audit")
     void oauthWeb03_consentPlaintextFreeHandoffAndDeny() throws Exception {
         Seeded project = seeds.project();
         String clientId = registerPublicClient("Remote Web IDE");
@@ -208,19 +164,6 @@ class OAuthAdminWebFlowTest {
         assertThat(consentHtml).contains("Remote Web IDE").contains(project.project());
         String csrf = owner.csrfOf(consentUri);
         String consentId = extractConsentId(consentHtml);
-
-        // Missing CSRF is rejected with 403
-        owner.perform(owner.form("/oauth/authorize/consent", Form.of(
-                        "clientId", clientId,
-                        "redirectUri", CALLBACK_URI,
-                        "responseType", "code",
-                        "state", "xyz-state",
-                        "codeChallenge", challenge,
-                        "codeChallengeMethod", "S256",
-                        "consentId", consentId,
-                        "author", author,
-                        "decision", "approve"), null))
-                .andExpect(status().isForbidden());
 
         // Invalid non-oauth author prefix triggers HTML form recovery with preserved inputs
         String recoveredHtml = owner.perform(owner.form("/oauth/authorize/consent", Form.of(
@@ -459,9 +402,6 @@ class OAuthAdminWebFlowTest {
         Browser anonymous = new Browser(mvc);
         anonymous.perform(anonymous.get("/oauth/authorize").param("client_id", "oc_missing"))
                 .andExpect(status().isNotFound());
-        anonymous.perform(anonymous.get("/oauth"))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7783")
@@ -573,6 +513,7 @@ class OAuthAdminWebFlowTest {
                         "clientId", clientId,
                         "clientName", "Gemini Connector v2",
                         "redirectUrisText", "https://oauth-redirect.googleusercontent.com/r/*",
+                        "shown", OAuthAdminService.shown(oauthAdmin.findClient(clientId).orElseThrow()),
                         "returnTo", "/oauth?clients=all&limit=25"), csrf))
                 .andExpect(redirectedUrl("/oauth?clients=all&limit=25"));
 

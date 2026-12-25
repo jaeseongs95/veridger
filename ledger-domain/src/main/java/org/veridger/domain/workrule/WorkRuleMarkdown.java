@@ -32,7 +32,24 @@ public final class WorkRuleMarkdown {
     public static final String LANG_EN = "en";
     public static final String LANG_KO = "ko";
     public static final String HEADER_PREFIX = "<!-- veridger:work-rules ";
-    private static final String HEADER_SUFFIX = " -->";
+    static final String ADR = "ADR";
+    static final String HEADER_SUFFIX = " -->";
+    /** What stands in front of every line of the text of an author. */
+    static final String QUOTE = "> ";
+
+    /** The words of the document in one language, which {@link #render} writes and {@link WorkRuleMarkdownReader} reads. */
+    record Words(String document, String revision, String digest, String noRules, String level, String phases, String role,
+            String kind, String overrides, String sourceQuote) {
+
+        private static final Words EN = new Words("Work Rules", "Revision (rules_rev)", "Digest (rules_sha256)",
+                "No active work rules.", "Level", "Phases", "Role", "Kind", "Overrides", "Source Quote");
+        private static final Words KO = new Words("작업 규칙", "판(rules_rev)", "해시(rules_sha256)",
+                "적용 중인 작업 규칙이 없습니다.", "강도", "시점", "역할", "분류", "대체(overrides)", "출처 인용");
+
+        static Words of(String lang) {
+            return Objects.equals(LANG_KO, lang) ? KO : EN;
+        }
+    }
 
     /** One rule rendered in effective set order then {@code (sort_order, rule_id)} order. */
     public record RuleRow(String ruleId, String setCode, long verNo, WorkRuleLevel level, List<WorkRulePhase> phases,
@@ -74,14 +91,29 @@ public final class WorkRuleMarkdown {
     /** Appends the text of an author as a block quote, each of its lines unchanged behind {@code "> "}. */
     private static void appendQuoted(StringBuilder out, String text) {
         for (String line : VisibleText.normalize(text, true).split("\n", -1)) {
-            out.append("> ").append(line).append('\n');
+            out.append(QUOTE).append(line).append('\n');
         }
+    }
+
+    private static void appendField(StringBuilder out, String name, String value) {
+        out.append("- ").append(name).append(": `").append(value).append("`\n");
+    }
+
+    /**
+     * Reads the rules back out of an exported document, in its order: what {@link #render} wrote, in either language. The
+     * position of a rule in the document is its {@code sortOrder}, which the document does not hold.
+     *
+     * @param text a document with the header ({@link #hasHeader}), with LF line ends
+     * @throws ValidationException WORK_RULES_EXPORT_DAMAGED naming the first line that an export does not have there
+     */
+    public static List<RuleRow> read(String text) {
+        return new WorkRuleMarkdownReader(text).rules();
     }
 
     /** Renders the effective rules snapshot to deterministic Markdown text (LF, single trailing newline). */
     public static String render(Snapshot snapshot, @Nullable String lang) {
         String resolvedLang = parseLang(lang);
-        boolean ko = LANG_KO.equals(resolvedLang);
+        Words words = Words.of(resolvedLang);
         String sha = snapshot.rulesSha256() == null ? "-" : snapshot.rulesSha256();
         StringBuilder out = new StringBuilder();
         out.append(HEADER_PREFIX)
@@ -91,18 +123,13 @@ public final class WorkRuleMarkdown {
                 .append(" lang=").append(resolvedLang)
                 .append(HEADER_SUFFIX).append('\n');
         out.append('\n');
-        out.append(ko ? "# 작업 규칙: " : "# Work Rules: ").append(snapshot.projectId()).append('\n');
+        out.append("# ").append(words.document()).append(": ").append(snapshot.projectId()).append('\n');
         out.append('\n');
-        if (ko) {
-            out.append("- 판(rules_rev): `").append(snapshot.rulesRev()).append("`\n");
-            out.append("- 해시(rules_sha256): `").append(sha).append("`\n");
-        } else {
-            out.append("- Revision (rules_rev): `").append(snapshot.rulesRev()).append("`\n");
-            out.append("- Digest (rules_sha256): `").append(sha).append("`\n");
-        }
+        appendField(out, words.revision(), Long.toString(snapshot.rulesRev()));
+        appendField(out, words.digest(), sha);
         if (snapshot.rules().isEmpty()) {
             out.append('\n');
-            out.append(ko ? "적용 중인 작업 규칙이 없습니다.\n" : "No active work rules.\n");
+            out.append(words.noRules()).append('\n');
             return out.toString();
         }
         String currentSet = null;
@@ -116,23 +143,21 @@ public final class WorkRuleMarkdown {
             out.append("### ").append(rule.ruleId()).append(" (v").append(rule.verNo()).append("): ")
                     .append(oneLine(rule.title())).append('\n');
             out.append('\n');
-            out.append("- ").append(ko ? "강도" : "Level").append(": `").append(rule.level().name()).append("`\n");
-            out.append("- ").append(ko ? "시점" : "Phases").append(": `")
-                    .append(WorkRulePhase.encode(rule.phases())).append("`\n");
-            out.append("- ").append(ko ? "역할" : "Role").append(": `").append(rule.role().name()).append("`\n");
-            out.append("- ").append(ko ? "분류" : "Kind").append(": `").append(rule.kindCode()).append("`\n");
+            appendField(out, words.level(), rule.level().name());
+            appendField(out, words.phases(), WorkRulePhase.encode(rule.phases()));
+            appendField(out, words.role(), rule.role().name());
+            appendField(out, words.kind(), rule.kindCode());
             if (rule.adrRef() != null) {
-                out.append("- ADR: `").append(rule.adrRef()).append("`\n");
+                appendField(out, ADR, rule.adrRef());
             }
             if (rule.overridesRuleId() != null) {
-                out.append("- ").append(ko ? "대체(overrides)" : "Overrides").append(": `")
-                        .append(rule.overridesRuleId()).append("`\n");
+                appendField(out, words.overrides(), rule.overridesRuleId());
             }
             out.append('\n');
             appendQuoted(out, rule.body());
             if (rule.sourceQuote() != null) {
                 out.append('\n');
-                out.append(ko ? "#### 출처 인용\n\n" : "#### Source Quote\n\n");
+                out.append("#### ").append(words.sourceQuote()).append("\n\n");
                 appendQuoted(out, rule.sourceQuote());
             }
         }
@@ -153,10 +178,11 @@ public final class WorkRuleMarkdown {
     /** Extracts the {@code lang} token from an exported file's header comment, if present and valid. */
     public static Optional<String> headerLang(byte @Nullable [] bytes) {
         Optional<String> line = firstLine(bytes);
-        if (line.isEmpty()) {
-            return Optional.empty();
-        }
-        String text = line.orElseThrow();
+        return line.flatMap(WorkRuleMarkdown::langOf);
+    }
+
+    /** The language that the header line {@code text} names, if it is one. */
+    static Optional<String> langOf(String text) {
         if (!text.startsWith(HEADER_PREFIX) || !text.endsWith(HEADER_SUFFIX)) {
             return Optional.empty();
         }

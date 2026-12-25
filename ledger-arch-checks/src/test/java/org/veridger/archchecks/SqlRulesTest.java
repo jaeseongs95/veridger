@@ -16,10 +16,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.CodingScan;
@@ -27,8 +27,8 @@ import org.veridger.testing.SourceRules;
 
 /**
  * Cross-module SQL and transaction rules (ARC-SQL): append-only tables derived from {@code dml-grants.sql} are never
- * mutated with UPDATE or DELETE in repository SQL, and every production module declared in {@code settings.gradle.kts}
- * passes shared {@link CodingScan} checks.
+ * mutated with UPDATE or DELETE in repository SQL, and every source set of every module declared in
+ * {@code settings.gradle.kts} passes the shared {@link CodingScan} checks.
  */
 @VeridgerKind("UNIT")
 class SqlRulesTest {
@@ -262,28 +262,51 @@ class SqlRulesTest {
         assertThat(problems).isEmpty();
     }
 
+    /** The files of each module that may catch a broad type, tests and fixtures included; each names its reason at the catch. */
+    private static final Map<String, Set<String>> BROAD_BOUNDARIES = Map.of(
+            "ledger-admin-web", Set.of("UpdateService.java"),
+            "ledger-client-commands", Set.of("McpCheckCommand.java"),
+            "ledger-command-line", Set.of("OpenApplication.java", "ProgramStart.java"),
+            "ledger-database", Set.of("TestDatabase.java"),
+            "ledger-mcp-server", Set.of("BoundedStreamableServerTransportProvider.java", "ToolResults.java"),
+            "ledger-server-tool", Set.of("HostUpdateApplyService.java", "InstallWorkflow.java", "SystemHostCommands.java"),
+            "ledger-system-test", Set.of("PackagedProductSystemTest.java", "SharedInstallation.java"),
+            "ledger-test-platform", Set.of("TestDatabases.java"));
+
+    /**
+     * What the code of the tests of a module may do besides: the classes that speak JDBC themselves, as the driver boundary of the
+     * product does, and the process whose closed input is no failure, because its exit code is what the test judges.
+     */
+    private static final Map<String, Set<String>> ACCEPTED_IN_TESTS = Map.of(
+            "ledger-database", Set.of("TestDatabase.java: catches SQLException"),
+            "ledger-server-tool", Set.of("TestLedgerDatabase.java: catches SQLException"),
+            "ledger-system-test", Set.of("OwnerDatabase.java: catches SQLException", "JavaProcess.java: empty catch block"),
+            "ledger-test-platform", Set.of("TestDatabases.java: catches SQLException"));
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1704")
     @Test
-    @DisplayName("Production source across all included modules in settings.gradle.kts passes shared CodingScan string and catch rules")
-    void productionSourcesPassCodingScan() throws IOException {
+    @DisplayName("Every source set of every module in settings.gradle.kts, the main code and the tests, passes the shared CodingScan string and catch rules")
+    void theSourcesOfEveryModulePassCodingScan() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
-        List<String> included = parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts")));
-        List<Path> mainDirs = included.stream()
-                .map(name -> root.resolve(name).resolve("src/main/java"))
-                .filter(Files::isDirectory)
-                .toList();
-        assertThat(mainDirs)
-                .contains(root.resolve("ledger-test-adapter/src/main/java"))
-                .hasSizeGreaterThanOrEqualTo(13);
-        List<String> catchProblems = CodingScan.catchProblems(
-                // each is a boundary that its own module names, with the reason
-                Set.of("BoundedStreamableServerTransportProvider.java", "HostUpdateApplyService.java", "InstallWorkflow.java",
-                        "McpCheckCommand.java", "SystemHostCommands.java", "ToolResults.java", "UpdateService.java"),
-                "driver",
-                mainDirs.toArray(Path[]::new));
-        assertThat(catchProblems).isEmpty();
-        List<String> stringProblems = CodingScan.stringProblems(mainDirs.toArray(Path[]::new));
-        assertThat(stringProblems).isEmpty();
+        List<String> problems = new ArrayList<>();
+        for (String module : parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts")))) {
+            Path[] sources = javaRoots(root.resolve(module));
+            assertThat(sources).as("the Java sources of %s", module).isNotEmpty();
+            Set<String> accepted = ACCEPTED_IN_TESTS.getOrDefault(module, Set.of());
+            // the one driver boundary of the product is a package of the database module
+            String driverBoundary = "ledger-database".equals(module) ? "driver" : null;
+            CodingScan.catchProblems(BROAD_BOUNDARIES.getOrDefault(module, Set.of()), driverBoundary, sources).stream()
+                    .filter(problem -> accepted.stream().noneMatch(problem::contains)).forEach(problems::add);
+            problems.addAll(CodingScan.stringProblems(sources));
+        }
+        assertThat(problems).isEmpty();
+    }
+
+    /** {@code src/<source set>/java} of every source set of the module. */
+    private static Path[] javaRoots(Path module) throws IOException {
+        try (Stream<Path> sourceSets = Files.list(module.resolve("src"))) {
+            return sourceSets.map(sourceSet -> sourceSet.resolve("java")).filter(Files::isDirectory).sorted().toArray(Path[]::new);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7023")
@@ -397,8 +420,8 @@ class SqlRulesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1707")
     @Test
-    @DisplayName("Negative control: append-only SQL scan catches test_completion_waiver and owner_audit mutations and CodingScan flags variable.equals without false-positiving on Objects.equals")
-    void negativeControlsCatchAppendOnlyMutationsAndStringIssues(@TempDir Path dir) throws IOException {
+    @DisplayName("Negative control: append-only SQL scan catches test_completion_waiver and owner_audit mutations")
+    void negativeControlsCatchAppendOnlyMutations() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
         Set<String> appendOnly = parseAppendOnlyTables(Files.readString(root.resolve(DML_GRANTS_PATH)));
         assertThat(appendOnly).contains("test_completion_waiver", "owner_audit", "history", "schema_history")
@@ -439,32 +462,5 @@ class SqlRulesTest {
         assertThat(isAllowedOwnerDdlBookkeeping(
                 "ledger-database/src/main/java/org/veridger/database/LedgerDatabaseConfiguration.java",
                 new Mutation("UPDATE", "test_case_alias"))).isFalse();
-
-        Files.writeString(dir.resolve("Good.java"), """
-                import java.util.Objects;
-                class Good {
-                    boolean ok(String x) {
-                        return Objects.equals("literal", x) && java.util.Objects.equals("a" + x, x);
-                    }
-                }
-                """);
-        assertThat(CodingScan.stringProblems(dir)).isEmpty();
-
-        Path badDir = Files.createDirectories(dir.resolve("bad"));
-        Files.writeString(badDir.resolve("BadEquals.java"), """
-                class BadEquals {
-                    boolean bad(String value) {
-                        return value.equals("literal");
-                    }
-                }
-                """);
-        Files.writeString(badDir.resolve("BadObjectsVar.java"), """
-                class BadObjectsVar {
-                    boolean bad(String myObjects) {
-                        return myObjects.equals("literal");
-                    }
-                }
-                """);
-        assertThat(CodingScan.stringProblems(badDir)).hasSize(2);
     }
 }

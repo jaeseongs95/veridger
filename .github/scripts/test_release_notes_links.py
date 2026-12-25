@@ -214,12 +214,6 @@ class PublishedNotesTest(unittest.TestCase):
                 self.assertEqual(fixed(out, tag="v" + note.stem), out)
         self.assertGreater(converted, 5)
 
-    def test_the_link_of_the_10_0_0_note(self):
-        out = fixed((REPOSITORY_ROOT / FOLDER / "10.0.0.md").read_text(encoding="utf-8"), tag="v10.0.0")
-        self.assertIn("(https://github.com/jaeseongs95/veridger/blob/v10.0.0/docs/mcp.md#attachments)", out)
-        self.assertIn("(https://github.com/jaeseongs95/veridger/blob/v10.0.0/docs/mcp.ko.md#첨부)", out)
-        self.assertNotIn("(../", out)
-
 
 # the time of publication of every published release, as gh release view <tag> --json publishedAt reports it; a published
 # release keeps its time, so the dates of these notes are fixed
@@ -282,6 +276,8 @@ PUBLISHED_AT = {
     "v16.1.0": "2026-12-16T02:22:49Z",
     "v17.0.0": "2026-12-17T02:30:00Z",
     "v17.0.1": "2026-12-17T04:51:57Z",
+    "v17.0.2": "2026-12-17T09:55:03Z",
+    "v18.0.0": "2026-12-23T19:48:34Z",
 }
 
 

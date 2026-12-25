@@ -22,34 +22,19 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.CodingScan;
-import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
-import org.veridger.testing.TestSources;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-/** The ARC rules that apply to the application module (the shared rules come from the attestation test fixtures). */
+/** The ARC rules that apply to the application module (the rules that hold for every module are applied in ledger-arch-checks). */
 @VeridgerKind("UNIT")
 class ArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.application");
     private static final Path MAIN_JAVA = Path.of("src", "main", "java");
-
-    static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(MAIN, MAIN_JAVA, Map.of()).stream();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2878")
-    @DisplayName("TXA-03 / TXD-006: the principle rule holds")
-    @ParameterizedTest
-    @MethodSource("principleRules")
-    void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
-        assertThat(rule.problems()).isEmpty();
-    }
 
     /** One rule of the catalogue under its ID. */
     private record Rule(String id, ArchRule rule) {
@@ -65,13 +50,9 @@ class ArchitectureTest {
 
     static Stream<Rule> rules() {
         return Stream.of(
-                new Rule("ARC-001 the compiled classes do not need Lombok (it is used at compile time only)", ArchitectureRules.noLombok()),
                 new Rule("ARC-004 no process execution", ArchitectureRules.noProcessExecution()),
                 new Rule("ARC-006 no standard streams, SLF4J only", ArchitectureRules.noStandardStreamsAndOtherLoggers()),
-                new Rule("ARC-018 no ThreadLocal", ArchitectureRules.noThreadLocalAndNoMutableStatics()),
-                new Rule("ARC-018 static fields are final", ArchitectureRules.staticFieldsAreFinal()),
                 new Rule("ARC-019/024 no ambient time", ArchitectureRules.noAmbientTime()),
-                new Rule("ARC-033 no operating system detection", ArchitectureRules.noOperatingSystemDetection()),
                 new Rule("ARC-009 the application does not reach into schema or driver code of the database module",
                         noClasses().should().dependOnClassesThat().resideInAnyPackage(
                                 "org.veridger.database.schema..", "org.veridger.database.driver..")),
@@ -112,26 +93,11 @@ class ArchitectureTest {
         classes().that().areAnnotatedWith(Service.class).should().beAnnotatedWith(Transactional.class).check(MAIN);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0740")
-    @Test
-    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch")
-    void arc036_catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of(), null, TestSources.mainAndTestJavaRoots())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0736")
-    @Test
-    @DisplayName("ARC-037 string rules: literal first in equals, no == against a string literal")
-    void arc037_stringRules() {
-        assertThat(CodingScan.stringProblems(TestSources.mainAndTestJavaRoots())).isEmpty();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0733")
     @Test
-    @DisplayName("ARC-032/033 and the text part of ARC-002: no vendor name, no operating system detection, no --add-opens or --enable-preview in the build file")
+    @DisplayName("ARC-032 and the text part of ARC-002: no vendor name, no --add-opens or --enable-preview in the build file")
     void sourceRules() {
         assertThat(SourceRules.vendorNames(MAIN_JAVA)).isEmpty();
-        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots())).isEmpty();
         assertThat(SourceRules.forbiddenBuildSwitches(List.of(Path.of("build.gradle.kts")))).isEmpty();
     }
 
@@ -172,13 +138,6 @@ class ArchitectureTest {
                 }
             }
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0739")
-    @Test
-    @DisplayName("the kind of the file system (POSIX, ACL, DOS) is asked in ledger-files only")
-    void fileSystemCapabilityIsProbedInFilesOnly() {
-        ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0734")

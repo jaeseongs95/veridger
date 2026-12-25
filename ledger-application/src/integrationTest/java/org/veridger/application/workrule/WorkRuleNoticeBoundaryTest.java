@@ -84,25 +84,22 @@ class WorkRuleNoticeBoundaryTest {
     @Test
     @DisplayName("WorkRuleNoticeService resolves notices across all WriteResult variants, batches, hints, and entity lookups")
     void noticeResolutionAcrossAllWriteResultTypesAndHints(Scenario s) {
-        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
         WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
         WorkRuleNoticeService noticeService = s.bean(WorkRuleNoticeService.class);
         ProjectService projects = s.bean(ProjectService.class);
         SaveService saves = s.bean(SaveService.class);
 
         // Publish 1 rule on primary project so unacked session author receives notice rev=1
-        drafts.saveDraftAsOwner(s.code(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Primary rule", "Must follow"),
-                TestOwners.OWNER);
+        s.stageDraft(s.code(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Primary rule", "Must follow"));
         publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
 
         // Create a second project with published rules to verify extraProjects and multi-project merging
         String project2 = s.projectId() + "-extra";
         String code2 = s.code() + "EX";
         projects.add(new ProjectCommand(project2, code2, "Extra Project"), TestOwners.OWNER);
-        drafts.saveDraftAsOwner(code2, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Extra rule", "Extra body"),
-                TestOwners.OWNER);
+        s.stageDraft(code2, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Extra rule", "Extra body"));
         publish.publishAsOwner(code2, PUBLISH_REASON, null, TestOwners.OWNER);
 
         // Real history row + entity in primary project
@@ -150,7 +147,7 @@ class WorkRuleNoticeBoundaryTest {
                         0, hid, author, "ledger_author", "COMPLETE", null),
                 new TestScopeResult(WriteStatus.COMMITTED, p1, "task", saved.id(), "M1", "ADD", 1, 1, 0, hid, author,
                         "ledger_author"),
-                new MilestoneResult(p1, "M1", "v1", true, 1L, 0, 0, author, Scenario.REASON),
+                new MilestoneResult(p1, "M1", "v1", true, 1L, 0L, 0, 0, author, Scenario.REASON),
                 new RuleProposeResult(WriteStatus.COMMITTED, s.code() + "-P-0001", p1, s.code(), "ADD", hid, author,
                         "ledger_author"),
                 new RuleDecideResult(WriteStatus.COMMITTED, s.code() + "-P-0001", p1, s.code(), "ACCEPTED", 1L, hid,
@@ -176,13 +173,13 @@ class WorkRuleNoticeBoundaryTest {
         assertThat(noticeService.forBatch(new BatchResult(WriteStatus.COMMITTED, 0, List.of()), List.of(p1))).isEmpty();
         assertThat(noticeService.forBatch(
                 new BatchResult(WriteStatus.COMMITTED, 1,
-                        List.of(new MilestoneResult(p1, "M1", "v1", true, 1L, 0, 0, AuthorId.OWNER.value(), "r"))),
+                        List.of(new MilestoneResult(p1, "M1", "v1", true, 1L, 0L, 0, 0, AuthorId.OWNER.value(), "r"))),
                 List.of(p1))).isEmpty();
 
         BatchResult mixedBatch = new BatchResult(WriteStatus.COMMITTED, 3, List.of(
                 new RulesAckResult(WriteStatus.COMMITTED, p1, 1L, "sha", true, hid, author, "ledger_author"),
                 saved,
-                new MilestoneResult(p1, "M1", "v1", false, 1L, 0, 0, author, "r")));
+                new MilestoneResult(p1, "M1", "v1", false, 1L, 0L, 0, 0, author, "r")));
         assertThat(noticeService.forBatch(mixedBatch, Arrays.asList(null, "  ", project2)))
                 .extracting(RuleNotice::projectId)
                 .containsExactlyInAnyOrder(p1, project2);
@@ -215,7 +212,6 @@ class WorkRuleNoticeBoundaryTest {
     @Test
     @DisplayName("WorkRuleAckGate enforces bypass rules, empty active rule sets, cache reuse, and unacked refusal details")
     void ackGateBoundariesAndPolicyParsing(Scenario s) {
-        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
         WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
         WorkRuleAckGate ackGate = s.bean(WorkRuleAckGate.class);
         WorkRuleEnforcementPolicy policy = s.bean(WorkRuleEnforcementPolicy.class);
@@ -245,9 +241,8 @@ class WorkRuleNoticeBoundaryTest {
         ackGate.requireAcknowledged(author, Channel.AUTHOR, false, List.of(pid), null);
 
         // Publish 1 rule -> rev 1 with 1 active rule -> unacked blocked with RULES_NOT_ACKNOWLEDGED
-        DraftItemView rule = drafts.saveDraftAsOwner(s.code(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Gate rule", "Body"),
-                TestOwners.OWNER);
+        DraftItemView rule = s.stageDraft(s.code(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Gate rule", "Body"));
         publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
 
         assertThatThrownBy(() -> ackGate.requireAcknowledged(author, Channel.AUTHOR, false, List.of(pid), null))
@@ -266,8 +261,8 @@ class WorkRuleNoticeBoundaryTest {
                 });
 
         // Once the only rule is retired, revision 2 has no active rule and the ACK gate lets a call pass without an ack
-        drafts.saveDraftAsOwner(s.code(), new DraftInput(rule.ruleId(), WorkRuleDraftAction.RETIRE, "MUST",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, null, null, null), TestOwners.OWNER);
+        s.stageDraft(s.code(), new DraftInput(rule.ruleId(), WorkRuleDraftAction.RETIRE, "MUST",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, null, null, null));
         publish.publishAsOwner(s.code(), "retire all rules in project", null, TestOwners.OWNER);
         ackGate.requireAcknowledged(author, Channel.AUTHOR, false, List.of(pid), new WorkRuleHeadCache());
         ackGate.requireAcknowledgedForLockedHead(author, pid, 0L, null);

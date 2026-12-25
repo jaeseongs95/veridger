@@ -30,6 +30,7 @@ import java.util.jar.Manifest;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.tools.ToolProvider;
 import lombok.AccessLevel;
@@ -63,12 +64,15 @@ final class DeployScriptSandbox {
 
     private static final String DISPOSABLE_HOST = "VERIDGER_DISPOSABLE_HOST";
     private static final String ARGUMENT = "ARG=";
+    private static final String TIME_ZONE = "ZONE=";
+    private static final String ACCEPTED = "ACCEPTED=";
     private static final String FAKE_JAR_SOURCE = """
             import java.nio.file.*;
             import java.nio.file.attribute.*;
             import java.util.List;
             public class FakeJar {
                 public static void main(String[] args) throws Exception {
+                    System.out.println("ZONE=" + System.getProperty("user.timezone"));
                     for (String arg : args) {
                         System.out.println("ARG=" + arg);
                     }
@@ -96,6 +100,9 @@ final class DeployScriptSandbox {
     private static final Pattern WINDOWS_CURL = Pattern.compile("\"%V[IH]_CURL%\" -");
     private static final Pattern WINDOWS_WHOAMI = Pattern.compile("%V[IHU]_SYS32%\\\\whoami\\.exe");
     private static final Pattern URL = Pattern.compile("https://[^\\s\"]+");
+    /** The place in a script where its functions can be called and nothing of the command line is read yet. */
+    private static final Pattern BEFORE_ARGUMENTS = Pattern.compile("(?m)^call :make_stage \\|\\| exit /b 1\\r\\n"
+            + "|^(?=PENDING(?:_OPT)?=$|if \\[ \"\\$#\" -eq 0 ]; then$)");
     /** What a Windows program needs to start at all. */
     private static final List<String> WINDOWS_VARIABLES =
             List.of("SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "ProgramData");
@@ -111,7 +118,27 @@ final class DeployScriptSandbox {
         private final String extension;
     }
 
+    /** A rule that is a function of a script, and how each form of the script asks it about the text in {@code FILE}. */
+    @RequiredArgsConstructor
+    enum Check {
+        REPOSITORY("set /p \"V?_CHK=\" < \"FILE\" & call :check_repo", "is_repo \"$(cat 'FILE')\""),
+        TAG("set /p \"V?_CHK=\" < \"FILE\" & call :check_tag", "is_release_tag \"$(cat 'FILE')\""),
+        SUMS("copy /b /y \"FILE\" \"%V?_STAGE%\\SHA256SUMS\" >nul & call :read_manifest", "sums_entry 'FILE' ledger-cli.jar"),
+        UPDATER_REPOSITORY("set /p \"VU_REPO=\" < \"FILE\" & call :check_repo", "is_repo \"$(cat 'FILE')\""),
+        UPDATER_PORT("set /p \"VU_N=\" < \"FILE\" & call :check_port", "is_port \"$(cat 'FILE')\""),
+        UPDATER_NUMBER("set /p \"VU_N=\" < \"FILE\" & call :check_positive", "is_positive \"$(cat 'FILE')\"");
+
+        private final String windows;
+        private final String posix;
+    }
+
     record Result(int exitCode, String output) {
+
+        /** The time zone that the script gave to Java. */
+        String timeZone() {
+            return output.lines().filter(line -> line.startsWith(TIME_ZONE)).map(line -> line.substring(TIME_ZONE.length()))
+                    .collect(Collectors.joining());
+        }
 
         /** The arguments that the JAR got. */
         List<String> arguments() {
@@ -196,6 +223,31 @@ final class DeployScriptSandbox {
         Path copy = Files.createDirectories(root.resolve("script " + name)).resolve(name + shell.extension);
         Files.writeString(copy, PINNED_KEY.matcher(text).replaceFirst(Matcher.quoteReplacement(key)), StandardCharsets.US_ASCII);
         return copy;
+    }
+
+    /** The texts, of those given, that a function of the copied script accepts: one run of the script, which reads no arguments. */
+    List<String> accepted(Shell shell, Path script, Check check, List<String> texts) throws Exception {
+        Path folder = Files.createTempDirectory(root, "texts");
+        StringBuilder calls = new StringBuilder();
+        for (int i = 0; i < texts.size(); i++) {
+            Path file = Files.writeString(folder.resolve("text" + i), texts.get(i), StandardCharsets.UTF_8);
+            String call = switch (shell) {
+                case CMD -> "setlocal\r\n" + check.windows + " && echo " + ACCEPTED + i + "\r\nendlocal\r\n";
+                case SH -> "(" + check.posix + ") && echo " + ACCEPTED + i + "\n";
+            };
+            calls.append(call.replace("FILE", file.toString()));
+        }
+        calls.append(shell == Shell.CMD ? "goto :done\r\n" : "exit 1\n");
+        String text = Files.readString(script, StandardCharsets.US_ASCII);
+        assertThat(BEFORE_ARGUMENTS.matcher(text).results().count()).as("places for the calls in %s", script).isEqualTo(1);
+        String prefix = text.contains("VH_") ? "VH_" : "VI_";
+        Path calling = script.resolveSibling("calling-" + script.getFileName());
+        Files.writeString(calling, BEFORE_ARGUMENTS.matcher(text)
+                .replaceFirst("$0" + Matcher.quoteReplacement(calls.toString().replace("V?_", prefix))), NATIVE);
+        Result result = run(shell, calling, List.of());
+        assertThat(result.exitCode()).as(result.output()).isEqualTo(1);
+        return result.output().lines().filter(line -> line.startsWith(ACCEPTED))
+                .map(line -> texts.get(Integer.parseInt(line.substring(ACCEPTED.length())))).toList();
     }
 
     /** Lets the copied Windows script take the user of this process for one whose name has a comma. */

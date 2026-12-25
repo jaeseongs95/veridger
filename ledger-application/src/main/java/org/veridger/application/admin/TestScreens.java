@@ -428,9 +428,10 @@ public class TestScreens {
                     r.publishedAt() != null ? r.publishedAt() : r.createdAt());
         }).toList();
 
+        // a refused form keeps the version it sent: with the current one, sending it again would undo the edit of somebody else
         EditCaseForm editForm = failedEdit != null
-                ? new EditCaseForm(project, found.id(), found.version(), failedEdit.title(), failedEdit.purpose(),
-                        failedEdit.preconditions(), failedEdit.inputs(), failedEdit.steps(),
+                ? new EditCaseForm(project, found.id(), failedEdit.expectedVersion(), failedEdit.title(),
+                        failedEdit.purpose(), failedEdit.preconditions(), failedEdit.inputs(), failedEdit.steps(),
                         failedEdit.expectedResult(), failedEdit.postconditions(), failedEdit.environment(),
                         failedEdit.priority(), failedEdit.tags(), failedEdit.state(), failedEdit.reason(),
                         FormOperationKey.forForm(failedEdit.operationKey()))

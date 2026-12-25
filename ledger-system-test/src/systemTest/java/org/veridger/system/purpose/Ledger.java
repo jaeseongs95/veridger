@@ -2,6 +2,8 @@
 
 package org.veridger.system.purpose;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -14,7 +16,7 @@ import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
 
 /** The installation as one test class uses it, with its owner, who adds the projects and gives the sessions their grants. */
-record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
+public record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
 
     /** What a session needs to work on issues, specifications, tasks and release criteria and to report the work done. */
     static final List<String> WORK = List.of("read", "issue_create", "issue_update", "spec_create", "spec_update", "task_create",
@@ -28,7 +30,7 @@ record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
     static final List<String> WORK_AND_REVIEW = Stream.concat(WORK.stream(), Stream.of("verify")).toList();
 
     /** The ledger of one test class: the owner signs in to the installation with a browser that no other class uses. */
-    static Ledger of(InstalledProduct product) {
+    public static Ledger of(InstalledProduct product) {
         Ledger ledger = new Ledger(product, new Owner(product));
         try {
             ledger.owner().signIn(product.adminToken());
@@ -41,7 +43,7 @@ record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
     }
 
     /** Adds a project with the given values of its attributes. */
-    void project(String id, Map<String, String> attributes) {
+    public void project(String id, Map<String, String> attributes) {
         List<Input> inputs = new ArrayList<>(List.of(new Input("id", id), new Input("code", id.toUpperCase(Locale.ROOT)),
                 new Input("title", "Purpose " + id)));
         attributes.forEach((name, value) -> {
@@ -52,7 +54,7 @@ record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
     }
 
     /** A new session of Claude Code with the grants on the project. */
-    Session session(String project, List<String> scopes) {
+    public Session session(String project, List<String> scopes) {
         return session("claude", UUID.randomUUID().toString(), project, scopes);
     }
 
@@ -68,11 +70,16 @@ record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
         owner.send("/projects", "/projects/verification", List.of(new Input("id", project), new Input("required", "false")));
     }
 
+    /** Gives the session its first permissions on the project; the form says which name of the session its page showed. */
     void grant(Session session, String project, List<String> scopes) {
+        String page = grants(session);
+        Matcher listed = Pattern.compile("data-shown-alias=\"([^\"]*)\"").matcher(page);
+        Matcher unlisted = Pattern.compile("name=\"shownAlias\"[^>]* data-none=\"([^\"]*)\"").matcher(page);
+        assertThat(unlisted.find()).as("the page has the form that adds permissions").isTrue();
         List<Input> inputs = new ArrayList<>(List.of(new Input("author", session.author()), new Input("project", project),
-                new Input("alias", session.author())));
+                new Input("alias", session.author()), new Input("shownAlias", listed.find() ? listed.group(1) : unlisted.group(1))));
         scopes.forEach(scope -> inputs.add(new Input("scopes", scope)));
-        owner.send("/grants", "/grants/author", inputs);
+        owner.sendFrom(page, "/grants/author", inputs);
     }
 
     /**
@@ -80,12 +87,16 @@ record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
      * end is none. The form says which permissions its page showed.
      */
     void edit(Session session, String project, List<String> scopes, String end) {
-        Matcher shown = Pattern.compile("data-project=\"" + project + "\"[^>]* data-grants=\"([^\"]*)\"")
-                .matcher(owner.page("/grants?q=" + session.author() + "&session=" + session.author()));
+        String page = grants(session);
+        Matcher shown = Pattern.compile("data-project=\"" + project + "\"[^>]* data-grants=\"([^\"]*)\"").matcher(page);
         List<Input> inputs = new ArrayList<>(List.of(new Input("author", session.author()), new Input("project", project),
                 new Input("expiresAt", end), new Input("shownGrants", shown.find() ? shown.group(1) : "")));
         scopes.forEach(scope -> inputs.add(new Input("scopes", scope)));
-        owner.send("/grants", "/grants/sync", inputs);
+        owner.sendFrom(page, "/grants/sync", inputs);
+    }
+
+    private String grants(Session session) {
+        return owner.page("/grants?q=" + session.author() + "&session=" + session.author());
     }
 
     /** Closes the browser of the owner; the installation goes on for the other test classes. */

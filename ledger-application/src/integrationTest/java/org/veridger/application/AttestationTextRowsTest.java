@@ -78,6 +78,8 @@ class AttestationTextRowsTest {
 
         List<String> malformed = new ArrayList<>();
         malformed.add("ala5.");
+        // a later format without a client version, and prefixes that are none of the ledger
+        malformed.addAll(List.of("ala6.c2l4dGVlbg.YQ", "pgla2.x", "ALA5.x.y", "token.with.dots"));
         malformed.add(String.join(".", Arrays.copyOf(parts, 8)));
         malformed.add(valid + ".extra");
         malformed.add(valid + ".");

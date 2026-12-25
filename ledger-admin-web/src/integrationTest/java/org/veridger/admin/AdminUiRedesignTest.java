@@ -223,14 +223,16 @@ class AdminUiRedesignTest {
         String csrf = browser.csrfOf("/milestones?project=" + project.project());
         String milestoneId = jdbc.sql("SELECT id FROM milestone WHERE project_id = :p AND name = :n")
                 .param("p", project.project()).param("n", milestone).query(String.class).single();
-        var unforcedArchive = Form.of("project", project.project(), "milestoneId", milestoneId, "status", "ARCHIVED",
-                "tab", "ACTIVE");
+        var unforcedArchive = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "0", "status",
+                "ARCHIVED", "tab", "ACTIVE");
         browser.perform(browser.form("/milestones/status", unforcedArchive, csrf))
                 .andExpect(status().isConflict());
-        var archive = Form.of("project", project.project(), "milestoneId", milestoneId, "status", "ARCHIVED",
+        var archive = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "0", "status", "ARCHIVED",
                 "force", "true", "tab", "ACTIVE");
         browser.perform(browser.form("/milestones/status", archive, csrf))
                 .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ACTIVE"));
+        // asked for again on the page as it is now: it has the state already
+        unforcedArchive.set("version", "1");
         browser.perform(browser.form("/milestones/status", unforcedArchive, csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(browser.perform(browser.get("/criteria").param("project", project.project()))
@@ -247,7 +249,7 @@ class AdminUiRedesignTest {
         browser.perform(browser.get("/criteria/detail").param("id", target)).andExpect(status().isOk());
         assertThat(browser.perform(browser.get("/history").param("project", project.project()).param("entityId", target))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains(target);
-        var restore = Form.of("project", project.project(), "milestoneId", milestoneId, "status", "ACTIVE",
+        var restore = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "1", "status", "ACTIVE",
                 "tab", "ARCHIVED");
         browser.perform(browser.form("/milestones/status", restore, csrf))
                 .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ARCHIVED"));
@@ -538,7 +540,8 @@ class AdminUiRedesignTest {
                 .query(Long.class).single();
         String csrf = browser.csrfOf("/projects");
         browser.perform(browser.form("/projects/default",
-                Form.of("id", primary.project(), "primary", "true", "version", Long.toString(version)), csrf))
+                Form.of("id", primary.project(), "primary", "true", "version", Long.toString(version),
+                        "shown", browser.shown("/projects", "/projects/default")), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/projects"));
 
@@ -574,7 +577,8 @@ class AdminUiRedesignTest {
         long nextVersion = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", primary.project())
                 .query(Long.class).single();
         browser.perform(browser.form("/projects/default",
-                Form.of("id", primary.project(), "primary", "false", "version", Long.toString(nextVersion)),
+                Form.of("id", primary.project(), "primary", "false", "version", Long.toString(nextVersion),
+                        "shown", browser.shown("/projects", "/projects/default")),
                 browser.csrfOf("/projects")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/projects"));

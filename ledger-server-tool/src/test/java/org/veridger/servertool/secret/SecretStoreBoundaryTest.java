@@ -97,11 +97,15 @@ class SecretStoreBoundaryTest {
                     assertThat(failure.code()).isEqualTo(ErrorCode.UNEXPECTED_FILE_TYPE);
                     assertThat(failure.arguments()).containsExactly(fileSegment.toString());
                 });
+        assertThatThrownBy(() -> blockedStore.exists(NAME))
+                .isInstanceOfSatisfying(FailureException.class,
+                        failure -> assertThat(failure.code()).isEqualTo(ErrorCode.UNEXPECTED_FILE_TYPE));
         assertThatThrownBy(() -> blockedStore.store(NAME, "v".toCharArray()))
                 .isInstanceOfSatisfying(FailureException.class, failure -> {
                     assertThat(failure.code()).isEqualTo(ErrorCode.UNEXPECTED_FILE_TYPE);
                     assertThat(failure.arguments()).containsExactly(fileSegment.toString());
                 });
+        assertThat(fileSegment).hasContent("not a directory");
 
         // A regular file in place of the floor itself is rejected with PARENT_MISSING
         Path floorFile = Files.writeString(tmp.resolve("floor-file"), "not a directory");

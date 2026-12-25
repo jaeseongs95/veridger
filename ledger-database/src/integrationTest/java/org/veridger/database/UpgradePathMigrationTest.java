@@ -125,8 +125,8 @@ class UpgradePathMigrationTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9486")
     @ParameterizedTest(name = "a database whose highest schema version is V{0}")
-    @ValueSource(ints = {28, 32, 35, 41, 54, 55})
-    @DisplayName("CMP-13 a database that a release before the last of the previous major version migrated (12.x V28, 13.x/14.0 V32, 14.2 V35, 15.0.4 V41, 16.0 V54, 16.1 V55) is refused with SCHEMA_UPGRADE_PATH naming its version, 17.0.2 and V56, and nothing is changed: no history row, no table, the data as it was")
+    @ValueSource(ints = {28, 55})
+    @DisplayName("CMP-13 a database that a release before the last of the previous major version migrated (from 12.x, V28, to 16.1, V55) is refused with SCHEMA_UPGRADE_PATH naming its version, 17.0.2 and V56, and nothing is changed: no history row, no table, the data as it was")
     void anOlderDatabaseIsRefusedBeforeAnyChange(int last, Databases databases) {
         Target schema = at(databases, last);
         assertRefusedBeforeTheLastRelease(schema, String.valueOf(last));

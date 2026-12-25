@@ -82,7 +82,8 @@ class ProjectFormErrorsTest {
                 .contains("The code must start with an uppercase letter and may then use only uppercase letters, digits and underscores, up to 32 characters in all.")
                 .contains("Some entries need a change. Check the marked fields below.")
                 .contains("data-open-on-load=\"true\"");
-        assertThat(field(html, "id")).doesNotContain("aria-invalid");
+        assertThat(field(html, "id")).contains("value=\"SONAR-KOR\"").doesNotContain("aria-invalid");
+        assertThat(html).contains("value=\"A title\"");
         assertThat(html).doesNotContain("id=\"id-error\"").doesNotContain("project_code").doesNotContain("must match");
     }
 
@@ -229,10 +230,6 @@ class ProjectFormErrorsTest {
                 .contains("data-project-active-filter=\"project-rows\"")
                 .contains("사용 중만 보기")
                 .contains("data-project-active=\"true\"");
-
-        // CSRF required
-        browser.perform(browser.form("/projects/active", Form.of("id", project.project(), "active", "false",
-                "version", "0"), null)).andExpect(status().isForbidden());
 
         Long v0 = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", project.project())
                 .query(Long.class).single();

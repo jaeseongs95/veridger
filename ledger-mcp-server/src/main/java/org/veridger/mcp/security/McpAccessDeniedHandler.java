@@ -17,6 +17,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.stereotype.Component;
 
 /**
  * The refusals of the MCP chain that are not the bearer challenge itself. The CSRF filter answers a request without a
@@ -24,6 +25,7 @@ import org.springframework.security.web.csrf.CsrfException;
  * not a browser), that refusal is the bearer challenge (401) of the entry point, as for any request without a token. A
  * request with a cookie (what a browser attaches by itself), one of an authenticated caller, and any other refusal get 403.
  */
+@Component
 @NullMarked
 @RequiredArgsConstructor
 final class McpAccessDeniedHandler implements AccessDeniedHandler {

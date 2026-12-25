@@ -238,7 +238,7 @@ public final class VeridgerNdjsonMerger {
     /** The name of a suite or a variant, written exactly as the producers write it; null when the field is absent. */
     private static @Nullable String label(Map<String, @Nullable Object> obj, String field, long lineNo) {
         String raw = optionalString(obj, field, lineNo);
-        if (raw != null && !raw.equals(refusing(lineNo, () -> ManifestFormat.settingName(raw, field)))) {
+        if (raw != null && !Objects.equals(raw, refusing(lineNo, () -> ManifestFormat.settingName(raw, field)))) {
             throw new IllegalArgumentException("invalid field '" + field + "' at line " + lineNo);
         }
         return raw;
@@ -247,7 +247,7 @@ public final class VeridgerNdjsonMerger {
     /** The name of a test or a part, which must be clean already; null when the field is absent. */
     private static @Nullable String cleanName(Map<String, @Nullable Object> obj, long lineNo) {
         String raw = optionalString(obj, "name", lineNo);
-        if (raw != null && !raw.equals(ManifestFormat.displayName(raw))) {
+        if (raw != null && !Objects.equals(raw, ManifestFormat.displayName(raw))) {
             throw new IllegalArgumentException("field 'name' is not cleaned or is too long at line " + lineNo);
         }
         return raw;
@@ -367,7 +367,7 @@ public final class VeridgerNdjsonMerger {
 
     private static Outcome parseOutcome(String raw, long lineNo) {
         for (Outcome outcome : Outcome.values()) {
-            if (outcome.name().equals(raw)) {
+            if (Objects.equals(outcome.name(), raw)) {
                 return outcome;
             }
         }

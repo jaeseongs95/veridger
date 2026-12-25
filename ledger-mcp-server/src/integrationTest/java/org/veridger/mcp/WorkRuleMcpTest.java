@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.application.workrule.WorkRuleSetService;
@@ -68,7 +67,6 @@ class WorkRuleMcpTest {
         String projectId = scenario.projectId();
         String projectCode = scenario.code();
         WorkRuleSetService sets = scenario.bean(WorkRuleSetService.class);
-        WorkRuleDraftService drafts = scenario.bean(WorkRuleDraftService.class);
         WorkRulePublishService publisher = scenario.bean(WorkRulePublishService.class);
 
         // Rev 0 baseline via ledger_projects and ledger_rules
@@ -80,21 +78,21 @@ class WorkRuleMcpTest {
         // Shared set + linked to project + published
         String sharedCode = "SHR" + projectCode;
         sets.addSharedSet(sharedCode, "Shared Standards", TestOwners.OWNER);
-        String sharedRuleId = drafts.saveDraftAsOwner(sharedCode, new DraftInput(null, WorkRuleDraftAction.ADD,
+        String sharedRuleId = scenario.stageDraft(sharedCode, new DraftInput(null, WorkRuleDraftAction.ADD,
                 "MUST", List.of("BEFORE_COMPLETE", "GENERAL"), "AUTHOR", "QUALITY", null,
                 "All public APIs must document nullability.", null, 10, "Document API contracts",
-                "Every exported method must declare nullability and invariants."), TestOwners.OWNER).ruleId();
+                "Every exported method must declare nullability and invariants.")).ruleId();
         sets.linkSharedSet(projectId, sharedCode, 10, TestOwners.OWNER);
         publisher.publishAsOwner(sharedCode, "Initial shared set publish", null, TestOwners.OWNER);
 
         // Project set with a rule overriding the shared rule + a second project rule with quote
-        String projRule1 = drafts.saveDraftAsOwner(projectCode, new DraftInput(null, WorkRuleDraftAction.ADD,
+        String projRule1 = scenario.stageDraft(projectCode, new DraftInput(null, WorkRuleDraftAction.ADD,
                 "MUST", List.of("BEFORE_COMPLETE"), "ALL", "SECURITY", null,
                 "Quoted from security review.", sharedRuleId, 5, "Strict API validation",
-                "Validate every incoming boundary payload strictly."), TestOwners.OWNER).ruleId();
-        String projRule2 = drafts.saveDraftAsOwner(projectCode, new DraftInput(null, WorkRuleDraftAction.ADD,
+                "Validate every incoming boundary payload strictly.")).ruleId();
+        String projRule2 = scenario.stageDraft(projectCode, new DraftInput(null, WorkRuleDraftAction.ADD,
                 "SHOULD", List.of("GENERAL"), "REVIEWER", "DOCS", null, null, null, 20, "Keep docs bilingual",
-                "Update English and Korean docs together."), TestOwners.OWNER).ruleId();
+                "Update English and Korean docs together.")).ruleId();
         publisher.publishAsOwner(projectCode, "Initial project rules publish", null, TestOwners.OWNER);
 
         // Verify ledger_projects carries rev/sha/enforce
@@ -188,7 +186,6 @@ class WorkRuleMcpTest {
         String p2 = other.projectId();
         other.grant(Scenario.AUTHOR, "issue", "spec", "task", "deliverable", "verify");
 
-        WorkRuleDraftService drafts = scenario.bean(WorkRuleDraftService.class);
         WorkRulePublishService publisher = scenario.bean(WorkRulePublishService.class);
         ProjectAttributeService attrs = scenario.bean(ProjectAttributeService.class);
 
@@ -198,9 +195,9 @@ class WorkRuleMcpTest {
         assertThat(rev0Save.rulesNotice()).isNull();
 
         // Publish 1 MUST BEFORE_COMPLETE rule on p1 (p2 stays at rev 0)
-        String mustRuleId = drafts.saveDraftAsOwner(c1, new DraftInput(null, WorkRuleDraftAction.ADD,
+        String mustRuleId = scenario.stageDraft(c1, new DraftInput(null, WorkRuleDraftAction.ADD,
                 "MUST", List.of("BEFORE_COMPLETE"), "AUTHOR", "QUALITY", null, null, null, 10,
-                "Verify every fix", "Run targeted regression checks before completing."), TestOwners.OWNER).ruleId();
+                "Verify every fix", "Run targeted regression checks before completing.")).ruleId();
         publisher.publishAsOwner(c1, "Publish first MUST rule", null, TestOwners.OWNER);
 
         WorkRuleOutputs.Rules rules1 = session.ok("ledger_rules", Map.of("project", p1), WorkRuleOutputs.Rules.class);
@@ -250,9 +247,9 @@ class WorkRuleMcpTest {
         // Enable ACK enforcement, publish rev 2 -> new write blocked with RULES_NOT_ACKNOWLEDGED,
         // but REPLAY of pre-publish operationKey succeeds AND gets freshly computed rules_notice
         attrs.set(p1, List.of(new ProjectAttrInput("rules_enforce", List.of("ACK"), null)), null, TestOwners.OWNER);
-        drafts.saveDraftAsOwner(c1, new DraftInput(null, WorkRuleDraftAction.ADD,
+        scenario.stageDraft(c1, new DraftInput(null, WorkRuleDraftAction.ADD,
                 "SHOULD", List.of("GENERAL"), "ALL", "DOCS", null, null, null, 20,
-                "Document changes", "Keep release notes accurate."), TestOwners.OWNER);
+                "Document changes", "Keep release notes accurate."));
         publisher.publishAsOwner(c1, "Publish rev 2", null, TestOwners.OWNER);
 
         ToolError blockedAck = session.failed("ledger_issue_save",
@@ -325,15 +322,14 @@ class WorkRuleMcpTest {
         String p1 = scenario.projectId();
         String c1 = scenario.code();
         WorkRuleSetService sets = scenario.bean(WorkRuleSetService.class);
-        WorkRuleDraftService drafts = scenario.bean(WorkRuleDraftService.class);
         WorkRulePublishService publisher = scenario.bean(WorkRulePublishService.class);
 
         // Create and publish a shared rule linked to p1
         String sharedCode = "DEL" + c1;
         sets.addSharedSet(sharedCode, "Shared Delegated Test", TestOwners.OWNER);
-        String sharedRuleId = drafts.saveDraftAsOwner(sharedCode, new DraftInput(null, WorkRuleDraftAction.ADD,
+        String sharedRuleId = scenario.stageDraft(sharedCode, new DraftInput(null, WorkRuleDraftAction.ADD,
                 "MUST", List.of("GENERAL"), "ALL", "SECURITY", null, null, null, 10, "Shared secret policy",
-                "Never commit credentials."), TestOwners.OWNER).ruleId();
+                "Never commit credentials.")).ruleId();
         sets.linkSharedSet(p1, sharedCode, 10, TestOwners.OWNER);
         publisher.publishAsOwner(sharedCode, "Publish shared rule", null, TestOwners.OWNER);
 

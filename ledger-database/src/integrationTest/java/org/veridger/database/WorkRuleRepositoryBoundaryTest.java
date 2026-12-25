@@ -25,10 +25,10 @@ import org.veridger.database.repository.WorkRuleReadRepository.ProposalRow;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.repository.WorkRuleReadRepository.SetRow;
 import org.veridger.database.repository.WorkRuleReadRepository.WaiverRow;
-import org.veridger.database.schema.WorkRuleFill;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Project;
@@ -74,7 +74,7 @@ class WorkRuleRepositoryBoundaryTest {
         Project project = seed.project();
         String projectId = project.id().value();
         String setCode = project.code().value();
-        for (String sql : WorkRuleFill.statements()) {
+        for (String sql : SchemaFiles.statements("__work_rules.sql", "wrf_src")) {
             jdbc.sql(sql).update();
         }
 

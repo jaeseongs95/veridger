@@ -53,9 +53,15 @@ public class AdminTestInfrastructure {
     /** The monotonic time source of the budget of credential checks: it moves with the test clock, not with the system. */
     @Bean
     @Primary
-    @ConditionalOnProperty(name = "admin.test.moving-ticker", havingValue = "true", matchIfMissing = true)
     java.util.function.LongSupplier testTicker(MutableClock clock) {
         return clock.ticker();
+    }
+
+    /** Nobody waits in a test: the delay that a check of a credential was given is recorded instead of slept. */
+    @Bean
+    @Primary
+    RecordingLoginDelay recordingLoginDelay() {
+        return new RecordingLoginDelay();
     }
 
     /** The releases of the update check: the tests do not ask GitHub. */

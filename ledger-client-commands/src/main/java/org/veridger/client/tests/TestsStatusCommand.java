@@ -11,8 +11,8 @@ import org.springframework.stereotype.Component;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.attachment.TestUploadClient;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
 import tools.jackson.databind.json.JsonMapper;
@@ -27,7 +27,6 @@ public class TestsStatusCommand implements Command {
 
     private final TestUploadClient client;
     private final JsonMapper json;
-    private final CliOutput output;
 
     @Override
     public ClientCommand name() {
@@ -40,12 +39,12 @@ public class TestsStatusCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        TestUploadClient.Staging staging = TestStagingFile.read(CliOptions.required(arguments, TestsUploadCommand.STAGING),
+        TestUploadClient.Staging staging = TestStagingFile.read(call, CliOptions.required(arguments, TestsUploadCommand.STAGING),
                 json);
-        output.info(json.writeValueAsString(client.progress(staging, CliOptions.valueOrNull(arguments, TestsUploadCommand.URL))));
+        call.output().info(json.writeValueAsString(client.progress(staging, CliOptions.valueOrNull(arguments, TestsUploadCommand.URL))));
     }
 }

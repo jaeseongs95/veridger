@@ -59,11 +59,6 @@ final class InstalledInstance {
         return new InstalledInstance(posix ? Platform.LINUX : Platform.WINDOWS, directory);
     }
 
-    /** The Linux layout below {@code directory}, whatever the host is: for the test of the layout itself (it renders, nothing more). */
-    static InstalledInstance linuxBelow(Path directory) {
-        return new InstalledInstance(Platform.LINUX, directory);
-    }
-
     /** The settings directory of the instance on this host (settings, registration, driver jars, the secret directory). */
     Path etc() {
         return platform == Platform.LINUX ? directory.resolve("etc").resolve(LINUX_NAME) : directory.resolve("etc");

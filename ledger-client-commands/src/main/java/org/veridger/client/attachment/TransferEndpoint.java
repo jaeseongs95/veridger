@@ -8,10 +8,10 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.client.ClientErrorCode;
-import org.veridger.client.net.WebAddress;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.UsageException;
+import org.veridger.hookclient.WebAddress;
 
 /**
  * The server address of an attachment transfer. {@code --url} names the server (an MCP endpoint address such as

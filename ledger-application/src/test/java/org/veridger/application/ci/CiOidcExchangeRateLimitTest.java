@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -56,7 +57,7 @@ class CiOidcExchangeRateLimitTest {
     private final OidcJtiRepository jtis = mock(OidcJtiRepository.class);
     private final CiExchangeTokenRepository exchanges = mock(CiExchangeTokenRepository.class);
     private final CiOidcExchangeService service = new CiOidcExchangeService(
-            new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges), verifier, Clock.fixed(NOW, ZoneOffset.UTC));
+            new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges), verifier, Clock.fixed(NOW, ZoneOffset.UTC), new SecureRandom());
 
     private static OidcTrustPolicy policy(String id) {
         return new OidcTrustPolicy(id, "DEMO", "P", ISSUER, "aud", "repo:acme/*", List.of(), 0, 0, null, null,

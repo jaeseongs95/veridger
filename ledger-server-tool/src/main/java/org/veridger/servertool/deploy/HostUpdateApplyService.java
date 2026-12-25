@@ -664,8 +664,13 @@ public final class HostUpdateApplyService {
 
     private static CheckedJars backupExistingJars(PinnedDirectory libPin, Path backupDir) throws IOException {
         Map<String, String> digests = new HashMap<>();
+        List<String> installed = libPin.listNames();
         try (PinnedDirectory backupPin = openBelow(libPin, backupDir)) {
             for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
+                // the updater of 18.0.0 installs this release without it
+                if (Objects.equals(jar, DeployLayout.SERVER_TOOL_JAR) && !installed.contains(jar)) {
+                    continue;
+                }
                 backupPin.writeAtomic(jar, NewFileMode.PRIVATE, out -> {
                     DigestedCopy copy = new DigestedCopy(out);
                     copy.copy(libPin, jar);
@@ -681,7 +686,11 @@ public final class HostUpdateApplyService {
         try (PinnedDirectory backupPin = previous.open(libPin)) {
             for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
                 try {
-                    installChecked(backupPin, libPin, jar, previous.digests().get(jar));
+                    if (previous.digests().containsKey(jar)) {
+                        installChecked(backupPin, libPin, jar, previous.digests().get(jar));
+                    } else {
+                        libPin.deleteIfExists(jar);
+                    }
                 } catch (IOException failure) {
                     if (firstProblem == null) {
                         firstProblem = jar + ": " + describe(failure);

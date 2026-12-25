@@ -11,6 +11,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -23,6 +24,7 @@ import org.veridger.client.ClientErrorCode;
 import org.veridger.client.tests.LanguageDiscovery.Tool;
 import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.FailureException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.testformat.TestRecord.TestLine;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
@@ -59,8 +61,8 @@ class LanguageDiscoveryTest {
                     pass
                 """);
 
-        LanguageDiscovery.Discovery ofJs = discovery.discover(SourceScanLanguage.JS, List.of(js, node), root, null);
-        LanguageDiscovery.Discovery ofPy = discovery.discover(SourceScanLanguage.PYTHON, List.of(py), root, null);
+        LanguageDiscovery.Discovery ofJs = discovery.discover(SourceScanLanguage.JS, List.of(js, node), root, null, Calls.silent().variables());
+        LanguageDiscovery.Discovery ofPy = discovery.discover(SourceScanLanguage.PYTHON, List.of(py), root, null, Calls.silent().variables());
 
         assertThat(ofJs.refusal()).isNull();
         assertThat(ofJs.tests()).containsExactly(
@@ -80,7 +82,7 @@ class LanguageDiscoveryTest {
         LanguageDiscovery noPython = new LanguageDiscovery(Duration.ofMinutes(2),
                 Map.of(Tool.PYTHON, List.of(List.of("veridger-no-such-python"))));
 
-        assertThatThrownBy(() -> noPython.discover(SourceScanLanguage.PYTHON, List.of(py), root, null))
+        assertThatThrownBy(() -> noPython.discover(SourceScanLanguage.PYTHON, List.of(py), root, null, Calls.silent().variables()))
                 .isInstanceOfSatisfying(FailureException.class, refused -> {
                     assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_RUNTIME_MISSING);
                     assertThat(refused.arguments()).containsExactly("python", "veridger-no-such-python");
@@ -98,13 +100,27 @@ class LanguageDiscoveryTest {
         assertThat(refusalOfPython("310", py)).isEqualTo(ClientErrorCode.TESTS_DISCOVERY_FAILED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7911")
+    @Test
+    @DisplayName("the runtime is looked for on the PATH of the call, not on that of this process")
+    void theRuntimeIsLookedForOnThePathOfTheCall() throws Exception {
+        Path js = source("cart.test.js", "veridgerKind('UNIT');\ntest('a', () => {});\n");
+        Map<String, String> elsewhere = new HashMap<>(Calls.silent().variables());
+        elsewhere.replaceAll((name, value) -> "PATH".equalsIgnoreCase(name) ? root.toString() : value);
+        LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2));
+
+        assertThatThrownBy(() -> discovery.discover(SourceScanLanguage.JS, List.of(js), root, null, elsewhere))
+                .isInstanceOfSatisfying(FailureException.class,
+                        refused -> assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_RUNTIME_MISSING));
+    }
+
     /** What the scan says with a Python that gives {@code version} as its own. */
     private ErrorKey refusalOfPython(String version, Path source) {
         String print = "print(" + version + ")";
         LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2),
                 Map.of(Tool.PYTHON, List.of(List.of("python3", "-c", print), List.of("python", "-c", print))));
         return catchThrowableOfType(FailureException.class,
-                () -> discovery.discover(SourceScanLanguage.PYTHON, List.of(source), root, null)).code();
+                () -> discovery.discover(SourceScanLanguage.PYTHON, List.of(source), root, null, Calls.silent().variables())).code();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7666")
@@ -116,8 +132,8 @@ class LanguageDiscoveryTest {
         Path one = source("one.test.js", "test('one', () => {});\n");
         Path two = source("two.test.js", "test('two', () => {});\n");
 
-        LanguageDiscovery.Discovery ofPy = discovery.discover(SourceScanLanguage.PYTHON, List.of(bad), root, null);
-        LanguageDiscovery.Discovery ofJs = discovery.discover(SourceScanLanguage.JS, List.of(one, two), root, null);
+        LanguageDiscovery.Discovery ofPy = discovery.discover(SourceScanLanguage.PYTHON, List.of(bad), root, null, Calls.silent().variables());
+        LanguageDiscovery.Discovery ofJs = discovery.discover(SourceScanLanguage.JS, List.of(one, two), root, null, Calls.silent().variables());
 
         assertThat(ofPy.tests()).isEmpty();
         assertThat(ofPy.refusal()).contains("test_bad.py:1", "cannot parse");
@@ -132,7 +148,7 @@ class LanguageDiscoveryTest {
         Path js = source("slow.test.js", "test('a', () => {});\n");
         LanguageDiscovery hurried = new LanguageDiscovery(Duration.ofMillis(1));
 
-        assertThatThrownBy(() -> hurried.discover(SourceScanLanguage.JS, List.of(js), root, null))
+        assertThatThrownBy(() -> hurried.discover(SourceScanLanguage.JS, List.of(js), root, null, Calls.silent().variables()))
                 .isInstanceOfSatisfying(FailureException.class, refused -> {
                     assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_DISCOVERY_FAILED);
                     assertThat(refused.arguments().get(1)).contains("did not finish");

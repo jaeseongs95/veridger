@@ -2,6 +2,7 @@
 
 package org.veridger.application.oauth;
 
+import java.security.SecureRandom;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.OAuthSettingRepository;
 import org.veridger.database.repository.OwnerAuditQueryRepository;
@@ -136,7 +137,8 @@ class OAuthConsoleScreenTest {
     @DisplayName("GRX-06: a page of the connections reads one row more than it shows to know whether a next page exists; the next page starts after the last row shown, and the last page has none")
     void grx06_familyPageKnowsTheNextPage() {
         OAuthTokenRepository tokens = mock(OAuthTokenRepository.class);
-        OAuthAdminService service = new OAuthAdminService(mock(OAuthClientRepository.class), tokens, mock(LedgerJson.class), mock(OwnerAuditWriter.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
+        OAuthAdminService service = new OAuthAdminService(mock(OAuthClientRepository.class), tokens, mock(LedgerJson.class), mock(OwnerAuditWriter.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class),
+                new SecureRandom());
         OAuthTokenFamily first = family("f1", "oc_1");
         OAuthTokenFamily second = family("f2", "oc_1");
         OAuthTokenFamily third = family("f3", "oc_1");
@@ -201,7 +203,7 @@ class OAuthConsoleScreenTest {
         assertThat(failure.read().attributes()).containsKey("clients");
 
         assertThatThrownBy(() -> screens.updateManualClient(
-                new EditManualClientInput(null, "Gemini", "https://ok.example/cb"),
+                new EditManualClientInput(null, "Gemini", "https://ok.example/cb", "seen"),
                 CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                     assertThat(invalid.issues().getFirst().path()).isEqualTo("clientId");
@@ -209,7 +211,7 @@ class OAuthConsoleScreenTest {
                 });
 
         assertThatThrownBy(() -> screens.updateManualClient(
-                new EditManualClientInput("  ", "Gemini", "https://ok.example/cb"),
+                new EditManualClientInput("  ", "Gemini", "https://ok.example/cb", "seen"),
                 CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                     assertThat(invalid.issues().getFirst().path()).isEqualTo("clientId");
@@ -217,7 +219,7 @@ class OAuthConsoleScreenTest {
                 });
 
         assertThatThrownBy(() -> screens.updateManualClient(
-                new EditManualClientInput("oc_1", null, "https://ok.example/cb"),
+                new EditManualClientInput("oc_1", null, "https://ok.example/cb", "seen"),
                 CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                     assertThat(invalid.issues().getFirst().path()).isEqualTo("clientName");
@@ -225,7 +227,7 @@ class OAuthConsoleScreenTest {
                 });
 
         assertThatThrownBy(() -> screens.updateManualClient(
-                new EditManualClientInput("oc_1", " ", "https://ok.example/cb"),
+                new EditManualClientInput("oc_1", " ", "https://ok.example/cb", "seen"),
                 CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                     assertThat(invalid.issues().getFirst().path()).isEqualTo("clientName");
@@ -233,7 +235,7 @@ class OAuthConsoleScreenTest {
                 });
 
         assertThatThrownBy(() -> screens.updateManualClient(
-                new EditManualClientInput("oc_1", "Gemini", "  "),
+                new EditManualClientInput("oc_1", "Gemini", "  ", "seen"),
                 CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                     assertThat(invalid.issues().getFirst().path()).isEqualTo("redirectUrisText");
@@ -242,24 +244,24 @@ class OAuthConsoleScreenTest {
 
         assertThatThrownBy(() -> screens.updateManualClient(
                 new EditManualClientInput("oc_1", "Gemini",
-                        "https://oauth-redirect.googleusercontent.com/r/*\nhttps://example.com/*"),
+                        "https://oauth-redirect.googleusercontent.com/r/*\nhttps://example.com/*", "seen"),
                 CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                     assertThat(invalid.issues().getFirst().path()).isEqualTo("redirectUrisText");
                     assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID);
                     assertThat(invalid.issues().getFirst().reasonArgs()).containsExactly("2");
                 });
-        verify(admin, never()).updateManualClient(any(), any());
+        verify(admin, never()).updateManualClient(any(), any(), any());
 
         OAuthClient edited = client("oc_1", null);
         UpdateManualClientCommand expected = new UpdateManualClientCommand("oc_1", "Gemini",
                 List.of("https://oauth-redirect.googleusercontent.com/r/*", "https://ok.example/cb"));
-        when(admin.updateManualClient(expected, OWNER)).thenReturn(edited);
+        when(admin.updateManualClient(expected, "seen", OWNER)).thenReturn(edited);
         assertThat(screens.updateManualClient(
                 new EditManualClientInput("oc_1", "Gemini",
-                        "https://oauth-redirect.googleusercontent.com/r/*\nhttps://ok.example/cb"),
+                        "https://oauth-redirect.googleusercontent.com/r/*\nhttps://ok.example/cb", "seen"),
                 CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, new Registered())).isEqualTo(edited);
-        verify(admin).updateManualClient(expected, OWNER);
+        verify(admin).updateManualClient(expected, "seen", OWNER);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6022")
@@ -301,33 +303,33 @@ class OAuthConsoleScreenTest {
 
         Registered nullFormFailure = new Registered();
         StoredTokenPolicy updated = new StoredTokenPolicy(Duration.ofHours(2), Duration.ofDays(14), OWNER.value(), NOW);
-        when(tokenPolicyService.updatePolicy("", "", OWNER)).thenReturn(updated);
+        when(tokenPolicyService.updatePolicy("", "", null, OWNER)).thenReturn(updated);
 
         assertThat(screens.updateTokenPolicy(null, CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, nullFormFailure))
                 .isEqualTo(updated);
         assertThat(nullFormFailure.read().attributes().get("tokenPolicyForm"))
-                .isEqualTo(new TokenPolicyInput("", ""));
+                .isEqualTo(new TokenPolicyInput("", "", null));
 
         Registered nullFieldsFailure = new Registered();
-        assertThat(screens.updateTokenPolicy(new TokenPolicyInput(null, null), CEILING, RESOURCE, ConsoleQuery.NONE, OWNER,
+        assertThat(screens.updateTokenPolicy(new TokenPolicyInput(null, null, null), CEILING, RESOURCE, ConsoleQuery.NONE, OWNER,
                 nullFieldsFailure)).isEqualTo(updated);
         assertThat(nullFieldsFailure.read().attributes().get("tokenPolicyForm"))
-                .isEqualTo(new TokenPolicyInput("", ""));
+                .isEqualTo(new TokenPolicyInput("", "", null));
 
         Registered typedFailure = new Registered();
-        when(tokenPolicyService.updatePolicy("2h", "14d", OWNER)).thenReturn(updated);
-        assertThat(screens.updateTokenPolicy(new TokenPolicyInput("2h", "14d"), CEILING, RESOURCE, ConsoleQuery.NONE, OWNER,
+        when(tokenPolicyService.updatePolicy("2h", "14d", "seen", OWNER)).thenReturn(updated);
+        assertThat(screens.updateTokenPolicy(new TokenPolicyInput("2h", "14d", "seen"), CEILING, RESOURCE, ConsoleQuery.NONE, OWNER,
                 typedFailure)).isEqualTo(updated);
         assertThat(typedFailure.read().attributes().get("tokenPolicyForm"))
-                .isEqualTo(new TokenPolicyInput("2h", "14d"));
+                .isEqualTo(new TokenPolicyInput("2h", "14d", "seen"));
 
         Registered resetFailure = new Registered();
         StoredTokenPolicy cleared = new StoredTokenPolicy(null, null, OWNER.value(), NOW);
-        when(tokenPolicyService.resetPolicy(OWNER)).thenReturn(cleared);
-        assertThat(screens.resetTokenPolicy(CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, resetFailure))
+        when(tokenPolicyService.resetPolicy("seen", OWNER)).thenReturn(cleared);
+        assertThat(screens.resetTokenPolicy("seen", CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, resetFailure))
                 .isEqualTo(cleared);
         assertThat(resetFailure.read().attributes()).containsKey("clients");
-        verify(tokenPolicyService).resetPolicy(OWNER);
+        verify(tokenPolicyService).resetPolicy("seen", OWNER);
     }
 
     private void stubEmptyPage() {

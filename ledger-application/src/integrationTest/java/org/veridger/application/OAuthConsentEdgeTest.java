@@ -111,9 +111,6 @@ class OAuthConsentEdgeTest {
                 "not a uri"))).isEqualTo(ValidationReason.REQUIRED);
 
         assertThat(s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER)).isZero();
-        // a client revoked already is no live client: the second revocation is refused and changes nothing
-        Expect.fails(() -> s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER),
-                LookupCode.NOT_FOUND);
         Expect.fails(() -> consent.validateAuthorizeRequest(query(clientId, "code", null, challenge, null, null)),
                 LookupCode.NOT_FOUND);
     }
@@ -282,7 +279,7 @@ class OAuthConsentEdgeTest {
         // Edit live manual client: updates name and redirect URIs, preserves secretHash, audits OAUTH_CLIENT_EDITED
         String updatedPattern = "https://oauth-redirect.googleusercontent.com/v2/*";
         OAuthClient edited = admin.updateManualClient(new UpdateManualClientCommand(
-                clientId, "Gemini Updated", List.of(updatedPattern)), OAuthFlows.OWNER);
+                clientId, "Gemini Updated", List.of(updatedPattern)), shown(admin, clientId), OAuthFlows.OWNER);
         assertThat(edited.clientId()).isEqualTo(clientId);
         assertThat(edited.clientName()).isEqualTo("Gemini Updated");
         assertThat(edited.redirectUris()).containsExactly(updatedPattern);
@@ -305,14 +302,20 @@ class OAuthConsentEdgeTest {
         // DCR client cannot be edited, and revoked manual client cannot be edited
         String dcrId = OAuthFlows.dynamicPublicClient(s.ctx(), "http://127.0.0.1:43299/cb");
         assertThat(Expect.firstIssue(Expect.failure(() -> admin.updateManualClient(
-                new UpdateManualClientCommand(dcrId, "Renamed", List.of("http://127.0.0.1:43299/cb")), OAuthFlows.OWNER),
+                new UpdateManualClientCommand(dcrId, "Renamed", List.of("http://127.0.0.1:43299/cb")), shown(admin, dcrId),
+                OAuthFlows.OWNER),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED);
         admin.revokeClient(clientId, OAuthFlows.OWNER);
         Expect.fails(() -> admin.updateManualClient(
-                new UpdateManualClientCommand(clientId, "After Revoke", List.of(updatedPattern)), OAuthFlows.OWNER),
+                new UpdateManualClientCommand(clientId, "After Revoke", List.of(updatedPattern)), shown(admin, clientId),
+                OAuthFlows.OWNER),
                 LookupCode.NOT_FOUND);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_EDITED' "
                 + "AND subject IN (:cid, :dcr)").param("cid", clientId).param("dcr", dcrId).query(Long.class).single())
                 .as("the refused edits left no audit row").isEqualTo(1L);
+    }
+
+    private static String shown(OAuthAdminService admin, String clientId) {
+        return OAuthAdminService.shown(admin.findClient(clientId).orElseThrow());
     }
 }

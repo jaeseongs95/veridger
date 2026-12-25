@@ -30,7 +30,7 @@ import org.veridger.servertool.deploy.DeployLayout;
 import org.veridger.servertool.deploy.DeployOptions;
 
 /**
- * Parses and validates all post-verification options accepted by {@code ledger-cli install}.
+ * Parses and validates all post-verification options accepted by the command {@code install}.
  *
  * <p>No secret (database password, admin token, or MCP token) is ever accepted on the command line: JDBC URLs are
  * screened through {@link SecretOptions#carriesPassword(String)} and rejected without echoing the value.

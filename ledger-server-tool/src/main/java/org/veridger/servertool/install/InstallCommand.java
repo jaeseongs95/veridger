@@ -16,6 +16,7 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.CommandName;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.StandardInput;
@@ -39,10 +40,14 @@ public final class InstallCommand implements Command {
     private final InstallPrompts prompts;
     private final Function<InstallPlatform.Kind, InstallWorkflow> workflowFactory;
 
-    @Autowired
+    /** The command that {@code main} runs without the application context, which has no bean to give. */
     public InstallCommand(CliOutput output) {
-        this(output, StandardInput::ofProcess, new SystemHostCommands(), InstallOptions.DefaultsSource.packaged(),
-                new StandardEnvironment());
+        this(output, new SystemHostCommands());
+    }
+
+    @Autowired
+    InstallCommand(CliOutput output, HostCommands commands) {
+        this(output, StandardInput::ofProcess, commands, InstallOptions.DefaultsSource.packaged(), new StandardEnvironment());
     }
 
     InstallCommand(CliOutput output, Supplier<InputStream> standardInput, HostCommands commands,
@@ -74,7 +79,7 @@ public final class InstallCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }

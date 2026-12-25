@@ -22,7 +22,7 @@ import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.StorageKeys;
-import org.veridger.application.support.AttachmentContext;
+import org.veridger.application.support.EmptiedAttachmentContext;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.StoredFiles;
@@ -34,7 +34,6 @@ import org.veridger.domain.model.AttachmentStorage;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.testing.TestOwners;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -45,12 +44,10 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * row points to is listed and kept, the quarantine is emptied only by {@code purgeQuarantine} and that is recorded in {@code owner_audit},
  * and the report shows no storage key and no path.
  *
- * <p>The context is a context of its own (the setting below is the default, written out, only to make the cache key differ): the test
- * counts the files of the folder, and no other test may leave one in it.
+ * <p>The test counts the files of the folder, so nothing of another test may be in it.
  */
 @VeridgerKind("INT")
-@AttachmentContext
-@TestPropertySource(properties = "ledger.attachments.orphan-grace=24h")
+@EmptiedAttachmentContext
 class AttachmentCheckTest {
 
     private static final Duration GRACE = Duration.ofHours(24);
@@ -69,6 +66,12 @@ class AttachmentCheckTest {
         return key;
     }
 
+    /** The audit rows of the purges, the last one first. */
+    private static List<Map<String, @Nullable Object>> purges(LedgerAppContext ctx) {
+        return ctx.jdbc().sql("SELECT actor, subject, detail FROM owner_audit WHERE operation = 'ORPHANS_PURGED' ORDER BY id DESC")
+                .query().listOfRows();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8015")
     @Test
     @DisplayName("ATA-008: orphans after and before the grace, a restore, a missing, a damaged and an unreferenced attachment, the purge and its audit row")
@@ -81,7 +84,6 @@ class AttachmentCheckTest {
         AttachmentProperties properties = s.bean(AttachmentProperties.class);
         Instant now = TestClock.START;
         assertThat(properties.orphanGrace()).isEqualTo(GRACE);
-        store.prepare();
 
         byte[] okBody = Uploads.body(300, 1);
         byte[] missingBody = Uploads.body(300, 2);
@@ -154,13 +156,13 @@ class AttachmentCheckTest {
         assertThat(Uploads.readAll(flow, actor, restored, 1000)).as("the restored attachment reads again").isEqualTo(restoredBody);
 
         // the purge is the only way the quarantine is emptied, and it is audited with a count and no storage key
+        int purgesBefore = purges(ctx).size();
         assertThat(check.purgeQuarantine(TestOwners.OWNER)).isEqualTo(1);
         assertThat(store.listQuarantined()).isEmpty();
         assertThat(Uploads.quarantinedFileOf(ctx, oldStray)).doesNotExist();
         assertThat(Uploads.fileOf(ctx, youngStray)).exists();
-        List<Map<String, @Nullable Object>> audit = ctx.jdbc()
-                .sql("SELECT actor, subject, detail FROM owner_audit WHERE operation = 'ORPHANS_PURGED'").query().listOfRows();
-        assertThat(audit).hasSize(1);
+        List<Map<String, @Nullable Object>> audit = purges(ctx);
+        assertThat(audit).hasSize(purgesBefore + 1);
         assertThat(audit.getFirst().get("actor")).isEqualTo(TestOwners.OWNER.value());
         assertThat(audit.getFirst().get("detail")).isEqualTo("1 files");
         assertThat(audit.getFirst().toString()).doesNotContain(oldStray.hex());

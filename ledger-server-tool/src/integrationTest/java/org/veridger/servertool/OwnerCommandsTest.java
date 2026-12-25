@@ -84,10 +84,6 @@ class OwnerCommandsTest {
         database.close();
     }
 
-    private Outcome run(Cli cli, RecordingOutput output, String... args) {
-        return cli.withDatabase(database.dataSource()).asProcessUser(USER).run(tmp.resolve("secrets"), null, output, args);
-    }
-
     private Outcome line(String... args) {
         return program.run(new RecordingOutput(), args);
     }
@@ -129,10 +125,10 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9035")
     @Test
     @DisplayName("CLI-005 project-add <id> <code> <title> adds the project (counters 0, created_by user:owner), prints it and records PROJECT_ADDED with the actor cli:<user>")
-    void addsAProject(Cli cli) {
+    void addsAProject() {
         RecordingOutput output = new RecordingOutput();
 
-        Outcome result = run(cli, output, "project-add", "e2e", "E2E", "End-to-end test project");
+        Outcome result = program.run(output, "project-add", "e2e", "E2E", "End-to-end test project");
 
         assertThat(result.exitCode()).isZero();
         assertThat(result.failure()).isNull();
@@ -156,7 +152,8 @@ class OwnerCommandsTest {
     void refusesInvalidProjects(Cli cli, CapturedOutput captured) {
         // the first is refused as the start of the application, whose report is what the owner reads
         Map<String, Outcome> refused = new LinkedHashMap<>();
-        refused.put("invalid id", run(cli, new RecordingOutput(), "project-add", "bad id", "E2E", "title"));
+        refused.put("invalid id", cli.withDatabase(database.dataSource()).asProcessUser(USER).run(tmp.resolve("secrets"), null,
+                new RecordingOutput(), "project-add", "bad id", "E2E", "title"));
         assertThat(captured.getAll()).contains("VALIDATION_FAILED");
         refused.put("invalid code", line("project-add", "e2e", "e2e-lower", "title"));
         refused.put("long title", line("project-add", "e2e", "E2E", "x".repeat(201)));
@@ -192,10 +189,10 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9038")
     @Test
     @DisplayName("CLI-006 code-set creates a code with English texts, sort order and --inactive (state INACTIVE), created_by user:owner, and records CODE_SET as cli:<user>; setting it again to the same thing changes nothing")
-    void createsACode(Cli cli) {
+    void createsACode() {
         RecordingOutput output = new RecordingOutput();
 
-        Outcome result = run(cli, output, "code-set", "ISSUE_CATEGORY", "BUG", "ko-name", "ko-desc", "--name-en=English name",
+        Outcome result = program.run(output, "code-set", "ISSUE_CATEGORY", "BUG", "ko-name", "ko-desc", "--name-en=English name",
                 "--description-en=English description", "--sort=6", "--inactive");
 
         assertThat(result.exitCode()).isZero();
@@ -383,11 +380,11 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9046")
     @Test
     @DisplayName("CLI-008 grant <author> <project> <scope>... --note --expires issues one live grant per scope (granted_by user:owner); an expiry with an offset is stored as UTC; the owner's audit trail records GRANT_ISSUED as cli:<user>")
-    void issuesGrants(Cli cli) {
+    void issuesGrants() {
         addProject();
         RecordingOutput output = new RecordingOutput();
 
-        Outcome result = run(cli, output, "grant", AUTHOR, "e2e", "issue_create", "spec_create", "task_create", "deliverable_create", "verify", "--note=x",
+        Outcome result = program.run(output, "grant", AUTHOR, "e2e", "issue_create", "spec_create", "task_create", "deliverable_create", "verify", "--note=x",
                 "--expires=2099-01-01T10:00:00+09:00");
 
         assertThat(result.exitCode()).isZero();
@@ -535,14 +532,14 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9051")
     @Test
     @DisplayName("CLI-008 revoke <author> [project [scope]] revokes exactly the matching live grants and prints how many (rows stay, revoked_at is set); GRANT_REVOKED is recorded as cli:<user> each time")
-    void revokesGrants(Cli cli) {
+    void revokesGrants() {
         addProject();
         assertThat(line("grant", AUTHOR, "e2e", "issue_create", "spec_create", "task_create", "deliverable_create", "verify").exitCode()).isZero();
         RecordingOutput scope = new RecordingOutput();
         RecordingOutput project = new RecordingOutput();
         RecordingOutput all = new RecordingOutput();
 
-        Outcome oneScope = run(cli, scope, "revoke", AUTHOR, "e2e", "task_create");
+        Outcome oneScope = program.run(scope, "revoke", AUTHOR, "e2e", "task_create");
         Outcome oneProject = program.run(project, "revoke", AUTHOR, "e2e");
         Outcome nothingLeft = program.run(all, "revoke", AUTHOR);
 
@@ -568,11 +565,11 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9053")
     @Test
     @DisplayName("PSK-CLI-01 passkey-code prints one code in five groups of four (only now), stores only its hash and records PASSKEY_CODE_ISSUED with the actor cli:<user>; a second request ends the first code")
-    void issuesAPasskeyCode(Cli cli) {
+    void issuesAPasskeyCode() {
         RecordingOutput first = new RecordingOutput();
         RecordingOutput second = new RecordingOutput();
 
-        assertThat(run(cli, first, "passkey-code").exitCode()).isZero();
+        assertThat(program.run(first, "passkey-code").exitCode()).isZero();
         assertThat(program.run(second, "passkey-code").exitCode()).isZero();
 
         assertThat(first.info()).containsPattern("[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){4}");
@@ -589,7 +586,7 @@ class OwnerCommandsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9054")
     @Test
     @DisplayName("PSK-CLI-02 with a live passkey passkey-code without the flag issues no code and says to use --remove-existing (PASSKEY_ALREADY_REGISTERED, nothing written); --remove-existing closes the live passkeys (the count is printed, PASSKEY_RESET is recorded, the credential rows stay) and issues the code, after which the passkey can be registered again; an operand or an unknown option is refused")
-    void resettingNeedsTheFlag(Cli cli) {
+    void resettingNeedsTheFlag() {
         database.jdbc().sql("INSERT INTO owner_passkey (credential_id, user_id, public_key, signature_count, uv_initialized, "
                 + "backup_eligible, backup_state, attestation_object, label, fingerprint, registered_by, registered_at) VALUES "
                 + "('c1', 'u', 'AAAA', 0, 1, 0, 0, 'BBBB', 'one', '0000-0000-0000-0001', 'x', TIMESTAMP '2026-11-15 10:00:00')")
@@ -597,7 +594,7 @@ class OwnerCommandsTest {
         RecordingOutput kept = new RecordingOutput();
         RecordingOutput removed = new RecordingOutput();
 
-        Outcome refused = run(cli, kept, "passkey-code");
+        Outcome refused = program.run(kept, "passkey-code");
         assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(refused.code()).contains(ServerErrorCode.PASSKEY_ALREADY_REGISTERED);
         assertThat(kept.info()).as("no code is printed").doesNotContainPattern("[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){4}");

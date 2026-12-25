@@ -11,33 +11,20 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.SecureRandom;
-import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
-import org.veridger.application.attachment.AttachmentKeys;
-import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
-import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -49,35 +36,8 @@ import org.veridger.database.repository.AttachmentFileRepository;
  * repository query instead of triggering N+1 template lookups during Thymeleaf rendering.
  */
 @VeridgerKind("INT")
-@AdminTest
+@AdminServerTest
 class DetailAttachmentBatchTest {
-
-    private static final Path BASE = base();
-    private static final Path DIRECTORY = BASE.resolve("attachments");
-    private static final Path KEY_DIRECTORY = BASE.resolve("keys");
-    private static final String KEY_ID = newKey();
-
-    @DynamicPropertySource
-    static void attachments(DynamicPropertyRegistry registry) {
-        registry.add("ledger.attachments.directory", DIRECTORY::toString);
-        registry.add("ledger.attachments.key-directory", KEY_DIRECTORY::toString);
-        registry.add("ledger.attachments.active-key-id", () -> KEY_ID);
-    }
-
-    private static Path base() {
-        try {
-            return Files.createTempDirectory("ledger-admin-batch-attachments");
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        }
-    }
-
-    private static String newKey() {
-        AttachmentProperties properties = new AttachmentProperties(DIRECTORY, KEY_DIRECTORY, "placeholder",
-                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4,
-                DataSize.ofMegabytes(64), Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1));
-        return new AttachmentKeys(properties, new PrivateFiles(), new SecureRandom()).create();
-    }
 
     @Autowired
     private MockMvc mvc;
@@ -94,7 +54,8 @@ class DetailAttachmentBatchTest {
     @Autowired
     private RecordCaseService cases;
 
-    @MockitoSpyBean
+    /** The spy of the context ({@link AdminServerTest}), which counts what it is asked. */
+    @Autowired
     private AttachmentFileRepository fileRepository;
 
     @BeforeEach

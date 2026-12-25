@@ -63,7 +63,7 @@ class HistoryPurposeTest {
         assertThat(edit.path("changes").path("title")).extracting(JsonNode::asString)
                 .containsExactly(Unit.TASK.fields().get("title").toString(), title);
         assertThat(edit.path("before_data").path("title").asString()).isEqualTo(Unit.TASK.fields().get("title"));
-        JsonNode report = entries.stream().filter(entry -> entry.path("op").asString().equals("TRANSITION")).toList().getLast();
+        JsonNode report = entries.stream().filter(entry -> "TRANSITION".equals(entry.path("op").asString())).toList().getLast();
         assertThat(report.path("author_id").asString()).isEqualTo(writer.author());
         assertThat(report.path("to_state").asString()).isEqualTo(Unit.TASK.reported());
     }
@@ -108,7 +108,7 @@ class HistoryPurposeTest {
         agent.does("ledger_correct", Map.of("history_id", check, "reason", "The wrong cart was opened"));
         agent.edits(Unit.TASK, task, Map.of("title", "Another title"));
         agent.batch(List.of(operation("milestone", Map.of("project_id", project, "milestone_id", milestone, "name", "Summer",
-                "unlink_items", Map.of("task", List.of(task)))))).data();
+                "expected_version", agent.milestoneVersion("Spring"), "unlink_items", Map.of("task", List.of(task)))))).data();
         ledger.owner().send("/grants", "/grants/revoke", List.of(new Input("author", reviewer.author())));
 
         assertThat(everything(agent)).startsWith(written.toArray(JsonNode[]::new)).hasSizeGreaterThan(written.size());
@@ -138,7 +138,8 @@ class HistoryPurposeTest {
                 "reason", Session.REASON))).path("id").asString();
 
         ledger.owner().send("/milestones?project=" + project, "/milestones/edit", List.of(new Input("project", project),
-                new Input("milestoneId", milestone), new Input("name", "Summer"), new Input("description", "")));
+                new Input("milestoneId", milestone), new Input("version", String.valueOf(agent.milestoneVersion("Spring"))),
+                new Input("name", "Summer"), new Input("description", "")));
         agent.edits(Unit.TASK, task, Map.of("title", "Subtract every discount"));
 
         assertThat(agent.reads(Unit.TASK, task).path("milestones").get(0).path("name").asString()).isEqualTo("Summer");

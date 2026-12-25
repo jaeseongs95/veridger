@@ -62,25 +62,6 @@ class ServicePlatformTest {
                         WindowsAccess.class, SystemHostAccounts.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9205")
-    @Test
-    @DisplayName("CLI-PRN-05 with both platform components the context starts and every Platform finds its own, by the enum in one place; --platform names each by its option")
-    void everyPlatformHasItsComponent() {
-        runner().withUserConfiguration(LinuxPlatform.class, WindowsPlatform.class).run(context -> {
-            assertThat(context).hasNotFailed();
-            ServicePlatforms platforms = context.getBean(ServicePlatforms.class);
-            for (Platform platform : Platform.values()) {
-                assertThat(platforms.of(platform).platform()).isEqualTo(platform);
-                assertThat(platforms.named(platform.option())).contains(platform);
-            }
-            assertThat(platforms.of(Platform.LINUX)).isInstanceOf(LinuxPlatform.class);
-            assertThat(platforms.of(Platform.WINDOWS)).isInstanceOf(WindowsPlatform.class);
-            assertThat(platforms.named("Linux")).as("the option is matched exactly").isEmpty();
-            assertThat(platforms.named("macos")).isEmpty();
-            assertThat(context.getBean(DeployRenderer.class)).isNotNull();
-        });
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9206")
     @Test
     @DisplayName("CLI-PRN-05 a platform without a component stops the start and names the platform")

@@ -64,14 +64,16 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) @Nullable String deliverableRef, @NotNull(message = REQUIRED) @Nullable String reason,
             @Nullable String location, @NotNull(message = REQUIRED) String summary, @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
-            @Nullable String attachmentId, @Nullable String testsWaivedReason) implements BatchOpInput {
+            @Nullable String attachmentId, @Nullable String testsWaivedReason, @Nullable Long expectedVersion)
+            implements BatchOpInput {
 
+        /** A deliverable that is new or changes nothing, for work that keeps its state. */
         public RecordDeliverable(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
                 @Nullable String reason,
                 @Nullable String location, String summary, @Nullable String checkRef, @Nullable String checkResult,
                 @Nullable String checkedAt, @Nullable Boolean markDone, @Nullable String attachmentId) {
             this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult, checkedAt,
-                    markDone, attachmentId, null);
+                    markDone, attachmentId, null, null);
         }
     }
 
@@ -94,19 +96,21 @@ public sealed interface BatchOpInput {
      * A change of one milestone: {@code create} makes it (last in the order of its project); otherwise it is the milestone of
      * {@code milestoneId}, whose name becomes {@code name} when one is given, or else the milestone named {@code name}. At
      * most one of {@code moveBeforeId}, {@code moveAfterId} (milestone ids of the project) and {@code moveTo}
-     * ({@code first} or {@code last}) moves it in that order.
+     * ({@code first} or {@code last}) moves it in that order. {@code expectedVersion} is the version that the author read,
+     * which a change of the name, the description or the place needs.
      */
     record Milestone(@NotNull(message = REQUIRED) String projectId, @Nullable String name,
             @NotNull(message = REQUIRED) @Nullable String reason, @Nullable Boolean create, @Nullable String milestoneId,
             @Nullable String description, @Nullable MilestoneItems linkItems, @Nullable MilestoneItems unlinkItems,
-            @Nullable String moveBeforeId, @Nullable String moveAfterId, @Nullable String moveTo)
+            @Nullable String moveBeforeId, @Nullable String moveAfterId, @Nullable String moveTo,
+            @Nullable Long expectedVersion)
             implements BatchOpInput {
 
-        /** A creation, a change by name or a change of links, without a milestone id and without a move. */
+        /** A creation or a change of links by name, without a milestone id, a move or a version. */
         public Milestone(String projectId, @Nullable String name, @Nullable String reason, @Nullable Boolean create,
                 @Nullable String description, @Nullable MilestoneItems linkItems,
                 @Nullable MilestoneItems unlinkItems) {
-            this(projectId, name, reason, create, null, description, linkItems, unlinkItems, null, null, null);
+            this(projectId, name, reason, create, null, description, linkItems, unlinkItems, null, null, null, null);
         }
     }
 

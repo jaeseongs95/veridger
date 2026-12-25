@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.database.driver.DriverRegistration;
 import org.veridger.database.driver.LedgerJdbcProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -28,31 +27,20 @@ class LedgerJdbcPropertiesTest {
     static class Settings {
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0267")
-    @Test
-    @DisplayName("DRV-046 toString shows the URL without its password, the account and the pool size, and never the password")
-    void theTextOfTheSettingsHasNoPassword() {
-        LedgerJdbcProperties settings = new LedgerJdbcProperties("jdbc:db://host/ledger?user=app&password=" + SECRET,
-                "app", SECRET, 5, new DriverRegistration(null, "org.example.Driver", null, null));
-
-        String text = settings.toString();
-
-        assertThat(text).doesNotContain(SECRET).contains("username=app").contains("poolSize=5")
-                .contains("org.example.Driver").contains("password=***");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0265")
     @Test
-    @DisplayName("DRV-046 settings bound from the environment print no password either, with the password in the settings and in the URL")
+    @DisplayName("DRV-046 settings bound from the environment print the URL without its password, the account, the pool size and the driver, and never the password of the settings or of the URL")
     void boundSettingsPrintNoPassword() {
         new ApplicationContextRunner().withUserConfiguration(Settings.class)
                 .withPropertyValues("ledger.jdbc.url=jdbc:db://app:" + SECRET + "@host/ledger?password=" + SECRET,
-                        "ledger.jdbc.username=app", "ledger.jdbc.password=" + SECRET)
+                        "ledger.jdbc.username=app", "ledger.jdbc.password=" + SECRET,
+                        "ledger.jdbc.driver.class-name=org.example.Driver")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     LedgerJdbcProperties bound = context.getBean(LedgerJdbcProperties.class);
                     assertThat(bound.password()).as("the value is bound").isEqualTo(SECRET);
-                    assertThat(bound.toString()).doesNotContain(SECRET).contains("poolSize=10");
+                    assertThat(bound.toString()).doesNotContain(SECRET).contains("username=app", "poolSize=10",
+                            "org.example.Driver", "password=***");
                     assertThat(bound.connectionTimeoutMs()).isEqualTo(30_000L);
                     assertThat(bound.idleTimeoutMs()).isEqualTo(600_000L);
                     assertThat(bound.keepaliveTimeMs()).isEqualTo(0L);

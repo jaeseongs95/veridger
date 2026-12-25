@@ -370,7 +370,7 @@ class TestOperationsBoundaryTest {
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner("ISSUE", "ACME-I-0001");
         when(milestones.milestone("P1", "M1", null)).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
         when(milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of(
-                new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.CLOSED, 1)));
+                new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.CLOSED, 1, 0L)));
         when(scopes.selectors(owner)).thenReturn(List.of());
         assertThatThrownBy(() -> addCmd.execute().apply(ctx()))
                 .satisfies(failedWith(TransitionCode.MILESTONE_NOT_ACTIVE, "1.0", "CLOSED"));
@@ -379,7 +379,7 @@ class TestOperationsBoundaryTest {
         TestScopeRepository.Selector existingSel = new TestScopeRepository.Selector("P1", "ISSUE", "ACME-I-0001", 1,
                 "M2", TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", AUTHOR.value(), NOW);
         when(milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of(
-                new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.ACTIVE, 1)));
+                new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.ACTIVE, 1, 0L)));
         when(scopes.selectors(owner)).thenReturn(List.of(existingSel));
         assertThatThrownBy(() -> addCmd.execute().apply(ctx()))
                 .satisfies(refusal("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "1.0"));

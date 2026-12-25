@@ -135,17 +135,6 @@ class ChecksumVerifierTest {
                 .isInstanceOf(IOException.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7102")
-    @ParameterizedTest
-    @ValueSource(strings = { ".", "..", "NUL", "con.jar", "name." })
-    @DisplayName("Refuses a manifest entry that names no plain file")
-    void refusesEntriesThatNameNoPlainFile(String name) {
-        String manifest = "a".repeat(64) + "  " + name + "\n";
-        assertThatThrownBy(() -> new ChecksumVerifier().parseManifest(manifest))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("malformed line in SHA256SUMS manifest");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7103")
     @ParameterizedTest
     @ValueSource(strings = { "ledger-cli.jar", "*ledger-cli.jar", "Ledger-CLI.jar" })

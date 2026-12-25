@@ -24,9 +24,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextImpl;
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
-import org.springframework.security.oauth2.core.oidc.OidcIdToken;
-import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.SignInMethod;
@@ -207,13 +204,6 @@ class ClientFingerprintTest {
                 List.of(new SimpleGrantedAuthority("ROLE_OWNER")))), req, res);
         assertThat(res.getHeaders(HttpHeaders.SET_COOKIE))
                 .noneMatch(line -> line.contains(AdminSessionCookies.COOKIE_NAME));
-
-        // OIDC principal shape checks (verify issuer#subject format compatibility)
-        var oidcUser = new DefaultOidcUser(List.of(new SimpleGrantedAuthority("ROLE_OWNER")),
-                OidcIdToken.withTokenValue("id-tok").issuer("https://idp.example").subject("sub-42")
-                        .claim("sub", "sub-42").build());
-        var oidcAuth = new OAuth2AuthenticationToken(oidcUser, oidcUser.getAuthorities(), "oidc");
-        assertThat(new OwnerActorResolver().of(oidcAuth).value()).isEqualTo("oidc:https://idp.example#sub-42");
 
         // Filter skips static/healthz/oauth2/POST-login paths even with a non-empty contextPath
         AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies, signIn);

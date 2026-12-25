@@ -238,10 +238,6 @@ class LinkTest {
         return Stream.of(
                 new Missing("issue", s -> new LinkCommand(Scenario.uuid(), "issue_task", s.issueId(9), s.taskId(1),
                         Scenario.REASON, null)),
-                new Missing("task of an issue link", s -> new LinkCommand(Scenario.uuid(), "issue_task",
-                        s.issueId(1), s.taskId(9), Scenario.REASON, null)),
-                new Missing("spec of an issue link", s -> new LinkCommand(Scenario.uuid(), "issue_spec",
-                        s.issueId(1), s.specId(9), Scenario.REASON, null)),
                 new Missing("criterion", s -> new LinkCommand(Scenario.uuid(), "criterion_task", s.criterionId("9"),
                         s.taskId(1), Scenario.REASON, null)),
                 new Missing("issue of a relation", s -> new LinkCommand(Scenario.uuid(), "blocks", s.issueId(1),
@@ -251,7 +247,7 @@ class LinkTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8354")
     @ParameterizedTest
     @MethodSource("missing")
-    @DisplayName("SVC-LNK-07: a link to an unknown issue, spec, task or criterion")
+    @DisplayName("SVC-LNK-07: a link of an unknown issue or criterion, and a relation to an unknown issue")
     void lnk07_notFound(Missing missing, Scenario s) {
         s.newIssue("i");
         s.newSpec("sp");

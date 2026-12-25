@@ -4,13 +4,17 @@ package org.veridger.mcp.hook;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.Waits;
 
 /**
  * The built client hook ({@code java -jar ledger-client-hook.jar ...}, the light client; the resident program lies next to
@@ -78,11 +82,32 @@ final class HookProcess {
         }
     }
 
-    /** Ends the resident program that the calls of this work directory and key folder started (nothing happens if there is none). */
-    public static void stop(Path work, Path keys) throws IOException {
+    /**
+     * Ends the resident program that the calls of this work directory and key folder started (nothing happens if there is none)
+     * and returns when its files can be deleted: Windows lets go of the jar of a process a moment after the process has ended.
+     */
+    public static void stop(Path work, Path keys) throws IOException, InterruptedException {
         Result stopped = run(work, keys, "", "stop");
         if (stopped.exit() != 0) {
             throw new AssertionError("the resident hook program could not be stopped: " + stopped.err());
         }
+        Path home = work.resolve("hook-home");
+        Waits.untilOrFail("the jars below " + home + " can be deleted", Duration.ofSeconds(15), () -> deletedJars(home));
+    }
+
+    /** Deletes the jars that the resident program ran from; false while one of them is still held. */
+    private static boolean deletedJars(Path home) throws IOException {
+        List<Path> jars;
+        try (Stream<Path> files = Files.walk(home)) {
+            jars = files.filter(file -> file.toString().endsWith(".jar")).toList();
+        }
+        for (Path jar : jars) {
+            try {
+                Files.delete(jar);
+            } catch (FileSystemException held) {
+                return false;
+            }
+        }
+        return true;
     }
 }

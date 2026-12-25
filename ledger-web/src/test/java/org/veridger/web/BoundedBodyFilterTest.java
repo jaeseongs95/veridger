@@ -53,7 +53,7 @@ class BoundedBodyFilterTest {
         }
 
         @Override
-        protected long limit() {
+        protected long limit(HttpServletRequest request) {
             return raised;
         }
 

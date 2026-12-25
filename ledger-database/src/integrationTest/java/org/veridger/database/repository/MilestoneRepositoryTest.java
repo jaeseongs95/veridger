@@ -88,7 +88,7 @@ class MilestoneRepositoryTest {
         ctx.txVoid(() -> milestones.update(pid, first, "1.0-final", null));
 
         assertThat(milestones.findById(pid, first)).contains(new MilestoneRepository.Stored(first, "1.0-final", null,
-                MilestoneStatus.ACTIVE, 1));
+                MilestoneStatus.ACTIVE, 1, 1));
         assertThat(milestones.findById(seed.project().id().value(), first)).isEmpty();
         assertThat(milestones.names(List.of(first, "no-such-milestone"))).containsExactly(Map.entry(first, "1.0-final"));
         assertThat(milestones.names(List.of())).isEmpty();

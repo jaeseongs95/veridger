@@ -91,9 +91,10 @@ class ContainerHealthcheckTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7013")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    @DisplayName("The CLI is healthy, and no server is asked")
+    @DisplayName("The CLI and the server tool are healthy, and no server is asked")
     void theCliIsHealthy() throws IOException, InterruptedException {
         assertThat(check(4, Map.of("VERIDGER_COMPONENT", "cli"))).isEqualTo(new Outcome("", 0));
+        assertThat(check(4, Map.of("VERIDGER_COMPONENT", "server-tool"))).isEqualTo(new Outcome("", 0));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7014")
@@ -110,7 +111,7 @@ class ContainerHealthcheckTest {
     @DisplayName("The component that runs is checked when the argument of the entry point chose another one than the variable")
     void theRunningComponentIsChecked() throws IOException, InterruptedException {
         running(1, "admin-web");
-        running(7, "cli");
+        running(7, "server-tool");
         assertThat(check(0, Map.of("VERIDGER_COMPONENT", "mcp-server")))
                 .isEqualTo(new Outcome("http://127.0.0.1:8865/healthz", 0));
     }

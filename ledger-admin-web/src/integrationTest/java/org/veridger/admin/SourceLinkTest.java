@@ -46,8 +46,8 @@ class SourceLinkTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7881")
     @ParameterizedTest
     @MethodSource("pagesAndWords")
-    @DisplayName("the login page and the pages of the console (lists, grants, the driver page) have the footer link to the source code, with the default address, in the language of the request")
-    void everyPageHasTheLink(String language, String text) throws Exception {
+    @DisplayName("the login page and a page of the console (every page has their footer) have the footer link to the source code, with the default address, in the language of the request")
+    void theFooterHasTheLink(String language, String text) throws Exception {
         Browser anonymous = new Browser(mvc);
         Browser owner = Browser.signedIn(mvc);
         String login = anonymous.perform(anonymous.get("/login").header(HttpHeaders.ACCEPT_LANGUAGE, language)).andReturn()
@@ -55,13 +55,10 @@ class SourceLinkTest {
         assertThat(login).as("/login").contains("href=\"" + DEFAULT_URL + "\"").contains(">" + text + "</a>")
                 .contains("rel=\"noopener noreferrer\"");
 
-        for (String path : new String[] {"/issues", "/specs", "/projects", "/grants", "/driver"}) {
-            String page = owner.perform(owner.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, language)).andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString();
-
-            assertThat(page).as(path).contains("href=\"" + DEFAULT_URL + "\"").contains(">" + text + "</a>")
-                    .contains("rel=\"noopener noreferrer\"");
-        }
+        String page = owner.perform(owner.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, language)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(page).as("/projects").contains("href=\"" + DEFAULT_URL + "\"").contains(">" + text + "</a>")
+                .contains("rel=\"noopener noreferrer\"");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0002")

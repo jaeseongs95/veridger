@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
-# Multi-stage container image for Veridger (mcp-server, admin-web, and cli).
+# Multi-stage container image for Veridger (mcp-server, admin-web, server-tool, and cli).
 # The Dockerfile frontend and both base images are pinned by digest, so a build of one commit always starts from the same
 # images. To take a newer base image, read the digest of its tag from the registry and change it here:
 #   docker buildx imagetools inspect eclipse-temurin:25-jre-noble
@@ -32,22 +32,24 @@ COPY ledger-client-commands ./ledger-client-commands
 COPY ledger-server-tool ./ledger-server-tool
 COPY ledger-seed ./ledger-seed
 COPY ledger-hook-client ./ledger-hook-client
-COPY ledger-client-hook ./ledger-client-hook
+COPY ledger-client-resident ./ledger-client-resident
 COPY ledger-test-adapter ./ledger-test-adapter
 COPY ledger-system-test ./ledger-system-test
 COPY ledger-arch-checks ./ledger-arch-checks
 COPY ledger-test-platform ./ledger-test-platform
 
-# Tests run in CI against a dedicated database; the image build assembles only the three runtime JARs.
+# Tests run in CI against a dedicated database; the image build assembles only the four runtime JARs.
 # No JDBC driver is bundled: operators supply and register their own driver JAR at runtime.
 RUN chmod +x ./gradlew \
     && ./gradlew --no-daemon \
         :ledger-mcp-server:assemble \
         :ledger-admin-web:assemble \
+        :ledger-server-tool:assemble \
         :ledger-cli:assemble \
     && mkdir -p /out \
     && cp ledger-mcp-server/build/libs/ledger-mcp-server.jar \
           ledger-admin-web/build/libs/ledger-admin-web.jar \
+          ledger-server-tool/build/libs/ledger-server-tool.jar \
           ledger-cli/build/libs/ledger-cli.jar \
           /out/
 
@@ -58,7 +60,7 @@ ARG VERIDGER_REVISION=unknown
 ARG VERIDGER_CREATED=unknown
 
 LABEL org.opencontainers.image.title="Veridger" \
-      org.opencontainers.image.description="Universal ledger for AI agent work (MCP server, admin web, and CLI)" \
+      org.opencontainers.image.description="Universal ledger for AI agent work (MCP server, admin web, server tool, and CLI)" \
       org.opencontainers.image.url="https://github.com/jaeseongs95/veridger" \
       org.opencontainers.image.source="https://github.com/jaeseongs95/veridger" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
@@ -89,6 +91,7 @@ RUN apt-get update \
 
 COPY --chown=root:root --from=builder /out/ledger-mcp-server.jar /opt/veridger/lib/ledger-mcp-server.jar
 COPY --chown=root:root --from=builder /out/ledger-admin-web.jar /opt/veridger/lib/ledger-admin-web.jar
+COPY --chown=root:root --from=builder /out/ledger-server-tool.jar /opt/veridger/lib/ledger-server-tool.jar
 COPY --chown=root:root --from=builder /out/ledger-cli.jar /opt/veridger/lib/ledger-cli.jar
 COPY --chown=root:root deploy/docker/entrypoint.sh deploy/docker/healthcheck.sh /opt/veridger/bin/
 

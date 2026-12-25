@@ -27,6 +27,7 @@ import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
@@ -60,7 +61,7 @@ class CodeSetCommandBoundaryTest {
         });
         CommonCode saved = new CommonCode(CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "웹", "Web",
                 null, null, 1, CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER);
-        when(codes.set(any(), any())).thenReturn(new CodeResult(saved, 1L));
+        when(codes.set(any(), any())).thenReturn(new CodeResult(saved, 0L, 1L));
         when(messages.get(anyString(), any(String[].class))).thenReturn("saved");
 
         CodeSetCommand command = new CodeSetCommand(provider, output, messages);
@@ -69,7 +70,7 @@ class CodeSetCommandBoundaryTest {
         DefaultApplicationArguments duplicate = new DefaultApplicationArguments(
                 "code-set", "PROJECT_KIND", "WEB", "웹", "--atrb01=Y", "--atrb01=N");
         List<String> operands = List.of("PROJECT_KIND", "WEB", "웹");
-        assertThatThrownBy(() -> command.run(operands, duplicate))
+        assertThatThrownBy(() -> command.run(operands, duplicate, Calls.silent()))
                 .isInstanceOf(UsageException.class)
                 .extracting(ex -> ((UsageException) ex).code())
                 .isEqualTo(ErrorCode.TOO_MANY_ARGUMENTS);
@@ -77,7 +78,7 @@ class CodeSetCommandBoundaryTest {
         // Valueless --atrb01 clears that slot with empty string ""
         DefaultApplicationArguments clearing = new DefaultApplicationArguments(
                 "code-set", "PROJECT_KIND", "WEB", "웹", "--atrb01");
-        command.run(operands, clearing);
+        command.run(operands, clearing, Calls.silent());
 
         ArgumentCaptor<CodeCommand> captor = ArgumentCaptor.forClass(CodeCommand.class);
         verify(codes).set(captor.capture(), any());

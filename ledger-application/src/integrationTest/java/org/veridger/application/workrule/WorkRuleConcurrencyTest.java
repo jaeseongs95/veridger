@@ -15,6 +15,7 @@ import org.veridger.application.admin.ProjectService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.LinkedSetOrder;
 import org.veridger.application.support.LockRow;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
@@ -52,11 +53,11 @@ class WorkRuleConcurrencyTest {
         List<LockRow> rows = List.of(structure, setA, setB, new LockRow("project_rules_head", "project_id", s.projectId()));
 
         assertThat(lockedWhileWaitingFor(s, rows, rows.indexOf(setB),
-                () -> sets.reorderLinkedSets(s.projectId(), List.of(b, a), TestOwners.OWNER)))
+                () -> sets.reorderLinkedSets(s.projectId(), List.of(b, a), LinkedSetOrder.shown(s.bean(WorkRuleReadService.class), s.projectId()), TestOwners.OWNER)))
                 .as("a reorder that names the later set first").containsExactly(structure, setA, setB);
 
-        s.bean(WorkRuleDraftService.class).saveDraftAsOwner(a, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "A-1", "Body A-1"), TestOwners.OWNER);
+        s.stageDraft(a, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "A-1", "Body A-1"));
         assertThat(lockedWhileWaitingFor(s, rows, rows.indexOf(setA),
                 () -> publish.publishAsOwner(a, Scenario.REASON, null, TestOwners.OWNER)))
                 .as("a publish").containsExactly(structure, setA);

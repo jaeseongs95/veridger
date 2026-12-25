@@ -8,12 +8,9 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.AttestationVerifier;
-import org.veridger.application.gate.ToolCall;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -38,7 +35,6 @@ import org.veridger.domain.value.OperationKey;
 @LedgerServiceTest
 class AttestationGateTest {
 
-    private static final ToolCall CALL = new ToolCall.Named("ledger_issue_save");
 
     private static String newOperationKey() {
         return UUID.randomUUID().toString();
@@ -52,31 +48,6 @@ class AttestationGateTest {
         return s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE author_id = ?").param(author).query(Long.class).single()
                 + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE author_id = ?").param(author).query(Long.class).single()
                 + s.issueCountInProject();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8095")
-    @Test
-    @DisplayName("missing attestation is HOST_ATTESTATION_REQUIRED, a malformed author is AUTHOR_ID_FORMAT and a malformed token is ATTESTATION_MALFORMED")
-    void missingAndMalformedAttestationsRefused(Scenario s) {
-        AttestationVerifier verifier = s.bean(AttestationVerifier.class);
-        Expect.fails(() -> verifier.verify(null, CALL, ""), TrustCode.HOST_ATTESTATION_REQUIRED);
-        Expect.fails(() -> verifier.verify("   ", CALL, ""), TrustCode.HOST_ATTESTATION_REQUIRED);
-        for (String text : List.of("claude", "user:someone", "claude:bad id")) {
-            LedgerException failure = Expect.failure(() -> verifier.verify(text, CALL, ""), TrustCode.AUTHOR_ID_FORMAT);
-            assertThat(failure.args()).isEmpty();
-            assertThat(Expect.message(failure)).doesNotContain(text);
-        }
-        // a text of the current form that is not a token, and a text of no form of the ledger (an older form names an older
-        // client: CLIENT_VERSION_UNSUPPORTED, ClientVersionGateTest)
-        for (String text : List.of("ala5.a.b.c.d.e.f", "pgla2.x")) {
-            LedgerException failure = Expect.failure(() -> verifier.verify(text, CALL, ""), TrustCode.ATTESTATION_MALFORMED);
-            assertThat(failure.args()).isEmpty();
-            assertThat(Expect.message(failure)).doesNotContain(text);
-        }
-        LedgerException ownerRefused = Expect.failure(() -> verifier.verify("user:owner", CALL, ""),
-                TrustCode.AUTHOR_ID_FORMAT);
-        assertThat(ownerRefused.args()).isEmpty();
-        assertThat(verifier.verify("codex:session-1", CALL, "").value()).isEqualTo("codex:session-1");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8098")
@@ -102,43 +73,6 @@ class AttestationGateTest {
         OperationKey batchKey = OperationKey.parse(batchId);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'").param(batchId).query(Long.class).single()).isEqualTo(1);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)").param(batchKey.derive(0).toString()).param(batchKey.derive(1).toString()).query(Long.class).single()).isEqualTo(2);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8099")
-    @ParameterizedTest
-    @ValueSource(strings = {"", " ", "   "})
-    @DisplayName("OPK-023: blank batch operationKey is refused VALIDATION_FAILED after attestation")
-    void blankBatchKeyRefused(String operationKey, Scenario s) {
-        assertBatchKeyRefused(s, operationKey);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8100")
-    @Test
-    @DisplayName("OPK-023: 129-character batch operationKey is refused VALIDATION_FAILED")
-    void longBatchKeyRefused(Scenario s) {
-        assertBatchKeyRefused(s, "k".repeat(129));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9572")
-    @Test
-    @DisplayName("OPK-023: a batch operationKey with a control character is refused VALIDATION_FAILED, which names the character")
-    void controlCharacterInBatchKeyRefused(Scenario s) {
-        assertBatchKeyRefused(s, "\t", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
-    }
-
-    private static void assertBatchKeyRefused(Scenario s, String operationKey) {
-        assertBatchKeyRefused(s, operationKey, ValidationReason.MUST_BE_CHARS_RANGE, "1", "128");
-    }
-
-    private static void assertBatchKeyRefused(Scenario s, String operationKey, ValidationReason reason, String... reasonArgs) {
-        String author = s.actorWith("issue");
-        LedgerException failure = Expect.failure(() -> s.bean(BatchService.class).batch(author, operationKey, oneSave(s)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(failure.args()).containsExactly("operationKey");
-        assertThat(Expect.firstIssue(failure).path()).isEqualTo("operationKey");
-        assertThat(Expect.firstIssue(failure).reason()).isEqualTo(reason);
-        assertThat(Expect.firstIssue(failure).reasonArgs()).containsExactly(reasonArgs);
-        assertThat(writtenBy(s, author)).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8102")

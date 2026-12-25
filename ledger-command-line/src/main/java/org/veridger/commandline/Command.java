@@ -24,6 +24,7 @@ public interface Command {
     /**
      * @param operands the words after the command name; a refusal is thrown as a {@link CliException}
      * @param arguments the whole command line as Spring Boot parsed it (the options are read from here)
+     * @param call what the program that a person or a script started hands the command besides the command line
      */
-    void run(List<String> operands, ApplicationArguments arguments);
+    void run(List<String> operands, ApplicationArguments arguments, CommandCall call);
 }

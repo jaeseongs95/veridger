@@ -92,6 +92,7 @@ function populateSplitAuthor(prefix, fullAuthor, locked) {
 onModalOpen("modal-session-alias", (trigger) => {
   setField("session-alias-author", trigger.dataset.author);
   setField("session-alias-name", trigger.dataset.alias);
+  setField("session-alias-shown", trigger.dataset.shownAlias);
   setText("session-alias-author-label", trigger.dataset.authorLabel);
 });
 
@@ -148,6 +149,8 @@ onModalOpen("modal-add-project", (trigger) => {
   }
   populateSplitAuthor("enrolled", mode === "session" ? (trigger.dataset.author || "") : "", mode === "session");
   setField("enrolled-alias", trigger.dataset.alias || "");
+  const shownAlias = document.getElementById("enrolled-shown-alias");
+  if (shownAlias) { shownAlias.value = trigger.dataset.shownAlias || shownAlias.dataset.none; }
   const enrolledProjectSelect = document.getElementById("enrolled-project");
   if (enrolledProjectSelect) {
     const allowed = mode === "session" ? new Set((trigger.dataset.availableProjects || "").split(",")) : null;

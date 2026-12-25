@@ -2,6 +2,7 @@
 
 package org.veridger.servertool.database;
 
+import java.util.Set;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.FailureException;
 import org.veridger.domain.error.AdminCode;
@@ -17,6 +18,7 @@ import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.servertool.ServerErrorCode;
 
 /**
@@ -27,6 +29,9 @@ import org.veridger.servertool.ServerErrorCode;
  */
 @Component
 public final class LedgerRefusals {
+
+    private static final Set<ValidationReason> KEY_BLOCK_REASONS =
+            Set.of(ValidationReason.MUST_BE_HOST_KEY_BLOCK, ValidationReason.KEY_BLOCK_FINGERPRINT_DIFFERS);
 
     /** What the command was doing when the ledger refused. */
     public enum Context {
@@ -84,10 +89,22 @@ public final class LedgerRefusals {
 
     private static FailureException validation(ValidationException refused, Context context) {
         if (context == Context.HOST_KEY_REGISTER && refused.code() == ValidationCode.VALIDATION_FAILED
-                && refused.args().contains("label")) {
-            return new FailureException(ServerErrorCode.INVALID_HOST_LABEL, refused);
+                && !refused.issues().isEmpty()) {
+            return hostKeyInput(refused, refused.issues().getFirst());
         }
         return generic(refused);
+    }
+
+    /** What is wrong with an operand of {@code host-key-register}; only the fingerprint of the key itself is an argument. */
+    private static FailureException hostKeyInput(ValidationException refused, ValidationIssue issue) {
+        return switch (issue.path()) {
+            case "label" -> new FailureException(ServerErrorCode.INVALID_HOST_LABEL, refused);
+            case "public_key" -> new FailureException(KEY_BLOCK_REASONS.contains(issue.reason())
+                    ? ServerErrorCode.INVALID_KEY_BLOCK : ServerErrorCode.INVALID_PUBLIC_KEY, refused);
+            case "fingerprint" -> new FailureException(ServerErrorCode.FINGERPRINT_MISMATCH, refused,
+                    issue.reasonArgs().toArray(String[]::new));
+            default -> generic(refused);
+        };
     }
 
     /**

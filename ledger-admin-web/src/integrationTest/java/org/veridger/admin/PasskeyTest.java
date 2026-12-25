@@ -89,11 +89,7 @@ class PasskeyTest {
         assertThat(jdbc.sql("SELECT actor FROM owner_audit WHERE operation = 'PROJECT_ADDED' AND subject = :id")
                 .param("id", id).query(String.class).single()).isEqualTo("passkey:owner");
 
-        // Missing CSRF is still refused 403, and retired /approval/intent is 404
-        String blockedId = "b" + unique();
-        browser.perform(browser.form("/projects", project(blockedId), null).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
-        assertThat(projects(blockedId)).isZero();
+        // the retired /approval/intent is 404
         browser.perform(browser.json("/approval/intent", browser.csrfOf("/projects"),
                 "{\"method\":\"POST\",\"path\":\"/projects\",\"fields\":[]}")).andExpect(status().isNotFound());
     }

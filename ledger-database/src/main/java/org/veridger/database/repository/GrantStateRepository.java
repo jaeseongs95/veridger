@@ -82,9 +82,8 @@ public class GrantStateRepository {
 
     /** Revokes one live grant; false when it is already revoked or does not exist. */
     public boolean revoke(long id, Instant now) {
-        // the end is never before the beginning: the clock may have been set back in between
-        return jdbc.sql("UPDATE session_grant SET revoked_at = CASE WHEN granted_at > :now THEN granted_at ELSE :now END, "
-                + "active_key = :key "
+        return jdbc.sql("UPDATE session_grant SET " + EndTime.set("revoked_at", "granted_at", "now")
+                + ", active_key = :key "
                 + "WHERE id = :id AND revoked_at IS NULL")
                 .param("now", UtcTime.toDb(now))
                 .param("key", SessionGrant.revokedKey(id))

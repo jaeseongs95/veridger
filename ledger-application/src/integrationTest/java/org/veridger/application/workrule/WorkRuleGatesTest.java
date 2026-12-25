@@ -83,10 +83,9 @@ class WorkRuleGatesTest {
 
     private static DraftItemView addAndPublishRule(Scenario s, String level, List<String> phases, String title,
             String body) {
-        DraftItemView draft = s.bean(WorkRuleDraftService.class).saveDraftAsOwner(s.code(),
+        DraftItemView draft = s.stageDraft(s.code(),
                 new DraftInput(null, WorkRuleDraftAction.ADD, level, phases, "ALL", "PROCESS",
-                        null, null, null, 10, title, body),
-                TestOwners.OWNER);
+                        null, null, null, 10, title, body));
         s.bean(WorkRulePublishService.class).publishAsOwner(s.code(), "publish rule for gate test", null,
                 TestOwners.OWNER);
         return draft;
@@ -239,10 +238,9 @@ class WorkRuleGatesTest {
                 s.archivedAttachment(Scenario.AUTHOR)));
 
         // Update mustRule -> ver_no 2; old VER ver_no 1 is stale for a new task, but same-batch VER + transition passes!
-        s.bean(WorkRuleDraftService.class).saveDraftAsOwner(s.code(),
+        s.stageDraft(s.code(),
                 new DraftInput(mustRule.ruleId(), WorkRuleDraftAction.CHANGE, "MUST", List.of("BEFORE_COMPLETE"),
-                        "ALL", "PROCESS", null, null, null, 10, "Check tests v2", "Verify full suite v2"),
-                TestOwners.OWNER);
+                        "ALL", "PROCESS", null, null, null, 10, "Check tests v2", "Verify full suite v2"));
         PublishResult rev3 = s.bean(WorkRulePublishService.class).publishAsOwner(s.code(), "bump must rule", null,
                 TestOwners.OWNER);
         assertThat(rev3.setRevNo()).isEqualTo(3L);
@@ -272,9 +270,9 @@ class WorkRuleGatesTest {
                 List.of(new TargetInput("issue", issue.id())), "general ver",
                 List.of(new ItemInput("general", "ran", "ok", "ok", "PASS", null)),
                 "PASS", Scenario.REASON, null, null, List.of()));
-        assertThatThrownBy(() -> deliverables.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+        assertThatThrownBy(() -> deliverables.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
                 "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON, "repo", "summary",
-                null, null, null, true, s.archivedAttachment(Scenario.AUTHOR))))
+                null, null, null, true, s.archivedAttachment(Scenario.AUTHOR)))))
                 .isInstanceOfSatisfying(TransitionException.class,
                         e -> assertThat(e.code()).isEqualTo(TransitionCode.RULES_UNCHECKED));
 

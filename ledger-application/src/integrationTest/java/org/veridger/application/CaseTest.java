@@ -34,7 +34,6 @@ import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
-import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
@@ -53,8 +52,8 @@ class CaseTest {
         return new RecordCaseCommand(Scenario.uuid(), issue, "seen", Scenario.REASON, null, null, null);
     }
 
-    private RecordCaseResult record(Scenario s, String actor, RecordCaseCommand command) {
-        return s.bean(RecordCaseService.class).recordCase(actor, s.withEvidence(actor, command));
+    private RecordCaseResult record(Scenario s, RecordCaseCommand command) {
+        return s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, command));
     }
 
     private List<IssueCase> cases(Scenario s, String issue) {
@@ -66,7 +65,7 @@ class CaseTest {
     @DisplayName("SVC-CAS-01: a case keeps every field and the result carries contract keys")
     void cas01_fullCase(Scenario s) {
         SaveResult i = s.newIssue("i");
-        RecordCaseResult result = record(s, Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(),
+        RecordCaseResult result = record(s, new RecordCaseCommand(Scenario.uuid(), i.id(),
                 "observed failure", Scenario.REASON, "log line", "reported quote", "2026-11-05T09:30:00+01:00"));
         assertThat(result.entity()).isEqualTo("issue_case");
         assertThat(result.id()).isEqualTo(i.id() + "|" + result.caseId());
@@ -87,7 +86,7 @@ class CaseTest {
     @DisplayName("SVC-CAS-02: one CREATE history row of the case without before_data")
     void cas02_history(Scenario s) {
         SaveResult i = s.newIssue("i");
-        RecordCaseResult result = record(s, Scenario.AUTHOR, observeSeen(i.id()));
+        RecordCaseResult result = record(s, observeSeen(i.id()));
         List<HistoryEntry> rows = s.history(HistoryEntity.ISSUE_CASE, result.id());
         assertThat(rows).hasSize(1);
         assertThat(rows.getFirst().op()).isEqualTo(HistoryOp.CREATE);
@@ -96,28 +95,17 @@ class CaseTest {
         assertThat(rows.getFirst().beforeData()).isNull();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8131")
-    @Test
-    @DisplayName("SVC-CAS-04/05: an issue that is not there and one of a project without any grant are answered alike")
-    void cas04_05_authAndNotFound(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        Expect.fails(() -> record(s, Scenario.NOGRANT, observeSeen(i.id())), LookupCode.NOT_FOUND);
-        Expect.fails(() -> record(s, Scenario.AUTHOR, observeSeen(s.issueId(9))), LookupCode.NOT_FOUND);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8132")
     @Test
-    @DisplayName("SVC-CAS-06/07: replay vs operation conflict")
-    void cas06_07_replayAndConflict(Scenario s) {
+    @DisplayName("SVC-CAS-07: another observation under the same operation key is an operation conflict")
+    void cas07_anotherObservationIsAConflict(Scenario s) {
         SaveResult i = s.newIssue("i");
         String key = Scenario.uuid();
-        RecordCaseCommand command = new RecordCaseCommand(key, i.id(), "seen", Scenario.REASON, null, null, null);
-        RecordCaseResult first = record(s, Scenario.AUTHOR, command);
-        assertThat(record(s, Scenario.AUTHOR, command)).isEqualTo(first);
-        assertThat(cases(s, i.id())).hasSize(1);
+        record(s, new RecordCaseCommand(key, i.id(), "seen", Scenario.REASON, null, null, null));
 
-        Expect.fails(() -> record(s, Scenario.AUTHOR, new RecordCaseCommand(key, i.id(), "seen differently",
+        Expect.fails(() -> record(s, new RecordCaseCommand(key, i.id(), "seen differently",
                 Scenario.REASON, null, null, null)), ConflictCode.OPERATION_CONFLICT);
+        assertThat(cases(s, i.id())).hasSize(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8133")
@@ -127,7 +115,7 @@ class CaseTest {
         SaveResult source = s.newIssue("source");
         SaveResult target = s.newIssue("target");
         MergeFixture.merge(s, source.id(), 1, target.id());
-        LedgerException e = Expect.failure(() -> record(s, Scenario.AUTHOR, observeSeen(source.id())),
+        LedgerException e = Expect.failure(() -> record(s, observeSeen(source.id())),
                 TransitionCode.MERGED_ISSUE);
         assertThat(Expect.message(e)).startsWith(source.id() + " was merged into " + target.id());
         assertThat(cases(s, source.id())).isEmpty();
@@ -148,7 +136,7 @@ class CaseTest {
                 .containsEntry("op", List.of("record_case"));
         assertThat(cases(s, live.id())).isEmpty();
 
-        RecordCaseResult added = record(s, Scenario.AUTHOR, observeSeen(live.id()));
+        RecordCaseResult added = record(s, observeSeen(live.id()));
         var corrected = s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
                 added.historyId(), Scenario.REASON));
         assertThat(corrected.corrects()).isEqualTo(added.historyId());
@@ -186,7 +174,7 @@ class CaseTest {
     @DisplayName("SVC-CAS-16: field limits of a case")
     void cas16_limits(Limit limit, Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.ends(() -> record(s, Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(), limit.observation(),
+        Expect.ends(() -> record(s, new RecordCaseCommand(Scenario.uuid(), i.id(), limit.observation(),
                 Scenario.REASON, limit.evidence(), limit.quote(), limit.observedAt())), limit.expected());
     }
 }

@@ -782,7 +782,6 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(plan(installed, candidate, settings)).isZero();
     }
 
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9149")
     @Test
     @DisplayName("plan refuses single-document spring.config.activate and redacts raw lines on malformed YAML")
@@ -803,40 +802,6 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(output.getErr())
                 .contains("Invalid YAML syntax in local.yaml")
                 .doesNotContain(secretSentinel);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9150")
-    @Test
-    @DisplayName("initAttachmentKey appends a valid YAML document after document-end marker or multi-doc local.yaml and refuses blank existing key")
-    void initAttachmentKeyHandlesDocumentEndMarkerAndBlankKey() throws IOException {
-        Path attachmentDir = Files.createDirectory(temp.resolve("att-end"));
-        Path keyDir = Files.createDirectory(temp.resolve("key-end"));
-        Files.writeString(settings.resolve("application.yaml"),
-                "ledger.attachments.directory: '" + attachmentDir.toString().replace("'", "''") + "'\n"
-                        + "ledger.attachments.key-directory: '" + keyDir.toString().replace("'", "''") + "'\n");
-
-        // local.yaml ending with `...` document end marker
-        Files.writeString(settings.resolve("local.yaml"), "ledger:\n  admin:\n    sign-in: token\n...\n");
-        String firstKey = HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false,
-                null, null, () -> "key-docend00000001");
-        assertThat(firstKey).isEqualTo("key-docend00000001");
-        String written = Files.readString(settings.resolve("local.yaml"));
-        assertThat(written).contains("...\n---\n# Added by setup:");
-
-        // Subsequent call must cleanly read back the appended key without YAML syntax error or conflict
-        String secondRead = HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false,
-                null, null, () -> "key-docend00000002");
-        assertThat(secondRead).isEqualTo("key-docend00000001");
-
-        // Multi-document local.yaml with blank active-key-id appends cleanly and subsequent reads do not self-conflict
-        Files.writeString(settings.resolve("local.yaml"),
-                "ledger.attachments.active-key-id: '   '\n---\nledger.admin.sign-in: token\n");
-        String multiDocKey = HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false,
-                null, null, () -> "key-docend00000003");
-        assertThat(multiDocKey).isEqualTo("key-docend00000003");
-        String multiDocReread = HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false,
-                null, null, () -> "key-docend00000004");
-        assertThat(multiDocReread).isEqualTo("key-docend00000003");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9151")

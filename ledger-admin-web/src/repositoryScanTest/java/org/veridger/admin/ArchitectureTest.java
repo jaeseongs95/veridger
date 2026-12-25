@@ -30,12 +30,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.admin.archfixture.FatController;
 import org.veridger.admin.archfixture.FixtureService;
 import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.CodingScan;
 import org.veridger.testing.HandlerShape;
-import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
-import org.veridger.testing.TestSources;
-import java.util.Map;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Controller;
@@ -48,26 +44,15 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * The ARC rules that apply to the admin web (the shared rules come from the attestation test fixtures) and the rules of the
- * admin itself: no ledger workflow service, no repository in a controller, one error advice, filters registered (not
- * components) and never writing a body, secrets compared in constant time.
+ * The ARC rules that the admin web chooses and the rules of the admin itself: no ledger workflow service, no repository in a
+ * controller, one error advice, filters registered (not components) and never writing a body, secrets compared in constant
+ * time. The rules that every module keeps are checked for all of them in {@code ledger-arch-checks}.
  */
 @VeridgerKind("UNIT")
 class ArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.admin");
     private static final Path MAIN_JAVA = Path.of("src", "main", "java");
-
-    static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(MAIN, MAIN_JAVA, Map.of()).stream();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2868")
-    @ParameterizedTest
-    @MethodSource("principleRules")
-    void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
-        assertThat(rule.problems()).isEmpty();
-    }
 
     /** One rule of the catalogue under its ID. */
     private record Rule(String id, ArchRule rule) {
@@ -95,14 +80,10 @@ class ArchitectureTest {
 
     static Stream<Rule> rules() {
         return Stream.of(
-                new Rule("ARC-001 no compiled class depends on Lombok (it is for compiling only)", ArchitectureRules.noLombok()),
                 new Rule("ARC-004/ADM-033 no process execution (no runuser, systemctl, psql)",
                         ArchitectureRules.noProcessExecution()),
                 new Rule("ARC-006 no standard streams, SLF4J only", ArchitectureRules.noStandardStreamsAndOtherLoggers()),
-                new Rule("ARC-018 no ThreadLocal", ArchitectureRules.noThreadLocalAndNoMutableStatics()),
-                new Rule("ARC-018 static fields are final", ArchitectureRules.staticFieldsAreFinal()),
                 new Rule("ARC-019/024 no ambient time", ArchitectureRules.noAmbientTime()),
-                new Rule("ARC-033 no operating system detection", ArchitectureRules.noOperatingSystemDetection()),
                 new Rule("the entry point pins the JVM zone to UTC", ArchitectureRules.mainPinsTheJvmZone()),
                 new Rule("ARC-012 JDBC clients are not used by the admin", noClasses().should()
                         .dependOnClassesThat().haveFullyQualifiedName("org.springframework.jdbc.core.simple.JdbcClient")
@@ -152,6 +133,9 @@ class ArchitectureTest {
                                 .and().areAnnotatedWith(org.springframework.stereotype.Controller.class).should()
                                 .dependOnClassesThat().haveFullyQualifiedName(
                                         "org.springframework.security.core.Authentication")),
+                new Rule("the administration API takes the owner identity from the argument resolver too",
+                        noClasses().that().resideInAPackage("org.veridger.admin.api..").should().dependOnClassesThat()
+                                .haveFullyQualifiedName("org.springframework.security.core.Authentication")),
                 new Rule("3.8 the filters and the security handlers write no response body",
                         noClasses().that().resideInAnyPackage("org.veridger.admin.security..", "org.veridger.admin.web..")
                                 .should().callMethodWhere(WRITES_A_BODY)));
@@ -295,28 +279,6 @@ class ArchitectureTest {
                 }
             }
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0030")
-    @Test
-    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside the update that runs in the background")
-    void arc036_catchRules() {
-        // UpdateService: nobody waits for the background update, so what it throws is logged and recorded as its end
-        assertThat(CodingScan.catchProblems(Set.of("UpdateService.java"), null, TestSources.mainAndTestJavaRoots())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0026")
-    @Test
-    @DisplayName("ARC-037 string rules: literal first in equals, no == on strings")
-    void arc037_stringRules() {
-        assertThat(CodingScan.stringProblems(TestSources.mainAndTestJavaRoots())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0031")
-    @Test
-    @DisplayName("ARC-033: neither the sources nor the tests detect the operating system")
-    void noOperatingSystemDetectionInSources() {
-        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0018")

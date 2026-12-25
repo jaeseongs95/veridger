@@ -77,11 +77,6 @@ public enum CliCommand implements CommandName {
         return command.usageKey();
     }
 
-    /** Whether the command is one of the client side. */
-    boolean ofClient() {
-        return command instanceof ClientCommand;
-    }
-
     /** The one place where a command line word becomes a command. */
     public static Optional<CliCommand> parse(String word) {
         for (CliCommand command : values()) {

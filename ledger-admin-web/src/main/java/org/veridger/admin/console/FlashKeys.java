@@ -174,6 +174,11 @@ final class FlashKeys {
         return storageSaved(result) ? null : name;
     }
 
+    /** The fingerprint that a refused form carried, so that the page keeps it; none when the form was saved. */
+    static @Nullable String rejectedShown(boolean saved, @Nullable String shown) {
+        return saved ? null : shown;
+    }
+
     /**
      * Where a form of the attachments page goes back to, at what came of it, so that a browser shows it also without a script:
      * a saved form at its result, a refused one at its input marked as wrong. The browser brings the element of the fragment

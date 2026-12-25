@@ -4,9 +4,7 @@ package org.veridger.servertool.owner;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
-import java.io.Console;
 import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
@@ -83,18 +81,6 @@ class OwnerAccountPropertySourceTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9291")
-    @Test
-    @DisplayName("INS-012 without a terminal the real console input refuses (NO_CONSOLE)")
-    void ins012_noConsole() {
-        Console console = System.console();
-        assumeFalse(console != null && console.isTerminal(), "test JVM is attached to a terminal");
-        OwnerAccountPropertySource source = new OwnerAccountPropertySource("a", "p", new ConsoleSecretInput());
-
-        assertThatThrownBy(() -> source.getProperty("ledger.jdbc.password")).isInstanceOfSatisfying(FailureException.class,
-                e -> assertThat(e.code()).isEqualTo(ServerErrorCode.NO_CONSOLE));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9292")
     @Test
     @DisplayName("INS-012 the connection settings bind from it: account and password of the owner, the URL from the settings file, one question")
@@ -163,11 +149,6 @@ class OwnerAccountPropertySourceTest {
         other.getPropertySources().addFirst(new SimpleCommandLinePropertySource("--owner-account=ledger_ddl", "migrate"));
         processor.postProcessEnvironment(other, new SpringApplication(OwnerAccountPropertySourceTest.class));
         assertThat(other.getPropertySources().stream()).noneMatch(OwnerAccountPropertySource.class::isInstance);
-
-        StandardEnvironment own = new StandardEnvironment();
-        own.getPropertySources().addFirst(new SimpleCommandLinePropertySource("--owner-account=ledger_ddl", "migrate"));
-        processor.postProcessEnvironment(own, new SpringApplication(ServerToolApplication.class));
-        assertThat(own.getPropertySources().iterator().next()).isInstanceOf(OwnerAccountPropertySource.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9295")

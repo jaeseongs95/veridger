@@ -169,7 +169,7 @@ class AdminScreensAndServicesBoundaryTest {
 
         // 3. >5 unmet cases + 1 satisfied case + returnedAt present + missing case fallback -> hasMoreUnmet = true
         when(milestoneRepo.findById("P1", "m-1")).thenReturn(Optional.of(
-                new MilestoneRepository.Stored("m-1", "v1.0", null, MilestoneStatus.ACTIVE, 1L)));
+                new MilestoneRepository.Stored("m-1", "v1.0", null, MilestoneStatus.ACTIVE, 1L, 0L)));
         Map<String, TestStanding> overflow = new LinkedHashMap<>();
         overflow.put("P1-TC-UNIT-0000", TestStanding.MET);
         for (int i = 1; i <= 7; i++) {

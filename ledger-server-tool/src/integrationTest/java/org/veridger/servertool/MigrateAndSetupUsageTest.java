@@ -21,6 +21,7 @@ import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.testing.EnglishMessages;
+import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.servertool.support.CliExtension;
@@ -61,8 +62,11 @@ class MigrateAndSetupUsageTest {
                 .withArguments("--ledger.schema.name=" + database.schemaName()).asProcessUser("alice");
     }
 
-    private Outcome run(Cli cli, String... line) {
-        return configured(cli, database).run(tmp.resolve("secrets"), null, new RecordingOutput(), line);
+    /** The start reads the owner account and its password; every other wrong line is one more line of the open program. */
+    private Outcome run(Cli cli, OpenCli program, String... line) {
+        boolean readByTheStart = Stream.of(line).anyMatch(word -> word.startsWith("--owner-account") || "--stdin".equals(word));
+        return readByTheStart ? configured(cli, database).run(tmp.resolve("secrets"), null, new RecordingOutput(), line)
+                : program.run(new RecordingOutput(), line);
     }
 
     static Stream<Arguments> migrateRefusals() {
@@ -73,7 +77,6 @@ class MigrateAndSetupUsageTest {
                 Arguments.of(new String[] { "migrate", "--app-account" }, ErrorCode.MISSING_OPTION_VALUE),
                 Arguments.of(new String[] { "migrate", "--owner-account" }, ErrorCode.MISSING_OPTION_VALUE),
                 // SEC-025: --stdin gives the password of the owner account, so it needs the account and takes no value
-                Arguments.of(new String[] { "migrate", "--stdin" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "migrate", "--app-account=APP_X", "--stdin" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "migrate", "--mcp-account=a" }, ErrorCode.UNKNOWN_OPTION));
     }
@@ -82,8 +85,8 @@ class MigrateAndSetupUsageTest {
     @ParameterizedTest
     @MethodSource("migrateRefusals")
     @DisplayName("INS-011 a name that is not a plain account name or a blank option is refused (exit 2) before anything is changed")
-    void ins011_usageRefusals(String[] line, ErrorKey code, Cli cli) {
-        Outcome result = run(cli, line);
+    void ins011_usageRefusals(String[] line, ErrorKey code, Cli cli, OpenCli program) {
+        Outcome result = run(cli, program, line);
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(result.code()).contains(code);
@@ -103,8 +106,8 @@ class MigrateAndSetupUsageTest {
     @ParameterizedTest
     @MethodSource("setupRefusals")
     @DisplayName("SET-016 setup takes the options of migrate and refuses a wrong command line (exit 2) before anything is changed")
-    void set016_usageRefusals(String[] line, ErrorKey code, Cli cli) {
-        Outcome result = run(cli, line);
+    void set016_usageRefusals(String[] line, ErrorKey code, Cli cli, OpenCli program) {
+        Outcome result = run(cli, program, line);
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(result.code()).contains(code);

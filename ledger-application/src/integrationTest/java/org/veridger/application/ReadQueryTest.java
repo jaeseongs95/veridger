@@ -569,6 +569,10 @@ class ReadQueryTest {
         childSpec.put("priority", "P1");
         childSpec.put("owner_actor_id", "codex:owner1");
         SaveResult savedChild = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, childSpec));
+        var sameWithoutParent = s.specFields("no parent");
+        sameWithoutParent.put("priority", "P1");
+        sameWithoutParent.put("owner_actor_id", "codex:owner1");
+        s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, sameWithoutParent));
 
         var owned = s.taskFields("owned");
         owned.put("owner_actor_id", "codex:owner1");

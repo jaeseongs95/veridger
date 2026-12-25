@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -14,11 +15,11 @@ import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
 import org.veridger.application.workrule.WorkRuleModels.PublishPreview;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
-import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
 import org.veridger.servertool.ServerCommand;
@@ -55,7 +56,7 @@ public class RulesPublishCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
@@ -84,18 +85,21 @@ public class RulesPublishCommand implements Command {
             return;
         }
 
-        RuleSetView set = target.call(() -> target.workRuleRead().findSet(setCode));
-        if (set.allProjects() && !Objects.equals(confirm, set.setCode())) {
-            throw new UsageException(ServerErrorCode.RULES_CONFIRM_REQUIRED, set.setCode());
-        }
-        PublishResult published = target.call(
-                () -> target.workRulePublish().publishAsOwner(setCode, reason, null, target.actor()));
+        PublishResult published = target.call(() -> target.workRulePublish().publishAsOwner(setCode, reason, null,
+                target.actor(), () -> requireConfirmed(setCode, confirm)));
         output.info(messages.get("rules-publish.published", published.setCode(), Long.toString(published.setRevNo()),
                 published.setSha256(), Integer.toString(published.newVersions().size())));
         for (AffectedProjectRev affected : published.affectedProjects()) {
             output.info(messages.get("rules-publish.affected", affected.projectId(),
                     Long.toString(affected.rulesRev()),
                     affected.rulesSha256()));
+        }
+    }
+
+    /** What the publication of a set of every project asks for; the service asks when the locked set is one. */
+    private static void requireConfirmed(String setCode, @Nullable String confirm) {
+        if (!Objects.equals(confirm, setCode)) {
+            throw new UsageException(ServerErrorCode.RULES_CONFIRM_REQUIRED, setCode);
         }
     }
 }

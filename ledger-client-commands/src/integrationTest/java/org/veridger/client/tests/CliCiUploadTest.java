@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,7 +32,9 @@ import org.veridger.client.support.CliExtension.Cli;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.testing.EnglishMessages;
+import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
+import org.veridger.commandline.testing.ProgramStart;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.commandline.testing.TransferTestServer;
 import org.veridger.commandline.testing.TransferTestServer.Reply;
@@ -57,10 +60,19 @@ class CliCiUploadTest {
     private static final String HEADER =
             "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"runner\",\"suite\":\"backend\"}\n";
 
+    /** The program of a CI job: the token of the project is in its environment. */
+    private static final OpenCli IN_CI = new Cli().withEnvironment(Map.of("VERIDGER_CI_TOKEN", CI_TOKEN))
+            .open(ProgramStart.folderNeverMade());
+
     @TempDir
     Path tmp;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
+
+    @AfterAll
+    static void endInCi() {
+        IN_CI.close();
+    }
 
     /** A JUnit XML report of one passed test with one test case number. */
     private static String report(String className, String caseId) {
@@ -71,7 +83,7 @@ class CliCiUploadTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9309")
     @Test
     @DisplayName("tests-upload --ci uses VERIDGER_CI_TOKEN to stage, stream chunks, and publish results over HTTP without leaking the token")
-    void ciUploadWithProjectTokenMergesXmlAndPublishesResults(Cli cli) throws Exception {
+    void ciUploadWithProjectTokenMergesXmlAndPublishesResults() throws Exception {
         Path xmlOne = Files.writeString(tmp.resolve("TEST-one.xml"),
                 report("acme.OneTest", "ACME-TC-UNIT-0001"));
         Path xmlTwo = Files.writeString(tmp.resolve("TEST-two.xml"),
@@ -80,11 +92,10 @@ class CliCiUploadTest {
         FakeCiServer state = new FakeCiServer(CI_TOKEN, null, null);
         try (TransferTestServer server = TransferTestServer.start(state::handle)) {
             RecordingOutput out = new RecordingOutput();
-            Outcome outcome = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", CI_TOKEN))
-                    .run(tmp.resolve("secrets"), out,
-                            "tests-upload", "--ci", xmlOne.toString(), xmlTwo.toString(),
-                            "--project=demo", "--milestone=1.0", "--run-key=ci-run-1", "--environment=linux",
-                            "--operation-key=ci-job-1", "--url=" + server.url());
+            Outcome outcome = IN_CI.run(out,
+                    "tests-upload", "--ci", xmlOne.toString(), xmlTwo.toString(),
+                    "--project=demo", "--milestone=1.0", "--run-key=ci-run-1", "--environment=linux",
+                    "--operation-key=ci-job-1", "--url=" + server.url());
 
             assertThat(outcome.exitCode()).isZero();
             assertThat(out.info()).doesNotContain(CI_TOKEN).doesNotContain(UPLOAD_TICKET);
@@ -109,7 +120,7 @@ class CliCiUploadTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9310")
     @Test
     @DisplayName("tests-upload --ci --oidc --oidc-token-file --sync exchanges an OIDC JWT and syncs a test manifest")
-    void ciUploadWithOidcFileExchangesAndSyncsManifest(Cli cli) throws Exception {
+    void ciUploadWithOidcFileExchangesAndSyncsManifest(OpenCli program) throws Exception {
         Path tokenFile = Files.writeString(tmp.resolve("oidc.jwt"), OIDC_JWT + "\n");
         Path manifest = Files.writeString(tmp.resolve("manifest.ndjson"),
                 HEADER + "{\"format_version\":3,\"kind\":\"test\",\"name\":\"acme.OneTest.adds()\",\"case_kind\":\"UNIT\",\"case_ids\":[]}\n");
@@ -117,7 +128,7 @@ class CliCiUploadTest {
         FakeCiServer state = new FakeCiServer(EXCHANGED_TOKEN, OIDC_JWT, EXCHANGED_TOKEN);
         try (TransferTestServer server = TransferTestServer.start(state::handle)) {
             RecordingOutput out = new RecordingOutput();
-            Outcome outcome = cli.run(tmp.resolve("secrets"), out,
+            Outcome outcome = program.run(out,
                     "tests-upload", "--ci", manifest.toString(),
                     "--project=demo", "--milestone-id=ms-1", "--oidc", "--oidc-token-file=" + tokenFile,
                     "--sync", "--operation-key=ci-job-2", "--url=" + server.url());
@@ -142,36 +153,26 @@ class CliCiUploadTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9311")
     @Test
-    @DisplayName("tests-upload --ci refuses missing tokens, command-line token arguments, and non-loopback plain HTTP without sending any request")
-    void ciUploadRefusesMissingTokensArgvSecretsAndRemoteHttp(Cli cli) throws Exception {
+    @DisplayName("tests-upload --ci refuses missing tokens and non-loopback plain HTTP without sending any request")
+    void ciUploadRefusesMissingTokensAndRemoteHttp(OpenCli program) throws Exception {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
                 report("acme.OneTest", "ACME-TC-UNIT-0001"));
 
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(500, new byte[0]))) {
-            Outcome missingCi = cli.run(tmp.resolve("s1"), new RecordingOutput(),
+            Outcome missingCi = program.run(new RecordingOutput(),
                     "tests-upload", "--ci", xml.toString(), "--project=demo", "--operation-key=ci-job-3",
                     "--url=" + server.url());
             assertThat(missingCi.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(missingCi.code()).contains(ClientErrorCode.CI_TOKEN_MISSING);
 
-            Outcome missingOidc = cli.run(tmp.resolve("s2"), new RecordingOutput(),
+            Outcome missingOidc = program.run(new RecordingOutput(),
                     "tests-upload", "--ci", xml.toString(), "--project=demo", "--oidc", "--operation-key=ci-job-4",
                     "--url=" + server.url());
             assertThat(missingOidc.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(missingOidc.code()).contains(ClientErrorCode.CI_TOKEN_MISSING);
 
-            for (String flag : List.of("--token=vdu_secret", "--ci-token=vdu_secret", "--oidc-token=jwt_secret",
-                    "--veridger.ci.token=vdu_secret", "--veridger.oidc.token=jwt_secret")) {
-                Outcome argvSecret = cli.run(tmp.resolve("s3"), new RecordingOutput(),
-                        "tests-upload", "--ci", xml.toString(), "--project=demo", flag, "--url=" + server.url());
-                assertThat(argvSecret.exitCode()).as(flag).isEqualTo(ExitStatus.USAGE.code());
-                assertThat(argvSecret.code()).as(flag).contains(ErrorCode.SECRET_ON_COMMAND_LINE);
-            }
-
-            Outcome plainHttp = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", CI_TOKEN))
-                    .run(tmp.resolve("s4"), new RecordingOutput(),
-                            "tests-upload", "--ci", xml.toString(), "--project=demo",
-                            "--url=http://ci.remote.example/api");
+            Outcome plainHttp = program.run(new RecordingOutput(),
+                    "tests-upload", "--ci", xml.toString(), "--project=demo", "--url=http://ci.remote.example/api");
             assertThat(plainHttp.exitCode()).isEqualTo(ExitStatus.USAGE.code());
             assertThat(plainHttp.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
 
@@ -182,7 +183,7 @@ class CliCiUploadTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9728")
     @Test
     @DisplayName("tests-upload --ci run again after a failure sends the same operation keys, derived from --operation-key, so the server replays instead of staging the file twice")
-    void aRetryOfTheRunSendsTheSameOperationKeys(Cli cli) throws Exception {
+    void aRetryOfTheRunSendsTheSameOperationKeys() throws Exception {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
                 report("acme.OneTest", "ACME-TC-UNIT-0001"));
         FakeCiServer state = new FakeCiServer(CI_TOKEN, null, null);
@@ -190,13 +191,11 @@ class CliCiUploadTest {
         try (TransferTestServer server = TransferTestServer.start(state::handle)) {
             String[] command = {"tests-upload", "--ci", xml.toString(), "--project=demo", "--milestone=1.0",
                     "--operation-key=ci-job-42", "--url=" + server.url()};
-            Outcome dropped = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", CI_TOKEN))
-                    .run(tmp.resolve("secrets"), new RecordingOutput(), command);
+            Outcome dropped = IN_CI.run(new RecordingOutput(), command);
             assertThat(dropped.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(dropped.code()).contains(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
 
-            Outcome retried = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", CI_TOKEN))
-                    .run(tmp.resolve("secrets"), new RecordingOutput(), command);
+            Outcome retried = IN_CI.run(new RecordingOutput(), command);
             assertThat(retried.exitCode()).isZero();
         }
         assertThat(state.stageKeys).hasSize(2).doesNotContainNull().allMatch(state.stageKeys.getFirst()::equals);

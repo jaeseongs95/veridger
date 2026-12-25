@@ -14,7 +14,7 @@ import org.veridger.application.attachment.AttachmentMaintenanceService;
 import org.veridger.application.attachment.AttachmentMaintenanceService.QuotaDrift;
 import org.veridger.application.attachment.AttachmentReaper;
 import org.veridger.application.attachment.UploadCommands.Begun;
-import org.veridger.application.support.AttachmentContext;
+import org.veridger.application.support.EmptiedAttachmentContext;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.Scenario;
@@ -24,23 +24,20 @@ import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.UploadStagingRepository.QuotaCounters;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * (V27): the two counters of the upload quota gate ({@code staging_bytes}, {@code kept_bytes}) follow the rows they count in the
- * transaction that changes the rows, and the attachment check finds and corrects a difference. The context has its own settings, so
- * every row of it comes from these tests and the counters must equal the sums at the end of each test.
+ * transaction that changes the rows, and the attachment check finds and corrects a difference. No
+ * attachment is there before a test, so the counters must equal the sums at the end of it.
  */
 @VeridgerKind("INT")
-@AttachmentContext
-@TestPropertySource(properties = {"ledger.attachments.max-file-bytes=2KB", "ledger.attachments.staging-budget-bytes=40KB",
-        "ledger.attachments.attachment-budget-bytes=1MB", "ledger.attachments.max-open-per-owner=64"})
+@EmptiedAttachmentContext
 class AttachmentQuotaCountersTest {
 
     private static final int KIB = 1024;
-    private static final long STAGING_BUDGET = 40L * KIB;
+    private static final long STAGING_BUDGET = 3L * KIB;
 
     private static QuotaCounters counters(Scenario s) {
         return s.bean(UploadStagingRepository.class).quotaCounters();
@@ -49,21 +46,6 @@ class AttachmentQuotaCountersTest {
     private static void assertCountersEqualSums(Scenario s) {
         QuotaDrift drift = s.bean(AttachmentMaintenanceService.class).reconcileQuota(false);
         assertThat(drift.drifted()).as("the counters equal the sums: " + drift).isFalse();
-    }
-
-    /** Removes the open uploads and finished rows of the context so that the next step starts from empty counters. */
-    private static void drain(Scenario s) {
-        LedgerAppContext ctx = s.ctx();
-        ctx.clock().set(TestClock.START.plus(Duration.ofDays(30)));
-        try {
-            AttachmentReaper reaper = s.bean(AttachmentReaper.class);
-            int removed;
-            do {
-                removed = reaper.reap();
-            } while (removed > 0);
-        } finally {
-            ctx.clock().set(TestClock.START);
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8031")
@@ -100,7 +82,6 @@ class AttachmentQuotaCountersTest {
     @Test
     @DisplayName("a replayed begin does not reserve again, a refused begin (budget) changes no counter")
     void replayAndRefusalChangeNothing(Scenario s) {
-        drain(s);
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         String key = "op-t001402-" + Scenario.uuid();
@@ -122,7 +103,6 @@ class AttachmentQuotaCountersTest {
         assertThat(refused.details().get("limit")).containsExactly("staging-budget");
         assertThat(counters(s)).as("a refused begin rolls back and reserves nothing").isEqualTo(full);
         assertCountersEqualSums(s);
-        drain(s);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8033")

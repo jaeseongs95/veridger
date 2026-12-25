@@ -19,6 +19,7 @@ import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
+import java.security.SecureRandom;
 import java.security.Signature;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
@@ -431,7 +432,7 @@ class OidcTrustAndVerifierBoundaryTest {
         IdAllocator ids = mock(IdAllocator.class);
         when(ids.next(Counter.OWNER_AUDIT)).thenReturn(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L);
         OwnerAuditWriter audit = new OwnerAuditWriter(auditRepo, ids, FIXED_CLOCK);
-        OidcTrustService service = new OidcTrustService(trusts, exchanges, projects, JSON, audit, FIXED_CLOCK);
+        OidcTrustService service = new OidcTrustService(trusts, exchanges, projects, JSON, audit, FIXED_CLOCK, new SecureRandom());
 
         // defaultAudience boundaries
         assertThat(OidcTrustService.defaultAudience("https://Ledger.Example.com:8443/mcp")).isEqualTo("veridger:ledger.example.com");

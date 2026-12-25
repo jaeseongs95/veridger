@@ -13,12 +13,12 @@ A release is `MAJOR.MINOR.PATCH`.
 | Part | Raised when | What it may contain |
 |---|---|---|
 | Major | the contract changes in a way that an existing user must act on | breaking changes, removals of deprecated parts, a new minimum upgrade path, a new form of the client proof |
-| Minor | something is added | new tools, arguments, commands and settings; deprecations; fixes |
+| Minor | something is added | new tools, arguments, commands, settings and endpoints or fields of the management API; deprecations; fixes |
 | Patch | something is fixed | fixes only; no change of the contract |
 
 The contract is what a user or a client depends on: the MCP tools with their arguments and results, the error codes, the commands
-and options of `ledger-cli`, the settings, the schema that `migrate` leaves, the form of `_hostAttestation` and the transfer protocol
-of attachments. A breaking change is made only in a major version and is listed in the section "Upgrading & Breaking Changes" of its
+and options of `ledger-cli` and `ledger-server-tool`, the [management API](admin-api.md) with its addresses, fields and status codes, the settings, the
+schema that `migrate` leaves, the form of `_hostAttestation` and the transfer protocol of attachments. A breaking change is made only in a major version and is listed in the section "Upgrading & Breaking Changes" of its
 release note (see [the release note format](RELEASE_NOTES_FORMAT.md)).
 
 ## Upgrade path
@@ -48,7 +48,7 @@ Leave out a release that is already installed. What `migrate` of 18.x does depen
 
 `migrate` reads the highest schema version that was applied successfully (table `schema_history`). When it is lower than `V56`,
 the run would apply a file of this major version and the database holds ledger data (a project; every record belongs to one),
-`migrate` stops with `UPGRADE_PATH_REFUSED` (`ledger-cli`; the code of the database module is `SCHEMA_UPGRADE_PATH`) before it
+`migrate` stops with `UPGRADE_PATH_REFUSED` (the command line; the code of the database module is `SCHEMA_UPGRADE_PATH`) before it
 changes anything: no table is created and no file is applied. The message names the version of the database, the release to install
 first (`17.0.2`) and its schema version (`V56`).
 
@@ -59,7 +59,7 @@ Upgrade step by step:
    other. Run the `ledger-cli migrate` of each once, and check that both services start and work before you install the next one.
    17.0.2 runs `V56`, which renumbers the test-case primary keys irreversibly (`<PROJECT_CODE>-TC-<NNNNNN>` ->
    `<PROJECT_CODE>-TC-<KIND>-<NNNN>`) and drops the test-plan revision tables, so back up before it as well.
-3. Install the 18.x release and run its `ledger-cli migrate --app-account=<account>`. Its schema versions rebuild a table that the
+3. Install the 18.x release and run its `migrate --app-account=<account>` (`ledger-server-tool`, or `ledger-cli` in 18.0.0). Its schema versions rebuild a table that the
    application account reads and writes, so the grants of that account are applied again, and a schema version keeps the two
    cases of a test-case alias inside one project: its data checks stop the run before it changes anything when a row would be
    refused, and the message names the check.
@@ -89,7 +89,7 @@ is refused with an error that names both versions and tells you what to update.
 | Client hook (`ledger-client-hook.jar`) | its signed proof `_hostAttestation` carries the release of the hook, inside the signature | every read, write and attachment call (all 49 attested tools) is refused with `CLIENT_VERSION_UNSUPPORTED`; a proof of an older form is refused the same way |
 | `ledger-cli attachments-upload` and `attachments-download` | sends its release in the header `X-Veridger-Client-Version` of each transfer request | the server answers `400` with `code` `CLIENT_VERSION_UNSUPPORTED` and `serverMajor`; `ledger-cli` stops with `CLIENT_VERSION_UNSUPPORTED`. A request without the header is refused the same way |
 | `ledger-cli mcp-check` | compares the version that the server announces (`serverInfo.version`) | stops with `CLIENT_VERSION_UNSUPPORTED` |
-| `ledger-cli` commands on the database (`migrate`, `setup`, the owner commands) | they are part of the server installation and need the exact schema of their release | the start check refuses a schema of another release; run the `ledger-cli` that was installed with the server |
+| `ledger-server-tool` (`migrate`, `setup`, the owner commands) | they are part of the server installation and need the exact schema of their release | the start check refuses a schema of another release; run the `ledger-server-tool.jar` that was installed with the server |
 | Remote MCP clients with OAuth | no Veridger version is sent and none is required; calls are authorized by the OAuth access token and project grants (`read` and write scopes) | never refused for their version |
 
 Remote MCP clients are not Veridger software: they speak MCP over OAuth and read the tools of the server when they connect.
@@ -105,7 +105,7 @@ Within `18.x`, client hook `18.0.0` or later signs all 49 attested read, write a
 
 ## Deprecation
 
-A part of the contract (a tool, a top-level argument, a command or option of `ledger-cli`, a setting) is retired in two steps:
+A part of the contract (a tool, a top-level argument, a command or option of `ledger-cli` or `ledger-server-tool`, a setting) is retired in two steps:
 
 1. A minor release **deprecates** it. It keeps working for the rest of that major version, and its replacement is available.
 2. The next major version **removes** it.
@@ -115,9 +115,11 @@ A deprecated part is marked in every place at once, from one list in the code (`
 | Where | Mark |
 |---|---|
 | MCP tool and argument descriptions | the description starts, after the version marker, with `DEPRECATED since <release>, removed in <major>.0.0: use <replacement> instead.` |
-| `ledger-cli` | a warning on standard error each time the command or option is used; the command still runs |
+| `ledger-cli` and `ledger-server-tool` | a warning on standard error each time the command or option is used; the command still runs. For a command that only leaves `ledger-cli`, the warning appears where the jar that replaces it lies in the same folder |
 | Settings | a `WARN` line in the log of the service at start, for each deprecated setting that is set |
 | Release notes | the section "Deprecated" of the note of the release that deprecated it, and the section "Removed" of the note of the next major version |
+
+18.1.0 deprecates the commands of the server in `ledger-cli.jar`: `ledger-server-tool.jar` has them under the same names, and 19.0.0 removes them from `ledger-cli.jar` ([administrator guide](administration.md#ledger-cli)).
 
 16.0.0 and 16.1.0 deprecate nothing. In 16.1.0, Common codes (`/codes`) is omitted from the admin sidebar navigation while keeping direct URL access (`/codes`), HTTP endpoints, and `ledger-cli` (`codes`, `code-set`) intact.
 

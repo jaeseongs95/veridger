@@ -77,7 +77,7 @@ class MilestoneReadsTest {
         String milestoneId = id(s, "r-1.0");
         String issue = s.newIssue("in the milestone").id();
         s.bean(MilestoneRepository.class).linkItem(s.projectId(), HistoryEntity.ISSUE, issue, milestoneId);
-        s.bean(MilestoneService.class).update(s.projectId(), milestoneId, "r-1.0-renamed", null);
+        s.bean(MilestoneService.class).update(s.projectId(), s.readMilestone(milestoneId), "r-1.0-renamed", null);
 
         var byId = s.bean(ListService.class).issues(new IssuesQuery(s.projectId(), null, null, null, null, null, null,
                 null, null, null, null, null, null, milestoneId));

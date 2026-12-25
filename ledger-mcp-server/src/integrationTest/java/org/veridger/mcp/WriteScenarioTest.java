@@ -141,7 +141,8 @@ class WriteScenarioTest {
         ToolError withoutDeliverable = session.failed("ledger_transition",
                 Calls.Transition.of("issue", issue, 2, "RESOLVED", Scenario.AUTHOR));
         DeliverableRecorded deliverable = session.ok("ledger_record_deliverable",
-                Ledger.withAttachment(session, Calls.RecordDeliverable.ofIssue(issue, "rev-doc-01", Scenario.AUTHOR), authorAttachment),
+                Ledger.withAttachment(session, Calls.RecordDeliverable.ofIssue(issue, "rev-doc-01", Scenario.AUTHOR), authorAttachment)
+                        .with("expected_version", 2),
                 DeliverableRecorded.class);
 
         assertThat(withoutDeliverable.code()).isEqualTo("DELIVERABLE_REQUIRED");

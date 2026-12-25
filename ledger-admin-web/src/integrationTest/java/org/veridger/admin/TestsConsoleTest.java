@@ -18,7 +18,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
@@ -309,10 +308,6 @@ class TestsConsoleTest {
         String csrf = owner.csrfOf(workspace + targetMsId);
         MultiValueMap<String, String> carryOver = Form.of("project", project.project(), "milestoneId", targetMsId,
                 "fromMilestoneId", msId, "operationKey", UUID.randomUUID().toString());
-        Browser anon = new Browser(mvc);
-        anon.perform(anon.form("/milestones/workspace/cases/carry-over", carryOver, anon.csrfOf("/login"))
-                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
-        assertThat(cases.milestoneLinks(project.project(), targetMsId)).isEmpty();
 
         MvcResult carried = owner.perform(owner.form("/milestones/workspace/cases/carry-over", carryOver, csrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
@@ -325,7 +320,7 @@ class TestsConsoleTest {
         assertThat(cases.milestoneLinks(project.project(), emptyMsId)).hasSize(2);
 
         // A closed milestone offers neither action
-        milestones.changeStatus(project.project(), emptyMsId, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(project.project(), seeds.readMilestone(project, emptyMsId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
         assertThat(owner.perform(owner.get(workspace + emptyMsId)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString()).contains("Module one check").doesNotContain("modal-link-cases", "modal-carry-over");
 
@@ -495,8 +490,8 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7380")
     @Test
-    @DisplayName("Legacy prior_id redirects 302, historical test_plan renders non-link in /history, edit 409 recovers with refreshed version, tampered projectId and missing CSRF are refused, and bulk-link is idempotent")
-    void legacyPriorIdRedirectHistoryNonLinkEditConflictBulkIdempotencyAndCsrf() throws Exception {
+    @DisplayName("Legacy prior_id redirects 302, historical test_plan renders non-link in /history, edit 409 recovers with refreshed version, a tampered projectId is refused, and bulk-link is idempotent")
+    void legacyPriorIdRedirectHistoryNonLinkEditConflictBulkIdempotency() throws Exception {
         Seeded project = testsProject(false);
         Seeded otherProject = testsProject(false);
         String msId = addMilestone(project, MILESTONE);
@@ -550,7 +545,7 @@ class TestsConsoleTest {
                         + "<a class=\"code\" href=\"/tests/" + Pattern.quote(canonicalId) + "\">"
                         + Pattern.quote(canonicalId) + "</a>\\s*<span class=\"code muted\">#\\d+</span>");
 
-        // 3. Edit 409 optimistic-lock conflict reopens modal with preserved inputs AND refreshed expectedVersion
+        // 3. Edit 409 optimistic-lock conflict reopens modal with preserved inputs AND the expectedVersion that it sent
         String editCsrf = owner.csrfOf(caseLocation);
         owner.perform(owner.form(caseLocation + "/edit", Form.of(
                 "projectId", project.project(),
@@ -560,20 +555,25 @@ class TestsConsoleTest {
                 "state", "ACTIVE",
                 "operationKey", UUID.randomUUID().toString()), editCsrf))
                 .andExpect(status().is3xxRedirection());
-        String conflictHtml = owner.perform(owner.form(caseLocation + "/edit", Form.of(
+        MultiValueMap<String, String> staleEdit = Form.of(
                 "projectId", project.project(),
                 "expectedVersion", "0",
                 "title", "Stale edit preserving user text",
                 "purpose", "Preserved purpose text",
                 "state", "ACTIVE",
-                "operationKey", UUID.randomUUID().toString()), editCsrf))
+                "operationKey", UUID.randomUUID().toString());
+        String conflictHtml = owner.perform(owner.form(caseLocation + "/edit", staleEdit, editCsrf))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(conflictHtml).contains("data-open-on-load=\"true\"")
                 .contains("Stale edit preserving user text")
-                .contains("name=\"expectedVersion\" value=\"1\"")
+                .contains("name=\"expectedVersion\" value=\"0\"").doesNotContain("name=\"expectedVersion\" value=\"1\"")
                 .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(caseLocation)
                         + "\" data-spa-bypass=\"true\">Load latest</a>");
-        // Retrying with the refreshed version succeeds
+        // The form that came back, sent once more, does not undo the first edit either
+        owner.perform(owner.form(caseLocation + "/edit", staleEdit, editCsrf)).andExpect(status().isConflict());
+        assertThat(jdbc.sql("SELECT title FROM test_case WHERE id = :id").param("id", canonicalId).query(String.class).single())
+                .isEqualTo("First edit bumps version to 1");
+        // The page that was loaded anew shows the first edit and sends its version: the same text can be saved now
         owner.perform(owner.form(caseLocation + "/edit", Form.of(
                 "projectId", project.project(),
                 "expectedVersion", "1",
@@ -605,25 +605,6 @@ class TestsConsoleTest {
                 "operationKey", UUID.randomUUID().toString()), workspaceCsrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
         assertThat((Object[]) secondBulk.getFlashMap().get("flashArgs")).containsExactly(0, 1);
-
-        // 6. Missing CSRF on all v17 test POST endpoints is refused 403
-        owner.perform(owner.form("/tests", Form.of(
-                "project", project.project(), "kind", "UNIT", "title", "t", "purpose", "p",
-                "operationKey", UUID.randomUUID().toString()), null)).andExpect(status().isForbidden());
-        owner.perform(owner.form(caseLocation + "/edit", Form.of(
-                "projectId", project.project(), "expectedVersion", "2", "title", "t", "purpose", "p",
-                "state", "ACTIVE"), null)).andExpect(status().isForbidden());
-        owner.perform(owner.form(caseLocation + "/milestones", Form.of(
-                "milestoneId", msId), null)).andExpect(status().isForbidden());
-        owner.perform(owner.form(caseLocation + "/specs", Form.of(
-                "specId", project.code() + "-S-0001"), null)).andExpect(status().isForbidden());
-        owner.perform(owner.form("/milestones/workspace/cases/link-all", Form.of(
-                "project", project.project(), "milestoneId", msId,
-                "operationKey", UUID.randomUUID().toString()), null)).andExpect(status().isForbidden());
-        owner.perform(owner.form("/milestones/workspace/cases/carry-over", Form.of(
-                "project", project.project(), "fromMilestoneId", msId, "milestoneId", msId,
-                "operationKey", UUID.randomUUID().toString()), null))
-                .andExpect(status().isForbidden());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9785")

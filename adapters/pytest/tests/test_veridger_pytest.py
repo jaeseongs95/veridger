@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import io
 import itertools
@@ -18,6 +19,7 @@ from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -61,19 +63,18 @@ def _write(root: Path, relative: str, source: str) -> Path:
     return file
 
 
-def _environment() -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items() if not key.startswith("VERIDGER_")}
-    env["PYTHONPATH"] = str(ADAPTER_DIR) + os.pathsep + env.get("PYTHONPATH", "")
-    return env
-
-
 def _run_pytest(root: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-B", "-m", "pytest", "-p", "veridger_pytest", "-p", "no:cacheprovider", f"--rootdir={root}",
-         "--import-mode=importlib", *args],
-        cwd=str(root), env=_environment() | (env or {}), capture_output=True, encoding="utf-8", errors="replace", check=False,
-        stdin=subprocess.DEVNULL,
-    )
+    """Runs pytest with the plugin in the folder ``root``, in this process: an interpreter takes many times longer to start than
+    such a run takes. What a run changes in the process (folder, environment, import path, loaded modules) is put back, so the
+    runs go one after the other. The suite itself and the test of the installed package run the plugin in processes of its own."""
+    variables = {key: value for key, value in os.environ.items() if not key.startswith("VERIDGER_")} | (env or {})
+    path = [str(root), *variables.get("PYTHONPATH", "").split(os.pathsep), *sys.path]
+    out, err = io.StringIO(), io.StringIO()
+    importlib.invalidate_caches()
+    with (contextlib.chdir(root), mock.patch.dict(os.environ, variables, clear=True), mock.patch.dict(sys.modules),
+          mock.patch.object(sys, "path", path), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
+        code = pytest.main(["-p", "veridger_pytest", "-p", "no:cacheprovider", f"--rootdir={root}", "--import-mode=importlib", *args])
+    return subprocess.CompletedProcess(args, int(code), out.getvalue(), err.getvalue())
 
 
 def _run_discover(root: Path, *args: str, script: str = "veridger_discover.py") -> subprocess.CompletedProcess[str]:
@@ -140,9 +141,8 @@ def _collect_runtime_and_static(root: Path, *files: Path) -> tuple[dict[str, dic
     """The tests of a run that only collects, and those of the static discovery in a process of its own."""
     runtime_out, static_out = root / "runtime.ndjson", root / "static.ndjson"
     names = [str(f) for f in files]
-    collected, discovered = _at_once((
-        partial(_run_pytest, root, "--collect-only", "-q", f"--veridger-manifest={runtime_out}", *names),
-        partial(_run_discover, root, f"--out={static_out}", f"--root={root}", *names)))
+    collected = _run_pytest(root, "--collect-only", "-q", f"--veridger-manifest={runtime_out}", *names)
+    discovered = _run_discover(root, f"--out={static_out}", f"--root={root}", *names)
     assert collected.returncode == 0, collected.stdout + collected.stderr
     assert discovered.returncode == 0, discovered.stdout + discovered.stderr
     return _keyed(_read_ndjson(runtime_out)[1:], "name"), _keyed(_read_ndjson(static_out)[1:], "name")
@@ -506,7 +506,7 @@ def test_what_the_contract_refuses_is_refused_with_every_place_named_and_nothing
         assert all(mention in str(told.value) for mention in entry["mentions"]), (entry["why"], str(told.value))
         assert not out.exists(), entry["why"]
 
-    runs = _at_once(partial(_run, tmp_path / f"refused-{i}") for i in range(len(entries)))
+    runs = [_run(tmp_path / f"refused-{i}") for i in range(len(entries))]
     for entry, run in zip(entries, runs, strict=True):
         if entry in static_only:
             assert (run.returncode, run.tests is not None) == (0, True), entry["why"]
@@ -697,8 +697,8 @@ def test_a_kind_from_any_other_place_is_refused_and_does_not_touch_a_run_that_wr
         _write(root, "test_kind.py", source)
     failing = tmp_path / "failing"
     _write(failing, "test_f.py", "def test_f():\n    assert False\n")
-    runs = _at_once(partial(_run, root) for root in [*roots, failing])
-    alones = _at_once(partial(_run_pytest, root, f"--veridger-results={root / 'alone.ndjson'}") for root in roots)
+    runs = [_run(root) for root in [*roots, failing]]
+    alones = [_run_pytest(root, f"--veridger-results={root / 'alone.ndjson'}") for root in roots]
     for root, run, alone, (why, (_, mention)) in zip(roots, runs[:-1], alones, sources.items(), strict=True):
         assert (run.returncode, run.tests, run.results) == (4, None, None), (why, run.stdout, run.stderr)
         assert mention in run.stderr and "test_kind.py" in run.stderr, (why, run.stderr)
@@ -833,11 +833,11 @@ def test_the_suite_and_the_variant_are_set_by_option_or_environment(tmp_path: Pa
     module = f"{UNIT_MODULE}def test_one():\n    pass\n"
     suite = _write(tmp_path, "test_s.py", module)
 
-    def run_in(folder: str, options: tuple[str, ...], variables: dict[str, str] | None = None) -> Callable[[], Outcome]:
+    def run_in(folder: str, arguments: tuple[str, ...], environment: dict[str, str] | None = None) -> Outcome:
         """A run in a folder of its own, for each writes its files there."""
         root = tmp_path / folder
         _write(root, "test_s.py", module)
-        return partial(_run, root, *options, env=variables)
+        return _run(root, *arguments, env=environment)
 
     env = {"VERIDGER_SUITE": "from-env", "VERIDGER_VARIANT": "py3.14", "VERIDGER_FRAMEWORK": "nose"}
     named = (
@@ -848,12 +848,12 @@ def test_the_suite_and_the_variant_are_set_by_option_or_environment(tmp_path: Pa
         (("--veridger-suite=web",), env, ("web", "py3.14", "nose")),
     )
     invalid = ("--veridger-suite=a b", "--veridger-variant=a/b")
-    runs = _at_once([*(run_in(f"named-{i}", options, variables) for i, (options, variables, _) in enumerate(named)),
-                     *(run_in(f"invalid-{i}", (option,)) for i, option in enumerate(invalid))])
-    for run, (options, variables, expected) in zip(runs[:len(named)], named, strict=True):
+    for i, (options, variables, expected) in enumerate(named):
+        run = run_in(f"named-{i}", options, variables)
         assert run.header is not None, run.stdout + run.stderr
         assert (run.header["suite"], run.header.get("variant"), run.kept["test_s.test_one"]["framework"]) == expected, (options, variables)
-    for refused, option in zip(runs[len(named):], invalid, strict=True):
+    for i, option in enumerate(invalid):
+        refused = run_in(f"invalid-{i}", (option,))
         assert (refused.returncode, refused.tests) == (4, None), option
         assert "invalid" in refused.stderr
 
@@ -1430,9 +1430,9 @@ def test_a_path_is_checked_as_it_is_given(tmp_path: Path) -> None:
     # pytest says so before it runs a test, and as an error of its usage
     ran = tmp_path / "ran.txt"
     suite = _write(tmp_path, "test_usage.py", f"def test_one():\n    open({str(ran)!r}, 'w').close()\n")
-    for proc in _at_once(partial(_run_pytest, tmp_path, *args, str(suite)) for args in (
-            (f"--veridger-project-root={linked}", f"--veridger-results={tmp_path / 'r.ndjson'}"),
-            (f"--veridger-project-root={tmp_path}", f"--veridger-results={tmp_path / 'NUL.ndjson'}"))):
+    for args in ((f"--veridger-project-root={linked}", f"--veridger-results={tmp_path / 'r.ndjson'}"),
+                 (f"--veridger-project-root={tmp_path}", f"--veridger-results={tmp_path / 'NUL.ndjson'}")):
+        proc = _run_pytest(tmp_path, *args, str(suite))
         assert proc.returncode == 4, proc.stdout + proc.stderr
         assert "veridger:" in proc.stderr and "INTERNALERROR" not in proc.stdout + proc.stderr
     assert not ran.exists()
@@ -1908,8 +1908,7 @@ class TestInheritsInit(WithInit):
         suites.append(_write(tmp_path, f"late/test_late_{i}.py", source))
         with pytest.raises(vd.DiscoveryError, match=rf"^late/test_late_{i}\.py:{used_at}: late_skip is used before line \d+ defines it"):
             _static_tests(tmp_path, suites[i])
-    proc, *procs = _at_once(partial(_run_pytest, tmp_path, "--collect-only", "-q", str(asked))
-                            for asked in (tmp_path / "refused", *suites))
+    proc, *procs = [_run_pytest(tmp_path, "--collect-only", "-q", str(asked)) for asked in (tmp_path / "refused", *suites)]
     assert proc.returncode == 2, proc.stdout + proc.stderr
     assert "test_one" not in proc.stdout.partition("ERRORS")[0]
     for proc in procs:

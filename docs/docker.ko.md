@@ -2,7 +2,7 @@
 
 [English](docker.md) · [문서 목차](guide.ko.md)
 
-이 안내서는 Linux 호스트에서 Veridger 컨테이너 이미지를 빌드하고 PostgreSQL 18과 함께 `mcp-server`, `admin-web`, `migrate`, `cli`를 실행하는 방법을 설명합니다. 두 서버는 JVM 내부에서 `127.0.0.1`에만 바인딩하므로(바꿀 수 있는 설정 없음), `deploy/docker/compose.yaml`은 Veridger 컨테이너에 호스트 네트워크를 사용하고 PostgreSQL도 `127.0.0.1`에만 공개합니다. 컨테이너가 아닌 Linux·Windows 호스트 설치는 [설치와 설정](installation.ko.md)을 참조합니다.
+이 안내서는 Linux 호스트에서 Veridger 컨테이너 이미지를 빌드하고 PostgreSQL 18과 함께 `mcp-server`, `admin-web`, `migrate`, `server-tool`, `cli`를 실행하는 방법을 설명합니다. 두 서버는 JVM 내부에서 `127.0.0.1`에만 바인딩하므로(바꿀 수 있는 설정 없음), `deploy/docker/compose.yaml`은 Veridger 컨테이너에 호스트 네트워크를 사용하고 PostgreSQL도 `127.0.0.1`에만 공개합니다. 컨테이너가 아닌 Linux·Windows 호스트 설치는 [설치와 설정](installation.ko.md)을 참조합니다.
 
 ## 시작하기 전에
 
@@ -13,7 +13,7 @@
 
 ## 1. 컨테이너 이미지 빌드
 
-루트 `Dockerfile`은 멀티스테이지 빌드로 `ledger-mcp-server.jar`, `ledger-admin-web.jar`, `ledger-cli.jar`를 생성하고 비루트 UID/GID `10001`로 실행되는 최소 런타임 이미지에 복사합니다.
+루트 `Dockerfile`은 멀티스테이지 빌드로 `ledger-mcp-server.jar`, `ledger-admin-web.jar`, `ledger-server-tool.jar`, `ledger-cli.jar`를 생성하고 비루트 UID/GID `10001`로 실행되는 최소 런타임 이미지에 복사합니다.
 
 ```sh
 docker build \
@@ -25,7 +25,7 @@ docker build \
 
 `Dockerfile`은 두 베이스 이미지의 다이제스트를 고정하므로 같은 커밋은 언제나 같은 레이어 위에서 빌드됩니다. 베이스 이미지의 새 패치를 받으려면 `docker buildx imagetools inspect eclipse-temurin:25-jre-noble`로 현재 다이제스트를 읽어 `Dockerfile`의 기본값을 바꾸거나, 한 번의 빌드에만 `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>`와 `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>`로 지정합니다.
 
-**확인:** 이미지 사용자가 `10001:10001`이고 JAR 세 개가 읽기 전용(`0444`)으로 들어 있는지 확인합니다.
+**확인:** 이미지 사용자가 `10001:10001`이고 JAR 네 개가 읽기 전용(`0444`)으로 들어 있는지 확인합니다.
 
 ```sh
 docker run --rm --entrypoint sh veridger:18.0.0 -c 'id && ls -l /opt/veridger/lib'
@@ -33,14 +33,14 @@ docker run --rm --entrypoint sh veridger:18.0.0 -c 'id && ls -l /opt/veridger/li
 
 ## 2. 디렉터리, 설정, 파일 기반 비밀 값 준비
 
-비밀 값은 명령줄 인자, `.env`, `JAVA_OPTS`에 넣지 않습니다. `ledger-cli`는 명령줄의 비밀 값을 거부하며, Compose는 `/run/secrets/` 아래 파일로만 비밀 값을 마운트합니다. 각 서비스는 자신에게 필요한 비밀 트리만 가져옵니다.
+비밀 값은 명령줄 인자, `.env`, `JAVA_OPTS`에 넣지 않습니다. `ledger-server-tool`과 `ledger-cli`는 명령줄의 비밀 값을 거부하며, Compose는 `/run/secrets/` 아래 파일로만 비밀 값을 마운트합니다. 각 서비스는 자신에게 필요한 비밀 트리만 가져옵니다.
 
 | `./secrets`의 비밀 파일 | 마운트 경로 | 읽는 서비스 |
 |---|---|---|
 | `postgres_password` | `/run/secrets/postgres_password` | `postgres` |
 | `db_owner_password` | `/run/secrets/db_owner_password` | `migrate` (표준 입력) |
-| `ledger.jdbc.password` | `/run/secrets/common/ledger.jdbc.password` | `migrate`, `mcp-server`, `admin-web`, `cli` |
-| `ledger.mcp.token` | `/run/secrets/mcp/ledger.mcp.token` | `mcp-server`, `cli` |
+| `ledger.jdbc.password` | `/run/secrets/common/ledger.jdbc.password` | `migrate`, `mcp-server`, `admin-web`, `server-tool`, `cli` |
+| `ledger.mcp.token` | `/run/secrets/mcp/ledger.mcp.token` | `mcp-server`, `server-tool`, `cli` |
 | `ledger.admin.token` | `/run/secrets/admin/ledger.admin.token` | `admin-web` |
 | `ledger.admin.agent-token` | `/run/secrets/admin/ledger.admin.agent-token` | `admin-web` (`ledger.mcp.token`과 같고 `ledger.admin.token`과 달라야 함) |
 
@@ -145,7 +145,7 @@ docker run --rm --entrypoint sh veridger:18.0.0 -c 'id && ls -l /opt/veridger/li
 3. `veridger-driver-state` 볼륨에 JDBC 드라이버 JAR를 등록합니다.
 
    ```sh
-   docker compose --profile cli run --rm cli \
+   docker compose --profile server-tool run --rm server-tool \
      driver-register \
      --jar=/etc/veridger/drivers/postgresql.jar \
      --class=org.postgresql.Driver
@@ -154,16 +154,18 @@ docker run --rm --entrypoint sh veridger:18.0.0 -c 'id && ls -l /opt/veridger/li
 4. 새 데이터베이스에서 `setup`을 한 번 실행해 마이그레이션, 테이블 권한 부여, 기본 이슈 분류 14건 시드, `veridger-keys`의 첫 첨부 키 생성을 마칩니다. `config/local.yaml`에 키 ID를 기록하거나 `attachments-key-create`가 출력한 값을 직접 넣습니다.
 
    ```sh
-   docker compose --profile cli run --rm \
+   docker compose --profile server-tool run --rm \
      -v "$(pwd)/secrets/db_owner_password:/run/secrets/db_owner_password:ro" \
      -e VERIDGER_CLI_STDIN_FILE=/run/secrets/db_owner_password \
-     cli setup \
+     server-tool setup \
      --owner-account=veridger_owner \
      --app-account=veridger_app \
      --stdin
    ```
 
    `config/local.yaml`이 읽기 전용으로 마운트되어 `ledger.attachments.active-key-id` 기록 단계에서 `setup`이 멈추면, 출력된 키 ID를 `config/local.yaml`에 `ledger.attachments.active-key-id: '<key-id>'`로 적은 뒤 같은 명령을 다시 실행해 검증합니다.
+
+`server-tool` 서비스는 서버 명령을, `cli` 서비스는 `mcp-check` 같은 클라이언트 명령을 실행합니다. 18.x까지는 `cli`도 서버 명령을 지원 중단 예정 경고와 함께 실행합니다.
 
 **확인:** `driver-register`가 등록된 SHA-256을 출력하고 `setup`이 종료 코드 `0`으로 끝났는지 확인합니다.
 
@@ -203,7 +205,7 @@ docker compose --profile cli run --rm cli mcp-check --url=http://127.0.0.1:8765/
 `attachments-key-create`로 키를 교체한 뒤에는 `config/local.yaml`의 `ledger.attachments.active-key-id`를 바꾸기 전에 `veridger-keys`의 새 파일을 별도 키 백업에 먼저 복사합니다. 격리된 스택에 두 부분을 모두 복구한 뒤 다음을 실행합니다.
 
 ```sh
-docker compose --profile cli run --rm cli attachments-check
+docker compose --profile server-tool run --rm server-tool attachments-check
 ```
 
 **확인:** `attachments-check`가 누락·손상 0건을 보고하는지 확인합니다.
@@ -238,7 +240,7 @@ Compose에서는 호스트 자체 업데이트가 꺼져 있습니다(`LEDGER_AD
 | `migrate`, `mcp-server`, `admin-web`이 `/run/secrets/*`를 읽지 못함 | Linux 독립 실행 Docker Compose에서 호스트 비밀 파일의 소유자가 UID/GID `10001:10001`, 권한이 `0400`이고 상위 디렉터리 탐색이 가능한지 확인합니다. |
 | 컨테이너가 `ARTIFACT_KEY_MISSING`으로 멈춤 | `config/local.yaml`의 `ledger.attachments.active-key-id`와 같은 이름의 32바이트 키 파일이 `veridger-keys`에 있는지 확인합니다. |
 | MCP 서버가 `OAUTH_KEY_STORAGE_UNSAFE`로 멈춤 | `/var/lib/veridger/oauth-keys`가 심볼릭 링크가 아닌 일반 디렉터리이며 소유자 `10001:10001`, 권한 `0700`인지 확인합니다. |
-| `driver-register`가 실패하거나 드라이버 누락으로 보고됨 | JAR가 `config/drivers/`에 있고, `config`와 `config/drivers`의 권한이 `0755`, JAR의 권한이 `0644`이며, `veridger-driver-state`가 `admin-web`과 `cli`에 읽기·쓰기로 마운트됐는지 확인합니다. |
+| `driver-register`가 실패하거나 드라이버 누락으로 보고됨 | JAR가 `config/drivers/`에 있고, `config`와 `config/drivers`의 권한이 `0755`, JAR의 권한이 `0644`이며, `veridger-driver-state`가 `admin-web`과 `server-tool`에 읽기·쓰기로 마운트됐는지 확인합니다. |
 | 호스트에서 `127.0.0.1:8765` 또는 `8865`에 연결되지 않음 | 두 서버가 `127.0.0.1`에만 바인딩하므로 Compose가 `network_mode: host`를 지원하는 Linux 호스트에서 실행 중인지 확인합니다. |
 | `config/local.yaml`이 디렉터리로 생성됨 | 스택을 멈추고 자동 생성된 빈 디렉터리를 지운 뒤 `touch config/local.yaml`로 일반 파일을 만들어 다시 시작합니다. |
 | 엔트리포인트가 `VERIDGER_CLI_STDIN_FILE`을 거부함 | 파일을 `/run/secrets/` 바로 아래 읽기 가능한 일반 파일(심볼릭 링크 아님)로 마운트합니다. |

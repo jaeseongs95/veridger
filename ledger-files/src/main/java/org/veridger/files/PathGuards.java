@@ -85,6 +85,19 @@ public final class PathGuards {
     public static Path userPath(@Nullable String raw) {
         String text = requireSafeText(raw);
         Path given = Path.of(text);
+        requireUsable(text, given);
+        return given.normalize();
+    }
+
+    /** {@link #userPath(String)} for a path that is relative to {@code folder} when it was given relative; absolute, as the folder is. */
+    public static Path userPath(Path folder, @Nullable String raw) {
+        String text = requireSafeText(raw);
+        Path given = folder.resolve(Path.of(text));
+        requireUsable(text, given);
+        return given.normalize();
+    }
+
+    private static void requireUsable(String text, Path given) {
         try {
             requirePlainStepsBack(given);
         } catch (IOException refused) {
@@ -103,7 +116,6 @@ public final class PathGuards {
                 throw new InvalidPathException(text, "device name");
             }
         }
-        return given.normalize();
     }
 
     /**

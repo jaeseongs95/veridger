@@ -88,8 +88,8 @@ class HistoryOwnerKeyTest {
     /** The second call of the same deliverable with check facts: an EDIT row of the same key. */
     private static long amend(Scenario s, String target, String id, String ref) {
         return s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                new RecordDeliverableCommand(Scenario.uuid(), target, id, "code_change", ref, Scenario.REASON,
-                        "repo/e2e", "Deliverable for " + id, "ci/1", "passed", null, Boolean.FALSE))).historyId();
+                s.justRead(new RecordDeliverableCommand(Scenario.uuid(), target, id, "code_change", ref, Scenario.REASON,
+                        "repo/e2e", "Deliverable for " + id, "ci/1", "passed", null, Boolean.FALSE)))).historyId();
     }
 
     private static @Nullable String ownerOf(Scenario s, long historyId) {

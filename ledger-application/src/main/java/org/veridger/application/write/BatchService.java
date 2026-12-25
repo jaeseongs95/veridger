@@ -160,7 +160,7 @@ public class BatchService {
             case BatchOpInput.RecordDeliverable d -> recordDeliverable.run(actor, boundKey, Channel.AUTHOR,
                     new RecordDeliverableCommand(id, d.targetEntity(), d.targetId(), d.kind(), d.deliverableRef(),
                             d.reason(), d.location(), d.summary(), d.checkRef(), d.checkResult(), d.checkedAt(),
-                            d.markDone(), d.attachmentId(), d.testsWaivedReason()), batch);
+                            d.markDone(), d.attachmentId(), d.testsWaivedReason(), d.expectedVersion()), batch);
             case BatchOpInput.RecordCase c -> recordCase.run(actor, boundKey, Channel.AUTHOR,
                     new RecordCaseCommand(id, c.issueId(), c.observation(), c.reason(), c.evidence(),
                             c.sourceQuote(), c.observedAt(), c.attachmentId()), batch);

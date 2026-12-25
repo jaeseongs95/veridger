@@ -2,16 +2,16 @@
 
 package org.veridger.hookclient;
 
-import com.sun.jna.IntegerType;
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import java.io.IOException;
-import java.io.Serial;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -43,6 +43,7 @@ final class WindowsIsolatedProcess {
     private static final int STARTF_USESTDHANDLES = 0x00000100;
     private static final int EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
     private static final int CREATE_NO_WINDOW = 0x08000000;
+    private static final int CREATE_UNICODE_ENVIRONMENT = 0x00000400;
     private static final long PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x00020002L;
 
     private static final int ERROR_INSUFFICIENT_BUFFER = 122;
@@ -117,21 +118,6 @@ final class WindowsIsolatedProcess {
         }
     }
 
-    /** Pointer-sized unsigned Win32 integer type ({@code SIZE_T} / {@code DWORD_PTR}). */
-    public static final class SizeT extends IntegerType {
-
-        @Serial
-        private static final long serialVersionUID = 1L;
-
-        public SizeT() {
-            this(0L);
-        }
-
-        public SizeT(long value) {
-            super(Native.POINTER_SIZE, value, true);
-        }
-    }
-
     /** Whether the Win32 {@code kernel32} boundary is available on this host. */
     static boolean isSupported() {
         return Functions.KERNEL32 != null;
@@ -139,25 +125,37 @@ final class WindowsIsolatedProcess {
 
     /**
      * Spawns {@code command} with inherited handles strictly restricted to {@code NUL} (stdin) and {@code logFile}
-     * (stdout and stderr).
+     * (stdout and stderr), and with exactly these environment variables.
      */
-    static ResidentLauncher.StartedResident spawn(List<String> command, Path workingDirectory, Path logFile)
-            throws IOException {
+    static ResidentLauncher.StartedResident spawn(List<String> command, Map<String, String> environment, Path workingDirectory,
+            Path logFile) throws IOException {
         String commandLine = WindowsCommandLine.of(command);
         if (Functions.KERNEL32 == null) {
             throw new IOException("kernel32 native boundary is not available on this host");
         }
-        return spawnFormatted(Functions.KERNEL32, commandLine, workingDirectory, logFile);
+        return spawnFormatted(Functions.KERNEL32, commandLine, environment, workingDirectory, logFile);
     }
 
     /** Package-private seam allowing deterministic unit tests with a fake {@link Kernel32} implementation. */
-    static StartedProcess spawn(Kernel32 kernel, List<String> command, Path workingDirectory, Path logFile)
-            throws IOException {
-        return spawnFormatted(kernel, WindowsCommandLine.of(command), workingDirectory, logFile);
+    static StartedProcess spawn(Kernel32 kernel, List<String> command, Map<String, String> environment, Path workingDirectory,
+            Path logFile) throws IOException {
+        return spawnFormatted(kernel, WindowsCommandLine.of(command), environment, workingDirectory, logFile);
     }
 
-    private static StartedProcess spawnFormatted(Kernel32 kernel, String commandLine, Path workingDirectory,
-            Path logFile) throws IOException {
+    /** The block of the variables as {@code CreateProcessW} takes it: sorted by name, each with a NUL behind it, and one more. */
+    private static Memory environmentBlock(Map<String, String> environment) {
+        Map<String, String> sorted = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        sorted.putAll(environment);
+        StringBuilder block = new StringBuilder();
+        for (Map.Entry<String, String> variable : sorted.entrySet()) {
+            block.append(variable.getKey()).append('=').append(variable.getValue()).append('\0');
+        }
+        // the text ends with one more NUL
+        return toWideStringMemory(block.toString());
+    }
+
+    private static StartedProcess spawnFormatted(Kernel32 kernel, String commandLine, Map<String, String> environment,
+            Path workingDirectory, Path logFile) throws IOException {
         String workDirText = workingDirectory.toAbsolutePath().normalize().toString();
         String logFileText = logFile.toAbsolutePath().normalize().toString();
 
@@ -201,8 +199,8 @@ final class WindowsIsolatedProcess {
                 handles.setPointer(Native.POINTER_SIZE, hLog);
                 attributes.keep(handles);
                 if (kernel.UpdateProcThreadAttribute(
-                        attrList, 0, new SizeT(PROC_THREAD_ATTRIBUTE_HANDLE_LIST), handles,
-                        new SizeT(handles.size()), Pointer.NULL, Pointer.NULL) == 0) {
+                        attrList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles,
+                        handles.size(), Pointer.NULL, Pointer.NULL) == 0) {
                     throw failure("UpdateProcThreadAttribute", Native.getLastError());
                 }
 
@@ -213,7 +211,7 @@ final class WindowsIsolatedProcess {
                 ProcessInformation processInfo = new ProcessInformation();
                 if (kernel.CreateProcessW(
                         Pointer.NULL, commandBuffer, Pointer.NULL, Pointer.NULL, 1,
-                        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, Pointer.NULL,
+                        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, environmentBlock(environment),
                         workDirBuffer, startupInfoEx, processInfo) == 0) {
                     throw failure("CreateProcessW", Native.getLastError());
                 }
@@ -446,9 +444,9 @@ final class WindowsIsolatedProcess {
         int UpdateProcThreadAttribute(
                 Pointer lpAttributeList,
                 int dwFlags,
-                SizeT attribute,
+                long attribute,
                 Pointer lpValue,
-                SizeT cbSize,
+                long cbSize,
                 @Nullable Pointer lpPreviousValue,
                 @Nullable Pointer lpReturnSize);
 

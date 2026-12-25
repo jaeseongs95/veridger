@@ -47,19 +47,6 @@ final class OwnerDatabase {
             "SELECT table_name FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE' ORDER BY table_name";
     private static final String SELECT_TABLE_PRIVILEGES =
             "SELECT privilege_type FROM information_schema.table_privileges WHERE table_schema = ? AND table_name = ? AND grantee = ?";
-    private static final String SELECT_OAUTH_CLIENT_ID_BY_NAME =
-            "SELECT client_id FROM oauth_client WHERE client_name = ?";
-    private static final String SELECT_COUNT_OAUTH_AUTH_CODES_BY_HASH =
-            "SELECT COUNT(*) FROM oauth_auth_code WHERE code_hash = ?";
-    private static final String SELECT_COUNT_SCHEMA_HISTORY = "SELECT COUNT(*) FROM schema_history";
-    private static final String SELECT_COUNT_ISSUE_CATEGORIES =
-            "SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'";
-    private static final String SELECT_COMMON_CODES =
-            "SELECT code_group, code, name_ko, name_en, sort_order, state FROM common_code ORDER BY code_group, code";
-    private static final String SELECT_CODE_REVISION = "SELECT revision FROM code_revision WHERE id = 1";
-    private static final String SELECT_COUNT_OWNER_AUDIT = "SELECT COUNT(*) FROM owner_audit";
-    private static final String SELECT_SCHEMA_HISTORY_SUMMARY =
-            "SELECT version, attempt, digest, outcome FROM schema_history ORDER BY version, attempt";
     private static final String SELECT_SCHEMA_HISTORY =
             "SELECT version, attempt, script, digest, applied_at, outcome FROM schema_history ORDER BY version, attempt";
     private static final String SELECT_ISSUE_SNAPSHOT =
@@ -137,80 +124,6 @@ final class OwnerDatabase {
                 statement.setString(2, table);
                 statement.setString(3, grantee);
                 return readSingleColumn(statement);
-            }
-        });
-    }
-
-    /** The {@code client_id} of the single OAuth client named {@code clientName}. */
-    String oauthClientIdByName(String schema, String clientName) {
-        return withSchema(schema, connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(SELECT_OAUTH_CLIENT_ID_BY_NAME)) {
-                statement.setString(1, clientName);
-                return singleValue(readRows(statement), "oauth_client by name");
-            }
-        });
-    }
-
-    /** Count of {@code oauth_auth_code} rows whose {@code code_hash} equals {@code codeHash}. */
-    String countOAuthAuthCodesByHash(String schema, String codeHash) {
-        return withSchema(schema, connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(SELECT_COUNT_OAUTH_AUTH_CODES_BY_HASH)) {
-                statement.setString(1, codeHash);
-                return singleValue(readRows(statement), "oauth_auth_code count by hash");
-            }
-        });
-    }
-
-    /** Total row count of {@code schema_history}. */
-    String countSchemaHistory(String schema) {
-        return withSchema(schema, connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(SELECT_COUNT_SCHEMA_HISTORY)) {
-                return singleValue(readRows(statement), "schema_history count");
-            }
-        });
-    }
-
-    /** Row count of the issue categories in {@code common_code}, the group that the seed fills. */
-    String countIssueCategories(String schema) {
-        return withSchema(schema, connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(SELECT_COUNT_ISSUE_CATEGORIES)) {
-                return singleValue(readRows(statement), "common_code count of the issue categories");
-            }
-        });
-    }
-
-    /** Ordered summary rows from {@code common_code}. */
-    List<Map<String, String>> commonCodes(String schema) {
-        return withSchema(schema, connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(SELECT_COMMON_CODES)) {
-                return readRows(statement);
-            }
-        });
-    }
-
-    /** The current {@code revision} value from {@code code_revision} row {@code id = 1}. */
-    String codeRevision(String schema) {
-        return withSchema(schema, connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(SELECT_CODE_REVISION)) {
-                return singleValue(readRows(statement), "code_revision row 1");
-            }
-        });
-    }
-
-    /** Total row count of {@code owner_audit}. */
-    String countOwnerAudit(String schema) {
-        return withSchema(schema, connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(SELECT_COUNT_OWNER_AUDIT)) {
-                return singleValue(readRows(statement), "owner_audit count");
-            }
-        });
-    }
-
-    /** Ordered {@code version, attempt, digest, outcome} rows from {@code schema_history}. */
-    List<Map<String, String>> schemaHistorySummary(String schema) {
-        return withSchema(schema, connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(SELECT_SCHEMA_HISTORY_SUMMARY)) {
-                return readRows(statement);
             }
         });
     }

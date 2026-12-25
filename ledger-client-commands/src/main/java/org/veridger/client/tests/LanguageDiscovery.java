@@ -3,6 +3,7 @@
 package org.veridger.client.tests;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -10,6 +11,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -20,13 +22,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.files.PrivateTemp;
@@ -57,9 +62,12 @@ import org.veridger.testformat.TestRecord.TestLine;
  * <p>{@code tests-migrate} runs the scripts beside the discoverers in the same way, which read what Veridger 17 wrote in the
  * sources.
  */
+@Component
 @Slf4j
 final class LanguageDiscovery {
     private static final String RESOURCES = "/org/veridger/client/tests/discover/";
+    /** How long the discoverer of one language may run over all its files. */
+    private static final Duration RUN_TIME = Duration.ofMinutes(5);
     private static final Duration PROBE_TIME = Duration.ofSeconds(20);
     private static final int MAX_ERROR_CHARS = 500;
     /**
@@ -105,8 +113,14 @@ final class LanguageDiscovery {
         }
     }
 
+    private static final Pattern PATH_SPLIT = Pattern.compile(Pattern.quote(File.pathSeparator));
+
     private final Duration runTime;
     private final Map<Tool, List<List<String>>> commands;
+
+    LanguageDiscovery() {
+        this(RUN_TIME);
+    }
 
     LanguageDiscovery(Duration runTime) {
         this(runTime, Map.of());
@@ -128,14 +142,19 @@ final class LanguageDiscovery {
         T of(@Nullable Path out, @Nullable String refusal) throws IOException;
     }
 
-    /** The tests of {@code files} (absolute paths below or beside {@code root}). */
-    Discovery discover(SourceScanLanguage language, List<Path> files, Path root, @Nullable String framework) {
+    /**
+     * The tests of {@code files} (absolute paths below or beside {@code root}).
+     *
+     * @param variables the environment variables of the call: the runtime is found on their {@code PATH} and gets them
+     */
+    Discovery discover(SourceScanLanguage language, List<Path> files, Path root, @Nullable String framework,
+            Map<String, String> variables) {
         Tool tool = Tool.of(language);
         List<String> options = new ArrayList<>(List.of("--suite=" + UNREAD_SUITE));
         if (framework != null) {
             options.add("--framework=" + framework);
         }
-        return runScript(tool, tool.discoverer, files, root, options,
+        return runScript(tool, tool.discoverer, files, root, options, variables,
                 (out, refusal) -> new Discovery(out == null ? List.of() : read(tool, out), refusal));
     }
 
@@ -143,10 +162,12 @@ final class LanguageDiscovery {
      * What {@code files} of Veridger 17 say of their tests, as the JSON of a list of {@link MigrationSource}.
      *
      * @param options the options that the script takes besides the files and the root
+     * @param variables the environment variables of the call, as for {@link #discover}
      */
-    byte[] readForMigration(SourceScanLanguage language, List<Path> files, Path root, List<String> options) {
+    byte[] readForMigration(SourceScanLanguage language, List<Path> files, Path root, List<String> options,
+            Map<String, String> variables) {
         Tool tool = Tool.of(language);
-        return runScript(tool, tool.migrationReader, files, root, options, (out, refusal) -> {
+        return runScript(tool, tool.migrationReader, files, root, options, variables, (out, refusal) -> {
             if (out == null) {
                 throw new FailureException(ClientErrorCode.TESTS_DECLARATIONS_REFUSED, Objects.requireNonNull(refusal));
             }
@@ -154,7 +175,8 @@ final class LanguageDiscovery {
         });
     }
 
-    private <T> T runScript(Tool tool, String scriptName, List<Path> files, Path root, List<String> options, Answer<T> answer) {
+    private <T> T runScript(Tool tool, String scriptName, List<Path> files, Path root, List<String> options,
+            Map<String, String> variables, Answer<T> answer) {
         Path work;
         try {
             work = PrivateTemp.directory("veridger-discover-");
@@ -162,7 +184,7 @@ final class LanguageDiscovery {
             throw failure(tool, failed, failed.getClass().getSimpleName());
         }
         try {
-            List<String> runtime = runtime(tool, work);
+            List<String> runtime = runtime(tool, work, variables);
             extract(tool, work);
             Path list = work.resolve("files.txt");
             Path out = work.resolve("out.txt");
@@ -176,7 +198,7 @@ final class LanguageDiscovery {
             command.add("--root=" + root);
             command.add("--files0-from=" + list);
             command.addAll(options);
-            Run run = run(command, work, runTime);
+            Run run = run(command, work, runTime, variables);
             if (run.timedOut()) {
                 throw failure(tool, null, "it did not finish within " + runTime.toSeconds() + " seconds");
             }
@@ -204,24 +226,54 @@ final class LanguageDiscovery {
     }
 
     /** The first command of {@code tool} that runs and is recent enough, or a refusal that names the ones tried. */
-    private List<String> runtime(Tool tool, Path work) {
+    private List<String> runtime(Tool tool, Path work, Map<String, String> variables) {
         List<List<String>> candidates = commands.getOrDefault(tool, tool.commands);
         for (List<String> candidate : candidates) {
-            List<String> probe = new ArrayList<>(candidate);
+            Optional<Path> program = found(candidate.getFirst(), variables);
+            if (program.isEmpty()) {
+                LOG.debug("The runtime command {} is not on the PATH.", candidate);
+                continue;
+            }
+            List<String> command = new ArrayList<>(candidate);
+            command.set(0, program.orElseThrow().toString());
+            List<String> probe = new ArrayList<>(command);
             probe.addAll(tool.probe);
             Run run;
             try {
-                run = run(probe, work, PROBE_TIME);
+                run = run(probe, work, PROBE_TIME, variables);
             } catch (IOException notThere) {
                 LOG.debug("The runtime command {} could not be run.", candidate, notThere);
                 continue;
             }
             if (!run.timedOut() && run.exit() == 0 && version(run.output()) >= tool.minimumVersion) {
-                return candidate;
+                return command;
             }
         }
         throw new FailureException(ClientErrorCode.TESTS_RUNTIME_MISSING, tool.language.token(),
                 String.join(", ", candidates.stream().map(c -> String.join(" ", c)).toList()));
+    }
+
+    /**
+     * The file of {@code program} in the first folder of the {@code PATH} of the call that holds one. The operating system would look on
+     * the {@code PATH} of this process, which may be another one. A host whose programs carry an ending in their file name has the
+     * variable {@code PATHEXT}.
+     */
+    private static Optional<Path> found(String program, Map<String, String> variables) {
+        String name = variables.containsKey("PATHEXT") ? program + ".exe" : program;
+        return variables.entrySet().stream().filter(variable -> "PATH".equalsIgnoreCase(variable.getKey()))
+                .flatMap(path -> PATH_SPLIT.splitAsStream(path.getValue()))
+                .flatMap(folder -> folder(folder).stream()).map(folder -> folder.resolve(name))
+                // the alias of an app of the Windows Store is a link that only a start of the program follows
+                .filter(file -> Files.exists(file, LinkOption.NOFOLLOW_LINKS)).findFirst();
+    }
+
+    private static Optional<Path> folder(String entry) {
+        try {
+            return Optional.of(Path.of(entry.replace("\"", ""))).filter(Path::isAbsolute);
+        } catch (InvalidPathException noFolder) {
+            LOG.debug("The entry {} of the PATH names no folder.", entry, noFolder);
+            return Optional.empty();
+        }
     }
 
     private static int version(String output) {
@@ -278,12 +330,16 @@ final class LanguageDiscovery {
     /**
      * Runs {@code command} without a shell in {@code work}, its output in files of which the first {@value #MAX_STREAM_BYTES}
      * bytes are read; a run that outlives {@code time} is ended with the processes it started.
+     *
+     * @param variables the environment variables that the command gets, and no others
      */
-    static Run run(List<String> command, Path work, Duration time) throws IOException {
+    static Run run(List<String> command, Path work, Duration time, Map<String, String> variables) throws IOException {
         Path stdout = PrivateTemp.file(work, "out-", ".txt");
         Path stderr = PrivateTemp.file(work, "err-", ".txt");
         ProcessBuilder builder = new ProcessBuilder(command).directory(work.toFile())
                 .redirectOutput(stdout.toFile()).redirectError(stderr.toFile());
+        builder.environment().clear();
+        builder.environment().putAll(variables);
         builder.environment().keySet().removeIf(LanguageDiscovery::changesTheRuntime);
         Process process = builder.start();
         try {

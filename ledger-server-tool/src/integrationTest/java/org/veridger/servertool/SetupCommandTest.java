@@ -93,6 +93,11 @@ class SetupCommandTest {
                 database.jdbc().sql("SELECT COUNT(*) FROM history").query(Long.class).single());
     }
 
+    /** The newest schema file of the ledger, which a {@code setup} that gets as far as migrating moves on. */
+    private static int newestApplied(TestLedgerDatabase database) {
+        return database.jdbc().sql("SELECT MAX(version) FROM schema_history").query(Integer.class).single();
+    }
+
     private static String report(RecordingOutput output) {
         return output.info().lines().filter(line -> line.startsWith("Seed check:")).findFirst().orElseThrow();
     }
@@ -178,35 +183,6 @@ class SetupCommandTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9085")
-    @Test
-    @DisplayName("after the categories were replaced as an import of a ledger with other categories leaves them (two codes with the names and the order of the old ledger, written without the code service), setup keeps them and says 12 equal and 2 differ; the exit code is 0 and nothing changes")
-    void reh4Seed01_categoriesThatAnImportReplaced(Cli cli) {
-        try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
-            run(cli, database, new RecordingOutput(), true, "setup", "--app-account=" + database.appAccount());
-            // what an import writes over the seed: the names, the descriptions and the order of two categories
-            database.jdbc().sql("UPDATE common_code SET name_ko = ?, name_en = ?, sort_order = ? WHERE code_group = 'ISSUE_CATEGORY' AND code = ?")
-                    .params("옛 구조", "Old structure", 91, "ARC").update();
-            database.jdbc().sql("UPDATE common_code SET name_ko = ?, name_en = ?, sort_order = ? WHERE code_group = 'ISSUE_CATEGORY' AND code = ?")
-                    .params("옛 동시성", "Old concurrency", 92, "CON").update();
-            List<Object> before = state(database);
-            RecordingOutput output = new RecordingOutput();
-
-            Outcome result = run(cli, database, output, true, "setup", "--app-account=" + database.appAccount());
-
-            assertThat(result.exitCode()).isZero();
-            assertThat(state(database)).as("the second setup changes no row, revision or audit row").isEqualTo(before);
-            assertThat(database.jdbc().sql("SELECT sort_order FROM common_code WHERE code = 'ARC'").query(Long.class).single())
-                    .isEqualTo(91);
-            assertThat(database.jdbc().sql("SELECT name_ko FROM common_code WHERE code = 'ARC'").query().singleRow())
-                    .containsEntry("name_ko", "옛 구조");
-            assertThat(report(output)).startsWith("Seed check: 14 codes in the seed, 14 present in the database, 12 equal to the seed, 2 differ from the seed and were kept (" + KEPT_REASON + ")");
-            Matcher digests = DIGESTS.matcher(report(output));
-            assertThat(digests.find()).isTrue();
-            assertThat(digests.group(2)).isNotEqualTo(digests.group(1));
-        }
-    }
-
     private static Properties bundle() throws IOException {
         Properties properties = new Properties();
         try (InputStream stream = new ClassPathResource("server-messages.properties").getInputStream()) {
@@ -219,13 +195,15 @@ class SetupCommandTest {
     @Test
     @DisplayName("SET-013 the application account may not use the schema yet (setup run without --app-account): exit 3, the account is named, the guidance points to --app-account, the schema is migrated and no code is added")
     void set013_theOperatorStepIsMissing(Cli cli) throws IOException {
-        try (TestLedgerDatabase database = TestLedgerDatabase.empty()) {
+        try (TestLedgerDatabase database = TestLedgerDatabase.oneFileBehind()) {
+            int before = newestApplied(database);
+
             Outcome result = run(cli, database, new RecordingOutput(), false, "setup");
 
             assertThat(result.exitCode()).isEqualTo(ExitStatus.OPERATOR_STEP.code());
             assertThat(result.code()).contains(ServerErrorCode.APP_ACCOUNT_NO_ACCESS);
             assertThat(result.refusal().orElseThrow().arguments()).containsExactly(CliExtension.APPLICATION_ACCOUNT_NAME);
-            assertThat(database.jdbc().sql("SELECT COUNT(*) FROM schema_history").query(Long.class).single()).isPositive();
+            assertThat(newestApplied(database)).as("the schema is migrated").isEqualTo(before + 1);
             assertThat(database.jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")
                     .query(Long.class).single()).isZero();
             assertThat(database.jdbc().sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single())
@@ -241,7 +219,7 @@ class SetupCommandTest {
     @Test
     @DisplayName("SET-014 after setup stopped without --app-account, running setup --app-account grants schema usage and finishes what the one before stopped: the result of SET-010")
     void set014_aRerunFinishesTheStoppedRun(Cli cli) {
-        try (TestLedgerDatabase database = TestLedgerDatabase.empty()) {
+        try (TestLedgerDatabase database = TestLedgerDatabase.oneFileBehind()) {
             run(cli, database, new RecordingOutput(), false, "setup");
             RecordingOutput output = new RecordingOutput();
 

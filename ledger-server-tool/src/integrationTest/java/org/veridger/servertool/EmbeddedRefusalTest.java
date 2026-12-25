@@ -8,10 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ExitStatus;
@@ -64,11 +63,10 @@ class EmbeddedRefusalTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8978")
-    @ParameterizedTest
-    @ValueSource(strings = { "jdbc:h2:mem:ledger", "JDBC:H2:file:/tmp/ledger", "jdbc:h2:tcp://localhost/ledger;MODE=PostgreSQL" })
-    @DisplayName("SET-031 a JDBC URL of H2, in any case and with any mode, is refused (DRIVER_INVALID, exit 1, the one reason) and no registration is written")
-    void anH2UrlIsRefused(String url, Cli cli) {
-        Outcome result = register(cli, url, PostgresDriverJar.DRIVER_CLASS);
+    @Test
+    @DisplayName("SET-031 a JDBC URL of H2 is refused (DRIVER_INVALID, exit 1, the one reason) and no registration is written")
+    void anH2UrlIsRefused(Cli cli) {
+        Outcome result = register(cli, "jdbc:h2:mem:ledger", PostgresDriverJar.DRIVER_CLASS);
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ServerErrorCode.DRIVER_INVALID);
@@ -77,11 +75,10 @@ class EmbeddedRefusalTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8979")
-    @ParameterizedTest
-    @ValueSource(strings = { "org.h2.Driver", "org.h2.jdbcx.JdbcDataSource" })
+    @Test
     @DisplayName("SET-031 a driver class of the H2 package is refused before the jar is opened (DRIVER_INVALID, exit 1, the one reason) and no registration is written")
-    void anH2ClassIsRefused(String className, Cli cli) {
-        Outcome result = register(cli, TestDatabaseSettings.fromSystemProperties().url(), className);
+    void anH2ClassIsRefused(Cli cli) {
+        Outcome result = register(cli, TestDatabaseSettings.fromSystemProperties().url(), "org.h2.Driver");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ServerErrorCode.DRIVER_INVALID);

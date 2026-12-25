@@ -2,6 +2,7 @@
 
 package org.veridger.application.oauth;
 
+import java.security.SecureRandom;
 import org.veridger.database.repository.OAuthSettingRepository;
 import org.veridger.database.repository.OwnerAuditQueryRepository;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -43,7 +44,8 @@ class OAuthAdminReadsTest {
 
     private final OAuthClientRepository clients = mock(OAuthClientRepository.class);
     private final OAuthTokenRepository tokens = mock(OAuthTokenRepository.class);
-    private final OAuthAdminService service = new OAuthAdminService(clients, tokens, new LedgerJson(JsonMapper.builder().build()), mock(OwnerAuditWriter.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
+    private final OAuthAdminService service = new OAuthAdminService(clients, tokens, new LedgerJson(JsonMapper.builder().build()), mock(OwnerAuditWriter.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class),
+                new SecureRandom());
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0988")
     @Test
@@ -93,7 +95,8 @@ class OAuthAdminReadsTest {
     @DisplayName("FUP-26: a blank client id never reaches the repository")
     void fup26_blankClientIdReadsNothing() {
         OAuthClientRepository untouched = mock(OAuthClientRepository.class);
-        OAuthAdminService reads = new OAuthAdminService(untouched, tokens, mock(LedgerJson.class), mock(OwnerAuditWriter.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
+        OAuthAdminService reads = new OAuthAdminService(untouched, tokens, mock(LedgerJson.class), mock(OwnerAuditWriter.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class),
+                new SecureRandom());
 
         assertThat(reads.findClient(null)).isEmpty();
         assertThat(reads.findClient("  ")).isEmpty();

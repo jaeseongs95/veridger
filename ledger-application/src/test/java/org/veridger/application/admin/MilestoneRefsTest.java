@@ -29,7 +29,7 @@ class MilestoneRefsTest {
     void aMilestoneIsNamedByIdOrName() {
         MilestoneRepository repo = mock(MilestoneRepository.class);
         MilestoneRefs refs = new MilestoneRefs(repo);
-        MilestoneRepository.Stored stored = new MilestoneRepository.Stored("m-1", "2.0", null, MilestoneStatus.ACTIVE, 3L);
+        MilestoneRepository.Stored stored = new MilestoneRepository.Stored("m-1", "2.0", null, MilestoneStatus.ACTIVE, 3L, 0L);
         when(repo.findById("p", "m-1")).thenReturn(Optional.of(stored));
         when(repo.findById("p", "m-9")).thenReturn(Optional.empty());
         when(repo.find("p", "2.0")).thenReturn(Optional.of(stored));
