@@ -180,9 +180,9 @@ class BoundariesAndExceptionsTest {
             return List.of();
         }
         // the main code of the test platform is the rule library: it names the forbidden detections as data
-        boolean ruleLibrary = module.getFileName().toString().equals("ledger-test-platform");
+        boolean ruleLibrary = module.endsWith("ledger-test-platform");
         try (var folders = Files.list(sourceSets)) {
-            return folders.filter(folder -> !(ruleLibrary && folder.getFileName().toString().equals("main")))
+            return folders.filter(folder -> !(ruleLibrary && folder.endsWith("main")))
                     .map(folder -> folder.resolve("java")).filter(Files::isDirectory).sorted().toList();
         }
     }

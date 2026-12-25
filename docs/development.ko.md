@@ -102,7 +102,7 @@ Docker와 함께 빈 상태로 다시 시작하며, init 스크립트가 계정�
 업그레이드 시험은 그 대신 이전 스키마 버전의 템플릿(`<database>_tpv<version>_<digest>`, 그 버전을 처음 요청할 때 만듦)에서 복제한 데이터베이스를 받습니다.
 템플릿은 다음 실행에도 남고 스키마 파일이 바뀌면 새로 만들어집니다. 복제본은 시험이 끝나면 삭제하고, 중단된 실행이 남긴 것은 다음 실행이 삭제합니다.
 표를 직접 만드는 시험(마이그레이션, `setup`, 시스템 시험)은 그 대신 자기만의 빈 스키마에서 동작합니다.
-그래서 소유자 계정에는 데이터베이스 생성 권한(`CREATEDB`)이 필요합니다. 모듈의 통합 시험은 시험 JVM 두 개에서 동시에 돌며, JVM마다 자기 복제본을 씁니다.
+그래서 소유자 계정에는 데이터베이스 생성 권한(`CREATEDB`)이 필요합니다. 모듈의 통합 시험은 시험 JVM 여러 개에서 동시에 돌며, JVM마다 자기 복제본을 씁니다.
 연결 수가 적은 인스턴스에서는 `-Pledger.test.forks=1`로 JVM 하나에서 돌립니다.
 
 다른 PostgreSQL은 명령줄 또는 `~/.gradle/gradle.properties`의 Gradle 속성으로 지정합니다. 아래 값은 기본값인 `dev/test-db`의
@@ -136,7 +136,7 @@ JVM이 인식하는 프로세서 수(`-Pledger.test.activeProcessorCount`)를 �
 `org.gradle.parallel`). IDE 동기화의 모델 생성도 병렬로 합니다(`org.gradle.tooling.parallel`). Gradle 데몬과 파일 감시는 기본값 그대로 두며, 데몬 없이 실행하려면 명령에 `--no-daemon`을 붙입니다. 아무것도 바꾸지 않고 `./gradlew build`를 두 번째로 실행하면
 구성을 다시 쓰고, 입력이 바뀐 태스크만 실행합니다. 시험 데이터베이스를 쓰는 모듈(`ledger-database`, `ledger-application`, `ledger-mcp-server`,
 `ledger-admin-web`, `ledger-server-tool`, `ledger-cli`, `ledger-system-test`, `ledger-test-platform`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
-매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 자기만의 데이터베이스나 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(모든 모듈의 소형 시험, `repositoryScanTest`, 데이터베이스 시험이 없는 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. `processTest`도 데이터베이스를 쓰지 않으며 함께 돕니다. `ledger-system-test`의 `systemTest`와 그다음의 `timedProcessTest`만 이번 실행의 다른 시험 태스크가 모두 끝나기를 기다립니다. 기계의 제한(워커 수,
+매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 자기만의 데이터베이스나 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(모든 모듈의 소형 시험, `repositoryScanTest`, 데이터베이스 시험이 없는 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. 소형 시험과 `repositoryScanTest`는 시험 JVM 하나가 프로세서를 모두 쓰므로 이 태스크는 동시에 최대 3개만 돕니다. 더 많이 돌려도 메모리만 더 쓰고 더 빨리 끝나지 않습니다. `processTest`도 데이터베이스를 쓰지 않으며 함께 돕니다. `ledger-system-test`의 `systemTest`와 그다음의 `timedProcessTest`만 이번 실행의 다른 시험 태스크가 모두 끝나기를 기다립니다. 기계의 제한(워커 수,
 시험 JVM, 힙, 프로세서)은 저장소 설정이 아니므로, 위 속성과 함께 예를 들어 `--max-workers=1`처럼 명령 인자로 줍니다.
 
 ### 의존성 검증

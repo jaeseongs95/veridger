@@ -13,9 +13,11 @@ import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.commons.PreconditionViolationException;
 import org.junit.platform.engine.TestSource;
@@ -91,7 +93,7 @@ final class JUnitTests {
     }
 
     private static boolean standsForATest(TestPlan plan, TestIdentifier identifier) {
-        return identifier.isTest() || hasMethodSource(identifier) && declaringNode(identifier, plan).equals(identifier)
+        return identifier.isTest() || hasMethodSource(identifier) && Objects.equals(declaringNode(identifier, plan), identifier)
                 && plan.getDescendants(identifier).stream().noneMatch(TestIdentifier::isTest);
     }
 
@@ -132,13 +134,8 @@ final class JUnitTests {
 
     /** The ancestors of a node, the nearest one first. */
     private static List<TestIdentifier> ancestors(TestIdentifier identifier, TestPlan plan) {
-        List<TestIdentifier> found = new ArrayList<>();
-        Optional<TestIdentifier> parent = plan.getParent(identifier);
-        while (parent.isPresent()) {
-            found.add(parent.get());
-            parent = plan.getParent(parent.get());
-        }
-        return found;
+        return Stream.iterate(plan.getParent(identifier), Optional::isPresent, node -> node.flatMap(plan::getParent))
+                .flatMap(Optional::stream).toList();
     }
 
     /** The display names from below the class or the engine that has the node down to the node. */
@@ -221,7 +218,7 @@ final class JUnitTests {
         }
         for (Class<?> nested : classes.subList(0, classes.size() - 1)) {
             VeridgerKind own = nested.getAnnotation(VeridgerKind.class);
-            if (own != null && !own.value().equals(kind)) {
+            if (own != null && !Objects.equals(own.value(), kind)) {
                 collection.addChangedKind(nested.getName(), own.value(), top.getName(), kind);
             }
         }
@@ -304,10 +301,10 @@ final class JUnitTests {
     static String partOf(TestIdentifier identifier, TestPlan plan) {
         TestIdentifier node = declaringNode(identifier, plan);
         Deque<String> names = new ArrayDeque<>();
-        if (!identifier.equals(node) && !isRetryTemplate(node)) {
+        if (!Objects.equals(identifier, node) && !isRetryTemplate(node)) {
             names.addFirst(identifier.getDisplayName());
             for (TestIdentifier ancestor : ancestors(identifier, plan)) {
-                if (ancestor.equals(node)) {
+                if (Objects.equals(ancestor, node)) {
                     break;
                 }
                 names.addFirst(ancestor.getDisplayName());

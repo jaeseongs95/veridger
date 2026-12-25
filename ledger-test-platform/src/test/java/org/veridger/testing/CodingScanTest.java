@@ -67,4 +67,33 @@ class CodingScanTest {
         assertThat(CodingScan.catchProblems(Set.of("Boundary.java"), "driver", root)).isEmpty();
         assertThat(CodingScan.catchProblems(Set.of(), "driver", root)).hasSize(1);
     }
+
+    private List<String> stringProblemsOf(String condition) throws IOException {
+        Files.writeString(root.resolve("Sample.java"), "class Sample {\n    boolean check() {\n        return " + condition + ";\n    }\n}\n");
+        return CodingScan.stringProblems(root);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7892")
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "value.equals(\"literal\")",
+        "myObjects.equals(\"literal\")",
+        "name().equalsIgnoreCase(\"literal\")",
+        "value == \"literal\"",
+        "\"literal\" != value"})
+    @DisplayName("the string rule reports equals called on a variable with a literal, and a literal compared with == or !=")
+    void aStringComparisonThatFailsOnNullOrComparesObjectsIsReported(String condition) throws IOException {
+        assertThat(stringProblemsOf(condition)).hasSize(1);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7893")
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"literal\".equals(value)",
+        "Objects.equals(\"literal\", value) && java.util.Objects.equals(\"a\" + value, value)",
+        "log(\"value.equals(1) == \") // value.equals(\"literal\")"})
+    @DisplayName("the string rule accepts a literal that is asked, Objects.equals, and the text of a literal or comment")
+    void aStringComparisonThatIsSafeIsAccepted(String condition) throws IOException {
+        assertThat(stringProblemsOf(condition)).isEmpty();
+    }
 }

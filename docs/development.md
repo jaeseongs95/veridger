@@ -109,7 +109,7 @@ A test of an upgrade gets a copy of a template of an earlier schema version inst
 first time a version is asked for). The templates stay for the next run and a change of a schema file makes new ones; the copies are
 dropped when their test ends, and the leftovers of an interrupted run are dropped by a later one. The tests that build the tables
 themselves (the migration, `setup`, the system test) work in an empty schema of their own
-instead. The owner account must therefore be allowed to create databases (`CREATEDB`). The integration tests of a module run in two test JVMs at the same time, each with copies of
+instead. The owner account must therefore be allowed to create databases (`CREATEDB`). The integration tests of a module run in several test JVMs at the same time, each with copies of
 its own; `-Pledger.test.forks=1` runs them in one, for an instance that allows few connections.
 
 Another PostgreSQL is named with Gradle properties, on the command line or in `~/.gradle/gradle.properties`. The values below are
@@ -146,7 +146,7 @@ number, or is smaller than 1, fails the build at configuration time.
 nothing changed reuses the configuration and runs only the tasks whose inputs changed. The tests of the modules that use the test
 database (`ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`, `ledger-server-tool`, `ledger-cli`, `ledger-system-test` and `ledger-test-platform`) are the
 exception: the state of the database is an input that Gradle cannot see, so they run every time and are never taken from the build
-cache or stored in it. Because each test class or Spring context isolates itself in a database or a schema of its own and stays within 10 connections per JVM, up to 2 database test tasks run concurrently by default. Set `-Pledger.test.dbParallel=1` if your test database role has a tight connection limit. Test connections enable session-level `synchronous_commit = off` for fast DDL and write tests. Tasks that do not use the database (the small tests, `repositoryScanTest` of every module, and the modules without database tests) run alongside them and can be taken from the cache. `processTest` uses no database either and runs alongside them; only the `systemTest` of `ledger-system-test` and, after it, `timedProcessTest` wait until the other test tasks of the run are done. The limits of a machine (the number of workers, the
+cache or stored in it. Because each test class or Spring context isolates itself in a database or a schema of its own and stays within 10 connections per JVM, up to 2 database test tasks run concurrently by default. Set `-Pledger.test.dbParallel=1` if your test database role has a tight connection limit. Test connections enable session-level `synchronous_commit = off` for fast DDL and write tests. Tasks that do not use the database (the small tests, `repositoryScanTest` of every module, and the modules without database tests) run alongside them and can be taken from the cache. The small tests and `repositoryScanTest` use every processor in one test JVM, so at most 3 of these tasks run at the same time: more would take more memory and end no sooner. `processTest` uses no database either and runs alongside them; only the `systemTest` of `ledger-system-test` and, after it, `timedProcessTest` wait until the other test tasks of the run are done. The limits of a machine (the number of workers, the
 test JVMs, the heap, the processors) are not repository settings: give them as command arguments, for example `--max-workers=1`
 together with the properties above.
 

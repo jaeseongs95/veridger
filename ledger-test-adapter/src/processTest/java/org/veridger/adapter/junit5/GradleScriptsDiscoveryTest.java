@@ -13,7 +13,9 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,11 +26,15 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.BeforeParameterizedClassInvocation;
+import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.testing.Waits;
@@ -38,6 +44,9 @@ import org.veridger.testing.Waits;
  * (src/test, tag {@code slow} excluded) and {@code integrationTest} (src/integrationTest, its own classes and class path, tag
  * {@code fixture} excluded), whose runtime does not inherit {@code testRuntimeOnly}. Each task is discovered with its own classes,
  * class path and tags, and each task that runs writes its own manifest and results with the adapter on its class path.
+ *
+ * <p>Each start of Gradle takes seconds, so the tests of what a build writes share the builds of one project; a build that Gradle
+ * refuses to start has a test of its own.
  *
  * <p>The build is a child process of the Gradle installation of this build, offline, and it runs in a daemon as the builds of a
  * user do: the launcher finds an idle daemon of the Gradle user home below or starts one, so there are as many daemons as builds
@@ -49,7 +58,8 @@ import org.veridger.testing.Waits;
  * temporary folder of a test: Gradle loads native libraries from it, and Windows can refuse to delete a library for a moment
  * after the process that loaded it has ended.
  *
- * <p>The tests share nothing else that changes, so they run at the same time; the build script of the module limits how many.
+ * <p>The projects share nothing else that changes, so their builds run at the same time; the build script of the module limits how
+ * many.
  */
 @Execution(ExecutionMode.CONCURRENT)
 @VeridgerKind("CLI")
@@ -57,12 +67,6 @@ class GradleScriptsDiscoveryTest {
 
     private static final Path REPOSITORY = Path.of(System.getProperty("veridger.repo.root"));
     private static final Pattern CASE_ID = Pattern.compile("SHOP-TC-[A-Z]+-[0-9]{4}");
-    /** What the fixtures of several projects import. */
-    private static final String IMPORTS = """
-            import org.junit.jupiter.api.Test;
-            import org.veridger.adapter.junit5.VeridgerCase;
-            import org.veridger.adapter.junit5.VeridgerKind;
-            """;
     private static final long BUILD_MINUTES = 5;
     /** How often the processes that the build started are read while it runs. */
     private static final long WATCH_MILLIS = 100;
@@ -70,9 +74,12 @@ class GradleScriptsDiscoveryTest {
     private static final long DAEMON_IDLE_MILLIS = TimeUnit.MINUTES.toMillis(2);
     /** The daemons that the launchers started. */
     private static final Set<ProcessHandle> DAEMONS = ConcurrentHashMap.newKeySet();
-    /** The folder of the launchers and of their output: it outlives the daemons, as the folder of a test does not. */
+    /**
+     * The folder of the launchers and of their output, and of the projects whose builds several tests look at: it outlives the
+     * daemons, as the folder of a test does not.
+     */
     @TempDir
-    private static Path launchers;
+    private static Path shared;
 
     /** How a script is applied, and where it writes for the task {@code test}, for another task and for the discovery. */
     @RequiredArgsConstructor
@@ -92,7 +99,7 @@ class GradleScriptsDiscoveryTest {
 
             @Override
             String output(String task, String file) {
-                return "build/veridger/" + (task.equals("test") ? file : "root-" + task + "-" + file);
+                return "build/veridger/" + ("test".equals(task) ? file : "root-" + task + "-" + file);
             }
         },
         APPLY_FROM("veridger-tests.gradle") {
@@ -108,7 +115,7 @@ class GradleScriptsDiscoveryTest {
 
             @Override
             String output(String task, String file) {
-                return "build/veridger/" + (task.equals("test") ? file : task + "-" + file);
+                return "build/veridger/" + ("test".equals(task) ? file : task + "-" + file);
             }
         };
 
@@ -122,241 +129,243 @@ class GradleScriptsDiscoveryTest {
         abstract String output(String task, String file);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1593")
-    @ParameterizedTest
+    /**
+     * What two builds of one project leave behind, for each script. The first build runs the discovery and the test tasks, one of
+     * them with a JVM for each class and with a test that fails. Before the second one that test is gone, and a class of
+     * {@code integrationTest} no longer states its kind. The scripts share no code, so each of them is run.
+     */
+    @Nested
+    @ParameterizedClass
     @EnumSource(Script.class)
-    @DisplayName("veridgerDiscoverTests discovers the cases of every test task with the classes, class path and tags of that task")
-    void discoveryCoversEveryTestTask(Script script, @TempDir Path project) throws IOException, InterruptedException {
-        Path scriptFile = fixture(project, script);
+    @RequiredArgsConstructor
+    class OneProjectBuiltTwice {
 
-        run(project, script, scriptFile, "veridgerDiscoverTests");
+        private static final String[] BUILD = { "--configuration-cache", "--continue", "veridgerDiscoverTests", "test",
+                "integrationTest", "IntegrationTest", "wide_test", "-Pveridger.suite=backend", "-Pveridger.variant=ubuntu" };
 
-        assertThat(caseIds(project.resolve(script.output("test", "manifest.ndjson"))))
-                .containsExactlyInAnyOrder("SHOP-TC-UNIT-0001", "SHOP-TC-INT-0001");
-    }
+        /**
+         * What the builds of a project left behind.
+         *
+         * @param first     the text of each file that the first build wrote, by its path in the project
+         * @param second    the same after the second build
+         * @param secondLog the output of the second build
+         */
+        private record Builds(Map<String, String> first, Map<String, String> second, String secondLog) {
+        }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1594")
-    @ParameterizedTest
-    @EnumSource(Script.class)
-    @DisplayName("every test task that runs carries the adapter and writes its own manifest and results")
-    void everyTestTaskWritesItsOwnFiles(Script script, @TempDir Path project) throws IOException, InterruptedException {
-        Path scriptFile = fixture(project, script);
+        private static final Map<Script, Builds> BUILDS = new ConcurrentHashMap<>();
 
-        run(project, script, scriptFile, "test", "integrationTest");
+        private final Script script;
 
-        for (String file : List.of("manifest.ndjson", "results.ndjson")) {
-            assertThat(caseIds(project.resolve(script.output("test", file)))).as("test %s", file)
-                    .containsExactly("SHOP-TC-UNIT-0001");
-            assertThat(caseIds(project.resolve(script.output("integrationTest", file)))).as("integrationTest %s", file)
-                    .containsExactly("SHOP-TC-INT-0001");
+        @BeforeParameterizedClassInvocation
+        static void buildTwice(Script script) throws IOException, InterruptedException {
+            Path project = Files.createDirectory(shared.resolve(script.name()));
+            Path scriptFile = fixture(project, script);
+            Files.writeString(project.resolve("build.gradle"), """
+                    test { maxParallelForks = 2; forkEvery = 1 }
+                    ['IntegrationTest', 'wide_test'].each { String name ->
+                        tasks.register(name, Test) {
+                            testClassesDirs = sourceSets.test.output.classesDirs
+                            classpath = sourceSets.test.runtimeClasspath
+                            useJUnitPlatform { includeTags 'slow' }
+                            // Gradle itself mixes up its result folders on Linux when they differ only in the case of a letter
+                            binaryResultsDirectory = layout.buildDirectory.dir("own/$name/binary")
+                            reports.junitXml.outputLocation = layout.buildDirectory.dir("own/$name/xml")
+                            reports.html.outputLocation = layout.buildDirectory.dir("own/$name/html")
+                        }
+                    }
+                    """, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+            writeTestClass(project, "Passing", "SHOP-TC-UNIT-0011", "");
+            writeTestClass(project, "Failing", "SHOP-TC-UNIT-0012", "throw new AssertionError(\"broken\");");
+
+            Result failing = build(project, script, scriptFile, adapterJar(), BUILD);
+            assertThat(failing.exit()).as("exit of the first build:%n%s", failing.log()).isNotZero();
+            Map<String, String> first = written(project, script);
+
+            Files.delete(project.resolve("src/test/java/p/FailingTest.java"));
+            Path wide = project.resolve("src/integrationTest/java/p/WideTest.java");
+            write(wide, Files.readString(wide, StandardCharsets.UTF_8).replace("@VeridgerKind(\"INT\")", ""));
+            Result refused = build(project, script, scriptFile, adapterJar(), BUILD);
+            assertThat(refused.exit()).as("exit of the second build:%n%s", refused.log()).isNotZero();
+            BUILDS.put(script, new Builds(first, written(project, script), refused.log()));
+        }
+
+        @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1593")
+        @Test
+        @DisplayName("veridgerDiscoverTests discovers the cases of every test task with the classes, class path and tags of that task")
+        void discoveryCoversEveryTestTask() {
+            assertThat(caseIds(builds().first(), "test", "manifest.ndjson")).containsExactlyInAnyOrder("SHOP-TC-UNIT-0001",
+                    "SHOP-TC-UNIT-0002", "SHOP-TC-UNIT-0011", "SHOP-TC-UNIT-0012", "SHOP-TC-INT-0001");
+        }
+
+        @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1624")
+        @Test
+        @DisplayName("a build that runs the tests and veridgerDiscoverTests leaves the list of every test task, whichever is named first")
+        void theDiscoveryIsTheLastToWriteTheNamedManifest() {
+            assertThat(text(builds().first(), "test", "manifest.ndjson").lines()).first().asString()
+                    .contains("\"tool\":\"veridger-gradle-discovery\"");
+            assertThat(text(builds().second(), "test", "manifest.ndjson").lines()).first().asString()
+                    .as("the discovery of the second build was refused").contains("\"tool\":\"veridger-gradle-adapter\"");
+        }
+
+        @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1594")
+        @Test
+        @DisplayName("every test task that runs carries the adapter and writes its own manifest and results")
+        void everyTestTaskWritesItsOwnFiles() {
+            assertThat(caseIds(builds().first(), "integrationTest", "manifest.ndjson")).containsExactly("SHOP-TC-INT-0001");
+            assertThat(caseIds(builds().first(), "integrationTest", "results.ndjson")).containsExactly("SHOP-TC-INT-0001");
+            // the discovery of the first build replaced the manifest of the task test; that of the second build was refused
+            assertThat(caseIds(builds().second(), "test", "manifest.ndjson")).containsExactlyInAnyOrder(
+                    "SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0011");
+        }
+
+        @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1623")
+        @Test
+        @DisplayName("a task whose classes each run in a JVM of their own writes the results of all of them into its files, also when a "
+                + "test failed, and nothing of the run before stays")
+        void everyTestJvmOfATaskIsInItsFiles() {
+            assertThat(caseIds(builds().first(), "test", "results.ndjson")).containsExactlyInAnyOrder(
+                    "SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0011", "SHOP-TC-UNIT-0012");
+            assertThat(text(builds().first(), "test", "results.ndjson").lines()).filteredOn(line -> line.contains("\"FAIL\""))
+                    .singleElement().asString().contains("SHOP-TC-UNIT-0012");
+
+            assertThat(caseIds(builds().second(), "test", "results.ndjson")).containsExactlyInAnyOrder(
+                    "SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0011");
+        }
+
+        @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1597")
+        @Test
+        @DisplayName("test tasks whose names differ only in the case of a letter, or hold a character that needs encoding, are "
+                + "discovered each on its own and never share a file")
+        void taskNamesThatDifferOnlyInCaseStayApart() {
+            assertThat(caseIds(builds().first(), "integrationTest", "results.ndjson")).containsExactly("SHOP-TC-INT-0001");
+            assertThat(caseIds(builds().first(), "IntegrationTest~2", "results.ndjson")).containsExactly("SHOP-TC-UNIT-0002");
+            assertThat(caseIds(builds().first(), "wide~005Ftest", "results.ndjson")).containsExactly("SHOP-TC-UNIT-0002");
+        }
+
+        @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1599")
+        @Test
+        @DisplayName("the suite and the variant stand in the files; with the configuration cache, a second build warns of files that the "
+                + "adapter refused to write, and its discovery fails naming the class")
+        void settingsAndRefusalsUnderTheConfigurationCache() {
+            assertThat(text(builds().first(), "test", "manifest.ndjson")).contains("\"suite\":\"backend\"");
+            assertThat(text(builds().first(), "test", "results.ndjson")).contains("\"suite\":\"backend\",\"variant\":\"ubuntu\"");
+
+            assertThat(builds().secondLog()).as("the second build reuses the configuration").contains("Reusing configuration cache");
+            assertThat(builds().secondLog()).contains("the adapter did not write").contains("p.WideTest: the kind of its tests is missing");
+            assertThat(builds().second()).doesNotContainKey(script.output("integrationTest", "results.ndjson"));
+        }
+
+        private Builds builds() {
+            return Objects.requireNonNull(BUILDS.get(script));
+        }
+
+        /** The files for the ledger that stand in the project now. */
+        private static Map<String, String> written(Path project, Script script) throws IOException {
+            Map<String, String> files = new HashMap<>();
+            for (String task : List.of("test", "integrationTest", "IntegrationTest~2", "wide~005Ftest")) {
+                for (String name : List.of("manifest.ndjson", "results.ndjson")) {
+                    Path file = project.resolve(script.output(task, name));
+                    if (Files.isRegularFile(file)) {
+                        files.put(script.output(task, name), Files.readString(file, StandardCharsets.UTF_8));
+                    }
+                }
+            }
+            return files;
+        }
+
+        private String text(Map<String, String> files, String task, String name) {
+            assertThat(files).as("written files").containsKey(script.output(task, name));
+            return files.getOrDefault(script.output(task, name), "");
+        }
+
+        private List<String> caseIds(Map<String, String> files, String task, String name) {
+            return GradleScriptsDiscoveryTest.caseIds(text(files, task, name));
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1623")
-    @ParameterizedTest
-    @EnumSource(Script.class)
-    @DisplayName("a task whose classes each run in a JVM of their own writes the results of all of them into its files, also when a "
-            + "test failed, and nothing of the run before stays")
-    void everyTestJvmOfATaskIsInItsFiles(Script script, @TempDir Path project) throws IOException, InterruptedException {
-        Path scriptFile = fixture(project, script);
-        Files.writeString(project.resolve("build.gradle"), "test { maxParallelForks = 2; forkEvery = 1 }\n", StandardCharsets.UTF_8,
-                StandardOpenOption.APPEND);
-        for (int number = 11; number <= 13; number++) {
-            write(project.resolve("src/test/java/p/Part" + number + "Test.java"), "package p;\n" + IMPORTS
-                    + "@VeridgerKind(\"UNIT\") class Part" + number + "Test { @Test @VeridgerCase(\"SHOP-TC-UNIT-00" + number
-                    + "\") void part() { " + (number == 12 ? "throw new AssertionError(\"broken\");" : "") + " } }\n");
+    /** What one build with the init script leaves behind for a build of several projects. */
+    @Nested
+    class SeveralProjects {
+
+        private static final String OUT = "build/veridger/";
+        private static Path project = Path.of("");
+
+        @BeforeAll
+        static void build() throws IOException, InterruptedException {
+            project = Files.createDirectory(shared.resolve("several"));
+            Path scriptFile = copyOf(Script.INIT, project);
+            write(project.resolve("settings.gradle"), """
+                    rootProject.name = 'fixture'
+                    include 'a:b', 'a_b', 'lib', 'Lib', 'lazy'
+                    project(':Lib').projectDir = file('other')
+                    """);
+            // The task "reading" of the root project is realized while the root is configured, and its configuration reads the files
+            // of a configuration that depends on lazy: Gradle evaluates lazy inside that action.
+            write(project.resolve("build.gradle"), """
+                    subprojects { if (path != ':a' && path != ':lazy') {
+                        apply plugin: 'java'
+                        dependencies {
+                            testImplementation files(%s)
+                            testCompileOnly files('%s')
+                        }
+                        test { useJUnitPlatform() }
+                    } }
+                    project(':a_b') {
+                        tasks.register('discover', Test) {
+                            testClassesDirs = sourceSets.test.output.classesDirs
+                            classpath = sourceSets.test.runtimeClasspath
+                            useJUnitPlatform()
+                        }
+                    }
+                    configurations { libs }
+                    dependencies { libs project(path: ':lazy') }
+                    def reading = tasks.register('reading') { inputs.files(configurations.libs.files) }
+                    reading.get()
+                    """.formatted(junitLibraries(), adapterJar()));
+            write(project.resolve("lazy/build.gradle"), "plugins { id 'java' }\ndependencies { testImplementation files("
+                    + junitLibraries() + ") }\n");
+            write(project.resolve("lazy/src/test/java/p/LazyTest.java"), "package p;\nclass LazyTest { }\n");
+            writeTestClass(project.resolve("a/b"), "Nested", "SHOP-TC-UNIT-0011", "");
+            writeTestClass(project.resolve("a_b"), "Flat", "SHOP-TC-UNIT-0012", "");
+            writeTestClass(project.resolve("lib"), "Lower", "SHOP-TC-UNIT-0021", "");
+            writeTestClass(project.resolve("other"), "Upper", "SHOP-TC-UNIT-0022", "");
+
+            run(project, Script.INIT, scriptFile, ":a:b:test", ":a_b:test", ":a_b:discover", "veridgerDiscoverTests");
         }
 
-        Result failing = build(project, script, scriptFile, adapterJar(), "test");
-
-        assertThat(failing.exit()).as("exit of the fixture build:%n%s", failing.log()).isNotZero();
-        for (String file : List.of("manifest.ndjson", "results.ndjson")) {
-            assertThat(caseIds(project.resolve(script.output("test", file)))).as(file).containsExactlyInAnyOrder(
-                    "SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0011", "SHOP-TC-UNIT-0012", "SHOP-TC-UNIT-0013");
+        @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1595")
+        @Test
+        @DisplayName("the init script also takes a project that a lazily configured task of another project makes Gradle evaluate")
+        void aProjectEvaluatedFromALazyAction() {
+            assertThat(project.resolve(OUT + "_lazy-manifest.ndjson")).isRegularFile();
         }
-        assertThat(Files.readAllLines(project.resolve(script.output("test", "results.ndjson"))))
-                .filteredOn(line -> line.contains("\"FAIL\"")).singleElement().asString().contains("SHOP-TC-UNIT-0012");
 
-        Files.delete(project.resolve("src/test/java/p/Part12Test.java"));
-        run(project, script, scriptFile, "test");
-        assertThat(caseIds(project.resolve(script.output("test", "results.ndjson")))).containsExactlyInAnyOrder(
-                "SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0011", "SHOP-TC-UNIT-0013");
-    }
+        @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1596")
+        @Test
+        @DisplayName("the init script gives every project and task a file of its own, also where their names differ only in a "
+                + "character that a file name cannot hold or in a task named like the discovery")
+        void everyFileHasANameOfItsOwn() throws IOException {
+            assertThat(caseIds("_a_b-test-results.ndjson")).containsExactly("SHOP-TC-UNIT-0011");
+            assertThat(caseIds("_a~005Fb-test-results.ndjson")).containsExactly("SHOP-TC-UNIT-0012");
+            assertThat(caseIds("_a~005Fb-discover-results.ndjson")).containsExactly("SHOP-TC-UNIT-0012");
+            assertThat(caseIds("_a_b-manifest.ndjson")).containsExactly("SHOP-TC-UNIT-0011");
+            assertThat(caseIds("_a~005Fb-manifest.ndjson")).containsExactly("SHOP-TC-UNIT-0012");
+            assertThat(caseIds("_a~005Fb-discover-manifest.ndjson")).containsExactly("SHOP-TC-UNIT-0012");
+        }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1624")
-    @ParameterizedTest
-    @EnumSource(Script.class)
-    @DisplayName("a build that runs the tests and veridgerDiscoverTests leaves the list of every test task, whichever is named first")
-    void theListStaysCompleteWhenTheTestsRunToo(Script script, @TempDir Path project) throws IOException, InterruptedException {
-        Path scriptFile = fixture(project, script);
+        @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1598")
+        @Test
+        @DisplayName("the init script gives projects whose paths differ only in the case of a letter a file each")
+        void projectPathsThatDifferOnlyInCaseStayApart() throws IOException {
+            assertThat(caseIds("_lib-manifest.ndjson")).containsExactly("SHOP-TC-UNIT-0021");
+            assertThat(caseIds("_Lib~2-manifest.ndjson")).containsExactly("SHOP-TC-UNIT-0022");
+        }
 
-        run(project, script, scriptFile, "veridgerDiscoverTests", "test");
-
-        assertThat(caseIds(project.resolve(script.output("test", "manifest.ndjson")))).containsExactlyInAnyOrder(
-                "SHOP-TC-UNIT-0001", "SHOP-TC-INT-0001");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1595")
-    @Test
-    @DisplayName("the init script also takes a project that a lazily configured task of another project makes Gradle evaluate")
-    void initScriptTakesAProjectEvaluatedFromALazyAction(@TempDir Path project) throws IOException, InterruptedException {
-        Path scriptFile = project.resolve("scripts").resolve(Script.INIT.fileName);
-        Files.createDirectories(scriptFile.getParent());
-        Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(Script.INIT.fileName), scriptFile);
-        write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\ninclude 'lib'\n");
-        // The task of the root project is realized while the root is configured, and its configuration reads the files of a
-        // configuration that depends on lib: Gradle evaluates lib inside that lazy action.
-        write(project.resolve("build.gradle"), """
-                configurations { libs }
-                dependencies { libs project(path: ':lib') }
-                def reading = tasks.register('reading') { inputs.files(configurations.libs.files) }
-                reading.get()
-                """);
-        write(project.resolve("lib/build.gradle"), "plugins { id 'java' }\ndependencies { testImplementation files("
-                + junitLibraries() + ") }\n");
-        write(project.resolve("lib/src/test/java/p/LibTest.java"), "package p;\nclass LibTest { }\n");
-
-        run(project, Script.INIT, scriptFile, ":lib:veridgerDiscoverTests");
-
-        assertThat(project.resolve("build/veridger/_lib-manifest.ndjson")).isRegularFile();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1596")
-    @Test
-    @DisplayName("the init script gives every project and task a file of its own, also where their names differ only in a "
-            + "character that a file name cannot hold or in a task named like the discovery")
-    void initScriptNamesEveryFileApart(@TempDir Path project) throws IOException, InterruptedException {
-        Path scriptFile = project.resolve("scripts").resolve(Script.INIT.fileName);
-        Files.createDirectories(scriptFile.getParent());
-        Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(Script.INIT.fileName), scriptFile);
-        String libraries = junitLibraries();
-        write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\ninclude 'a:b', 'a_b'\n");
-        write(project.resolve("build.gradle"), """
-                subprojects { if (path != ':a') {
-                    apply plugin: 'java'
-                    dependencies {
-                        testImplementation files(%s)
-                        testCompileOnly files('%s')
-                    }
-                    test { useJUnitPlatform() }
-                } }
-                project(':a_b') {
-                    tasks.register('discover', Test) {
-                        testClassesDirs = sourceSets.test.output.classesDirs
-                        classpath = sourceSets.test.runtimeClasspath
-                        useJUnitPlatform()
-                    }
-                }
-                """.formatted(libraries, adapterJar()));
-        write(project.resolve("a/b/src/test/java/p/NestedTest.java"), "package p;\n" + IMPORTS
-                + "@VeridgerKind(\"UNIT\") class NestedTest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0011\") void nested() { } }\n");
-        write(project.resolve("a_b/src/test/java/p/FlatTest.java"), "package p;\n" + IMPORTS
-                + "@VeridgerKind(\"UNIT\") class FlatTest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0012\") void flat() { } }\n");
-
-        run(project, Script.INIT, scriptFile, "test", ":a_b:discover", "veridgerDiscoverTests");
-
-        Path out = project.resolve("build/veridger");
-        assertThat(caseIds(out.resolve("_a_b-test-results.ndjson"))).containsExactly("SHOP-TC-UNIT-0011");
-        assertThat(caseIds(out.resolve("_a~005Fb-test-results.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
-        assertThat(caseIds(out.resolve("_a~005Fb-discover-results.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
-        assertThat(caseIds(out.resolve("_a_b-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0011");
-        assertThat(caseIds(out.resolve("_a~005Fb-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
-        assertThat(caseIds(out.resolve("_a~005Fb-discover-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1597")
-    @ParameterizedTest
-    @EnumSource(Script.class)
-    @DisplayName("test tasks whose names differ only in the case of a letter, or hold a character that needs encoding, are "
-            + "discovered each on its own and never share a file")
-    void taskNamesThatDifferOnlyInCaseStayApart(Script script, @TempDir Path project)
-            throws IOException, InterruptedException {
-        Path scriptFile = fixture(project, script);
-        Files.writeString(project.resolve("build.gradle"), """
-                ['IntegrationTest', 'wide_test'].each { String name ->
-                    tasks.register(name, Test) {
-                        testClassesDirs = sourceSets.test.output.classesDirs
-                        classpath = sourceSets.test.runtimeClasspath
-                        useJUnitPlatform { includeTags 'slow' }
-                        // Gradle itself mixes up its result folders on Linux when they differ only in the case of a letter
-                        binaryResultsDirectory = layout.buildDirectory.dir("own/$name/binary")
-                        reports.junitXml.outputLocation = layout.buildDirectory.dir("own/$name/xml")
-                        reports.html.outputLocation = layout.buildDirectory.dir("own/$name/html")
-                    }
-                }
-                """, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
-
-        run(project, script, scriptFile, "veridgerDiscoverTests", "integrationTest", "IntegrationTest", "wide_test");
-
-        assertThat(caseIds(project.resolve(script.output("test", "manifest.ndjson")))).as("discovered tests")
-                .containsExactlyInAnyOrder("SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0002", "SHOP-TC-INT-0001");
-        assertThat(caseIds(project.resolve(script.output("integrationTest", "results.ndjson"))))
-                .containsExactly("SHOP-TC-INT-0001");
-        assertThat(caseIds(project.resolve(script.output("IntegrationTest~2", "results.ndjson"))))
-                .containsExactly("SHOP-TC-UNIT-0002");
-        assertThat(caseIds(project.resolve(script.output("wide~005Ftest", "results.ndjson"))))
-                .containsExactly("SHOP-TC-UNIT-0002");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1598")
-    @Test
-    @DisplayName("the init script gives projects whose paths differ only in the case of a letter a file each")
-    void projectPathsThatDifferOnlyInCaseStayApart(@TempDir Path project) throws IOException, InterruptedException {
-        Path scriptFile = project.resolve("scripts").resolve(Script.INIT.fileName);
-        Files.createDirectories(scriptFile.getParent());
-        Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(Script.INIT.fileName), scriptFile);
-        write(project.resolve("settings.gradle"), """
-                rootProject.name = 'fixture'
-                include 'lib', 'Lib'
-                project(':Lib').projectDir = file('other')
-                """);
-        write(project.resolve("build.gradle"), """
-                subprojects {
-                    apply plugin: 'java'
-                    dependencies {
-                        testImplementation files(%s)
-                        testCompileOnly files('%s')
-                    }
-                    test { useJUnitPlatform() }
-                }
-                """.formatted(junitLibraries(), adapterJar()));
-        write(project.resolve("lib/src/test/java/p/LowerTest.java"), "package p;\n" + IMPORTS
-                + "@VeridgerKind(\"UNIT\") class LowerTest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0021\") void lower() { } }\n");
-        write(project.resolve("other/src/test/java/p/UpperTest.java"), "package p;\n" + IMPORTS
-                + "@VeridgerKind(\"UNIT\") class UpperTest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0022\") void upper() { } }\n");
-
-        run(project, Script.INIT, scriptFile, "veridgerDiscoverTests");
-
-        Path out = project.resolve("build/veridger");
-        assertThat(caseIds(out.resolve("_lib-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0021");
-        assertThat(caseIds(out.resolve("_Lib~2-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0022");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1599")
-    @ParameterizedTest
-    @EnumSource(Script.class)
-    @DisplayName("the suite and the variant stand in the files; with the configuration cache, a second build warns of files that the "
-            + "adapter refused to write, and its discovery fails naming the class")
-    void settingsAndRefusalsUnderTheConfigurationCache(Script script, @TempDir Path project)
-            throws IOException, InterruptedException {
-        Path scriptFile = fixture(project, script);
-        Path manifest = project.resolve(script.output("test", "manifest.ndjson"));
-        String[] arguments = { "--configuration-cache", "--continue", "test", "veridgerDiscoverTests",
-                "-Pveridger.suite=backend", "-Pveridger.variant=ubuntu" };
-
-        run(project, script, scriptFile, arguments);
-        assertThat(Files.readString(manifest, StandardCharsets.UTF_8)).contains("\"suite\":\"backend\"");
-        assertThat(Files.readString(project.resolve(script.output("test", "results.ndjson")), StandardCharsets.UTF_8))
-                .contains("\"suite\":\"backend\",\"variant\":\"ubuntu\"");
-
-        Path source = project.resolve("src/test/java/p/SmallTest.java");
-        write(source, Files.readString(source, StandardCharsets.UTF_8).replace("@VeridgerKind(\"UNIT\")", ""));
-        Result second = build(project, script, scriptFile, adapterJar(), arguments);
-
-        assertThat(second.exit()).as("exit of the second build:%n%s", second.log()).isNotZero();
-        assertThat(second.log()).as("the second build reuses the configuration").contains("Reusing configuration cache");
-        assertThat(second.log()).contains("the adapter did not write")
-                .contains("p.SmallTest: the kind of its tests is missing");
+        private static List<String> caseIds(String file) throws IOException {
+            assertThat(project.resolve(OUT + file)).as("written file").isRegularFile();
+            return GradleScriptsDiscoveryTest.caseIds(Files.readString(project.resolve(OUT + file), StandardCharsets.UTF_8));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1600")
@@ -444,8 +453,8 @@ class GradleScriptsDiscoveryTest {
         List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-jar", launcher.toString(), "--gradle-user-home", System.getProperty("veridger.gradle.user.home")));
         command.addAll(arguments);
-        Path log = Files.createTempFile(launchers, "gradle", ".log");
-        Process build = new ProcessBuilder(command).directory(launchers.toFile()).redirectErrorStream(true)
+        Path log = Files.createTempFile(shared, "gradle", ".log");
+        Process build = new ProcessBuilder(command).directory(shared.toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile()).start();
         long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(BUILD_MINUTES);
         while (!build.waitFor(WATCH_MILLIS, TimeUnit.MILLISECONDS)) {
@@ -463,9 +472,7 @@ class GradleScriptsDiscoveryTest {
 
     /** Writes the project and a copy of the script under test; returns the copy. */
     private static Path fixture(Path project, Script script) throws IOException {
-        Path scriptFile = project.resolve("scripts").resolve(script.fileName);
-        Files.createDirectories(scriptFile.getParent());
-        Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(script.fileName), scriptFile);
+        Path scriptFile = copyOf(script, project);
         String libraries = junitLibraries();
         write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\n");
         write(project.resolve("build.gradle"), """
@@ -517,6 +524,27 @@ class GradleScriptsDiscoveryTest {
         return scriptFile;
     }
 
+    /** Puts a copy of the script into the project. */
+    private static Path copyOf(Script script, Path project) throws IOException {
+        Path scriptFile = project.resolve("scripts").resolve(script.fileName);
+        Files.createDirectories(scriptFile.getParent());
+        return Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(script.fileName), scriptFile);
+    }
+
+    /** Writes the class {@code p.<name>Test} of src/test with one test of the kind UNIT, which has the number and the body. */
+    private static void writeTestClass(Path project, String name, String caseId, String body) throws IOException {
+        write(project.resolve("src/test/java/p/" + name + "Test.java"), """
+                package p;
+                import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                import org.veridger.adapter.junit5.VeridgerKind;
+                @VeridgerKind("UNIT")
+                class %sTest {
+                    @Test @VeridgerCase("%s") void one() { %s }
+                }
+                """.formatted(name, caseId, body));
+    }
+
     /** The JUnit jars of the test JVM, as the arguments of a Groovy files(...) call. */
     private static String junitLibraries() {
         return Arrays.stream(System.getProperty("java.class.path").split(Pattern.quote(File.pathSeparator)))
@@ -529,10 +557,8 @@ class GradleScriptsDiscoveryTest {
                 .collect(Collectors.joining(", "));
     }
 
-    /** The numbers in an NDJSON file, which must exist. */
-    private static List<String> caseIds(Path file) throws IOException {
-        assertThat(file).as("written file").isRegularFile();
-        return CASE_ID.matcher(Files.readString(file, StandardCharsets.UTF_8)).results().map(MatchResult::group).toList();
+    private static List<String> caseIds(String text) {
+        return CASE_ID.matcher(text).results().map(MatchResult::group).toList();
     }
 
     private static void write(Path file, String text) throws IOException {

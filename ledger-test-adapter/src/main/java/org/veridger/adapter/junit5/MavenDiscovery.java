@@ -68,7 +68,7 @@ public final class MavenDiscovery implements Runnable {
     /** The version of an artifact of the JUnit Platform among the resolved dependencies of the project, or null. */
     private static @Nullable String platformVersion(Object project, String artifactId) throws ReflectiveOperationException {
         for (Object artifact : (Collection<?>) get(project, "getArtifacts")) {
-            if (PLATFORM.equals(get(artifact, "getGroupId")) && artifactId.equals(get(artifact, "getArtifactId"))) {
+            if (PLATFORM.equals(get(artifact, "getGroupId")) && Objects.equals(artifactId, get(artifact, "getArtifactId"))) {
                 return get(artifact, "getVersion").toString();
             }
         }

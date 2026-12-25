@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.archchecks;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.tngtech.archunit.core.domain.JavaClasses;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.ArchitectureRules;
+import org.veridger.testing.PrincipleRules;
+
+/**
+ * The rules that hold in the main code of every module, whatever the module does. They are applied here once, to every module that
+ * settings.gradle.kts includes, so a new module cannot be left out; what one module alone promises stays in the tests of that module.
+ */
+@VeridgerKind("UNIT")
+class PrincipleRulesTest {
+
+    private static final JavaClasses ALL_MAIN = ArchitectureRules.productionClasses("org.veridger");
+
+    /** What a module may do in spite of a rule, with the reason. */
+    private static final Map<String, Map<String, String>> ALLOWED = Map.of(
+            PrincipleRules.OPTIONAL_STORED, Map.of("LedgerJdbcConfiguration.jdbcMappingContext",
+                    "it overrides AbstractJdbcConfiguration.jdbcMappingContext of Spring Data JDBC, whose signature takes an "
+                            + "Optional<NamingStrategy>; an override cannot change the type of a parameter"),
+            PrincipleRules.NO_EMBEDDED_PROFILE, Map.of("PrincipleRules.java", "the rule itself names the text that it looks for"));
+
+    static Stream<PrincipleRules.Rule> principleRules() throws IOException {
+        Path root = BuildScriptRulesTest.repoRoot();
+        List<Path> mainSources = SqlRulesTest.parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts"))).stream()
+                .map(module -> root.resolve(module).resolve("src/main/java")).filter(Files::isDirectory).toList();
+        assertThat(mainSources).as("the modules with main code").contains(root.resolve("ledger-test-adapter/src/main/java"));
+        return PrincipleRules.all(ALL_MAIN, mainSources, ALLOWED).stream();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7890")
+    @ParameterizedTest
+    @MethodSource("principleRules")
+    @DisplayName("the principle rule holds in the main code of every module")
+    void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
+        assertThat(rule.problems()).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7891")
+    @Test
+    @DisplayName("no module needs Lombok at run time or keeps state in a static field or a thread local")
+    void noModuleKeepsStaticState() {
+        ArchitectureRules.noLombok().check(ALL_MAIN);
+        ArchitectureRules.noThreadLocalAndNoMutableStatics().check(ALL_MAIN);
+        ArchitectureRules.staticFieldsAreFinal().check(ALL_MAIN);
+    }
+}

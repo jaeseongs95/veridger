@@ -43,7 +43,7 @@ enum MavenWrapper {
         void prepare(Map<String, String> environment) {
             Path shellDir = posixShell().toAbsolutePath().getParent();
             if (shellDir != null) {
-                String pathKey = environment.keySet().stream().filter(k -> k.equalsIgnoreCase("PATH")).findFirst().orElse("PATH");
+                String pathKey = environment.keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst().orElse("PATH");
                 String current = environment.getOrDefault(pathKey, "");
                 environment.put(pathKey, current.isEmpty() ? shellDir.toString() : shellDir + File.pathSeparator + current);
             }

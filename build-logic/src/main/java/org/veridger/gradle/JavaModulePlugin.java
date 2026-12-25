@@ -186,6 +186,12 @@ public class JavaModulePlugin implements Plugin<Project> {
     /** The test JVMs of a process test task at the same time, unless -Pledger.test.forks says otherwise. */
     static final int PROCESS_FORKS = 2;
 
+    /**
+     * The test tasks with a thread for each processor that run at the same time. More than one, because a test JVM uses one processor
+     * alone while it starts and while its last class ends; the rest of the machine is for the tasks that wait for a database or a process.
+     */
+    static final int PROCESSOR_TASKS = 3;
+
     private static void configureTest(Project project, Test test) {
         test.useJUnitPlatform();
         // All time is UTC: the JVM default zone is pinned for the tests as well.
@@ -193,6 +199,9 @@ public class JavaModulePlugin implements Plugin<Project> {
         // A test JVM ends before the second compiler pays for itself: it, and a collector with a thread per processor, cost more processor
         // time than the tests of a Spring suite do. With the first compiler and the serial collector more test JVMs fit on the machine.
         test.jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC");
+        // A JVM starts with a heap of 1/64 of the memory of the machine and fills a part of it before it collects at all. The heap of a test
+        // JVM starts small on every machine and grows as the tests need it; its largest size is not set here.
+        test.setMinHeapSize("64m");
         // Optional limits of the test JVMs for machines with few resources. Without a property nothing is limited (Gradle defaults).
         // Pass them on the command line, e.g.
         // -Pledger.test.forks=1 -Pledger.test.dbParallel=1 -Pledger.test.maxHeapSize=1g -Pledger.test.activeProcessorCount=1
@@ -216,9 +225,12 @@ public class JavaModulePlugin implements Plugin<Project> {
         // Every other suite has the source text as no input, so a comment does not run it again.
         boolean readsTheSources = test.getName().equals(TestSuites.REPOSITORY_SCAN) || test.getName().equals("test")
                 && !project.file("src/" + TestSuites.REPOSITORY_SCAN + "/java").isDirectory();
-        // The small tests and the tests that read the repository compute and share nothing, so their classes run at the same time.
+        // The small tests and the tests that read the repository compute and share nothing, so their classes run at the same time. One
+        // such task has a thread for each processor already: more of them at the same time take the memory of a JVM each and end no sooner.
         if (test.getName().equals("test") || test.getName().equals(TestSuites.REPOSITORY_SCAN)) {
             ConcurrentClasses.perProcessor(test);
+            test.usesService(project.getGradle().getSharedServices().registerIfAbsent("ledgerTestProcessors",
+                    TestProcessorsService.class, spec -> spec.getMaxParallelUsages().set(PROCESSOR_TASKS)));
         }
         if (readsTheSources) {
             test.getInputs().files(project.fileTree(project.getLayout().getProjectDirectory(),

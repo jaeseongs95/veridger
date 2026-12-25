@@ -16,10 +16,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.CodingScan;
@@ -27,8 +27,8 @@ import org.veridger.testing.SourceRules;
 
 /**
  * Cross-module SQL and transaction rules (ARC-SQL): append-only tables derived from {@code dml-grants.sql} are never
- * mutated with UPDATE or DELETE in repository SQL, and every production module declared in {@code settings.gradle.kts}
- * passes shared {@link CodingScan} checks.
+ * mutated with UPDATE or DELETE in repository SQL, and every source set of every module declared in
+ * {@code settings.gradle.kts} passes the shared {@link CodingScan} checks.
  */
 @VeridgerKind("UNIT")
 class SqlRulesTest {
@@ -262,28 +262,47 @@ class SqlRulesTest {
         assertThat(problems).isEmpty();
     }
 
+    /** The boundaries that may catch a broad type; each names its reason at the catch. The names from OpenCli on are code of the tests. */
+    private static final Set<String> BROAD_BOUNDARIES = Set.of("BoundedStreamableServerTransportProvider.java", "HostUpdateApplyService.java",
+            "InstallWorkflow.java", "McpCheckCommand.java", "SystemHostCommands.java", "ToolResults.java", "UpdateService.java",
+            "OpenCli.java", "PackagedProductSystemTest.java", "ProgramStart.java", "SharedInstallation.java", "TestDatabase.java",
+            "TestDatabases.java");
+
+    /**
+     * What the code of the tests may do besides: the classes that speak JDBC themselves, as the driver boundary of the product does,
+     * and the process whose closed input is no failure, because its exit code is what the test judges.
+     */
+    private static final List<String> ACCEPTED_IN_TESTS = List.of("OwnerDatabase.java: catches SQLException",
+            "TestDatabase.java: catches SQLException", "TestDatabases.java: catches SQLException",
+            "TestLedgerDatabase.java: catches SQLException", "JavaProcess.java: empty catch block");
+
+    /** Test code that writes {@code variable.equals("literal")} and is not brought to the string rule yet. */
+    private static final List<String> OUTSIDE_STRING_RULE = List.of("ledger-system-test", "ArtifactRetryTest.java");
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1704")
     @Test
-    @DisplayName("Production source across all included modules in settings.gradle.kts passes shared CodingScan string and catch rules")
-    void productionSourcesPassCodingScan() throws IOException {
+    @DisplayName("Every source set of every module in settings.gradle.kts, the main code and the tests, passes the shared CodingScan string and catch rules")
+    void theSourcesOfEveryModulePassCodingScan() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
-        List<String> included = parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts")));
-        List<Path> mainDirs = included.stream()
-                .map(name -> root.resolve(name).resolve("src/main/java"))
-                .filter(Files::isDirectory)
-                .toList();
-        assertThat(mainDirs)
-                .contains(root.resolve("ledger-test-adapter/src/main/java"))
-                .hasSizeGreaterThanOrEqualTo(13);
-        List<String> catchProblems = CodingScan.catchProblems(
-                // each is a boundary that its own module names, with the reason
-                Set.of("BoundedStreamableServerTransportProvider.java", "HostUpdateApplyService.java", "InstallWorkflow.java",
-                        "McpCheckCommand.java", "SystemHostCommands.java", "ToolResults.java", "UpdateService.java"),
-                "driver",
-                mainDirs.toArray(Path[]::new));
-        assertThat(catchProblems).isEmpty();
-        List<String> stringProblems = CodingScan.stringProblems(mainDirs.toArray(Path[]::new));
-        assertThat(stringProblems).isEmpty();
+        List<Path> roots = new ArrayList<>();
+        for (String module : parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts")))) {
+            List<Path> found = javaRoots(root.resolve(module));
+            assertThat(found).as("the Java sources of %s", module).isNotEmpty();
+            roots.addAll(found);
+        }
+        Path[] sources = roots.toArray(Path[]::new);
+
+        assertThat(CodingScan.catchProblems(BROAD_BOUNDARIES, "driver", sources))
+                .filteredOn(problem -> ACCEPTED_IN_TESTS.stream().noneMatch(problem::contains)).isEmpty();
+        assertThat(CodingScan.stringProblems(sources)).filteredOn(problem -> OUTSIDE_STRING_RULE.stream().noneMatch(problem::contains))
+                .isEmpty();
+    }
+
+    /** {@code src/<source set>/java} of every source set of the module. */
+    private static List<Path> javaRoots(Path module) throws IOException {
+        try (Stream<Path> sourceSets = Files.list(module.resolve("src"))) {
+            return sourceSets.map(sourceSet -> sourceSet.resolve("java")).filter(Files::isDirectory).sorted().toList();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7023")
@@ -397,8 +416,8 @@ class SqlRulesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1707")
     @Test
-    @DisplayName("Negative control: append-only SQL scan catches test_completion_waiver and owner_audit mutations and CodingScan flags variable.equals without false-positiving on Objects.equals")
-    void negativeControlsCatchAppendOnlyMutationsAndStringIssues(@TempDir Path dir) throws IOException {
+    @DisplayName("Negative control: append-only SQL scan catches test_completion_waiver and owner_audit mutations")
+    void negativeControlsCatchAppendOnlyMutations() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
         Set<String> appendOnly = parseAppendOnlyTables(Files.readString(root.resolve(DML_GRANTS_PATH)));
         assertThat(appendOnly).contains("test_completion_waiver", "owner_audit", "history", "schema_history")
@@ -439,32 +458,5 @@ class SqlRulesTest {
         assertThat(isAllowedOwnerDdlBookkeeping(
                 "ledger-database/src/main/java/org/veridger/database/LedgerDatabaseConfiguration.java",
                 new Mutation("UPDATE", "test_case_alias"))).isFalse();
-
-        Files.writeString(dir.resolve("Good.java"), """
-                import java.util.Objects;
-                class Good {
-                    boolean ok(String x) {
-                        return Objects.equals("literal", x) && java.util.Objects.equals("a" + x, x);
-                    }
-                }
-                """);
-        assertThat(CodingScan.stringProblems(dir)).isEmpty();
-
-        Path badDir = Files.createDirectories(dir.resolve("bad"));
-        Files.writeString(badDir.resolve("BadEquals.java"), """
-                class BadEquals {
-                    boolean bad(String value) {
-                        return value.equals("literal");
-                    }
-                }
-                """);
-        Files.writeString(badDir.resolve("BadObjectsVar.java"), """
-                class BadObjectsVar {
-                    boolean bad(String myObjects) {
-                        return myObjects.equals("literal");
-                    }
-                }
-                """);
-        assertThat(CodingScan.stringProblems(badDir)).hasSize(2);
     }
 }
