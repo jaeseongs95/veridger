@@ -69,8 +69,8 @@ public final class TestRuns {
         String code = tagCode(name);
         TestTagRepository tags = s.bean(TestTagRepository.class);
         if (tags.find(s.projectId(), code).isEmpty()) {
-            tags.insert(new TestTagRepository.Tag(s.projectId(), code, name, TestTagState.ACTIVE, 0, "user:owner",
-                    Instant.parse("2026-12-23T00:00:00Z")));
+            s.ctx().txVoid(() -> tags.insert(new TestTagRepository.Tag(s.projectId(), code, name, TestTagState.ACTIVE, 0,
+                    "user:owner", Instant.parse("2026-12-23T00:00:00Z"))));
         }
         return code;
     }

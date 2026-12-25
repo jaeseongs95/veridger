@@ -29,10 +29,10 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * PSK-TOK-01 to PSK-TOK-04: {@code ledger.admin.sign-in=token}, the personal edition: the fixed admin token signs a browser in
@@ -46,7 +46,7 @@ class TokenSignInTest {
 
     private final MockMvc mvc;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private final AdminSessionService sessions;
 

@@ -14,7 +14,6 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminServerTest;
@@ -31,6 +30,7 @@ import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
 /** The tag screens in a real browser, used with the keyboard: the list of the tags and the tags to choose on a case. */
@@ -66,7 +66,7 @@ class TestTagsScriptTest {
     private final ProjectAttributeService attributes;
     private final GrantService grants;
     private final TestTagRepository tags;
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     /** The browser of the tests. */
     @RegisterExtension
@@ -81,8 +81,8 @@ class TestTagsScriptTest {
 
     /** A tag SLOW of the project, named "Slow test". */
     private void slowTag(Seeded project) {
-        tags.insert(new TestTagRepository.Tag(project.project(), "SLOW", "Slow test", TestTagState.ACTIVE, 0, "user:owner",
-                Instant.parse("2026-12-23T00:00:00Z")));
+        jdbc.inTransaction(() -> tags.insert(new TestTagRepository.Tag(project.project(), "SLOW", "Slow test", TestTagState.ACTIVE, 0, "user:owner",
+                Instant.parse("2026-12-23T00:00:00Z"))));
     }
 
     private void signIn(DevToolsBrowser browser, String language) {
@@ -202,7 +202,7 @@ class TestTagsScriptTest {
         grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync"), null, null), TestOwners.OWNER);
         seeds.milestone(project, "2026.12");
         String caseId = seeds.testCase(project, "MANUAL", "Case with a tag", "2026.12");
-        tags.attach(List.of(new TestTagRepository.CaseTag(project.project(), caseId, "T250")));
+        jdbc.inTransaction(() -> tags.attach(List.of(new TestTagRepository.CaseTag(project.project(), caseId, "T250"))));
         try (DevToolsBrowser browser = chrome.get().page(width, 800)) {
             browser.setViewport(width, 800, mobile);
             signIn(browser, language);

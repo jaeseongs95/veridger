@@ -108,7 +108,7 @@ public final class Scenario {
         ctx.bean(ProjectService.class).add(project, TestOwners.OWNER);
         // the tests of the other rules complete issues and tasks without verification records: the rule of is on for
         // the projects of the tests that are about it ({@link #requireVerification})
-        ctx.bean(VerificationRepository.class).setVerifyRequired(projectId, false);
+        ctx.txVoid(() -> ctx.bean(VerificationRepository.class).setVerifyRequired(projectId, false));
         give(PERMISSIONS);
     }
 
@@ -349,7 +349,7 @@ public final class Scenario {
 
     public String archivedAttachment(String actor) {
         return archivedAttachments.computeIfAbsent(actor,
-                key -> ArchivedAttachment.seed(bean(AttachmentRepository.class), key));
+                key -> ctx.tx(() -> ArchivedAttachment.seed(bean(AttachmentRepository.class), key)));
     }
 
     public TransitionCommand withEvidence(@Nullable String actor, TransitionCommand c) {
@@ -478,7 +478,7 @@ public final class Scenario {
         int number = ctx.nextProjectNumber();
         bean(ProjectService.class).add(new ProjectCommand("p" + number, "E2E" + number, "Project " + number),
                 TestOwners.OWNER);
-        bean(VerificationRepository.class).setVerifyRequired("p" + number, false);
+        ctx.txVoid(() -> bean(VerificationRepository.class).setVerifyRequired("p" + number, false));
         return "p" + number;
     }
 

@@ -22,10 +22,10 @@ public final class LegacyPasskeys {
 
     /** Stores the passkey as a live row, with the fingerprint and the time the service would have given it. */
     public static void insert(LedgerAppContext ctx, NewPasskey passkey) {
-        ctx.bean(PasskeyRepository.class).insert(new OwnerPasskey(passkey.credentialId(), passkey.userId(),
+        ctx.txVoid(() -> ctx.bean(PasskeyRepository.class).insert(new OwnerPasskey(passkey.credentialId(), passkey.userId(),
                 passkey.publicKey(), passkey.signatureCount(), passkey.uvInitialized(), passkey.backupEligible(),
                 passkey.backupState(), passkey.transports(), passkey.attestationObject(),
                 passkey.label() == null ? "passkey" : passkey.label().strip(),
-                PasskeyService.fingerprint(passkey.publicKey()), OWNER, ctx.clock().instant()));
+                PasskeyService.fingerprint(passkey.publicKey()), OWNER, ctx.clock().instant())));
     }
 }

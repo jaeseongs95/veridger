@@ -67,9 +67,11 @@ class McpAddressTest {
         agent = program.connect(server.address("/mcp"), TOKEN, port);
     }
 
-    /** One test connects the PC with a server that is not there. */
+    /** One test connects the PC with a server that is not there; the server keeps the calls of the test before. */
     @BeforeEach
     void connectWithTheServer() {
+        server.answers((_, _) -> {
+        });
         agent = program.connect(server.address("/mcp"), TOKEN, port);
     }
 

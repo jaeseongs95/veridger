@@ -10,7 +10,6 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestCaseSpecRepository.Link;
@@ -41,7 +40,7 @@ class TestCaseSpecRepositoryTest {
         Seed seed = new Seed(context);
         Project created = seed.project();
         project = created.id().value();
-        cases = new TestCaseRows(context.bean(JdbcClient.class), created, T0).cases(3);
+        cases = new TestCaseRows(context.jdbc(), created, T0).cases(3);
         login = seed.spec(created, 1, "login", T0).id().value();
         logout = seed.spec(created, 2, "logout", T0).id().value();
     }

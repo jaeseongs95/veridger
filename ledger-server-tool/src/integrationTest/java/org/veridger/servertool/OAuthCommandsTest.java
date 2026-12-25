@@ -21,6 +21,7 @@ import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.servertool.support.CliExtension;
 import org.veridger.servertool.support.CliExtension.Cli;
 import org.veridger.servertool.support.TestLedgerDatabase;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * OAUTH-CLI-01: verifies {@code oauth-client-add}, {@code oauth-client-list}, {@code oauth-grant-revoke}, and
@@ -39,7 +40,7 @@ class OAuthCommandsTest {
     void oauthCli01_manualClientAndFamilyLifecycle(Cli cli) {
         try (TestLedgerDatabase database = TestLedgerDatabase.migrated();
                 OpenCli program = open(cli, database)) {
-            JdbcClient jdbc = JdbcClient.create(database.dataSource());
+            JdbcClient jdbc = TestSql.client(database.dataSource());
 
             // 1. Add confidential client -> prints clientId and one-time ocs_ secret
             RecordingOutput addOut = new RecordingOutput();
@@ -101,7 +102,7 @@ class OAuthCommandsTest {
     void oaw13_grantListShowsFamilyIds(Cli cli) {
         try (TestLedgerDatabase database = TestLedgerDatabase.migrated();
                 OpenCli program = open(cli, database)) {
-            JdbcClient jdbc = JdbcClient.create(database.dataSource());
+            JdbcClient jdbc = TestSql.client(database.dataSource());
 
             RecordingOutput empty = new RecordingOutput();
             assertThat(program.run(empty, "oauth-grant-list").exitCode()).isZero();
@@ -141,7 +142,7 @@ class OAuthCommandsTest {
     void oaw14_secondRevokeIsRefused(Cli cli) {
         try (TestLedgerDatabase database = TestLedgerDatabase.migrated();
                 OpenCli program = open(cli, database)) {
-            JdbcClient jdbc = JdbcClient.create(database.dataSource());
+            JdbcClient jdbc = TestSql.client(database.dataSource());
             String clientId = addClient(program, jdbc, "Twice");
             family(jdbc, "fam-twice", clientId, "oauth:twice", "mcp:tools");
 
@@ -181,7 +182,7 @@ class OAuthCommandsTest {
     void oaw15_publicClientAndRefusedInput(Cli cli) {
         try (TestLedgerDatabase database = TestLedgerDatabase.migrated();
                 OpenCli program = open(cli, database)) {
-            JdbcClient jdbc = JdbcClient.create(database.dataSource());
+            JdbcClient jdbc = TestSql.client(database.dataSource());
 
             RecordingOutput publicOut = new RecordingOutput();
             Outcome added = program.run(publicOut, "oauth-client-add", "Public Tool",
@@ -218,7 +219,7 @@ class OAuthCommandsTest {
     void localOAuthRecoveryCommandsWorkWithoutAdminWeb(Cli cli) {
         try (TestLedgerDatabase database = TestLedgerDatabase.migrated();
                 OpenCli program = open(cli, database)) {
-            JdbcClient jdbc = JdbcClient.create(database.dataSource());
+            JdbcClient jdbc = TestSql.client(database.dataSource());
 
             // 1. oauth-setting inspects current state, narrows to PAUSED and OFF, refuses widening to ON
             RecordingOutput shown = new RecordingOutput();

@@ -21,6 +21,7 @@ import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.servertool.support.CliExtension;
 import org.veridger.servertool.support.CliExtension.Cli;
 import org.veridger.servertool.support.TestLedgerDatabase;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * OAP-09 (CLI): {@code oauth-key-retire <key-id>} retires a {@code VERIFY_ONLY} signing key and prints when, answers
@@ -54,7 +55,7 @@ class OAuthKeyRetireCommandTest {
         try (TestLedgerDatabase database = TestLedgerDatabase.migrated();
                 OpenCli program = cli.withDatabase(database.dataSource()).asProcessUser("ops")
                         .open(tmp.resolve("secrets"), null, new RecordingOutput(), "oauth-client-list")) {
-            JdbcClient jdbc = JdbcClient.create(database.dataSource());
+            JdbcClient jdbc = TestSql.client(database.dataSource());
             jdbc.sql("""
                     INSERT INTO oauth_signing_key (key_id, public_key, key_state, created_at, retired_at) VALUES
                     (:active, 'MCowBQYDK2VwAyEAactive', 'ACTIVE', CURRENT_TIMESTAMP - INTERVAL '2' DAY, NULL),

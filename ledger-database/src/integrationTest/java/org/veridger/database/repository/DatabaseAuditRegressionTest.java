@@ -21,7 +21,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
@@ -378,7 +377,7 @@ class DatabaseAuditRegressionTest {
         ctx.txVoid(() -> {
             for (int i = 2; i <= 25; i++) {
                 String id = seed.issue(project, i, "issue " + i, T0.plusSeconds(i)).id().value();
-                ctx.bean(JdbcClient.class).sql("UPDATE issue SET status = :status, severity = :severity, category = :category, "
+                ctx.jdbc().sql("UPDATE issue SET status = :status, severity = :severity, category = :category, "
                         + "owner_actor_id = :owner, updated_at = :updated WHERE id = :id")
                         .param("status", (i % 4 < 3 ? IssueStatus.OPEN : IssueStatus.RESOLVED).name())
                         .param("severity", i % 3 < 2 ? "P1" : "P2").param("category", i % 5 < 3 ? "PROCESS" : "CODE")
@@ -437,7 +436,7 @@ class DatabaseAuditRegressionTest {
         ctx.txVoid(() -> {
             for (int i = 1; i <= 24; i++) {
                 String id = seed.task(project, i, "task " + i).id().value();
-                ctx.bean(JdbcClient.class).sql("UPDATE task SET state = :state, owner_actor_id = :owner, created_at = :created, "
+                ctx.jdbc().sql("UPDATE task SET state = :state, owner_actor_id = :owner, created_at = :created, "
                         + "updated_at = :updated WHERE id = :id")
                         .param("state", (i % 4 < 3 ? TaskState.COMPLETED : TaskState.ACTIVE).name())
                         .param("owner", i % 2 == 0 ? owner : null, Types.VARCHAR)

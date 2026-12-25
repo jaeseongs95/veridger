@@ -35,7 +35,6 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.function.ThrowingConsumer;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -93,6 +92,7 @@ import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -658,7 +658,7 @@ class ResponsiveViewportMatrixScriptTest {
 
     private final LinkService links;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private final Clock clock;
 

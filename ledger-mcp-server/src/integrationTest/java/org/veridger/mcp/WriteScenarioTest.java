@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.test.context.TestConstructor;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
@@ -43,6 +44,7 @@ import org.veridger.mcp.tool.WriteOutputs.Transitioned;
 @McpServerTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ANNOTATED)
 class WriteScenarioTest {
 
     private static final String AUTHOR_LOGIN = "ledger_author";
@@ -61,7 +63,7 @@ class WriteScenarioTest {
     private long lastHistoryId;
     private long firstIssueHistoryId;
 
-    /** All steps share one instance, and with it one session and one project. */
+    /** All steps share one instance, and with it one session and one project; both come from the extension of the server tests. */
     WriteScenarioTest(McpSession session, Scenario scenario) {
         this.session = session;
         this.scenario = scenario;

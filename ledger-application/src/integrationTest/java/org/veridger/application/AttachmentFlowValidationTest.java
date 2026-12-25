@@ -48,13 +48,13 @@ class AttachmentFlowValidationTest {
         Begun begun = flow.begin(Scenario.AUTHOR, first);
         int originalLimit = staging.manifestLimitKiB();
         try {
-            staging.setManifestLimitKiB(16);
+            s.ctx().txVoid(() -> staging.setManifestLimitKiB(16));
             Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), files, "evidence")),
                     ConflictCode.ARTIFACT_LIMIT);
             assertThat(flow.begin(Scenario.AUTHOR, first).attachmentId()).isEqualTo(begun.attachmentId());
             assertThat(flow.finish(Scenario.AUTHOR, begun.attachmentId()).files()).hasSize(30);
         } finally {
-            staging.setManifestLimitKiB(originalLimit);
+            s.ctx().txVoid(() -> staging.setManifestLimitKiB(originalLimit));
         }
     }
 

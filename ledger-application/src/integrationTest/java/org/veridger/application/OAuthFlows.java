@@ -160,9 +160,11 @@ final class OAuthFlows {
             ExpiredFamilies made = new ExpiredFamilies("a" + suffix, "b" + suffix, "c" + suffix,
                     longAgo.plus(Duration.ofDays(10)));
             OAuthTokenRepository families = ctx.bean(OAuthTokenRepository.class);
-            families.insertFamily(expiredFamily(made.high(), clientId, longAgo));
-            families.insertFamily(expiredFamily(made.middle(), clientId, longAgo.plus(Duration.ofDays(1))));
-            families.insertFamily(expiredFamily(made.low(), clientId, longAgo.plus(Duration.ofDays(2))));
+            ctx.txVoid(() -> {
+                families.insertFamily(expiredFamily(made.high(), clientId, longAgo));
+                families.insertFamily(expiredFamily(made.middle(), clientId, longAgo.plus(Duration.ofDays(1))));
+                families.insertFamily(expiredFamily(made.low(), clientId, longAgo.plus(Duration.ofDays(2))));
+            });
             return made;
         }
 

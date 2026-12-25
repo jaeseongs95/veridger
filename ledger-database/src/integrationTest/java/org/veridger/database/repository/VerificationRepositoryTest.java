@@ -54,7 +54,7 @@ class VerificationRepositoryTest {
         ctx = context;
         verifications = ctx.bean(VerificationRepository.class);
         ids = ctx.bean(IdAllocator.class);
-        jdbc = ctx.bean(JdbcClient.class);
+        jdbc = ctx.jdbc();
         Seed seed = new Seed(ctx);
         project = seed.project();
         issue = seed.issue(project, 1, "an issue", T0).id().value();

@@ -12,7 +12,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -20,6 +19,7 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * CVL-31: the criterion page of the admin web shows the archived 12.x links of the criterion to other versions in a card of
@@ -35,7 +35,7 @@ class CriterionArchivedLinksPageTest {
 
     private final Seeds seeds;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private void archive(Seeded project, String criterion, String name, String milestoneId, String source,
             @Nullable Long history) {

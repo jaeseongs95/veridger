@@ -141,7 +141,7 @@ class PerformanceOptimizationTest {
             assertThat(codes.find(CodeGroup.ISSUE_CATEGORY, CodeValue.of("perf_added"))).isPresent();
             assertThat(codes.catalog(CodeGroup.ISSUE_CATEGORY).entries()).hasSize(initialSize + 1);
         } finally {
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             ctx.txVoid(() -> {
                 jdbc.sql("DELETE FROM common_code WHERE code_group = 'ISSUE_CATEGORY' AND code = 'perf_added'")
                         .update();
@@ -168,7 +168,7 @@ class PerformanceOptimizationTest {
                 return new int[][] { { java.sql.Statement.SUCCESS_NO_INFO, java.sql.Statement.SUCCESS_NO_INFO } };
             }
         };
-        ReceiptCompletionRepository repo = new ReceiptCompletionRepository(ctx.bean(JdbcClient.class), fakeBatch);
+        ReceiptCompletionRepository repo = new ReceiptCompletionRepository(ctx.jdbc(), fakeBatch);
         assertThat(repo.finishAll(items)).isEqualTo(key1);
     }
 

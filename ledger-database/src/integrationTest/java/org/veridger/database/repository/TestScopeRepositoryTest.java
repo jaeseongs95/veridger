@@ -45,7 +45,7 @@ class TestScopeRepositoryTest {
         scopes = context.bean(TestScopeRepository.class);
         spy = context.spy();
         Project created = new Seed(context).project();
-        jdbc = context.bean(JdbcClient.class);
+        jdbc = context.jdbc();
         rows = new TestCaseRows(jdbc, created, T0);
         project = created.id().value();
         milestone = rows.milestone("1.0", 1);

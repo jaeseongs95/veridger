@@ -62,6 +62,7 @@ import org.veridger.testing.BroadAccess;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.TestSql;
 
 @VeridgerKind("INT")
 @ExtendWith(OutputCaptureExtension.class)
@@ -304,7 +305,7 @@ class HostDatabaseUpdateTest {
         assumeTrue(ownerPassword.isPresent(), "The candidate migration reads a test database password from stdin");
         String secret = ownerPassword.orElseThrow();
         try (var schema = database.newSchema()) {
-            var jdbc = JdbcClient.create(schema.dataSource());
+            var jdbc = TestSql.client(schema.dataSource());
             schema.allowUsage(db.appUser());
             installBaselineSchema(schema, jdbc);
             writeSettings(settings.resolve(SETTINGS), db.url(), db.appUser(), schema.name());

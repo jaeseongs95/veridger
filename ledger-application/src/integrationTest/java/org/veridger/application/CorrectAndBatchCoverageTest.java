@@ -290,8 +290,8 @@ class CorrectAndBatchCoverageTest {
     }
 
     private static long insertLegacyHistory(Scenario s, String entity, String entityId, String changesJson) {
-        long nextId = s.bean(org.veridger.database.repository.IdAllocator.class)
-                .next(org.veridger.database.repository.Counter.HISTORY);
+        long nextId = s.ctx().tx(() -> s.bean(org.veridger.database.repository.IdAllocator.class)
+                .next(org.veridger.database.repository.Counter.HISTORY));
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, reason, operation_key)
                 VALUES (?, CURRENT_TIMESTAMP, ?, 'ledger_app', 'DECLARED', ?, ?, 'LINK', ?, 'legacy test row', ?)

@@ -45,7 +45,7 @@ public final class Databases implements AutoCloseable {
 
     /** The owner account's connections to the tables of {@code copy} (the schema of the template). */
     public static DataSource tablesOf(ClonedDatabase copy) {
-        return new SchemaDataSource(copy.owner(), Objects.requireNonNull(copy.schema(), "copy schema"));
+        return SchemaDataSource.of(copy.owner(), Objects.requireNonNull(copy.schema(), "copy schema"));
     }
 
     /** The test database of this JVM. */

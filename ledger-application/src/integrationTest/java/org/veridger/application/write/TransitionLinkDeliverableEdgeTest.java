@@ -234,7 +234,7 @@ class TransitionLinkDeliverableEdgeTest {
         // latestCreator matching HistoryOp.IMPORT row
         s.ctx().tx(() -> linkRepo.add(new SpecTaskLink(SpecId.of(sp2.id()), TaskId.of(t2.id()),
                 AuthorId.of(Scenario.REVIEWER))));
-        long importId = s.bean(IdAllocator.class).next(Counter.HISTORY);
+        long importId = s.ctx().tx(() -> s.bean(IdAllocator.class).next(Counter.HISTORY));
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op,
                                      changes, reason, operation_key, source_ref)

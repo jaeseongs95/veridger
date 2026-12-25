@@ -278,7 +278,7 @@ class TestAttentionTest {
         s.ctx().jdbc().sql("UPDATE test_case SET prior_id = ? WHERE project_id = ? AND id = ?")
                 .params(legacyId, s.projectId(), caseA).update();
         // the id comes from the counter, as every history id does, so no other write gets the same one
-        long nextHistId = s.bean(IdAllocator.class).next(Counter.HISTORY);
+        long nextHistId = s.ctx().tx(() -> s.bean(IdAllocator.class).next(Counter.HISTORY));
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, entity, entity_id, op, changes, reason, author_id, login, actor_assurance,
                   operation_key, occurred_at, owner_key, project_id)

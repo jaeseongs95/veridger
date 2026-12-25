@@ -19,7 +19,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository.BoundedCount;
@@ -114,7 +113,7 @@ class QueryRepositoriesBoundaryTest {
 
     /** Stores the project in rows that were inserted without one, as every write and the upgrade do. */
     private void storeProject(Project project, HistoryEntry... entries) {
-        ctx.txVoid(() -> ctx.bean(JdbcClient.class).sql("UPDATE history SET project_id = :project WHERE id IN (:ids)")
+        ctx.txVoid(() -> ctx.jdbc().sql("UPDATE history SET project_id = :project WHERE id IN (:ids)")
                 .param("project", project.id().value())
                 .param("ids", Stream.of(entries).map(QueryRepositoriesBoundaryTest::historyId).toList()).update());
     }

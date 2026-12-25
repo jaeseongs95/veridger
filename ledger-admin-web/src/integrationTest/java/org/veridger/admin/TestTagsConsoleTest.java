@@ -30,6 +30,7 @@ import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /** The tags of the test cases at the console: their list and its forms, and the tags to choose on the form of a case. */
 @VeridgerKind("INT")
@@ -45,6 +46,7 @@ class TestTagsConsoleTest {
     private final Seeds seeds;
     private final ProjectAttributeService attributes;
     private final TestTagRepository tags;
+    private final TestSql jdbc;
 
     private String testsProject() {
         Seeded project = seeds.project();
@@ -54,8 +56,8 @@ class TestTagsConsoleTest {
     }
 
     private void tag(String project, String name, TestTagState state) {
-        tags.insert(new TestTagRepository.Tag(project, name.toUpperCase(Locale.ROOT), name, state, 0, "user:owner",
-                Instant.parse("2026-12-23T00:00:00Z")));
+        jdbc.inTransaction(() -> tags.insert(new TestTagRepository.Tag(project, name.toUpperCase(Locale.ROOT), name, state, 0, "user:owner",
+                Instant.parse("2026-12-23T00:00:00Z"))));
     }
 
     private static String page(Browser owner, String address, String language) throws Exception {
@@ -144,8 +146,8 @@ class TestTagsConsoleTest {
         assertThat(taken).containsPattern(OPEN).contains("already has a tag with this name").containsPattern("<details open=\"open\">\\s*<summary><span>Rename")
                 .containsPattern("value=\"smoke\"[^>]*aria-invalid=\"true\"");
 
-        tags.update(new TestTagRepository.Tag(project, "SLOW", "slower", TestTagState.ACTIVE, 1, "user:owner",
-                Instant.parse("2026-12-23T00:00:00Z")), 0);
+        jdbc.inTransaction(() -> tags.update(new TestTagRepository.Tag(project, "SLOW", "slower", TestTagState.ACTIVE, 1, "user:owner",
+                Instant.parse("2026-12-23T00:00:00Z")), 0));
         String conflict = refused(owner, TAGS + "/rename", change(project, "SLOW", "name", "slowest", 0), csrf, 409);
         assertThat(conflict).contains("Could not save the form", "value=\"slowest\"", ">slower</strong>")
                 .containsPattern("name=\"expectedVersion\" value=\"1\"").doesNotContain("aria-invalid=\"true\"");
@@ -191,7 +193,7 @@ class TestTagsConsoleTest {
                     "title", title, "purpose", "Is found by its tag", "operationKey", UUID.randomUUID().toString()), csrf))
                     .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl());
             if (!title.startsWith("Without")) {
-                tags.attach(List.of(new TestTagRepository.CaseTag(project, url.substring("/tests/".length()), "SMOKE")));
+                jdbc.inTransaction(() -> tags.attach(List.of(new TestTagRepository.CaseTag(project, url.substring("/tests/".length()), "SMOKE"))));
             }
         }
 
@@ -226,8 +228,8 @@ class TestTagsConsoleTest {
                 "operationKey", UUID.randomUUID().toString()), csrf)).andExpect(status().is3xxRedirection()).andReturn()
                 .getResponse().getRedirectedUrl());
         String caseId = caseUrl.substring("/tests/".length());
-        tags.update(new TestTagRepository.Tag(project, "SMOKE", "smoke", TestTagState.RETIRED, 1, "user:owner",
-                Instant.parse("2026-12-23T00:00:00Z")), 0);
+        jdbc.inTransaction(() -> tags.update(new TestTagRepository.Tag(project, "SMOKE", "smoke", TestTagState.RETIRED, 1, "user:owner",
+                Instant.parse("2026-12-23T00:00:00Z")), 0));
         assertThat(offered(page(owner, caseUrl, "en"))).containsExactly("SLOW*", "SMOKE*", "AUTH");
 
         MultiValueMap<String, String> edit = Form.of("projectId", project, "expectedVersion", "0", "title", "Tagged case",

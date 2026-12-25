@@ -15,7 +15,6 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -73,7 +72,7 @@ class SecurityRepositoryTest {
         assertThat(repo.findLive(id)).get().extracting(OwnerPasskey::signatureCount).isEqualTo(7L);
 
         // owner_passkey itself remains append-only (original column untouched)
-        long baseCount = ctx.bean(JdbcClient.class)
+        long baseCount = ctx.jdbc()
                 .sql("SELECT signature_count FROM owner_passkey WHERE credential_id = :id")
                 .param("id", id).query(Long.class).single();
         assertThat(baseCount).isEqualTo(2L);
@@ -81,7 +80,7 @@ class SecurityRepositoryTest {
         // The counter 8 is replayed while the login that brings it is not committed yet: the replay still read 7
         Future<Boolean> replay = ctx.tx(() -> {
             assertThat(repo.advanceSignatureCount(id, 8L, t0.plusSeconds(30))).isTrue();
-            return Parallel.startBehind(ctx.bean(JdbcClient.class),
+            return Parallel.startBehind(ctx.jdbc(),
                     () -> ctx.tx(() -> repo.advanceSignatureCount(id, 8L, t0.plusSeconds(30))));
         });
         assertThat(replay.get(60, TimeUnit.SECONDS)).isFalse();

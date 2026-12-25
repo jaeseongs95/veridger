@@ -51,6 +51,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * ADM-030, 031, 032: the OpenID Connect sign-in, end to end against a provider inside the test JVM: the authorization
@@ -83,7 +84,7 @@ class OidcTest {
 
     private final MockMvc mvc;
 
-    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private final org.veridger.application.admin.AdminSessionService sessions;
 

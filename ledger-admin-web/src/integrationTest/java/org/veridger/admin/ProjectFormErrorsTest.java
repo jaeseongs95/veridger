@@ -26,11 +26,11 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -49,7 +49,7 @@ class ProjectFormErrorsTest {
 
     private final GrantService grants;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     /** The start tag of the input or textarea with this id. */
     private static String field(String html, String id) {

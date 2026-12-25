@@ -44,6 +44,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.ArchivedAttachment;
+import org.veridger.testplatform.database.TestSql;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -79,6 +80,7 @@ public class Seeds {
     private final ObjectProvider<AttachmentFlow> uploads;
     private final AttachmentRepository archived;
     private final VerificationRepository verifications;
+    private final TestSql jdbc;
     private final WorkRuleDraftService drafts;
     private final WorkRuleReadService rules;
 
@@ -97,11 +99,6 @@ public class Seeds {
         return drafts.saveDraftAsOwner(setCode, input, shownDraftRev(setCode), TestOwners.OWNER);
     }
 
-    /** Discards a draft of a set as the owner whose page shows the drafts as they are now. */
-    public void discardDraft(String setCode, String ruleId) {
-        drafts.deleteDraftAsOwner(setCode, ruleId, shownDraftRev(setCode), TestOwners.OWNER);
-    }
-
     /** Moves the clock on by a second, so rows made one after the other have different times. */
     public void tick() {
         clock.advance(java.time.Duration.ofSeconds(1));
@@ -118,7 +115,7 @@ public class Seeds {
         Seeded seeded = new Seeded("adm" + number, "ADM" + number);
         projects.add(new ProjectCommand(seeded.project(), seeded.code(), "Project " + number), TestOwners.OWNER);
         // the tests of other features complete items without verification records; the ones of the rule turn it on again
-        verifications.setVerifyRequired(seeded.project(), false);
+        jdbc.inTransaction(() -> verifications.setVerifyRequired(seeded.project(), false));
         grants.grant(new GrantCommand(AUTHOR, seeded.project(), GrantSets.tokens("issue", "spec", "task", "deliverable"),
                 null, null), TestOwners.OWNER);
         return seeded;
@@ -126,7 +123,7 @@ public class Seeds {
 
     /** Turns on the rule that completions of the project need a passing verification record (the default of a new project). */
     public void requireVerification(Seeded seeded) {
-        verifications.setVerifyRequired(seeded.project(), true);
+        jdbc.inTransaction(() -> verifications.setVerifyRequired(seeded.project(), true));
     }
 
     public String issue(Seeded seeded, String title) {
@@ -369,6 +366,6 @@ public class Seeds {
     }
 
     public String archivedAttachment(String actor) {
-        return ArchivedAttachment.seed(archived, actor);
+        return jdbc.inTransaction(() -> ArchivedAttachment.seed(archived, actor));
     }
 }

@@ -37,10 +37,10 @@ import org.veridger.domain.value.Patch;
 import org.veridger.testing.TestOwners;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * Verifies the v4.3.0 Admin Web UI/UX redesign: Issues taskId filter, KO/EN localized labels for all enums and common
@@ -70,7 +70,7 @@ class AdminUiRedesignTest {
 
     private final GrantService grants;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7534")
     @Test

@@ -80,7 +80,7 @@ class LatestVerificationTest {
         verifications = ctx.bean(VerificationRepository.class);
         queries = ctx.bean(VerificationQueryRepository.class);
         // a filter may span every project, so the records of the other tests have to go
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         for (String part : List.of("retraction", "target", "item", "evidence")) {
             jdbc.sql("DELETE FROM verification_" + part + " WHERE verification_id IN (SELECT id FROM verification)").update();
         }

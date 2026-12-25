@@ -71,7 +71,10 @@ import org.springframework.boot.context.properties.source.ConfigurationProperty;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.NestedExceptionUtils;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -259,6 +262,32 @@ class DriverBoundaryTest {
             try (Connection c = pool.getConnection()) {
                 assertThat(c.getTransactionIsolation()).isEqualTo(Connection.TRANSACTION_READ_COMMITTED);
             }
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10242")
+    @Test
+    @DisplayName("a write without a transaction is not kept, and a connection that was rolled back still uses the schema")
+    void aWriteWithoutATransactionIsNotKeptAndARollbackKeepsTheSchema(Databases databases) {
+        TestDatabaseSettings settings = databases.database().settings();
+        String url = settings.url();
+        String schema = databases.newSchema().name();
+        DriverRegistration registration = LOADER.describe(DRIVER_JAR, PostgresDriver.CLASS_NAME, url, NOW);
+        // one connection, so every statement gets the one that was rolled back before
+        LedgerJdbcProperties properties = new LedgerJdbcProperties(url, settings.user(),
+                settings.ownerPassword().orElse(null), 1, registration);
+        try (RegisteredDriver registered = LOADER.load(registration);
+                HikariDataSource pool = DriverDataSources.create(registered, properties, schema)) {
+            JdbcClient jdbc = JdbcClient.create(pool);
+            TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(pool));
+            transaction.executeWithoutResult(_ -> jdbc.sql("CREATE TABLE kept (id INTEGER NOT NULL)").update());
+
+            jdbc.sql("INSERT INTO kept (id) VALUES (1)").update();
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM kept").query(Long.class).single()).isZero();
+
+            transaction.executeWithoutResult(_ -> jdbc.sql("INSERT INTO kept (id) VALUES (2)").update());
+            assertThat(jdbc.sql("SELECT id FROM kept").query(Integer.class).list()).containsExactly(2);
+            assertThat(jdbc.sql("SELECT current_schema()").query(String.class).single()).isEqualTo(schema);
         }
     }
 

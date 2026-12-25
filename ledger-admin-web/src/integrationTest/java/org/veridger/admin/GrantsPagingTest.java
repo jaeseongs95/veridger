@@ -36,7 +36,6 @@ import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.testing.TestOwners;
 import org.springframework.http.HttpHeaders;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.util.UriComponents;
@@ -45,6 +44,7 @@ import org.springframework.web.util.UriUtils;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.Shown;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * the grants list reads and shows the sessions one keyset page at a time, with the
@@ -69,7 +69,7 @@ class GrantsPagingTest {
 
     private final SessionAliasService aliases;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     /** A host name no other test uses: lower case letters and digits. */
     private static String newHost() {

@@ -20,7 +20,6 @@ import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -29,6 +28,7 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.TestKeyRing;
 import org.veridger.attestation.PublicKeys;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The host keys of the JSON API: registering what a PC printed after the comparison of the fingerprint, listing, revoking. */
@@ -43,7 +43,7 @@ class HostKeysApiTest {
 
     private final MockMvc mvc;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private final JsonMapper json;
 

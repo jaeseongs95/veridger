@@ -38,7 +38,7 @@ class PlannerStatisticsTest {
     @DisplayName("the application account refreshes the statistics of each table after a large write, and not after a small one")
     void theApplicationAccountRefreshesTheStatistics() {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             for (PlannerStatistics.Table table : PlannerStatistics.Table.values()) {
                 ctx.txVoid(() -> PlannerStatistics.refreshAfter(jdbc, table, PlannerStatistics.LARGE_WRITE - 1));
             }

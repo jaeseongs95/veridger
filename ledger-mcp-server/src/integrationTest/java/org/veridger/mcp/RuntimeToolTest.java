@@ -35,6 +35,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.util.StringUtils;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * MCC cases for extra test-only {@link ToolAdapter} beans, tools that fail, and a database outage during a code-revision
@@ -95,7 +96,7 @@ class RuntimeToolTest {
     @DisplayName("MCC-010: the database is gone for a poll, then back: the error is logged, the server keeps "
             + "serving, a later change is still announced")
     void aPollWithoutDatabaseIsSurvived(McpSession session, ApplicationContext context, CapturedOutput output) {
-        JdbcClient database = JdbcClient.create(context.getBean(DataSource.class));
+        JdbcClient database = TestSql.client(context.getBean(DataSource.class));
         long revision = database.sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single();
 
         database.sql("DROP TABLE code_revision").update();

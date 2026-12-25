@@ -10,7 +10,6 @@ import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.Args;
@@ -20,6 +19,7 @@ import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * OCV-08: a default installation, where {@code ledger.mcp.oauth.enabled} is not set, writes nothing of OAuth. The
@@ -36,7 +36,7 @@ class OAuthOffWritesNothingTest {
     private static final List<String> OAUTH_TABLES = List.of("oauth_auth_code", "oauth_client", "oauth_refresh_token",
             "oauth_signing_key", "oauth_token_family");
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private Map<String, Long> oauthState() {
         Map<String, Long> state = new TreeMap<>();

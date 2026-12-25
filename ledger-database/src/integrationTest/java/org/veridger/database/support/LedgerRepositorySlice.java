@@ -29,7 +29,7 @@ public class LedgerRepositorySlice {
 
     @Bean
     RecordingDataSource dataSource(ClonedDatabase ledgerTestDatabase) {
-        return new RecordingDataSource(new SchemaDataSource(ledgerTestDatabase.owner(),
+        return new RecordingDataSource(SchemaDataSource.of(ledgerTestDatabase.owner(),
                 Objects.requireNonNull(ledgerTestDatabase.schema(), "ledger test database schema")));
     }
 

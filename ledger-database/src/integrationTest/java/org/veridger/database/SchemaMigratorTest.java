@@ -57,6 +57,7 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testplatform.database.ClonedDatabase;
+import org.veridger.testplatform.database.TestSql;
 import org.springframework.dao.DataAccessException;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -137,7 +138,7 @@ class SchemaMigratorTest {
     }
 
     private boolean tableExists(String name) {
-        return JdbcClient.create(pool).sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = "
+        return TestSql.client(pool).sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = "
                 + ":schema AND table_name = :name").param("schema", schema).param("name", name)
                 .query(Integer.class).single() > 0;
     }
@@ -179,7 +180,7 @@ class SchemaMigratorTest {
     @DisplayName("RUN-004: the long text type of the dialect holds a long text")
     @Test
     void run004_theLongTextTypeOfTheDialectHoldsALongText() {
-        JdbcClient jdbc = JdbcClient.create(pool);
+        JdbcClient jdbc = TestSql.client(pool);
         // 40000 characters of mixed Korean and ASCII text
         String text = "긴 text 글 ".repeat(5_715).substring(0, 40_000);
         assertThat(text).hasSize(40_000);
@@ -233,7 +234,7 @@ class SchemaMigratorTest {
 
         assertThat(migrator(dir).migrate()).containsExactly(1, 2);
 
-        assertThat(JdbcClient.create(pool).sql("SELECT response FROM request_receipt WHERE author_id = 'test:runner' AND operation_key = 'seen'")
+        assertThat(TestSql.client(pool).sql("SELECT response FROM request_receipt WHERE author_id = 'test:runner' AND operation_key = 'seen'")
                 .query(String.class).list()).as("seen by V2 itself: its own row FAILED, two rows in all").containsExactly("2:1:FAILED:2");
         assertThat(history()).isEqualTo(List.of(succeeded(1, 1, "V1__one.sql", ONE, T0),
                 succeeded(2, 1, "V2__seeing.sql", seeing, T0)));
@@ -249,7 +250,7 @@ class SchemaMigratorTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0231")
     @Test
     void run012_twoRunnersOnTheSameVersionTheSecondWaitsInTheDatabaseAndSkips() throws Exception {
-        JdbcClient jdbc = JdbcClient.create(pool);
+        JdbcClient jdbc = TestSql.client(pool);
         jdbc.sql(TWO).update();
         String gated = "SELECT COUNT(*) FROM common_code;\n" + ONE;
         Path dir = files(Map.of("V1__one.sql", gated));
@@ -294,7 +295,7 @@ class SchemaMigratorTest {
         Path dir = startAt(58);
         SchemaFiles.shippedUpTo(dir, Integer.MAX_VALUE);
         List<Integer> pending = shipped.stream().map(MigrationFile::version).filter(v -> v > 58).toList();
-        JdbcClient jdbc = JdbcClient.create(pool);
+        JdbcClient jdbc = TestSql.client(pool);
         String secondWaitsFor;
         List<Integer> first;
         List<Integer> second;
@@ -344,7 +345,7 @@ class SchemaMigratorTest {
         List<MigrationFile> shipped = shippedFiles();
         Path dir = startAt(56);
         SchemaFiles.shippedUpTo(dir, Integer.MAX_VALUE);
-        JdbcClient jdbc = JdbcClient.create(pool);
+        JdbcClient jdbc = TestSql.client(pool);
         // as 17.0.2 created the table
         jdbc.sql("ALTER TABLE schema_history ADD CONSTRAINT ck_schema_history_outcome CHECK (outcome IN ('SUCCEEDED', 'FAILED'))")
                 .update();
@@ -571,7 +572,7 @@ class SchemaMigratorTest {
     void sch006_run014_aLateFileBelowAnAppliedVersionIsRefused() {
         Path all = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", THREE));
         migrator(files(Map.of("V1__one.sql", ONE))).migrate();
-        TestSchemaServices.history(pool).append(succeeded(3, 1, "V3__three.sql", THREE, T0));
+        new SchemaHistoryRepository(TestSql.client(pool), pool).append(succeeded(3, 1, "V3__three.sql", THREE, T0));
         List<Row> before = history();
         assertThat(refusedWith(() -> migrator(all).migrate(), InfrastructureCode.SCHEMA_OUT_OF_ORDER).args())
                 .containsExactly("2", "V2__two.sql", "3");
@@ -701,7 +702,7 @@ class SchemaMigratorTest {
                 VALUES ('ISSUE_CATEGORY', 'two', '둘', 'it''s', 2, 'ACTIVE', 'CANONICAL', 0, 'user:owner');
                 """;
         migrator(files(Map.of("V1__text.sql", text))).migrate();
-        assertThat(JdbcClient.create(pool).sql("SELECT name_en FROM common_code ORDER BY sort_order").query(String.class).list())
+        assertThat(TestSql.client(pool).sql("SELECT name_en FROM common_code ORDER BY sort_order").query(String.class).list())
                 .containsExactly("one; two", "it's");
     }
 

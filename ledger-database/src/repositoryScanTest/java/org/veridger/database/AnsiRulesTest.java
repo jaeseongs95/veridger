@@ -386,7 +386,8 @@ class AnsiRulesTest {
     @DisplayName("no statement writes the end of a row (revoked_at, retired_at) by itself: EndTime does, and never before the beginning of the row")
     void theEndOfARowIsWrittenByEndTime() {
         Pattern assignment = Pattern.compile("(?i)\\b(revoked|retired)_at\\s*=(?!\\s*NULL)");
-        assertThat(repositorySources().filter(s -> assignment.matcher(s.stripped()).find()).map(SqlText::name)).isEmpty();
+        assertThat(repositorySources().filter(s -> assignment.matcher(s.stripped()).find()).map(SqlText::name))
+                .containsExactly("EndTime.java");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6465")

@@ -58,6 +58,7 @@ import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.TestRunId;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * End-to-end MockMvc tests for the "Tests" console: 3-tab navigation (Cases, Tags,
@@ -89,7 +90,7 @@ class TestsConsoleTest {
     private final TestRunRepository runs;
     private final TestIngestRepository ingests;
     private final IdAllocator ids;
-    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private Seeded testsProject(boolean gateOn) {
         Seeded project = seeds.project();
@@ -162,8 +163,8 @@ class TestsConsoleTest {
         String mdPurpose = "Verify **purpose** line 1\nline 2 with <script>alert(3)</script>";
 
         for (String name : List.of("smoke", "security")) {
-            tags.insert(new TestTagRepository.Tag(project.project(), name.toUpperCase(Locale.ROOT), name, TestTagState.ACTIVE, 0,
-                    "user:owner", Instant.parse("2026-12-23T00:00:00Z")));
+            jdbc.inTransaction(() -> tags.insert(new TestTagRepository.Tag(project.project(), name.toUpperCase(Locale.ROOT), name, TestTagState.ACTIVE, 0,
+                    "user:owner", Instant.parse("2026-12-23T00:00:00Z"))));
         }
 
         String formCsrf = owner.csrfOf("/tests/new?project=" + project.project());
@@ -330,16 +331,16 @@ class TestsConsoleTest {
                 Seeds.REASON));
 
         // Seed a FAILED_IMPORT CI run + failed ingest row directly
-        long failedNo = ids.nextTestRunNo(ProjectCode.of(project.code()));
+        long failedNo = jdbc.inTransaction(() -> ids.nextTestRunNo(ProjectCode.of(project.code())));
         String failedId = TestRunId.of(ProjectCode.of(project.code()), failedNo).value();
         Instant now = Instant.parse("2026-12-12T10:00:00Z");
-        runs.insertRun(new TestRunRepository.Run(failedId, project.project(), msId, failedNo,
+        jdbc.inTransaction(() -> runs.insertRun(new TestRunRepository.Run(failedId, project.project(), msId, failedNo,
                 "rk-failed-ci", "0".repeat(64), "github-runner", TestRunSource.CI, "repo:org/app:ref:refs/heads/main",
                 "refs/heads/main", "deadbeef1234", 1, TestRunState.FAILED_IMPORT, null, 0, 0, 0, 0, 0, Seeds.AUTHOR,
-                now, null, 0L));
-        ingests.insert(new TestIngestRepository.Ingest(UUID.randomUUID().toString(), project.project(), msId, failedId,
+                now, null, 0L)));
+        jdbc.inTransaction(() -> ingests.insert(new TestIngestRepository.Ingest(UUID.randomUUID().toString(), project.project(), msId, failedId,
                 "1".repeat(64), 128L, TestIngestFormat.JUNIT_XML, "2", TestIngestState.FAILED, 17L,
-                "Malformed XML <tag>", Seeds.AUTHOR, now, now.plusSeconds(3600)));
+                "Malformed XML <tag>", Seeds.AUTHOR, now, now.plusSeconds(3600))));
 
         Browser owner = Browser.signedIn(mvc);
         String runsHtml = owner.perform(owner.get("/milestones/workspace?kind=test_run&project=" + project.project()
@@ -514,7 +515,7 @@ class TestsConsoleTest {
         jdbc.sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, reason, operation_key, project_id)
                 VALUES (:hid, CURRENT_TIMESTAMP, :author, 'ledger_author', 'DECLARED', 'TEST_PLAN', :eid, 'CREATE', '{}', 'historical plan record', :opk, :pid)
-                """).param("hid", ids.next(org.veridger.database.repository.Counter.HISTORY)).param("eid", planId)
+                """).param("hid", jdbc.inTransaction(() -> ids.next(org.veridger.database.repository.Counter.HISTORY))).param("eid", planId)
                 .param("author", Seeds.AUTHOR).param("opk", UUID.randomUUID().toString())
                 .param("pid", project.project()).update();
         String historyHtml = owner.perform(owner.get("/history?entity=test_plan"))

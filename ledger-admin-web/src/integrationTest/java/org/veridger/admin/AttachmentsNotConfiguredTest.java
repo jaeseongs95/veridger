@@ -26,6 +26,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * ATA-023 and ATD-07, the installation without attachments ({@code ledger.attachments.directory} is not set): the beans of the
@@ -42,6 +43,7 @@ class AttachmentsNotConfiguredTest {
     private final Seeds seeds;
 
     private final AttachmentRepository attachments;
+    private final TestSql jdbc;
 
     private final AttachmentFileRepository files;
 
@@ -76,8 +78,8 @@ class AttachmentsNotConfiguredTest {
         String issue = seeds.issue(project, "issue with an attachment row only");
         String id = UUID.randomUUID().toString();
         byte[] body = "report".getBytes(StandardCharsets.UTF_8);
-        attachments.insert(new Attachment(id, AuthorId.of(Seeds.AUTHOR), Instant.parse("2026-11-15T00:00:00Z")));
-        files.insert(new AttachmentFile(id, 0, "report.txt", "text/plain", body.length, Sha256.ofBytes(body)));
+        jdbc.inTransaction(() -> attachments.insert(new Attachment(id, AuthorId.of(Seeds.AUTHOR), Instant.parse("2026-11-15T00:00:00Z"))));
+        jdbc.inTransaction(() -> files.insert(new AttachmentFile(id, 0, "report.txt", "text/plain", body.length, Sha256.ofBytes(body))));
         seeds.disputeWithAttachment(issue, id);
         Browser browser = Browser.signedIn(mvc);
 

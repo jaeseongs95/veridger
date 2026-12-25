@@ -29,10 +29,10 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /** REPO-001, REPO-002, REPO-005, SCH-012, SCH-016 to SCH-018 and the catalog half of ANSI-004 / ANSI-014. */
 @VeridgerKind("INT")
@@ -108,12 +108,12 @@ class SchemaCatalogTest {
     @BeforeEach
     void setUp(LedgerTestContext context) {
         ctx = context;
-        jdbc = JdbcClient.create(ctx.pool());
+        jdbc = TestSql.client(ctx.pool());
     }
 
     private <T> T withConnection(ConnectionWork<T> work) {
         // Spring gets and releases the connection and turns a SQLException into a DataAccessException
-        return new JdbcTemplate(ctx.pool()).execute(work::run);
+        return TestSql.template(ctx.pool()).execute(work::run);
     }
 
     interface ConnectionWork<T> {

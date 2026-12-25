@@ -19,12 +19,12 @@ import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.RefusedInput;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The project attributes on the console: the page of the definitions ({@code /project-attributes}), the attribute inputs of the
@@ -37,7 +37,7 @@ class ProjectAttributesPageTest {
 
     private final MockMvc mvc;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private String page(Browser browser, String path, String language) throws Exception {
         return browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, language)).andExpect(status().isOk())

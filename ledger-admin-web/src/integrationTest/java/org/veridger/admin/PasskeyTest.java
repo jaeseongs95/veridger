@@ -21,12 +21,12 @@ import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.testing.SoftwarePasskey;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * PSK-SIN-01, PSK-SIN-02, PSK-ENR-05 (v4.0.0): passkeys protect owner sign-in (with one-time-code
@@ -42,7 +42,7 @@ class PasskeyTest {
 
     private final MockMvc mvc;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private final PasskeyService passkeys;
 

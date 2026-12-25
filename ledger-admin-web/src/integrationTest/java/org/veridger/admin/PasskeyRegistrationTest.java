@@ -31,12 +31,12 @@ import org.veridger.testing.SoftwarePasskey;
 import org.veridger.testing.TestOwners;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The registration of the one passkey of the owner (PSK-ENR-04, PSK-ENR-06 to PSK-ENR-09, SEC-AW-01), in a context whose
@@ -52,7 +52,7 @@ class PasskeyRegistrationTest {
 
     private final MockMvc mvc;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private final PasskeyService passkeys;
 
@@ -92,9 +92,9 @@ class PasskeyRegistrationTest {
             passkeys.saveOwner(new PasskeyUser(TestPasskeys.USER_ID, "owner", "Owner"));
             return passkeys.owner().orElseThrow();
         });
-        repository.insert(new OwnerPasskey(key.credentialId(), owner.userId(), key.publicKey(), 0, 1, 0, 0, "",
+        jdbc.inTransaction(() -> repository.insert(new OwnerPasskey(key.credentialId(), owner.userId(), key.publicKey(), 0, 1, 0, 0, "",
                 key.attestationObject(TestPasskeys.RP_ID), label, PasskeyService.fingerprint(key.publicKey()), "legacy",
-                Instant.now()));
+                Instant.now())));
     }
 
     private void assertRefused(Browser enrolling, String path, @Nullable String body, String language) throws Exception {

@@ -7,6 +7,7 @@ import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
 import org.veridger.apptest.SigningAttestationVerifier;
 import org.veridger.apptest.TestKeyRing;
+import org.veridger.testplatform.database.TestSql;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,8 +38,9 @@ public final class LedgerAppContext {
         return context.getBean(TestKeyRing.class);
     }
 
+    /** The statements of the test itself (see {@link TestSql}). */
     public JdbcClient jdbc() {
-        return context.getBean(JdbcClient.class);
+        return context.getBean(TestSql.class).client();
     }
 
     public <T> T bean(Class<T> type) {
@@ -59,6 +61,11 @@ public final class LedgerAppContext {
     void ready() {
         clock().set(TestClock.START);
         bean(SigningAttestationVerifier.class).enroll();
+    }
+
+    /** The same for work without a result: a write through a repository, which opens no transaction itself. */
+    public void txVoid(Runnable work) {
+        bean(TransactionTemplate.class).executeWithoutResult(_ -> work.run());
     }
 
     /** Builds a fixture the first time it is asked for and returns the same one afterward (for a whole test class). */

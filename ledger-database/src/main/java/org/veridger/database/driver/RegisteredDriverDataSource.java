@@ -13,19 +13,21 @@ import org.veridger.database.repository.SchemaHistoryRepository;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
 /**
- * The connections of the application account to the ledger schema, for the check of {@code setup} (see
- * {@link DriverDataSources#applicationAccountDataSource}): Spring's {@link SimpleDriverDataSource} for the registered driver,
- * whose connections all use the schema {@code ledger.schema.name}, folded the way PostgreSQL stores an unquoted identifier (JDBC
- * metadata tells the folding, as for the pool). The schema is chosen with {@code Connection.setSchema} on each connection, when
- * it is made and not before: the account may not be able to connect yet, which is what the check is for, so nothing is asked of
- * the database when this object is made. It holds no pool and no open connection.
+ * The connections of one account through the registered driver: Spring's {@link SimpleDriverDataSource}, whose connections all use
+ * the schema {@code ledger.schema.name}, folded the way PostgreSQL stores an unquoted identifier (JDBC metadata tells the folding).
+ * It holds no pool and no open connection: the pool of the ledger takes its connections from it, and the check of {@code setup}
+ * uses it as it is ({@link DriverDataSources#applicationAccountDataSource}).
+ *
+ * <p>The schema is chosen with {@code Connection.setSchema} when a connection is made. The driver hands it out in auto-commit mode,
+ * so the choice is not part of a transaction. The pool turns that mode off afterwards; a schema that the pool chose itself would be
+ * taken back by the first rollback of the connection.
  */
-final class ApplicationAccountDataSource extends SimpleDriverDataSource {
+final class RegisteredDriverDataSource extends SimpleDriverDataSource {
 
     private final String schema;
 
     /** @param schema the schema of every connection; null is refused, a connection without it would use another schema */
-    ApplicationAccountDataSource(Driver driver, String url, String username, @Nullable String password,
+    RegisteredDriverDataSource(Driver driver, String url, String username, @Nullable String password,
             @Nullable String schema) {
         super(driver, url);
         setUsername(username);

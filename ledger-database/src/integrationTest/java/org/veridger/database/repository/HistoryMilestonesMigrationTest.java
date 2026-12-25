@@ -33,6 +33,7 @@ import org.veridger.database.support.Parallel;
 import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.time.UtcTime;
 import org.veridger.testplatform.database.ClonedDatabase;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The upgrade over V62 on a database with history: the rows get the owner, the project and the milestones that they had when they
@@ -56,7 +57,7 @@ class HistoryMilestonesMigrationTest {
     void aLedgerBeforeTheFile(Databases databases) {
         ClonedDatabase copy = databases.newDatabaseAt(BEFORE);
         owner = Databases.tablesOf(copy);
-        jdbc = JdbcClient.create(owner);
+        jdbc = TestSql.client(owner);
         String schema = jdbc.sql("SELECT current_schema()").query(String.class).single();
         migrator = SchemaFiles.migrator(owner, schema, SchemaProperties.DEFAULT_LOCATION, T0);
         for (String project : List.of("a", "b")) {

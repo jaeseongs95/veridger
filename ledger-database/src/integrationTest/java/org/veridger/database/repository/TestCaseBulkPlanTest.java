@@ -51,7 +51,7 @@ class TestCaseBulkPlanTest {
         String code = project.code().value();
         String msId = "ms-" + UUID.randomUUID().toString().substring(0, 8);
         TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
 
         ctx.txVoid(() -> {
             ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first");
@@ -86,7 +86,7 @@ class TestCaseBulkPlanTest {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Project project = new Seed(ctx).project();
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             ctx.txVoid(() -> {
                 List<TestCaseRepository.Case> last = List.of();
                 for (int write = 0; write < writes; write++) {
@@ -110,7 +110,7 @@ class TestCaseBulkPlanTest {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Seed seed = new Seed(ctx);
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             for (int other = 0; other < 3; other++) {
                 Project known = seed.project();
                 ctx.txVoid(() -> addLinked(ctx, known, 1, 2 * PlannerStatistics.LARGE_WRITE));
@@ -138,7 +138,7 @@ class TestCaseBulkPlanTest {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Seed seed = new Seed(ctx);
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             for (int other = 0; other < 3; other++) {
                 Project known = seed.project();
                 ctx.txVoid(() -> {
@@ -171,7 +171,7 @@ class TestCaseBulkPlanTest {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Seed seed = new Seed(ctx);
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             Project known = seed.project();
             ctx.txVoid(() -> addLinked(ctx, known, 1, 2 * PlannerStatistics.LARGE_WRITE));
             Project added = seed.project();

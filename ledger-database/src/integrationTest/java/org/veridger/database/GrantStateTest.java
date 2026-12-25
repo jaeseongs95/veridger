@@ -26,9 +26,9 @@ import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /** REPO-015, REPO-016 and REPO-020, and the projects that a live READ grant opens. */
 @VeridgerKind("INT")
@@ -209,7 +209,7 @@ class GrantStateTest {
         SessionGrant second = grant(project, me, Scope.ISSUE_CREATE, null);
         assertThat(ctx.tx(() -> grants.revoke(second.id(), NOW))).isTrue();
         grant(project, me, Scope.ISSUE_CREATE, null);
-        assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM session_grant WHERE project_id = :p AND "
+        assertThat(TestSql.client(ctx.pool()).sql("SELECT COUNT(*) FROM session_grant WHERE project_id = :p AND "
                 + "revoked_at IS NOT NULL").param("p", project.id().value()).query(Integer.class).single())
                 .isEqualTo(2);
         grant(project, me, Scope.TASK_CREATE, null);

@@ -178,7 +178,7 @@ class HistoryOwnerReadTest {
 
             HistoryEntry ambiguous = insert(own, HistoryEntity.SPEC_TASK, decoySpec + "|" + code + "-T", null, null, null);
             HistoryEntry unique = insert(own, HistoryEntity.SPEC_TASK, spec + "|" + code + "-U", null, null, null);
-            JdbcClient jdbc = own.bean(JdbcClient.class);
+            JdbcClient jdbc = own.jdbc();
             own.txVoid(() -> {
                 SchemaFiles.statements("__history_owner_key.sql", "owner_key IS NULL")
                         .forEach(statement -> jdbc.sql(statement).update());

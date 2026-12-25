@@ -620,9 +620,9 @@ class TestCaseV17Test {
         TestMilestonePin pin = s.bean(TestMilestonePin.class);
         s.ctx().jdbc().sql("DELETE FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?")
                 .param(s.projectId()).param(ms1Id).update();
-        pin.pin(s.projectId(), ms1Id);
+        s.ctx().txVoid(() -> pin.pin(s.projectId(), ms1Id));
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?").param(s.projectId()).param(ms1Id).query(Long.class).single()).isEqualTo(1);
-        assertThatThrownBy(() -> pin.pin(s.projectId(), "no-such-ms")).isInstanceOfSatisfying(LookupException.class,
+        assertThatThrownBy(() -> s.ctx().txVoid(() -> pin.pin(s.projectId(), "no-such-ms"))).isInstanceOfSatisfying(LookupException.class,
                 e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 

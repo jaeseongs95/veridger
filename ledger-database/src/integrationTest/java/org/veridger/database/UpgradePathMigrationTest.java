@@ -22,9 +22,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.schema.MigrationFile;
@@ -35,6 +35,7 @@ import org.veridger.database.schema.UpgradePath;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.SchemaFiles;
 import org.veridger.testplatform.database.ClonedDatabase;
+import org.veridger.testplatform.database.TestSql;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.InfrastructureCode;
@@ -85,18 +86,18 @@ class UpgradePathMigrationTest {
     }
 
     private static List<String> history(DataSource dataSource) {
-        return JdbcClient.create(dataSource).sql("SELECT version, attempt, outcome, digest FROM schema_history "
+        return TestSql.client(dataSource).sql("SELECT version, attempt, outcome, digest FROM schema_history "
                 + "ORDER BY version, attempt").query((rs, _) -> rs.getInt(1) + "/" + rs.getInt(2) + "/" + rs.getString(3)
                         + "/" + rs.getString(4)).list();
     }
 
     private static List<String> tables(DataSource dataSource, String schema) {
-        return JdbcClient.create(dataSource).sql("SELECT table_name FROM information_schema.tables WHERE table_schema = ? "
+        return TestSql.client(dataSource).sql("SELECT table_name FROM information_schema.tables WHERE table_schema = ? "
                 + "ORDER BY table_name").param(schema).query((rs, _) -> rs.getString(1)).list();
     }
 
     private static void project(DataSource dataSource) {
-        JdbcClient.create(dataSource).sql("INSERT INTO project (id, code, title, version, created_by) "
+        TestSql.client(dataSource).sql("INSERT INTO project (id, code, title, version, created_by) "
                 + "VALUES ('P1', 'LEDGER', 'Ledger', 1, 'user:owner')").update();
     }
 
@@ -119,7 +120,7 @@ class UpgradePathMigrationTest {
     }
 
     private static List<String> projects(DataSource dataSource) {
-        return JdbcClient.create(dataSource).sql("SELECT id || ':' || title FROM project ORDER BY id")
+        return TestSql.client(dataSource).sql("SELECT id || ':' || title FROM project ORDER BY id")
                 .query((rs, _) -> rs.getString(1)).list();
     }
 
@@ -139,7 +140,7 @@ class UpgradePathMigrationTest {
         Target schema = at(databases, 55);
         project(schema.dataSource());
         MigrationFile v56 = SHIPPED.get(55);
-        TestSchemaServices.history(schema.dataSource())
+        new SchemaHistoryRepository(TestSql.client(schema.dataSource()), schema.dataSource())
                 .append(new Row(56, 1, v56.fileName(), v56.digest(), T0, Outcome.FAILED));
         List<String> historyBefore = history(schema.dataSource());
 
@@ -182,7 +183,7 @@ class UpgradePathMigrationTest {
 
     /** A test case as V56 and the migrate of 17.0.2 store it: {@code priorId} is the id that it had before 17. */
     private static void testCase(DataSource dataSource, String id, int number, @Nullable String priorId, String title) {
-        JdbcClient.create(dataSource).sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, "
+        TestSql.client(dataSource).sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, "
                 + "test_ref_key, prior_id, state, version, created_by, created_at, updated_by, updated_at) VALUES (:id, 'P1', "
                 + "'UNIT', :no, :no, :title, 'a purpose', :id, :prior, 'ACTIVE', 0, 'claude:a', :at, 'claude:a', :at)")
                 .param("id", id).param("no", number).param("title", title).param("prior", priorId, Types.VARCHAR)
@@ -190,7 +191,7 @@ class UpgradePathMigrationTest {
     }
 
     private static List<String> testCases(DataSource dataSource) {
-        return JdbcClient.create(dataSource).sql("SELECT id || ':' || COALESCE(prior_id, '-') || ':' || title FROM test_case "
+        return TestSql.client(dataSource).sql("SELECT id || ':' || COALESCE(prior_id, '-') || ':' || title FROM test_case "
                 + "ORDER BY id").query((rs, _) -> rs.getString(1)).list();
     }
 
@@ -204,7 +205,7 @@ class UpgradePathMigrationTest {
         testCase(schema.dataSource(), "LEDGER-TC-000002", 2, "LEDGER-TC-000002", "not numbered");
         testCase(schema.dataSource(), "LEDGER-TC-000003", 3, "LEDGER-TC-000003", "not numbered");
         // the check as 17.0.2 made it with the table; migrate drops it before the first file of this release
-        JdbcClient.create(schema.dataSource()).sql("ALTER TABLE schema_history ADD CONSTRAINT ck_schema_history_outcome "
+        TestSql.client(schema.dataSource()).sql("ALTER TABLE schema_history ADD CONSTRAINT ck_schema_history_outcome "
                 + "CHECK (outcome IN ('SUCCEEDED', 'FAILED'))").update();
         List<String> constraintsBefore = constraints(schema);
         List<String> historyBefore = history(schema.dataSource());
@@ -222,7 +223,7 @@ class UpgradePathMigrationTest {
     }
 
     private static List<String> constraints(Target schema) {
-        return JdbcClient.create(schema.dataSource()).sql("SELECT table_name || ':' || constraint_name "
+        return TestSql.client(schema.dataSource()).sql("SELECT table_name || ':' || constraint_name "
                 + "FROM information_schema.table_constraints WHERE constraint_schema = ? AND constraint_name LIKE 'ck!_%' ESCAPE '!' "
                 + "ORDER BY table_name, constraint_name").param(schema.name()).query((rs, _) -> rs.getString(1)).list();
     }

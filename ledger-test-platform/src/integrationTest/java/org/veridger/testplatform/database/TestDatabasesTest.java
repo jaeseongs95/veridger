@@ -47,7 +47,7 @@ class TestDatabasesTest {
     }
 
     private static JdbcClient onBase() {
-        return JdbcClient.create(Objects.requireNonNull(base, "base"));
+        return TestSql.client(Objects.requireNonNull(base, "base"));
     }
 
     private static boolean exists(String database) {
@@ -62,7 +62,7 @@ class TestDatabasesTest {
                 .mapToInt(MigrationFile::version).max().orElseThrow();
 
         try (ClonedDatabase database = DATABASES.newDatabase()) {
-            JdbcClient owner = JdbcClient.create(new SchemaDataSource(database.owner(), Objects.requireNonNull(database.schema(), "schema")));
+            JdbcClient owner = TestSql.client(SchemaDataSource.of(database.owner(), Objects.requireNonNull(database.schema(), "schema")));
 
             assertThat(database.schema()).isEqualTo(TestDatabases.SCHEMA);
             assertThat(owner.sql("SELECT max(version) FROM schema_history WHERE outcome = 'SUCCEEDED'").query(Integer.class).single())
@@ -76,8 +76,8 @@ class TestDatabasesTest {
     @DisplayName("two databases are independent: a table and row written in one are absent in the other")
     void databasesAreIndependent() {
         try (ClonedDatabase first = DATABASES.newDatabase(); ClonedDatabase second = DATABASES.newDatabase()) {
-            JdbcClient one = JdbcClient.create(new SchemaDataSource(first.owner(), Objects.requireNonNull(first.schema(), "schema")));
-            JdbcClient two = JdbcClient.create(new SchemaDataSource(second.owner(), Objects.requireNonNull(second.schema(), "schema")));
+            JdbcClient one = TestSql.client(SchemaDataSource.of(first.owner(), Objects.requireNonNull(first.schema(), "schema")));
+            JdbcClient two = TestSql.client(SchemaDataSource.of(second.owner(), Objects.requireNonNull(second.schema(), "schema")));
             one.sql("CREATE TABLE probe_only_here (n integer)").update();
             one.sql("""
                     INSERT INTO project (id, code, title, next_issue_no, next_spec_no, next_task_no, version, created_by)
@@ -102,7 +102,7 @@ class TestDatabasesTest {
     void closeDropsTheDatabase() {
         ClonedDatabase database = DATABASES.newDatabase();
         String name = database.name();
-        JdbcClient.create(database.owner()).sql("SELECT 1").query(Integer.class).single();
+        TestSql.client(database.owner()).sql("SELECT 1").query(Integer.class).single();
         assertThat(exists(name)).isTrue();
         assertThat(DATABASES.openDatabases()).contains(name);
 
@@ -136,7 +136,7 @@ class TestDatabasesTest {
     void anEmptyDatabaseHasTheLocaleOfTheBase() {
         String locale = "SELECT pg_encoding_to_char(encoding) || '/' || datcollate || '/' || datctype FROM pg_database WHERE datname = ?";
         try (ClonedDatabase database = DATABASES.newEmptyDatabase()) {
-            JdbcClient owner = JdbcClient.create(database.owner());
+            JdbcClient owner = TestSql.client(database.owner());
 
             assertThat(database.schema()).isNull();
             assertThat(owner.sql("SELECT count(*) FROM information_schema.schemata WHERE schema_name = ?").param(TestDatabases.SCHEMA)
@@ -213,7 +213,7 @@ class TestDatabasesTest {
         int last = newest - 1;
 
         try (ClonedDatabase database = DATABASES.newDatabaseAt(last)) {
-            JdbcClient owner = JdbcClient.create(new SchemaDataSource(database.owner(), Objects.requireNonNull(database.schema(), "schema")));
+            JdbcClient owner = TestSql.client(SchemaDataSource.of(database.owner(), Objects.requireNonNull(database.schema(), "schema")));
 
             assertThat(owner.sql("SELECT version FROM schema_history WHERE outcome = 'SUCCEEDED' ORDER BY version").query(Integer.class)
                     .list()).containsExactlyElementsOf(IntStream.rangeClosed(1, last).boxed().toList());
@@ -246,7 +246,7 @@ class TestDatabasesTest {
     @DisplayName("a pool of its own runs its sessions in the zone asked for; a text that is no zone name is refused")
     void aPoolOfItsOwnRunsInItsZone() {
         try (ClonedDatabase database = DATABASES.newDatabase(); var seoul = database.newOwnerPool("Asia/Seoul")) {
-            assertThat(JdbcClient.create(seoul).sql("SELECT current_setting('TimeZone')").query(String.class).single())
+            assertThat(TestSql.client(seoul).sql("SELECT current_setting('TimeZone')").query(String.class).single())
                     .isEqualTo("Asia/Seoul");
             assertThat(seoul.getMaximumPoolSize()).isEqualTo(ClonedDatabase.EXTRA_POOL_SIZE);
             assertThatThrownBy(() -> database.newOwnerPool("UTC'; DROP")).isInstanceOf(IllegalArgumentException.class);

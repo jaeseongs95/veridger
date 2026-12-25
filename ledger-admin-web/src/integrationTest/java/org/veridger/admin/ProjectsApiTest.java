@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -26,6 +25,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The projects of the administration API: the addition of a project and the change of its attributes. What every route of the API
@@ -38,7 +38,7 @@ class ProjectsApiTest {
 
     private final MockMvc mvc;
 
-    private final JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private ResultActions send(HttpMethod method, String address, String body) throws Exception {
         return mvc.perform(authorized(method, address).contentType(MediaType.APPLICATION_JSON).content(body));

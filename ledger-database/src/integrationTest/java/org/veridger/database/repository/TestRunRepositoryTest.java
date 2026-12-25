@@ -19,7 +19,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository.CaseResult;
@@ -190,7 +189,7 @@ class TestRunRepositoryTest {
                 new Result(cases.get(0), 1, TestOutcome.FAIL, false, 2, 30L, "[2] broke"),
                 new Result(cases.get(1), 2, TestOutcome.PASS, true, 2, null, null),
                 new Result(cases.get(2), 1, TestOutcome.PASS, false, 1, 10L, null));
-        assertThat(ctx.bean(JdbcClient.class).sql("SELECT COUNT(*) FROM test_result_part WHERE run_id = :run AND case_id = :case")
+        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM test_result_part WHERE run_id = :run AND case_id = :case")
                 .param("run", run.id()).param("case", cases.get(1)).query(Long.class).single())
                 .as("a method that gave one result needs no part").isZero();
     }
@@ -256,7 +255,7 @@ class TestRunRepositoryTest {
 
         Future<Boolean> second = ctx.tx(() -> {
             assertThat(addShard(run, 1, new CaseResult(cases.getFirst(), linux))).isTrue();
-            return Parallel.startBehind(ctx.bean(JdbcClient.class),
+            return Parallel.startBehind(ctx.jdbc(),
                     () -> addShard(run, 2, new CaseResult(cases.getFirst(), windows)));
         });
 
@@ -313,7 +312,7 @@ class TestRunRepositoryTest {
 
     /** Every column of the state of a case in the milestone, in the order of the table; none when it has no state. */
     private List<Map<String, @Nullable Object>> stateOf(String caseId) {
-        return ctx.bean(JdbcClient.class).sql("SELECT outcome, flaky_flag, last_run_id, publish_seq, result_at, non_ci_outcome, "
+        return ctx.jdbc().sql("SELECT outcome, flaky_flag, last_run_id, publish_seq, result_at, non_ci_outcome, "
                 + "non_ci_flaky_flag, non_ci_run_id, non_ci_publish_seq, non_ci_result_at FROM test_case_state "
                 + "WHERE project_id = :project AND milestone_id = :milestone AND case_id = :case")
                 .param("project", project).param("milestone", milestone).param("case", caseId).query().listOfRows();
@@ -411,7 +410,7 @@ class TestRunRepositoryTest {
             + "version")
     void theSummaryOfAMilestoneIsPut() {
         ctx.txVoid(() -> {
-            ctx.bean(JdbcClient.class).sql("DELETE FROM test_ms_summary WHERE project_id = :project AND milestone_id = :milestone")
+            ctx.jdbc().sql("DELETE FROM test_ms_summary WHERE project_id = :project AND milestone_id = :milestone")
                     .param("project", project).param("milestone", later).update();
             runs.putSummary(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 7, 0));
         });
