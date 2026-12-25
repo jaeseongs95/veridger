@@ -3,7 +3,6 @@
 package org.veridger.admin.support;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -22,6 +21,8 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -133,21 +134,18 @@ public final class DevToolsBrowser implements AutoCloseable {
                 "--remote-debugging-port=0", "--user-data-dir=" + profile));
         command.addAll(switches);
         command.add("about:blank");
-        CompletableFuture<Void> process = CompletableFuture.runAsync(() -> {
-            try {
-                HeadlessBrowser.run(List.copyOf(command), work.resolve("browser.out"), work.resolve("browser.err"), profile, LIFETIME);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(e);
-            }
+        // A thread of its own waits for the end of the browser. A thread of the common pool would be taken from the HTTP client,
+        // which opens the channels on that pool: on a machine with four processors the pool has only three threads.
+        FutureTask<@Nullable Void> process = new FutureTask<>(() -> {
+            HeadlessBrowser.run(List.copyOf(command), work.resolve("browser.out"), work.resolve("browser.err"), profile, LIFETIME);
+            return null;
         });
-        List<String> active = activePort(profile.resolve("DevToolsActivePort"), process);
-        int port = Integer.parseInt(active.getFirst().strip());
+        Thread keeper = Thread.ofPlatform().daemon().name("browser-keeper").start(process);
         HttpClient http = HttpClient.newHttpClient();
         boolean handedOff = false;
         try {
+            List<String> active = activePort(profile.resolve("DevToolsActivePort"), process);
+            int port = Integer.parseInt(active.getFirst().strip());
             Channel channel = Channel.open(http, URI.create("ws://127.0.0.1:" + port + active.get(1).strip()),
                     (_, _) -> { });
             DevToolsBrowser first = new DevToolsBrowser(new Running(process, http, port, channel), pageSocket(http, port), null,
@@ -158,6 +156,9 @@ public final class DevToolsBrowser implements AutoCloseable {
         } finally {
             if (!handedOff) {
                 http.shutdownNow();
+                // The interrupted keeper stops the processes of the browser and removes the profile.
+                process.cancel(true);
+                keeper.join(CALL);
             }
         }
     }
@@ -210,7 +211,7 @@ public final class DevToolsBrowser implements AutoCloseable {
      * The port the browser listens on and the path of its own socket, from the file it writes into its profile once it listens.
      * The browser writes the file after it has started, so it is read again until it holds both or the browser has ended.
      */
-    private static List<String> activePort(Path file, CompletableFuture<Void> process) throws InterruptedException {
+    private static List<String> activePort(Path file, Future<@Nullable Void> process) throws InterruptedException, ExecutionException {
         AtomicReference<@Nullable List<String>> found = new AtomicReference<>();
         AtomicReference<@Nullable IOException> lastError = new AtomicReference<>();
         Waits.until(START, () -> {
@@ -234,7 +235,9 @@ public final class DevToolsBrowser implements AutoCloseable {
         if (lines != null) {
             return lines;
         }
-        process.join();
+        if (process.isDone()) {
+            process.get();
+        }
         throw new IllegalStateException("the browser wrote no DevTools port within " + START, lastError.get());
     }
 
@@ -435,23 +438,6 @@ public final class DevToolsBrowser implements AutoCloseable {
         settle();
     }
 
-    /** Writes a picture of the whole page (as high as its content, at least the window) as PNG. */
-    public void capture(Path file, int minimumHeight) throws IOException {
-        int height = Math.max(minimumHeight, contentHeight());
-        metrics(height);
-        settle();
-        height = Math.max(minimumHeight, contentHeight());
-        metrics(height);
-        settle();
-        ObjectNode clip = object().put("x", 0).put("y", 0).put("width", width).put("height", height).put("scale", 1);
-        ObjectNode parameters = object().put("format", "png").put("fromSurface", true).put("captureBeyondViewport", false);
-        parameters.set("clip", clip);
-        JsonNode picture = call("Page.captureScreenshot", parameters);
-        Files.createDirectories(file.toAbsolutePath().getParent());
-        Files.write(file, Base64.getDecoder().decode(picture.path("data").asString()));
-        metrics(minimumHeight);
-    }
-
     /** Writes a picture of the exact current fixed viewport (width x height) without stretching the height. */
     public void captureViewport(Path file) throws IOException {
         settle();
@@ -459,11 +445,6 @@ public final class DevToolsBrowser implements AutoCloseable {
         JsonNode picture = call("Page.captureScreenshot", parameters);
         Files.createDirectories(file.toAbsolutePath().getParent());
         Files.write(file, Base64.getDecoder().decode(picture.path("data").asString()));
-    }
-
-    private int contentHeight() {
-        return (int) Math.ceil(call("Page.getLayoutMetrics", JSON.createObjectNode()).path("cssContentSize")
-                .path("height").asDouble());
     }
 
     /** Waits for the fonts, any Tabulator grids, and two frames, so that the layout and the scripts of the page have run. */
@@ -637,7 +618,7 @@ public final class DevToolsBrowser implements AutoCloseable {
     }
 
     /** The browser of the pages: its process, the port it listens on and the channel to the browser itself. */
-    private record Running(CompletableFuture<Void> process, HttpClient http, int port, Channel channel) {
+    private record Running(Future<@Nullable Void> process, HttpClient http, int port, Channel channel) {
 
         private void end(Channel firstPage) throws InterruptedException, ExecutionException, TimeoutException {
             try {
