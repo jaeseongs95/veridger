@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.hook.resident.mcp.AgentPort;
@@ -48,6 +49,7 @@ class TrayNoticeTest {
         return StateFolder.locate(home.toString(), home.resolve("keys").toString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7913")
     @Test
     @DisplayName("the clients can find the program before it asks the desktop for the icon, and it ends although the desktop never answers")
     void nothingWaitsForTheDesktop(@TempDir Path home) throws Exception {
@@ -99,6 +101,7 @@ class TrayNoticeTest {
                 }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7914")
     @ParameterizedTest
     @MethodSource("brokenDesktops")
     @DisplayName("a desktop that fails does not end the program: the clients still find it, and it ends when it is asked to")
@@ -126,6 +129,7 @@ class TrayNoticeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7915")
     @Test
     @DisplayName("the icon says the name and the version of the program in Korean to a user of Korean and in English to every other user")
     void theTextFollowsTheLanguageOfTheUser() {

@@ -13,6 +13,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.files.FileKind;
@@ -41,6 +42,7 @@ class TrayIconProgramTest {
         return Files.readString(log);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1630")
     @Test
     @DisplayName("the built program shows its icon with its version where the desktop is one of Windows with a notification area, and does without it elsewhere")
     void theProgramShowsItsIcon(HookJar jar) throws Exception {
@@ -55,6 +57,7 @@ class TrayIconProgramTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1631")
     @Test
     @DisplayName("with a Java that has no screen the program has no icon and signs the calls of the hosts as before")
     void theHookAnswersWithoutAScreen(TestWorkspace workspace) throws Exception {

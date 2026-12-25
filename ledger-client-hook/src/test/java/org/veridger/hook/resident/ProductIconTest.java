@@ -8,12 +8,14 @@ import java.awt.image.BufferedImage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The drawing of {@link ProductIcon}. */
 @VeridgerKind("UNIT")
 class ProductIconTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7916")
     @ParameterizedTest
     @ValueSource(ints = {16, 20, 24, 28, 32, 40, 48, 64})
     @DisplayName("the icon has a drawing of its own for each scale of the screen: the white book on the blue tile, with free corners")
