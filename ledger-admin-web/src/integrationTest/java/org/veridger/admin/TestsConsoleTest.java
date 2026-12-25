@@ -550,7 +550,7 @@ class TestsConsoleTest {
                         + "<a class=\"code\" href=\"/tests/" + Pattern.quote(canonicalId) + "\">"
                         + Pattern.quote(canonicalId) + "</a>\\s*<span class=\"code muted\">#\\d+</span>");
 
-        // 3. Edit 409 optimistic-lock conflict reopens modal with preserved inputs AND refreshed expectedVersion
+        // 3. Edit 409 optimistic-lock conflict reopens modal with preserved inputs AND the expectedVersion that it sent
         String editCsrf = owner.csrfOf(caseLocation);
         owner.perform(owner.form(caseLocation + "/edit", Form.of(
                 "projectId", project.project(),
@@ -560,20 +560,25 @@ class TestsConsoleTest {
                 "state", "ACTIVE",
                 "operationKey", UUID.randomUUID().toString()), editCsrf))
                 .andExpect(status().is3xxRedirection());
-        String conflictHtml = owner.perform(owner.form(caseLocation + "/edit", Form.of(
+        MultiValueMap<String, String> staleEdit = Form.of(
                 "projectId", project.project(),
                 "expectedVersion", "0",
                 "title", "Stale edit preserving user text",
                 "purpose", "Preserved purpose text",
                 "state", "ACTIVE",
-                "operationKey", UUID.randomUUID().toString()), editCsrf))
+                "operationKey", UUID.randomUUID().toString());
+        String conflictHtml = owner.perform(owner.form(caseLocation + "/edit", staleEdit, editCsrf))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(conflictHtml).contains("data-open-on-load=\"true\"")
                 .contains("Stale edit preserving user text")
-                .contains("name=\"expectedVersion\" value=\"1\"")
+                .contains("name=\"expectedVersion\" value=\"0\"").doesNotContain("name=\"expectedVersion\" value=\"1\"")
                 .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(caseLocation)
                         + "\" data-spa-bypass=\"true\">Load latest</a>");
-        // Retrying with the refreshed version succeeds
+        // The form that came back, sent once more, does not undo the first edit either
+        owner.perform(owner.form(caseLocation + "/edit", staleEdit, editCsrf)).andExpect(status().isConflict());
+        assertThat(jdbc.sql("SELECT title FROM test_case WHERE id = :id").param("id", canonicalId).query(String.class).single())
+                .isEqualTo("First edit bumps version to 1");
+        // The page that was loaded anew shows the first edit and sends its version: the same text can be saved now
         owner.perform(owner.form(caseLocation + "/edit", Form.of(
                 "projectId", project.project(),
                 "expectedVersion", "1",
