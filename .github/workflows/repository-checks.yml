@@ -129,7 +129,7 @@ jobs:
           - group: core-server
             modules: "ledger-application ledger-mcp-server"
           - group: cli
-            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli ledger-client-hook"
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli ledger-client-resident"
           - group: web
             modules: "ledger-admin-web"
           - group: system
@@ -324,7 +324,7 @@ jobs:
             modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
             tasks: ":ledger-client-commands:processTest :ledger-server-tool:processTest :ledger-cli:processTest"
           - group: hook
-            modules: "ledger-client-hook"
+            modules: "ledger-client-resident"
           - group: web
             modules: "ledger-admin-web"
           - group: system

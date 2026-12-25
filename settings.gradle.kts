@@ -30,5 +30,5 @@ dependencyResolutionManagement {
 // ledger-test-platform contains only test code: the support that the tests of every module share (the test database first).
 include("ledger-domain", "ledger-attestation", "ledger-files", "ledger-release", "ledger-web", "ledger-test-format", "ledger-database",
     "ledger-application", "ledger-mcp-server", "ledger-admin-web", "ledger-command-line", "ledger-client-commands",
-    "ledger-server-tool", "ledger-cli", "ledger-seed", "ledger-hook-client", "ledger-client-hook",
+    "ledger-server-tool", "ledger-cli", "ledger-seed", "ledger-hook-client", "ledger-client-resident",
     "ledger-test-adapter", "ledger-system-test", "ledger-arch-checks", "ledger-test-platform")

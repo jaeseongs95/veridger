@@ -18,7 +18,7 @@ evaluationDependsOn(":ledger-admin-web")
 
 // The built client hook (the light client ledger-client-hook.jar with the resident program next to it); the same arrangement as
 // in ledger-mcp-server (the stageHookRuntime task of the hook module).
-evaluationDependsOn(":ledger-client-hook")
+evaluationDependsOn(":ledger-client-resident")
 
 // The test adapter that a user of the product puts on the class path of their JUnit tests: a test runs such tests with its jar.
 evaluationDependsOn(":ledger-test-adapter")
@@ -37,7 +37,7 @@ dependencies {
     systemTestImplementation("tools.jackson.core:jackson-databind")
 }
 
-val hookRuntime = project(":ledger-client-hook").tasks.named<Copy>("stageHookRuntime")
+val hookRuntime = project(":ledger-client-resident").tasks.named<Copy>("stageHookRuntime")
 val cliJar = project(":ledger-cli").tasks.named<Jar>("bootJar")
 val serverToolJar = project(":ledger-server-tool").tasks.named<Jar>("bootJar")
 val mcpJar = project(":ledger-mcp-server").tasks.named<Jar>("bootJar")
@@ -66,7 +66,7 @@ tasks.named<Test>("systemTest") {
     val mcpJarFile = mcpJar.flatMap { it.archiveFile }
     val adminJarFile = adminJar.flatMap { it.archiveFile }
     val adapterJarFile = adapterJar.flatMap { it.archiveFile }
-    val hookJarFile = project(":ledger-client-hook").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
+    val hookJarFile = project(":ledger-client-resident").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf(
             "-Dledger.cli.jar=${cliJarFile.get().asFile.absolutePath}",

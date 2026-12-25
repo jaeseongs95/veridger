@@ -32,7 +32,7 @@ COPY ledger-client-commands ./ledger-client-commands
 COPY ledger-server-tool ./ledger-server-tool
 COPY ledger-seed ./ledger-seed
 COPY ledger-hook-client ./ledger-hook-client
-COPY ledger-client-hook ./ledger-client-hook
+COPY ledger-client-resident ./ledger-client-resident
 COPY ledger-test-adapter ./ledger-test-adapter
 COPY ledger-system-test ./ledger-system-test
 COPY ledger-arch-checks ./ledger-arch-checks

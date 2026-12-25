@@ -24,7 +24,7 @@ Codex는 하위 에이전트의 훅에 부모 세션의 `session_id`를 제공�
 
 ## 설치
 
-jar는 저장소에 커밋하지 않습니다. `./gradlew :ledger-client-hook:assemble`을 실행하면 `ledger-client-hook/build/client-plugins/codex/`에 플러그인 디렉터리가 만들어지며, 가벼운 클라이언트는 `lib/ledger-client-hook.jar`에, 상주 프로그램은 `lib/ledger-hook-resident.jar`에 들어 있으며 두 jar는 나란히 있어야 합니다. 이 디렉터리를 Codex의 플러그인 위치에 복사합니다. Codex가 플러그인을 불러온 뒤에는 `/hooks`에서 훅의 정확한 정의를 검토하고 신뢰합니다.
+jar는 저장소에 커밋하지 않습니다. `./gradlew :ledger-client-resident:assemble`을 실행하면 `ledger-client-resident/build/client-plugins/codex/`에 플러그인 디렉터리가 만들어지며, 가벼운 클라이언트는 `lib/ledger-client-hook.jar`에, 상주 프로그램은 `lib/ledger-hook-resident.jar`에 들어 있으며 두 jar는 나란히 있어야 합니다. 이 디렉터리를 Codex의 플러그인 위치에 복사합니다. Codex가 플러그인을 불러온 뒤에는 `/hooks`에서 훅의 정확한 정의를 검토하고 신뢰합니다.
 
 프로젝트 훅으로 쓰려면 같은 항목을 `<repo>/.codex/hooks.json`에 병합하고 jar의 경로를 절대 경로로 바꿉니다. 기존 훅을 덮어쓰거나 훅을 두 번 설치하지 않습니다.
 

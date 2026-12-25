@@ -102,7 +102,7 @@ jobs:
              ledger-mcp-server/build/libs/ledger-mcp-server.jar \
              ledger-admin-web/build/libs/ledger-admin-web.jar \
              ledger-hook-client/build/client-jar/ledger-client-hook.jar \
-             ledger-client-hook/build/libs/ledger-hook-resident.jar \
+             ledger-client-resident/build/libs/ledger-hook-resident.jar \
              deploy/install.sh deploy/install.cmd deploy/install-hook.sh deploy/install-hook.cmd \
              deploy/veridger-updater.sh deploy/veridger-updater.cmd \
              "$dist/"

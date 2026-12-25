@@ -16,7 +16,7 @@
 
 ## 설치
 
-jar는 저장소에 커밋하지 않습니다. `./gradlew :ledger-client-hook:assemble`을 실행하면 `ledger-client-hook/build/client-plugins/claude/`에 플러그인 디렉터리가 만들어지며, 가벼운 클라이언트는 `lib/ledger-client-hook.jar`에, 상주 프로그램은 `lib/ledger-hook-resident.jar`에 들어 있으며 두 jar는 나란히 있어야 합니다. 이 디렉터리를 Claude Code의 플러그인 위치에 복사합니다.
+jar는 저장소에 커밋하지 않습니다. `./gradlew :ledger-client-resident:assemble`을 실행하면 `ledger-client-resident/build/client-plugins/claude/`에 플러그인 디렉터리가 만들어지며, 가벼운 클라이언트는 `lib/ledger-client-hook.jar`에, 상주 프로그램은 `lib/ledger-hook-resident.jar`에 들어 있으며 두 jar는 나란히 있어야 합니다. 이 디렉터리를 Claude Code의 플러그인 위치에 복사합니다.
 
 ## 호스트 키와 세션 접근
 

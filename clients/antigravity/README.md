@@ -34,7 +34,7 @@ The hook command looks up `java` on the `PATH`, so the host that runs Antigravit
 
 ## Installation
 
-The jar is not committed to the repository. `./gradlew :ledger-client-hook:assemble` creates `ledger-client-hook/build/client-plugins/antigravity/`, a plugin directory that holds the light client as `lib/ledger-client-hook.jar` and the resident program as `lib/ledger-hook-resident.jar`; both jars must stay next to each other. Copy this directory to the plugin location of Antigravity.
+The jar is not committed to the repository. `./gradlew :ledger-client-resident:assemble` creates `ledger-client-resident/build/client-plugins/antigravity/`, a plugin directory that holds the light client as `lib/ledger-client-hook.jar` and the resident program as `lib/ledger-hook-resident.jar`; both jars must stay next to each other. Copy this directory to the plugin location of Antigravity.
 
 To use the hook as a project hook, merge it into the named hook group of `<workspace>/.agents/hooks.json` and replace the path of the jar with its absolute path. The global file is `~/.gemini/config/hooks.json`. Do not overwrite an existing configuration and do not install the hook twice.
 

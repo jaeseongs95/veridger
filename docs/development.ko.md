@@ -30,7 +30,7 @@ pytest 어댑터 시험에는 `.github/scripts/pytest-requirements.txt`의 도�
 | 묶음 | 시험이 쓸 수 있는 것 | 실행 방식 |
 |---|---|---|
 | `test` | 시험의 JVM과 임시 디렉터리 아래의 파일 | 한 JVM에서 시험 클래스를 동시에 실행합니다. JVM 전체 상태(시스템 속성, 기본 로캘, 루트 로거)를 바꾸는 시험은 `@Isolated`로 표시해 혼자 실행합니다 |
-| `integrationTest` | 시험 데이터베이스, Spring 컨텍스트, 루프백 HTTP | 시험 JVM 여러 개가 동시에 돌며, 시험 클래스나 Spring 컨텍스트마다 자기 데이터베이스를 씁니다. `ledger-mcp-server`와 `ledger-client-hook`은 그 대신 한 JVM에서 시험 클래스를 동시에 실행합니다 |
+| `integrationTest` | 시험 데이터베이스, Spring 컨텍스트, 루프백 HTTP | 시험 JVM 여러 개가 동시에 돌며, 시험 클래스나 Spring 컨텍스트마다 자기 데이터베이스를 씁니다. `ledger-mcp-server`와 `ledger-client-resident`은 그 대신 한 JVM에서 시험 클래스를 동시에 실행합니다 |
 | `processTest` | 자식 프로세스: Java 프로그램, 셸, 헤드리스 브라우저 | 시험이 자기가 띄운 프로세스를 기다리므로, 대부분의 모듈은 한 JVM에서 시험 클래스를 동시에 실행합니다. 제품의 실제 시간 제한을 그대로 지키게 하는 시험에는 `timed` 태그가 있습니다. 클라이언트 훅의 모듈에서 이 시험은 별도 태스크 `timedProcessTest`이며, 이번 실행의 다른 시험 태스크가 모두 끝난 뒤에 혼자 돕니다 |
 | `repositoryScanTest` | 텍스트로 읽는 저장소 파일(소스, 빌드 파일, 문서) | 읽는 파일이 바뀔 때만 다시 실행합니다 |
 | `systemTest` | 시험 데이터베이스 위에 설치해 프로세스로 띄운 제품의 패키지 jar(`ledger-system-test`), Spring 컨텍스트로 띄운 서버와 프로세스로 띄운 빌드된 클라이언트 훅(`ledger-mcp-server`) | `ledger-system-test`는 한 JVM에서 시험 클래스를 동시에 실행합니다. 시험 클래스는 설치본 하나를 같이 쓰고, `PackagedProductSystemTest`만 자기 설치본을 설치하고 다시 띄우고 멈춥니다. 띄우는 프로그램이 모두 합쳐 메모리를 몇 GB 쓰므로 이번 실행의 다른 시험 태스크가 끝난 뒤에 돕니다. `ledger-mcp-server`는 시험 JVM 하나를 씁니다 |
@@ -166,13 +166,13 @@ IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없
 ## 구성
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-release`, `ledger-web`, `ledger-test-format`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-command-line`, `ledger-client-commands`, `ledger-server-tool`, `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-test-adapter`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다. `ledger-test-platform`은 시험 코드 전용으로, 모든 모듈의 시험이 함께 쓰는 지원 코드를 담습니다. 기본 부분은 제품 모듈에 의존하지 않으며 공유 아키텍처·소스 규칙과, 다시 쓴 시험을 장부 시험 사례에 계속 연결하는 `ledger-test-adapter`의 `@VeridgerCase` 표지를 제공합니다. 기능 `database`는 템플릿 시험 데이터베이스와 그 복제본을 담으며 통합 시험만 사용합니다. 어떤 main 코드도 이 모듈에 의존하지 않습니다.
+  `ledger-command-line`, `ledger-client-commands`, `ledger-server-tool`, `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-resident`, `ledger-test-adapter`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다. `ledger-test-platform`은 시험 코드 전용으로, 모든 모듈의 시험이 함께 쓰는 지원 코드를 담습니다. 기본 부분은 제품 모듈에 의존하지 않으며 공유 아키텍처·소스 규칙과, 다시 쓴 시험을 장부 시험 사례에 계속 연결하는 `ledger-test-adapter`의 `@VeridgerCase` 표지를 제공합니다. 기능 `database`는 템플릿 시험 데이터베이스와 그 복제본을 담으며 통합 시험만 사용합니다. 어떤 main 코드도 이 모듈에 의존하지 않습니다.
 - `adapters/`: Gradle(`adapters/gradle`), Maven(`adapters/maven`), Jest·Vitest(`adapters/js`), pytest(`adapters/pytest`)용 파일 전용 테스트 클라이언트 어댑터 래퍼와 플러그인입니다.
 - `clients/claude`, `clients/codex`, `clients/antigravity`: 클라이언트별 플러그인의 매니페스트와 README이며, 빌드가 훅의 두 jar와 함께
-  `ledger-client-hook/build/client-plugins`에 모읍니다.
+  `ledger-client-resident/build/client-plugins`에 모읍니다.
 - `docs/`: 가이드, 릴리스 노트 형식, 릴리스 노트.
 - `dev/test-db/`: 모듈 시험의 Docker 시험 데이터베이스(`compose.yaml`, init 스크립트, 공개한 시험용 비밀번호).
-- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드. `build-logic/`: id로 적용하는 convention plugin. `veridger.java-module`은 모든 모듈이, `veridger.database-tests`와 `veridger.mutation-tests`는 필요한 모듈이, `veridger.timed-process-tests`는 프로세스 시험이 프로그램을 실제 시간 제한으로 시험하는 모듈(`ledger-client-hook`, `ledger-hook-client`)이, `veridger.root-checks`는 루트 프로젝트가 적용합니다. `veridger.java-module`은 모든 모듈에 `test`(소형 시험) 외에 `integrationTest`(시험 DB, Spring 컨텍스트), `processTest`(자식 프로세스), `repositoryScanTest`(저장소 파일을 텍스트로 읽는 시험), `systemTest`(패키지된 제품) 시험 묶음을 주며, 각각 `src/<suite>/java`에 두고 `check`가 실행합니다. 그 폴더가 없는 묶음에는 시험이 없고, 시스템 시험은 `ledger-system-test`에만 있습니다([시험 묶음](#시험-묶음) 참고).
+- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드. `build-logic/`: id로 적용하는 convention plugin. `veridger.java-module`은 모든 모듈이, `veridger.database-tests`와 `veridger.mutation-tests`는 필요한 모듈이, `veridger.timed-process-tests`는 프로세스 시험이 프로그램을 실제 시간 제한으로 시험하는 모듈(`ledger-client-resident`, `ledger-hook-client`)이, `veridger.root-checks`는 루트 프로젝트가 적용합니다. `veridger.java-module`은 모든 모듈에 `test`(소형 시험) 외에 `integrationTest`(시험 DB, Spring 컨텍스트), `processTest`(자식 프로세스), `repositoryScanTest`(저장소 파일을 텍스트로 읽는 시험), `systemTest`(패키지된 제품) 시험 묶음을 주며, 각각 `src/<suite>/java`에 두고 `check`가 실행합니다. 그 폴더가 없는 묶음에는 시험이 없고, 시스템 시험은 `ledger-system-test`에만 있습니다([시험 묶음](#시험-묶음) 참고).
 - `deploy/`: 설치기(`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`)와 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)입니다.
 - 1.x 구현(DBHub, Node, PostgreSQL 함수)은 2.x 이상의 일부가 아니며 더 이상 저장소에 없습니다. 소스는 태그 `v1.1.0`에서 볼 수 있습니다.
 

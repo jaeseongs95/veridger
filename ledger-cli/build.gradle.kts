@@ -63,7 +63,7 @@ dependencies {
     add(bootLoader.name, "org.springframework.boot:spring-boot-loader:${libs.versions.springBoot.get()}")
     add(start.implementationConfigurationName, project(":ledger-hook-client"))
     add(hookClientJar.name, project(mapOf("path" to ":ledger-hook-client", "configuration" to "hookClientJar")))
-    add(residentJar.name, project(mapOf("path" to ":ledger-client-hook", "configuration" to "residentJar")))
+    add(residentJar.name, project(mapOf("path" to ":ledger-client-resident", "configuration" to "residentJar")))
 }
 
 tasks.bootJar {
@@ -126,13 +126,13 @@ for ((suite, files) in repositoryFiles) {
     }
 }
 // The process tests run the built jar, and beside it the two jars of the hook, whose resident program it carries.
-evaluationDependsOn(":ledger-client-hook")
-val hookRuntime = project(":ledger-client-hook").tasks.named<Copy>("stageHookRuntime")
+evaluationDependsOn(":ledger-client-resident")
+val hookRuntime = project(":ledger-client-resident").tasks.named<Copy>("stageHookRuntime")
 tasks.named<Test>("processTest") {
     inputs.file(programJarFile).withPropertyName("programJar")
     inputs.files(hookRuntime).withPropertyName("hookRuntime")
     val jar = programJarFile
-    val hookJar = project(":ledger-client-hook").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
+    val hookJar = project(":ledger-client-resident").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-Dledger.test.cli-jar=${jar.get().asFile.absolutePath}", "-Dledger.test.hook-jar=${hookJar.get().asFile.absolutePath}")
     })

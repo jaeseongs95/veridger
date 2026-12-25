@@ -46,7 +46,7 @@ class InstallHookMatchersTest {
     /** Extracts a concatenated Java string constant from {@code HookConfigMerger.java}. */
     private static String javaConstant(String name) {
         String source = Repository.read(
-                "ledger-client-hook/src/main/java/org/veridger/hook/install/HookConfigMerger.java");
+                "ledger-client-resident/src/main/java/org/veridger/hook/install/HookConfigMerger.java");
         Matcher decl = Pattern.compile(
                 "(?s)public static final String " + Pattern.quote(name) + "\\s*=\\s*(.*?);")
                 .matcher(source);

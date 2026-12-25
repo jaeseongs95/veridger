@@ -34,7 +34,7 @@ Antigravity 2.42.0에는 이 필드가 있지만 Antigravity의 훅 문서에는
 
 ## 설치
 
-jar는 저장소에 커밋하지 않습니다. `./gradlew :ledger-client-hook:assemble`을 실행하면 `ledger-client-hook/build/client-plugins/antigravity/`에 플러그인 디렉터리가 만들어지며, 가벼운 클라이언트는 `lib/ledger-client-hook.jar`에, 상주 프로그램은 `lib/ledger-hook-resident.jar`에 들어 있으며 두 jar는 나란히 있어야 합니다. 이 디렉터리를 Antigravity의 플러그인 위치에 복사합니다.
+jar는 저장소에 커밋하지 않습니다. `./gradlew :ledger-client-resident:assemble`을 실행하면 `ledger-client-resident/build/client-plugins/antigravity/`에 플러그인 디렉터리가 만들어지며, 가벼운 클라이언트는 `lib/ledger-client-hook.jar`에, 상주 프로그램은 `lib/ledger-hook-resident.jar`에 들어 있으며 두 jar는 나란히 있어야 합니다. 이 디렉터리를 Antigravity의 플러그인 위치에 복사합니다.
 
 프로젝트 훅으로 쓰려면 `<workspace>/.agents/hooks.json`의 이름 붙은 훅 그룹에 병합하고 jar의 경로를 절대 경로로 바꿉니다. 전역 파일은 `~/.gemini/config/hooks.json`입니다. 기존 설정을 덮어쓰거나 훅을 두 번 설치하지 않습니다.
 

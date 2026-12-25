@@ -19,7 +19,7 @@ dependencies {
     testImplementation(project(":ledger-cli"))
     testImplementation(project(":ledger-seed"))
     testImplementation(project(":ledger-hook-client"))
-    testImplementation(project(":ledger-client-hook"))
+    testImplementation(project(":ledger-client-resident"))
     testImplementation(project(":ledger-test-adapter"))
 
     // The shared architecture and source rules (package org.veridger.testing) of the test platform.
