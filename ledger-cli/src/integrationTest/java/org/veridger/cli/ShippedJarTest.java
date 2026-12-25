@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.jar.JarEntry;
@@ -40,17 +39,15 @@ class ShippedJarTest {
     @Test
     @DisplayName("CLI-002 the application is web-less: no web application type, no server port, the shipped jar packs no servlet, Tomcat or reactive classes, context closed on exit; a start with a refused line prints the usage of its command")
     void cli002_applicationIsWebLess(Program program, CapturedOutput captured) throws IOException {
-        for (CliCommand command : List.of(CliCommand.MCP_CHECK, CliCommand.SECRET_SET)) {
-            Outcome result = program.run(tmp.resolve("secrets"), new RecordingOutput(), command.cliName(), "one", "too-many");
+        Outcome result = program.run(tmp.resolve("secrets"), new RecordingOutput(), CliCommand.SECRET_SET.cliName(), "one", "too-many");
 
-            assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-            assertThat(captured.getAll()).contains(Bundles.ENGLISH.load().getProperty(command.usageKey()));
-            var context = Objects.requireNonNull(result.context());
-            assertThat(context.getEnvironment().getProperty("spring.main.web-application-type")).isEqualTo("none");
-            assertThat(context.getEnvironment().getProperty("local.server.port")).isNull();
-            assertThat(context.getClass().getName()).doesNotContain("Web");
-            assertThat(context.isActive()).isFalse();
-        }
+        assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(captured.getAll()).contains(Bundles.ENGLISH.load().getProperty(CliCommand.SECRET_SET.usageKey()));
+        var context = Objects.requireNonNull(result.context());
+        assertThat(context.getEnvironment().getProperty("spring.main.web-application-type")).isEqualTo("none");
+        assertThat(context.getEnvironment().getProperty("local.server.port")).isNull();
+        assertThat(context.getClass().getName()).doesNotContain("Web");
+        assertThat(context.isActive()).isFalse();
         // The jar, not the class path of this test JVM: the integration tests add Tomcat for the test MCP server of mcp-check.
         assertThat(classesOfTheShippedJar())
                 .contains("BOOT-INF/classes/org/veridger/cli/LedgerCliApplication.class",

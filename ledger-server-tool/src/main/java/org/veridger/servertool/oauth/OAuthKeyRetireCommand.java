@@ -14,6 +14,7 @@ import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.servertool.ServerCommand;
 import org.veridger.servertool.database.CliLedger;
 import org.veridger.servertool.database.DatabaseBeans;
@@ -36,7 +37,7 @@ public class OAuthKeyRetireCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         String keyId = CliOptions.onlyOperand(operands);
         CliLedger target = DatabaseBeans.require(ledger);
         Retired retired = target.call(() -> target.oauthKeys().retire(keyId, target.actor()));

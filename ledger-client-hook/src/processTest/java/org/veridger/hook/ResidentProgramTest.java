@@ -6,12 +6,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.List;
@@ -217,6 +217,14 @@ class ResidentProgramTest {
 
     // ---- another build is replaced ----
 
+    /** Makes the jar another file that runs as before: a comment of one byte, whose length stands before it at the end of the jar. */
+    private static void withAComment(Path jar) throws IOException {
+        try (RandomAccessFile file = new RandomAccessFile(jar.toFile(), "rw")) {
+            file.seek(file.length() - 2);
+            file.write(new byte[] {1, 0, '!'});
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1385")
     @Test
     @DisplayName("a client whose resident program file is another build (a plugin that was updated) replaces the running program (the word start, the start path of a call): the old one ends, a new one answers, only one runs, and the copy of the old build is removed; it does not hold the jars of the plugin folder: both can be overwritten and deleted, with the folder, while it runs (an update or an uninstall is never blocked)")
@@ -228,7 +236,7 @@ class ResidentProgramTest {
         ResidentAddress old = theResident(jar);
 
         Path program = lib.resolve("ledger-hook-resident.jar");
-        Files.setLastModifiedTime(program, FileTime.fromMillis(Files.getLastModifiedTime(program).toMillis() + 3_600_000L));
+        withAComment(program);
         jar.prepareResident();
         answered(jar);
 

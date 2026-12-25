@@ -16,6 +16,7 @@ import org.veridger.application.write.TestCaseMigration.RenumberRequest;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.NewTarget;
 import org.veridger.commandline.UsageException;
@@ -56,30 +57,30 @@ public class TestsMigrateCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         MigrationStep step = MigrationStep.of(operands, arguments);
         List<String> rest = operands.subList(1, operands.size());
         switch (step) {
-            case EXPORT -> export(rest, arguments);
-            case RENUMBER -> renumber(CliOptions.onlyOperand(rest), arguments);
+            case EXPORT -> export(rest, arguments, call);
+            case RENUMBER -> renumber(CliOptions.onlyOperand(rest), arguments, call);
             // the client side has these
             case PLAN, APPLY -> throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
     }
 
-    private void export(List<String> operands, ApplicationArguments arguments) {
+    private void export(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         String projectId = CliOptions.required(arguments, MigrationStep.PROJECT);
-        Path target = NewTarget.checked(CliOptions.required(arguments, MigrationStep.OUT));
+        Path target = NewTarget.checked(call, CliOptions.required(arguments, MigrationStep.OUT));
         CliLedger database = DatabaseBeans.require(ledger);
         writeCases(target, projectId, () -> database.call(() -> database.testCaseMigration().migrationCases(projectId)));
     }
 
-    private void renumber(String raw, ApplicationArguments arguments) {
-        Path target = NewTarget.checked(CliOptions.required(arguments, MigrationStep.OUT));
-        Renumber request = files.read(raw, Renumber.class);
+    private void renumber(String raw, ApplicationArguments arguments, CommandCall call) {
+        Path target = NewTarget.checked(call, CliOptions.required(arguments, MigrationStep.OUT));
+        Renumber request = files.read(call, raw, Renumber.class);
         List<RenumberRequest> requests = request.cases().stream()
                 .map(wanted -> new RenumberRequest(wanted.caseId(), wanted.kind())).toList();
         CliLedger database = DatabaseBeans.require(ledger);

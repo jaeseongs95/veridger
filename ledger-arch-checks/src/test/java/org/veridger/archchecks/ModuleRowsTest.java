@@ -4,6 +4,7 @@ package org.veridger.archchecks;
 
 import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -264,13 +265,15 @@ class ModuleRowsTest {
         noClasses().that().resideInAPackage("org.veridger.hook..").should().dependOnClassesThat().resideInAnyPackage(
                 "org.veridger.domain..", "org.veridger.application..", "org.veridger.database..", "org.veridger.mcp..",
                 "org.veridger.admin..",
-                "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.servertool..", "org.veridger.seed..",
+                "org.veridger.cli..", "org.veridger.servertool..", "org.veridger.seed..",
                 "java.sql..", "javax.sql..").check(ALL_MAIN);
-        // of the module of the client commands only the transfers of the file tools, which know no command line
-        noClasses().that().resideInAPackage("org.veridger.hook..").and().resideOutsideOfPackage("org.veridger.hook.resident.mcp..")
-                .should().dependOnClassesThat().resideInAPackage("org.veridger.client..").check(ALL_MAIN);
-        noClasses().that().resideInAPackage("org.veridger.hook..").should().dependOnClassesThat(
-                resideInAPackage("org.veridger.client..").and(not(resideInAPackage("org.veridger.client.attachment"))))
+        // the commands of ledger-cli are in one package of it; the file tools use their transfers, which know no command line
+        noClasses().that().resideInAPackage("org.veridger.hook..").and()
+                .resideOutsideOfPackages("org.veridger.hook.resident.command..", "org.veridger.hook.resident.mcp..")
+                .should().dependOnClassesThat().resideInAnyPackage("org.veridger.client..", "org.veridger.commandline..").check(ALL_MAIN);
+        noClasses().that().resideInAPackage("org.veridger.hook.resident.mcp..").should().dependOnClassesThat(
+                resideInAnyPackage("org.veridger.client..", "org.veridger.commandline..")
+                        .and(not(resideInAPackage("org.veridger.client.attachment"))))
                 .check(ALL_MAIN);
         assertThat(Stream.of(Client.values()).map(Client::argument).toList())
                 .containsExactly("claude", "codex", "antigravity");

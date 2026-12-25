@@ -7,6 +7,8 @@ import java.util.List;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolver;
+import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.client.ClientProgram;
 import org.veridger.client.support.CliExtension;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.StandaloneCommand;
@@ -14,14 +16,15 @@ import org.veridger.commandline.StreamCliOutput;
 import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.ProgramStart;
+import org.veridger.hookclient.CommandClient;
 
 /**
- * JUnit extension that hands a test the whole program: a {@link Program}, which starts the application of the side that has the
- * command, or an {@link OpenProgram}, which has one application of each side open for the test JVM.
+ * JUnit extension that hands a test the whole program: a {@link Program}, which runs a line where the program has it run, or an
+ * {@link OpenProgram}, which has the commands of each side open for the test JVM.
  */
 final class ProgramExtension implements ParameterResolver {
 
-    /** Runs each line as {@code main} does, in an application of its own. */
+    /** Runs each line as {@code ledger-cli.jar} has it run, in an application of its own, with the report of a failure on the console. */
     static final class Program {
 
         Outcome run(Path secretsDirectory, CliOutput output, String... args) {
@@ -30,20 +33,29 @@ final class ProgramExtension implements ParameterResolver {
 
         /** @param standardInput what a pipe would give the program */
         Outcome run(Path secretsDirectory, String standardInput, CliOutput output, String... args) {
-            return Side.of(args).map(side -> switch (side) {
-                case CLIENT -> new CliExtension.Cli().withStandardInput(standardInput).run(secretsDirectory, output, args);
-                case SERVER -> new org.veridger.servertool.support.CliExtension.Cli().withStandardInput(standardInput)
-                        .run(secretsDirectory, null, output, args);
-            }).orElseGet(() -> new Outcome(StandaloneCommand.refuse(LedgerCliApplication.program(), args, new StreamCliOutput()), null, null));
+            if (CommandClient.takes(args)) {
+                try (ClientProgram client = new CliExtension.Cli().withStandardInput(standardInput).open(secretsDirectory)) {
+                    Outcome outcome = client.run(output, args);
+                    if (outcome.failure() != null) {
+                        new StreamCliOutput().warn(client.report(outcome));
+                    }
+                    return outcome;
+                }
+            }
+            if (new DefaultApplicationArguments(args).getNonOptionArgs().stream().findFirst().flatMap(CliCommand::parse).isEmpty()) {
+                return new Outcome(StandaloneCommand.refuse(LedgerCliApplication.program(), args, new StreamCliOutput()), null, null);
+            }
+            return new org.veridger.servertool.support.CliExtension.Cli().withStandardInput(standardInput)
+                    .run(secretsDirectory, null, output, args);
         }
     }
 
-    /** The open applications of both sides, without a database and without settings of a test. */
+    /** The open commands of both sides, without a database and without settings of a test. */
     record OpenProgram(OpenCli client, OpenCli server) implements AutoCloseable {
 
-        /** The application that runs this line. */
+        /** The program that runs this line. */
         OpenCli of(String... args) {
-            return Side.of(args).filter(side -> side == Side.CLIENT).isPresent() ? client : server;
+            return CommandClient.takes(args) ? client : server;
         }
 
         @Override

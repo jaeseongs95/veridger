@@ -23,7 +23,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.PlainFile;
-import org.veridger.commandline.CliPaths;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.UsageException;
 import org.veridger.files.PathGuards;
 import org.veridger.testformat.TestFileInput;
@@ -64,10 +64,10 @@ public final class TestFileSet {
         }
     }
 
-    public static List<Path> expand(List<String> operands) {
+    public static List<Path> expand(CommandCall call, List<String> operands) {
         TreeSet<Path> files = new TreeSet<>();
         for (String operand : operands) {
-            List<Path> found = isGlob(operand) ? glob(operand) : List.of(single(operand));
+            List<Path> found = isGlob(operand) ? glob(call, operand) : List.of(single(call, operand));
             if (found.isEmpty()) {
                 throw new UsageException(ClientErrorCode.TESTS_NO_FILES, operand);
             }
@@ -84,8 +84,8 @@ public final class TestFileSet {
                 || operand.indexOf('{') >= 0;
     }
 
-    private static Path single(String operand) {
-        Path path = CliPaths.input(operand, ClientErrorCode.TESTS_NO_FILES);
+    private static Path single(CommandCall call, String operand) {
+        Path path = call.input(operand, ClientErrorCode.TESTS_NO_FILES);
         try {
             if (!PathGuards.requireNotLink(path).isRegularFile()) {
                 throw new UsageException(ClientErrorCode.TESTS_NO_FILES, operand);
@@ -96,7 +96,7 @@ public final class TestFileSet {
         return path;
     }
 
-    private static List<Path> glob(String operand) {
+    private static List<Path> glob(CommandCall call, String operand) {
         try {
             // the part with the wildcards is no path of the host, so its text is held to the rules of a path here
             PathGuards.requireSafeText(operand);
@@ -114,7 +114,7 @@ public final class TestFileSet {
         String pattern = String.join("/", Arrays.copyOfRange(parts, fixed, parts.length));
         Path root;
         try {
-            root = PathGuards.userPath(base).toAbsolutePath();
+            root = call.path(base);
         } catch (InvalidPathException refused) {
             throw new UsageException(ClientErrorCode.TESTS_NO_FILES, refused, operand);
         }

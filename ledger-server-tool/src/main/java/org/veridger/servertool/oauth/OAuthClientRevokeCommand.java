@@ -12,6 +12,7 @@ import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.servertool.ServerCommand;
 import org.veridger.servertool.database.CliLedger;
 import org.veridger.servertool.database.DatabaseBeans;
@@ -35,7 +36,7 @@ public class OAuthClientRevokeCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         String clientId = CliOptions.onlyOperand(operands);
         CliLedger target = DatabaseBeans.require(ledger);
         int cascaded = target.call(LedgerRefusals.Context.OAUTH_CLIENT_REVOKE,
