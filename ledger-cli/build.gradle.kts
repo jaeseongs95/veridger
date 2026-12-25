@@ -62,7 +62,7 @@ dependencies {
 tasks.bootJar {
     archiveFileName = "ledger-cli.jar"
     from(start.output)
-    from(hookClientJar.elements.map { jars -> jars.map { zipTree(it) } }) {
+    from(zipTree(hookClientJar.elements.map { it.single() })) {
         exclude("META-INF/**")
     }
     // the program that is started where the hook has not started one, as the hook ships it
