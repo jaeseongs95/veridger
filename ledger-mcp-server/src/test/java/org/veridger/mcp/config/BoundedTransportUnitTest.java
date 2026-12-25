@@ -214,14 +214,18 @@ class BoundedTransportUnitTest {
             MockHttpServletResponse servletResp = new MockHttpServletResponse();
             ServerResponse.Context ctx = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
             pingResp.writeTo(pingReq, servletResp, ctx);
+            assertThat(servletResp.getContentAsString()).contains("\"id\":42", "\"result\"").doesNotContain("\"error\"");
 
-            // POST JSONRPCRequest for unknown method -> exercises SSE error frame path (sendError)
+            // POST JSONRPCRequest for unknown method -> the stream carries the JSON-RPC error "method not found"
             MockHttpServletRequest badMethodReq = postRequest(
                     "{\"jsonrpc\":\"2.0\",\"id\":43,\"method\":\"unknown/nonexistent\"}", session1);
             badMethodReq.setAsyncSupported(true);
             ServerResponse badMethodResp = dispatch(transport, badMethodReq);
             assertThat(badMethodResp.statusCode()).isEqualTo(HttpStatus.OK);
-            badMethodResp.writeTo(badMethodReq, new MockHttpServletResponse(), ctx);
+            MockHttpServletResponse badMethodServletResp = new MockHttpServletResponse();
+            badMethodResp.writeTo(badMethodReq, badMethodServletResp, ctx);
+            assertThat(badMethodServletResp.getContentAsString()).contains("\"id\":43", "\"error\"", "-32601")
+                    .doesNotContain("\"result\"");
 
             // notifyClients skips POST-only sessions cleanly without throwing
             transport.notifyClients("notifications/tools/list_changed", Map.of()).block();

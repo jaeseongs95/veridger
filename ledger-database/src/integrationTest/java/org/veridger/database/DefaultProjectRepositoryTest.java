@@ -5,11 +5,8 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.nio.file.Path;
-import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -17,34 +14,26 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.support.SchemaCopy;
-import org.veridger.database.support.SchemaFiles;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
- * Verifies V55 ({@code V55__default_project.sql}) upgrade from V54, singleton CHECK/FK constraints,
- * {@link DefaultProjectRepository} active-only read semantics, and least-privilege application account grants.
+ * The one row of the default project in a new installation: its foreign key, the reads of {@link DefaultProjectRepository} that
+ * give an active project only, and the rights of the application account on it.
  */
 @VeridgerKind("INT")
-class DefaultProjectMigrationAndRepositoryTest {
-
-    private static final Instant T0 = Instant.parse("2026-12-15T00:00:00Z");
-
-    @TempDir
-    Path temp;
+class DefaultProjectRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9470")
     @Test
-    @DisplayName("V54 -> V55 upgrade seeds singleton default_project row, enforces CHECK/FK constraints, filters inactive projects, and grants SELECT/UPDATE only to the app account")
-    void v54ToV55UpgradeRepositoryAndLeastPrivilege() {
-        try (SchemaCopy schema = SchemaCopy.at(54)) {
+    @DisplayName("a new installation has no default project; the application account sets, replaces and clears it with SELECT and UPDATE only, a project that does not exist is refused, and an inactive project is not given as the default")
+    void theDefaultProjectIsSetReplacedAndCleared() {
+        try (SchemaCopy schema = SchemaCopy.latest()) {
             JdbcClient ownerJdbc = JdbcClient.create(schema.dataSource());
             ownerJdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('p1', 'P1', 'First', 1, 'user:owner')")
                     .update();
             ownerJdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('p2', 'P2', 'Second', 1, 'user:owner')")
                     .update();
-
-            SchemaFiles.upgradeFromV54(schema, temp, T0);
 
             String appAccount = TestDatabase.shared().settings().appUser();
             schema.allowUsage(appAccount);

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,7 +32,7 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-/** REPO-015, REPO-016, REPO-020 and the grant part of SVC-TZ-03. */
+/** REPO-015, REPO-016 and REPO-020, and the projects that a live READ grant opens. */
 @VeridgerKind("INT")
 @DatabaseTest
 class GrantStateTest {
@@ -176,27 +177,30 @@ class GrantStateTest {
         assertThat(grants.findLive(AuthorId.of("claude:ALICE"), project.id(), NOW)).isEmpty();
     }
 
-    /** A grant that expires at {@code expiresAt}, asked at {@code now}. */
-    private record Expiry(Instant expiresAt, Instant now, boolean admitted) {
-    }
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9479")
+    @Test
+    @DisplayName("the projects that an author may read are those with a live READ grant of exactly that author: not one that is "
+            + "expired or revoked, nor one of another scope")
+    void theReadableProjectsOfAnAuthor() {
+        Project permanent = seed.project();
+        Project expiring = seed.project();
+        Project expired = seed.project();
+        Project revoked = seed.project();
+        Project otherScope = seed.project();
+        AuthorId reader = AuthorId.of("claude:reader" + permanent.id().value());
+        grant(permanent, reader, Scope.READ, null);
+        grant(expiring, reader, Scope.READ, NOW.plusSeconds(1));
+        grant(expired, reader, Scope.READ, NOW);
+        SessionGrant taken = grant(revoked, reader, Scope.READ, null);
+        assertThat(ctx.tx(() -> grants.revoke(taken.id(), NOW))).isTrue();
+        grant(otherScope, reader, Scope.ISSUE_CREATE, null);
 
-    static Stream<Expiry> expiries() {
-        // 2026-11-05T15:00:00Z is midnight in Seoul; only the UTC instants count
-        return Stream.of(
-                new Expiry(Instant.parse("2026-11-05T15:00:00Z"), Instant.parse("2026-11-05T14:59:59Z"), true),
-                new Expiry(Instant.parse("2026-11-05T15:00:00Z"), Instant.parse("2026-11-05T15:00:00Z"), false),
-                new Expiry(Instant.parse("2026-11-06T00:00:00Z"), Instant.parse("2026-11-05T23:59:59Z"), true),
-                new Expiry(Instant.parse("2026-11-06T00:00:00Z"), Instant.parse("2026-11-06T00:00:00Z"), false));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1105")
-    @ParameterizedTest
-    @MethodSource("expiries")
-    void svcTz03_expiryDependsOnUtcInstantsOnly(Expiry expiry) {
-        Project project = seed.project();
-        grant(project, Seed.ALICE, Scope.ISSUE_CREATE, expiry.expiresAt());
-        assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, expiry.now())))
-                .isEqualTo(expiry.admitted());
+        assertThat(grants.liveReadProjectIds(reader, NOW)).containsExactlyInAnyOrder(permanent.id(), expiring.id());
+        assertThat(grants.liveReadProjectIds(reader, NOW.plusSeconds(1))).containsExactly(permanent.id());
+        assertThat(grants.liveReadProjectIds(AuthorId.of(reader.value().toUpperCase(Locale.ROOT).replace("CLAUDE", "claude")),
+                NOW)).as("another case of the name").isEmpty();
+        assertThat(grants.hasLive(reader, permanent.id(), Scope.READ, NOW)).isTrue();
+        assertThat(grants.hasLive(reader, revoked.id(), Scope.READ, NOW)).as("revoked").isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0091")

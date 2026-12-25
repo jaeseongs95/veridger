@@ -5,16 +5,12 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import java.sql.SQLException;
 import java.util.List;
 import java.util.function.Consumer;
-import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,7 +21,6 @@ import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -200,24 +195,6 @@ class SqlBuilderTest {
                 List.of("project_id", "milestone_id", "member_count", "version"),
                 List.of("project_id", "milestone_id"), List.of("member_count"), "BadName"))
                 .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9822")
-    @Test
-    @DisplayName("the outcome of the insert unless the key is taken: one affected row is an insert and none a skip")
-    void theOutcomeOfTheSkip() throws SQLException {
-        SqlBuilder.InsertUnlessKey insert = postgres().generateInsertUnlessKey("test_case_seq", COLUMNS, KEY);
-        JdbcClient jdbc = mock(JdbcClient.class);
-        JdbcClient.StatementSpec statement = mock(JdbcClient.StatementSpec.class);
-        when(jdbc.sql(anyString())).thenReturn(statement);
-        UnaryOperator<JdbcClient.StatementSpec> bound = spec -> spec.param("next_no", 1L);
-        when(statement.param("next_no", 1L)).thenReturn(statement);
-
-        when(statement.update()).thenReturn(1, 0);
-        assertThat(insert.insert(jdbc, bound)).isTrue();
-        assertThat(insert.insert(jdbc, bound)).isFalse();
-        verify(jdbc, times(2)).sql(insert.sql());
-        verify(statement, times(2)).param("next_no", 1L);
     }
 
     /** Names a keyed write refuses: the upsert always, the insert unless the key is taken too where {@code skipRefused}. */

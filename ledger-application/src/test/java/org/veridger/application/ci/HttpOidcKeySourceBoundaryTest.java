@@ -139,8 +139,15 @@ class HttpOidcKeySourceBoundaryTest {
         when(repo.hasActivePolicyForIssuer("https://unknown.example")).thenReturn(false);
         when(repo.hasActivePolicyForIssuer(anyString())).thenAnswer(inv -> !"https://unknown.example".equals(inv.getArgument(0)));
 
-        HttpOidcKeySource source = new HttpOidcKeySource(repo, JSON, Clock.fixed(START, ZoneOffset.UTC),
-                (_, _, _, _) -> new OidcHttpTransport.Response(200, "{}", ""), publicDns());
+        // the issuers are refused before a request: the transport would answer good documents
+        Clock clock = Clock.fixed(START, ZoneOffset.UTC);
+        String goodJwks = "{\"keys\":[" + rsa2048Jwk + "]}";
+        OidcHttpTransport good = documents("{\"jwks_uri\":\"https://idp.example/jwks\"}", goodJwks);
+        AtomicInteger requests = new AtomicInteger();
+        HttpOidcKeySource source = new HttpOidcKeySource(repo, JSON, clock, (uri, addresses, timeout, maxBytes) -> {
+            requests.incrementAndGet();
+            return good.get(uri, addresses, timeout, maxBytes);
+        }, publicDns());
 
         assertRejected(() -> source.resolveKeys(null, "k1", false));
         assertRejected(() -> source.resolveKeys("   ", "k1", false));
@@ -153,6 +160,16 @@ class HttpOidcKeySourceBoundaryTest {
         assertRejected(() -> source.resolveKeys("https://user:pass@idp.example", "k1", false));
         assertRejected(() -> source.resolveKeys("https://idp.example?q=1", "k1", false));
         assertRejected(() -> source.resolveKeys("https://idp.example#frag", "k1", false));
+        assertThat(requests).as("requests made for an issuer that is refused").hasValue(0);
+        assertThat(source.resolveKeys("https://idp.example", "k1", false)).as("the documents are good").hasSize(1);
+
+        // the issuer is good and so are the keys: only the address of the keys is wrong
+        for (String jwksUri : List.of("http://idp.example/jwks", "https://user:pass@idp.example/jwks",
+                "https://idp.example/jwks?q=1", "https://idp.example/jwks#frag")) {
+            HttpOidcKeySource wrongJwksUri = new HttpOidcKeySource(repo, JSON, clock,
+                    documents("{\"jwks_uri\":\"" + jwksUri + "\"}", goodJwks), publicDns());
+            assertRejected(() -> wrongJwksUri.resolveKeys("https://idp.example", "k1", false));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6016")
@@ -264,9 +281,12 @@ class HttpOidcKeySourceBoundaryTest {
         OidcTrustRepository repo = activeTrustRepo();
         Clock clock = Clock.fixed(START, ZoneOffset.UTC);
 
-        // Transport answering non-200, null body, blank body, IOException, InterruptedException
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (_, _, _, _) -> new OidcHttpTransport.Response(302, "", ""), publicDns())
+        String goodDiscovery = "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://idp.example/jwks\"}";
+        String goodJwks = "{\"keys\":[" + rsa2048Jwk + "]}";
+
+        // Transport answering non-200 with good documents, null body, blank body, IOException, InterruptedException
+        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock, (uri, _, _, _) -> new OidcHttpTransport.Response(302,
+                uri.getPath().endsWith("openid-configuration") ? goodDiscovery : goodJwks, ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
                 (_, _, _, _) -> new OidcHttpTransport.Response(200, null, ""), publicDns())
@@ -307,18 +327,13 @@ class HttpOidcKeySourceBoundaryTest {
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
                 (_, _, _, _) -> new OidcHttpTransport.Response(200, "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"   \"}", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (_, _, _, _) -> new OidcHttpTransport.Response(200,
-                        "{\"issuer\":\"https://other.example\",\"jwks_uri\":\"https://idp.example/jwks\"}", ""), publicDns())
-                .resolveKeys("https://idp.example", "k1", false));
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (_, _, _, _) -> new OidcHttpTransport.Response(200,
-                        "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://evil.example/jwks\"}", ""), publicDns())
-                .resolveKeys("https://idp.example", "k1", false));
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (_, _, _, _) -> new OidcHttpTransport.Response(200,
-                        "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://idp.example:8443/jwks\"}", ""), publicDns())
-                .resolveKeys("https://idp.example", "k1", false));
+        // the keys are good and only the discovery document is wrong: another issuer, another host, another port
+        for (String wrong : List.of("{\"issuer\":\"https://other.example\",\"jwks_uri\":\"https://idp.example/jwks\"}",
+                "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://evil.example/jwks\"}",
+                "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://idp.example:8443/jwks\"}")) {
+            assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock, documents(wrong, goodJwks), publicDns())
+                    .resolveKeys("https://idp.example", "k1", false));
+        }
 
         // JWKS document failures: null JSON, keys null, keys empty, only invalid/non-sig keys
         for (String badJwks : List.of("null", "{}", "{\"keys\":[]}",
@@ -445,18 +460,12 @@ class HttpOidcKeySourceBoundaryTest {
             inFetch.await();
             List<Thread> workers = new java.util.ArrayList<>();
             for (int i = 0; i < 7; i++) {
-                java.util.concurrent.CompletableFuture<List<OidcKeySource.VerificationKey>> future =
-                        new java.util.concurrent.CompletableFuture<>();
-                calls.add(future);
-                Thread worker = Thread.ofPlatform().daemon().start(() -> {
+                var call = new java.util.concurrent.FutureTask<>(() -> {
                     started.countDown();
-                    try {
-                        future.complete(source.resolveKeys("https://one.example", "rsa-k1", false));
-                    } catch (Throwable failure) {
-                        future.completeExceptionally(failure);
-                    }
+                    return source.resolveKeys("https://one.example", "rsa-k1", false);
                 });
-                workers.add(worker);
+                calls.add(call);
+                workers.add(Thread.ofPlatform().daemon().start(call));
             }
             // Wait deterministically until all 7 callers are parked on the single-flight lock while the first fetch is held.
             started.await();
@@ -554,17 +563,14 @@ class HttpOidcKeySourceBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7633")
     @Test
-    @DisplayName("a fetch that fails leaves nothing behind: after 300 issuers whose fetch failed no lock and no keys are kept")
+    @DisplayName("a fetch that fails leaves nothing behind: no lock and no keys are kept")
     void failedFetchesLeaveNoLock() {
         HttpOidcKeySource source = new HttpOidcKeySource(activeTrustRepo(), JSON, Clock.fixed(START, ZoneOffset.UTC),
                 (_, _, _, _) -> {
                     throw new IOException("connection reset");
                 }, publicDns());
 
-        for (int i = 0; i < 300; i++) {
-            String issuer = "https://down-" + i + ".example";
-            assertRejected(() -> source.resolveKeys(issuer, "rsa-k1", false));
-        }
+        assertRejected(() -> source.resolveKeys("https://down.example", "rsa-k1", false));
 
         assertThat(source.fetchesInProgress()).isZero();
         assertThat(source.cachedIssuers()).isZero();

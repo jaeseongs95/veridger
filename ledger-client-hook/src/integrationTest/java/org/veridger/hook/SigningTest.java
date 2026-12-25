@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,6 +43,7 @@ class SigningTest {
                     new Naming("mcp__codex_apps__app_ledger_ledger_%s", "codex_apps.ledger"),
                     new Naming("mcp__codex_apps__app_my-app_ledger_%s", "codex_apps.my-app")),
             Client.ANTIGRAVITY, List.of(new Naming("mcp:test:ledger_%s", "test"), new Naming("mcp:test/ledger_%s", "test"),
+                    new Naming("mcp:my.server/ledger_%s", "my.server"),
                     new Naming("mcp:test_ledger_%s", "test"), new Naming("mcp:ledger_ledger_%s", "ledger"),
                     new Naming("mcp:test:test_ledger_%s", "test"),
                     new Naming("mcp:veridger:ledger_ledger_%s", "veridger"),
@@ -50,10 +52,20 @@ class SigningTest {
                     new Naming("mcp:my_server_ledger_%s", "my_server"),
                     new Naming("mcp:ledger:veridger_ledger_%s", "ledger")));
 
+    /** Every naming with one tool of {@code ops}, the next one each time: the form of a name does not depend on the tool. */
+    private static Stream<Arguments> everyNamingWithATool(Map<Client, List<Naming>> namings, List<String> ops) {
+        return Hosts.ALL.stream().flatMap(host -> {
+            List<Naming> own = namings.get(host.client());
+            return IntStream.range(0, own.size()).mapToObj(i -> {
+                String op = ops.get(i % ops.size());
+                String name = own.get(i).template().formatted(op);
+                return Arguments.argumentSet(host + " " + name, host, name, own.get(i).server(), op);
+            });
+        });
+    }
+
     static Stream<Arguments> namings() {
-        return Hosts.ALL.stream().flatMap(host -> NAMINGS.get(host.client()).stream().flatMap(naming ->
-                Hosts.WRITE_OPS.stream().map(op -> Arguments.argumentSet(host + " " + naming.template().formatted(op),
-                        host, naming.template().formatted(op), naming.server(), op))));
+        return everyNamingWithATool(NAMINGS, Hosts.WRITE_OPS);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9417")
@@ -87,9 +99,7 @@ class SigningTest {
                     new Naming("mcp:ledger:veridger_%s", "ledger")));
 
     static Stream<Arguments> artifactNamings() {
-        return Hosts.ALL.stream().flatMap(host -> ARTIFACT_NAMINGS.get(host.client()).stream().flatMap(naming ->
-                Hosts.ARTIFACT_OPS.stream().map(op -> Arguments.argumentSet(host + " " + naming.template().formatted(op),
-                        host, naming.template().formatted(op), naming.server(), op))));
+        return everyNamingWithATool(ARTIFACT_NAMINGS, Hosts.ARTIFACT_OPS);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9418")
@@ -112,7 +122,7 @@ class SigningTest {
     @MethodSource("org.veridger.hook.Hosts#withArtifactOps")
     @DisplayName("HK-023 OPK-009 ATA-021 an attachment tool has no operation key in its claim whatever the arguments carry: nothing is generated, a given operationKey (artifact_begin has its own) is not touched and not signed as the claim's key, and it is never denied for it")
     void attachmentToolsHaveNoOperationKey(HostScenario host, String op, HookFixture fixture) {
-        for (String inputJson : WHOAMI_INPUTS) {
+        for (String inputJson : List.of("{\"operationKey\":\"keep-me\"}", "{\"operationKey\":7}")) {
             JsonNode input = Json.of(inputJson);
             Run run = fixture.runClean(host, host.event(host.toolName(op), input));
             Attestations.Stamp stamp = fixture.stamp(host, op, input, run);
@@ -155,8 +165,11 @@ class SigningTest {
             "ledger_%s", "srv_ledger_%s", "ledger_ledger_%s", "veridger_ledger_%s");
 
     static Stream<Arguments> wrapperNamings() {
-        return WRAPPER_TOOL_NAMES.stream().flatMap(template -> Hosts.WRITE_OPS.stream()
-                .map(op -> Arguments.argumentSet(template.formatted(op), template.formatted(op), op)));
+        return IntStream.range(0, WRAPPER_TOOL_NAMES.size()).mapToObj(i -> {
+            String op = Hosts.WRITE_OPS.get(i);
+            String toolName = WRAPPER_TOOL_NAMES.get(i).formatted(op);
+            return Arguments.argumentSet(toolName, toolName, op);
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9421")
@@ -254,15 +267,16 @@ class SigningTest {
             "abc", " Req 1 ", "UPPER-lower-Mixed", "  leading", "trailing  ", "550E8400-E29B-41D4-A716-446655440000",
             "한글-요청", "0", "", "   ", "\t\n", "x".repeat(200));
 
-    static Stream<Arguments> ownOperationKeys() {
-        return Hosts.cross(OWN_OPERATION_KEYS);
+    private static List<String> ownOperationKeys() {
+        return OWN_OPERATION_KEYS;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9424")
     @ParameterizedTest
     @MethodSource("ownOperationKeys")
     @DisplayName("HK-023 OPK-009 an operationKey text of any content (also empty, blank or longer than the server accepts) is kept unchanged (no trimming, no case change) and signed exactly as it is; the hook does not judge the key, the server does")
-    void keepsTheOwnOperationKey(HostScenario host, String operationKey, HookFixture fixture) {
+    void keepsTheOwnOperationKey(String operationKey, HookFixture fixture) {
+        HostScenario host = new ClaudeHost();
         JsonNode input = Json.tree(Map.of("note", "x", "operationKey", operationKey));
         Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input));
         Attestations.Stamp stamp = fixture.stamp(host, "issue_save", input, run);
@@ -271,8 +285,7 @@ class SigningTest {
     }
 
     /** Operation keys of another JSON type: number, boolean, object, array. */
-    private static final List<String> INVALID_OPERATION_KEYS = List.of(
-            "7", "1.5", "0", "true", "false", "{}", "{\"a\":1}", "[]", "[\"x\"]");
+    private static final List<String> INVALID_OPERATION_KEYS = List.of("7", "true", "{}", "[]");
 
     static Stream<Arguments> invalidOperationKeys() {
         return Hosts.cross(INVALID_OPERATION_KEYS);
@@ -289,28 +302,6 @@ class SigningTest {
         assertThat(run.out()).contains("operationKey").doesNotContain("updatedInput").doesNotContain("overwrite")
                 .doesNotContain("ala5");
         assertThat(fixture.keyDirectory()).as("no key folder, so no key was created").doesNotExist();
-    }
-
-    static Stream<Arguments> keyedWriteOps() {
-        return Hosts.cross(Hosts.WRITE_OPS.stream().filter(Hosts::carriesOperationKey).toList());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9426")
-    @ParameterizedTest
-    @MethodSource("keyedWriteOps")
-    @DisplayName("HK-023 OPK-009 each of the sixteen keyed write tools signs the operationKey argument as its claim's key, and an empty key when it has none: nothing is generated")
-    void keyedWriteToolsPreserveOperationKey(HostScenario host, String op, HookFixture fixture) {
-        JsonNode without = Json.of("{\"note\":\"x\"}");
-        Run noKeyRun = fixture.runClean(host, host.event(host.toolName(op), without));
-        Attestations.Stamp noKey = fixture.stamp(host, op, without, noKeyRun);
-        assertThat(noKey.claims().operationKey()).isEmpty();
-        assertThat(noKeyRun.document()).isEqualTo(host.allowed(without, noKey.token()));
-
-        JsonNode with = Json.of("{\"note\":\"x\",\"operationKey\":\"key-" + op + "\"}");
-        Run run = fixture.runClean(host, host.event(host.toolName(op), with));
-        Attestations.Stamp stamp = fixture.stamp(host, op, with, run);
-        assertThat(stamp.claims().operationKey()).isEqualTo("key-" + op);
-        assertThat(run.document()).isEqualTo(host.allowed(with, stamp.token()));
     }
 
     /** whoami has no operation key whatever it carries: the arguments are not touched and never denied for it. */

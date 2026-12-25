@@ -31,8 +31,7 @@ import org.veridger.domain.error.InfrastructureException;
 /**
  * DRV-021: the registration file that the admin web and the command line tool write is the file that the server, the admin
  * web and the command line tool read, through {@code spring.config.import} and the binding of Spring Boot (no parser of the
- * product reads it for the start); a malformed one stops the start with the line and column of the error and an incomplete one stops it and names
- * the key (Spring Boot 4.1 does not name the file of a yaml parse error: its loader lets the parser exception pass); it holds no secret.
+ * product reads it for the start); an incomplete one stops the start and names the key; it holds no secret.
  * {@code DriverBoundaryTest} starts the data source configuration from such files; the three programs import that one
  * configuration ({@code ProductionDatabaseConfiguration} of the server, {@code ConsoleDatabaseConfiguration} of the admin web,
  * {@code CliDriverDataSourceConfiguration} of the command line tool).
@@ -84,20 +83,6 @@ class DriverRegistrationConfigImportTest {
         assertThat(text).contains("ledger:", "jdbc:", "driver:", "jar:", "class-name:", "sha256:", "registered-at:");
         assertThat(text.toLowerCase(java.util.Locale.ROOT)).doesNotContain("password", "secret", "token", "username",
                 "credential");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0124")
-    @Test
-    @DisplayName("DRV-021: a malformed yaml file stops the start and the failure carries the line and column of the error in the file (Spring Boot does not name the file)")
-    void drv021_aMalformedFileStopsTheStart() throws IOException {
-        Path yaml = Files.writeString(temp.resolve("jdbc-driver-malformed.yaml"),
-                "ledger:\n  jdbc:\n    driver: [unclosed\n      jar: : :\n");
-
-        Throwable failure = catchThrowable(() -> start(yaml).close());
-
-        assertThat(failure).isNotNull();
-        assertThat(failure).hasMessageContaining("while parsing a flow sequence").hasMessageContaining("line 3, column 13")
-                .hasMessageContaining("line 4, column 10");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0123")

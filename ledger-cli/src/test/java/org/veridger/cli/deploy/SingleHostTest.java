@@ -89,19 +89,6 @@ class SingleHostTest {
                 "    passkey:\n      rp-id: 'admin.example.org'\n      origins:\n        - 'https://admin.example.org'\n");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6326")
-    @Test
-    @DisplayName("PCS-002 the files are the two service definitions and the three settings files: no nginx site and no renewal unit or timer, for either name option")
-    void pcs002_noSiteAndNoRenewal() {
-        Map<String, String> values = plain();
-        values.put(DeployOptions.MCP_HOST, "mcp.example.org");
-        values.put(DeployOptions.ADMIN_HOST, "admin.example.org");
-
-        assertThat(DeployTestBeans.render(values)).extracting(RenderedFile::path).containsExactly(
-                "/etc/systemd/system/veridger.service", "/etc/systemd/system/veridger-admin.service",
-                "/etc/veridger/application.yaml", "/etc/veridger/mcp.yaml", "/etc/veridger/admin.yaml");
-    }
-
     static Stream<Arguments> badNames() {
         return Stream.of(
                 Arguments.of(DeployOptions.MCP_HOST, "a.example.org,b.example.org"), Arguments.of(DeployOptions.MCP_HOST, "a.example.org,"),

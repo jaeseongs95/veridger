@@ -92,8 +92,9 @@ class SystemHookAutostartProcessTest {
     @Test
     @DisplayName("a command that neither reads a large input nor ends is ended at its time limit")
     void unreadInputDoesNotDelayTheTimeLimit() throws Exception {
+        // the child outlasts any limit that the test could give, so a short one shows the same
         CommandOutput output = SystemHookAutostart.runCommand(
-                child(Sleeps.class), Duration.ofSeconds(5), "x".repeat(4 * 1024 * 1024));
+                child(Sleeps.class), Duration.ofMillis(500), "x".repeat(4 * 1024 * 1024));
 
         assertThat(output.timedOut()).isTrue();
     }

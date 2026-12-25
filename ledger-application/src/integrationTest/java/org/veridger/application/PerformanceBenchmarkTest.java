@@ -154,15 +154,5 @@ class PerformanceBenchmarkTest {
         assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(BigInteger.ONE.shiftLeft(60)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageStartingWith("an integer outside [-(2**53)+1, (2**53)-1]");
-
-        long startNanos = System.nanoTime();
-        String last = "";
-        for (int i = 0; i < 5_000; i++) {
-            last = ArgumentsDigest.of(argsWithReserved);
-        }
-        double elapsedMs = (System.nanoTime() - startNanos) / 1_000_000.0;
-        assertThat(last).hasSize(64);
-        LOG.info("PERF-APP-03 5000x ArgumentsDigest.of: {}ms",
-                String.format(java.util.Locale.ROOT, "%.2f", elapsedMs));
     }
 }

@@ -29,6 +29,8 @@ import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.read.DateRange;
 import org.veridger.application.read.DateRange.Column;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
@@ -415,14 +417,12 @@ class ConsoleFilterLinksAndSessionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0007")
     @Test
-    @DisplayName("Console database configuration can be instantiated and fails context startup without a registered driver")
+    @DisplayName("The database configuration of the console does not start without a registered driver, and says that this is the reason")
     void consoleDatabaseConfigurationFailsStartupWithoutRegisteredDriver() {
-        assertThat(new ConsoleDatabaseConfiguration()).isNotNull();
         new ApplicationContextRunner()
                 .withUserConfiguration(ConsoleDatabaseConfiguration.class)
-                .run(context -> {
-                    assertThat(context).hasFailed();
-                    assertThat(context.getStartupFailure()).isNotNull();
-                });
+                .run(context -> assertThat(context.getStartupFailure()).rootCause()
+                        .isInstanceOfSatisfying(InfrastructureException.class,
+                                e -> assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_NOT_CONFIGURED)));
     }
 }

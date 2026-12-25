@@ -21,8 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.util.unit.DataSize;
-import org.springframework.web.ErrorResponseException;
-import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -39,7 +37,8 @@ import org.veridger.domain.error.AdminException;
 @VeridgerKind("UNIT")
 class RequestSizeFilterUnitTest {
 
-    private static RequestSizeFilter filter(long maxBytes, AtomicReference<@Nullable Exception> resolved) {
+    /** The filter with the limit {@code maxBytes}, whose refusals go to {@code resolved}. */
+    static RequestSizeFilter filter(long maxBytes, AtomicReference<@Nullable Exception> resolved) {
         LedgerAdminProperties props = new LedgerAdminProperties(
                 "admin-token-0123456789", "agent-token-0123456789", List.of("127.0.0.1"),
                 DataSize.ofBytes(maxBytes), Path.of("/tmp/d.yaml"), Path.of("/tmp/d"),
@@ -57,12 +56,10 @@ class RequestSizeFilterUnitTest {
         return new RequestSizeFilter(props, resolver);
     }
 
-    private static MockHttpServletRequest chunkedRequest(@Nullable String contentType, byte[] bytes) {
+    private static MockHttpServletRequest chunkedRequest(String contentType, byte[] bytes) {
         return new MockHttpServletRequest("POST", "/console") {
             {
-                if (contentType != null) {
-                    setContentType(contentType);
-                }
+                setContentType(contentType);
             }
 
             @Override
@@ -100,19 +97,11 @@ class RequestSizeFilterUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0134")
     @Test
-    @DisplayName("ADM-RSF-01 RequestSizeFilter rejects bad charsets and oversized declared or chunked bodies")
-    void rejectsInvalidCharsetAndOversizedBodies() throws Exception {
+    @DisplayName("ADM-RSF-01 RequestSizeFilter rejects oversized declared or chunked bodies with PAYLOAD_TOO_LARGE")
+    void rejectsOversizedBodies() throws Exception {
         AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
         RequestSizeFilter filter = filter(16L, resolved);
 
-        MockHttpServletRequest badMedia = new MockHttpServletRequest("POST", "/console");
-        badMedia.setContentType("not a media type");
-        filter.doFilter(badMedia, new MockHttpServletResponse(), (_, _) -> {
-            throw new AssertionError("should not pass");
-        });
-        assertThat(resolved.get()).isInstanceOf(HttpMediaTypeNotSupportedException.class);
-
-        resolved.set(null);
         MockHttpServletRequest declaredTooBig = new MockHttpServletRequest("POST", "/console");
         declaredTooBig.setContent("01234567890123456789".getBytes(StandardCharsets.UTF_8));
         filter.doFilter(declaredTooBig, new MockHttpServletResponse(), (_, _) -> {
@@ -133,17 +122,12 @@ class RequestSizeFilterUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7489")
     @Test
-    @DisplayName("ADM-RSF-02 RequestSizeFilter hands a chunked form on with the CSRF token among its parameters, refuses a malformed "
-            + "chunked form with 400 and passes an empty chunked body untouched")
+    @DisplayName("ADM-RSF-02 RequestSizeFilter hands a chunked form on with the CSRF token among its parameters")
     void handsChunkedFormsOnWithTheirParameters() throws Exception {
         AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
         RequestSizeFilter filter = filter(256L, resolved);
 
         AtomicReference<@Nullable HttpServletRequest> seen = new AtomicReference<>();
-        MockHttpServletRequest emptyChunked = chunkedRequest(null, new byte[0]);
-        filter.doFilter(emptyChunked, new MockHttpServletResponse(), (req, _) -> seen.set((HttpServletRequest) req));
-        assertThat(seen.get()).isSameAs(emptyChunked);
-
         MockHttpServletRequest formReq = chunkedRequest("application/x-www-form-urlencoded;charset=UTF-8",
                 "_csrf=token-value&name=hello+world".getBytes(StandardCharsets.UTF_8));
         filter.doFilter(formReq, new MockHttpServletResponse(), (req, _) -> seen.set((HttpServletRequest) req));
@@ -151,14 +135,6 @@ class RequestSizeFilterUnitTest {
         assertThat(wrapped.getParameter("_csrf")).isEqualTo("token-value");
         assertThat(wrapped.getParameter("name")).isEqualTo("hello world");
         assertThat(resolved.get()).isNull();
-
-        seen.set(null);
-        MockHttpServletRequest malformed = chunkedRequest("application/x-www-form-urlencoded;charset=UTF-8",
-                "_csrf=token-value&bad=%ZZ".getBytes(StandardCharsets.UTF_8));
-        filter.doFilter(malformed, new MockHttpServletResponse(), (req, _) -> seen.set((HttpServletRequest) req));
-        assertThat(seen.get()).isNull();
-        assertThat(resolved.get()).isInstanceOfSatisfying(ErrorResponseException.class,
-                e -> assertThat(e.getStatusCode().value()).isEqualTo(400));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7490")

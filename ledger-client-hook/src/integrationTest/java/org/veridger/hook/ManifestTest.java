@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -100,12 +101,17 @@ class ManifestTest {
             "artifact_download_chunk", "artifact_delete", "artifact_begin_extra", "artifact-begin", "artifact_",
             "artifact_Begin", "xartifact_begin");
 
+    /** Every naming variant with one write, one read and one attachment tool, and every tool in the first variant. */
+    private static Stream<String> attested(Client client) {
+        return Stream.concat(Stream.of("issue_save", "get", "artifact_begin").flatMap(op -> names(client, op)),
+                Stream.of(Hosts.WRITE_OPS, Hosts.READ_OPS, Hosts.ARTIFACT_OPS).flatMap(Collection::stream)
+                        .flatMap(op -> names(client, op).limit(1))).distinct();
+    }
+
     /** (client, tool name, whether the matcher must select it) */
     static Stream<Arguments> matcherCases() {
         return Stream.of(Client.values()).flatMap(client -> Stream.of(
-                        Hosts.WRITE_OPS.stream().flatMap(op -> names(client, op)).map(name -> Map.entry(name, true)),
-                        Hosts.READ_OPS.stream().flatMap(op -> names(client, op)).map(name -> Map.entry(name, true)),
-                        Hosts.ARTIFACT_OPS.stream().flatMap(op -> names(client, op)).map(name -> Map.entry(name, true)),
+                        attested(client).map(name -> Map.entry(name, true)),
                         OTHER_ARTIFACT_NAMES.stream().flatMap(other -> names(client, other)).map(name -> Map.entry(name, false)),
                         NON_TOOL_OPS.stream().flatMap(op -> names(client, op)).map(name -> Map.entry(name, false)),
                         Stream.of("Bash", "mcp__other__read", "ledger_issue_save", "ledger_get", "mcp__ledger_issue_save",

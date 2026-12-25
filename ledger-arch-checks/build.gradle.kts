@@ -23,7 +23,6 @@ dependencies {
     testImplementation(testFixtures(project(":ledger-attestation")))
     testImplementation(libs.archunit)
     testImplementation("org.springframework.boot:spring-boot-starter")
-    testImplementation("org.springframework:spring-tx")
 }
 
 // The rules of this module read text files of the whole repository (every module, the adapters, the clients, the workflows, the

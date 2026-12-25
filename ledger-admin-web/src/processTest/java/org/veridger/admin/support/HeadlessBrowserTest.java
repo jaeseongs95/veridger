@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -479,47 +478,6 @@ class HeadlessBrowserTest {
                 null)).isTrue();
         assertThat(isStandInChild(true, "C:\\Windows\\System32\\cmd.exe", null,
                 null)).isFalse();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1340")
-    @Test
-    @DisplayName("isZombieOrDeadStat detects Linux Z/X/x states even with spaces or parentheses in comm and treats live or malformed entries as alive")
-    void isZombieOrDeadStatDetectsZombieAndDeadStatesSafely() {
-        assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (chrome) Z 1 1234 1234 0 -1")).isTrue();
-        assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (chrome (gpu) helper) Z 1 1234")).isTrue();
-        assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (a)b) X 1 1234")).isTrue();
-        assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (a)b) x 1 1234")).isTrue();
-        assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (chrome (Z) helper) S 1 1234")).isFalse();
-        assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (chrome) R 1 1234")).isFalse();
-        assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (chrome) D 1 1234")).isFalse();
-        assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (chrome) T 1 1234")).isFalse();
-        assertThat(HeadlessBrowser.isZombieOrDeadStat("")).isFalse();
-        assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (unclosed")).isFalse();
-        assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (trailing-only)   ")).isFalse();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1341")
-    @Test
-    @DisplayName("isZombieOrDead checks procfs validity (self/stat), handles non-ASCII comm bytes, and honors missingMeansDead")
-    void isZombieOrDeadReadsProcFsSafely() throws IOException {
-        Path proc = Files.createDirectory(dir.resolve("proc"));
-        assertThat(HeadlessBrowser.isZombieOrDead(dir.resolve("absent"), 1234, true)).isFalse();
-        assertThat(HeadlessBrowser.isZombieOrDead(proc, 1234, true))
-                .as("directory without self/stat is not procfs").isFalse();
-
-        Files.createDirectories(proc.resolve("self"));
-        Files.writeString(proc.resolve("self").resolve("stat"), "1 (self) R 0 1", StandardCharsets.ISO_8859_1);
-        assertThat(HeadlessBrowser.isZombieOrDead(proc, 0, true)).isFalse();
-        assertThat(HeadlessBrowser.isZombieOrDead(proc, 1234, false)).isFalse();
-        assertThat(HeadlessBrowser.isZombieOrDead(proc, 1234, true)).isTrue();
-
-        Path zombie = Files.createDirectory(proc.resolve("9999"));
-        Files.writeString(zombie.resolve("stat"), "9999 (한글chrome) Z 1 9999", StandardCharsets.UTF_8);
-        assertThat(HeadlessBrowser.isZombieOrDead(proc, 9999, false)).isTrue();
-
-        Path alive = Files.createDirectory(proc.resolve("9998"));
-        Files.writeString(alive.resolve("stat"), "9998 (한글chrome) S 1 9998", StandardCharsets.UTF_8);
-        assertThat(HeadlessBrowser.isZombieOrDead(proc, 9998, true)).isFalse();
     }
 
     private static void assertGone(Set<ProcessHandle> tree) {

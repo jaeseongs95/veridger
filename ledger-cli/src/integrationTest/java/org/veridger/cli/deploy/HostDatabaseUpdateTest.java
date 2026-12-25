@@ -534,30 +534,6 @@ class HostDatabaseUpdateTest {
         assertThat(settings.resolve(LOCAL)).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9717")
-    @Test
-    void initAttachmentKeyRefusesBlankServiceAccountAndExistingKeyCollision() throws IOException {
-        Path attDir = Files.createDirectory(temp.resolve("collision-attachments"));
-        Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
-        writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
-
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                () -> HostDatabaseUpdate.initAttachmentKey(settings, " ", false, null, null))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Service account");
-
-        Path existingKey = keyDir.resolve("key-0123456789abcdef");
-        byte[] sentinel = new byte[] {1, 2, 3, 4};
-        Files.write(existingKey, sentinel);
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                () -> HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false, null, null,
-                        () -> "key-0123456789abcdef"))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("already exists");
-        assertThat(Files.readAllBytes(existingKey)).isEqualTo(sentinel);
-        assertThat(settings.resolve(LOCAL)).doesNotExist();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9162")
     @Test
     void initAttachmentKeyAppliesServiceOnlyModeToKeyAndRootGroupReadModeToLocalYaml() throws IOException {

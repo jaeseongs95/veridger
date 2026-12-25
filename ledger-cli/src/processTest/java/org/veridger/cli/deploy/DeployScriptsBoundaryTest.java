@@ -361,29 +361,16 @@ class DeployScriptsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1494")
     @ParameterizedTest
-    @EnumSource(Installer.class)
-    @DisplayName("a Windows installer refuses an argument that the command interpreter would not keep as text")
-    void windowsSpecialCharacters(Installer installer) throws Exception {
-        Path script = sandbox.copy(Shell.CMD, installer.script);
-        List<String> base = baseArguments(installer, unsignedJars(installer));
-        String command = DeployScriptSandbox.MARKER_COMMAND;
-        for (String text : List.of("x&" + command, "\"x\"&" + command, "x|y", "x<y", "x>y", "x^y", "%PATH%", "x!y",
-                "x%by", "x%~fb", "x%bPATH%b", "x%cy", "x%~fc", "%b%c", "%c%b", "x\"y z\"w", "x".repeat(2600), "x".repeat(7000))) {
-            Result result = sandbox.run(Shell.CMD, script, with(base, installer.textOption + "=" + text));
-            assertRefused(result);
-            assertThat(result.output()).contains("refused argument");
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1495")
-    @ParameterizedTest
     @EnumSource(WindowsScript.class)
-    @DisplayName("a Windows script refuses a path with a percent sign, whatever letter comes after it")
-    void windowsPercentSigns(WindowsScript windows) throws Exception {
+    @DisplayName("a Windows script refuses an argument that the command interpreter would not keep as text")
+    void windowsSpecialCharacters(WindowsScript windows) throws Exception {
         Path script = sandbox.copy(Shell.CMD, windows.script);
         List<String> base = windows.arguments(this);
-        for (String name : List.of("x%by", "x%~fb", "x%bPATH%b", "x%cy", "x%~fc")) {
-            Result result = sandbox.run(Shell.CMD, script, with(base, windows.pathOption + "=C:\\" + name));
+        String command = DeployScriptSandbox.MARKER_COMMAND;
+        // the marker command has a > of its own, so the & is refused for itself only in the value without it
+        for (String text : List.of("x&" + command, "\"x\"&" + command, "x&y", "x|y", "x<y", "x>y", "x^y", "%PATH%", "x!y",
+                "x%by", "x%~fb", "x%bPATH%b", "x%cy", "x%~fc", "%b%c", "%c%b", "x\"y z\"w", "x".repeat(2600), "x".repeat(7000))) {
+            Result result = sandbox.run(Shell.CMD, script, with(base, windows.pathOption + "=" + text));
             assertRefused(result);
             assertThat(result.output()).contains("refused argument");
         }
@@ -575,23 +562,31 @@ class DeployScriptsBoundaryTest {
         }
     }
 
-    /** The values that the updater refuses, by the rule that refuses them. */
-    @RequiredArgsConstructor
+    /** The values that the updater refuses, by the option, and what it may say about them: which option is wrong, and why. */
     enum RefusedUpdaterOption {
-        NAME(Stream.of("X", "x-", "x-admin", "a".repeat(24), "").map("--name="::concat)),
-        FORM(Stream.of("--lib=", "--java=", "--unknown=1")),
-        REPOSITORY(ReleaseOptionVectors.INVALID_REPOSITORIES.stream().map("--repo="::concat)),
-        MCP_PORT(ReleaseOptionVectors.INVALID_PORTS.stream().map("--mcp-port="::concat)),
-        ADMIN_PORT(ReleaseOptionVectors.INVALID_PORTS.stream().map("--admin-port="::concat)),
-        LIB(ReleaseOptionVectors.INVALID_PATHS.stream().map("--lib="::concat)),
-        ETC(ReleaseOptionVectors.INVALID_PATHS.stream().map("--etc="::concat)),
-        JAVA(ReleaseOptionVectors.INVALID_PATHS.stream().map("--java="::concat)),
-        HEALTH_CEILING(ReleaseOptionVectors.INVALID_HEALTH_CEILINGS.stream().map("--health-ceiling="::concat));
+        NAME(Stream.of("X", "x-", "x-admin", "a".repeat(24), "").map("--name="::concat),
+                "invalid instance name", "missing value for --name"),
+        FORM(Stream.of("--lib=", "--java=", "--unknown=1"),
+                "missing value for --lib", "missing value for --java", "unknown option"),
+        // the Windows script refuses a percent sign before it reads the option
+        REPOSITORY(ReleaseOptionVectors.INVALID_REPOSITORIES.stream().map("--repo="::concat), "invalid repo", "refused argument"),
+        MCP_PORT(ReleaseOptionVectors.INVALID_PORTS.stream().map("--mcp-port="::concat), "invalid mcp-port"),
+        ADMIN_PORT(ReleaseOptionVectors.INVALID_PORTS.stream().map("--admin-port="::concat), "invalid admin-port"),
+        LIB(ReleaseOptionVectors.INVALID_PATHS.stream().map("--lib="::concat), "\"--lib\" must be an absolute drive path",
+                "\"--lib\" uses a refused character", "expected an absolute path"),
+        ETC(ReleaseOptionVectors.INVALID_PATHS.stream().map("--etc="::concat), "\"--etc\" must be an absolute drive path",
+                "\"--etc\" uses a refused character", "expected an absolute path"),
+        JAVA(ReleaseOptionVectors.INVALID_PATHS.stream().map("--java="::concat), "\"--java\" must be an absolute drive path",
+                "\"--java\" uses a refused character", "Java executable is not executable"),
+        HEALTH_CEILING(ReleaseOptionVectors.INVALID_HEALTH_CEILINGS.stream().map("--health-ceiling="::concat),
+                "invalid health-ceiling");
 
         private final List<String> options;
+        private final String[] reasons;
 
-        RefusedUpdaterOption(Stream<String> options) {
-            this(options.toList());
+        RefusedUpdaterOption(Stream<String> options, String... reasons) {
+            this.options = options.toList();
+            this.reasons = reasons;
         }
     }
 
@@ -613,7 +608,9 @@ class DeployScriptsBoundaryTest {
         assertThat(result.arguments()).startsWith("host-update", "apply").containsAll(base);
 
         for (String option : refused.options) {
-            assertRefused(sandbox.run(shell, script, with(base, option)));
+            Result wrong = sandbox.run(shell, script, with(base, option));
+            assertRefused(wrong);
+            assertThat(wrong.output()).as(option).containsAnyOf(refused.reasons);
         }
     }
 

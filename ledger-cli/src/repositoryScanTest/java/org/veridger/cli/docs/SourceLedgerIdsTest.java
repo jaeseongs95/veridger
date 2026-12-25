@@ -41,6 +41,9 @@ class SourceLedgerIdsTest {
 
     private static final List<Pattern> FORBIDDEN = List.of(
             Pattern.compile("(?<![A-Za-z0-9_<>-])[IDSTC]-\\d{4}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
+            // a string that is the number alone is a value of a test (the id of a sample record), no reference to a decision
+            Pattern.compile("(?<![A-Za-z0-9_<>-])(?!(?<=\")ADR-\\d{4}\")ADR-\\d{4}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("(?<![A-Za-z0-9_<>-])TC-[A-Z][A-Z0-9_]*-\\d{4,}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\\bPG_LEDGER_MCP\\b", Pattern.CASE_INSENSITIVE),
             Pattern.compile("(?<![A-Za-z0-9_-])I\\d{4}-\\d+(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
             Pattern.compile("(?<![A-Za-z0-9_-])R\\d+-(?:D\\d+(?:-[A-Z])?|F\\d+|BLOCKING-\\d+)(?![A-Za-z0-9])",
@@ -135,7 +138,8 @@ class SourceLedgerIdsTest {
                 "void r9d0069_runsAreNotCancelled() {",
                 "@DisplayName(\"-R1: the issues are read at once\")", "@DisplayName(\"R2: the chains\")",
                 "s.create(\"task\", \"FREE-R1-\" + id, fields)", "\"FREE-R6F2-\" + id", "\"r7b1-i-\" + idx", "\"r4f3-idem-\" + round",
-                "\"r2-b1-issue\"", "// see S-0999", "\"I0217-01\"", "\"R9-D0065\"", "PG_LEDGER_MCP",
+                "\"r2-b1-issue\"", "// see S-0999", "// see ADR-0067", "@DisplayName(\"ADR-0067: the floor\")",
+                "// the test of TC-UNIT-0001", "\"I0217-01\"", "\"R9-D0065\"", "PG_LEDGER_MCP",
                 "// @VeridgerCase of PG_LEDGER_MCP-TC-UNIT-0001", "@VeridgerCase(\"PG_LEDGER_MCP-T-0001\")",
                 "@VeridgerCase(\"PG_LEDGER_MCP-TC-UNIT-0001\") // see S-0999");
         for (String text : found) {
@@ -143,7 +147,8 @@ class SourceLedgerIdsTest {
         }
         List<String> kept = List.of("void createsByName() {", "void v430_01_issuesFilterByTaskId() {",
                 "void rem001_linkWaitsAndRechecks(Scenario s) {", "void issuesAndCases() {", "@DisplayName(\"REM-001: a link\")",
-                "\"FREE-LINK-\" + id", "\"batch-i-\" + idx", "\"<CODE>-T-0005\"", "\"STUDIO-T-0012\"", "\"SHA-256\"",
+                "\"FREE-LINK-\" + id", "\"batch-i-\" + idx", "\"<CODE>-T-0005\"", "\"STUDIO-T-0012\"",
+                "\"STUDIO-ADR-0012\"", "\"ADR-0001\"", "\"SHA-256\"",
                 "\"UTF-8\"", "@VeridgerCase(\"PG_LEDGER_MCP-TC-UNIT-0001\")", "V28", "\"r1\"", "\"round-1\"");
         for (String text : kept) {
             assertThat(disclosures(text)).as(text).isEmpty();

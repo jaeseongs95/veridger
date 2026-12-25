@@ -466,7 +466,8 @@ class AttachmentSupportBranchTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0506")
     @Test
-    @DisplayName("UploadCommands Page equals, hashCode, and toString compare every field")
+    @DisplayName("UploadCommands Page equals and hashCode compare every field, the bytes by content, and its text names the "
+            + "number of bytes, never the bytes")
     void uploadCommandsPageValueSemantics() {
         byte[] bytes = "abc".getBytes(StandardCharsets.UTF_8);
         Page base = new Page("att-1", 0, 0L, 3L, 3, bytes, "text/plain", "a.txt");
@@ -487,7 +488,9 @@ class AttachmentSupportBranchTest {
         assertThat(base.toString())
                 .contains("attachmentId=att-1")
                 .contains("mediaType=text/plain")
-                .contains("fileName=a.txt");
+                .contains("fileName=a.txt")
+                .contains("data=3 bytes")
+                .doesNotContain("97, 98, 99");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0510")

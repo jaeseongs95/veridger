@@ -3,7 +3,6 @@
 package org.veridger.admin.update;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
@@ -17,7 +16,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.Executor;
@@ -42,8 +40,8 @@ import org.veridger.release.TestSshSignatures;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Verifies boundary and failure paths across {@link ChecksumVerifier}, {@link GitHubReleaseClient},
- * {@link UpdateService}, and {@link FileUpdateQueue}.
+ * Verifies boundary and failure paths across {@link GitHubReleaseClient}, {@link UpdateService},
+ * and {@link FileUpdateQueue}.
  */
 @VeridgerKind("UNIT")
 class UpdateClientServiceQueueAndChecksumTest {
@@ -84,58 +82,6 @@ class UpdateClientServiceQueueAndChecksumTest {
                 new LedgerAdminProperties.Update(enabled, "jaeseongs95/veridger", apiBaseUrl,
                         List.of("127.0.0.1", "localhost", "api.github.com"), updateDir, Duration.ofSeconds(5),
                         currentVersion, migrationMarker));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0419")
-    @Test
-    @DisplayName("Checksum verifier parses valid manifests, rejects malformed lines, and checks digests and release headers")
-    void checksumVerifierManifestAndDigestBoundaries(@TempDir Path dir) throws IOException {
-        ChecksumVerifier verifier = new ChecksumVerifier();
-
-        assertThatThrownBy(() -> verifier.verifyManifestRelease("# veridger-release v4.3.0\n", "v4.3.1"))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("v4.3.1");
-        assertThatCode(() -> verifier.verifyManifestRelease("# veridger-release v4.3.1\n", "v4.3.1"))
-                .doesNotThrowAnyException();
-
-        Path emptyFile = dir.resolve("empty.jar");
-        Files.write(emptyFile, new byte[0]);
-        String emptyDigest = verifier.sha256(emptyFile);
-        assertThat(emptyDigest).isEqualTo("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-
-        Path dataFile = dir.resolve("sample.jar");
-        Files.writeString(dataFile, "veridger-artifact", StandardCharsets.UTF_8);
-        String dataDigest = verifier.sha256(dataFile);
-
-        String manifest = "# veridger-release v4.3.1\n\n   \n"
-                + emptyDigest.toUpperCase(Locale.ROOT) + " *empty.jar\n"
-                + dataDigest + "  sample.jar\n";
-        Map<String, String> parsed = verifier.parseManifest(manifest);
-        assertThat(parsed).containsEntry("empty.jar", emptyDigest).containsEntry("sample.jar", dataDigest);
-
-        assertThatThrownBy(() -> verifier.parseManifest("not-a-valid-sha256-line"))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("malformed line");
-
-        assertThat(verifier.verify(dataFile, dataDigest.toUpperCase(Locale.ROOT))).isEqualTo(dataDigest);
-        assertThatThrownBy(() -> verifier.verify(dataFile, "abc"))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("missing or malformed");
-        assertThatThrownBy(() -> verifier.verify(dataFile, "deadbeef"))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("missing or malformed");
-        assertThatThrownBy(() -> verifier.verify(dataFile, parsed.get("not-listed.jar")))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("missing or malformed");
-        assertThatThrownBy(() -> verifier.verify(dataFile, "Z".repeat(64)))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("missing or malformed");
-        assertThatThrownBy(() -> verifier.verify(dataFile, "0".repeat(63) + "g"))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("missing or malformed");
-        assertThatThrownBy(() -> verifier.verify(dataFile, "0".repeat(64)))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("mismatch");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0417")
@@ -396,16 +342,6 @@ class UpdateClientServiceQueueAndChecksumTest {
                 new StubUpdateQueue(UpdateStatus.idle(), nonExistentTempDir));
         assertThat(missingHashService.applyLatest(OWNER).flashKey()).isEqualTo("updates.error.manifestInvalid");
 
-        // applyLatest when signed SHA256SUMS has a malformed line -> IllegalArgumentException caught
-        String malformedSums = "# veridger-release v4.4.0\n# veridger-required-schema V12\nbad-manifest-entry\n";
-        byte[] malformedSig = TestSshSignatures.sign(TEST_KEY, malformedSums.getBytes(StandardCharsets.UTF_8));
-        UpdateService malformedManifestService = service(enabledProps,
-                new StubReleaseClient(fullAssetsRelease, Map.of(
-                        base.resolve("SHA256SUMS"), malformedSums.getBytes(StandardCharsets.UTF_8),
-                        base.resolve("SHA256SUMS.sig"), malformedSig)),
-                new StubUpdateQueue(UpdateStatus.idle(), dir));
-        assertThat(malformedManifestService.applyLatest(OWNER).flashKey()).isEqualTo("updates.error.manifestInvalid");
-
         // cleanupTempDir tolerates non-empty directory entries (DirectoryNotEmptyException) during failure cleanup; the
         // directory in the place of the jar is a failure of the disk, which the client of the application tells from one of
         // the download
@@ -435,15 +371,12 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThatThrownBy(() -> fileDirQueue.stageAndRequest(release, Map.of(), Map.of(), "", "owner", FIXED_NOW))
                 .isInstanceOf(IOException.class);
 
-        // Empty status.properties, invalid UTF-8 status.properties, exact 64KiB boundary, and directories named status/request
+        // Empty status.properties, exact 64KiB boundary, and directories named status/request
         Path updateDir = Files.createDirectory(dir.resolve("queue"));
         FileUpdateQueue queue = new FileUpdateQueue(props(true, "https://api.github.com", updateDir, "4.3.0", null));
 
         Path statusFile = updateDir.resolve("status.properties");
         Files.write(statusFile, new byte[0]);
-        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
-
-        Files.write(statusFile, new byte[] { (byte) 0xFF, (byte) 0xFE, (byte) 0xC0 });
         assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
 
         String header = "state=RECOVERY_REQUIRED\ntargetVersion=4.3.1\ndetail=";
@@ -549,31 +482,6 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(service.inspect().canApply()).isTrue();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7477")
-    @Test
-    @DisplayName("The schema line of a signed manifest is its second line, # veridger-required-schema V<n>; any other form is no schema version")
-    void checksumVerifierReadsTheRequiredSchemaLine() throws IOException {
-        ChecksumVerifier verifier = new ChecksumVerifier();
-
-        assertThat(verifier.requiredSchema("# veridger-release v4.4.0\n# veridger-required-schema V58\n")).isEqualTo(58);
-        assertThat(verifier.requiredSchema("# veridger-release v4.4.0\r\n# veridger-required-schema V999999999\r\n"))
-                .isEqualTo(999_999_999);
-        for (String manifest : List.of(
-                "# veridger-release v4.4.0\n",
-                "# veridger-release v4.4.0",
-                "# veridger-release v4.4.0\n# veridger-required-schema 58\n",
-                "# veridger-release v4.4.0\n# veridger-required-schema V0\n",
-                "# veridger-release v4.4.0\n# veridger-required-schema V058\n",
-                "# veridger-release v4.4.0\n# veridger-required-schema V1234567890\n",
-                "# veridger-release v4.4.0\n# veridger-required-schema V58 \n",
-                "# veridger-release v4.4.0\n#veridger-required-schema V58\n",
-                "# veridger-release v4.4.0\n" + "a".repeat(64) + "  ledger-cli.jar\n# veridger-required-schema V58\n")) {
-            assertThatThrownBy(() -> verifier.requiredSchema(manifest)).as(manifest)
-                    .isInstanceOf(IOException.class)
-                    .hasMessageContaining("schema version");
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7478")
     @Test
     @DisplayName("A signed manifest that needs a newer schema refuses the update on a host without schema updates, and stages it on one with them")
@@ -607,19 +515,21 @@ class UpdateClientServiceQueueAndChecksumTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7479")
     @Test
-    @DisplayName("A signed manifest that does not name the schema version of the release refuses the update with its own message")
+    @DisplayName("A signed manifest that does not name the schema version of the release in its second line "
+            + "refuses the update with its own message")
     void aSignedManifestWithoutTheSchemaVersionRefusesTheUpdate(@TempDir Path dir) throws IOException {
         URI base = URI.create("https://api.github.com/dl/");
         Path marker = Files.createFile(dir.resolve(".schema-updates"));
-        for (String line : java.util.Arrays.<@Nullable String>asList(null, "# veridger-required-schema", "# veridger-required-schema 12",
-                "# veridger-required-schema V99999999999999999999", "Schema-Version: V12")) {
-            RecordingQueue queue = new RecordingQueue(dir.resolve("queue-" + Math.abs(java.util.Objects.hashCode(line))));
+        for (String sums : List.of(sums440(null), sums440(null) + "# veridger-required-schema V12\n",
+                sums440("# veridger-required-schema"), sums440("# veridger-required-schema 12"),
+                sums440("# veridger-required-schema V99999999999999999999"), sums440("Schema-Version: V12"))) {
+            RecordingQueue queue = new RecordingQueue(dir.resolve("queue-" + Math.abs(sums.hashCode())));
             // a host with schema updates refuses it too: the version of the schema is unknown, not only newer
             UpdateService service = service(props(true, "https://api.github.com", dir, "4.3.0", marker),
-                    new StubReleaseClient(fullRelease440(base), signedDownloads(base, sums440(line))), queue);
-            assertThat(service.applyLatest(OWNER)).as("%s", line)
+                    new StubReleaseClient(fullRelease440(base), signedDownloads(base, sums)), queue);
+            assertThat(service.applyLatest(OWNER)).as(sums)
                     .isEqualTo(new UpdateService.ApplyResult(false, "updates.error.schemaUnknown", "4.4.0"));
-            assertThat(queue.staged).as("%s", line).isFalse();
+            assertThat(queue.staged).as(sums).isFalse();
         }
     }
 

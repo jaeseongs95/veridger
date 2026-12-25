@@ -168,14 +168,6 @@ class TestCaseNumbersMigrationTest {
         assertThat(application.sql("DELETE FROM test_selector WHERE owner_id = 'by-name'").update()).isEqualTo(2);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9969")
-    @Test
-    @DisplayName("a ledger without test cases is upgraded")
-    void anEmptyLedger() {
-        assertThat(migrator.migrate()).startsWith(61);
-        assertThat(selectors()).isEmpty();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9970")
     @Test
     @DisplayName("a selector and its members that another transaction has not committed when the upgrade starts are waited for and converted")

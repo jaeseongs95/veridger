@@ -122,8 +122,9 @@ class HostDatabaseUpdateBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9138")
     @Test
-    @DisplayName("migrate with default schema passes --ledger.schema.name=ledger and reports candidate failure")
-    void migrateWithEmptySchemaReportsCandidateFailure(CapturedOutput output) throws IOException {
+    @DisplayName("migrate with settings that name no schema starts the jar of the candidate with migrate and "
+            + "--ledger.schema.name=ledger, and reports a candidate that cannot start")
+    void migrateWithoutASchemaNamePassesTheDefaultSchema(CapturedOutput output) throws IOException {
         writeSettings(settings.resolve("application.yaml"));
         Path dump = dumpProgram("exit 0", "exit /b 0");
         assertThat(provision(dump, UUID.randomUUID().toString())).isZero();
@@ -132,9 +133,14 @@ class HostDatabaseUpdateBoundaryTest {
         Path candidate = Files.createDirectory(temp.resolve("candidate"));
         Path backup = Files.createDirectory(temp.resolve("backup"));
 
-        assertThat(migrate(installed, candidate, backup)).isOne();
+        assertThat(migrate(installed, candidate, backup)).as("a candidate without its jar").isOne();
         assertThat(output.getErr()).contains("Database migration failed");
         assertThat(backup.resolve("migration.log")).content().contains("Unable to access jarfile");
+
+        RecordingCandidate.writeJar(candidate.resolve(DeployLayout.CLI_JAR));
+        assertThat(migrate(installed, candidate, backup)).as("a candidate that starts").isZero();
+        assertThat(Files.readAllLines(privateDirectory.resolve(RecordingCandidate.ARGUMENTS)))
+                .contains("migrate", "--ledger.schema.name=ledger");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9139")
@@ -657,6 +663,7 @@ class HostDatabaseUpdateBoundaryTest {
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("already exists");
         assertThat(collisionEtc.resolve("local.yaml")).doesNotExist();
+        assertThat(existingKey).content().isEqualTo("occupied");
         Files.delete(existingKey);
 
         Path linkedKeyTarget = keyDir.resolve("key-fixed0000000002");

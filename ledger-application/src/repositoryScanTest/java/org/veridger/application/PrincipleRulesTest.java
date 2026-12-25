@@ -24,7 +24,7 @@ import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.PrincipleRules.Finding;
 
 /**
- * ARC-PRN-07: each rule of the development principles (ARC-PRN-01 to 06) finds exactly what is planted for it, in
+ * ARC-PRN-07: each rule of the development principles finds exactly what is planted for it, in
  * {@link Planted} (bytecode rules) and in temporary sources (source rules), and nothing of the clean counterparts;
  * and the allow list works as it is meant to (a reason, and an entry that is used).
  */
@@ -33,8 +33,8 @@ class PrincipleRulesTest {
 
     /** Every class of the fixture, the planted ones and the clean ones. */
     private static final JavaClasses FIXTURE = ArchitectureRules.classesWithTests("org.veridger.application.principlefixture");
-    private static final JavaClasses CLEAN = ArchitectureRules.classesOf(Clean.Wiring.class, Clean.Answer.class,
-            Clean.Mapped.class, Clean.Registrations.class, Clean.ReadsOnly.class);
+    private static final JavaClasses CLEAN = ArchitectureRules.classesOf(Clean.Answer.class, Clean.Mapped.class,
+            Clean.Registrations.class, Clean.ReadsOnly.class);
 
     @TempDir
     Path sources;
@@ -54,13 +54,6 @@ class PrincipleRulesTest {
                 .as(sample.getSimpleName()).containsOnly(key));
         assertThat(keys(rule.apply(FIXTURE))).hasSameElementsAs(planted.values());
         assertThat(rule.apply(CLEAN)).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1266")
-    @Test
-    @DisplayName("ARC-PRN-01 a @Bean method of our own type is found, one of an external type is not")
-    void beanOfOwnType() {
-        assertFindsOnly(PrincipleRules::beanMethodsOfOwnTypes, Map.of(Planted.Wiring.class, "Planted$Wiring.takenApart"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1262")
@@ -111,43 +104,8 @@ class PrincipleRulesTest {
                 Planted.RequiresNew.class, "Planted$RequiresNew.run", Planted.Mandatory.class, "Planted$Mandatory.run"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1269")
-    @Test
-    @DisplayName("TXP-003 a @Transactional bean named Writer, Recorder, Entry or Coordinator is found, a transactional service of another name is not")
-    void transactionOnlyBean() {
-        assertFindsOnly(PrincipleRules::transactionOnlyBeans, Map.of(Planted.PlantedWriter.class, "PlantedWriter",
-                Planted.PlantedRecorder.class, "PlantedRecorder", Planted.PlantedEntry.class, "PlantedEntry",
-                Planted.PlantedCoordinator.class, "PlantedCoordinator"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1271")
-    @Test
-    @DisplayName(" / TXP-002 an assignment of a column to itself (or parameterized col = :p under WHERE col = :p) in the SET clause of a SQL literal is found; a counter, a real update and text outside a literal are not")
-    void lockOnlyUpdate() throws IOException {
-        source("Planted.java", "class Planted { String a = \"UPDATE defect SET version = version WHERE id = :id\"; }");
-        source("PlantedList.java", "class PlantedList { String a = \"UPDATE session_key SET \" + \"revoked_at = :now, note = note WHERE id = :id\"; }");
-        source("PlantedParam.java", "class PlantedParam { String a = \"UPDATE spec SET project_id = :project WHERE id = :id AND project_id = :project\"; }");
-        source("Clean.java", "class Clean { String a = \"UPDATE c SET n = n + 1 WHERE id = :id\"; "
-                + "String b = \"UPDATE d SET a = :a, b = :b WHERE id = :id\"; "
-                + "String c = \"SELECT x FROM t WHERE y = y\"; } // SET q = q");
-
-        assertThat(keys(PrincipleRules.lockOnlyUpdates(sources))).containsExactlyInAnyOrder("Planted.java",
-                "PlantedList.java", "PlantedParam.java");
-    }
-
     private void source(String name, String text) throws IOException {
         Files.writeString(sources.resolve(name), text);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1267")
-    @Test
-    @DisplayName("ARC-PRN-04 orElse(null) is found (also with blanks inside); orElse of a value, a comment and a string are not")
-    void orElseNull() throws IOException {
-        source("Planted.java", "class Planted { Object a(java.util.Optional<String> o) { return o.orElse( null ); } }");
-        source("Clean.java", "class Clean { Object a(java.util.Optional<String> o) { // o.orElse(null)\n"
-                + "  String text = \"o.orElse(null)\"; return o.orElse(\"\"); } }");
-
-        assertThat(keys(PrincipleRules.orElseNull(sources))).containsExactly("Planted.java");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1272")
@@ -185,13 +143,13 @@ class PrincipleRulesTest {
     void allowList() {
         List<Finding> findings = List.of(new Finding("A.a", "found a"), new Finding("B.b", "found b"));
 
-        assertThat(PrincipleRules.problems("ARC-PRN-01", findings, Map.of("A.a", "a reason", "B.b", "another reason")))
+        assertThat(PrincipleRules.problems("ARC-PRN-02", findings, Map.of("A.a", "a reason", "B.b", "another reason")))
                 .isEmpty();
-        assertThat(PrincipleRules.problems("ARC-PRN-01", findings, Map.of("A.a", "a reason")))
+        assertThat(PrincipleRules.problems("ARC-PRN-02", findings, Map.of("A.a", "a reason")))
                 .singleElement().asString().contains("B.b").contains("found b");
-        assertThat(PrincipleRules.problems("ARC-PRN-01", findings, Map.of("A.a", " ", "B.b", "another reason")))
+        assertThat(PrincipleRules.problems("ARC-PRN-02", findings, Map.of("A.a", " ", "B.b", "another reason")))
                 .singleElement().asString().contains("A.a").contains("no reason");
-        assertThat(PrincipleRules.problems("ARC-PRN-01", findings,
+        assertThat(PrincipleRules.problems("ARC-PRN-02", findings,
                 Map.of("A.a", "a reason", "B.b", "another reason", "C.c", "a reason")))
                 .singleElement().asString().contains("C.c").contains("remove the entry");
     }

@@ -28,12 +28,13 @@ import org.veridger.domain.validation.SelfConsistent;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Expect {
 
+    /** The one validation engine of the tests, open until the JVM ends: safe for many threads, and costly to build. */
+    private static final ValidatorFactory VALIDATORS = Validation.byDefaultProvider().configure()
+            .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory();
+
     /** What the constraints say against a record that is about to be stored, as the ledger answers it; empty when it may be stored. */
     public static List<ValidationIssue> brokenRules(Object record) {
-        try (ValidatorFactory validators = Validation.byDefaultProvider().configure()
-                .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory()) {
-            return validators.getValidator().validate(record).stream().flatMap(violation -> issues(violation).stream()).toList();
-        }
+        return VALIDATORS.getValidator().validate(record).stream().flatMap(violation -> issues(violation).stream()).toList();
     }
 
     private static List<ValidationIssue> issues(ConstraintViolation<?> violation) {

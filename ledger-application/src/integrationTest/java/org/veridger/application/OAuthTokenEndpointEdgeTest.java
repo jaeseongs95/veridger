@@ -33,7 +33,6 @@ import org.veridger.application.oauth.OAuthTokenService.RevokeRequest;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
 import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
-import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.TestClock;
@@ -42,13 +41,11 @@ import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.Sha256;
 
 /**
  * OAP-13: the token endpoint, the revocation endpoint and the access-token check refuse each malformed or foreign input
- * with the error RFC 6749, RFC 7009 and RFC 6750 name for it, authenticate a confidential client by exactly one method,
- * and settle two requests that race on one code or one refresh token so that one wins and the token family of a reused
- * credential is revoked.
+ * with the error RFC 6749, RFC 7009 and RFC 6750 name for it, and authenticate a confidential client by exactly one method.
+ * Two requests that race on one code or one refresh token are in {@link OAuthConcurrentUseTest}.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -328,58 +325,6 @@ class OAuthTokenEndpointEdgeTest {
                 + "revocation_reason = NULL WHERE family_id = :id").param("id", caller.familyId()).update();
         assertThat(service.authenticateAccessToken(issued.accessToken(), POLICY)).as("a revoked client").isEmpty();
         assertThat(service.isFamilyLive(caller.familyId(), ACCESS)).as("a live family of a revoked client").isFalse();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8459")
-    @Test
-    @DisplayName("OAP-13: two exchanges of one code that meet on its row end with one token family, which the second one revokes as a replay")
-    void codeExchangedTwiceAtOnce(LedgerAppContext ctx, @TempDir Path keys) throws Exception {
-        OAuthFlows.Approved approved = OAuthFlows.approved(ctx, keys, REDIRECT, null);
-        HeldTransaction.Met<TokenOutcome, TokenOutcome> met = OAuthFlows.holdCode(ctx, approved.code()).commitBeforeBoth(
-                () -> approved.exchange(ctx, null), () -> approved.exchange(ctx, null));
-
-        List<TokenOutcome> outcomes = List.of(met.first(), met.second());
-        assertThat(outcomes).containsOnlyOnce(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
-        TokenOutcome.Issued issued = outcomes.stream().filter(TokenOutcome.Issued.class::isInstance)
-                .map(TokenOutcome.Issued.class::cast).findFirst().orElseThrow();
-        assertThat(tokens(ctx).authenticateAccessToken(issued.accessToken(), POLICY)).isEmpty();
-        assertThat(ctx.jdbc().sql("SELECT revocation_reason FROM oauth_token_family f JOIN oauth_auth_code c "
-                + "ON c.family_id = f.family_id WHERE c.code_hash = :hash")
-                .param("hash", Sha256.ofText(approved.code()).hex())
-                .query(String.class).single()).isEqualTo(OAuthRevocationReason.CODE_REPLAY.name());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8460")
-    @Test
-    @DisplayName("OAP-13: two refreshes of one refresh token that meet on its row end with one new token, and the second revokes the family as a reuse")
-    void refreshTokenUsedTwiceAtOnce(LedgerAppContext ctx, @TempDir Path keys) throws Exception {
-        OAuthFlows.Connection connection = OAuthFlows.connected(ctx, keys, REDIRECT);
-        String refreshToken = Objects.requireNonNull(connection.issued().refreshToken());
-        // the first refresh waits for the held row and the second one behind the first
-        HeldTransaction.Met<TokenOutcome, TokenOutcome> met = OAuthFlows.holdRefreshToken(ctx, refreshToken).commitBeforeBoth(
-                () -> OAuthFlows.refresh(ctx, connection.clientId(), refreshToken, null),
-                () -> OAuthFlows.refresh(ctx, connection.clientId(), refreshToken, null));
-
-        List<TokenOutcome> outcomes = List.of(met.first(), met.second());
-        assertThat(outcomes).containsOnlyOnce(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
-        assertThat(outcomes).filteredOn(TokenOutcome.Issued.class::isInstance).hasSize(1);
-        assertThat(family(ctx, connection.familyId()).revocationReason()).isEqualTo(OAuthRevocationReason.REUSE_DETECTED);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8461")
-    @Test
-    @DisplayName("OAP-13: a refresh whose family is revoked while it waits for the family row is invalid_grant")
-    void familyRevokedDuringRefresh(LedgerAppContext ctx, @TempDir Path keys) throws Exception {
-        OAuthFlows.Connection connection = OAuthFlows.connected(ctx, keys, REDIRECT);
-        String refreshToken = Objects.requireNonNull(connection.issued().refreshToken());
-        String familyId = connection.familyId();
-        Instant now = ctx.bean(TestClock.class).instant();
-        HeldTransaction<Boolean> revoking = HeldTransaction.start(ctx, () -> ctx.bean(OAuthTokenRepository.class)
-                .revokeFamily(familyId, now, "test", OAuthRevocationReason.CLIENT_REVOKED));
-
-        assertThat(revoking.commitBefore(() -> OAuthFlows.refresh(ctx, connection.clientId(), refreshToken, null)))
-                .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
-        assertThat(family(ctx, familyId).revocationReason()).isEqualTo(OAuthRevocationReason.CLIENT_REVOKED);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8462")

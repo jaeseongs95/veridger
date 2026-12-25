@@ -20,7 +20,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CodeScreens;
@@ -227,15 +226,6 @@ class CommonCodeTest {
             assertThat(e.details()).containsEntry("valid", List.of());
             assertThat(e.args()).containsExactly("issue.category", "", "ISSUE_CATEGORY");
         });
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8156")
-    @ParameterizedTest
-    @ValueSource(strings = {"1LEADING", "WITH SPACE"})
-    @DisplayName("SVC-CC-05: code pattern refusal")
-    void cc05_codePattern(String code, Scenario s) {
-        Expect.refused(() -> s.bean(CommonCodeService.class).set(code("RELATION_KIND", code), TestOwners.OWNER), "code",
-                ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
     }
 
     private static long auditRows(Scenario s, String subject) {

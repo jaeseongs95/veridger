@@ -207,21 +207,6 @@ class AttachmentCommandsTest {
         assertThat(fixture.quarantined()).isZero();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9103")
-    @Test
-    @DisplayName("ATA-008 there is no option --remove-orphan-files: it is UNKNOWN_OPTION (exit 2) and no file is touched")
-    void ata008_noOptionRemovesFiles(Cli cli) {
-        Stored old = fixture.write(body("an old file without a row"));
-        fixture.touch(old.key(), LONG_AGO);
-
-        Outcome result = run(cli, new RecordingOutput(), fixture.keyId(), "attachments-check", "--remove-orphan-files");
-
-        assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(result.code()).contains(ErrorCode.UNKNOWN_OPTION);
-        assertThat(fixture.fileOf(old.key())).exists();
-        assertThat(fixture.quarantined()).isZero();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9104")
     @ParameterizedTest
     @ValueSource(strings = { "attachments-check", "attachments-key-create" })

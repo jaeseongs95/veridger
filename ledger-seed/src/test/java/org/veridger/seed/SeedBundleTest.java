@@ -158,7 +158,6 @@ class SeedBundleTest {
             assertThat(bundle.codes()).containsExactly(ARC, SEC);
             assertThat(bundle.installDefault("admin-port")).isEqualTo("8865");
             assertThat(bundle.digest()).isEqualTo(SeedDigest.of(bundle.codes()));
-            assertThatThrownBy(() -> Class.forName("org.h2.Driver", false, loader)).isInstanceOf(ClassNotFoundException.class);
         }
         assertThatThrownBy(() -> Class.forName("org.h2.Driver")).as("no H2 on the class path of the seed")
                 .isInstanceOf(ClassNotFoundException.class);

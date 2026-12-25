@@ -325,24 +325,18 @@ class GateTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8246")
     @ParameterizedTest
     @MethodSource("operations")
-    @DisplayName("SVC-GATE-06: an author with every scope but the needed one is refused, naming the scope")
-    void gate06_wrongScopeIsRefused(Op op, Scenario s) {
+    @DisplayName("SVC-GATE-06: a write is refused for an author with every scope but the needed one, naming the "
+            + "scope, and accepted for one with that scope only")
+    void gate06_onlyTheNeededScopeDecides(Op op, Scenario s) {
         Function<String, Object> call = op.prepare().apply(s);
         String[] others = Scope.assignable().stream().filter(x -> x != op.scope()).map(Scope::token)
                 .toArray(String[]::new);
         String actor = s.actorWith(others);
         LedgerException e = Expect.failure(() -> call.apply(actor), TrustCode.SESSION_NOT_GRANTED);
         assertThat(e.details()).containsEntry("scope", List.of(op.scope().token()));
-    }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8247")
-    @ParameterizedTest
-    @MethodSource("operations")
-    @DisplayName("SVC-GATE-06: an author with only the needed scope is accepted")
-    void gate06_rightScopeIsAccepted(Op op, Scenario s) {
-        Function<String, Object> call = op.prepare().apply(s);
-        String actor = s.actorWith(op.scope().token());
-        assertThat(Expect.outcome(() -> call.apply(actor))).isEmpty();
+        String allowed = s.actorWith(op.scope().token());
+        assertThat(Expect.outcome(() -> call.apply(allowed))).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8248")

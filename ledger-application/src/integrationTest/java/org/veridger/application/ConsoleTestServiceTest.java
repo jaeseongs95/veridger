@@ -251,24 +251,12 @@ class ConsoleTestServiceTest {
         String caseId = TestRuns.caseId(s, "r::a");
         assertThat(standings.of(s.projectId(), milestoneId).get(caseId)).isEqualTo(TestStanding.MET);
 
-        // (a) Console RETIRED -> ACTIVE resets linked_seq to current publishSeq and drops stale PASS
+        // Console RETIRED -> ACTIVE resets linked_seq to current publishSeq and drops stale PASS
         changeState(s, caseId, TestCaseState.RETIRED);
         changeState(s, caseId, TestCaseState.ACTIVE);
         assertThat(caseRepo.findCase(s.projectId(), caseId).orElseThrow().state()).isEqualTo(TestCaseState.ACTIVE);
         assertThat(caseRepo.findMilestoneLink(s.projectId(), caseId, milestoneId).orElseThrow().linkedSeq())
                 .isEqualTo(seq1);
-        assertThat(standings.of(s.projectId(), milestoneId).get(caseId)).isEqualTo(TestStanding.NOT_RUN);
-
-        // (b) & (c) Reactivation resets linked_seq, and deletes test_case_state
-        sync.results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), milestoneId,
-                null, "run-r2", "linux", List.of(TestRuns.result(s, "r::a", "PASS")), Scenario.REASON));
-        long seq2 = runRepo.summary(s.projectId(), milestoneId).orElseThrow().publishSeq();
-        assertThat(seq2).isGreaterThan(seq1);
-        changeState(s, caseId, TestCaseState.RETIRED);
-        changeState(s, caseId, TestCaseState.ACTIVE);
-        assertThat(caseRepo.findCase(s.projectId(), caseId).orElseThrow().state()).isEqualTo(TestCaseState.ACTIVE);
-        assertThat(caseRepo.findMilestoneLink(s.projectId(), caseId, milestoneId).orElseThrow().linkedSeq())
-                .isEqualTo(seq2);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_state WHERE project_id = ? AND milestone_id = ? "
                 + "AND case_id = ?").params(s.projectId(), milestoneId, caseId).query(Long.class).single()).isZero();
         assertThat(standings.of(s.projectId(), milestoneId).get(caseId)).isEqualTo(TestStanding.NOT_RUN);

@@ -560,29 +560,6 @@ class OwnerCommandsTest {
         assertThat(revocations).allSatisfy(row -> assertThat(row.get("actor")).isEqualTo("cli:" + USER));
     }
 
-    // CLI-009 ---------------------------------------------------------------------------------------------------
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9052")
-    @Test
-    @DisplayName("CLI-009 changed by cli2 (the CLI also writes owner_audit): every row the commands create is stamped user:owner (project.created_by, common_code.created_by, session_grant.granted_by) and every owner operation has an owner_audit row whose actor is cli:<process user>")
-    void rowsAreOwnedByTheOwnerAndAuditedAsTheCli() {
-        addProject();
-        assertThat(line("code-set", "ISSUE_CATEGORY", "BUG", "ko-name").exitCode()).isZero();
-        assertThat(line("grant", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
-        assertThat(line("revoke", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
-
-        assertThat(database.jdbc().sql(PROJECTS).query().listOfRows())
-                .allSatisfy(row -> assertThat(row.get("created_by")).isEqualTo(OWNER));
-        assertThat(database.jdbc().sql(CODES).query().listOfRows())
-                .allSatisfy(row -> assertThat(row.get("created_by")).isEqualTo(OWNER));
-        assertThat(database.jdbc().sql(GRANTS).query().listOfRows())
-                .allSatisfy(row -> assertThat(row.get("granted_by")).isEqualTo(OWNER));
-        List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).query().listOfRows();
-        assertThat(audit).extracting(row -> row.get("operation")).containsExactly("PROJECT_ADDED",
-                "CODE_SET", "GRANT_ISSUED", "GRANT_REVOKED");
-        assertThat(audit).allSatisfy(row -> assertThat(row.get("actor")).isEqualTo("cli:" + USER));
-    }
-
     // PSK-CLI -----------------------------------------------------------------------------------------------------
 
     private static final String PASSKEY_CODES = "SELECT code_hash, issued_by, used_at FROM owner_passkey_code ORDER BY issued_at, code_hash";

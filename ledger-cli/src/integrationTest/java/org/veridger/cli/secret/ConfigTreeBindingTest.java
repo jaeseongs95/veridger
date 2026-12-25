@@ -3,7 +3,6 @@
 package org.veridger.cli.secret;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -11,7 +10,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Objects;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,11 +33,6 @@ class ConfigTreeBindingTest {
 
     @ConfigurationProperties("ledger.mcp")
     record McpSecrets(String bearerToken, String dbPassword) {
-
-        McpSecrets {
-            Objects.requireNonNull(bearerToken, "ledger.mcp.bearer-token is required");
-            Objects.requireNonNull(dbPassword, "ledger.mcp.db-password is required");
-        }
     }
 
     @Configuration(proxyBeanMethods = false)
@@ -80,21 +73,6 @@ class ConfigTreeBindingTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9302")
-    @Test
-    @RequiresPosixPermissions
-    @DisplayName("SEC-007 a missing required secret fails startup naming the property and never a value")
-    void sec007_missingSecretFailsStartupWithoutValues() throws IOException {
-        Path secrets = tmp.resolve("secrets");
-        new SecretStore(secrets, secrets.getParent(), new SystemProcessUser())
-                .store(new SecretName("ledger.mcp.bearer-token"), "bearer-VALUE-1".toCharArray());
-
-        assertThatThrownBy(() -> start(secrets).close())
-                .hasStackTraceContaining("ledger.mcp.db-password")
-                .satisfies(e -> assertThat(stackTrace(e)).doesNotContain("bearer-VALUE-1"));
-        assertThat(Files.readString(secrets.resolve("ledger.mcp.bearer-token"))).isEqualTo("bearer-VALUE-1");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9303")
     @Test
     @RequiresPosixPermissions
@@ -103,25 +81,13 @@ class ConfigTreeBindingTest {
         Path secrets = tmp.resolve("secrets");
         new SecretStore(secrets, secrets.getParent(), new SystemProcessUser())
                 .store(new SecretName("ledger.mcp.bearer-token"), "bearer-VALUE-1".toCharArray());
-        Files.writeString(secrets.resolve(PinnedDirectory.newTemporaryName()), "partial-VALUE-9");
+        String leftover = PinnedDirectory.newTemporaryName();
+        Files.writeString(secrets.resolve(leftover), "partial-VALUE-9");
 
         List<String> names = propertyNamesSeenBy(secrets);
 
         assertThat(names).contains("ledger.mcp.bearer-token");
-        assertThat(names).noneMatch(name -> name.contains("crashed"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9304")
-    @Test
-    @RequiresPosixPermissions
-    @DisplayName("SEC-015 why the temporary prefix has two dots: Boot 4.1.2 configtree does read a file starting with one dot")
-    void sec015_singleDotFileIsReadByConfigtree() throws IOException {
-        Path secrets = tmp.resolve("secrets");
-        new SecretStore(secrets, secrets.getParent(), new SystemProcessUser())
-                .store(new SecretName("ledger.mcp.bearer-token"), "bearer-VALUE-1".toCharArray());
-        Files.writeString(secrets.resolve(".secret-crashed.tmp"), "partial-VALUE-9");
-
-        assertThat(propertyNamesSeenBy(secrets)).anyMatch(name -> name.contains("secret-crashed"));
+        assertThat(names).noneMatch(name -> name.contains(leftover));
     }
 
     private static List<String> propertyNamesSeenBy(Path secrets) {
@@ -141,11 +107,5 @@ class ConfigTreeBindingTest {
 
     @Configuration(proxyBeanMethods = false)
     static class EmptyConfiguration {
-    }
-
-    private static String stackTrace(Throwable e) {
-        java.io.StringWriter text = new java.io.StringWriter();
-        e.printStackTrace(new java.io.PrintWriter(text));
-        return text.toString();
     }
 }

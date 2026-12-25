@@ -126,24 +126,33 @@ class ToolErrorMapperTest {
                 InfrastructureCode.ARTIFACT_KEY_MISSING, ValidationCode.ARTIFACT_UNSUPPORTED_PURPOSE);
     }
 
+    /** Whether the code is one of the upload tools. */
+    private static boolean isUploadCode(ErrorCode code) {
+        return code.name().startsWith("ARTIFACT_") || "CHUNK_HASH_MISMATCH".equals(code.name());
+    }
+
+    static Stream<ErrorCode> uploadCodes() {
+        return Failures.allCodes().filter(ToolErrorMapperTest::isUploadCode);
+    }
+
+    static Stream<ErrorCode> codesOfTheOtherTools() {
+        return Failures.allCodes().filter(code -> !isUploadCode(code));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6639")
     @ParameterizedTest(name = "{0}")
-    @MethodSource("codes")
+    @MethodSource("uploadCodes")
     @DisplayName("ATA-040: every code of the upload tools carries a retryable detail (common design 3.2, edition 9 supplement)")
     void ata040_everyUploadCodeCarriesRetryable(ErrorCode code) {
-        if (code.name().startsWith("ARTIFACT_") || "CHUNK_HASH_MISMATCH".equals(code.name())) {
-            assertThat(mapper().map(Failures.of(code)).details().get("retryable")).hasSize(1);
-        }
+        assertThat(mapper().map(Failures.of(code)).details().get("retryable")).hasSize(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6640")
     @ParameterizedTest(name = "{0}")
-    @MethodSource("codes")
+    @MethodSource("codesOfTheOtherTools")
     @DisplayName("ATA-040: no other code of the ledger has a retryable detail")
     void ata040_noRetryableOnTheOtherCodes(ErrorCode code) {
-        if (!code.name().startsWith("ARTIFACT_") && !"CHUNK_HASH_MISMATCH".equals(code.name())) {
-            assertThat(mapper().map(Failures.of(code)).details()).doesNotContainKey("retryable");
-        }
+        assertThat(mapper().map(Failures.of(code)).details()).doesNotContainKey("retryable");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6882")

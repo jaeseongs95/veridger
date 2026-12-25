@@ -110,28 +110,6 @@ class DetailBatchRepositoryTest {
         return child.id();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0487")
-    @Test
-    @DisplayName("the issues of a list of ids and the cases of a list of issues are read by one statement each, and are exactly the rows of the ids in the list")
-    void issuesAndCasesOfAListOfIds() {
-        Project project = seed.project();
-        Issue i1 = seed.issue(project, 1, "one", START);
-        Issue i2 = seed.issue(project, 2, "two", START);
-        Issue i3 = seed.issue(project, 3, "three", START);
-        IssueCase c1 = observe(i2.id(), "on two");
-        IssueCase c2 = observe(i1.id(), "on one");
-        IssueCase c3 = observe(i2.id(), "again on two");
-        observe(i3.id(), "on three");
-        assertIssuesByIdIn(project, i1, i2, i3);
-
-        spy.clear();
-        assertThat(cases.findByIssueIdInOrderById(List.of(i1.id(), i2.id()))).extracting(IssueCase::id)
-                .containsExactly(c1.id(), c2.id(), c3.id());
-        assertThat(spy.statements()).hasSize(1);
-        assertThat(cases.findByIssueIdInOrderById(List.of(i1.id()))).extracting(IssueCase::issueId)
-                .containsOnly(i1.id());
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0488")
     @Test
     @DisplayName("the rows of a list of ids of a kind are exactly the rows of the ids in the list, for issues, specs, tasks and criteria")
@@ -158,11 +136,12 @@ class DetailBatchRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0489")
     @Test
-    @DisplayName("the deliverables and the cases of several targets are read at once, in id order, each with its own target")
+    @DisplayName("the deliverables and the cases of several targets are read at once, in id order, each with its own target: the cases of a list of issues by one statement, and none of another issue")
     void deliverablesAndCasesOfSeveralTargets() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "one", START);
         Issue i2 = seed.issue(project, 2, "two", START);
+        Issue i3 = seed.issue(project, 3, "three", START);
         Spec spec = seed.spec(project, 1, "spec", START);
         Deliverable d1 = issueDeliverable(i1.id().value(), "a");
         Deliverable d2 = issueDeliverable(i2.id().value(), "b");
@@ -171,14 +150,17 @@ class DetailBatchRepositoryTest {
         IssueCase c1 = observe(i2.id(), "on two");
         IssueCase c2 = observe(i1.id(), "on one");
         IssueCase c3 = observe(i2.id(), "again on two");
+        observe(i3.id(), "on three");
 
         assertThat(deliverables.findByTargetEntityAndTargetIdInOrderById(DeliverableTarget.ISSUE,
                 List.of(i2.id().value(), i1.id().value()))).extracting(Deliverable::id)
                 .containsExactly(d1.id(), d2.id(), d3.id());
         assertThat(deliverables.findByTargetEntityAndTargetIdInOrderById(DeliverableTarget.SPEC,
                 List.of(spec.id().value(), i1.id().value()))).hasSize(1);
+        spy.clear();
         assertThat(cases.findByIssueIdInOrderById(List.of(i1.id(), i2.id()))).extracting(IssueCase::id)
                 .containsExactly(c1.id(), c2.id(), c3.id());
+        assertThat(spy.statements()).hasSize(1);
         assertThat(cases.findByIssueIdInOrderById(List.of(i1.id()))).extracting(IssueCase::issueId)
                 .containsOnly(i1.id());
     }

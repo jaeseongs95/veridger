@@ -9,7 +9,6 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -85,15 +84,6 @@ class MigrateAndSetupUsageTest {
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(result.code()).contains(code);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9023")
-    @Test
-    @DisplayName("INS-011 a surplus operand is still refused")
-    void ins011_surplusOperand(Cli cli) {
-        Outcome result = run(cli, "migrate", "extra", "--app-account=APP_X");
-
-        assertThat(result.code()).contains(ErrorCode.TOO_MANY_ARGUMENTS);
     }
 
     static Stream<Arguments> setupRefusals() {

@@ -633,7 +633,7 @@ class WorkRulesWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7941")
     @Test
-    @DisplayName("Unauthenticated access refused, populated work-rules screens pass all 9 viewports with zero document and table-wrap overflow, the author preset leaves out verify/rule_publish/rule_propose, and OAuth consent supports scope presets and warnings")
+    @DisplayName("Unauthenticated access refused, populated work-rules screens pass all 9 viewports with zero document and table-wrap overflow, the warnings of the sensitive permissions on the grants page follow the presets and the check boxes, and OAuth consent supports scope presets and warnings")
     void ac9And12_authzNineViewportsAndSensitiveScopeWarnings() throws Exception {
         Seeded p = seeds.project();
 
@@ -689,7 +689,7 @@ class WorkRulesWebTest {
             verifyNineViewportsPopulated(entry.getKey(), html);
         }
 
-        // Grants page: the author preset leaves out verify, rule_publish, rule_propose; sensitive warnings work
+        // Grants page: the warnings of the sensitive permissions follow the presets and the check boxes
         String grantsHtml = owner.perform(owner.get("/grants")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         JsonNode grantsCheck = runInBrowser(grantsHtml, """
@@ -704,16 +704,9 @@ class WorkRulesWebTest {
                 const pubWarn = form.querySelector("[data-rule-publish-warning]");
                 const propWarn = form.querySelector("[data-rule-propose-warning]");
 
-                // 1) Pre-check ALL scopes first, then click the author preset: verify, rule_publish,
-                //    and rule_propose must ALL be unchecked while read and regular write scopes stay checked
+                // 1) The author preset takes the sensitive permissions out again, and their warnings with them
                 form.querySelector('[data-scope-preset="all"]').click();
-                const preAllChecked = verifyBox.checked && pubBox.checked && propBox.checked;
                 form.querySelector('[data-scope-preset="author"]').click();
-                const stdRead = readBox.checked;
-                const stdIssue = issueBox.checked;
-                const stdVerify = verifyBox.checked;
-                const stdPub = pubBox.checked;
-                const stdProp = propBox.checked;
                 const stdPubWarnHidden = pubWarn.hidden;
                 const stdPropWarnHidden = propWarn.hidden;
 
@@ -736,19 +729,12 @@ class WorkRulesWebTest {
                 const allPubWarnShown = !pubWarn.hidden && pubBox.checked;
                 const allPropWarnShown = !propWarn.hidden && propBox.checked;
 
-                window.wrDone({ pubChipSensitive, propChipSensitive, preAllChecked, stdRead, stdIssue, stdVerify,
-                  roReadOnly, stdPub, stdProp, stdPubWarnHidden, stdPropWarnHidden, directPubWarnShown,
-                  directPropWarnShown, noneHidden, allPubWarnShown, allPropWarnShown });
+                window.wrDone({ pubChipSensitive, propChipSensitive, roReadOnly, stdPubWarnHidden, stdPropWarnHidden,
+                  directPubWarnShown, directPropWarnShown, noneHidden, allPubWarnShown, allPropWarnShown });
                 """);
         assertThat(grantsCheck.get("pubChipSensitive").asBoolean()).isTrue();
         assertThat(grantsCheck.get("propChipSensitive").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("preAllChecked").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("stdRead").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("stdIssue").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("stdVerify").asBoolean()).isFalse();
         assertThat(grantsCheck.get("roReadOnly").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("stdPub").asBoolean()).isFalse();
-        assertThat(grantsCheck.get("stdProp").asBoolean()).isFalse();
         assertThat(grantsCheck.get("stdPubWarnHidden").asBoolean()).isTrue();
         assertThat(grantsCheck.get("stdPropWarnHidden").asBoolean()).isTrue();
         assertThat(grantsCheck.get("directPubWarnShown").asBoolean()).isTrue();

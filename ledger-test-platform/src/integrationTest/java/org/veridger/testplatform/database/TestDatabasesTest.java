@@ -204,30 +204,6 @@ class TestDatabasesTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("closed");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7515")
-    @Test
-    @DisplayName("a copy takes a fraction of the time of the migration it replaces (printed, not asserted: the time is the machine's)")
-    void copyTimeIsPrinted() {
-        DATABASES.template();
-        long started = System.nanoTime();
-        int copies = 5;
-        for (int i = 0; i < copies; i++) {
-            try (ClonedDatabase database = DATABASES.newDatabase()) {
-                JdbcClient.create(database.owner()).sql("SELECT 1").query(Integer.class).single();
-            }
-        }
-        long perCopy = (System.nanoTime() - started) / 1_000_000 / copies;
-
-        started = System.nanoTime();
-        try (ClonedDatabase empty = DATABASES.newEmptyDatabase()) {
-            SchemaServices.migrator(new SchemaDataSource(empty.owner(), "ledger"),
-                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, "ledger"), java.time.Clock.systemUTC()).migrate();
-        }
-        long migration = (System.nanoTime() - started) / 1_000_000;
-        System.err.println("TEST-DATABASE-TIMING copy+connect+drop=" + perCopy + "ms emptyDatabase+migration+drop=" + migration + "ms");
-        assertThat(perCopy).isPositive();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7516")
     @Test
     @DisplayName("a database at a version holds exactly the schema files up to it, from a template named after that version and the digest "

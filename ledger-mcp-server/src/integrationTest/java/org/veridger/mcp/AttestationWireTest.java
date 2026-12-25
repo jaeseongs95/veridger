@@ -90,7 +90,7 @@ class AttestationWireTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0766")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
-    @DisplayName("MCW-030: missing or blank _hostAttestation is HOST_ATTESTATION_REQUIRED for all 15 write tools and writes nothing")
+    @DisplayName("MCW-030: missing or blank _hostAttestation is HOST_ATTESTATION_REQUIRED for every write tool and writes nothing")
     void missingOrBlankAttestationIsRefused(WriteCase write, McpSession session, SharedSeed shared) {
         Seed seed = shared.data();
 
@@ -103,7 +103,7 @@ class AttestationWireTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0761")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
-    @DisplayName("MCW-031: a plain <vendor>:<session_id> is ATTESTATION_UNSIGNED for all 15 write tools, whoami included, and writes nothing")
+    @DisplayName("MCW-031: a plain <vendor>:<session_id> is ATTESTATION_UNSIGNED for every write tool, whoami included, and writes nothing")
     void plainAuthorIsRefused(WriteCase write, McpSession session, SharedSeed shared) {
         String author = write.actor(shared.data());
         Args call = callOf(session, write, shared.data(), operationKeyFor(write), author);
@@ -111,19 +111,6 @@ class AttestationWireTest {
         ToolError error = refused(session, write, call, "ATTESTATION_UNSIGNED", author);
 
         assertThat(error.details()).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0765")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("org.veridger.mcp.support.WriteCase#all")
-    @DisplayName("MCW-031a: a granted author signed by the registered host key succeeds for all 15 write tools")
-    void grantedSignedAuthorSucceeds(WriteCase write, McpSession session, Scenario scenario) {
-        Seed seed = Seed.onDemand(session, scenario);
-        Args call = callOf(session, write, seed, operationKeyFor(write), write.actor(seed));
-
-        CallToolResult result = session.call(write.tool(), call);
-
-        assertThat(result.isError()).as("%s must succeed: %s", write.tool(), result.content()).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0767")

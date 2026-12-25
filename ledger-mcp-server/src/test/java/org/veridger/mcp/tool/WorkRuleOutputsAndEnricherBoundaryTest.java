@@ -30,6 +30,7 @@ import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.domain.workrule.WorkRuleRole;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -186,14 +187,16 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
         verify(noticeService2).forHints(eq("claude:s1"), eq(Set.of("p-arg", "p-nested")), eq(List.of()),
                 eq(Set.of("E-I-0001")));
 
-        // Verify all WriteOutputs / AdrOutputs / WorkRuleOutputs Noticeable subtypes extract hints cleanly
+        // The answer of every kind of write carries the notice
         WorkRuleNoticeService noticeService3 = mock(WorkRuleNoticeService.class);
         WorkRuleNoticeEnricher enricher3 = new WorkRuleNoticeEnricher(noticeService3);
         when(noticeService3.forHints(any(), anyCollection(), anyCollection(), anyCollection()))
                 .thenReturn(List.of(new WorkRuleModels.RuleNotice("p1", 1L, null)));
         for (Object dto : allNoticeables()) {
-            assertThat(enricher3.enrich(dto, Map.of("ops", List.of(Map.of("fields", "not-a-map")))))
-                    .isNotSameAs(dto);
+            Object noticed = enricher3.enrich(dto, Map.of("ops", List.of(Map.of("fields", "not-a-map"))));
+            JsonNode notice = MAPPER.valueToTree(noticed).path("rules_notice");
+            assertThat(notice.size()).as("the notices of %s", dto).isOne();
+            assertThat(notice.get(0).path("project_id").asString()).as("the notice of %s", dto).isEqualTo("p1");
         }
     }
 

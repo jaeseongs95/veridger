@@ -19,7 +19,4 @@ public final class SharedResources {
      * test has put on a logger, and the servers of these classes are more than should start side by side.
      */
     public static final String SERVER_START = "org.veridger.mcp.server-start";
-
-    /** The notice of changed tools, which goes to every session of the server. */
-    public static final String TOOLS_CHANGED = "org.veridger.mcp.tools-changed";
 }

@@ -50,11 +50,8 @@ class CiVendorNeutralityTest {
         try (Stream<Path> walk = Files.walk(ciDir)) {
             walk.filter(Files::isRegularFile).forEach(targets::add);
         }
-        Path v50 = Path.of("..", "ledger-database", "src", "main", "resources", "db", "V50__test_ci_auth.sql");
-        if (Files.exists(v50)) {
-            targets.add(v50);
-        }
-        assertThat(targets).isNotEmpty();
+        assertThat(targets).as("the sources of the CI package").isNotEmpty();
+        targets.add(Path.of("..", "ledger-database", "src", "main", "resources", "db", "V50__test_ci_auth.sql"));
 
         List<String> violations = new ArrayList<>();
         for (Path file : targets) {

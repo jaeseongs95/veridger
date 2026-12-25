@@ -30,6 +30,9 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
+import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.WellKnownAccount;
+import org.veridger.files.WellKnownAccounts;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 
@@ -60,6 +63,11 @@ class OwnerOnlyFilesTest {
         return new FileProtection.Unprotected();
     }
 
+    /** The group of everyone by the name that this host gives it: the name depends on the language of Windows. */
+    private static UserPrincipal everyone() throws IOException {
+        return ServicePrincipalAcl.principal(FileSystems.getDefault(), WellKnownAccount.EVERYONE, WellKnownAccounts.host());
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2407")
     @Test
     @DisplayName("a folder, a written file, a lock file and an empty file made by OwnerOnlyFiles are open to no other account (POSIX rwx------ / rw-------, or an ACL with the owner only)")
@@ -84,8 +92,7 @@ class OwnerOnlyFilesTest {
             assertThat(protection().openExposure(folder.resolve("written"))).isPresent();
         } else if (FileSystems.getDefault().supportedFileAttributeViews().contains("acl")) {
             Path written = folder.resolve("written");
-            UserPrincipal everyone = FileSystems.getDefault().getUserPrincipalLookupService()
-                    .lookupPrincipalByName("Everyone");
+            UserPrincipal everyone = everyone();
             AclFileAttributeView view = Files.getFileAttributeView(written, AclFileAttributeView.class);
             List<AclEntry> widened = new ArrayList<>(view.getAcl());
             widened.add(AclEntry.newBuilder()
@@ -141,8 +148,7 @@ class OwnerOnlyFilesTest {
                     PosixFilePermission.GROUP_READ, PosixFilePermission.GROUP_EXECUTE,
                     PosixFilePermission.OTHERS_READ, PosixFilePermission.OTHERS_EXECUTE));
         } else if (views.contains("acl")) {
-            UserPrincipal everyone = FileSystems.getDefault().getUserPrincipalLookupService()
-                    .lookupPrincipalByName("Everyone");
+            UserPrincipal everyone = everyone();
             AclFileAttributeView view = Files.getFileAttributeView(openParent, AclFileAttributeView.class);
             List<AclEntry> widened = new ArrayList<>(view.getAcl());
             widened.add(AclEntry.newBuilder()

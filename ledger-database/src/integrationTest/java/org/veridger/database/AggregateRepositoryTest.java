@@ -21,6 +21,7 @@ import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.ReceiptRepository;
+import org.veridger.database.repository.ReceiptReservationRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.repository.SessionTokenRepository;
 import org.veridger.database.repository.SpecRepository;
@@ -105,6 +106,9 @@ class AggregateRepositoryTest {
 
     @Autowired
     private ReceiptRepository receipts;
+
+    @Autowired
+    private ReceiptReservationRepository reservations;
 
     @Autowired
     private SessionGrantRepository grants;
@@ -263,5 +267,27 @@ class AggregateRepositoryTest {
                 LedgerTestContext.START, LedgerTestContext.START.plusSeconds(3600), "http client"));
         assertThat(tokens.findById(token.id())).hasValue(token);
         assertThat(tokens.findByTokenHash("a".repeat(64))).hasValue(token);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10092")
+    @Test
+    @DisplayName("an operation key is reserved once per author and read back as it was reserved; the same key is free for another author")
+    void anOperationKeyIsReservedOncePerAuthor() {
+        OperationKey key = new OperationKey(UUID.randomUUID().toString());
+        Receipt first = Receipt.reserve(key, ReceiptOperation.SAVE, Sha256.ofText("payload"), Seed.ALICE, Channel.AUTHOR,
+                Instant.parse("2026-12-19T09:30:00.123456789Z"));
+        Receipt again = Receipt.reserve(key, ReceiptOperation.LINK, Sha256.ofText("another"), Seed.ALICE, Channel.AUTHOR,
+                Instant.parse("2026-12-19T09:31:00Z"));
+        Receipt ofBob = Receipt.reserve(key, ReceiptOperation.SAVE, Sha256.ofText("payload"), Seed.BOB, Channel.AUTHOR,
+                Instant.parse("2026-12-19T09:32:00Z"));
+
+        assertThat(reservations.reserve(first)).isTrue();
+        assertThat(reservations.reserve(again)).as("the key is taken").isFalse();
+        assertThat(reservations.reserve(ofBob)).as("another author").isTrue();
+
+        assertThat(receipts.findByAuthorIdAndOperationKey(Seed.ALICE, key)).as("the first reservation, to the microsecond")
+                .hasValue(Receipt.reserve(key, ReceiptOperation.SAVE, Sha256.ofText("payload"), Seed.ALICE, Channel.AUTHOR,
+                        Instant.parse("2026-12-19T09:30:00.123456Z")));
+        assertThat(receipts.findByAuthorIdAndOperationKey(Seed.BOB, key)).hasValue(ofBob);
     }
 }

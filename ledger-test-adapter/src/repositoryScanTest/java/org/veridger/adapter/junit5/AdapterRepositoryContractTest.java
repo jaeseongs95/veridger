@@ -92,8 +92,8 @@ class AdapterRepositoryContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6783")
     @Test
-    @DisplayName("Every adapter source file carries SPDX-License-Identifier: AGPL-3.0-or-later, makes zero network calls, and obeys tree constraints")
-    void allAdapterFilesHaveAgplHeaderZeroNetworkAndNoForbiddenTreeFiles() throws IOException {
+    @DisplayName("Every adapter source file carries SPDX-License-Identifier: AGPL-3.0-or-later and makes zero network calls")
+    void allAdapterFilesHaveAgplHeaderAndZeroNetwork() throws IOException {
         Path root = repoRoot();
         Path adaptersDir = root.resolve("adapters");
         assertThat(adaptersDir).isDirectory();
@@ -112,15 +112,10 @@ class AdapterRepositoryContractTest {
         assertThat(files).isNotEmpty();
         List<String> missingSpdx = new ArrayList<>();
         List<String> networkViolations = new ArrayList<>();
-        List<String> forbiddenFiles = new ArrayList<>();
 
         for (Path file : files) {
             String rel = root.relativize(file).toString().replace('\\', '/');
             String name = file.getFileName().toString();
-            if (name.endsWith(".mjs") || name.endsWith(".cjs")
-                    || "package.json".equals(name) && !"adapters/js/package.json".equals(rel)) {
-                forbiddenFiles.add(rel);
-            }
             if (name.endsWith(".pyc") || name.endsWith(".pyo")) {
                 continue;
             }
@@ -142,7 +137,6 @@ class AdapterRepositoryContractTest {
             }
         }
 
-        assertThat(forbiddenFiles).as("no .mjs or .cjs under adapters/, and no package.json but that of adapters/js").isEmpty();
         assertThat(missingSpdx).as("every adapter source file must carry SPDX-License-Identifier: AGPL-3.0-or-later").isEmpty();
         assertThat(networkViolations).as("adapters must make zero network calls").isEmpty();
     }

@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -171,6 +170,5 @@ class WorkRuleScreensAndControllerBoundaryTest {
                 .andExpect(redirectedUrl("/rule-sets"))
                 .andExpect(flash().attribute("flashKey", "rules.flash.setRetired"));
         assertThat(workRulesRead.findSet(code).state()).isEqualTo(WorkRuleSetState.RETIRED);
-        assertThat(List.of(WorkRuleSetState.RETIRED)).contains(workRulesRead.findSet(code).state());
     }
 }

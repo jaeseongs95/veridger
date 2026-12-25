@@ -5,6 +5,7 @@ package org.veridger.database.driver;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -92,9 +93,10 @@ class DriverRegistrarTest {
         Path allowed = Files.createDirectories(dir.resolve("allowed"));
         Path sibling = Files.createDirectories(dir.resolve("allowed-evil"));
         Path evilJar = createDriverJar(sibling.resolve("driver.jar"));
-        DriverRegistrar registrar = new DriverRegistrar(new DriverLoader(), JDBC_URL, allowed);
-
-        List<String> rejected = List.of(
+        // no file system is asked for these: the allowed directory itself is not looked at
+        Path untouched = mock(Path.class);
+        DriverRegistrar syntactic = new DriverRegistrar(mock(DriverLoader.class), JDBC_URL, untouched);
+        for (String candidate : List.of(
                 allowed.resolve("NUL").toString(),
                 allowed.resolve("CON.jar").toString(),
                 allowed.resolve("CON .jar").toString(),
@@ -103,36 +105,28 @@ class DriverRegistrarTest {
                 allowed.resolve("LPT9   .jar").toString(),
                 allowed + "/" + "CON   ",
                 allowed + "/" + "CON.",
-                allowed.resolve("${user.home}/driver.jar").toString(),
-                allowed.resolve("../allowed-evil/driver.jar").toString(),
-                evilJar.toString());
-        for (String candidate : rejected) {
-            InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
-                    () -> registrar.check(candidate, FAKE_CLASS, NOW));
-            assertThat(ex).as(candidate).isNotNull();
-            assertThat(ex.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
-            assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
+                allowed.resolve("${user.home}/driver.jar").toString())) {
+            assertRefused(syntactic, candidate);
+            verifyNoInteractions(untouched);
         }
-
-        DriverRegistrar nullLoaderRegistrar = new DriverRegistrar(mock(DriverLoader.class), JDBC_URL, allowed);
-        for (String paddedDevice : List.of("CON .jar", "NUL .jar", "COM1 .jar", "LPT9   .jar")) {
-            Path resolved = allowed.resolve(paddedDevice).normalize();
-            assertThat(DriverRegistrar.containsReservedDeviceName(resolved)).as(paddedDevice).isTrue();
-            InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
-                    () -> nullLoaderRegistrar.check(resolved.toString(), FAKE_CLASS, NOW));
-            assertThat(ex).as(paddedDevice).isNotNull();
-            assertThat(ex.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
-            assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
-        }
+        // a host that refuses such a name in a path never comes to the check of the name, so it is asked directly
         for (String trailingBareDevice : List.of("CON   ", "CON.")) {
             assertThat(DriverRegistrar.containsReservedDeviceName(syntheticSingleSegmentPath(trailingBareDevice)))
                     .as(trailingBareDevice).isTrue();
-            InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
-                    () -> nullLoaderRegistrar.check(allowed + "/" + trailingBareDevice, FAKE_CLASS, NOW));
-            assertThat(ex).as(trailingBareDevice).isNotNull();
-            assertThat(ex.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
-            assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
         }
+
+        // a jar that would load, outside the allowed directory
+        DriverRegistrar registrar = new DriverRegistrar(new DriverLoader(), JDBC_URL, allowed);
+        assertRefused(registrar, allowed.resolve("../allowed-evil/driver.jar").toString());
+        assertRefused(registrar, evilJar.toString());
+    }
+
+    private static void assertRefused(DriverRegistrar registrar, String candidate) {
+        InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
+                () -> registrar.check(candidate, FAKE_CLASS, NOW));
+        assertThat(ex).as(candidate).isNotNull();
+        assertThat(ex.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
+        assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
     }
 
     private static Path syntheticSingleSegmentPath(String segmentName) {

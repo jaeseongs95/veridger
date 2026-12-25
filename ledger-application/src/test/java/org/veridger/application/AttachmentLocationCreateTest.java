@@ -3,7 +3,6 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -211,10 +210,6 @@ class AttachmentLocationCreateTest {
             Files.createDirectory(locationsFolder);
             createDirectoryLink(link, outside);
             assertThat(service.create("link", OWNER)).isEqualTo(Change.UNAVAILABLE);
-
-            Path regular = place("file");
-            Files.writeString(regular, "a file where a folder belongs");
-            assertThat(service.create("file", OWNER)).isEqualTo(Change.UNAVAILABLE);
             verify(repository, never()).select(anyString(), anyString());
             verifyNoInteractions(audit);
         } finally {
@@ -244,10 +239,10 @@ class AttachmentLocationCreateTest {
     void fileInsteadOfFolder() throws IOException {
         Files.createDirectory(directory.resolve("locations"));
         Files.writeString(place("file"), "a file where a folder belongs");
-        assumeThat(Files.isRegularFile(place("file"))).isTrue();
 
         assertThat(service.create("file", OWNER)).isEqualTo(Change.UNAVAILABLE);
 
+        verify(repository, never()).select(anyString(), anyString());
         verifyNoInteractions(audit);
     }
 }

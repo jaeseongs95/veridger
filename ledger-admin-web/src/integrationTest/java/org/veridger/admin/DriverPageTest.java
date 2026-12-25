@@ -33,6 +33,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.TestDriverJar;
 import org.veridger.database.driver.DriverRegistration;
+import org.veridger.database.driver.EmbeddedDatabaseRefusal;
 import org.veridger.testing.OwnerOnlyFiles;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
@@ -65,7 +66,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * of the admin tests), with a signed-in owner whose write is approved by a passkey as the page does. The PostgreSQL driver
  * jar of the test build is what the user would supply; it is registered like any other jar (the registration only asks the
  * driver whether it accepts the URL and never connects). As the console has a database, the registration is an audit row of
- * the owner's trail instead of the log line of the setup mode (ADM-072, DriverAuditTest).
+ * the owner's trail instead of the log line of the setup mode (ADM-072).
  */
 @VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
@@ -223,10 +224,12 @@ class DriverPageTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7629")
     @Test
     @DisplayName("ADM-041/DRV-016: a valid registration is stored with the SHA-256 of the jar and the page says it takes effect "
-            + "after the restart; the file is what Spring Boot binds to ledger.jdbc.driver; the audit row names the owner")
+            + "after the restart; the file is what Spring Boot binds to ledger.jdbc.driver; one audit row names the owner, the "
+            + "class, the jar and its digest")
     void drv016_validRegistration() throws Exception {
         Browser owner = Browser.signedIn(mvc);
         Path jar = driverJar();
+        long rows = auditRows();
         MultiValueMap<String, String> fields = Form.of("jar", jar.toString(), "className", TestDriverJar.DRIVER_CLASS);
 
         owner.perform(owner.form("/driver", fields, owner.csrfOf("/driver"))).andExpect(status().is3xxRedirection())
@@ -248,15 +251,71 @@ class DriverPageTest {
         assertThat(bound.sha256()).isEqualTo(digest);
         assertThat(registrationText().orElseThrow()).contains("registered-at").containsPattern("registered-at: .*Z");
         // ADM-072: with a database the registration is a row of the owner's trail (the setup mode, which has none, logs it)
-        assertThat(jdbc.sql("SELECT actor || ' ' || subject FROM owner_audit WHERE operation = 'DRIVER_REGISTERED'")
-                .query(String.class).list()).contains("token:owner " + TestDriverJar.DRIVER_CLASS);
-        assertThat(jdbc.sql("SELECT detail FROM owner_audit WHERE operation = 'DRIVER_REGISTERED'").query(String.class)
-                .list()).anySatisfy(detail -> assertThat(detail).contains(digest));
+        assertThat(auditRows()).as("one row of one registration").isEqualTo(rows + 1);
+        assertThat(lastAuditRow()).startsWith("token:owner " + TestDriverJar.DRIVER_CLASS + " ")
+                .contains(jar.toString(), "sha256=" + digest);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7626")
+    @Test
+    @DisplayName("SET-033: the driver form refuses the driver class of H2 with the reason that the ledger database is a "
+            + "database system that the operator installs (JSON client and browser page)")
+    void theRefusalOfTheEmbeddedDatabaseSaysWhy() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        MultiValueMap<String, String> fields = Form.of("jar", driverJar().toString(), "className", "org.h2.Driver");
+
+        String json = owner.perform(owner.form("/driver", fields, owner.csrfOf("/driver")).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("DRIVER_INVALID"))
+                .andReturn().getResponse().getContentAsString();
+        String page = owner.perform(owner.form("/driver", fields, owner.csrfOf("/driver"))).andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat((String) JsonPath.read(json, "$.detail")).contains(EmbeddedDatabaseRefusal.REASON);
+        assertThat(page).contains("database system that the operator installs");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7630")
+    @Test
+    @DisplayName("ADM-PRN-02: a registration file that cannot be replaced after the commit is a 500 INTERNAL_ERROR with a "
+            + "trace id; the audit row DRIVER_REGISTERED stays (the attempt), the file is as it was, no temporary file is left")
+    void aFailedMoveAfterTheCommitIsAnErrorAndTheRowStays() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        Path jar = driverJar();
+        long rows = auditRows();
+        // the registration "file" is a directory that holds something, so nothing can be moved onto it
+        Files.deleteIfExists(REGISTRATION);
+        Path occupant = Files.writeString(Files.createDirectory(REGISTRATION).resolve("occupied"), "x");
+        try {
+            owner.perform(owner.form("/driver", Form.of("jar", jar.toString(), "className", TestDriverJar.DRIVER_CLASS),
+                    owner.csrfOf("/driver")).accept(MediaType.APPLICATION_JSON))
+                    .andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                    .andExpect(jsonPath("$.traceId").exists());
+
+            assertThat(auditRows()).as("the row of the attempt").isEqualTo(rows + 1);
+            assertThat(lastAuditRow()).startsWith("token:owner " + TestDriverJar.DRIVER_CLASS + " ");
+            assertThat(names(REGISTRATION)).containsExactly("occupied");
+            assertThat(names(DIRECTORY)).containsExactlyInAnyOrder("drivers", "jdbc-driver.yaml");
+        } finally {
+            Files.delete(occupant);
+            Files.delete(REGISTRATION);
+        }
+    }
+
+    private static List<String> names(Path directory) throws IOException {
+        try (Stream<Path> entries = Files.list(directory)) {
+            return entries.map(entry -> entry.getFileName().toString()).toList();
+        }
     }
 
     private long auditRows() {
         return jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'DRIVER_REGISTERED'").query(Long.class)
                 .single();
+    }
+
+    /** The last registration in the owner's trail: who registered it, the class and the detail. */
+    private String lastAuditRow() {
+        return jdbc.sql("SELECT actor || ' ' || subject || ' ' || detail FROM owner_audit WHERE operation = 'DRIVER_REGISTERED' "
+                + "ORDER BY id DESC LIMIT 1").query(String.class).single();
     }
 
     /** What every product does with the file: Spring Boot loads it as a YAML property source and binds the record. */

@@ -26,8 +26,6 @@ import org.veridger.testing.files.InMemoryFileSystem;
 @VeridgerKind("UNIT")
 class PrivateTempTest {
 
-    private static final String REF = "org.veridger.files.PrivateTempTest.";
-
     /** The protection a private temporary path of this process has on the host. */
     static FileProtection hostProtection() throws IOException {
         return FilesFixtures.hostKind() == FileKind.POSIX ? new FileProtection.Posix() : new FileProtection.Acl(ProcessAccount.principal(HOST));

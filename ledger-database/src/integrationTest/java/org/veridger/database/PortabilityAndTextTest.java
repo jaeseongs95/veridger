@@ -3,6 +3,7 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -21,6 +22,9 @@ import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueCase;
 import org.veridger.domain.model.IssueFields;
@@ -110,12 +114,11 @@ class PortabilityAndTextTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0134")
     @Test
-    @DisplayName("REPO-032: an id with a lower-case letter never reaches the database")
-    void lowerCaseIdsAreRefusedBeforeAnySql() {
-        ctx.spy().clear();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> IssueId.of("abc-I-0001"))
-                .isInstanceOf(org.veridger.domain.error.ValidationException.class);
-        assertThat(ctx.spy().statements()).isEmpty();
+    @DisplayName("REPO-032: an issue id with a lower-case letter in its project code is refused as text of the wrong form")
+    void anIssueIdWithALowerCaseLetterIsRefused() {
+        assertThatThrownBy(() -> IssueId.of("abc-I-0001")).isInstanceOfSatisfying(ValidationException.class,
+                refused -> assertThat(refused.issues()).extracting(ValidationIssue::reason)
+                        .containsExactly(ValidationReason.ISSUE_ID_FORMAT));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0135")

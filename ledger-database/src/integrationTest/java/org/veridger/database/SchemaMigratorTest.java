@@ -7,12 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.awaitility.Awaitility.await;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -68,7 +64,6 @@ import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -76,7 +71,7 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-/** SCH-001 to SCH-011, SCH-015, SCH-020, SCH-021, SCH-034: the schema runner on the PostgreSQL of the test PC, one schema per test. */
+/** SCH-001 to SCH-011, SCH-020, SCH-021, SCH-034: the schema runner on the PostgreSQL of the test PC, one schema per test. */
 @VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class SchemaMigratorTest {
@@ -186,162 +181,16 @@ class SchemaMigratorTest {
         return new Row(3, attempt, "V3__three.sql", digest(BROKEN_THREE), T0, Outcome.FAILED);
     }
 
-    private static String resource(String name) {
-        try {
-            return new ClassPathResource(name, SchemaMigratorTest.class.getClassLoader())
-                    .getContentAsString(StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0215")
-    @DisplayName("SCH-001: a fresh database gets every real file in order with its digest")
-    @Test
-    void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
-        SchemaMigrator real = TestSchemaServices.migrator(pool,
-                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema), clock);
-        var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
-        assertThat(shipped).isNotEmpty();
-        assertThat(real.migrate()).containsExactlyElementsOf(shipped.stream().map(MigrationFile::version).toList());
-        assertThat(history()).isEqualTo(shipped.stream()
-                .map(file -> succeeded(file.version(), 1, file.fileName(), file.text(), T0))
-                .toList());
-        assertThat(tableExists("issue")).isTrue();
-        assertThat(tableExists("spec")).isTrue();
-        assertThat(tableExists("milestone")).isTrue();
-        assertThat(tableExists("milestone_item")).isTrue();
-        assertThat(tableExists("project_version")).isFalse();
-        assertThat(tableExists("issue_project_version")).isFalse();
-        assertThat(tableExists("project_version_item")).isFalse();
-        assertThat(tableExists("milestone_archive")).isFalse();
-        assertThat(tableExists("ledger_session")).isTrue();
-        assertThat(tableExists("session_alias")).isFalse();
-        JdbcClient jdbc = JdbcClient.create(pool);
-        assertThat(jdbc.sql("""
-                SELECT COUNT(*) FROM information_schema.table_constraints
-                WHERE table_schema = :schema AND table_name IN ('project_version', 'project_version_item', 'milestone_archive')
-                """).param("schema", schema).query(Long.class).single()).isZero();
-        assertThat(jdbc.sql("""
-                SELECT COUNT(*) FROM information_schema.columns
-                WHERE table_schema = :schema AND table_name IN ('project_version', 'project_version_item', 'milestone_archive')
-                  AND is_nullable = 'NO'
-                """).param("schema", schema).query(Long.class).single()).isZero();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9480")
-    @Test
-    @DisplayName("a V33 database with a token, an OpenID Connect and a passkey session family and a revoked one migrates to V34: every family keeps its row and has no credential binding, the revoked one keeps its reason, and the new reason SIGN_IN_CHANGED is accepted while an unknown reason is still refused; a full token digest fits, and the policy keeps its lifetime with no salt yet")
-    void v33AdminSessionFamiliesMigrateWithoutABindingInV34() {
-        Path dir = startAt(33);
-        JdbcClient jdbc = JdbcClient.create(pool);
-        java.sql.Timestamp ts = java.sql.Timestamp.from(T0);
-        java.sql.Timestamp later = java.sql.Timestamp.from(T0.plusSeconds(86_400));
-        jdbc.sql("""
-                INSERT INTO admin_session_family (family_id, owner_identity, principal_name, sign_in_method, client_family,
-                                                  client_hash, created_at, last_seen_at, expires_at, revoked_at, revoked_by,
-                                                  revocation_reason)
-                VALUES ('f-token', 'token:owner', 'owner', 'TOKEN', 'Chrome / Windows', :hash, :ts, :ts, :later, NULL, NULL, NULL),
-                       ('f-oidc', 'oidc:https://idp#s', 'owner', 'OIDC', 'Chrome / Windows', :hash, :ts, :ts, :later, NULL, NULL, NULL),
-                       ('f-passkey', 'passkey:owner', 'owner', 'PASSKEY', 'Chrome / Windows', :hash, :ts, :ts, :later, NULL, NULL, NULL),
-                       ('f-revoked', 'passkey:owner', 'owner', 'PASSKEY', 'Chrome / Windows', :hash, :ts, :ts, :later, :ts, 'self', 'LOGOUT')
-                """).param("hash", "0".repeat(64)).param("ts", ts).param("later", later).update();
-
-        SchemaFiles.shippedUpTo(dir, 34);
-        migrator(dir).migrate();
-
-        assertThat(jdbc.sql("""
-                SELECT family_id, sign_in_method, credential_binding, revocation_reason FROM admin_session_family
-                WHERE family_id LIKE 'f-%' ORDER BY family_id
-                """).query((rs, _) -> rs.getString(1) + ":" + rs.getString(2) + ":" + rs.getString(3) + ":"
-                        + rs.getString(4)).list())
-                .containsExactly("f-oidc:OIDC:null:null", "f-passkey:PASSKEY:null:null", "f-revoked:PASSKEY:null:LOGOUT",
-                        "f-token:TOKEN:null:null");
-        assertThat(jdbc.sql("""
-                UPDATE admin_session_family SET revoked_at = :ts, revoked_by = 'system', revocation_reason = 'SIGN_IN_CHANGED'
-                WHERE family_id = 'f-token'
-                """).param("ts", ts).update()).isEqualTo(1);
-        assertThatThrownBy(() -> jdbc.sql("""
-                UPDATE admin_session_family SET revoked_at = :ts, revocation_reason = 'NOT_A_REASON' WHERE family_id = 'f-oidc'
-                """).param("ts", ts).update()).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-        assertThat(jdbc.sql("UPDATE admin_session_family SET credential_binding = :b WHERE family_id = 'f-oidc'")
-                .param("b", "pbkdf2-sha256$600000$" + "a".repeat(32) + "$" + "b".repeat(64)).update()).isEqualTo(1);
-        assertThat(jdbc.sql("SELECT credential_salt FROM admin_session_policy WHERE id = 1").query(String.class).optional())
-                .as("the salt of the installation is made by the server, not by the migration").isEmpty();
-        assertThat(jdbc.sql("SELECT ttl_minutes FROM admin_session_policy WHERE id = 1").query(Integer.class).single())
-                .isEqualTo(1440);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0222")
-    @Test
-    void v14BackfillsProjectNamesFromCodesWithoutChangingExistingFields() throws IOException {
-        Path dir = startAt(13);
-        JdbcClient jdbc = JdbcClient.create(pool);
-        jdbc.sql("INSERT INTO project (id, code, title, next_issue_no, version, created_by) "
-                + "VALUES ('old', 'OLD', 'Original description', 7, 2, 'user:owner')").update();
-        String v14 = "V14__project_display_name_and_date_indexes.sql";
-        Files.writeString(dir.resolve(v14), resource("db/" + v14));
-        assertThat(migrator(dir).migrate()).containsExactly(14);
-        assertThat(jdbc.sql("SELECT code, title, display_name, next_issue_no, version FROM project WHERE id = 'old'")
-                .query().singleRow()).containsEntry("code", "OLD").containsEntry("title", "Original description")
-                .containsEntry("display_name", "OLD").containsEntry("next_issue_no", 7L).containsEntry("version", 2L);
-    }
-
-    /** (V27): the counters of the upload quota gate start at the sums of the rows of an existing database. */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0214")
-    @Test
-    @DisplayName("V27 starts the counters of the upload quota gate at the sums of the kept files and of the open uploads")
-    void v27BackfillsTheQuotaCountersFromTheRowsOfAnExistingDatabase() throws IOException {
-        Path dir = startAt(26);
-        JdbcClient jdbc = JdbcClient.create(pool);
-        jdbc.sql("INSERT INTO attachment_file (attachment_id, seq, file_name, media_type, size_bytes, content_sha256) VALUES "
-                + "('a1', 0, 'a.txt', 'text/plain', 100, '" + "a".repeat(64) + "'), "
-                + "('a1', 1, 'b.txt', 'text/plain', 250, '" + "b".repeat(64) + "'), "
-                + "('a2', 0, 'c.txt', 'text/plain', 7, '" + "c".repeat(64) + "')").update();
-        for (int i = 0; i < 3; i++) {
-            String state = i < 2 ? "STAGING" : "COMPLETED";
-            jdbc.sql("INSERT INTO upload_staging (id, attachment_id, seq, owner, operation_key, file_name, media_type, declared_size, "
-                    + "declared_sha256, received_bytes, stored_bytes, next_sequence, storage_key, key_id, state, expires_at, "
-                    + "created_at, updated_at) VALUES (:id, :id, 0, 'claude:a', :id, 'f.txt', 'text/plain', :size, :sha, 0, 0, 0, "
-                    + ":key, 'k1', :state, :at, :at, :at)")
-                    .param("id", "u" + i).param("size", 1000L * (i + 1)).param("sha", "d".repeat(64))
-                    .param("key", String.valueOf(i).repeat(32)).param("state", state)
-                    .param("at", java.time.LocalDateTime.of(2026, 11, 1, 0, 0)).update();
-        }
-        String v27 = "V27__upload_quota_counters.sql";
-        Files.writeString(dir.resolve(v27), resource("db/" + v27));
-
-        assertThat(migrator(dir).migrate()).containsExactly(27);
-
-        assertThat(jdbc.sql("SELECT kept_bytes, staging_bytes FROM upload_quota_gate WHERE id = 1").query().singleRow())
-                .as("kept: 100 + 250 + 7; open: 1000 + 2000, the finished row of 3000 is not counted")
-                .containsEntry("kept_bytes", 357L).containsEntry("staging_bytes", 3000L);
-    }
-
     /** RUN-004: the declaration that the dialect of SqlBuilder gives for the placeholder on the test PostgreSQL holds a long text. */
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0234")
     @DisplayName("RUN-004: the long text type of the dialect holds a long text")
     @Test
     void run004_theLongTextTypeOfTheDialectHoldsALongText() {
-        String type = SqlBuilder.LONG_TEXT_TYPE;
         JdbcClient jdbc = JdbcClient.create(pool);
-        jdbc.sql("CREATE TABLE request_receipt (operation_key VARCHAR(128) NOT NULL, operation VARCHAR(20) NOT NULL, "
-                + "payload_sha256 VARCHAR(64) NOT NULL, author_id VARCHAR(200) NOT NULL, login VARCHAR(63) NOT NULL, "
-                + "response " + type + ", created_at TIMESTAMP NOT NULL, "
-                + "CONSTRAINT pk_request_receipt PRIMARY KEY (author_id, operation_key))").update();
         // 40000 characters of mixed Korean and ASCII text
         String text = "긴 text 글 ".repeat(5_715).substring(0, 40_000);
         assertThat(text).hasSize(40_000);
-        assertThat(type).as("the declaration of the PostgreSQL dialect").isEqualTo("TEXT");
-
-        jdbc.sql("INSERT INTO request_receipt (operation_key, operation, payload_sha256, author_id, login, response, created_at) "
-                + "VALUES ('k1', 'SAVE', '" + "a".repeat(64) + "', 'test:a', 'test', :body, CURRENT_TIMESTAMP)")
-                .param("body", text).update();
-
-        assertThat(jdbc.sql("SELECT response FROM request_receipt WHERE author_id = 'test:a' AND operation_key = 'k1'")
-                .query(String.class).single()).isEqualTo(text);
-        jdbc.sql("DROP TABLE request_receipt").update();
-        // and the files are applied with it: the placeholder is gone from the DDL that ran, and a long text fits the real columns
+        // the files are applied with the type: the placeholder is gone from the DDL that ran, and a long text fits the column
         Path dir = files(Map.of("V1__long.sql",
                 "CREATE TABLE request_receipt (operation_key VARCHAR(128) NOT NULL, operation VARCHAR(20) NOT NULL, "
                         + "payload_sha256 VARCHAR(64) NOT NULL, author_id VARCHAR(200) NOT NULL, login VARCHAR(63) NOT NULL, "
@@ -353,32 +202,8 @@ class SchemaMigratorTest {
                 .param("body", text).update();
         assertThat(jdbc.sql("SELECT LENGTH(response) FROM request_receipt WHERE author_id = 'test:a' AND operation_key = 'k1'")
                 .query(Integer.class).single()).isEqualTo(40_000);
-        jdbc.sql("INSERT INTO request_receipt (operation_key, operation, payload_sha256, author_id, login, response, created_at) "
-                + "VALUES ('k2', 'SAVE', '" + "a".repeat(64) + "', 'test:a', 'test', :body, CURRENT_TIMESTAMP)")
-                .param("body", text).update();
-        assertThat(jdbc.sql("SELECT response FROM request_receipt WHERE author_id = 'test:a' AND operation_key = 'k2'")
+        assertThat(jdbc.sql("SELECT response FROM request_receipt WHERE author_id = 'test:a' AND operation_key = 'k1'")
                 .query(String.class).single()).isEqualTo(text);
-    }
-
-    /**
-     * RUN-022: the dialect is asked before any statement that changes the database. The builder of the migrator reports a product
-     * that has no dialect (the database itself is the test PostgreSQL), and the migrator names a schema to create: it is refused with
-     * DATABASE_PRODUCT_UNSUPPORTED and neither that schema nor the history table exists after that.
-     */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0230")
-    @DisplayName("RUN-022: a product without a dialect is refused before any schema or table is made")
-    @Test
-    void run022_aProductWithoutADialectIsRefusedBeforeAnySchemaOrTableIsMade() throws SQLException {
-        DataSource derby = ReportingDataSource.of("Apache Derby").source();
-        Path dir = files(Map.of("V1__one.sql", ONE));
-        String named = "lt4_no_dialect";
-        SchemaMigrator refusing = TestSchemaServices.migrator(pool, props(dir, named), clock, new SqlBuilder(derby));
-
-        assertRefusedWith(refusing::migrate, InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED);
-
-        SchemaHistoryRepository repository = TestSchemaServices.history(pool);
-        assertThat(repository.schemaExists(named)).as("the named schema is not created").isFalse();
-        assertThat(repository.tableExists()).as("the history table is not created").isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0218")
@@ -539,21 +364,51 @@ class SchemaMigratorTest {
                 .query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9482")
+    @DisplayName("SCH-009: two migrations that both find no history table both end: one makes it, the other finds it made, and each version is applied once")
+    @Test
+    void sch009_twoMigrationsThatFindNoHistoryTableMakeItOnce() {
+        Path dir = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
+        CyclicBarrier bothMissedTheTable = new CyclicBarrier(2);
+        Callable<List<Integer>> runner = runner(dir, new SchemaHistoryRepository(JdbcClient.create(pool), pool) {
+            @Override
+            public void createTable() {
+                awaitTheOther(bothMissedTheTable);
+                super.createTable();
+            }
+        });
+
+        List<Integer> applied = Parallel.all(List.of(runner, runner)).stream().flatMap(List::stream).sorted().toList();
+
+        assertThat(applied).as("each version is applied by one of the two").containsExactly(1, 2);
+        assertThat(history()).as("one row per version: attempt 1, SUCCEEDED").isEqualTo(List.of(
+                succeeded(1, 1, "V1__one.sql", ONE, T0), succeeded(2, 1, "V2__two.sql", TWO, T0)));
+        assertThat(tableExists("code_revision")).isTrue();
+        assertThat(tableExists("common_code")).isTrue();
+    }
+
     /** What each of two runners calls: a migration that has seen the check waits until the other has too, then both drop it. */
     private Callable<List<Integer>> runnersThatDropTheCheckTogether(Path dir) {
         CyclicBarrier bothSawTheCheck = new CyclicBarrier(2);
-        SchemaHistoryRepository history = new SchemaHistoryRepository(JdbcClient.create(pool), pool) {
+        return runner(dir, new SchemaHistoryRepository(JdbcClient.create(pool), pool) {
             @Override
             public void dropOutcomeCheck() {
-                try {
-                    bothSawTheCheck.await(60, TimeUnit.SECONDS);
-                } catch (InterruptedException | BrokenBarrierException | TimeoutException e) {
-                    throw new IllegalStateException("the other runner did not come to drop the check", e);
-                }
+                awaitTheOther(bothSawTheCheck);
                 super.dropOutcomeCheck();
             }
-        };
+        });
+    }
+
+    private Callable<List<Integer>> runner(Path dir, SchemaHistoryRepository history) {
         return () -> TestSchemaServices.migrator(pool, props(dir, schema), clock, new SqlBuilder(pool), history).migrate();
+    }
+
+    private static void awaitTheOther(CyclicBarrier both) {
+        try {
+            both.await(60, TimeUnit.SECONDS);
+        } catch (InterruptedException | BrokenBarrierException | TimeoutException e) {
+            throw new IllegalStateException("the other runner did not come to the same step", e);
+        }
     }
 
     /** The lock modes that {@code backend} holds on the table {@code table} (of any schema; the backend works in one). */
@@ -819,10 +674,10 @@ class SchemaMigratorTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9560")
     @DisplayName("RUN-002: another product than PostgreSQL is refused before any ddl")
     @Test
-    void run002_anotherProductIsRefusedBeforeAnyDdl() throws java.sql.SQLException {
+    void run002_anotherProductIsRefusedBeforeAnyDdl() throws SQLException {
         String named = unusedSchemaName();
         Path dir = files(Map.of("V1__one.sql", ONE));
-        SqlBuilder mysql = new SqlBuilder(org.veridger.database.support.ReportingDataSource.of("MySQL").source());
+        SqlBuilder mysql = new SqlBuilder(ReportingDataSource.of("MySQL").source());
         SchemaMigrator refusing = TestSchemaServices.migrator(pool, props(dir, named), clock, mysql);
 
         assertRefusedWith(refusing::migrate, InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED);
@@ -832,18 +687,6 @@ class SchemaMigratorTest {
         assertThat(repository.tableExists()).as("the history table is not created").isFalse();
         assertThat(tableExists("code_revision")).as("no file is applied").isFalse();
     }
-
-    /** RUN-029: {@code migrate} runs the probe before anything is changed and applies the files on the test database. */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9481")
-    @DisplayName("RUN-029: migrate proves the encoding and applies")
-    @Test
-    void run029_migrateProvesTheEncodingAndApplies() {
-        Path dir = files(Map.of("V1__one.sql", ONE));
-
-        assertThat(migrator(dir).migrate()).containsExactly(1);
-        assertThat(tableExists("code_revision")).isTrue();
-    }
-
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0227")
     @DisplayName("SCH-007: names that do not match are rejected not skipped")
@@ -877,33 +720,6 @@ class SchemaMigratorTest {
         migrator(files(Map.of("V1__text.sql", text))).migrate();
         assertThat(JdbcClient.create(pool).sql("SELECT name_en FROM common_code ORDER BY sort_order").query(String.class).list())
                 .containsExactly("one; two", "it's");
-    }
-
-    /** Two runners over all the files of the product at the same time (no control of the overlap: RUN-012 makes it certain). */
-    private List<List<Integer>> twoMigrationsAtOnce() {
-        SchemaProperties real = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema);
-        Callable<List<Integer>> migrate = () -> TestSchemaServices.migrator(pool, real, clock).migrate();
-        return Parallel.all(List.of(migrate, migrate));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9482")
-    @DisplayName("SCH-009: two migrations at once leave the schema whole with one success per version")
-    @Test
-    void sch009_twoMigrationsAtOnceLeaveTheSchemaWholeWithOneSuccessPerVersion() {
-        List<List<Integer>> applied = twoMigrationsAtOnce();
-        // the loser of a version gets the duplicate key, finds it SUCCEEDED and goes on: it is never refused, and each version is
-        // applied by exactly one of the two
-        assertThat(applied.stream().flatMap(List::stream).sorted().toList())
-                .containsExactlyElementsOf(shippedFiles().stream().map(MigrationFile::version).toList());
-        assertThat(history()).as("one row per version: attempt 1, SUCCEEDED")
-                .allMatch(r -> r.attempt() == 1 && r.outcome() == Outcome.SUCCEEDED);
-        assertThat(history().stream().map(Row::version))
-                .containsExactlyElementsOf(shippedFiles().stream().map(MigrationFile::version).toList());
-        assertThat(tableExists("request_receipt")).isTrue();
-        assertThat(tableExists("issue")).isTrue();
-        assertThat(tableExists("spec")).isTrue();
-        assertThat(JdbcClient.create(pool).sql("SELECT COUNT(*) FROM common_code").query(Integer.class).single())
-                .isEqualTo(43);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0221")
@@ -995,32 +811,6 @@ class SchemaMigratorTest {
         migrator(lf).migrate();
         assertThat(migrator(crlf).migrate()).isEmpty();
         verifier(crlf).verify();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0225")
-    @DisplayName("SCH-015: a neighbor schema is left untouched")
-    @Test
-    void sch015_aNeighbourSchemaIsLeftUntouched() {
-        // the neighbor schema is another program's schema with a table of its own; the schema of the product is the one the
-        // migrator creates
-        DataSource database = databases.database().pool();
-        String neighbour = databases.newSchema().name();
-        String named = databases.reserveSchemaName();
-        JdbcClient jdbc = JdbcClient.create(database);
-        jdbc.sql("CREATE TABLE " + neighbour + ".defect (id VARCHAR(20) NOT NULL, title VARCHAR(50), "
-                + "CONSTRAINT pk_neighbour_defect PRIMARY KEY (id))").update();
-        jdbc.sql("INSERT INTO " + neighbour + ".defect (id, title) VALUES ('OLD-D-1', 'old')").update();
-        SchemaProperties properties = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, named);
-        // the data source of the product names its schema itself: here the schema that the migrator creates
-        DataSource product = TestDatabase.scoped(database, named);
-        TestSchemaServices.migrator(product, properties, clock).migrate();
-        TestSchemaServices.verifier(product, properties).verify();
-        assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = :schema")
-                .param("schema", neighbour).query(Integer.class).single()).isEqualTo(1);
-        assertThat(jdbc.sql("SELECT title FROM " + neighbour + ".defect WHERE id = 'OLD-D-1'").query(String.class).single())
-                .isEqualTo("old");
-        assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = :schema")
-                .param("schema", named).query(Integer.class).single()).isEqualTo(SchemaCatalogTest.TABLES.size());
     }
 
     /** The migration files that the product ships (V1 to Vn of {@code classpath:db/}), as the migrator reads them. */

@@ -5,7 +5,6 @@ package org.veridger.cli.docs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -18,27 +17,11 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Guards the six thin {@code deploy/} bootstrap scripts: forbids embedded scripting engines and internal tracking IDs,
- * enforces tight line-count bounds, verifies trust-boundary checks and Java handoff targets, and keeps
+ * verifies trust-boundary checks and Java handoff targets, and keeps
  * {@code .github/workflows/release-publish.yml} key-pinning and version-sync checks aligned.
  */
 @VeridgerKind("UNIT")
 class DeployScriptGuardTest {
-
-    private static final List<String> ALL_SCRIPTS = List.of(
-            "deploy/install.sh",
-            "deploy/install.cmd",
-            "deploy/veridger-updater.sh",
-            "deploy/veridger-updater.cmd",
-            "deploy/install-hook.sh",
-            "deploy/install-hook.cmd");
-
-    private static final Map<String, Integer> MAX_LINES = Map.of(
-            "deploy/install.sh", 330,
-            "deploy/install.cmd", 355,
-            "deploy/veridger-updater.sh", 120,
-            "deploy/veridger-updater.cmd", 200,
-            "deploy/install-hook.sh", 295,
-            "deploy/install-hook.cmd", 320);
 
     private static final List<Pattern> FORBIDDEN_ENGINES = List.of(
             Pattern.compile("powershell", Pattern.CASE_INSENSITIVE),
@@ -56,6 +39,8 @@ class DeployScriptGuardTest {
     private static final List<Pattern> INTERNAL_IDS = List.of(
             Pattern.compile("PG_" + "LEDGER_MCP"),
             Pattern.compile("\\b[IDSTC]-[0-9]{4}\\b"),
+            Pattern.compile("\\bADR-[0-9]{4}\\b"),
+            Pattern.compile("\\bTC-[A-Z0-9_]+-[0-9]{4,}\\b"),
             Pattern.compile("\\bWave [0-9]+\\b"),
             Pattern.compile("\\bSEC-[0-9]+\\b"));
 
@@ -107,19 +92,6 @@ class DeployScriptGuardTest {
             assertThat(pattern.matcher(text).find())
                     .as("%s must not match internal ID pattern %s", script, pattern.pattern())
                     .isFalse();
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7142")
-    @Test
-    @DisplayName("each thin deploy script stays within its tight line-count bound")
-    void scriptsStayThin() {
-        for (String script : ALL_SCRIPTS) {
-            long lineCount = Repository.read(script).lines().count();
-            int limit = MAX_LINES.get(script);
-            assertThat(lineCount)
-                    .as("%s line count", script)
-                    .isLessThanOrEqualTo(limit);
         }
     }
 

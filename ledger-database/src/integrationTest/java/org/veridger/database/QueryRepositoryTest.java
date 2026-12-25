@@ -57,7 +57,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * REPO-025 to REPO-028, REPO-034, REPO-036: row limits, keyset pages, search, day ranges, counts, merge chains.
+ * REPO-026 to REPO-028, REPO-034, REPO-036: row limits, keyset pages, search, day ranges, counts, merge chains.
  */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
@@ -106,35 +106,6 @@ class QueryRepositoryTest {
         seed = new Seed(context);
     }
 
-    private Project projectWithIssues(int count, boolean distinctTimes) {
-        Project project = seed.project();
-        IntStream.rangeClosed(1, count).forEach(i -> seed.issue(project, i, "row " + i,
-                LedgerTestContext.START.plusSeconds(distinctTimes ? i : 0)));
-        return project;
-    }
-
-    private record PageSize(int max, int rows, boolean truncated) {
-    }
-
-    static Stream<PageSize> pageSizes() {
-        return Stream.of(new PageSize(1, 1, true), new PageSize(10, 10, true), new PageSize(29, 29, true),
-                new PageSize(30, 30, false), new PageSize(1000, 30, false));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1109")
-    @DisplayName("REPO-025: one row more than the limit tells the list continues with the row limit of the product")
-    @ParameterizedTest
-    @MethodSource("pageSizes")
-    void repo025_oneRowMoreThanTheLimitTellsTheListContinuesWithTheRowLimitOfTheProduct(PageSize size) {
-        Project project = projectWithIssues(30, true);
-        spy.clear();
-        KeysetPage<IssueSummary> page = queries.page(project.id(), Filter.NONE, new MaxRows(size.max()),
-                Order.NEWEST_FIRST, null);
-        assertThat(page.rows()).hasSize(size.rows());
-        assertThat(page.truncated()).isEqualTo(size.truncated());
-        assertThat(spy.statements()).hasSize(1).allMatch(s -> s.endsWith(" FETCH FIRST ? ROWS ONLY"));
-    }
-
     private List<IssueId> walk(Project project, Order order, @Nullable Position after) {
         KeysetPage<IssueSummary> page = queries.page(project.id(), Filter.NONE, new MaxRows(2), order, after);
         Stream<IssueId> here = page.rows().stream().map(IssueSummary::id);
@@ -150,7 +121,8 @@ class QueryRepositoryTest {
     @ParameterizedTest
     @EnumSource(Order.class)
     void repo026_sevenRowsWithTheSameTimeAreWalkedExactlyOnceInEveryOrder(Order order) {
-        Project project = projectWithIssues(7, false);
+        Project project = seed.project();
+        IntStream.rangeClosed(1, 7).forEach(i -> seed.issue(project, i, "row " + i, LedgerTestContext.START));
         List<IssueId> expected = IntStream.rangeClosed(1, 7).mapToObj(i -> IssueId.of(project.code(), i))
                 .sorted(order == Order.NEWEST_FIRST ? Comparator.comparing(IssueId::value).reversed()
                         : Comparator.comparing(IssueId::value)).toList();

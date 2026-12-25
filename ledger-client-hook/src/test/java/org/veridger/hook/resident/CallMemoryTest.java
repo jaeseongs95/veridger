@@ -5,13 +5,13 @@ package org.veridger.hook.resident;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hookclient.Wire;
+import org.veridger.testing.Waits;
 
 @VeridgerKind("UNIT")
 class CallMemoryTest {
@@ -45,11 +45,12 @@ class CallMemoryTest {
     void callsWaitForTheirShare() throws Exception {
         CallMemory memory = new CallMemory(4 * MIB);
         assertThat(memory.enter(memory.total(), Duration.ZERO)).isTrue();
-        assertThat(memory.enter(1, Duration.ofMillis(100))).isFalse();
-        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            var waiting = pool.submit(() -> memory.enter(1, Duration.ofSeconds(30)));
-            memory.leave(memory.total());
-            assertThat(waiting.get()).isTrue();
-        }
+        assertThat(memory.enter(1, Duration.ofMillis(1))).isFalse();
+        FutureTask<Boolean> waiting = new FutureTask<>(() -> memory.enter(1, Duration.ofSeconds(30)));
+        Thread caller = Thread.ofVirtual().start(waiting);
+        Waits.untilOrFail("the call waits for its share", Duration.ofSeconds(10),
+                () -> caller.getState() == Thread.State.TIMED_WAITING);
+        memory.leave(memory.total());
+        assertThat(waiting.get()).isTrue();
     }
 }

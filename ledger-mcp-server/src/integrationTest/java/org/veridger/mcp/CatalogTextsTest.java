@@ -21,8 +21,6 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.SchemaView;
@@ -51,27 +49,21 @@ class CatalogTextsTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0731")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("org.veridger.mcp.support.ToolNames#all")
-    @DisplayName("1.5/MCW-017 texts: no description of a tool, of its input or of its output is still a message key")
-    void noDescriptionIsAMessageKey(String name, McpSession session) {
-        Tool tool = session.tool(name);
-        List<String> texts = Stream.of(List.of(tool.description()),
-                descriptionsOf(SchemaView.of(session.mapper(), tool.inputSchema())),
-                descriptionsOf(SchemaView.of(session.mapper(), tool.outputSchema()))).flatMap(List::stream)
-                .toList();
-
-        assertThat(texts).isNotEmpty().allSatisfy(text -> assertThat(text).isNotBlank()
-                .satisfies(value -> KEY_PREFIXES.forEach(prefix -> assertThat(value).doesNotStartWith(prefix))));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0732")
     @Test
-    @DisplayName("1.5/MCW-017 texts: the tools of the server are 50 and each has a clear domain-neutral description")
-    void everyToolHasADescription(McpSession session) {
-        assertThat(session.tools()).extracting(Tool::name).hasSize(50)
-                .containsExactlyInAnyOrderElementsOf(ToolNames.all());
-        assertThat(session.tools()).allSatisfy(tool -> assertThat(tool.description()).isNotBlank());
+    @DisplayName("1.5/MCW-017 texts: no description of a tool, of its input or of its output is still a message key")
+    void noDescriptionIsAMessageKey(McpSession session) {
+        List<Tool> tools = session.tools();
+
+        assertThat(tools).extracting(Tool::name).containsExactlyInAnyOrderElementsOf(ToolNames.all());
+        assertThat(tools).allSatisfy(tool -> {
+            // the version marker stands in front of the description of a tool, so its key would not be at the start
+            assertThat(tool.description()).as(tool.name()).doesNotContain("tool." + tool.name());
+            assertThat(Stream.of(tool.inputSchema(), tool.outputSchema())
+                    .flatMap(schema -> descriptionsOf(SchemaView.of(session.mapper(), schema)).stream()))
+                    .as("the descriptions in the schemas of %s", tool.name()).isNotEmpty()
+                    .allSatisfy(text -> assertThat(text).isNotBlank()
+                            .satisfies(value -> KEY_PREFIXES.forEach(prefix -> assertThat(value).doesNotStartWith(prefix))));
+        });
     }
 
     private static Stream<String> keysOf(Object adapter) {

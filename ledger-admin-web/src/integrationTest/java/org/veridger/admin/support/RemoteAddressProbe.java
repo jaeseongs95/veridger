@@ -19,16 +19,19 @@ import org.springframework.core.Ordered;
 /**
  * Records the client address that the application sees for each request of {@code /api/session}: the remote address after
  * Tomcat has applied (or has not applied) the forwarding header, which is what the application would write to a log or an audit
- * row. It is a filter of the test class path in front of the security chain, so nothing is added to the product to observe it.
+ * row. It also records the thread that serves the request. It is a filter of the test class path in front of the security chain,
+ * so nothing is added to the product to observe it.
  */
 public final class RemoteAddressProbe implements Filter {
 
     private final List<String> seen = new CopyOnWriteArrayList<>();
+    private final List<Thread> threads = new CopyOnWriteArrayList<>();
 
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {
         if (request instanceof HttpServletRequest http && http.getRequestURI().endsWith("/api/session")) {
             seen.add(http.getRemoteAddr());
+            threads.add(Thread.currentThread());
         }
         chain.doFilter(request, response);
     }
@@ -36,6 +39,11 @@ public final class RemoteAddressProbe implements Filter {
     /** The addresses seen so far, in the order of the requests. */
     public List<String> seen() {
         return List.copyOf(seen);
+    }
+
+    /** The threads that served those requests, in the same order. */
+    public List<Thread> threads() {
+        return List.copyOf(threads);
     }
 
     /** Registers the probe in front of everything else. */

@@ -453,6 +453,10 @@ class BoundedTransportSessionRecoveryTest {
         now.set(now.get().plusSeconds(10));
         assertThat(sendGet(perPrincipalTarget, issuedA3, callerA).statusCode().value()).isEqualTo(200);
         assertThat(perPrincipalTarget.activeSessionCount()).isEqualTo(2);
+        // with a family that is not live any more the evicted session is not recovered by the request that looks for it
+        fixture.liveFamilies(perPrincipalTarget, _ -> false);
+        assertThat(sendPost(perPrincipalTarget, issuedA2, NOTIFICATION, callerA).statusCode().value()).isEqualTo(202);
+        assertThat(sendPost(perPrincipalTarget, issuedA1, NOTIFICATION, callerA).statusCode().value()).isEqualTo(404);
 
         // Case 2: Global capacity eviction during recovery (maxSessions=1, maxSessionsPerPrincipal=1)
         BoundedStreamableServerTransportProvider globalTarget = fixture.create(false, null,
@@ -815,6 +819,9 @@ class BoundedTransportSessionRecoveryTest {
         String issuedA3 = initializeSession(orderTarget, callerA);
         assertThat(issuedA3).isNotBlank();
         assertThat(orderTarget.activeSessionCount()).isEqualTo(3);
+        fixture.liveFamilies(orderTarget, _ -> false);
+        assertThat(sendPost(orderTarget, issuedA1, NOTIFICATION, callerA).statusCode().value()).isEqualTo(202);
+        assertThat(sendPost(orderTarget, issuedA2, NOTIFICATION, callerA).statusCode().value()).isEqualTo(404);
 
         // 3. Shutdown occurring inside liveFamilies check before recovery acquires admissionLock returns 404
         BoundedStreamableServerTransportProvider closeBeforeLock = newTransport(2L, SHARED_SECRET);

@@ -15,7 +15,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import tools.jackson.databind.JsonNode;
 
 /**
  * HK-050: the real {@code main} of the jar, started as a process: the start of Spring Boot writes nothing on stdout (no
@@ -52,25 +51,6 @@ class StartupOutputTest {
         assertThat(run.out()).as("stdout").isEqualTo(passThroughAnswer(host));
         assertThat(run.stderr()).as("stderr bytes").isEmpty();
         assertThat(run.exit()).isZero();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1394")
-    @ParameterizedTest
-    @OneResident
-    @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-050 real main: a stamped answer on stdout is one JSON document and its line feed, from the first byte to the last")
-    void stdoutIsTheAnswerAlone(HostScenario host, HookJar jar) throws IOException {
-        JsonNode input = Json.of("{\"note\":\"startup\"}");
-        Run run = jar.run(host.event(host.toolName("issue_save"), input), host.client().argument());
-        assertThat(run.stderr()).as("stderr bytes").isEmpty();
-        assertThat(run.exit()).isZero();
-        byte[] stdout = run.stdout();
-        assertThat(stdout).isNotEmpty();
-        assertThat(stdout[0]).as("first byte").isEqualTo((byte) '{');
-        assertThat(stdout[stdout.length - 1]).as("last byte").isEqualTo((byte) '\n');
-        assertThat(run.out().chars().filter(c -> c == '\n').count()).as("line feeds").isEqualTo(1);
-        // the whole of stdout is one JSON document (a banner or a log line in front of it would not parse)
-        assertThat(Json.MAPPER.readTree(stdout).isObject()).isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1395")

@@ -98,16 +98,23 @@ class HostUpdateProcessTest {
     @DisplayName("a child that outlives its limit is ended and reported as a failure naming the limit and the log, long before it would have ended itself")
     void aChildThatHangsIsEnded() {
         Path log = dir.resolve("backup.log");
+        Duration limit = Duration.ofMillis(500);
+        String failure = "PostgreSQL backup failed: it did not finish within 500 ms and was ended (see " + log + ")";
         long started = System.nanoTime();
-        assertThatThrownBy(() -> HostUpdateProcess.backup(child("hang"), Map.of(), log, Duration.ofSeconds(8)))
-                .isInstanceOf(IOException.class)
-                .hasMessage("PostgreSQL backup failed: it did not finish within 8000 ms and was ended (see " + log + ")");
+        assertThatThrownBy(() -> HostUpdateProcess.backup(child("hang"), Map.of(), log, limit))
+                .isInstanceOf(IOException.class).hasMessage(failure);
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(60));
-        assertThat(ProcessHandle.current().descendants().filter(p -> p.info().commandLine().orElse("").contains(" Child ")))
-                .as("no child is left running").isEmpty();
         // the child's output reaching the log is shown by the child that ends; one that is ended may not have printed yet on a
         // loaded machine, so here the log only has to be the file the child was given
         assertThat(log).isRegularFile();
+
+        // the same wait once more, only to get hold of the child: not every system tells the command line of a process
+        AtomicReference<@Nullable Process> child = new AtomicReference<>();
+        assertThatThrownBy(() -> HostUpdateProcess.backup(child("hang"), Map.of(), log, limit, (running, time) -> {
+            child.set(running);
+            return running.waitFor(time);
+        })).isInstanceOf(IOException.class).hasMessage(failure);
+        assertThat(child.get()).as("the child is ended").isNotNull().returns(false, Process::isAlive);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1521")
@@ -148,20 +155,27 @@ class HostUpdateProcessTest {
         Path log = dir.resolve("backup.log");
         List<String> command = child("stubborn");
         AtomicReference<@Nullable Exception> failure = new AtomicReference<>();
+        AtomicBoolean limitOver = new AtomicBoolean();
         AtomicBoolean interruptKept = new AtomicBoolean();
         Thread updater = Thread.ofPlatform().start(() -> {
             try {
-                HostUpdateProcess.backup(command, Map.of(), log, Duration.ofSeconds(6));
+                HostUpdateProcess.backup(command, Map.of(), log, Duration.ofSeconds(6), (running, _) -> {
+                    // the child holds its shutdown hook once it has printed; only then is its limit over
+                    Waits.untilOrFail("the stubborn child", Duration.ofSeconds(30),
+                            () -> !running.isAlive() || hasPid("stubborn", log));
+                    limitOver.set(true);
+                    return !running.isAlive();
+                });
             } catch (IOException | InterruptedException e) {
                 failure.set(e);
             }
             interruptKept.set(Thread.currentThread().isInterrupted());
         });
-        // the child holds its shutdown hook once it has printed; past the limit it is asked to end and takes the grace
-        Waits.untilOrFail("the stubborn child", Duration.ofSeconds(6), () -> Files.isRegularFile(log)
-                && PID.matcher(Files.readString(log)).find());
+        // past the limit the child is asked to end, and the updater waits for it as long as the grace lasts
+        Waits.untilOrFail("the updater in the grace of the child", Duration.ofSeconds(60),
+                () -> limitOver.get() && updater.getState() == Thread.State.TIMED_WAITING);
         long child = pidOf("stubborn", Files.readString(log));
-        assertThat(updater.join(Duration.ofSeconds(9))).as("the updater is in the grace of the child").isFalse();
+        assertThat(ended(child)).as("the child takes its grace").isFalse();
         long interruptedAt = System.nanoTime();
         updater.interrupt();
 

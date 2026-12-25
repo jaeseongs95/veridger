@@ -115,8 +115,8 @@ Add the path to the `ledger.attachments.allowed-directories` list in `local.yaml
 
 Two installers cover three targets: a personal PC and a Windows server run `deploy\install.cmd`, a Linux server runs
 `sudo deploy/install.sh`. The targets differ by their options only, and on every one of them both servers listen on the loopback
-address only (see Reaching the servers from outside). macOS is not supported; a Linux desktop that is a personal PC follows the
-Linux procedure. The build needs JDK 25 and the host needs a Java 25 runtime at a path that every account can execute (not
+address only (see Reaching the servers from outside). macOS is not supported as a server; a Linux desktop that is a personal PC
+follows the Linux procedure. The build needs JDK 25 and the host needs a Java 25 runtime at a path that every account can execute (not
 under `/home`: the service account runs it too).
 
 For Linux container deployments with Docker Engine and Compose v2, see [Run Veridger with Docker and Compose](docker.md).

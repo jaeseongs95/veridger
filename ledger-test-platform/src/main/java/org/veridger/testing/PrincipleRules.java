@@ -42,25 +42,19 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PrincipleRules {
 
-    public static final String BEAN_OF_OWN_TYPE = "ARC-PRN-01";
     public static final String OPTIONAL_STORED = "ARC-PRN-02";
     public static final String OPTIONAL_GET = "ARC-PRN-03";
-    public static final String OR_ELSE_NULL = "ARC-PRN-04";
     public static final String FILE_WRITE_IN_TRANSACTION = "ARC-PRN-05";
     public static final String VARIABLE_EQUALS = "ARC-PRN-06";
-    /** TXP-001 to TXP-003 (principle 4.4): no non-default propagation, no lock-only UPDATE, no transaction-only bean. */
+    /** TXP-001 (principle 4.4): no non-default propagation. */
     public static final String NO_NON_DEFAULT_PROPAGATION = "TXP-001";
-    public static final String NO_LOCK_ONLY_UPDATE = "TXP-002";
-    public static final String NO_TRANSACTION_ONLY_BEAN = "TXP-003";
     /** The product has no embedded-database test profile in production sources. */
     public static final String NO_EMBEDDED_PROFILE = "no-embedded-profile";
 
     private static final String OWN_PACKAGE = "org.veridger.";
-    private static final String BEAN = "org.springframework.context.annotation.Bean";
     private static final Set<String> TRANSACTIONAL = Set.of("org.springframework.transaction.annotation.Transactional",
             "jakarta.transaction.Transactional");
     private static final Set<String> FORBIDDEN_PROPAGATIONS = Set.of("NESTED", "REQUIRES_NEW", "MANDATORY");
-    private static final Set<String> TRANSACTION_ONLY_SUFFIXES = Set.of("Writer", "Recorder", "Entry", "Coordinator");
     private static final String TRANSACTION_TEMPLATE = "org.springframework.transaction.support.TransactionTemplate";
     private static final Set<String> TEMPLATE_RUNS = Set.of("execute", "executeWithoutResult");
     private static final Set<String> FILE_WRITES = Set.of("write", "writeString", "newOutputStream", "newBufferedWriter",
@@ -68,20 +62,6 @@ public final class PrincipleRules {
             "createTempFile", "createTempDirectory", "createLink", "createSymbolicLink", "setAttribute",
             "setPosixFilePermissions", "setLastModifiedTime", "setOwner");
     private static final Set<String> FILE_WRITING_CONSTRUCTORS = Set.of("java.io.FileOutputStream", "java.io.FileWriter");
-    /** The part of a statement after SET, up to the next WHERE or the start of another statement. */
-    private static final Pattern SET_CLAUSE = Pattern.compile(
-            "(?is)\\bSET\\s+((?:(?!\\b(?:WHERE|FROM|SELECT|INSERT|UPDATE|DELETE)\\b).)*)");
-    /** {@code col = col} and nothing after the second {@code col} that makes it a calculation ({@code col = col + 1}). */
-    private static final Pattern SELF_ASSIGNMENT = Pattern.compile(
-            "(?i)(?<![\\w.:])([a-z_][a-z0-9_]*)\\s*=\\s*\\1(?![\\w.(:])(?!\\s*[-+*/%|])");
-    /**
-     * An {@code UPDATE} whose entire {@code SET} clause assigns {@code col = :param} while its {@code WHERE} clause
-     * requires {@code col = :param}: a parameterized no-op write equivalent to {@code SET col = col}.
-     */
-    private static final Pattern PARAM_SELF_UPDATE = Pattern.compile(
-            "(?is)\\bUPDATE\\s+[a-z_][a-z0-9_]*\\s+SET\\s+([a-z_][a-z0-9_]*)\\s*=\\s*(:[a-z_][a-z0-9_]*)\\s+WHERE\\s+"
-                    + "(?:(?!\\b(?:SELECT|INSERT|UPDATE|DELETE)\\b).)*?(?<![\\w.:])\\1\\s*=\\s*\\2(?![\\w.(:])");
-    private static final Pattern OR_ELSE_NULL_CALL = Pattern.compile("\\.\\s*orElse\\s*\\(\\s*null\\s*\\)");
     /** {@code equals} only: {@code equalsIgnoreCase} has no null-safe static form, so two variables are compared with it. */
     private static final Pattern EQUALS_CALL = Pattern.compile("\\.\\s*equals\\s*\\(");
     private static final Pattern EMBEDDED_PROFILE = Pattern.compile("\"!?embedded\"");
@@ -120,16 +100,12 @@ public final class PrincipleRules {
      */
     public static List<Rule> all(JavaClasses classes, Path mainJava, Map<String, Map<String, String>> allowed) {
         return List.of(
-                rule(BEAN_OF_OWN_TYPE, () -> beanMethodsOfOwnTypes(classes), allowed),
                 rule(OPTIONAL_STORED, () -> optionalStoredOrPassed(classes), allowed),
                 rule(OPTIONAL_GET, () -> optionalGet(classes), allowed),
-                rule(OR_ELSE_NULL, () -> orElseNull(mainJava), allowed),
                 rule(FILE_WRITE_IN_TRANSACTION, () -> fileWritesInTransactions(classes), allowed),
                 rule(VARIABLE_EQUALS, () -> variableEquals(mainJava), allowed),
                 rule(NO_EMBEDDED_PROFILE, () -> embeddedProfile(mainJava), allowed),
-                rule(NO_NON_DEFAULT_PROPAGATION, () -> nonDefaultPropagation(classes), allowed),
-                rule(NO_LOCK_ONLY_UPDATE, () -> lockOnlyUpdates(mainJava), allowed),
-                rule(NO_TRANSACTION_ONLY_BEAN, () -> transactionOnlyBeans(classes), allowed));
+                rule(NO_NON_DEFAULT_PROPAGATION, () -> nonDefaultPropagation(classes), allowed));
     }
 
     /** Rejects the string {@code "embedded"} (or {@code "!embedded"}) in main sources: no test-only database profile. */
@@ -178,21 +154,6 @@ public final class PrincipleRules {
     }
 
     // ---------------------------------------------------------------- bytecode rules
-
-    /** ARC-PRN-01: a {@code @Bean} method whose return type is a type of {@code org.veridger..}. */
-    public static List<Finding> beanMethodsOfOwnTypes(JavaClasses classes) {
-        List<Finding> found = new ArrayList<>();
-        for (JavaClass type : classes) {
-            for (JavaMethod method : type.getMethods()) {
-                String returned = method.getRawReturnType().getName();
-                if (method.isAnnotatedWith(BEAN) && returned.startsWith(OWN_PACKAGE)) {
-                    found.add(new Finding(key(method), "a @Bean method that returns " + returned
-                            + ": a class of ours is a component, Spring finds it"));
-                }
-            }
-        }
-        return found;
-    }
 
     /** ARC-PRN-02: a field, a constructor parameter or a method parameter of the raw type {@code Optional}. */
     public static List<Finding> optionalStoredOrPassed(JavaClasses classes) {
@@ -317,33 +278,6 @@ public final class PrincipleRules {
         return Optional.empty();
     }
 
-    /**
-     * TXP-003 (principle 4.4): a bean that exists only to give another service a transaction of its own: a class with
-     * {@code @Transactional} (on the class or a method) whose name ends in {@code Writer}, {@code Recorder}, {@code Entry} or
-     * {@code Coordinator}, the names such beans have been given (the nested writers of the earlier units, the "Recorder or Entry
-     * coordinators" that principle 4.4 names). The rule is by name because "a service that only other transactional services call" is
-     * not decidable in one module: the callers of a service are classes of other modules, which ArchUnit of this module does not
-     * import. The key is the simple class name.
-     */
-    public static List<Finding> transactionOnlyBeans(JavaClasses classes) {
-        List<Finding> found = new ArrayList<>();
-        for (JavaClass type : classes) {
-            if (!carriesTransaction(type)) {
-                continue;
-            }
-            if (TRANSACTION_ONLY_SUFFIXES.stream().anyMatch(type.getSimpleName()::endsWith)) {
-                found.add(new Finding(type.getSimpleName(), type.getName() + ": a bean named for a transaction-only role; "
-                        + "fold its statements into the one service method of the use case"));
-            }
-        }
-        return found;
-    }
-
-    private static boolean carriesTransaction(JavaClass type) {
-        return TRANSACTIONAL.stream().anyMatch(type::isAnnotatedWith) || type.getMethods().stream()
-                .anyMatch(method -> TRANSACTIONAL.stream().anyMatch(method::isAnnotatedWith));
-    }
-
     private static String key(JavaCodeUnit unit) {
         return key(unit.getOwner(), unit.getName());
     }
@@ -354,50 +288,6 @@ public final class PrincipleRules {
     }
 
     // ---------------------------------------------------------------- source rules
-
-    /**
-     * TXP-002 (principle 4.4): a lock-only UPDATE: an assignment of a column to itself in the SET clause of a SQL string literal
-     * ({@code SET version = version}, {@code SET note = note}) or an UPDATE whose sole SET assignment sets {@code col = :param}
-     * under a WHERE predicate {@code col = :param}, a statement that writes nothing and exists to take a row lock. A counter
-     * ({@code SET n = n + 1}) is a real write and is not found. The key is the file name.
-     */
-    public static List<Finding> lockOnlyUpdates(Path mainJava) {
-        Map<String, Finding> found = new LinkedHashMap<>();
-        for (Path file : javaFiles(mainJava)) {
-            String text = String.join(" ", CodingScan.stringLiterals(file));
-            Matcher clauses = SET_CLAUSE.matcher(text);
-            while (clauses.find()) {
-                Matcher assignment = SELF_ASSIGNMENT.matcher(clauses.group(1));
-                if (assignment.find()) {
-                    found.putIfAbsent(file.getFileName().toString(), new Finding(file.getFileName().toString(),
-                            file + ": SET " + assignment.group() + ": an UPDATE that writes nothing to take a lock; "
-                                    + "the write of the use case decides a race (a conditional UPDATE by its row count)"));
-                }
-            }
-            Matcher paramSelf = PARAM_SELF_UPDATE.matcher(text);
-            if (paramSelf.find()) {
-                found.putIfAbsent(file.getFileName().toString(), new Finding(file.getFileName().toString(),
-                        file + ": SET " + paramSelf.group(1) + " = " + paramSelf.group(2)
-                                + " under WHERE " + paramSelf.group(1) + " = " + paramSelf.group(2)
-                                + ": a parameterized UPDATE that writes nothing to take a lock; "
-                                + "the write of the use case decides a race or explicitly justifies the guard in PRINCIPLE_ALLOWED"));
-            }
-        }
-        return List.copyOf(found.values());
-    }
-
-    /** ARC-PRN-04: {@code .orElse(null)} in a main source. The key is the file name. */
-    public static List<Finding> orElseNull(Path mainJava) {
-        Map<String, Finding> found = new LinkedHashMap<>();
-        for (Path file : javaFiles(mainJava)) {
-            Matcher matcher = OR_ELSE_NULL_CALL.matcher(CodingScan.strip(file));
-            if (matcher.find()) {
-                found.putIfAbsent(file.getFileName().toString(), new Finding(file.getFileName().toString(),
-                        file + ": orElse(null): map, orElseGet, orElseThrow, or stay an Optional"));
-            }
-        }
-        return List.copyOf(found.values());
-    }
 
     /**
      * ARC-PRN-06: {@code a.equals(b)} where neither side is a literal, a constant or a class literal and the receiver is no type

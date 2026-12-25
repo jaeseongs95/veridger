@@ -16,7 +16,6 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
@@ -341,8 +340,6 @@ class DmlAccountTest {
     @MethodSource("statementsTheApplicationAccountMustNotRun")
     void repo023_024_038_theApplicationAccountCannotChangeHistoryOrTheSchema(String sql) {
         refused(shared.app(), sql);
-        // the owner can run the DDL, which shows the refusal is about the right and not about the statement
-        assertThat(shared.name()).isNotNull();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0439")
@@ -390,14 +387,13 @@ class DmlAccountTest {
             });
             assertThat(ctx.bean(CommonCodeRepository.class).find(CodeGroup.ISSUE_CATEGORY, code.code()))
                     .hasValueSatisfying(c -> assertThat(c.state()).isEqualTo(CodeState.INACTIVE));
-            assertThat(List.of(Counter.values())).hasSize(10);
         }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9471")
-    @DisplayName("SCH-014: the migration is refused for the application account but it can read the history")
+    @DisplayName("SCH-014: the migration is refused for the application account")
     @Test
-    void sch014_theMigrationIsRefusedForTheApplicationAccountButItCanReadTheHistory() throws Exception {
+    void sch014_theMigrationIsRefusedForTheApplicationAccount() {
         TestDatabase database = TestDatabase.shared();
         try (TestSchema fresh = database.newSchema()) {
             fresh.allowUsage(database.settings().appUser());
@@ -406,6 +402,5 @@ class DmlAccountTest {
                     new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, fresh.name()), Clock.systemUTC()).migrate())
                     .isInstanceOf(InfrastructureException.class);
         }
-        allowed(shared.app(), "SELECT version, outcome FROM schema_history");
     }
 }

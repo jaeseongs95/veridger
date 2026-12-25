@@ -73,8 +73,6 @@ dependencies {
     }
     // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml; checks the hook's no-network/no-file rules.
     repositoryScanTestImplementation(libs.archunit)
-    // The dialect beans are checked against the classes of the hook as well.
-    integrationTestImplementation(libs.archunit)
 }
 
 val javaToolchains = extensions.getByType<JavaToolchainService>()

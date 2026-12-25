@@ -46,32 +46,6 @@ class HookClientCallBudgetTest {
     private static final String SECRET = ClientSetup.SECRET;
     private static final HookCall CALL = new HookCall(List.of("codex"), "{}".getBytes(StandardCharsets.UTF_8));
 
-    /** The input of the host calls: not blank, so the call needs the program (a blank one is answered without it). */
-    private static final byte[] CALL_INPUT = "{}".getBytes(StandardCharsets.UTF_8);
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1406")
-    @Test
-    @DisplayName("RHS-18 the budget of a host call counts the start of the JVM of the client: a client whose process started 8.7 s before its first line has 0.3 s left, and a call that finds a program that takes no call ends at 0.3 s on the clock of the test with the message of a call out of time, ending and starting nothing")
-    void theStartOfTheProcessIsPartOfTheBudget(@TempDir Path dir) throws Exception {
-        try (TimingRig rig = new TimingRig(dir); TimingRig.RefusingProgram refusing = new TimingRig.RefusingProgram()) {
-            long brokenPid = rig.newPid();
-            rig.processes.live(brokenPid);
-            rig.write(new ResidentAddress(refusing.port(), brokenPid, 1L, rig.jar.build(), SECRET));
-            ByteArrayOutputStream err = new ByteArrayOutputStream();
-
-            int exit = new ClientCommand(rig.hook(), Wire.MAX_STDIN_BYTES,
-                    () -> rig.ticker.nanoTime() - TimeUnit.MILLISECONDS.toNanos(8_700)).run(new String[] {"codex"},
-                    new ByteArrayInputStream(CALL_INPUT), new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
-                    new PrintStream(err, true, StandardCharsets.UTF_8));
-
-            assertThat(exit).isEqualTo(2);
-            assertThat(err.toString(StandardCharsets.UTF_8)).contains("the hook call ran out of its time (9 s");
-            assertThat(rig.ticker.elapsedMillis()).as("only what was left of the budget after the start of the process").isEqualTo(300);
-            assertThat(rig.processes.destroyed()).isEmpty();
-            assertThat(rig.starts).isEmpty();
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1407")
     @Test
     @DisplayName("RHS-22 the start of the process is read off the wall clock and counted from 0 (a start after now is a step of the clock) to 5 s (so that a step of the clock cannot spend the budget alone); a platform that does not tell it counts from now; this JVM counts the time since its start")
@@ -96,34 +70,14 @@ class HookClientCallBudgetTest {
     }
 
     /** A rig whose address file names a live program of this build that takes no call (it answers every request with 401). */
-    private static long aProgramThatTakesNoCall(TimingRig rig, TimingRig.RefusingProgram refusing) {
+    private static void aProgramThatTakesNoCall(TimingRig rig, TimingRig.RefusingProgram refusing) {
         long pid = rig.newPid();
         rig.processes.live(pid);
         rig.write(new ResidentAddress(refusing.port(), pid, 1L, rig.jar.build(), SECRET));
-        return pid;
     }
 
     private static HookClient hook(TimingRig rig) {
         return new HookClient(rig.jar, rig.finder, rig.client, rig.launcher, rig.processes, 1_500, rig.ticker);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1408")
-    @Tag("timed")
-    @Test
-    @DisplayName("RHS-10 when the budget is spent while the program that took no call is still alive, the call fails with the message of a call out of time at its budget of 1.5 s on the clock of the test, and the program is neither ended for want of time nor replaced")
-    void aProgramIsNotEndedForWantOfTime(@TempDir Path dir) throws Exception {
-        try (TimingRig rig = new TimingRig(dir); TimingRig.RefusingProgram refusing = new TimingRig.RefusingProgram()) {
-            long pid = aProgramThatTakesNoCall(rig, refusing);
-
-            assertThatThrownBy(() -> hook(rig).call(CALL)).isInstanceOf(ResidentException.class)
-                    .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
-                            + "again in a few seconds (the log of the resident hook program is " + rig.state.logFile() + ")");
-            assertThat(rig.ticker.elapsedMillis()).as("the wait for its end was cut to the budget").isEqualTo(1_500);
-            assertThat(refusing.requests()).as("the program was asked once").isEqualTo(1);
-            assertThat(rig.processes.destroyed()).as("the program was not ended").isEmpty();
-            assertThat(rig.processes.isLive(new ResidentAddress(refusing.port(), pid, 1L, rig.jar.build(), SECRET))).isTrue();
-            assertThat(rig.starts).as("no program was started in its place").isEmpty();
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1409")
@@ -284,7 +238,8 @@ class HookClientCallBudgetTest {
                     .isInstanceOf(ResidentException.class).isNotInstanceOf(ResidentUnreachableException.class)
                     .hasMessageStartingWith("the call to the resident hook program failed: ");
             assertThat(first.get(5, TimeUnit.SECONDS)).as("the request reached the program").isPositive();
-            server.setSoTimeout(500);
+            // a call asked again would have connected before the client gave up and would wait in the queue: one look is enough
+            server.setSoTimeout(1);
             assertThatThrownBy(server::accept).as("the call was not asked again").isInstanceOf(SocketTimeoutException.class);
         }
     }

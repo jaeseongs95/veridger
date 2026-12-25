@@ -84,19 +84,21 @@ class OAuthConsoleAndCiWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7789")
     @Test
-    @DisplayName("All 7 /oauth tabs render in EN and KO without errors")
+    @DisplayName("each of the 7 tabs of /oauth renders in English and in Korean and is the one marked as open")
     void allSevenTabsRenderInEnAndKo() throws Exception {
         Browser owner = Browser.signedIn(mvc);
         for (String tab : List.of("status", "clients", "connections", "keys", "settings", "ci", "audit")) {
+            // the link of the sidebar to this page is marked on every tab, so the one of the tab itself is looked for
+            String open = "<a class=\"tab-btn\"(?=[^>]* aria-current=\"page\")[^>]*[?;]tab=" + tab + "[&\"]";
             String en = owner.perform(owner.get("/oauth").param("tab", tab))
                     .andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
-            assertThat(en).contains("aria-current=\"page\"");
+            assertThat(en).as("the open tab").contains("<html lang=\"en\">").containsPattern(open);
 
             String ko = owner.perform(owner.get("/oauth").param("tab", tab).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                     .andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
-            assertThat(ko).contains("aria-current=\"page\"");
+            assertThat(ko).as("the open tab").contains("<html lang=\"ko\">").containsPattern(open);
         }
     }
 

@@ -5,7 +5,6 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,23 +20,13 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
-import org.veridger.application.write.ReviewService;
-import org.veridger.application.write.SaveCommand;
-import org.veridger.application.write.SaveService;
-import org.veridger.application.write.TransitionCommand;
-import org.veridger.application.write.TransitionService;
-import org.veridger.application.write.WhoamiService;
-import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.apptest.SigningAttestationVerifier;
 import org.veridger.apptest.TestKeyRing;
 import org.veridger.domain.context.ToolScope;
-import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.rule.Channel;
-import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OperationKey;
 
 /**
@@ -55,10 +44,6 @@ class AttestationGateTest {
         return UUID.randomUUID().toString();
     }
 
-    private static SaveCommand create(Scenario s, String operationKey, String title) {
-        return new SaveCommand(operationKey, "issue", null, 0L, Fields.of(s.issueFields(title)), Scenario.REASON);
-    }
-
     private static List<BatchOpInput> oneSave(Scenario s) {
         return List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("order")), Scenario.REASON, null, null));
     }
@@ -67,17 +52,6 @@ class AttestationGateTest {
         return s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE author_id = ?").param(author).query(Long.class).single()
                 + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE author_id = ?").param(author).query(Long.class).single()
                 + s.issueCountInProject();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8094")
-    @Test
-    @DisplayName("SVC-GATE-20: a granted author writes with an attestation signed by the host key of its PC")
-    void plainAuthorWritesDirectly(Scenario s) {
-        String author = s.actorWith("issue");
-        String operationKey = newOperationKey();
-        SaveResult result = s.bean(SaveService.class).save(author, create(s, operationKey, "direct"));
-        assertThat(result.author()).isEqualTo(author);
-        assertThat(s.history(HistoryEntity.ISSUE, result.id())).hasSize(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8095")
@@ -103,39 +77,6 @@ class AttestationGateTest {
                 TrustCode.AUTHOR_ID_FORMAT);
         assertThat(ownerRefused.args()).isEmpty();
         assertThat(verifier.verify("codex:session-1", CALL, "").value()).isEqualTo("codex:session-1");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8096")
-    @Test
-    @DisplayName("an ungranted author and an unknown project are refused SESSION_NOT_GRANTED, and a caller that proves no author learns no more than that")
-    void grantAndProjectChecksEnforced(Scenario s) {
-        String granted = s.actorWith("issue");
-        String ungranted = s.actorWithoutGrants();
-        String operationKey = newOperationKey();
-        Map<String, String> fields = s.issueFields("t");
-        fields.put("project_id", "no-such-project");
-        SaveCommand unknownProject = new SaveCommand(operationKey, "issue", null, 0L, Fields.of(fields), Scenario.REASON);
-
-        Expect.fails(() -> s.bean(SaveService.class).save(granted, unknownProject), TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> s.bean(SaveService.class).save(ungranted, create(s, operationKey, "no grant")),
-                TrustCode.SESSION_NOT_GRANTED);
-
-        TransitionCommand verify = s.move("issue", s.newIssue("to verify").id(), 1, "VERIFIED", Scenario.EVIDENCE);
-        Expect.fails(() -> s.bean(TransitionService.class).transition("garbage", s.withEvidence("garbage", verify)),
-                TrustCode.AUTHOR_ID_FORMAT);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8097")
-    @Test
-    @DisplayName("operationKey idempotency and conflict hold with the signed attestation: the same call again is the stored answer and writes nothing")
-    void operationKeyIdempotencyAndConflict(Scenario s) {
-        String author = s.actorWith("issue");
-        String operationKey = newOperationKey();
-        SaveResult first = s.bean(SaveService.class).save(author, create(s, operationKey, "original"));
-        assertThat(s.bean(SaveService.class).save(author, create(s, operationKey, "original"))).isEqualTo(first);
-        Expect.fails(() -> s.bean(SaveService.class).save(author, create(s, operationKey, "different content")),
-                ConflictCode.OPERATION_CONFLICT);
-        assertThat(s.issueCountInProject()).isEqualTo(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8098")
@@ -198,24 +139,6 @@ class AttestationGateTest {
         assertThat(Expect.firstIssue(failure).reason()).isEqualTo(reason);
         assertThat(Expect.firstIssue(failure).reasonArgs()).containsExactly(reasonArgs);
         assertThat(writtenBy(s, author)).isZero();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8101")
-    @Test
-    @DisplayName("whoami and review work with the signed attestation")
-    void whoamiAndReview(Scenario s) {
-        String author = s.actorWith("issue_create");
-        WhoamiService whoami = s.bean(WhoamiService.class);
-        assertThat(whoami.whoami(author, Channel.AUTHOR).grants()).hasSize(1);
-        assertThat(whoami.whoami(author, Channel.AUTHOR).author()).isEqualTo(author);
-        assertThat(whoami.whoami("claude", Channel.AUTHOR).authorFormatOk()).isFalse();
-        Expect.fails(() -> whoami.whoami(null, Channel.AUTHOR), TrustCode.HOST_ATTESTATION_REQUIRED);
-
-        String reviewer = s.actorWith("issue");
-        SaveResult issue = s.newIssue("to review");
-        TransitionCommand move = new TransitionCommand(newOperationKey(), "issue", issue.id(), 1L, "DISPUTED",
-                Scenario.REASON, Scenario.EVIDENCE, null, null);
-        assertThat(s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer, move)).author()).isEqualTo(reviewer);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8102")

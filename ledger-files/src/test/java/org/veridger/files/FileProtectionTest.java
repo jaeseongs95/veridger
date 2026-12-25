@@ -40,8 +40,6 @@ import org.veridger.testing.files.InMemoryFileSystem;
 @VeridgerKind("UNIT")
 class FileProtectionTest {
 
-    private static final String REF = "org.veridger.files.InMemoryViewsTest.";
-
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2293")
     @DisplayName("select chooses POSIX, the ACL of the caller (asked only on an ACL volume) or nothing, by the volume of the path")

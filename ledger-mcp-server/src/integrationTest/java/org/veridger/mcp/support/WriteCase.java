@@ -40,10 +40,6 @@ public record WriteCase(String tool, Class<?> output, Function<Actors, String> r
         return "ledger_review".equals(tool) ? args.with("attachment_id", seed.reviewerAttachment()) : args;
     }
 
-    public Object callWithout(Seed seed) {
-        return arguments.apply(seed, null);
-    }
-
     /** The twenty-three write and signed-read tools of the contract. */
     public static List<WriteCase> all() {
         return List.of(

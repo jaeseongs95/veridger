@@ -203,7 +203,7 @@ class QueryRepositoriesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0079")
     @Test
-    @DisplayName("history query repository reads page metadata as stored, attachments, milestones, and projections")
+    @DisplayName("history query repository reads page metadata as stored, attachments, milestones, and projections, and counts the rows of a project by their entity")
     void historyQueryCoversPageMetaAttachmentsVersionsDateSeekAndProjections() {
         Project project = seed.project();
         Project otherProject = seed.project();
@@ -384,12 +384,15 @@ class QueryRepositoriesBoundaryTest {
                 .containsEntry(historyId(hCritLinkOwned), List.of("1.0.0"))
                 .doesNotContainKeys(hSpecTaskLegacy.id(), hCritLinkLegacy.id());
 
-        // inProjectFor every HistoryEntity kind via count()
+        // the rows above that store the project, by their entity; no row of any other entity is counted
+        Map<HistoryEntity, Long> stored = Map.of(HistoryEntity.ISSUE, 3L, HistoryEntity.SPEC, 1L, HistoryEntity.TASK, 1L,
+                HistoryEntity.CRITERION, 1L, HistoryEntity.ISSUE_CASE, 1L, HistoryEntity.ISSUE_RELATION, 1L,
+                HistoryEntity.SPEC_TASK, 1L, HistoryEntity.CRITERION_LINK, 1L, HistoryEntity.DELIVERABLE, 5L);
         for (HistoryEntity entityKind : HistoryEntity.values()) {
             Filter byEntityInProject = new Filter(List.of(), null, null, entityKind, null, project.id(), null,
                     null, null, null);
             assertThat(historyQueries.count(byEntityInProject, DateQuery.NONE, null))
-                    .as("count for %s", entityKind).isGreaterThanOrEqualTo(0L);
+                    .as("count for %s", entityKind).isEqualTo(stored.getOrDefault(entityKind, 0L));
         }
 
         // positions and count with projectVersionId and DateQuery sort + seek

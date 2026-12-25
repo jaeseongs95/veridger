@@ -13,7 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
@@ -157,19 +156,6 @@ class SecretOnCommandLineTest {
         assertThat(tmp.resolve("secrets").resolve("common").resolve("ledger.jdbc.password")).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9057")
-    @Test
-    @DisplayName("the usage text of the report lists the commands without a secret option: mcp-check has --url and --oauth, and no text shows --ledger.mcp.token or --ledger.jdbc.password")
-    void theReportListsTheCommandsWithoutAnArgvSecret(Cli cli, CapturedOutput captured) {
-        RecordingOutput output = new RecordingOutput();
-
-        Outcome result = run(cli, output, "mcp-check", assignment("ledger.mcp.token"));
-
-        assertRefused(result, "ledger.mcp.token");
-        assertThat(captured.getAll()).contains("secret-set").contains("mcp-check [--url=<url>] [--oauth]")
-                .doesNotContain("--ledger.mcp.token").doesNotContain("--ledger.jdbc.password");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9058")
     @Test
     @DisplayName("the same command with a setting that is no secret passes the runner: mcp-check with --ledger.secrets.home goes on and ends at MCP_TOKEN_MISSING (exit 1), not at the refusal")
@@ -214,12 +200,14 @@ class SecretOnCommandLineTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9061")
     @Test
-    @DisplayName("the refusal says the secret by its name and how to store it, in English and in Korean: secret-set stores it, an option never does")
+    @DisplayName("the refusal says the secret by its name and how to store it, in English and in Korean: secret-set stores it, "
+            + "an option never does; the usage text below it shows mcp-check with --url and --oauth and no secret option")
     void theRefusalTextPointsToTheSecretStore(Cli cli, CapturedOutput captured) {
         Outcome english = run(cli, new RecordingOutput(), "mcp-check", assignment("ledger.mcp.token"));
         assertRefused(english, "ledger.mcp.token");
         assertThat(captured.getAll()).contains("The option ledger.mcp.token is a secret").contains("secret-set ledger.mcp.token")
-                .contains("Nothing was run");
+                .contains("Nothing was run").contains("mcp-check [--url=<url>] [--oauth]")
+                .doesNotContain("--ledger.mcp.token").doesNotContain("--ledger.jdbc.password");
 
         LocaleContextHolder.setLocale(Locale.KOREAN);
         try {
@@ -242,10 +230,9 @@ class SecretOnCommandLineTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9062")
     @Test
-    @DisplayName("no text of either bundle offers a secret as an option: the usage line of mcp-check and MCP_TOKEN_MISSING name secret-set ledger.mcp.token only, and no value of a bundle spells --ledger.<secret>=")
-    void noTextOffersASecretOnTheCommandLine() throws IOException {
-        Pattern argvSecret = Pattern.compile("--(ledger\\.(jdbc\\.password|mcp\\.token|admin\\.token|"
-                + "admin\\.agent-token)|spring\\.security\\.oauth2\\.client\\.registration\\.\\S*client-secret|spring\\.application\\.json)");
+    @DisplayName("the usage line of mcp-check, MCP_TOKEN_MISSING and the refusal of a secret option name secret-set in both "
+            + "bundles")
+    void theTextsOfBothBundlesNameSecretSet() throws IOException {
         for (String file : List.of("messages.properties", "messages_ko.properties")) {
             Properties messages = bundle(file);
 
@@ -255,9 +242,6 @@ class SecretOnCommandLineTest {
                     .contains("secret-set ledger.mcp.token");
             assertThat(messages.getProperty("error.SECRET_ON_COMMAND_LINE")).as(file).contains("{0}")
                     .contains("secret-set");
-            for (String key : messages.stringPropertyNames()) {
-                assertThat(argvSecret.matcher(messages.getProperty(key)).find()).as("%s of %s", key, file).isFalse();
-            }
         }
     }
 }

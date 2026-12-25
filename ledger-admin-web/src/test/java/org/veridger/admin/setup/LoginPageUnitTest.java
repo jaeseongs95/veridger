@@ -24,7 +24,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
-import org.veridger.admin.web.QueryFlags;
 import org.veridger.domain.error.AdminCode;
 
 @VeridgerKind("UNIT")
@@ -118,13 +117,6 @@ class LoginPageUnitTest {
         assertThat(oidcPage.model("   ", noFlag).get("errorKey")).isNull();
         assertThat(oidcPage.model(null, noFlag).get("loggedOut")).isEqualTo(false);
         assertThat(oidcPage.model("UNAUTHORIZED", reqLogoutVal).get("loggedOut")).isEqualTo(true);
-
-        MockHttpServletRequest emptyQs = new MockHttpServletRequest("GET", "/login");
-        emptyQs.setQueryString("");
-        assertThat(QueryFlags.has(emptyQs, "logout")).isFalse();
-        MockHttpServletRequest paramReq = new MockHttpServletRequest("GET", "/login");
-        paramReq.setParameter("logout", "");
-        assertThat(QueryFlags.has(paramReq, "logout")).isTrue();
 
         // Setup mode suppresses UNAUTHORIZED error key
         LedgerAdminProperties setupProps = properties(SignInMethod.PASSKEY);

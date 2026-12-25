@@ -29,7 +29,7 @@ class MainEnvironmentTest {
         assertThat(env.userHome()).isNotBlank();
         assertThat(Path.of(env.userHome())).isAbsolute();
         assertThat(env.userName()).isEqualTo(ProcessAccount.name().orElse(""));
-        assertThat(env.java()).isAbsolute();
+        assertThat(env.java()).isAbsolute().isRegularFile();
         assertThat(env.temporary()).isAbsolute();
         assertThat(env.clientJar()).isAbsolute();
     }

@@ -148,8 +148,12 @@ class BoundedTransportRecoveryEdgeBoundaryTest {
         String s3 = initializeSession(transport, caller);
         assertThat(s3).isNotEqualTo(s1).isNotEqualTo(s2);
         assertThat(transport.activeSessionCount()).isEqualTo(2);
+        // s2 was idle the longest and is the one that is gone (with a family that is not live any more nothing recovers it)
+        fixture.liveFamilies(transport, _ -> false);
+        assertThat(sendPost(transport, s1, NOTIFICATION, caller).statusCode().value()).as("used last").isEqualTo(202);
+        assertThat(sendPost(transport, s2, NOTIFICATION, caller).statusCode().value()).as("idle the longest").isEqualTo(404);
 
-        // Concurrent initializations for the same principal bump pendingByPrincipal to 2 and decrement cleanly 2 -> 1 -> removed
+        // Two initializations at the same time hold a place each and give it back: a third session of the principal fits
         // 6 sessions allow 3 per principal
         BoundedStreamableServerTransportProvider concurrent = newTransport(6L, mutableClock);
         CountDownLatch twoEntered = new CountDownLatch(2);
@@ -166,6 +170,8 @@ class BoundedTransportRecoveryEdgeBoundaryTest {
                 assertThat(f1.get(5, TimeUnit.SECONDS)).contains(".");
                 assertThat(f2.get(5, TimeUnit.SECONDS)).contains(".");
                 assertThat(concurrent.activeSessionCount()).isEqualTo(2);
+                initializeSession(concurrent, caller);
+                assertThat(concurrent.activeSessionCount()).as("a third session evicts none").isEqualTo(3);
             } finally {
                 release.complete(initialized);
                 pool.shutdownNow();

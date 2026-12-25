@@ -283,7 +283,7 @@ class OAuthTokenCacheTest {
             Thread waiting = new Thread(() -> {
                 try {
                     cache.lock(RESOURCE, RESOURCE, ISSUER).close();
-                } catch (IOException | RuntimeException e) {
+                } catch (IOException e) {
                     failure.set(e);
                     interrupted.set(Thread.currentThread().isInterrupted());
                 }

@@ -365,6 +365,8 @@ class FourPagesUiScriptTest {
                 const enableFold = document.querySelector(".oauth-enable-fold");
                 const sections = [...document.querySelectorAll(".oauth-section-pill")];
                 const clientsHeading = document.getElementById("oauth-clients-heading");
+                const emptyLists = [...document.querySelectorAll(".oauth-list")]
+                  .filter((list) => list.querySelector(".empty-state"));
                 const closedOpen = enableFold.open;
                 const headingBottom = Math.round(clientsHeading.getBoundingClientRect().bottom);
                 enableFold.open = true;
@@ -376,8 +378,8 @@ class FourPagesUiScriptTest {
                   stepsCount,
                   sectionPillCount: sections.length,
                   sectionPillBorder: sections.map((a) => getComputedStyle(a).borderTopStyle),
-                  pagersWhenEmpty: document.querySelectorAll(".pager").length,
-                  hasEmptyClients: Boolean(document.querySelector(".oauth-list .empty-state"))
+                  emptyLists: emptyLists.map((list) => list.getAttribute("aria-labelledby")),
+                  pagersOfEmptyLists: emptyLists.reduce((sum, list) => sum + list.querySelectorAll(".pager").length, 0)
                 });
                 """);
         assertThat(res.get("overflow").asInt()).isLessThanOrEqualTo(0);
@@ -386,9 +388,9 @@ class FourPagesUiScriptTest {
         assertThat(res.get("stepsCount").asInt()).isEqualTo(3);
         assertThat(res.get("sectionPillCount").asInt()).isEqualTo(2);
         assertThat(texts(res.get("sectionPillBorder"))).containsOnly("solid");
-        if (res.get("hasEmptyClients").asBoolean()) {
-            assertThat(res.get("pagersWhenEmpty").asInt()).isLessThanOrEqualTo(1);
-        }
+        // no connection is made while OAuth is off, whatever clients the other tests of the application registered
+        assertThat(texts(res.get("emptyLists"))).as("the lists without rows").contains("oauth-families-heading");
+        assertThat(res.get("pagersOfEmptyLists").asInt()).as("the pagers of the lists without rows").isZero();
 
         JsonNode mobileOauth = run(html, 390, 844, """
                 const enableFold = document.querySelector(".oauth-enable-fold");

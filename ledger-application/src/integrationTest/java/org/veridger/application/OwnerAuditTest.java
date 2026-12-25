@@ -3,10 +3,14 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -28,7 +32,7 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * SVC-GRT-07, SVC-GRT-08, SVC-CC-11: the owner operations record who did them.
+ * SVC-GRT-07, SVC-GRT-09, SVC-GRT-10, SVC-CC-11: the owner operations record who did them.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -81,17 +85,6 @@ class OwnerAuditTest {
         assertThat(audit(s, author + "|nowhere")).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8467")
-    @Test
-    @DisplayName("SVC-GRT-08: an owner identity is 1 to 300 characters without a control character")
-    void grt08_identity() {
-        assertThat(OwnerIdentity.of("x".repeat(300)).value()).hasSize(300);
-        for (@Nullable String bad : new @Nullable String[] {null, "", "   ", "x".repeat(301), "line\nbreak", "bell\u0007"}) {
-            assertThatThrownBy(() -> OwnerIdentity.of(bad)).isInstanceOf(IllegalArgumentException.class)
-                    .hasMessageStartingWith("an owner identity is 1 to 300 characters");
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8468")
     @Test
     @DisplayName("SVC-CC-11: a code that is added or changed is audited with the identity; an identical set and another owner behave as specified")
@@ -113,14 +106,16 @@ class OwnerAuditTest {
     @Test
     @DisplayName("SVC-GRT-09: every owner operation of the services takes the owner identity")
     void grt09_noActorlessOperation() {
-        for (Class<?> service : List.of(GrantService.class, CommonCodeService.class)) {
-            for (java.lang.reflect.Method method : service.getDeclaredMethods()) {
-                if (java.lang.reflect.Modifier.isPublic(method.getModifiers())
-                        && java.util.Set.of("grant", "revoke", "syncProjectGrants", "set").contains(method.getName())) {
-                    assertThat(method.getParameterTypes()).as(method.toString()).contains(OwnerIdentity.class);
-                }
-            }
-        }
+        Map<Class<?>, Set<String>> operations = Map.of(
+                GrantService.class, Set.of("grant", "revoke", "syncProjectScopes", "deleteSession"),
+                CommonCodeService.class, Set.of("set", "addIfAbsent", "seed"));
+        operations.forEach((service, names) -> {
+            List<Method> methods = Arrays.stream(service.getDeclaredMethods())
+                    .filter(method -> Modifier.isPublic(method.getModifiers()) && names.contains(method.getName())).toList();
+            assertThat(methods).as("the owner operations of %s", service.getSimpleName()).extracting(Method::getName)
+                    .hasSameElementsAs(names);
+            assertThat(methods).allSatisfy(method -> assertThat(method.getParameterTypes()).contains(OwnerIdentity.class));
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8470")

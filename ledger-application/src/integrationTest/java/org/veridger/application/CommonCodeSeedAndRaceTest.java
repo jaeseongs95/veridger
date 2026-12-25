@@ -87,7 +87,8 @@ class CommonCodeSeedAndRaceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8145")
     @Test
-    @DisplayName("SVC-CC-16: a creation whose read saw no row meets the primary key and ends with DUPLICATE_KEY, for addIfAbsent and for set, with one row and one added audit row")
+    @DisplayName("SVC-CC-16: a creation whose read saw no row meets the primary key and ends with DUPLICATE_KEY "
+            + "naming the code, for addIfAbsent and for set, with one row and one added audit row")
     void cc16_aSimultaneousCreationEndsWithDuplicateKey(Scenario s) {
         CommonCodeService real = s.bean(CommonCodeService.class);
         String name = "CC16_" + s.code();
@@ -105,9 +106,10 @@ class CommonCodeSeedAndRaceTest {
         long before = revision(s);
         CodeCommand other = command(name, "다른 이름", "Other", 99);
 
-        Expect.fails(() -> s.ctx().tx(() -> service.addIfAbsent(other, TestOwners.OWNER)),
-                ConflictCode.DUPLICATE_KEY);
-        Expect.fails(() -> s.ctx().tx(() -> service.set(other, TestOwners.OWNER)), ConflictCode.DUPLICATE_KEY);
+        assertThat(Expect.failure(() -> s.ctx().tx(() -> service.addIfAbsent(other, TestOwners.OWNER)),
+                ConflictCode.DUPLICATE_KEY).args()).containsExactly("common code " + subject);
+        assertThat(Expect.failure(() -> s.ctx().tx(() -> service.set(other, TestOwners.OWNER)),
+                ConflictCode.DUPLICATE_KEY).args()).containsExactly("common code " + subject);
 
         assertThat(codeRows(s, name)).isEqualTo(1);
         assertThat(addedRows(s, subject)).isEqualTo(1);

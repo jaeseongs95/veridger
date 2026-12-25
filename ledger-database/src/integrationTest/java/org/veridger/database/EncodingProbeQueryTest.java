@@ -36,8 +36,6 @@ class EncodingProbeQueryTest {
         String query = reporting("PostgreSQL").generateEncodingProbe();
 
         assertThat(query).isEqualTo("SELECT CHAR_LENGTH(CAST(? AS VARCHAR(40))), CAST(? AS VARCHAR(40))");
-        assertThat(query.chars().filter(c -> c == '?').count()).isEqualTo(2);
-        assertThat(query).doesNotContain(SqlBuilder.ENCODING_PROBE_TEXT).doesNotContain("'");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9538")

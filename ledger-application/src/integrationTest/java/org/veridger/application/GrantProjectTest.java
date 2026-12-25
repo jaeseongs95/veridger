@@ -75,18 +75,6 @@ class GrantProjectTest {
                 + "AND subject LIKE ? || '|%'").param(author).query(Long.class).single()).isEqualTo(1);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8277")
-    @Test
-    @DisplayName("SVC-GRT-13: an unknown project and an empty scope list keep their codes")
-    void grt13_earlierRefusalsKeepTheirCodes(Scenario s) {
-        String author = "claude:grt13";
-        GrantService grants = s.bean(GrantService.class);
-        Expect.fails(() -> grants.grant(new GrantCommand(author, "nowhere", List.of("issue_create"), null, null),
-                TestOwners.OWNER), LookupCode.NOT_FOUND);
-        Expect.refused(() -> grants.grant(new GrantCommand(author, s.projectId(), List.of(), null, null),
-                TestOwners.OWNER), "scopes", ValidationReason.MUST_NAME_A_SCOPE);
-    }
-
     /** A grant request that must be refused, and why. */
     record Bad(String name, GrantCommand command, Consumer<Throwable> expected) {
         @Override
@@ -195,15 +183,6 @@ class GrantProjectTest {
         var afterRevoke = s.bean(WhoamiService.class).whoami(author, Channel.AUTHOR);
         assertThat(afterRevoke.canVerifyLogin()).isFalse();
         assertThat(afterRevoke.login()).isEqualTo("ledger_author");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8282")
-    @Test
-    @DisplayName("SVC-GRT-04: a malformed author gets format-not-ok and no grants")
-    void grt04_malformed(Scenario s) {
-        var whoami = s.bean(WhoamiService.class).whoami("claude", Channel.AUTHOR);
-        assertThat(whoami.authorFormatOk()).isFalse();
-        assertThat(whoami.grants()).isEmpty();
     }
 
     /** A project to add, and the verdict. */

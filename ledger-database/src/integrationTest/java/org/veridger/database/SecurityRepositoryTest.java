@@ -22,7 +22,6 @@ import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
-import org.veridger.database.repository.MergeChainRepository;
 import org.veridger.database.repository.PasskeyRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.support.DatabaseTest;
@@ -39,8 +38,7 @@ import org.veridger.domain.value.AuthorId;
 /**
  * Regression tests for v4.3.1 database security fixes:
  * AW-01 (monotonic signatureCount in V13 owner_passkey_counter), APP-02 (exact-case verification in PasskeyRepository
- * and GrantStateRepository), and APP-03 (chunked IN queries above 500 IDs in EntityLookupRepository and
- * MergeChainRepository).
+ * and GrantStateRepository), and APP-03 (chunked IN queries above 500 IDs in EntityLookupRepository).
  */
 @VeridgerKind("INT")
 @DatabaseTest
@@ -132,7 +130,7 @@ class SecurityRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9485")
     @Test
-    @DisplayName("SEC-APP-03: EntityLookupRepository and MergeChainRepository handle >500 IDs cleanly via chunking")
+    @DisplayName("SEC-APP-03: EntityLookupRepository finds an issue among more than 500 IDs")
     void app03_largeInClausesAreChunked() {
         Project project = seed.project();
         Issue issue = seed.issue(project, 1, "chunk target", LedgerTestContext.START);
@@ -144,8 +142,5 @@ class SecurityRepositoryTest {
         EntityLookupRepository lookup = ctx.bean(EntityLookupRepository.class);
         assertThat(lookup.issues(ids)).extracting(EntityLookupRepository.Found::id)
                 .containsExactly(issue.id().value());
-
-        MergeChainRepository mergeChain = ctx.bean(MergeChainRepository.class);
-        assertThat(mergeChain.mergedInto(issue.id())).isEmpty();
     }
 }

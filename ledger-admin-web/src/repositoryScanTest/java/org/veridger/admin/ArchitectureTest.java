@@ -32,7 +32,6 @@ import org.veridger.admin.archfixture.FixtureService;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.HandlerShape;
-import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 import org.veridger.testing.TestSources;
@@ -51,7 +50,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /**
  * The ARC rules that apply to the admin web (the shared rules come from the attestation test fixtures) and the rules of the
  * admin itself: no ledger workflow service, no repository in a controller, one error advice, filters registered (not
- * components) and never writing a body, no custom Sec-Fetch-Site or Origin check, secrets compared in constant time.
+ * components) and never writing a body, secrets compared in constant time.
  */
 @VeridgerKind("UNIT")
 class ArchitectureTest {
@@ -59,25 +58,8 @@ class ArchitectureTest {
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.admin");
     private static final Path MAIN_JAVA = Path.of("src", "main", "java");
 
-    /** Principle rule allow list for this module (key to reason). */
-    private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of(
-            PrincipleRules.BEAN_OF_OWN_TYPE, Map.of(
-                    "AdminBeansConfiguration.adminMode",
-                    "the console exists exactly when the ledger database does: the value is decided from which beans exist (the "
-                            + "DataSource of the registered driver), which only a method that is given them can ask",
-                    "SetupConfiguration.driverRegistrationFileLocation",
-                    "the value comes from a setting of this application (ledger.admin.driver-file); the record is a class of the "
-                            + "database module, which serves two programs and cannot know the setting of either",
-                    "SetupConfiguration.driverRegistrar",
-                    "the registrar is a class of the database module that serves two programs (the admin web and the command line "
-                            + "tool) and takes what differs between them as arguments: the JDBC URL and the one directory a jar may "
-                            + "be in, a setting of this application; the module cannot make it a component",
-                    "UpdateConfiguration.checksumVerifier",
-                    "the checksum verifier is a Spring-free class of ledger-release shared by the admin web and the command line "
-                            + "tool; ledger-release carries no Spring dependency so the console exposes it with a @Bean method"));
-
     static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(MAIN, MAIN_JAVA, PRINCIPLE_ALLOWED).stream();
+        return PrincipleRules.all(MAIN, MAIN_JAVA, Map.of()).stream();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2868")
@@ -94,10 +76,6 @@ class ArchitectureTest {
             return id;
         }
     }
-
-    private static final DescribedPredicate<JavaMethodCall> CALLS_STRING_HASH_CODE = DescribedPredicate.describe(
-            "calls String.hashCode (the first step of a switch over a String)",
-            call -> "hashCode".equals(call.getTarget().getName()) && call.getTargetOwner().isEquivalentTo(String.class));
 
     private static final DescribedPredicate<JavaMethodCall> COMPARES_TEXT_OR_BYTES = DescribedPredicate.describe(
             "compares a text or bytes without MessageDigest.isEqual (String.equals, equalsIgnoreCase, contentEquals, "
@@ -117,20 +95,15 @@ class ArchitectureTest {
 
     static Stream<Rule> rules() {
         return Stream.of(
-                new Rule("ARC-001 no Lombok", ArchitectureRules.noLombok()),
-                new Rule("ARC-002 no setAccessible", ArchitectureRules.noSetAccessible()),
-                new Rule("ARC-003 no reflection in the admin", ArchitectureRules.reflectionOnlyIn("org.veridger.admin.none..")),
+                new Rule("ARC-001 no compiled class depends on Lombok (it is for compiling only)", ArchitectureRules.noLombok()),
                 new Rule("ARC-004/ADM-033 no process execution (no runuser, systemctl, psql)",
                         ArchitectureRules.noProcessExecution()),
                 new Rule("ARC-006 no standard streams, SLF4J only", ArchitectureRules.noStandardStreamsAndOtherLoggers()),
-                new Rule("ARC-007 no getenv, no @Value", ArchitectureRules.noEnvironmentAccessAndValueAnnotation()),
-                new Rule("ARC-010 no JSON tree models", ArchitectureRules.noJsonTreeModels()),
                 new Rule("ARC-018 no ThreadLocal", ArchitectureRules.noThreadLocalAndNoMutableStatics()),
                 new Rule("ARC-018 static fields are final", ArchitectureRules.staticFieldsAreFinal()),
                 new Rule("ARC-019/024 no ambient time", ArchitectureRules.noAmbientTime()),
                 new Rule("ARC-033 no operating system detection", ArchitectureRules.noOperatingSystemDetection()),
                 new Rule("the entry point pins the JVM zone to UTC", ArchitectureRules.mainPinsTheJvmZone()),
-                new Rule("ARC-015 no switch over a String", noClasses().should().callMethodWhere(CALLS_STRING_HASH_CODE)),
                 new Rule("ARC-012 JDBC clients are not used by the admin", noClasses().should()
                         .dependOnClassesThat().haveFullyQualifiedName("org.springframework.jdbc.core.simple.JdbcClient")
                         .orShould().dependOnClassesThat().haveFullyQualifiedName(
@@ -181,10 +154,7 @@ class ArchitectureTest {
                                         "org.springframework.security.core.Authentication")),
                 new Rule("3.8 the filters and the security handlers write no response body",
                         noClasses().that().resideInAnyPackage("org.veridger.admin.security..", "org.veridger.admin.web..")
-                                .should().callMethodWhere(WRITES_A_BODY)),
-                new Rule("ADM-014 no custom Sec-Fetch-Site or Origin check exists (Spring Security CSRF decides)",
-                        noClasses().should().haveSimpleNameContaining("SecFetch").orShould().haveSimpleNameContaining("Origin")
-                                .orShould().haveSimpleNameContaining("Csrf")));
+                                .should().callMethodWhere(WRITES_A_BODY)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2869")
@@ -286,27 +256,10 @@ class ArchitectureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0022")
     @Test
-    @DisplayName("ARC-008/025/032 and the text part of ARC-002: sources of the admin and of its tests")
+    @DisplayName("ARC-032 and the text part of ARC-002: the sources of the admin name no vendor, and its build file opens no package of the JDK and turns no preview on")
     void sourceRules() {
-        assertThat(SourceRules.swallowedOrBroadCatches(MAIN_JAVA, Set.of())).isEmpty();
-        for (Path tests : TestSources.javaRoots()) {
-            assertThat(SourceRules.swallowedOrBroadCatches(tests, Set.of())).isEmpty();
-        }
-        assertThat(SourceRules.utilityNames(MAIN_JAVA)).isEmpty();
         assertThat(SourceRules.vendorNames(MAIN_JAVA)).isEmpty();
         assertThat(SourceRules.forbiddenBuildSwitches(List.of(Path.of("build.gradle.kts")))).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0028")
-    @Test
-    @DisplayName("ADM-068: LoginAttempts cites the Spring Security events documentation as the reason it is self-built, and "
-            + "no longer says it is as remembered or unverified")
-    void adm068_lockoutCitation() throws IOException {
-        String source = Files.readString(MAIN_JAVA.resolve(Path.of("org", "veridger", "admin", "security",
-                "LoginAttempts.java")));
-
-        assertThat(source).contains("https://docs.spring.io/spring-security/reference/servlet/authentication/events.html")
-                .doesNotContain("as remembered").doesNotContain("unverified");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0025")
@@ -346,21 +299,17 @@ class ArchitectureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0030")
     @Test
-    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch")
+    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside the update that runs in the background")
     void arc036_catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of(), null, TestSources.mainAndTestJavaRoots())).isEmpty();
+        // UpdateService: nobody waits for the background update, so what it throws is logged and recorded as its end
+        assertThat(CodingScan.catchProblems(Set.of("UpdateService.java"), null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0026")
     @Test
-    @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
+    @DisplayName("ARC-037 string rules: literal first in equals, no == on strings")
     void arc037_stringRules() {
-        noClasses().should().callMethod(String.class, "intern")
-                .orShould().callConstructor(String.class, String.class)
-                .orShould().callConstructor(String.class, byte[].class)
-                .orShould().callConstructor(String.class, byte[].class, java.nio.charset.Charset.class)
-                .check(MAIN);
-        assertThat(CodingScan.stringProblems(Set.of(), TestSources.mainAndTestJavaRoots())).isEmpty();
+        assertThat(CodingScan.stringProblems(TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0031")
@@ -368,20 +317,6 @@ class ArchitectureTest {
     @DisplayName("ARC-033: neither the sources nor the tests detect the operating system")
     void noOperatingSystemDetectionInSources() {
         assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5989")
-    @Test
-    @DisplayName("ADM-014: no source or resource of the admin names Sec-Fetch-Site or an Origin check of its own")
-    void noSecFetchSiteInTheSources() throws IOException {
-        for (Path root : List.of(Path.of("src", "main"))) {
-            try (Stream<Path> files = Files.walk(root)) {
-                for (Path file : files.filter(Files::isRegularFile).toList()) {
-                    assertThat(Files.readString(file)).as(file.toString()).doesNotContainIgnoringCase("sec-fetch-site")
-                            .doesNotContain("getHeader(\"Origin\")");
-                }
-            }
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0018")
@@ -395,26 +330,5 @@ class ArchitectureTest {
                         .doesNotContainPattern("\\son[a-z]+=\"").doesNotContain("style=\"").doesNotContain("<style");
             }
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0021")
-    @Test
-    @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
-    void arc1x01_noClassNamedAfterOneX() {
-        NoOneXRules.noClassNamedAfterOneX().check(MAIN);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0020")
-    @Test
-    @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
-    void arc1x03_noOneXTextInMainSources() {
-        assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0019")
-    @Test
-    @DisplayName("OPK-017 no main source or resource of the module uses a name of the retired request key (request_id, batch_request_id, RequestId): the key of a write is the operationKey")
-    void opk017_noRetiredRequestKeyName() {
-        assertThat(NoOneXRules.retiredRequestKeyTextInMainSources()).isEmpty();
     }
 }

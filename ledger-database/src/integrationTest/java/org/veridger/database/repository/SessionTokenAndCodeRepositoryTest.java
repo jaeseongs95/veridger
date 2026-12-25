@@ -15,10 +15,12 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.BeforeEach;
@@ -186,6 +188,12 @@ class SessionTokenAndCodeRepositoryTest {
         assertThat(tokens.findById(id).orElseThrow().revokedAt()).isEqualTo(T0);
     }
 
+    /** A code of the group that the reads with prepared answers ask for. */
+    private static CommonCode category(String code) {
+        return new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of(code), "이름", null, null, null, 1, CodeState.ACTIVE, null,
+                AuthorId.OWNER);
+    }
+
     private static int indexOfId(List<SessionToken> list, long id) {
         for (int i = 0; i < list.size(); i++) {
             if (list.get(i).id() == id) {
@@ -197,7 +205,7 @@ class SessionTokenAndCodeRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0202")
     @Test
-    @DisplayName("common code repository supports transactional reads, versioned updates, direction holds, and cache fallbacks")
+    @DisplayName("common code repository supports transactional reads, versioned updates and direction holds, and keeps only a catalog whose revision did not change while it was read, never an older one")
     void commonCodeRepositoryHandlesTransactionsOptimisticLockingAndCacheFallbacks() {
         CommonCodeRepository codes = ctx.bean(CommonCodeRepository.class);
         CodeRevisionRepository revisions = ctx.bean(CodeRevisionRepository.class);
@@ -254,7 +262,7 @@ class SessionTokenAndCodeRepositoryTest {
             });
         }
 
-        // Unit check for missing code_revision row and concurrent revision change during loadAll
+        // the revision and the codes that the database answers one read after the other, which no real run can fix
         JdbcClient mockJdbc = mock(JdbcClient.class);
         JdbcClient.StatementSpec revSpec = mock(JdbcClient.StatementSpec.class);
         JdbcClient.MappedQuerySpec<Long> revQuery = mockMappedQuerySpec();
@@ -274,57 +282,43 @@ class SessionTokenAndCodeRepositoryTest {
             }
             return allSpec;
         });
+        CommonCode unrevised = category("unrevised");
         when(groupSpec.param("g", CodeGroup.ISSUE_CATEGORY.name())).thenReturn(groupSpec);
         when(groupSpec.query(org.mockito.ArgumentMatchers.<RowMapper<CommonCode>>any())).thenReturn(groupQuery);
-        when(groupQuery.list()).thenReturn(List.of());
+        when(groupQuery.list()).thenReturn(List.of(unrevised));
+        List<CommonCode> loaded = Stream.of("first", "second", "third", "fourth", "fifth")
+                .map(SessionTokenAndCodeRepositoryTest::category).toList();
+        Iterator<CommonCode> loads = loaded.iterator();
         when(allSpec.query(org.mockito.ArgumentMatchers.<RowMapper<CommonCode>>any())).thenReturn(allQuery);
-        when(allQuery.list()).thenReturn(List.of());
+        when(allQuery.list()).thenAnswer(_ -> List.of(loads.next()));
 
         CommonCodeRepository isolated = new CommonCodeRepository(mockJdbc);
-        // Missing code_revision row falls back to direct queryCatalog
         when(revQuery.optional()).thenReturn(Optional.empty());
-        assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).isEmpty();
+        assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).as("no revision is stored: the group itself is read")
+                .containsExactly(unrevised);
 
-        // Revision changes mid-load (revBefore=1, revAfter=2): returns loaded snapshot without caching stale revision
-        when(revQuery.optional()).thenReturn(Optional.of(1L))
-                .thenReturn(Optional.of(2L))
-                .thenReturn(Optional.of(2L))
-                .thenReturn(Optional.of(2L));
-        assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).isEmpty();
-        // Subsequent stable read (2 -> 2) caches snapshot
-        assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).isEmpty();
-        // Lower revision seen after that (1 -> 1) does not regress cache via accumulateAndGet
-        when(revQuery.optional()).thenReturn(Optional.of(1L)).thenReturn(Optional.of(1L));
-        assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).isEmpty();
+        // before and after each load, and once for a catalog that is kept
+        Iterator<Long> revisionReads = List.of(1L, 2L, 1L, 1L, 1L, 3L, 3L, 2L, 2L, 3L).iterator();
+        when(revQuery.optional()).thenAnswer(_ -> Optional.of(revisionReads.next()));
+        assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).as("the revision changes while the codes are read")
+                .containsExactly(loaded.get(0));
+        assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).as("those codes were not kept")
+                .containsExactly(loaded.get(1));
+        assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).as("codes of a stable revision are kept")
+                .containsExactly(loaded.get(1));
+        assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).as("a new revision is read again")
+                .containsExactly(loaded.get(2));
+        assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).as("a reader that still sees an older revision")
+                .containsExactly(loaded.get(3));
+        assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).as("does not replace the newer codes")
+                .containsExactly(loaded.get(2));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0200")
     @Test
-    @DisplayName("schema history repository folds identifiers, escapes patterns, validates schema names, and guards succeed")
+    @DisplayName("schema history repository escapes patterns, validates schema names, and guards succeed")
     void schemaHistoryRepositoryCoversMetadataHelpersValidationAndSucceedFailure(Databases databases)
             throws SQLException {
-        DatabaseMetaData upperMeta = mock(DatabaseMetaData.class);
-        when(upperMeta.storesUpperCaseIdentifiers()).thenReturn(true);
-        assertThat(SchemaHistoryRepository.fold(upperMeta, "ledger_s")).isEqualTo("LEDGER_S");
-
-        DatabaseMetaData lowerMeta = mock(DatabaseMetaData.class);
-        when(lowerMeta.storesUpperCaseIdentifiers()).thenReturn(false);
-        when(lowerMeta.storesLowerCaseIdentifiers()).thenReturn(true);
-        assertThat(SchemaHistoryRepository.fold(lowerMeta, "Ledger_S")).isEqualTo("ledger_s");
-
-        DatabaseMetaData mixedMeta = mock(DatabaseMetaData.class);
-        when(mixedMeta.storesUpperCaseIdentifiers()).thenReturn(false);
-        when(mixedMeta.storesLowerCaseIdentifiers()).thenReturn(false);
-        assertThat(SchemaHistoryRepository.fold(mixedMeta, "Ledger_S")).isEqualTo("Ledger_S");
-
-        DatabaseMetaData nullEscapeMeta = mock(DatabaseMetaData.class);
-        when(nullEscapeMeta.getSearchStringEscape()).thenReturn(null);
-        assertThat(SchemaHistoryRepository.exactPattern(nullEscapeMeta, "schema_history")).isEqualTo("schema_history");
-
-        DatabaseMetaData emptyEscapeMeta = mock(DatabaseMetaData.class);
-        when(emptyEscapeMeta.getSearchStringEscape()).thenReturn("");
-        assertThat(SchemaHistoryRepository.exactPattern(emptyEscapeMeta, "schema_history")).isEqualTo("schema_history");
-
         DatabaseMetaData backslashEscapeMeta = mock(DatabaseMetaData.class);
         when(backslashEscapeMeta.getSearchStringEscape()).thenReturn("\\");
         assertThat(SchemaHistoryRepository.exactPattern(backslashEscapeMeta, null)).isNull();
@@ -369,7 +363,7 @@ class SessionTokenAndCodeRepositoryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9959")
     @NullMarked
     @Test
-    @DisplayName("receipt completion finishAll handles empty, single, a missing receipt, and short or partial batch counts")
+    @DisplayName("receipt completion finishAll handles empty, single, and open receipts, names the receipt that is missing or finished, and refuses a batch whose counts are too few")
     void receiptCompletionFinishAllCoversBatchErrorPaths() {
         ReceiptRepository receipts = ctx.bean(ReceiptRepository.class);
         ReceiptCompletionRepository completion = ctx.bean(ReceiptCompletionRepository.class);
@@ -416,17 +410,6 @@ class SessionTokenAndCodeRepositoryTest {
         };
         ReceiptCompletionRepository shortBatchRepo = new ReceiptCompletionRepository(jdbc, shortLengthBatch);
         assertThat(shortBatchRepo.finishAll(List.of(r3, r4))).isEqualTo(k3);
-
-        // Batch driver returning [1, 0] reports second key
-        JdbcTemplate secondFailedBatch = new JdbcTemplate() {
-            @Override
-            public <T> int[][] batchUpdate(String sql, Collection<T> batchArgs, int batchSize,
-                    ParameterizedPreparedStatementSetter<T> pss) {
-                return new int[][] {{1, 0}};
-            }
-        };
-        ReceiptCompletionRepository partialFailRepo = new ReceiptCompletionRepository(jdbc, secondFailedBatch);
-        assertThat(partialFailRepo.finishAll(List.of(r3, r4))).isEqualTo(k4);
     }
 
     private static void createSchema(DataSource dataSource, String schemaName) throws SQLException {

@@ -5,14 +5,18 @@ package org.veridger.cli;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.cli.seed.InstallDefaults;
+import org.veridger.cli.seed.PackagedSeed;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -23,6 +27,7 @@ import org.veridger.cli.support.StoredSecrets;
 import org.veridger.domain.rule.ToolContract;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.support.GenericApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -60,6 +65,18 @@ class McpCheckTest {
         } catch (IOException failure) {
             throw new IllegalStateException(failure);
         }
+    }
+
+    /** The defaults of an installation whose MCP server listens on this port and not on the one of the seed. */
+    private static Consumer<GenericApplicationContext> installedOn(int port) {
+        InstallDefaults defaults = new InstallDefaults(new PackagedSeed()) {
+            @Override
+            public int mcpPort() {
+                return port;
+            }
+        };
+        return context -> context.registerBean("testInstallDefaults", InstallDefaults.class, () -> defaults,
+                definition -> definition.setPrimary(true));
     }
 
     private static void assertNoSecret(CapturedOutput captured, RecordingOutput output) {
@@ -144,17 +161,19 @@ class McpCheckTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9004")
     @Test
-    @DisplayName("CLI-040 the bearer token comes from the secret store (the setting ledger.mcp.token, read as a configtree file); the default URL is the local server")
-    void tokenFromTheSecretStore(Cli cli, CapturedOutput captured) throws IOException {
+    @DisplayName("CLI-040 the bearer token comes from the secret store (the setting ledger.mcp.token, read as a configtree "
+            + "file); without --url the command checks the local server, the loopback address with the MCP port of the "
+            + "installation")
+    void theTokenOfTheStoreGoesToTheLocalServer(Cli cli, CapturedOutput captured) throws IOException {
         // the folder of the token of the agents (SecretFolder.MCP), a configuration tree of its own that the CLI imports
         Path secrets = Files.createDirectories(tmp.resolve("secrets").resolve("mcp"));
         Files.writeString(secrets.resolve("ledger.mcp.token"), TOKEN);
         RecordingOutput output = new RecordingOutput();
         try (McpTestServer server = server(ToolContract.all())) {
-            Outcome result = run(cli, output, "mcp-check", "--url=" + server.url());
+            Outcome result = run(cli.withBeans(installedOn(URI.create(server.url()).getPort())), output, "mcp-check");
 
             assertThat(result.exitCode()).isZero();
-            assertThat(output.info()).contains(CONTRACT_SIZE + " tools listed");
+            assertThat(output.info()).contains(CONTRACT_SIZE + " tools listed").contains(server.url());
         }
         assertNoSecret(captured, output);
     }

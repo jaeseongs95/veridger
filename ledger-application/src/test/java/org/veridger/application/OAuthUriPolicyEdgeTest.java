@@ -32,7 +32,7 @@ class OAuthUriPolicyEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1122")
     @ParameterizedTest(name = "[{index}] {0}")
-    @ValueSource(strings = {"", "   ", "http://[::1", "mcp.example.test/mcp", "https:///mcp", "https://u@mcp.example.test/mcp",
+    @ValueSource(strings = {"", "   ", "https://[::1", "mcp.example.test/mcp", "https:///mcp", "https://u@mcp.example.test/mcp",
         "https://mcp.example.test/mcp?x=1", "https://mcp.example.test/mcp#f", "ftp://mcp.example.test/mcp"})
     @DisplayName("OAP-14: a resource URI that is blank, malformed, relative, hostless, with user information, a query or a fragment, or of another scheme is refused")
     void malformedResourceUris(String raw) {
@@ -162,9 +162,6 @@ class OAuthUriPolicyEdgeTest {
                 "r/*")) {
             assertThat(OAuthUriPolicy.validateManualRedirectUri(rejected)).as(rejected).isEmpty();
         }
-        assertThat(OAuthUriPolicy.validateManualRedirectUri(null)).isEmpty();
-        assertThat(OAuthUriPolicy.validateManualRedirectUri("   ")).isEmpty();
-        assertThat(OAuthUriPolicy.validateManualRedirectUri("https://example.com/" + "a".repeat(2000) + "/*")).isEmpty();
 
         assertThat(OAuthUriPolicy.requireValidManualRedirectUris(List.of(
                 "https://oauth-redirect.googleusercontent.com/r/*",

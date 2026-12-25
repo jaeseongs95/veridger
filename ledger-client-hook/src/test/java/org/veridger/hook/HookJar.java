@@ -200,7 +200,7 @@ final class HookJar {
     }
 
     /** Whether a variable of this name can carry a setting of a Spring Boot program ({@link #withoutKeyFolderVariable()}). */
-    static boolean isSettingVariable(String name) {
+    private static boolean isSettingVariable(String name) {
         String upper = name.toUpperCase(Locale.ROOT);
         return upper.startsWith("LEDGER_") || upper.startsWith("SPRING_") || upper.startsWith("LOGGING_") || "DEBUG".equals(upper)
                 || "TRACE".equals(upper);

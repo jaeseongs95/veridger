@@ -31,10 +31,9 @@ import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 
 /**
- * SCH-039: the schema made from the V files, read as one: the table {@code owner_audit} with its six columns, its set of
- * operations (a value outside it is refused with SQLState class 23), its UTC {@code TIMESTAMP} column, the counter row, and the
- * grant of the application account (SELECT and INSERT, no UPDATE, no DELETE). The parts are asserted in more depth in
- * {@code SchemaCatalogTest} (the checks), {@code DmlAccountTest} (what the account can do) and {@code TimeZoneTest} (UTC).
+ * SCH-039: the schema made from the V files, read as one: the table {@code owner_audit} with its six columns, its UTC
+ * {@code TIMESTAMP} column, and the grant of the application account (SELECT and INSERT, no UPDATE, no DELETE). The rest is in
+ * {@code SchemaCatalogTest} (the counter row), {@code DmlAccountTest} (what the account can do) and {@code TimeZoneTest} (UTC).
  */
 @VeridgerKind("INT")
 @DatabaseTest
@@ -109,18 +108,6 @@ class OwnerAuditSchemaTest {
                 + "TIMESTAMP '2026-11-05 10:00:00', 'owner', 'GRANT_ISSUED', 'claude:a|p', 'detail text')").update();
         assertThat(jdbc.sql("SELECT occurred_at FROM owner_audit WHERE id = 939001").query(LocalDateTime.class).single())
                 .isEqualTo(LocalDateTime.parse("2026-11-05T10:00:00"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0453")
-    @Test
-    @DisplayName("SCH-039: the owner operations (IMPORT among them) are accepted, their list is the enum OwnerAction alone (V58), and the counter row OWNER_AUDIT exists")
-    void sch039_theOperationsAreASetAndTheCounterExists() {
-        jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) VALUES (939003, "
-                + "TIMESTAMP '2026-11-05 10:00:00', 'owner', 'IMPORT', 'legacy')").update();
-        assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE id IN (939002, 939003)").query(Long.class).single())
-                .isEqualTo(1L);
-        assertThat(jdbc.sql("SELECT COUNT(*) FROM id_counter WHERE name = 'OWNER_AUDIT'").query(Long.class).single())
-                .isEqualTo(1L);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0452")

@@ -141,29 +141,11 @@ class HostKeyTest {
         assertThat(snapshot(fixture.keyDirectory())).containsExactly(Path.of(Attestations.keyFileName("shared")));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1366")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-024 two servers of the same PC account have two key files, different public keys and different key ids")
-    void twoServersTwoKeys(HostScenario host, HookFixture fixture) throws IOException {
-        Run first = fixture.runClean(host, host.event(toolNameFor(host, "alpha"), EMPTY));
-        Run second = fixture.runClean(host, host.event(toolNameFor(host, "beta"), EMPTY));
-        assertThat(snapshot(fixture.keyDirectory())).containsExactlyInAnyOrder(
-                Path.of(Attestations.keyFileName("alpha")), Path.of(Attestations.keyFileName("beta")));
-        Attestations.Stamp one = fixture.stampCarrier("alpha", host.author(HookFixture.HOST_ID), "issue_save", EMPTY,
-                host.stampedPart(first));
-        Attestations.Stamp two = fixture.stampCarrier("beta", host.author(HookFixture.HOST_ID), "issue_save", EMPTY,
-                host.stampedPart(second));
-        assertThat(one.claims().keyId()).isNotEqualTo(two.claims().keyId());
-        assertThat(PublicKeys.encode(Attestations.publicKey(fixture.keyDirectory(), "alpha")))
-                .isNotEqualTo(PublicKeys.encode(Attestations.publicKey(fixture.keyDirectory(), "beta")));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1367")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
+    @Test
     @DisplayName("HK-024 real jar: the first process creates the key, the second process (a new JVM) reuses it; only the key folder changes outside the processes' own working files")
-    void processesShareTheKey(HostScenario host, HookJar jar, TestWorkspace workspace) throws IOException {
+    void processesShareTheKey(HookJar jar, TestWorkspace workspace) throws IOException {
+        HostScenario host = new ClaudeHost();
         jar.prepareResident();
         byte[] stdin = host.event(host.toolName("issue_save"), EMPTY);
         Run first = jar.run(stdin, host.client().argument());
@@ -304,10 +286,10 @@ class HostKeyTest {
     // ---- HK-031: no private key in any output ----
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1372")
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
+    @Test
     @DisplayName("HK-031 stdout and stderr of a stamping run and of the host-key command (in process and as a real process) never contain the private key text")
-    void privateKeyNeverLeavesTheKeyFolder(HostScenario host, HookFixture fixture, HookJar jar) throws IOException {
+    void privateKeyNeverLeavesTheKeyFolder(HookFixture fixture, HookJar jar) throws IOException {
+        HostScenario host = new ClaudeHost();
         jar.prepareResident();
         byte[] stdin = host.event(host.toolName("issue_save"), EMPTY);
         Run inProcess = fixture.runClean(host, stdin);

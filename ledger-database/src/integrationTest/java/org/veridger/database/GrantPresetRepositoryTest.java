@@ -5,45 +5,36 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.nio.file.Path;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.GrantPresetRepository;
-import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.support.SchemaCopy;
-import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.GrantPreset;
-import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
- * Verifies V54 ({@code V54__grant_presets.sql}) upgrade from V53, CHECK/UNIQUE/CASCADE constraints,
- * {@link GrantPresetRepository} CRUD + optimistic version locking, and {@code owner_audit} actions.
+ * {@link GrantPresetRepository} on the application account of a new installation: what it writes and reads, the version that a
+ * change names, and the scopes that go with their preset.
  */
 @VeridgerKind("INT")
-class GrantPresetMigrationAndRepositoryTest {
+class GrantPresetRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-15T00:00:00Z");
 
-    @TempDir
-    Path temp;
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9472")
     @Test
-    @DisplayName("V53 -> V54 upgrade creates grant_preset tables, preserves existing grants, enforces DB constraints, and supports repository CRUD")
-    void v53ToV54UpgradeAndRepositoryCrud() {
-        try (SchemaCopy schema = SchemaCopy.at(53)) {
+    @DisplayName("the application account writes, reads, changes and deletes grant presets: names are found without regard to case, a stale version changes nothing, a deleted preset takes its scopes with it and leaves the grants of the authors")
+    void presetsAreWrittenReadChangedAndDeleted() {
+        try (SchemaCopy schema = SchemaCopy.latest()) {
             JdbcClient jdbc = JdbcClient.create(schema.dataSource());
             jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('P1', 'P1', 'One', 1, 'user:owner')")
                     .update();
@@ -51,30 +42,10 @@ class GrantPresetMigrationAndRepositoryTest {
                     + "VALUES (1, 'claude:live', 'P1', 'READ', 'user:owner', :ts, 'claude:live|P1|read', 1)")
                     .param("ts", UtcTime.toDb(T0)).update();
 
-            SchemaMigrator to54 = SchemaFiles.migrator(schema.dataSource(), schema.name(),
-                    SchemaFiles.shippedUpTo(temp.resolve("v54"), 54).toUri().toString(), T0);
-            assertThat(to54.migrate()).containsExactly(54);
-            SchemaFiles.upgradeFromV54(schema, temp, T0);
-
-            // Existing session_grant untouched
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM session_grant WHERE author_id = 'claude:live'")
-                    .query(Integer.class).single()).isEqualTo(1);
-
-            // Apply least-privilege grants including V54 tables and execute CRUD over the app account connection
             String appAccount = TestDatabase.shared().settings().appUser();
             schema.allowUsage(appAccount);
             TestSchemaServices.grants(schema.dataSource()).apply(appAccount);
             JdbcClient appJdbc = JdbcClient.create(schema.app());
-
-            // New owner_audit operations accepted via least-privilege app account
-            long auditId = 500;
-            for (OwnerAction action : List.of(OwnerAction.GRANT_PRESET_ADD, OwnerAction.GRANT_PRESET_EDIT,
-                    OwnerAction.GRANT_PRESET_DEL)) {
-                assertThat(appJdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
-                        + "VALUES (:id, :ts, 'token:owner', :op, 'gp1')")
-                        .param("id", auditId++).param("ts", Timestamp.from(T0)).param("op", action.name()).update())
-                        .isEqualTo(1);
-            }
 
             // Repository CRUD + single-query LEFT JOIN ordering + optimistic locking + cascade delete via appUser
             GrantPresetRepository repo = new GrantPresetRepository(appJdbc);

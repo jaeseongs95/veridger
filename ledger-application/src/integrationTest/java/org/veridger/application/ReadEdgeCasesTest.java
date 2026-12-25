@@ -5,7 +5,6 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -25,7 +24,6 @@ import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.CatalogService.CodesQuery;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.DateRange;
-import org.veridger.application.read.DetailService;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.HistoryService.HistoryView;
@@ -50,8 +48,7 @@ import org.veridger.testing.TestOwners;
 
 /**
  * the read side of the services. The cursor of a list of codes, the project of a
- * history row whose entity has a {@code |} or an {@code @} in its id, a null in the list of history ids, and the one
- * constructor of {@link DetailService}.
+ * history row whose entity has a {@code |} or an {@code @} in its id, and a null in the list of history ids.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -422,13 +419,5 @@ class ReadEdgeCasesTest {
         ValidationException refused = (ValidationException) failure;
         assertThat(refused.args()).containsExactly("ids");
         assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.REQUIRED);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8577")
-    @Test
-    @DisplayName("DetailService has the one constructor that the container calls, none that leaves the criteria out")
-    void detailServiceHasOneConstructor() {
-        assertThat(Arrays.stream(DetailService.class.getDeclaredConstructors())
-                .filter(c -> Modifier.isPublic(c.getModifiers()))).hasSize(1);
     }
 }

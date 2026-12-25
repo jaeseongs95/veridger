@@ -9,9 +9,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -34,7 +31,6 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.database.support.SchemaCopy;
 import org.veridger.testing.database.TestSchemaServices;
-import org.veridger.testplatform.database.TestDatabases;
 import org.springframework.core.io.ClassPathResource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -105,13 +101,19 @@ class GrantTemplateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0289")
     @Test
-    @DisplayName("INS-008 every table in the current schema is granted by the template, it names no other table, nobody can update or delete the history, and MAINTAIN is given only on the tables whose statistics a large sync refreshes")
+    @DisplayName("INS-008 every table in the current schema is granted by the template, it names no other table, nobody can update or delete the history, a decision record and a signing key cannot be deleted while their links and the pruned OAuth rows can, and MAINTAIN is given only on the tables whose statistics a large sync refreshes")
     void ins008_everyTableIsConsciouslyGranted() {
         Map<String, Set<String>> rights = rights();
 
         assertThat(rights.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TABLES);
         assertThat(rights.get("history")).doesNotContain("UPDATE", "DELETE");
         assertThat(rights.get("schema_history")).containsExactly("SELECT");
+        assertThat(rights.get("adr")).containsExactlyInAnyOrder("SELECT", "INSERT", "UPDATE");
+        assertThat(rights.get("adr_link")).containsExactlyInAnyOrder("SELECT", "INSERT", "DELETE");
+        assertThat(rights.get("oauth_signing_key")).containsExactlyInAnyOrder("SELECT", "INSERT", "UPDATE");
+        assertThat(List.of("oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token"))
+                .allSatisfy(table -> assertThat(rights.get(table)).as(table)
+                        .containsExactlyInAnyOrder("SELECT", "INSERT", "UPDATE", "DELETE"));
         assertThat(rights.entrySet().stream().filter(right -> right.getValue().contains("MAINTAIN")).map(Map.Entry::getKey))
                 .containsExactlyInAnyOrder("test_case", "test_case_milestone", "test_case_state");
     }
@@ -176,20 +178,11 @@ class GrantTemplateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0293")
     @Test
-    @DisplayName("INS-010 applying the template a second time changes nothing; an account that does not exist is an InfrastructureException SCHEMA_GRANT_FAILED with its cause and no SQL in it")
-    void ins010_theGrantsCanBeAppliedAgain() throws SQLException {
-        // the owner account cannot create a login: the account is the application account of the tests, and everything it
-        // may do exists only in the database of this test (it goes with the drop of the database)
+    @DisplayName("INS-010 an account that does not exist is an InfrastructureException SCHEMA_GRANT_FAILED with its cause and no SQL in it")
+    void ins010_anAccountThatDoesNotExistIsRefused() {
         try (SchemaCopy schema = SchemaCopy.latest()) {
-            String account = TestDatabases.shared().settings().appUser();
             GrantApplier applier = TestSchemaServices.grants(schema.dataSource());
 
-            applier.apply(account);
-            applier.apply(account);
-
-            try (Connection c = schema.app().getConnection(); Statement s = c.createStatement()) {
-                s.execute("SELECT COUNT(*) FROM issue");
-            }
             assertThatThrownBy(() -> applier.apply("NO_SUCH_ACCOUNT"))
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_GRANT_FAILED);

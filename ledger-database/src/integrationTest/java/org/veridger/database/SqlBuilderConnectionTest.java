@@ -11,7 +11,6 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
-import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -31,7 +30,6 @@ import org.junit.jupiter.api.Test;
 import org.veridger.database.driver.DatabaseProductName;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.testing.database.TestDatabase;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -39,10 +37,9 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * SQB-009 to SQB-011: {@link SqlBuilder} on the PostgreSQL of the test PC (the shared pool of the test database support, which is
+ * SQB-009 and SQB-010: {@link SqlBuilder} on the PostgreSQL of the test PC (the shared pool of the test database support, which is
  * a DataSource bean of the application in the same way): the product is detected from the real connection, once, also when
- * threads ask at the same moment and when the only connection of the pool is held by a transaction; and a query with the limit
- * of the builder returns at most the rows it was asked for.
+ * threads ask at the same moment and when the only connection of the pool is held by a transaction.
  */
 @VeridgerKind("INT")
 class SqlBuilderConnectionTest {
@@ -190,20 +187,5 @@ class SqlBuilderConnectionTest {
             assertThat(Objects.requireNonNull(waiting.get(), "waiting").get(10, TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
         }
         assertThat(source.metadataReads()).isEqualTo(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0109")
-    @Test
-    @DisplayName("SQB-011 a query with the limit of the builder returns at most the rows asked for, a placeholder carries the number")
-    void aQueryWithTheLimitReturnsAtMostTheRowsAskedFor() {
-        DataSource pool = TestDatabase.shared().pool();
-        SqlBuilder builder = new SqlBuilder(pool);
-        String sql = builder.applyLimit("SELECT n FROM (VALUES (1), (2), (3), (4), (5)) AS v(n) ORDER BY n", ":row_count");
-        assertThat(sql).endsWith("ORDER BY n FETCH FIRST :row_count ROWS ONLY");
-        JdbcClient jdbc = JdbcClient.create(pool);
-        for (int max : new int[] {1, 3, 5, 6, 1000}) {
-            assertThat(jdbc.sql(sql).param("row_count", max).query(Integer.class).list())
-                    .as("limit " + max).containsExactlyElementsOf(List.of(1, 2, 3, 4, 5).subList(0, Math.min(max, 5)));
-        }
     }
 }

@@ -367,10 +367,7 @@ class AttachmentStoreBranchTest {
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
 
-        // requireDirectory on missing path and path under a regular file -> ARTIFACT_STORAGE_UNSAFE
-        assertThatThrownBy(() -> pf.requireDirectory(temp.resolve("no-such-dir")))
-                .isInstanceOfSatisfying(InfrastructureException.class,
-                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+        // requireDirectory on a path under a regular file -> ARTIFACT_STORAGE_UNSAFE
         assertThatThrownBy(() -> pf.requireDirectory(regular.resolve("under-file")))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));

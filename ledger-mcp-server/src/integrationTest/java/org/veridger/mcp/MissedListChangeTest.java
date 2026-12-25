@@ -16,14 +16,12 @@ import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpTestSettings;
-import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.support.SseStream;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
@@ -35,7 +33,6 @@ import org.veridger.mcp.support.RawHttp.Header;
  */
 @VeridgerKind("INT")
 @McpServerTest
-@ResourceLock(SharedResources.TOOLS_CHANGED)
 class MissedListChangeTest {
 
     private static final Duration DEADLINE = Duration.ofSeconds(30);

@@ -39,8 +39,6 @@ import org.veridger.testing.files.InMemoryFileSystem;
 @VeridgerKind("UNIT")
 class PrivateFolderTest {
 
-    private static final String REF = "org.veridger.files.PrivateFolderTest.";
-
     /** The ACL of the folder is its owner alone (the owner of {@code near} on the host); counts how often it is asked for. */
     private static PrivateFolder.AclEntries ownerOnly(Path near, AtomicInteger asked) {
         return _ -> {

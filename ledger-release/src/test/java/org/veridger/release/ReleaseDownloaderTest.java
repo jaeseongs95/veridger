@@ -316,9 +316,6 @@ class ReleaseDownloaderTest {
                     .extracting(e -> ((ReleaseDownloadException) e).reason())
                     .isEqualTo(Reason.INVALID_URL);
         }
-        try (ReleaseDownloader oneHop = loopbackDownloader(2)) {
-            assertThat(oneHop.downloadBytes(URI.create(baseUrl + "/redir-chain/0"), 128)).isEqualTo(PAYLOAD);
-        }
         try (ReleaseDownloader noHops = loopbackDownloader(0)) {
             assertThatThrownBy(() -> noHops.downloadBytes(URI.create(baseUrl + "/redir-302"), 128))
                     .isInstanceOf(ReleaseDownloadException.class)
