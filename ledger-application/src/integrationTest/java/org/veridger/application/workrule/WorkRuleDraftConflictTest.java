@@ -26,7 +26,9 @@ import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
 import org.veridger.application.workrule.WorkRuleModels.ProposalView;
 import org.veridger.application.write.RuleDecideCommand;
 import org.veridger.application.write.RuleProposeCommand;
+import org.veridger.application.write.RulesPublishCommand;
 import org.veridger.application.write.WorkRuleWriteService;
+import org.veridger.application.write.WriteResult.RulesPublishResult;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
@@ -143,6 +145,72 @@ class WorkRuleDraftConflictTest {
 
         assertThat(met).isEqualTo(new Met<>(Optional.empty(), Optional.of(ConflictCode.VERSION_CONFLICT)));
         assertThat(Stored.of(s).drafts()).extracting(DraftItemView::title).containsExactly("First");
+    }
+
+    /** The three ways to publish the drafts of a project. */
+    enum Publisher {
+        CONSOLE {
+            @Override
+            void publish(Scenario s, long shownDraftRev) {
+                s.bean(WorkRulePublishService.class).publishAsOwner(s.code(), Scenario.REASON, shownDraftRev, TestOwners.OWNER);
+            }
+        },
+        COMMAND_LINE {
+            @Override
+            void publish(Scenario s, long shownDraftRev) {
+                s.bean(WorkRulePublishService.class).publishAsOwner(s.code(), Scenario.REASON, null, TestOwners.OWNER);
+            }
+        },
+        SESSION {
+            @Override
+            void publish(Scenario s, long shownDraftRev) {
+                s.bean(GrantService.class).grant(new GrantCommand(PUBLISHER, s.projectId(), List.of("rule_publish"), null, null),
+                        TestOwners.OWNER);
+                s.bean(WorkRuleWriteService.class).publish(PUBLISHER, publication(s, shownDraftRev));
+            }
+        };
+
+        abstract void publish(Scenario s, long shownDraftRev);
+    }
+
+    private static RulesPublishCommand publication(Scenario s, long shownDraftRev) {
+        return new RulesPublishCommand(Scenario.uuid(), s.projectId(), shownDraftRev, Scenario.REASON);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Publisher.class)
+    @DisplayName("Whoever publishes the drafts, a page that was opened before the publication is out of date: its save and its publication are refused with VERSION_CONFLICT and nothing changes")
+    void aPageFromBeforeAPublicationIsOutOfDate(Publisher publisher, Scenario s) {
+        String ruleId = publishedRule(s);
+        s.stageDraft(s.code(), draft(ruleId, WorkRuleDraftAction.CHANGE, "Published since"));
+        long shown = s.shownDraftRev(s.code());
+        publisher.publish(s, shown);
+        Stored before = Stored.of(s);
+
+        Expect.fails(() -> save(s, draft(ruleId, WorkRuleDraftAction.CHANGE, "From the old page"), shown),
+                ConflictCode.VERSION_CONFLICT);
+        Expect.fails(() -> Publisher.CONSOLE.publish(s, shown), ConflictCode.VERSION_CONFLICT);
+
+        assertThat(Stored.of(s)).isEqualTo(before);
+        assertThat(before.drafts()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A publication of a session that is sent again with its operation key gets the first answer and changes nothing; with a new key it is refused with VERSION_CONFLICT")
+    void aPublicationSentAgainGetsItsFirstAnswer(Scenario s) {
+        WorkRuleWriteService writes = s.bean(WorkRuleWriteService.class);
+        s.bean(GrantService.class).grant(new GrantCommand(PUBLISHER, s.projectId(), List.of("rule_publish"), null, null),
+                TestOwners.OWNER);
+        s.stageDraft(s.code(), draft(null, WorkRuleDraftAction.ADD, "New rule"));
+        RulesPublishCommand command = publication(s, s.shownDraftRev(s.code()));
+        RulesPublishResult first = writes.publish(PUBLISHER, command);
+        Stored before = Stored.of(s);
+
+        RulesPublishResult again = writes.publish(PUBLISHER, command);
+
+        assertThat(again).usingRecursiveComparison().ignoringFields("status").isEqualTo(first);
+        Expect.fails(() -> writes.publish(PUBLISHER, publication(s, command.expectedDraftRev())), ConflictCode.VERSION_CONFLICT);
+        assertThat(Stored.of(s)).isEqualTo(before);
     }
 
     /** Two proposals for one published rule; the first has been accepted, so its draft is staged. */

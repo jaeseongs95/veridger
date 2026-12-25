@@ -33,7 +33,7 @@
 | `ledger_rules_ack` | author | 프로젝트의 현재 게시된 작업 규칙을 이 세션이 확인했음을 기록합니다(`project_id`, `rules_rev`, `rules_sha256`). 프로젝트의 유효한 권한 아무거나 있으면 됩니다(별도 권한 없음) |
 | `ledger_rule_drafts` | reviewer | 프로젝트 자체 규칙 세트의 초안, 열린 제안, 차이 미리보기, 현재 `draft_rev`를 서명 조회합니다(`project_id`, `operationKey` 없음). `rule_publish` 권한이 필요하며 규칙 본문과 제안에 `untrusted_content=true`를 표시합니다 |
 | `ledger_rule_decide` | reviewer | 프로젝트 자체 규칙 세트의 작업 규칙 제안을 수락(초안 반영)하거나 반려합니다(`project_id`, `proposal_id`, `decision` `ACCEPT`/`REJECT`, `expected_version`, `reason`). `rule_publish` 권한이 필요하며 자기 제안 결정(`SAME_SESSION`), 소유자 전용 재정의 제안, 게시 대기 초안이 이미 있는 규칙의 제안 수락(`DRAFT_EXISTS`, 소유자가 쓴 초안이면 `SESSION_NOT_GRANTED`)은 거부합니다 |
-| `ledger_rules_publish` | reviewer | 프로젝트 자체 규칙 세트의 초안을 게시합니다(`project_id`, `expected_draft_rev`, `reason`). `rule_publish` 권한이 필요하며 같은 세션이 제안한 초안이 포함된 게시(`SAME_SESSION`)를 거부하고 공유·전체 프로젝트 세트는 다루지 않습니다 |
+| `ledger_rules_publish` | reviewer | 프로젝트 자체 규칙 세트의 초안을 게시합니다(`project_id`, `expected_draft_rev`, `reason`). `rule_publish` 권한이 필요하며 `expected_draft_rev`를 읽은 뒤 초안이 바뀌었거나 게시된 경우(`VERSION_CONFLICT`)와 같은 세션이 제안한 초안이 포함된 게시(`SAME_SESSION`)를 거부하고 공유·전체 프로젝트 세트는 다루지 않습니다 |
 
 첨부 도구. 업로드(`artifact_begin`, `artifact_chunk`, `artifact_finish`)에는 활성 쓰기 또는 검수 권한이 필요합니다(읽기 전용 세션은 거부됨). 연결된 첨부를 조회하거나 내려받으려면(`artifact_status`, `artifact_read`) 원래 업로더를 포함해 연결된 프로젝트에 활성 `read` 권한이 필요하며, 아직 어느 프로젝트에도 연결되지 않은 봉인 번들은 업로더가 읽을 수 있습니다. 파일 바이트는 MCP를 거치지 않습니다. `artifact_begin`과 `artifact_read`가 서명된 티켓을 주고, `attachments-upload`와 `attachments-download` CLI 명령이 그 티켓으로 파일을 HTTP로 전송하며 파일별 `uploadId`로 이어서 보냅니다.
 

@@ -209,9 +209,13 @@ public class WorkRulePublishService {
         }
     }
 
+    /**
+     * Locks the set for a publication. It clears the drafts, so {@code draft_rev} counts it as it counts a draft write: a page or a
+     * session that read the drafts before the publication is out of date after it.
+     */
     private void lockSetForPublish(String setCode, @Nullable Long expectedDraftRev) {
         if (expectedDraftRev == null) {
-            if (!mut.lockSet(setCode)) {
+            if (!mut.lockSetForDraft(setCode)) {
                 throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode));
             }
             return;
