@@ -134,7 +134,7 @@ class HookClientRecoveryTest {
         // HTTP 500, are forcibly destroyed and cleaned up. The first one is waited for before that, as long as in the product, on
         // a clock that jumps over the wait
         HookClient waiting = new HookClient(setup.jar(), setup.finder(), setup.client(),
-                setup.launcher(new SkippingTicker(ResidentLauncher.GONE_WAIT_MILLIS)), setup.processes());
+                setup.launcher(new SkippingTicker(ResidentLauncher.GONE_WAIT_MILLIS)));
         for (int status : new int[] {200, 500}) {
             HookClient client = status == 200 ? waiting : HookClient.of(setup.environment());
             try (SleepingProcess stubborn = new SleepingProcess(SleepingProcess.UNTIL_ENDED);
@@ -160,7 +160,7 @@ class HookClientRecoveryTest {
         };
         ResidentLauncher launcher = new ResidentLauncher(setup.state(), setup.environment(), setup.jar(), setup.finder(),
                 setup.client(), unkillable, setup.addressFile(), 40L);
-        return new HookClient(setup.jar(), setup.finder(), setup.client(), launcher, setup.processes());
+        return new HookClient(setup.jar(), setup.finder(), setup.client(), launcher);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1418")

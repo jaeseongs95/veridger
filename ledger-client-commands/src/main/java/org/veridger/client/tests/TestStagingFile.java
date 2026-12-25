@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.attachment.TestUploadClient;
 import org.veridger.commandline.CliPaths;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.UsageException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -31,8 +32,8 @@ final class TestStagingFile {
     private static final int MAX_TICKET_LENGTH = 2048;
     private static final int MAX_BYTES = 65_536;
 
-    static TestUploadClient.Staging read(String raw, JsonMapper json) {
-        Path path = CliPaths.input(raw, ClientErrorCode.TESTS_STAGING_INVALID);
+    static TestUploadClient.Staging read(CommandCall call, String raw, JsonMapper json) {
+        Path path = call.input(raw, ClientErrorCode.TESTS_STAGING_INVALID);
         JsonNode root;
         try {
             root = json.readTree(CliPaths.readText(path, MAX_BYTES));

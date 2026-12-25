@@ -77,7 +77,11 @@ while [ -n "$REMAINING_OPTS" ]; do
         REMAINING_OPTS="${REMAINING_OPTS%?}"
     fi
 done
-if [ "$COMPONENT" != "cli" ]; then
+if [ "$COMPONENT" = "cli" ]; then
+    # A command such as mcp-check runs in the client program, which keeps its files in the home folder. The user of the image has
+    # none, and the root file system is read-only; the program ends with the container.
+    set -- -Duser.home=/tmp/veridger-cli "$@"
+else
     set -- -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 "$@"
 fi
 set -- -Duser.timezone=UTC "$@"

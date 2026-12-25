@@ -34,6 +34,7 @@ import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.Calls;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -131,7 +132,7 @@ class TransferHttpTest {
     @Test
     @DisplayName("AttachmentsPrepareCommand.parsePath preserves InvalidPathException cause on UsageException")
     void parsePathPreservesInvalidPathCause() {
-        assertThatThrownBy(() -> AttachmentsPrepareCommand.parsePath("bad\u0000path"))
+        assertThatThrownBy(() -> AttachmentsPrepareCommand.parsePath(Calls.silent(), "bad\u0000path"))
                 .isInstanceOfSatisfying(UsageException.class, e -> {
                     assertThat(e.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_FILE_INVALID);
                     assertThat(e.getCause()).isInstanceOf(InvalidPathException.class);

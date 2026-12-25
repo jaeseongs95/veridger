@@ -59,7 +59,7 @@ class WindowsIsolatedProcessTest {
         // Exit code 259 matches Win32 STILL_ACTIVE: WaitForSingleObject distinguishes running vs exited with 259.
         try (ResidentLauncher.StartedResident started = WindowsIsolatedProcess.spawn(
                 List.of("cmd.exe", "/c", "set /p unused= & echo out-isolated & echo err-isolated 1>&2 & exit /b 259"),
-                work, logFile)) {
+                System.getenv(), work, logFile)) {
             Waits.until(Duration.ofSeconds(10), () -> !started.isAlive());
             assertThat(started.isAlive()).as("the child finished without waiting for input").isFalse();
             assertThat(started.exitValue()).isEqualTo(259);
@@ -88,7 +88,7 @@ class WindowsIsolatedProcessTest {
         try (ResidentLauncher.StartedResident started = WindowsIsolatedProcess.spawn(
                 List.of("powershell.exe", "-NoProfile", "-Command",
                         "while (-not (Test-Path -LiteralPath go)) { Start-Sleep -Milliseconds 20 }; exit 7"),
-                work, logFile)) {
+                System.getenv(), work, logFile)) {
             try {
                 assertThat(started.isAlive()).as("the child waits for the file").isTrue();
                 assertThatThrownBy(started::exitValue).isInstanceOf(IllegalThreadStateException.class);
@@ -117,7 +117,7 @@ class WindowsIsolatedProcessTest {
     /** Spawns a process where the call must fail; a process it starts after all is closed again. */
     private static void spawnExpectingFailure(List<String> command, Path workingDirectory, Path logFile)
             throws IOException {
-        try (var _ = WindowsIsolatedProcess.spawn(command, workingDirectory, logFile)) {
+        try (var _ = WindowsIsolatedProcess.spawn(command, System.getenv(), workingDirectory, logFile)) {
             throw new AssertionError("spawn started a process instead of failing");
         }
     }

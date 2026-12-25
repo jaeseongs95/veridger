@@ -283,7 +283,8 @@ public final class InstalledProduct implements AutoCloseable {
         all.add("--ledger.jdbc.pool-size=2");
         all.addAll(instance.attachmentArguments());
         try {
-            return JavaProcess.run(runs, appEnvironment(), stdin, PROCESS_SECONDS, jar("ledger.cli.jar"), all.toArray(String[]::new));
+            return JavaProcess.runCli(runs, work.resolve("hook-home"), work.resolve("keys"), appEnvironment(), stdin, PROCESS_SECONDS,
+                    jar("ledger.cli.jar"), all.toArray(String[]::new));
         } catch (IOException failure) {
             throw new IllegalStateException("the process of ledger-cli could not be run", failure);
         }

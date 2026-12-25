@@ -20,8 +20,8 @@ import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.NewTarget;
@@ -63,8 +63,6 @@ public class TestsConvertCommand implements Command {
     private static final int PREVIEW_CASES = 5;
 
     private final JsonMapper json;
-    private final CliOutput output;
-    private final CliMessages messages;
 
     @Override
     public ClientCommand name() {
@@ -77,28 +75,28 @@ public class TestsConvertCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
         String outOption = CliOptions.valueOrNull(arguments, OUT);
-        Path target = outOption == null ? null : target(outOption);
+        Path target = outOption == null ? null : NewTarget.checked(call, outOption);
         String suite = Objects.requireNonNullElse(TestsScanCommand.label(arguments, SUITE), DEFAULT_SUITE);
         String variant = TestsScanCommand.label(arguments, VARIANT);
-        List<Path> files = TestFileSet.expand(operands);
+        List<Path> files = TestFileSet.expand(call, operands);
 
         XmlCaseMerger merger = new XmlCaseMerger();
         for (Path file : files) {
-            read(file, merger, messages);
+            read(file, merger, call.messages());
         }
         if (target != null) {
             if (merger.size() == 0) {
                 throw new FailureException(ClientErrorCode.TESTS_FILE_INVALID, files.getFirst().toString(),
-                        messages.get(problemKey(IngestProblem.NO_RESULTS)), "0");
+                        call.messages().get(problemKey(IngestProblem.NO_RESULTS)), "0");
             }
             write(target, suite, variant, merger.results());
         }
-        output.info(json.writeValueAsString(summary(files.size(), merger, target)));
+        call.output().info(json.writeValueAsString(summary(files.size(), merger, target)));
     }
 
     /** Reads one JUnit XML file into {@code merger}; a file that is refused stops the command with its problem and line. */
@@ -157,11 +155,6 @@ public class TestsConvertCommand implements Command {
             case NOT_IN_PLAN -> "tests.problem.NOT_IN_PLAN";
             case HASH_MISMATCH -> "tests.problem.HASH_MISMATCH";
         };
-    }
-
-    /** The output file {@code raw}: a new file in an existing, non-link folder rejecting unsafe Windows/UNC paths. */
-    static Path target(String raw) {
-        return NewTarget.checked(raw);
     }
 
     /** Writes the results of a suite, all of them run in the environment {@code variant} when the caller names one. */

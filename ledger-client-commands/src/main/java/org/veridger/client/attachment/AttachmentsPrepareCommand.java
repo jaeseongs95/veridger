@@ -5,7 +5,9 @@ package org.veridger.client.attachment;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
@@ -13,11 +15,10 @@ import org.springframework.stereotype.Component;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
-import org.veridger.files.PathGuards;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -31,7 +32,6 @@ public class AttachmentsPrepareCommand implements Command {
     static final String NAME = "name";
 
     private final JsonMapper json;
-    private final CliOutput output;
 
     @Override
     public ClientCommand name() {
@@ -44,22 +44,36 @@ public class AttachmentsPrepareCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
         if (operands.size() > 1) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        Path file = parsePath(operands.getFirst());
+        Path file = parsePath(call, operands.getFirst());
         String overrideName = CliOptions.valueOrNull(arguments, NAME);
-        PreparedFile prepared = PreparedFile.of(file, overrideName);
-        output.info(json.writeValueAsString(prepared));
+        PreparedFile prepared = onGiven(file, operands.getFirst(), () -> PreparedFile.of(file, overrideName));
+        call.output().info(json.writeValueAsString(prepared));
     }
 
-    static Path parsePath(String raw) {
+    /** Works on a file that a person gave as {@code raw}: what refuses the file names it as the person did. */
+    static <T> T onGiven(Path file, String raw, Supplier<T> work) {
         try {
-            return PathGuards.userPath(raw);
+            return work.get();
+        } catch (UsageException refused) {
+            String[] words = refused.arguments().toArray(String[]::new);
+            if (words.length == 0 || !Objects.equals(words[0], file.toString())) {
+                throw refused;
+            }
+            words[0] = CommandCall.shown(raw);
+            throw new UsageException(refused.code(), refused, words);
+        }
+    }
+
+    static Path parsePath(CommandCall call, String raw) {
+        try {
+            return call.path(raw);
         } catch (InvalidPathException invalid) {
             throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, invalid, raw, invalid.getReason());
         }

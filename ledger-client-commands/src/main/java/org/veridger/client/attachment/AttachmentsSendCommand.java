@@ -12,8 +12,8 @@ import org.springframework.stereotype.Component;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.UsageException;
@@ -34,9 +34,7 @@ public class AttachmentsSendCommand implements Command {
     static final String URL = "url";
 
     private final UploadClient client;
-    private final TicketSource tickets;
     private final JsonMapper json;
-    private final CliOutput output;
 
     @Override
     public ClientCommand name() {
@@ -49,19 +47,20 @@ public class AttachmentsSendCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments) {
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
         if (operands.size() > 1) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        Path file = AttachmentsPrepareCommand.parsePath(operands.getFirst());
+        Path file = AttachmentsPrepareCommand.parsePath(call, operands.getFirst());
         String uploadId = CliOptions.required(arguments, UPLOAD_ID);
         String url = CliOptions.valueOrNull(arguments, URL);
-        String ticket = tickets.read(CliOptions.required(arguments, UPLOAD_TICKET_FILE));
-        switch (client.send(file, uploadId, ticket, url)) {
-            case UploadClient.Sent sent -> output.info(json.writeValueAsString(sent));
+        String ticket = TicketSource.read(call, CliOptions.required(arguments, UPLOAD_TICKET_FILE));
+        switch (AttachmentsPrepareCommand.onGiven(file, operands.getFirst(),
+                () -> client.send(file, uploadId, ticket, url, call.output()))) {
+            case UploadClient.Sent sent -> call.output().info(json.writeValueAsString(sent));
             case UploadClient.Stopped stopped -> throw new FailureException(ClientErrorCode.ATTACHMENTS_UPLOAD_STOPPED,
                     stopped.message(), String.valueOf(stopped.received()), String.valueOf(stopped.nextSequence()));
         }

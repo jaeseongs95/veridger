@@ -425,6 +425,7 @@ The history and detail views retain source references on older records.
   a metadata document is read with at most three redirects, each address held to the rule, and at most 256 KiB, and the answer to a client registration at most 256 KiB;
   an address that breaks the rule ends the sign-in with `MCP_OAUTH_METADATA_FAILED` before anything is sent or opened.
   The loopback address that receives the redirect of the browser answers only a `GET` with the `state` of this sign-in (`405` for another method, `400` for a missing or wrong `state`); such a request is ignored and the sign-in goes on waiting.
+  The address belongs to the resident program, which runs the command (see [Client hooks](client-hooks.md#commands-of-ledger-cli-that-this-program-runs)). It opens the browser on Windows; elsewhere open the printed address yourself.
   Valid credentials for the same MCP endpoint are reused across executions; expired tokens are renewed with a refresh token.
   First login, revoked credentials, or authorization that cannot be renewed requires browser consent. Never add credential files to a ledger attachment or repository.
   The `oauth` folder must be private to your account. The home and `.veridger` above it may be owned by the system or the administrators
