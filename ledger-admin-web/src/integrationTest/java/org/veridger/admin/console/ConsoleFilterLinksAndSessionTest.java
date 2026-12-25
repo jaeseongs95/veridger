@@ -224,15 +224,15 @@ class ConsoleFilterLinksAndSessionTest {
 
         // AuthorGrantForm.split: non-null customHost with host+session, blank sessionId, blank author, null host with sessionId & null customHost
         GrantsController.AuthorGrantForm withCustomHost = new GrantsController.AuthorGrantForm(
-                null, "custom", "myhost", "s1", "p1", List.of("issue"), null, null, null, null);
+                null, "custom", "myhost", "s1", "p1", List.of("issue"), null, null, null, null, null);
         assertThat(withCustomHost.split(knownHosts)).isEqualTo(new SessionAuthorInput.Split("custom", "myhost", "s1"));
 
         GrantsController.AuthorGrantForm nullHostNullCustom = new GrantsController.AuthorGrantForm(
-                null, null, null, "s2", "p1", List.of("issue"), null, null, null, null);
+                null, null, null, "s2", "p1", List.of("issue"), null, null, null, null, null);
         assertThat(nullHostNullCustom.split(knownHosts)).isEqualTo(new SessionAuthorInput.Split("codex", "", "s2"));
 
         GrantsController.AuthorGrantForm blankFields = new GrantsController.AuthorGrantForm(
-                "   ", "codex", null, "   ", "p1", List.of(), null, null, null, null);
+                "   ", "codex", null, "   ", "p1", List.of(), null, null, null, null, null);
         assertThat(blankFields.split(knownHosts)).isEqualTo(new SessionAuthorInput.Split("codex", "", ""));
 
         // GrantsFilter: NONE, comma-separated scopes with blank tokens and duplicates, narrowing, parameters

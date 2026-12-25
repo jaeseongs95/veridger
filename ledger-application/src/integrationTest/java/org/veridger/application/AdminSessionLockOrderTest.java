@@ -67,7 +67,7 @@ class AdminSessionLockOrderTest {
         ctx.clock().set(TestClock.START);
         AdminSessionService sessions = ctx.bean(AdminSessionService.class);
         sessions.revokeAll(OWNER);
-        sessions.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", OWNER);
+        sessions.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", sessions.currentPolicy().shown(), OWNER);
     }
 
     private static NewPasskey passkey(String label) {
@@ -138,10 +138,10 @@ class AdminSessionLockOrderTest {
         PasskeyService passkeys = ctx.bean(PasskeyService.class);
 
         List<String> lowered = familiesCreated20MinutesAgo(ctx, PASSKEY, 3);
-        assertThat(heldWhileWaitingForTheAuditCounter(ctx, lowered, () -> sessions.updatePolicy(15, "minutes", OWNER)))
+        assertThat(heldWhileWaitingForTheAuditCounter(ctx, lowered, () -> sessions.updatePolicy(15, "minutes", sessions.currentPolicy().shown(), OWNER)))
                 .as("a lowering of the lifetime that waits for the audit counter holds nothing").isEmpty();
         assertThat(lowered).allSatisfy(id -> assertThat(sessions.hasEnded(id)).isTrue());
-        sessions.updatePolicy(1, "days", OWNER);
+        sessions.updatePolicy(1, "days", sessions.currentPolicy().shown(), OWNER);
 
         List<String> all = familiesCreated20MinutesAgo(ctx, PASSKEY, 3);
         assertThat(heldWhileWaitingForTheAuditCounter(ctx, all, () -> sessions.revokeAll(OWNER)))
@@ -196,13 +196,13 @@ class AdminSessionLockOrderTest {
         List<String> tokenFamilies = familiesCreated20MinutesAgo(ctx, TOKEN, 1);
         int policyRows = OwnerAuditRows.details(ctx, "SESSION_POLICY_SET").size();
         queueOnTheAuditCounter(ctx, () -> passkeys.revoke(keys.getFirst(), null, OWNER),
-                () -> sessions.updatePolicy(15, "minutes", OWNER));
+                () -> sessions.updatePolicy(15, "minutes", sessions.currentPolicy().shown(), OWNER));
         assertThat(passkeyFamilies).allSatisfy(id -> assertThat(repository.findFamily(id).orElseThrow()
                 .revocationReason()).isEqualTo(AdminSessionRevocationReason.PASSKEY_CHANGED));
         assertThat(sessions.hasEnded(tokenFamilies.getFirst())).as("the lowering ended the token family").isTrue();
         assertThat(repository.findFamily(tokenFamilies.getFirst()).orElseThrow().revokedAt()).isNull();
         assertThat(OwnerAuditRows.details(ctx, "SESSION_POLICY_SET")).hasSize(policyRows + 1).last().isEqualTo("ttlMinutes=15");
-        sessions.updatePolicy(1, "days", OWNER);
+        sessions.updatePolicy(1, "days", sessions.currentPolicy().shown(), OWNER);
 
         List<String> morePasskeyFamilies = familiesCreated20MinutesAgo(ctx, PASSKEY, 3);
         List<String> moreTokenFamilies = familiesCreated20MinutesAgo(ctx, TOKEN, 2);
@@ -260,7 +260,7 @@ class AdminSessionLockOrderTest {
             return Boolean.TRUE;
         });
         int holder = elsewhere.awaitHeld();
-        Future<?> change = Parallel.start(() -> sessions.updatePolicy(15, "minutes", OWNER));
+        Future<?> change = Parallel.start(() -> sessions.updatePolicy(15, "minutes", sessions.currentPolicy().shown(), OWNER));
         LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
         elsewhere.release();
         assertThatThrownBy(() -> change.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class).cause()
@@ -321,11 +321,11 @@ class AdminSessionLockOrderTest {
         Instant now = clock.instant();
         // Create a session 20 days ago under a 30-day policy so lowering the policy to 15 minutes moves its expiry
         // past the 1-day retention cutoff immediately.
-        sessions.updatePolicy(30, "days", OWNER);
+        sessions.updatePolicy(30, "days", sessions.currentPolicy().shown(), OWNER);
         clock.set(now.minus(Duration.ofDays(20)));
         AdminSessionService.IssuedSession issued = sessions.createSession(OWNER, "owner", PASSKEY, CLIENT);
         clock.set(now);
-        sessions.updatePolicy(15, "minutes", OWNER);
+        sessions.updatePolicy(15, "minutes", sessions.currentPolicy().shown(), OWNER);
 
         String tokenHash = org.veridger.domain.value.Sha256.ofText(issued.rawToken()).hex();
         Instant cutoff = now.minus(AdminSessionService.MIN_RETENTION);

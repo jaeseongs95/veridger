@@ -156,9 +156,16 @@ public class ProjectScreens {
         projects.setActive(command, actor);
     }
 
-    /** Marks or unmarks the owner-selected default project of the console. */
+    /**
+     * Marks or unmarks the owner-selected default project of the console; {@code failure} gets the list with the {@link Shown} of
+     * the default that the refused form carried.
+     */
     public void setDefault(DefaultCommand command, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        failure.show(() -> PageModel.of(model(null, null)));
+        failure.show(() -> {
+            Map<String, @Nullable Object> model = model(null, null);
+            model.put("defaultShown", command.shown());
+            return PageModel.of(model);
+        });
         projects.setDefault(command, actor);
     }
 
@@ -178,6 +185,8 @@ public class ProjectScreens {
         long activeCount = all.stream().filter(ProjectView::active).count();
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("projects", all);
+        model.put("defaultShown", Shown.of(all.stream().filter(project -> project.active() && project.defaultProject())
+                .map(ProjectView::id).findFirst().orElse(null)));
         model.put("activeProjectCount", activeCount);
         model.put("inactiveProjectCount", all.size() - activeCount);
         model.put("verificationOff", projects.projectsWithoutVerification());

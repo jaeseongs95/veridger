@@ -97,7 +97,7 @@ class SessionRevocationLockOrderTest {
         ctx.clock().set(TestClock.START);
         AdminSessionService sessions = ctx.bean(AdminSessionService.class);
         sessions.revokeAll(OWNER);
-        sessions.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", OWNER);
+        sessions.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", sessions.currentPolicy().shown(), OWNER);
     }
 
     /**
@@ -187,7 +187,7 @@ class SessionRevocationLockOrderTest {
                 .param("id", issued.familyId()).query(String.class).list().size());
         // the lowering waits behind the revocation: for the counter it holds, or for the family row it is first to get
         HeldTransaction.Met<Object, AdminSessionService.SessionPolicy> met = familyRow.commitBeforeBoth(
-                () -> revocation.run().apply(ctx).apply(issued), () -> sessions.updatePolicy(15, "minutes", OWNER));
+                () -> revocation.run().apply(ctx).apply(issued), () -> sessions.updatePolicy(15, "minutes", sessions.currentPolicy().shown(), OWNER));
 
         assertThat(met.first()).as(revocation.name()).isEqualTo(revocation.answer());
         assertThat(met.second()).as("%s: the lowering ends", revocation.name()).isNotNull();

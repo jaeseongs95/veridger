@@ -34,6 +34,7 @@ import org.veridger.application.admin.AdminSessionService.VerifyStatus;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.IssuedCode;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
+import org.veridger.application.admin.Shown;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerAppContext;
@@ -68,7 +69,7 @@ class AdminSessionServiceTest {
         ctx.clock().set(TestClock.START);
         AdminSessionService service = ctx.bean(AdminSessionService.class);
         service.revokeAll(OWNER);
-        service.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", OWNER);
+        service.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", service.currentPolicy().shown(), OWNER);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7973")
@@ -78,22 +79,22 @@ class AdminSessionServiceTest {
         AdminSessionService service = ctx.bean(AdminSessionService.class);
         assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(1440);
 
-        service.updatePolicy(15, "minutes", OWNER);
+        service.updatePolicy(15, "minutes", service.currentPolicy().shown(), OWNER);
         assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(15);
 
-        service.updatePolicy(24, "hours", OWNER);
+        service.updatePolicy(24, "hours", service.currentPolicy().shown(), OWNER);
         assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(1440);
 
-        service.updatePolicy(30, "days", OWNER);
+        service.updatePolicy(30, "days", service.currentPolicy().shown(), OWNER);
         assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(43200);
 
-        assertThatThrownBy(() -> service.updatePolicy(14, "minutes", OWNER))
+        assertThatThrownBy(() -> service.updatePolicy(14, "minutes", service.currentPolicy().shown(), OWNER))
                 .satisfies(refusal("ttlValue", ValidationReason.OUT_OF_RANGE, "15", "43200"));
-        assertThatThrownBy(() -> service.updatePolicy(31, "days", OWNER))
+        assertThatThrownBy(() -> service.updatePolicy(31, "days", service.currentPolicy().shown(), OWNER))
                 .satisfies(refusal("ttlValue", ValidationReason.OUT_OF_RANGE, "15", "43200"));
-        assertThatThrownBy(() -> service.updatePolicy(0, "hours", OWNER))
+        assertThatThrownBy(() -> service.updatePolicy(0, "hours", service.currentPolicy().shown(), OWNER))
                 .satisfies(refusal("ttlValue", ValidationReason.OUT_OF_RANGE, "15", "43200"));
-        assertThatThrownBy(() -> service.updatePolicy(1, "weeks", OWNER))
+        assertThatThrownBy(() -> service.updatePolicy(1, "weeks", service.currentPolicy().shown(), OWNER))
                 .satisfies(refusal("ttlUnit", ValidationReason.UNKNOWN_VALUE, "weeks"));
         assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(43200);
     }
@@ -163,7 +164,7 @@ class AdminSessionServiceTest {
         AdminSessionService service = ctx.bean(AdminSessionService.class);
         TestClock clock = ctx.bean(TestClock.class);
 
-        service.updatePolicy(60, "minutes", OWNER);
+        service.updatePolicy(60, "minutes", service.currentPolicy().shown(), OWNER);
         IssuedSession session = service.createSession(OWNER, "owner", OIDC, CHROME_WIN);
 
         // Rotate after 30 minutes -> expiry stays at t0 + 60m
@@ -173,12 +174,12 @@ class AdminSessionServiceTest {
         assertThat(rotated.maxAgeSeconds()).isEqualTo(1800L);
 
         // Raising policy to 7 days never extends the already-issued 60m session
-        service.updatePolicy(7, "days", OWNER);
+        service.updatePolicy(7, "days", service.currentPolicy().shown(), OWNER);
         assertThat(service.verifyAndTouch(session.familyId(), CHROME_WIN).effectiveExpiresAt())
                 .isEqualTo(session.expiresAt());
 
         // Lowering policy to 20 minutes immediately expires a 30-minute-old session
-        service.updatePolicy(20, "minutes", OWNER);
+        service.updatePolicy(20, "minutes", service.currentPolicy().shown(), OWNER);
         assertThat(service.verifyAndTouch(session.familyId(), CHROME_WIN).status())
                 .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
         assertThat(service.restoreAndRotate(rotated.newRawToken(), CHROME_WIN, OIDC).status())
@@ -343,7 +344,7 @@ class AdminSessionServiceTest {
         assertThat(service.hasEnded(old.familyId())).isFalse();
         assertThat(service.hasEnded(revoked.familyId())).isTrue();
 
-        service.updatePolicy(15, "minutes", OWNER);
+        service.updatePolicy(15, "minutes", service.currentPolicy().shown(), OWNER);
         assertThat(service.hasEnded(old.familyId())).isTrue();
         assertThat(service.hasEnded(fresh.familyId())).isFalse();
         assertThat(repo.findFamily(old.familyId()).orElseThrow().revokedAt()).isNull();
@@ -362,12 +363,12 @@ class AdminSessionServiceTest {
         clock.set(clock.instant().plus(Duration.ofMinutes(20)));
         IssuedSession fresh = service.createSession(OWNER, "owner", PASSKEY, CHROME_WIN);
 
-        service.updatePolicy(15, "minutes", OWNER);
+        service.updatePolicy(15, "minutes", service.currentPolicy().shown(), OWNER);
         assertThat(service.hasEnded(old.familyId())).isTrue();
         assertThat(repo.findFamily(old.familyId()).orElseThrow().expiresAt())
                 .isEqualTo(repo.findFamily(old.familyId()).orElseThrow().createdAt().plus(Duration.ofMinutes(15)));
 
-        service.updatePolicy(1, "days", OWNER);
+        service.updatePolicy(1, "days", service.currentPolicy().shown(), OWNER);
         assertThat(service.hasEnded(old.familyId())).as("raising the policy does not undo the end").isTrue();
         assertThat(service.verifyAndTouch(old.familyId(), CHROME_WIN).status())
                 .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
@@ -381,7 +382,7 @@ class AdminSessionServiceTest {
         IssuedSession earlier = service.createSession(OWNER, "owner", PASSKEY, CHROME_WIN);
         ctx.jdbc().sql("UPDATE admin_session_policy SET ttl_minutes = 15 WHERE id = 1").update();
         clock.set(clock.instant().plus(Duration.ofMinutes(20)));
-        service.updatePolicy(30, "days", OWNER);
+        service.updatePolicy(30, "days", service.currentPolicy().shown(), OWNER);
         assertThat(service.hasEnded(earlier.familyId())).isTrue();
         assertThat(service.restoreAndRotate(earlier.rawToken(), CHROME_WIN, PASSKEY).status())
                 .isEqualTo(RestoreStatus.REJECTED);
@@ -397,14 +398,14 @@ class AdminSessionServiceTest {
 
         Instant now = clock.instant();
         HeldTransaction<SessionPolicy> lowering = HeldTransaction.start(ctx,
-                () -> service.updatePolicy(15, "minutes", OWNER));
+                () -> service.updatePolicy(15, "minutes", service.currentPolicy().shown(), OWNER));
         int holder = lowering.awaitHeld();
         clock.set(now.minus(Duration.ofMinutes(20)));
         IssuedSession missed = service.createSession(OWNER, "owner", PASSKEY, CHROME_WIN);
         clock.set(now);
         assertThat(missed.maxAgeSeconds()).as("created under the limit the lowering has not committed yet")
                 .isEqualTo(Duration.ofDays(1).getSeconds());
-        Future<SessionPolicy> raise = Parallel.start(() -> service.updatePolicy(1, "days", OWNER));
+        Future<SessionPolicy> raise = Parallel.start(() -> service.updatePolicy(1, "days", Shown.of(15), OWNER));
         LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
         assertThat(lowering.release().ttlMinutes()).isEqualTo(15);
         assertThat(raise.get(30, TimeUnit.SECONDS).ttlMinutes()).isEqualTo(1440);
@@ -413,21 +414,21 @@ class AdminSessionServiceTest {
                 .as("the raise read the lowered limit and stored the end it gives")
                 .isEqualTo(now.minus(Duration.ofMinutes(5)));
         assertThat(service.hasEnded(missed.familyId())).as("the raise stores the end of the lowering").isTrue();
-        service.updatePolicy(1, "days", OWNER);
+        service.updatePolicy(1, "days", service.currentPolicy().shown(), OWNER);
         assertThat(service.hasEnded(missed.familyId())).isTrue();
         assertThat(service.restoreAndRotate(missed.rawToken(), CHROME_WIN, PASSKEY).status()).isEqualTo(RestoreStatus.REJECTED);
 
-        service.updatePolicy(1, "days", OWNER);
+        service.updatePolicy(1, "days", service.currentPolicy().shown(), OWNER);
         IssuedSession old = service.createSession(OWNER, "owner", PASSKEY, CHROME_WIN);
         clock.set(clock.instant().plus(Duration.ofMinutes(20)));
         HeldTransaction<SessionPolicy> ending = HeldTransaction.start(ctx,
-                () -> service.updatePolicy(15, "minutes", OWNER));
+                () -> service.updatePolicy(15, "minutes", service.currentPolicy().shown(), OWNER));
         int ender = ending.awaitHeld();
         Future<RestoreResult> restore = Parallel.start(() -> service.restoreAndRotate(old.rawToken(), CHROME_WIN, PASSKEY));
         LockWaits.awaitWaitingFor(ctx.jdbc(), ender);
         ending.release();
         assertThat(restore.get(30, TimeUnit.SECONDS).status()).isEqualTo(RestoreStatus.REJECTED);
-        service.updatePolicy(1, "days", OWNER);
+        service.updatePolicy(1, "days", service.currentPolicy().shown(), OWNER);
         assertThat(service.hasEnded(old.familyId())).isTrue();
     }
 
@@ -545,7 +546,7 @@ class AdminSessionServiceTest {
                 .isEqualTo(RestoreStatus.COMPROMISED);
 
         // Long-lived unexpired session (30d TTL -> expires at t0 + 30d; rotated at t0 + 1h)
-        service.updatePolicy(30, "days", OWNER);
+        service.updatePolicy(30, "days", service.currentPolicy().shown(), OWNER);
         clock.set(clock.instant().plus(Duration.ofHours(1)));
         IssuedSession longLived = service.createSession(OWNER, "owner", OIDC, CHROME_WIN);
         clock.set(clock.instant().plus(Duration.ofHours(1)));
@@ -588,7 +589,7 @@ class AdminSessionServiceTest {
     @DisplayName("FUP-14: a lifetime without a unit is refused as an unknown unit naming the three units, and a sign-out that carries a blank session id signs out the family of its persistent token")
     void fup14_aMissingUnitIsRefusedAndABlankSessionIdFallsBackToTheToken(LedgerAppContext ctx) {
         AdminSessionService service = ctx.bean(AdminSessionService.class);
-        LedgerException refused = Expect.failure(() -> service.updatePolicy(1, null, OWNER),
+        LedgerException refused = Expect.failure(() -> service.updatePolicy(1, null, service.currentPolicy().shown(), OWNER),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(refused.args()).containsExactly("ttlUnit");
         assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
