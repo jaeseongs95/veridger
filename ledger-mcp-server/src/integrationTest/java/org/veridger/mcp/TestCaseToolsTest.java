@@ -204,6 +204,10 @@ class TestCaseToolsTest {
                 "cursor", Objects.requireNonNull(first.nextCursor())), TestOutputs.Tests.class);
         assertThat(second.cases()).extracting(TestOutputs.Case::id).containsExactly(three);
         assertThat(second.truncated()).isFalse();
+        TestOutputs.Tests numbers = session.ok("ledger_tests", read(project, "view", "catalog", "max_rows", 2,
+                "fields", List.of("cases.id")), TestOutputs.Tests.class);
+        assertThat(numbers.truncated()).as("a page of chosen fields says that there is more").isTrue();
+        assertThat(numbers.nextCursor()).isEqualTo(first.nextCursor());
 
         TestOutputs.Tests filtered = session.ok("ledger_tests", read(project, "view", "catalog", "contains",
                 "casetest"), TestOutputs.Tests.class);
