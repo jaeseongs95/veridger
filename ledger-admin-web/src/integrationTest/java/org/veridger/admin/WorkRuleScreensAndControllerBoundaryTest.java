@@ -85,7 +85,8 @@ class WorkRuleScreensAndControllerBoundaryTest {
                 .andExpect(status().is3xxRedirection());
 
         csrf = owner.csrfOf(projectUrl);
-        owner.perform(owner.form(projectUrl + "/sets/reorder", Form.of("orderedCodes", setB + "," + setA), csrf))
+        owner.perform(owner.form(projectUrl + "/sets/reorder", Form.of("orderedCodes", setB + "," + setA,
+                        "shown", owner.shown(projectUrl, projectUrl + "/sets/reorder")), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl(projectUrl + "?tab=rules"))
                 .andExpect(flash().attribute("flashKey", "rules.flash.setsReordered"));
@@ -120,7 +121,8 @@ class WorkRuleScreensAndControllerBoundaryTest {
 
         // Rename shared set
         csrf = owner.csrfOf("/rule-sets/" + code);
-        owner.perform(owner.form("/rule-sets/" + code + "/rename", Form.of("name", "Shared Renamed"), csrf))
+        owner.perform(owner.form("/rule-sets/" + code + "/rename", Form.of("name", "Shared Renamed",
+                        "shown", owner.shown("/rule-sets/" + code, "/rule-sets/" + code + "/rename")), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/rule-sets/" + code))
                 .andExpect(flash().attribute("flashKey", "rules.flash.setRenamed"));

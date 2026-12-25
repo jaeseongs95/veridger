@@ -18,7 +18,9 @@ import org.veridger.application.admin.StepUpState;
 import org.veridger.application.admin.WorkRuleScreens;
 import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
 import org.veridger.application.admin.WorkRuleScreens.DraftForm;
+import org.veridger.application.admin.WorkRuleScreens.RenameSetForm;
 import org.veridger.application.admin.WorkRuleScreens.RuleFilter;
+import org.veridger.application.admin.WorkRuleScreens.SetOrderForm;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
 import org.veridger.application.workrule.WorkRuleModels.RevertResult;
@@ -92,9 +94,9 @@ public class WorkRuleConsoleService {
         screens.unlinkSetFromProject(projectId, setCode, actor, failure);
     }
 
-    public void reorderProjectSets(String projectId, String orderedCsv, OwnerIdentity actor,
+    public void reorderProjectSets(String projectId, SetOrderForm form, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        screens.reorderProjectSets(projectId, orderedCsv, actor, failure);
+        screens.reorderProjectSets(projectId, form, actor, failure);
     }
 
     public void createSharedSet(CreateSetForm form, OwnerIdentity actor, HttpServletRequest request,
@@ -103,10 +105,10 @@ public class WorkRuleConsoleService {
         screens.createSharedSet(form, actor, wrapped);
     }
 
-    public void renameSharedSet(String setCode, String name, OwnerIdentity actor, HttpServletRequest request,
+    public void renameSharedSet(String setCode, RenameSetForm form, OwnerIdentity actor, HttpServletRequest request,
             FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
-        screens.renameSharedSet(setCode, name, actor, wrapped);
+        screens.renameSharedSet(setCode, form, actor, wrapped);
     }
 
     public void retireSharedSet(String setCode, OwnerIdentity actor, HttpServletRequest request,

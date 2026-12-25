@@ -126,6 +126,14 @@ public class WorkRuleScreens {
     public record CreateSetForm(String code, String name) {
     }
 
+    /** The name of a shared set as typed; {@code shown} is the {@link Shown} of the name that the page showed. */
+    public record RenameSetForm(String name, @Nullable String shown) {
+    }
+
+    /** The codes of the linked sets in the order typed; {@code shown} is the {@link Shown} of the order that the page showed. */
+    public record SetOrderForm(@Nullable String orderedCodes, @Nullable String shown) {
+    }
+
     private final WorkRuleReadService read;
     private final WorkRuleSetService sets;
     private final WorkRuleDraftService drafts;
@@ -219,12 +227,13 @@ public class WorkRuleScreens {
         sets.unlinkSharedSet(projectId, setCode, actor);
     }
 
-    public void reorderProjectSets(String projectId, @Nullable String orderedCsv, OwnerIdentity actor,
+    public void reorderProjectSets(String projectId, SetOrderForm form, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, null, null));
+        failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, "setOrderForm", form));
+        String orderedCsv = form.orderedCodes();
         List<String> codes = orderedCsv == null ? List.of()
                 : Arrays.stream(orderedCsv.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
-        sets.reorderLinkedSets(projectId, codes, actor);
+        sets.reorderLinkedSets(projectId, codes, form.shown(), actor);
     }
 
     public void createSharedSet(CreateSetForm form, OwnerIdentity actor, FailurePage<PageModel> failure) {
@@ -232,9 +241,9 @@ public class WorkRuleScreens {
         sets.addSharedSet(form.code(), form.name(), actor);
     }
 
-    public void renameSharedSet(String setCode, String name, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        failure.show(() -> buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, null, null));
-        sets.renameSharedSet(setCode, name, actor);
+    public void renameSharedSet(String setCode, RenameSetForm form, OwnerIdentity actor, FailurePage<PageModel> failure) {
+        failure.show(() -> buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, "renameSetForm", form));
+        sets.renameSharedSet(setCode, form.name(), form.shown(), actor);
     }
 
     public void retireSharedSet(String setCode, OwnerIdentity actor, FailurePage<PageModel> failure) {
@@ -328,7 +337,9 @@ public class WorkRuleScreens {
         model.put("ruleGroups", ruleGroups);
         model.put("overriddenIds", overriddenIds);
         model.put("linkedSets", linkedSets);
-        model.put("linkedSetOrderCsv", String.join(",", linkedSets.stream().map(LinkedSetView::setCode).toList()));
+        List<String> orderedCodes = linkedSets.stream().map(LinkedSetView::setCode).toList();
+        model.put("setOrderForm", new SetOrderForm(String.join(",", orderedCodes),
+                Shown.of(orderedCodes, linkedSets.stream().map(LinkedSetView::sortOrder).toList())));
         model.put("availableSharedSets", availableShared);
         work.putInto(model);
         model.put("hasLiveRulePublishGrant", read.hasLiveRulePublishGrant(project.id()));
@@ -380,6 +391,7 @@ public class WorkRuleScreens {
 
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("ruleSet", ruleSet);
+        model.put("renameSetForm", new RenameSetForm(ruleSet.name(), Shown.of(ruleSet.name())));
         model.put("activeTab", activeTab);
         model.put("filter", filter);
         model.put("rules", filteredRules);
