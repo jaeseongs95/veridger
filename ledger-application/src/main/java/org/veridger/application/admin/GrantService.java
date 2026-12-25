@@ -62,7 +62,10 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class GrantService {
 
-    /** Who may do what: author, project, scopes (tokens), optional expiry (ISO-8601 with Z or an offset), note. */
+    /**
+     * Who may do what: author, project, scopes (tokens), optional expiry (ISO-8601 with Z or an offset), note. Only an absent
+     * expiry is a grant without an end; a blank one is refused, so that a value that got lost does not make one.
+     */
     public record GrantCommand(@Nullable String author, @Nullable String project, @Nullable List<String> scopes,
             @Nullable String expiresAt, @Nullable String note) {
     }
@@ -147,7 +150,7 @@ public class GrantService {
         }
         Set<Scope> scopes = new LinkedHashSet<>();
         command.scopes().forEach(token -> scopes.add(Tokens.parse("scopes", token, Scope.values())));
-        Instant expiresAt = command.expiresAt() == null || command.expiresAt().isBlank() ? null
+        Instant expiresAt = command.expiresAt() == null ? null
                 : UtcInstant.parse("expires_at", command.expiresAt()).value();
         return new Plan(author, project, List.copyOf(scopes), expiresAt, command.note(), clock.instant());
     }

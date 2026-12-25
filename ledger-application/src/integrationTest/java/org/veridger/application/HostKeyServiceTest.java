@@ -16,7 +16,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.HostKeyService;
+import org.veridger.application.admin.HostKeyService.PresentedCommand;
 import org.veridger.application.admin.HostKeyService.PresentedKey;
+import org.veridger.application.admin.HostKeyService.PresentedRegistration;
 import org.veridger.application.admin.HostKeyService.Registered;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerAppContext;
@@ -32,7 +34,7 @@ import org.veridger.domain.model.HostKey;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * SVC-HK-01 to SVC-HK-10: the owner's registration, revocation and listing of host keys ({@link HostKeyService}): the label,
+ * SVC-HK-01 to SVC-HK-11: the owner's registration, revocation and listing of host keys ({@link HostKeyService}): the label,
  * the idempotent registration, the two uniqueness rules, the audit trail, and what the owner pastes.
  */
 @VeridgerKind("INT")
@@ -248,5 +250,27 @@ class HostKeyServiceTest {
         }
         LedgerException missing = Expect.failure(() -> keys.present(null), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(missing).reason()).isEqualTo(ValidationReason.REQUIRED);
+    }
+
+    @Test
+    @DisplayName("SVC-HK-11 what the owner presents is registered only with the fingerprint of the key (white space and letter case do not matter); another one is refused with the fingerprint of the key, a missing one is REQUIRED, and a block names its server")
+    void registersOnlyAfterTheComparison(LedgerAppContext ctx) {
+        HostKeyService keys = ctx.bean(HostKeyService.class);
+        KeyPair pair = pair();
+        String label = label();
+        String block = "server: test.ledger\npublic-key: " + text(pair) + "\nfingerprint: " + fingerprint(pair) + "\n";
+
+        Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, block, fingerprint(pair())), CLI),
+                "fingerprint", ValidationReason.KEY_FINGERPRINT_DIFFERS, fingerprint(pair));
+        Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, block, null), CLI), "fingerprint",
+                ValidationReason.REQUIRED);
+        assertThat(keys.liveKeys()).extracting(HostKey::label).doesNotContain(label);
+        assertThat(audits(ctx, "HOST_KEY_REGISTERED", label)).isZero();
+
+        String typed = " " + fingerprint(pair).toUpperCase(Locale.ROOT) + "\n";
+        assertThat(keys.registerPresented(new PresentedCommand(label, block, typed), CLI))
+                .isEqualTo(new PresentedRegistration(label, fingerprint(pair), true, "test.ledger"));
+        assertThat(keys.registerPresented(new PresentedCommand(label, text(pair), typed), CLI))
+                .isEqualTo(new PresentedRegistration(label, fingerprint(pair), false, null));
     }
 }
