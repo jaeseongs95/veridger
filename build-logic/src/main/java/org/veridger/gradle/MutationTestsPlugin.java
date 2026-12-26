@@ -6,6 +6,7 @@ import info.solidsoft.gradle.pitest.PitestPluginExtension;
 import java.util.List;
 import java.util.Set;
 import org.gradle.api.Buildable;
+import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.SourceSetContainer;
@@ -16,6 +17,10 @@ import org.gradle.api.tasks.testing.Test;
  * only when a build asks for it (the task pitest or -Ppitest=true), so an ordinary build neither configures nor resolves it.
  */
 public class MutationTestsPlugin implements Plugin<Project> {
+
+    /** The settings veridger.* with which adapters/gradle/veridger-tests.gradle has the test tasks write their files for the ledger. */
+    private static final Set<String> LEDGER_FILES = Set.of("manifest.out", "results.out", "parts.dir", "project.root", "framework",
+            "tool.name", "suite", "variant", "source.roots");
 
     @Override
     public void apply(Project project) {
@@ -30,6 +35,9 @@ public class MutationTestsPlugin implements Plugin<Project> {
         project.getExtensions().configure(PitestPluginExtension.class, pitest -> {
             pitest.getPitestVersion().set(Catalog.PITEST_VERSION);
             pitest.getJunit5PluginVersion().set(Catalog.PITEST_JUNIT5_VERSION);
+            // Every module has the launcher of JUnit on its test classpath. The plugin would look for its version in a copy of the test
+            // dependencies that lacks the exclusions of JavaModulePlugin, and would resolve a library that this build does not take.
+            pitest.getAddJUnitPlatformLauncher().set(false);
             pitest.getTargetClasses().set(Set.of(project.getProviders().gradleProperty("pitestClasses").getOrElse("org.veridger.*").split(",")));
             pitest.getTargetTests().set(Set.of("org.veridger.*Test"));
             pitest.getThreads().set(project.getProviders().gradleProperty("pitestThreads").map(Integer::valueOf).getOrElse(2));
@@ -57,9 +65,15 @@ public class MutationTestsPlugin implements Plugin<Project> {
                     arguments.addAll(test.getJvmArgs());
                     test.getJvmArgumentProviders().forEach(provider -> provider.asArguments().forEach(arguments::add));
                 }
-                // PIT tells which test covers which line only when one test runs at a time
+                // PIT tells which test covers which line only when one test runs at a time, and what a mutant does is no result
+                // for the ledger
                 arguments.removeIf(argument -> argument.startsWith("-javaagent:")
-                        || argument.startsWith("-Djunit.jupiter.execution.parallel"));
+                        || argument.startsWith("-Djunit.jupiter.execution.parallel")
+                        || LEDGER_FILES.stream().anyMatch(name -> argument.startsWith("-Dveridger." + name + "=")));
+                // PIT separates the arguments with commas and would take the rest of one for the program to start
+                arguments.stream().filter(argument -> argument.contains(",")).findFirst().ifPresent(argument -> {
+                    throw new GradleException("PIT cannot pass an argument with a comma: " + argument);
+                });
                 arguments.add("-Djunit.jupiter.execution.parallel.enabled=false");
                 return List.copyOf(arguments);
             }));
