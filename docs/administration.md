@@ -172,7 +172,7 @@ A manifest that is refused changes nothing: the file is `FAILED` and the answer 
    java -jar ledger-cli.jar tests-migrate apply plan-2.json --root=.
    ```
 
-- `renumber` changes the ledger. Each test case keeps its content, its specifications and, in active milestones, its links and test scopes under the new number. The old number is retired and points to the new one. Results stay with the old number, so the test case counts as not run until its next result. Closed milestones keep the old number.
+- `renumber` changes the ledger. Each test case keeps its content, its specifications and, in active milestones, its links and test scopes under the new number. The old number is retired and points to the new one. The results stay with the old number, and in active milestones the test case stands under the new number as it stood before: passed, failed or unstable. The earlier results still count when a test case passes on a retry again. Closed milestones keep the old number.
 - When one test case is refused, or the result file cannot be created, no number changes.
 - If the result file is lost, run `renumber` again with the same file and a new `--out`. A test case gets one new number only.
 

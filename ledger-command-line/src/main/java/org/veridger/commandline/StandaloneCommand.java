@@ -58,6 +58,19 @@ public final class StandaloneCommand {
         });
     }
 
+    /**
+     * Refuses a command line with a secret on it, with the usage line of every command of the program.
+     *
+     * @param program the program, whose commands the report lists
+     * @param args the whole command line
+     * @param output where the refusal is reported
+     * @return the exit code ({@link ExitStatus#USAGE}, or {@link ExitStatus#SUCCESS} when no secret is on it)
+     */
+    public static int refuseSecrets(CliHelp.Program program, String[] args, CliOutput output) {
+        return report(CliMessages.of(program.basenames()), program.commands(), output,
+                () -> CliRunner.refuseSecrets(new DefaultApplicationArguments(args)));
+    }
+
     /** Runs the work and writes its refusal, if it is refused, to the warning stream of the output. */
     private static int report(CliMessages messages, List<? extends CommandName> commands, CliOutput output, Runnable work) {
         try {

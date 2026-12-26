@@ -6,6 +6,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor;
+import org.springframework.boot.context.config.ConfigDataException;
+import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.boot.env.ConfigTreePropertySource;
 import org.springframework.core.env.ConfigurableEnvironment;
@@ -15,13 +18,22 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.SimpleCommandLinePropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.DefaultResourceLoader;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.util.ResourceUtils;
+import org.springframework.util.StringUtils;
+import org.veridger.commandline.FailureException;
 import org.veridger.commandline.HostDefaultsEnvironmentPostProcessor;
 import org.veridger.hookclient.CommandRequest;
+import org.yaml.snakeyaml.error.YAMLException;
 
 /**
  * The settings of one call, in the order of Spring Boot: the options with a dot, the system properties, the environment variables,
- * and the folder {@code mcp} of the secret store, which has the token that {@code mcp-check} presents when it runs on the computer
- * of the server. Nothing in them comes from the process that runs the command.
+ * the settings files ({@code application.properties} and {@code application.yaml} in the folder of the call and in its folder
+ * {@code config}, or what {@code spring.config.*} names), and the folder {@code mcp} of the secret store, which has the token that
+ * {@code mcp-check} presents when it runs on the computer of the server. Nothing in them comes from the process that runs the command.
  */
 final class CallSettings extends StandardEnvironment {
 
@@ -47,13 +59,49 @@ final class CallSettings extends StandardEnvironment {
         sources.addLast(new MapPropertySource(SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME, texts(request.properties())));
         sources.addLast(new SystemEnvironmentPropertySource(SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, texts(request.variables())));
         HostDefaultsEnvironmentPostProcessor.addTo(settings);
-        Path secrets = Path.of(request.folder()).resolve(settings.resolveRequiredPlaceholders(SECRETS));
+        Path folder = Path.of(request.folder());
+        readFiles(settings, folder);
+        Path secrets = folder.resolve(settings.resolveRequiredPlaceholders(SECRETS));
         // the folder is there on the computer of the server only, and only the account of the server sees it
         if (Files.isDirectory(secrets)) {
             sources.addLast(new ConfigTreePropertySource("secrets", secrets,
                     ConfigTreePropertySource.Option.AUTO_TRIM_TRAILING_NEW_LINE));
         }
         return settings;
+    }
+
+    /** Adds the settings files as Spring Boot finds them for a program that is started in this folder. */
+    private static void readFiles(ConfigurableEnvironment settings, Path folder) {
+        try {
+            ConfigDataEnvironmentPostProcessor.applyTo(settings, new CallFiles(folder), null);
+        } catch (ConfigDataException | BindException | IllegalStateException refused) {
+            throw new FailureException(ClientErrorCode.SETTINGS_FILE_INVALID, refused, String.valueOf(refused.getMessage()));
+        } catch (YAMLException | IllegalArgumentException unreadable) {
+            // the message of a parser shows the lines of the file, which can hold a secret
+            throw new FailureException(ClientErrorCode.SETTINGS_FILE_INVALID, unreadable, unreadable.getClass().getSimpleName());
+        }
+    }
+
+    /** The files of a call: a relative path starts at its folder, and the class path has none of the settings of this process. */
+    private static final class CallFiles extends DefaultResourceLoader {
+
+        private final Path folder;
+
+        CallFiles(Path folder) {
+            super(CallSettings.class.getClassLoader());
+            this.folder = folder;
+        }
+
+        @Override
+        public Resource getResource(String location) {
+            if (location.startsWith(CLASSPATH_URL_PREFIX)) {
+                String name = StringUtils.trimLeadingCharacter(location.substring(CLASSPATH_URL_PREFIX.length()), '/');
+                return new ClassPathResource("call-settings/" + name, getClassLoader());
+            }
+            String path = location.startsWith(ResourceUtils.FILE_URL_PREFIX)
+                    ? location.substring(ResourceUtils.FILE_URL_PREFIX.length()) : "/";
+            return path.startsWith("/") ? super.getResource(location) : new FileSystemResource(folder.resolve(path));
+        }
     }
 
     private static Map<String, Object> texts(Map<String, String> texts) {

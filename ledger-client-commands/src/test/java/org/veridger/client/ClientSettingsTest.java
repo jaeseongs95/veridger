@@ -51,9 +51,33 @@ class ClientSettingsTest {
             Files.writeString(file, "stored\n");
         }
         Files.writeString(directory.resolve("application.yaml"), "ledger.jdbc.url: \"jdbc:none\"\n");
-        ConfigurableEnvironment settings = CallSettings.of(new CommandRequest(List.of("mcp-check"), directory.toString(), "en",
+        ConfigurableEnvironment settings = CallSettings.of(new CommandRequest(List.of("mcp-check"),
+                Files.createDirectories(directory.resolve("work")).toString(), "en",
                 Map.of("LEDGER_SECRETS_HOME", directory.toString()), Map.of(), ""));
         assertThat(settings.getProperty("ledger.mcp.token")).isEqualTo("stored");
         assertThat(Stream.of("ledger.jdbc.password", "ledger.admin.token", "ledger.jdbc.url")).noneMatch(settings::containsProperty);
+    }
+
+    private static ConfigurableEnvironment settingsIn(Path folder, Map<String, String> variables, String... options) {
+        return CallSettings.of(new CommandRequest(Stream.concat(Stream.of("mcp-check"), Stream.of(options)).toList(), folder.toString(),
+                "en", variables, Map.of("ledger.secrets.home", folder.resolve("none").toString()), ""));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8148")
+    @Test
+    @DisplayName("the settings files of a call are those of its folder, or the ones that it names, from its folder on; options and variables come before them, and the settings of the program that runs the call are not among them")
+    void theFilesOfTheCall(@TempDir Path folder) throws IOException {
+        String token = "ledger.mcp.token";
+        Files.writeString(folder.resolve("application.properties"), token + "=of the folder\n");
+        Files.writeString(folder.resolve("team.yaml"), "ledger:\n  mcp:\n    token: \"of ${TEAM}\"\n");
+
+        assertThat(settingsIn(folder, Map.of()).getProperty(token)).isEqualTo("of the folder");
+        assertThat(settingsIn(folder, Map.of("TEAM", "the team"), "--spring.config.location=team.yaml").getProperty(token))
+                .isEqualTo("of the team");
+        assertThat(settingsIn(folder, Map.of("TEAM", "the team", "SPRING_CONFIG_ADDITIONAL_LOCATION",
+                "file:" + folder.resolve("team.yaml").toString().replace('\\', '/'))).getProperty(token)).isEqualTo("of the team");
+        assertThat(settingsIn(folder, Map.of("LEDGER_MCP_TOKEN", "of the variable")).getProperty(token)).isEqualTo("of the variable");
+        assertThat(settingsIn(folder, Map.of(), "--spring.config.location=classpath:/application.properties").containsProperty(token))
+                .isFalse();
     }
 }

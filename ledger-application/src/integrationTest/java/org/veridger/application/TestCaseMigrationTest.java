@@ -20,6 +20,7 @@ import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
+import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -27,6 +28,7 @@ import org.veridger.application.write.TestCaseMigration;
 import org.veridger.application.write.TestCaseMigration.MigrationCase;
 import org.veridger.application.write.TestCaseMigration.RenumberRequest;
 import org.veridger.application.write.TestCaseSaveCommand;
+import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.TestCaseRepository;
@@ -38,6 +40,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.TestStanding;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -154,6 +157,50 @@ class TestCaseMigrationTest {
         assertThat(before.tags()).containsExactly("SLOW");
         assertThat(now.tags()).as("the new number carries the tags").isEqualTo(before.tags());
         assertThat(retired.tags()).as("the old number keeps them").isEqualTo(before.tags());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10318")
+    @Test
+    @DisplayName("a renumbered case stands in its open milestone as it stood before, passed, failed or unstable, and the milestone counts it so; its earlier results, also those from before an earlier renumbering, still count when it passes on a retry again")
+    void aRenumberedCaseStandsAsBefore(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        String passed = earlierCase(s, "a::passed", MILESTONE);
+        String failed = earlierCase(s, "a::failed", MILESTONE);
+        String unstable = earlierCase(s, "a::unstable", MILESTONE);
+        String twice = earlierCase(s, "a::twice", MILESTONE);
+        TestRuns.publish(s, MILESTONE, "FAIL", "a::failed");
+        TestRuns.publish(s, MILESTONE, "PASS", "a::unstable");
+        TestRuns.publish(s, MILESTONE, "PASS", "a::unstable", "a::twice");
+        TestRuns.publish(s, MILESTONE, "PASS", "a::unstable", "a::twice", "a::passed");
+        passedOnRetries(s, unstable);
+        passedOnRetries(s, twice);
+
+        renumber(s, new RenumberRequest(passed, "INT"), new RenumberRequest(failed, "INT"), new RenumberRequest(unstable, "INT"),
+                new RenumberRequest(twice, "INT"));
+
+        String number = s.code() + "-TC-INT-000";
+        String milestoneId = read(s, number + 1).milestoneIds().getFirst();
+        TestStandings standings = s.bean(TestStandings.class);
+        assertThat(standings.of(s.projectId(), milestoneId)).containsOnly(Map.entry(number + 1, TestStanding.MET),
+                Map.entry(number + 2, TestStanding.FAIL), Map.entry(number + 3, TestStanding.UNSTABLE),
+                Map.entry(number + 4, TestStanding.MET));
+        assertThat(standings.milestoneCounts(s.projectId(), milestoneId)).isEqualTo(new TestStandings.MilestoneCounts(4, 2, 2, 0));
+
+        renumber(s, new RenumberRequest(number + 4, "E2E"));
+        String last = s.code() + "-TC-E2E-0001";
+        assertThat(standings.of(s.projectId(), milestoneId)).containsEntry(last, TestStanding.MET);
+        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), null, MILESTONE,
+                null, "linux", List.of(TestRuns.result(last, "PASS")), Scenario.REASON));
+        passedOnRetries(s, last);
+
+        assertThat(standings.of(s.projectId(), milestoneId)).as("the third pass on a retry")
+                .containsEntry(last, TestStanding.UNSTABLE);
+    }
+
+    /** Makes every result that a case has under this number a pass on a retry. */
+    private static void passedOnRetries(Scenario s, String caseId) {
+        s.ctx().jdbc().sql("UPDATE test_result SET flaky_flag = 1 WHERE case_id = ?").param(caseId).update();
+        s.ctx().jdbc().sql("UPDATE test_case_state SET flaky_flag = 1, non_ci_flaky_flag = 1 WHERE case_id = ?").param(caseId).update();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9906")

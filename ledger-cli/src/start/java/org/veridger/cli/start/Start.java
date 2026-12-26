@@ -18,9 +18,13 @@ public final class Start {
     }
 
     static void main(String[] arguments) throws ReflectiveOperationException {
-        if (CommandClient.takes(arguments)) {
+        boolean ofTheClient = CommandClient.takes(arguments);
+        if (!ofTheClient || CommandClient.mayHoldSecret(arguments)) {
+            // for a command of the client side it ends the process when a secret is on the command line, and returns otherwise
+            Class.forName(LAUNCHER).getMethod("main", String[].class).invoke(null, (Object) arguments);
+        }
+        if (ofTheClient) {
             System.exit(Main.command(arguments));
         }
-        Class.forName(LAUNCHER).getMethod("main", String[].class).invoke(null, (Object) arguments);
     }
 }
