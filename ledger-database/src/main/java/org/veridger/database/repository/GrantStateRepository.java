@@ -153,23 +153,6 @@ public class GrantStateRepository {
     private record ReadGrantRow(String author, ProjectId project) {
     }
 
-    /**
-     * Distinct authors holding at least one live grant on {@code project} at {@code now}.
-     */
-    public Set<String> liveAuthorsOfProject(ProjectId project, Instant now) {
-        List<ReadGrantRow> rows = jdbc.sql("SELECT DISTINCT author_id, project_id FROM session_grant "
-                + "WHERE project_id = :project AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > :now)")
-                .param("project", project.value())
-                .param("now", UtcTime.toDb(now))
-                .query((rs, _) -> new ReadGrantRow(rs.getString("author_id"), ProjectId.of(rs.getString("project_id"))))
-                .list();
-        Set<String> out = new LinkedHashSet<>();
-        for (ReadGrantRow row : rows) {
-            out.add(row.author());
-        }
-        return Set.copyOf(out);
-    }
-
     /** Whether any author holds a live grant for {@code scope} on {@code project} at {@code now}. */
     public boolean hasLiveScopeOnProject(ProjectId project, Scope scope, Instant now) {
         return jdbc.sql("SELECT EXISTS (SELECT 1 FROM session_grant "

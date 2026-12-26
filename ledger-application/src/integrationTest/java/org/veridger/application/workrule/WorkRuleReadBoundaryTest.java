@@ -223,7 +223,7 @@ class WorkRuleReadBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8891")
     @Test
-    @DisplayName("noticesFor, headSummaries, acks, unackedAuthorCount, violations, beforeReleaseChecklist, and proposal enrichment")
+    @DisplayName("noticesFor, headSummaries, acks, unackedAuthorCounts, violations, beforeReleaseChecklist, and proposal enrichment")
     void noticesAcksViolationsChecklistAndProposalEnrichment(Scenario s) {
         WorkRuleWriteService writes = s.bean(WorkRuleWriteService.class);
         ProjectService projects = s.bean(ProjectService.class);
@@ -237,7 +237,7 @@ class WorkRuleReadBoundaryTest {
         assertThat(read.noticesFor(AuthorId.of(Scenario.AUTHOR), List.of())).isEmpty();
         assertThat(read.noticesFor(AuthorId.of(Scenario.AUTHOR), List.of("missing-proj", s.projectId()))).isEmpty();
         assertThat(read.beforeReleaseChecklist(s.projectId())).isEmpty();
-        assertThat(read.unackedAuthorCount(s.projectId())).isZero();
+        assertThat(read.unackedAuthorCounts()).doesNotContainKey(s.projectId());
 
         // Create two shared sets: one unpublished (linked), one published (linked)
         String unpubShared = "UNP" + s.code();
@@ -274,9 +274,11 @@ class WorkRuleReadBoundaryTest {
 
         // Ack at rev 2 by AUTHOR, then publish rev 3 and ack rev 3 by REVIEWER -> AUTHOR behind=true, REVIEWER behind=false
         RulesSnapshot snap2 = read.readRules(s.projectId(), null, null, false, null, "json", "en");
+        int before = read.unackedAuthorCounts().get(s.projectId());
+        assertThat(before).as("AUTHOR and REVIEWER at least").isGreaterThan(1);
         writes.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap2.rulesRev(),
                 snap2.rulesSha256()));
-        assertThat(read.unackedAuthorCount(s.projectId())).isGreaterThan(0);
+        assertThat(read.unackedAuthorCounts()).containsEntry(s.projectId(), before - 1);
 
         s.stageDraft(s.code(),
                 new DraftInput(projGeneral.ruleId(), WorkRuleDraftAction.CHANGE, "SHOULD", List.of("GENERAL"),
@@ -301,7 +303,7 @@ class WorkRuleReadBoundaryTest {
                 .containsExactly(new RuleNotice(s.projectId(), 3L, 2L));
         assertThat(read.noticesFor(AuthorId.of(Scenario.REVIEWER), List.of(s.projectId()))).isEmpty();
 
-        // Project at rev > 0 with 0 active rules is omitted from noticesFor and has unackedAuthorCount = 0
+        // Project at rev > 0 with 0 active rules is omitted from noticesFor and no unacknowledged author is counted
         String emptyAfterRetireProj = s.projectId() + "-empty";
         String emptyCode = s.code() + "EMP";
         projects.add(new ProjectCommand(emptyAfterRetireProj, emptyCode, "Empty After Retire"), TestOwners.OWNER);
@@ -312,7 +314,8 @@ class WorkRuleReadBoundaryTest {
                 List.of("GENERAL"), "ALL", "PROCESS", null, null, null, null, null, null));
         publish.publishAsOwner(emptyCode, "retire sole rule", null, TestOwners.OWNER);
         assertThat(read.noticesFor(AuthorId.of(Scenario.AUTHOR), List.of(emptyAfterRetireProj))).isEmpty();
-        assertThat(read.unackedAuthorCount(emptyAfterRetireProj)).isZero();
+        grants.grant(new GrantCommand(Scenario.AUTHOR, emptyAfterRetireProj, List.of("read"), null, null), TestOwners.OWNER);
+        assertThat(read.unackedAuthorCounts()).doesNotContainKey(emptyAfterRetireProj);
 
         // Violations: link an issue to projGeneral -> only projGeneral appears in violationsOfProject
         SaveResult issue = saves.save(Scenario.AUTHOR,

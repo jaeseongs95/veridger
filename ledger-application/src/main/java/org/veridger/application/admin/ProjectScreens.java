@@ -216,9 +216,10 @@ public class ProjectScreens {
         Map<String, String> attrJson = new LinkedHashMap<>();
         stored.forEach((id, attrs) -> attrJson.put(id, json.writeValueAsString(storedValues(attrs))));
         model.put("projectAttrJson", attrJson);
+        Map<String, Integer> unacked = workRules.unackedAuthorCounts();
         Map<String, Integer> unackedCounts = new LinkedHashMap<>();
         for (ProjectView p : all) {
-            unackedCounts.put(p.id(), workRules.unackedAuthorCount(p.id()));
+            unackedCounts.put(p.id(), unacked.getOrDefault(p.id(), 0));
         }
         model.put("projectUnackedCounts", unackedCounts);
         model.put("minWorkRuleHookVersion", WorkRuleText.MIN_HOOK_VERSION);

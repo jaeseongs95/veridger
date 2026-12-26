@@ -729,9 +729,7 @@ class DatabaseAuditRegressionTest {
         assertThat(wrRead.latestSetRevs(List.of(setCode)).get(setCode).revNo()).isEqualTo(2L);
         assertThat(wrRead.linkedProjectCountsOfSets(List.of())).isEmpty();
         assertThat(wrRead.linkedProjectCountsOfSets(List.of(setCode))).containsEntry(setCode, 2);
-        assertThat(wrRead.ackedAuthorsAtRev(p1.id().value(), 1)).containsExactly(Seed.ALICE.value());
 
-        assertThat(grantState.liveAuthorsOfProject(p1.id(), T0.plusSeconds(10))).containsExactly(Seed.ALICE.value());
         assertThat(grantState.hasLiveScopeOnProject(p1.id(), Scope.RULE_PUBLISH, T0.plusSeconds(10))).isTrue();
         assertThat(grantState.hasLiveScopeOnProject(p2.id(), Scope.RULE_PUBLISH, T0.plusSeconds(10))).isFalse();
 

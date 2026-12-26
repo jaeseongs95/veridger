@@ -16,7 +16,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,7 +29,6 @@ import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
-import org.veridger.database.repository.WorkRuleReadRepository.HeadRow;
 import org.veridger.database.repository.WorkRuleReadRepository.LinkedSetRow;
 import org.veridger.database.repository.WorkRuleReadRepository.ProposalRow;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleRow;
@@ -50,7 +48,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
 /**
  * Verifies {@link WorkRuleReadService} eliminates N+1 database queries by calling batch repository methods
  * ({@code findRules}, {@code findLatestRuleVers}, {@code latestSetRevs}, {@code linkedProjectCountsOfSets},
- * {@code findSets}, {@code liveAuthorsOfProject}, {@code ackedAuthorsAtRev}, {@code hasLiveScopeOnProject}).
+ * {@code findSets}, {@code unackedAuthorCounts}, {@code hasLiveScopeOnProject}).
  */
 @VeridgerKind("UNIT")
 class WorkRuleReadBatchQueryTest {
@@ -60,7 +58,7 @@ class WorkRuleReadBatchQueryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1416")
     @Test
-    @DisplayName("listSharedSets, linkedSetsOfProject, unackedAuthorCount, hasLiveRulePublishGrant, and enrichProposals use constant batch queries")
+    @DisplayName("listSharedSets, linkedSetsOfProject, unackedAuthorCounts, hasLiveRulePublishGrant, and enrichProposals use constant batch queries")
     void usesBatchQueriesWithoutPerRowLookups() {
         WorkRuleReadRepository read = mock(WorkRuleReadRepository.class);
         WorkRuleEnforcementPolicy policy = mock(WorkRuleEnforcementPolicy.class);
@@ -109,16 +107,9 @@ class WorkRuleReadBatchQueryTest {
         assertThat(linkedViews.get(0).latestRevNo()).isEqualTo(3L);
         assertThat(linkedViews.get(1).latestRevNo()).isNull();
 
-        // 3. unackedAuthorCount + hasLiveRulePublishGrant: scoped project queries, zero findAllLive / hasAck
-        when(read.findHead("P1")).thenReturn(Optional.of(new HeadRow("P1", 2L, "sha", 1L)));
-        when(read.countActiveRulesInProjectRev("P1", 2L)).thenReturn(3);
-        when(grants.liveAuthorsOfProject(ProjectId.of("P1"), NOW)).thenReturn(Set.of());
-        assertThat(service.unackedAuthorCount("P1")).isZero();
-
-        when(grants.liveAuthorsOfProject(ProjectId.of("P1"), NOW))
-                .thenReturn(Set.of("claude:a", "claude:b", "claude:c"));
-        when(read.ackedAuthorsAtRev("P1", 2L)).thenReturn(Set.of("claude:a"));
-        assertThat(service.unackedAuthorCount("P1")).isEqualTo(2);
+        // 3. unackedAuthorCounts: one query for every project; hasLiveRulePublishGrant: one of the project
+        when(read.unackedAuthorCounts(NOW)).thenReturn(Map.of("P1", 2));
+        assertThat(service.unackedAuthorCounts()).isEqualTo(Map.of("P1", 2));
 
         when(grants.hasLiveScopeOnProject(ProjectId.of("P1"), Scope.RULE_PUBLISH, NOW)).thenReturn(true);
         assertThat(service.hasLiveRulePublishGrant("P1")).isTrue();

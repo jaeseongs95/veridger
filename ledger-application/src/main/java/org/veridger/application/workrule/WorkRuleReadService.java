@@ -328,24 +328,12 @@ public class WorkRuleReadService {
         return List.copyOf(out);
     }
 
-    /** Counts distinct live-grant authors on {@code projectId} who have not acknowledged the current rules revision. */
-    public int unackedAuthorCount(String projectId) {
-        long currentRev = read.findHead(projectId).map(HeadRow::revNo).orElse(0L);
-        if (currentRev <= 0 || read.countActiveRulesInProjectRev(projectId, currentRev) == 0) {
-            return 0;
-        }
-        Set<String> liveAuthors = grants.liveAuthorsOfProject(ProjectId.of(projectId), clock.instant());
-        if (liveAuthors.isEmpty()) {
-            return 0;
-        }
-        Set<String> ackedAuthors = read.ackedAuthorsAtRev(projectId, currentRev);
-        int unacked = 0;
-        for (String author : liveAuthors) {
-            if (!ackedAuthors.contains(author)) {
-                unacked++;
-            }
-        }
-        return unacked;
+    /**
+     * How many authors with a live grant have not acknowledged the current rules revision, by project; a project without such an
+     * author, or without a published rule, is absent.
+     */
+    public Map<String, Integer> unackedAuthorCounts() {
+        return read.unackedAuthorCounts(clock.instant());
     }
 
     /** Whether {@code projectId} currently has any live {@link Scope#RULE_PUBLISH} grant. */

@@ -77,10 +77,7 @@ class ArchitectureTest {
                         .dependOnClassesThat().resideInAnyPackage("org.springframework.resilience..",
                                 "org.springframework.retry..")),
                 new Rule("the text rule is in one place: what is blank, what is trimmed and which characters are refused is "
-                        + "decided by VisibleText", noClasses().that().resideOutsideOfPackages(
-                                "org.veridger.application.admin..", "org.veridger.application.attachment..",
-                                "org.veridger.application.ci..", "org.veridger.application.oauth..").should()
-                        .accessTargetWhere(HAS_A_TEXT_RULE_OF_ITS_OWN)),
+                        + "decided by VisibleText", noClasses().should().accessTargetWhere(HAS_A_TEXT_RULE_OF_ITS_OWN)),
                 new Rule("ARC-013 no TransactionTemplate", noClasses().should().dependOnClassesThat()
                         .haveFullyQualifiedName("org.springframework.transaction.support.TransactionTemplate")),
                 new Rule("TXF-001 no TransactionAspectSupport and no hand-made savepoint (principle 4.4: no nested write "
