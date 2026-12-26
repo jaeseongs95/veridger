@@ -3,6 +3,7 @@
 package org.veridger.mcp.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -46,10 +47,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentMatchers;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.http.HttpMethod;
@@ -72,6 +76,7 @@ import org.veridger.mcp.support.TestMcpProperties;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -80,6 +85,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("UNIT")
 class BoundedTransportEdgeTest {
+
+    private static final String REFUSED_WRITE = "simulated refused write";
 
     private final JsonMapper rawMapper = JsonMapper.builder().build();
     @RegisterExtension
@@ -419,7 +426,7 @@ class BoundedTransportEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6672")
     @Test
-    @DisplayName("POST handles JSONRPCResponse 202, SSE error frames with and without jsonRpcError, message IDs, unmarshalFrom, closeGracefully, IOException, and async error")
+    @DisplayName("POST handles JSONRPCResponse 202, SSE error frames with and without jsonRpcError, message IDs, unmarshalFrom, closeGracefully, a write that the container refuses, and async error")
     void postResponseAndSseTransportErrorAndHelperPaths() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
         BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), 2L, clock);
@@ -473,8 +480,8 @@ class BoundedTransportEdgeTest {
         assertThat(helperResp.getContentAsString()).contains("id:evt-99", "event:message", "notifications/progress");
         assertThat(helperResp.getContentAsString()).doesNotContain("after close");
 
-        // 5. IOException during SSE write sets closed=true and throws IllegalStateException.
-        AtomicInteger ioFailureChecked = new AtomicInteger();
+        // 5. A write that fails (a broken connection, a response that the container has ended) closes the stream.
+        AtomicInteger writeFailuresChecked = new AtomicInteger();
         doAnswer(inv -> {
             McpStreamableServerTransport sseTransport = inv.getArgument(0);
             McpSchema.JSONRPCNotification msg = new McpSchema.JSONRPCNotification(
@@ -482,19 +489,20 @@ class BoundedTransportEdgeTest {
             assertThatThrownBy(() -> sseTransport.sendMessage(msg).block())
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("Failed to write SSE event")
-                    .hasCauseInstanceOf(IOException.class);
+                    .hasRootCauseMessage(REFUSED_WRITE);
             // Subsequent sendMessage hits the fast closed check before locking.
             assertThatThrownBy(() -> sseTransport.sendMessage(msg).block())
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("already closed");
-            ioFailureChecked.incrementAndGet();
+            writeFailuresChecked.incrementAndGet();
             throw McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR).message("write failed").build();
         }).when(session).responseStream(any());
-        MockHttpServletRequest ioReq = postRequest("{\"jsonrpc\":\"2.0\",\"id\":24,\"method\":\"tools/call\"}", "s-post");
-        ioReq.setAsyncSupported(true);
-        MockHttpServletResponse failingResp = new FailingOutputStreamResponse();
-        dispatch(transport, ioReq).writeTo(ioReq, failingResp, sseContext);
-        assertThat(ioFailureChecked.get()).isEqualTo(1);
+        for (boolean endedByTheContainer : List.of(false, true)) {
+            MockHttpServletRequest writeReq = postRequest("{\"jsonrpc\":\"2.0\",\"id\":24,\"method\":\"tools/call\"}", "s-post");
+            writeReq.setAsyncSupported(true);
+            dispatch(transport, writeReq).writeTo(writeReq, new FailingOutputStreamResponse(endedByTheContainer), sseContext);
+        }
+        assertThat(writeFailuresChecked.get()).isEqualTo(2);
 
         // 6. POST SSE async onError callback marks transport closed before completion.
         MockHttpServletRequest asyncErrReq = postRequest("{\"jsonrpc\":\"2.0\",\"id\":25,\"method\":\"tools/call\"}", "s-post");
@@ -709,8 +717,8 @@ class BoundedTransportEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6676")
     @Test
-    @DisplayName("POST SSE callback completes cleanly without invoking session when session is closed before stream starts")
-    void postSseCompletesCleanlyWhenSessionClosedBeforeStreamStarts() throws Exception {
+    @DisplayName("a request whose session is deleted before its SSE stream starts is answered on that stream with a JSON-RPC error of its id, and the session does not get it")
+    void aRequestWhoseSessionGoesBeforeTheStreamIsAnsweredWithAnError() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
         BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), 2L, clock);
 
@@ -733,7 +741,54 @@ class BoundedTransportEdgeTest {
         MockHttpServletResponse sseOut = new MockHttpServletResponse();
         sseResponse.writeTo(postReq, sseOut, sseContext);
         verify(session, never()).responseStream(any());
-        assertThat(sseOut.getContentAsString()).isEmpty();
+        String data = sseOut.getContentAsString().lines().filter(line -> line.startsWith("data:")).findFirst().orElseThrow();
+        JsonNode answer = rawMapper.readTree(data.substring("data:".length()));
+        assertThat(answer.path("id").asInt()).isEqualTo(42);
+        assertThat(answer.path("error").path("code").asInt()).isEqualTo(McpSchema.ErrorCodes.INVALID_REQUEST);
+        assertThat(answer.path("error").path("message").asString()).isEqualTo("Session not found");
+    }
+
+    /** When the session goes: before its listening stream starts, or while the stream is being attached to it. */
+    private enum SessionEnd {
+        BEFORE_THE_STREAM,
+        WHILE_IT_IS_ATTACHED
+    }
+
+    @ParameterizedTest
+    @EnumSource(SessionEnd.class)
+    @DisplayName("a listening stream that opens while its session is deleted is ended and not left open without a session")
+    void aListeningStreamOfADeletedSessionIsEnded(SessionEnd moment) throws Exception {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), 2L, clock);
+        MockHttpServletRequest deleteReq = new MockHttpServletRequest(HttpMethod.DELETE.name(), "/mcp");
+        deleteReq.addHeader(HttpHeaders.MCP_SESSION_ID, "s-deleted");
+        McpStreamableServerSession session = new McpStreamableServerSession(
+                "s-deleted", null, null, Duration.ofSeconds(5), Map.of(), Map.of()) {
+            @Override
+            public McpStreamableServerSessionStream listeningStream(McpStreamableServerTransport sseTransport) {
+                if (moment == SessionEnd.WHILE_IT_IS_ATTACHED) {
+                    deleteSession(transport, deleteReq);
+                }
+                return super.listeningStream(sseTransport);
+            }
+        };
+        installSequenceFactory(transport, session);
+        assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
+        MockHttpServletRequest get = getSseRequest("s-deleted", null);
+        ServerResponse opened = dispatch(transport, get);
+        if (moment == SessionEnd.BEFORE_THE_STREAM) {
+            deleteSession(transport, deleteReq);
+        }
+
+        opened.writeTo(get, new MockHttpServletResponse(), sseContext);
+
+        assertThat(transport.activeSessionCount()).isZero();
+        assertThat(session.hasOpenStream()).isFalse();
+    }
+
+    private static void deleteSession(BoundedStreamableServerTransportProvider transport, MockHttpServletRequest request) {
+        assertThatCode(() -> assertThat(dispatch(transport, request).statusCode()).isEqualTo(HttpStatus.OK))
+                .doesNotThrowAnyException();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6889")
@@ -810,7 +865,11 @@ class BoundedTransportEdgeTest {
         }
     }
 
+    /** A response that refuses every write: with an exception of the connection, or as a container refuses one that it has ended. */
+    @RequiredArgsConstructor
     private static final class FailingOutputStreamResponse extends MockHttpServletResponse {
+
+        private final boolean endedByTheContainer;
 
         @Override
         public ServletOutputStream getOutputStream() {
@@ -827,14 +886,21 @@ class BoundedTransportEdgeTest {
 
                 @Override
                 public void write(int b) throws IOException {
-                    throw new IOException("simulated broken SSE stream");
+                    refuse();
                 }
 
                 @Override
                 public void write(byte[] b, int off, int len) throws IOException {
-                    throw new IOException("simulated broken SSE stream");
+                    refuse();
                 }
             };
+        }
+
+        private void refuse() throws IOException {
+            if (endedByTheContainer) {
+                throw new IllegalStateException(REFUSED_WRITE);
+            }
+            throw new IOException(REFUSED_WRITE);
         }
     }
 }

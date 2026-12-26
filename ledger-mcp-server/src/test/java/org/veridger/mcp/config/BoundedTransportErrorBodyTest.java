@@ -116,6 +116,32 @@ class BoundedTransportErrorBodyTest {
                 McpSchema.ErrorCodes.INVALID_REQUEST, "Session ID required in mcp-session-id header");
     }
 
+    @Test
+    @DisplayName("an Accept header that names both types with parameters is accepted, and a type with q=0 counts as not accepted")
+    void theAcceptHeaderIsReadWithItsParameters() throws Exception {
+        BoundedStreamableServerTransportProvider transport = transportFor(2L);
+
+        assertJsonRpcError(send(transport, postAccepting("application/json;q=0.9, text/event-stream;charset=utf-8")),
+                HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
+        assertJsonRpcError(send(transport, postAccepting("application/json, text/event-stream;q=0")),
+                HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST,
+                "Invalid Accept header. Expected both application/json and text/event-stream");
+
+        MockHttpServletRequest get = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
+        get.addHeader("Accept", "text/event-stream;charset=utf-8");
+        get.addHeader(HttpHeaders.MCP_SESSION_ID, UNKNOWN_SESSION);
+        assertJsonRpcError(send(transport, get), HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
+    }
+
+    private static MockHttpServletRequest postAccepting(String accept) {
+        MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
+        request.addHeader("Accept", accept);
+        request.addHeader(HttpHeaders.MCP_SESSION_ID, UNKNOWN_SESSION);
+        request.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        request.setContent(TOOLS_LIST.getBytes(StandardCharsets.UTF_8));
+        return request;
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6679")
     @Test
     @DisplayName("ERR-BODY-03 an initialize that cannot be served (no session factory yet) is 503 with a JSON-RPC internal error body")
