@@ -29,7 +29,7 @@ class ResidentProcessTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1437")
     @Test
-    @DisplayName("this process is live with its own start time, and not live with the start time of another moment (a reused pid)")
+    @DisplayName("this process is live with its own start time, and not live with the start time of another moment (a reused pid) or with none")
     void aReusedPidIsNotTheProgram() {
         long pid = ProcessHandle.current().pid();
         long start = processes.startOfCurrent();
@@ -38,7 +38,7 @@ class ResidentProcessTest {
         assertThat(processes.isLive(address(pid, start))).isTrue();
         assertThat(processes.isLive(address(pid, start + 1))).as("the number is the same, the process is another").isFalse();
         assertThat(processes.isLive(address(pid, start - 60_000))).isFalse();
-        assertThat(processes.isLive(address(pid, 0))).as("no start time in the file: the pid is all there is").isTrue();
+        assertThat(processes.isLive(address(pid, 0))).as("the program writes its start time where the platform tells it").isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1438")
