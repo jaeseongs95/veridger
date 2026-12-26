@@ -141,6 +141,20 @@ class OwnerOnlyFilesErrorTest {
         assertThat(foreign).isDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8142")
+    @Test
+    @DisplayName("a failure to close what a failure ends is added to that failure")
+    void aFailureToCloseNeverTakesThePlaceOfTheFirst() {
+        IOException first = new IOException("the first");
+        IOException second = new IOException("the second");
+
+        OwnerOnlyFiles.closeQuietly(() -> {
+            throw second;
+        }, first);
+
+        assertThat(first.getSuppressed()).containsExactly(second);
+    }
+
     private static void swap(Path folder, Path aside, Path linked) {
         try {
             Files.move(folder, aside);

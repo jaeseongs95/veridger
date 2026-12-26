@@ -157,13 +157,12 @@ tasks.withType<Test>().configureEach {
 tasks.withType<Test>().matching { it.name in setOf("integrationTest", "processTest", "timedProcessTest") }.configureEach {
     dependsOn(tasks.bootJar, stageClientPlugins)
     // What the tests read besides their class path, so that a change of it runs them again: the jar, the staged plugin
-    // directories, the manifests of the clients, and an optional older JDK on the machine.
+    // directories and the manifests of the clients.
     inputs.files(tasks.bootJar).withPropertyName("residentJar").withPathSensitivity(PathSensitivity.NONE)
     inputs.files(hookClientJar).withPropertyName("clientJar").withPathSensitivity(PathSensitivity.NONE)
     inputs.dir(layout.buildDirectory.dir("client-plugins")).withPropertyName("stagedPlugins").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootDir.resolve("clients")).withPropertyName("clients").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootDir.resolve("deploy")).withPropertyName("deploy").withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.property("olderJava", providers.environmentVariable("LEDGER_HOOK_OLDER_JAVA").orElse(""))
     // The tests start the real jar and read the manifests; the paths are passed in, never guessed.
     // ledger.hook.jar is the light client that a host runs, in a staged plugin folder with the resident program next to it
     // (the client finds the program beside itself); ledger.hook.resident.jar is the resident program (Spring Boot jar).

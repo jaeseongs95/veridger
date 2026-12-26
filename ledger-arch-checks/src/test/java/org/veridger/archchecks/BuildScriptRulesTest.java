@@ -87,7 +87,7 @@ class BuildScriptRulesTest {
     }
 
     /** What reads or changes another project than the one a script is applied to; the names and the folders of projects are free to read. */
-    private static final Pattern OTHER_PROJECT = Pattern.compile("\\b(?:allprojects|subprojects|evaluationDependsOn)\\b"
+    private static final Pattern OTHER_PROJECT = Pattern.compile("\\b(?:allprojects|subprojects|evaluationDependsOn|projectsEvaluated)\\b"
             + "|\\bget(?:Allprojects|Subprojects)\\(|\\brootProject\\.(?!childProjects\\b)"
             + "|\\bgetRootProject\\(\\)\\.(?!getChildProjects\\b)"
             + "|\\bapply\\s*\\(\\s*from\\b|\\bproject\\(\"[^\"]*\"\\)\\.");
@@ -101,6 +101,7 @@ class BuildScriptRulesTest {
         scripts.add(root.resolve("build.gradle.kts"));
         scripts.add(root.resolve("adapters/gradle/veridger-init.gradle"));
         scripts.add(root.resolve("adapters/gradle/veridger-tests.gradle"));
+        scripts.add(root.resolve(".github/scripts/configure-nexus-gradle-mirror.sh"));
         try (Stream<Path> plugins = Files.walk(root.resolve("build-logic/src/main/java"))) {
             plugins.filter(file -> file.toString().endsWith(".java")).forEach(scripts::add);
         }

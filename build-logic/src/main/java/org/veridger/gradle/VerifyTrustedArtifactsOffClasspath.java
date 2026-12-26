@@ -66,10 +66,14 @@ public abstract class VerifyTrustedArtifactsOffClasspath extends DefaultTask {
         List<String> patterns = new ArrayList<>();
         try {
             XMLStreamReader reader = XmlFiles.factory().createXMLStreamReader(new StringReader(metadata));
-            while (reader.hasNext()) {
-                if (reader.next() == XMLStreamConstants.START_ELEMENT && Objects.equals(reader.getLocalName(), "trust")) {
-                    patterns.add(filePattern(reader));
+            try {
+                while (reader.hasNext()) {
+                    if (reader.next() == XMLStreamConstants.START_ELEMENT && Objects.equals(reader.getLocalName(), "trust")) {
+                        patterns.add(filePattern(reader));
+                    }
                 }
+            } finally {
+                reader.close();
             }
         } catch (XMLStreamException e) {
             throw new GradleException("gradle/verification-metadata.xml is no XML file that can be read", e);
@@ -77,7 +81,7 @@ public abstract class VerifyTrustedArtifactsOffClasspath extends DefaultTask {
         return patterns;
     }
 
-    /** The file name pattern of the trust element that the reader is at. */
+    /** The file name pattern of the trust element that the reader is at; Gradle reads the value of regex without regard to case. */
     private static String filePattern(XMLStreamReader reader) {
         Map<String, String> attributes = new TreeMap<>();
         for (int i = 0; i < reader.getAttributeCount(); i++) {
@@ -88,7 +92,7 @@ public abstract class VerifyTrustedArtifactsOffClasspath extends DefaultTask {
             throw new GradleException("gradle/verification-metadata.xml: only <trust file=\"...\"> rules are allowed, but found one with "
                     + attributes);
         }
-        return "true".equals(attributes.get("regex")) ? file : Pattern.quote(file);
+        return Boolean.parseBoolean(attributes.get("regex")) ? file : Pattern.quote(file);
     }
 
     /** The name is taken out first: the provider must not hold the configuration, which the configuration cache cannot store. */

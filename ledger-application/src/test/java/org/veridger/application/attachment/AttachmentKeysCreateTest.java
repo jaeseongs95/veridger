@@ -3,6 +3,7 @@
 package org.veridger.application.attachment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
@@ -49,9 +50,13 @@ class AttachmentKeysCreateTest {
     }
 
     private AttachmentKeys keysIn(Path folder, SecureRandom random) {
-        AttachmentProperties properties = new AttachmentProperties(temp.resolve("att"), folder, "key-a",
+        return keys(temp.resolve("att"), folder, random);
+    }
+
+    private static AttachmentKeys keys(Path storage, Path folder, SecureRandom random, Path... selectable) {
+        AttachmentProperties properties = new AttachmentProperties(storage, folder, "key-a",
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), 2, DataSize.ofBytes(0),
-                Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1));
+                Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1), List.of(selectable));
         return new AttachmentKeys(properties, new PrivateFiles(ServiceAccounts.DEFAULT), random);
     }
 
@@ -195,6 +200,46 @@ class AttachmentKeysCreateTest {
             Files.deleteIfExists(link);
         }
         assertThat(keysIn(keyFolder, new SecureRandom()).byId(keyId).id()).as("a folder outside the storage").isEqualTo(keyId);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8138")
+    @Test
+    @DisplayName("a key folder that is still to be made is refused where it would come to stand in a folder for the files, behind a link "
+            + "too, and nothing is made")
+    void aMissingKeyFolderInTheStorageIsRefusedBeforeItIsMade() throws IOException {
+        Path storage = Files.createDirectory(temp.resolve("att"));
+        Path real = Files.createDirectory(temp.resolve("real"));
+        Path selectable = Files.createDirectory(temp.resolve("selectable"));
+        Path toStorage = temp.resolve("to-storage");
+        Path toReal = temp.resolve("to-real");
+        DirectoryLinks.createDirectoryLink(toStorage, storage);
+        DirectoryLinks.createDirectoryLink(toReal, real);
+        try {
+            refusedAsInTheStorage(keysIn(toStorage.resolve("keys"), new SecureRandom())::create);
+            // the storage is not there either: both would be made behind the link
+            refusedAsInTheStorage(keys(toReal.resolve("att"), real.resolve("att").resolve("keys"), new SecureRandom())::create);
+            refusedAsInTheStorage(keys(storage, selectable.resolve("keys"), new SecureRandom(), selectable)::create);
+
+            assertThat(storage).isEmptyDirectory();
+            assertThat(real).isEmptyDirectory();
+            assertThat(selectable).isEmptyDirectory();
+        } finally {
+            Files.deleteIfExists(toStorage);
+            Files.deleteIfExists(toReal);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8139")
+    @Test
+    @DisplayName("a start is refused while the key folder is in a folder that uploads were sent to, and goes on once it is in none")
+    void aStartWithTheKeysInAnEarlierPlaceIsRefused() throws IOException {
+        AttachmentKeys keys = keysIn(keyFolder, new SecureRandom());
+        String keyId = keys.create();
+        Files.move(keyFolder.resolve(keyId), keyFolder.resolve("key-a"));
+
+        refusedAsInTheStorage(() -> keys.requirePresent(List.of(), List.of(temp.resolve("earlier"), temp)));
+
+        assertThatCode(() -> keys.requirePresent(List.of(), List.of(temp.resolve("earlier")))).doesNotThrowAnyException();
     }
 
     private static List<String> namesIn(Path folder) throws IOException {

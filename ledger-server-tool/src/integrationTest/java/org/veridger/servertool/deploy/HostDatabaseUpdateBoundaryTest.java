@@ -99,6 +99,20 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(privateDirectory).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10315")
+    @Test
+    @DisplayName("refuses a driver path that names no file, such as the root of a volume, before anything on the host changes")
+    void refusesADriverPathWithoutAFileName(CapturedOutput output) throws IOException {
+        writeSettings(settings.resolve("application.yaml"));
+        Path marker = Files.createFile(installed.resolve(MARKER));
+
+        assertThat(provision(dumpProgram("exit 0", "exit /b 0"), "secret-value", temp.toAbsolutePath().getRoot())).isOne();
+
+        assertThat(output.getErr()).contains("the JDBC driver is not a file");
+        assertThat(marker).exists();
+        assertThat(privateDirectory).doesNotExist();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9137")
     @Test
     @DisplayName("refuses tampered stored owner account names when loading host migration credentials")

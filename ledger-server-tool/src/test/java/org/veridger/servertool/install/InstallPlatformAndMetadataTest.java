@@ -749,6 +749,56 @@ class InstallPlatformAndMetadataTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8141")
+    @Test
+    @DisplayName("a clean-up that fails neither hides the failure of the command nor keeps the folder of the secret from being removed")
+    void aFailedCleanUpHidesNothing() throws IOException {
+        Path root = Files.createDirectory(tempDir.resolve("root"));
+        Path jars = Files.createDirectory(tempDir.resolve("jars"));
+        InstallPlan plan = InstallOptions.buildPlan(new InstallOptions(
+                "acme", InstallPlatform.Kind.WINDOWS, "C:/ProgramData/acme",
+                "C:/Java/bin/java.exe", jars, createFile(tempDir.resolve("winsw.exe"), "w"),
+                createFile(tempDir.resolve("pg.jar"), "drv"), "org.postgresql.Driver",
+                "ledger_owner", "ledger_app", "jdbc:postgresql://127.0.0.1:5432/acme", null,
+                9123, 9223, null, null, null, "jaeseongs95/veridger", null, null, null, root, true, true));
+        Files.createDirectories(plan.lib());
+
+        IOException failed = new IOException("the command failed");
+        assertThatThrownBy(() -> runnerWhoseCommand(secret -> {
+            blockTheDeletion(secret);
+            throw failed;
+        }).secretSetJdbcPassword(plan)).isSameAs(failed);
+        assertThat(failed.getSuppressed()).as("the file that could not be deleted").hasSize(1);
+        assertThat(plan.lib()).as("the folder is removed all the same").isEmptyDirectory();
+
+        assertThatThrownBy(() -> runnerWhoseCommand(InstallPlatformAndMetadataTest::blockTheDeletion).secretSetJdbcPassword(plan))
+                .as("a clean-up that fails after a command that did not").isInstanceOf(IOException.class);
+        assertThat(plan.lib()).isEmptyDirectory();
+    }
+
+    /** What a command does with the file of its secret. */
+    @FunctionalInterface
+    private interface SecretUse {
+        void with(Path secret) throws IOException;
+    }
+
+    private SystemInstallStepRunner runnerWhoseCommand(SecretUse use) {
+        HostCommands commands = spec -> {
+            use.with(Objects.requireNonNull(spec.stdinFile()));
+            return new CommandResult(0, "", "", false);
+        };
+        return new SystemInstallStepRunner(commands,
+                new SystemInstallPlatform(InstallPlatform.Kind.WINDOWS, commands, tempDir.resolve("sys32"), List.of()),
+                _ -> _ -> "top-secret-pw".toCharArray(), () -> _ -> new HostUpdateHealthProbe.ProbeResult(true, "UP"),
+                Clock.systemUTC(), SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
+    }
+
+    /** Puts a folder that is not empty in the place of the file, which no deletion of a file removes. */
+    private static void blockTheDeletion(Path secret) throws IOException {
+        Files.delete(secret);
+        Files.createFile(Files.createDirectory(secret).resolve("inside"));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8105")
     @Test
     @RequiresPosixPermissions

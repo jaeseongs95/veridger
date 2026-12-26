@@ -86,8 +86,12 @@ public class AttachmentLocations {
     /** The places that the screen made and that earlier uploads may be in, to offer them again. */
     public List<Path> createdPaths() {
         Path root = properties.locationsDirectory();
-        return locations.registered().stream().map(AttachmentLocations::parse).filter(Objects::nonNull)
-                .filter(path -> Objects.equals(path.getParent(), root)).toList();
+        return registeredPaths().stream().filter(path -> Objects.equals(path.getParent(), root)).toList();
+    }
+
+    /** The places that uploads were sent to besides the attachment directory; a stored text that is no path of this host is left out. */
+    public List<Path> registeredPaths() {
+        return locations.registered().stream().map(AttachmentLocations::parse).filter(Objects::nonNull).toList();
     }
 
     public List<AttachmentStore> stores(AttachmentStore defaultStore) {
@@ -128,8 +132,8 @@ public class AttachmentLocations {
                     || !Files.isReadable(path) || !Files.isDirectory(path))) {
                 return Change.UNAVAILABLE;
             }
-            if (!useDefault && (overlaps(path, followed(properties.directory()))
-                    || overlaps(path, followed(properties.keyDirectory())))) {
+            if (!useDefault && (overlaps(path, PrivateFiles.followed(properties.directory()))
+                    || overlaps(path, PrivateFiles.followed(properties.keyDirectory())))) {
                 return Change.OVERLAPPING;
             }
         } catch (IOException unavailable) {
@@ -143,7 +147,7 @@ public class AttachmentLocations {
         }
         if (!useDefault) {
             Path candidate = path;
-            if (locations.registered().stream().map(Path::of)
+            if (registeredPaths().stream()
                     .anyMatch(other -> !Objects.equals(candidate, other) && overlaps(candidate, other))) {
                 return Change.OVERLAPPING;
             }
@@ -180,7 +184,7 @@ public class AttachmentLocations {
                 return Change.UNAVAILABLE;
             }
             Path realRoot = realDirectory.resolve(AttachmentProperties.LOCATIONS_FOLDER);
-            if (overlaps(realRoot.resolve(name), followed(properties.keyDirectory()))) {
+            if (overlaps(realRoot.resolve(name), PrivateFiles.followed(properties.keyDirectory()))) {
                 return Change.OVERLAPPING;
             }
             if (PrivateFiles.isPresent(root, LinkOption.NOFOLLOW_LINKS)
@@ -205,8 +209,7 @@ public class AttachmentLocations {
         if (Objects.equals(directory, locations.active())) {
             return Change.UNCHANGED;
         }
-        if (locations.registered().stream().map(AttachmentLocations::parse).filter(Objects::nonNull)
-                .anyMatch(other -> !Objects.equals(target, other) && overlaps(target, other))) {
+        if (registeredPaths().stream().anyMatch(other -> !Objects.equals(target, other) && overlaps(target, other))) {
             return Change.OVERLAPPING;
         }
         String id = Sha256.ofBytes(directory.getBytes(StandardCharsets.UTF_8)).hex();
@@ -216,7 +219,7 @@ public class AttachmentLocations {
     }
 
     private boolean registered(Path directory) {
-        return locations.registered().stream().map(AttachmentLocations::parse).anyMatch(other -> Objects.equals(directory, other));
+        return registeredPaths().contains(directory);
     }
 
     /** A folder is the product's when nothing is in it, or when it holds only the folders of the files and the quarantine. */
@@ -233,11 +236,6 @@ public class AttachmentLocations {
         } catch (InvalidPathException invalid) {
             return null;
         }
-    }
-
-    /** Where the path of a setting leads once its links are followed; the path itself while nothing is there. */
-    private static Path followed(Path setting) throws IOException {
-        return PrivateFiles.isPresent(setting) ? setting.toRealPath() : setting;
     }
 
     private static boolean overlaps(Path a, Path b) {

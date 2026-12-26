@@ -9,6 +9,7 @@ for flaky retry reporting.
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -287,6 +288,52 @@ def _tests_below(names: str, tests: list[SourceTest], uncollected: bool = False)
     return [test for test, depth in zip(tests, depths) if depth == deepest > 0 or uncollected and depth > 0]
 
 
+class _OfTheFolders:
+    """What the conftest.py modules above a folder say of the files below it, as a plugin: their hooks, and the paths that the
+    nearest one with ``collect_ignore`` or ``collect_ignore_glob`` leaves out."""
+
+    def __init__(self, conftests: Sequence[Any]):
+        self._conftests = conftests
+
+    def pytest_ignore_collect(self, collection_path: Path) -> bool | None:
+        is_left_out = (collection_path in map(Path, self._listed("collect_ignore"))
+                       or any(fnmatch.fnmatch(str(collection_path), glob) for glob in self._listed("collect_ignore_glob")))
+        return True if is_left_out else None
+
+    def _listed(self, name: str) -> list[str]:
+        nearest = next((conftest for conftest in reversed(self._conftests) if hasattr(conftest, name)), None)
+        return [] if nearest is None else [os.path.abspath(Path(nearest.__file__).parent / path) for path in getattr(nearest, name)]
+
+
+class _Hooks:
+    """The hooks of a module that say what is collected, as a plugin of their own."""
+
+    def __init__(self, module: Any):
+        for name in ("pytest_ignore_collect", "pytest_collect_directory", "pytest_collect_file", "pytest_pycollect_makemodule"):
+            if hasattr(module, name):
+                setattr(self, name, getattr(module, name))
+
+
+@contextmanager
+def _conftests_above(folder: Any) -> Iterator[None]:
+    """Lets the conftest.py modules of a folder and of those above it count for everything below it. pytest asks them only for a
+    folder whose own conftest.py it could load, and would list the files that they leave out."""
+    manager = folder.config.pluginmanager
+    around = (folder.path, *folder.path.parents)
+    conftests = [(Path(file).parent, plugin) for plugin in manager.get_plugins()
+                 if (file := getattr(plugin, "__file__", None)) is not None and Path(file).name == "conftest.py"]
+    # the nearest one last, for the plugin that is registered last is asked first
+    above = [plugin for place in reversed(around) for parent, plugin in conftests if parent == place]
+    lent = [_OfTheFolders(above), *map(_Hooks, above)]
+    for plugin in lent:
+        manager.register(plugin)
+    try:
+        yield
+    finally:
+        for plugin in lent:
+            manager.unregister(plugin)
+
+
 def _files_below(folder: Any) -> list[str] | str:
     """The nodeids of the files that pytest would collect below a folder, whose conftest.py it could not load; or, as a text,
     why they are not known. Listing a folder runs neither a test module nor a conftest.py."""
@@ -295,15 +342,9 @@ def _files_below(folder: Any) -> list[str] | str:
     def listed() -> list[str]:
         files: dict[str, None] = {}
         pending = [folder]
-        # pytest keeps the conftest.py modules that count for a folder only when it could load all of them. Without any it would
-        # list what they leave out (collect_ignore, pytest_ignore_collect), so a folder that has none is lent those above it.
-        loaded = folder.config.pluginmanager._dirpath2confmods
-        with pytest.MonkeyPatch.context() as lent:
+        with _conftests_above(folder):
             while pending:
-                parent = pending.pop()
-                if parent.path not in loaded:
-                    lent.setitem(loaded, parent.path, list(loaded.get(parent.path.parent, ())))
-                for node in parent.collect():
+                for node in pending.pop().collect():
                     if isinstance(node, pytest.Directory):
                         pending.append(node)
                     else:

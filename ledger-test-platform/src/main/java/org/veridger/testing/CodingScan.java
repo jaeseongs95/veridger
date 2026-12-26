@@ -122,12 +122,13 @@ public final class CodingScan {
         return problems;
     }
 
-    /** Whether the expression is a string literal, or one that others are appended to. */
+    /** Whether the expression is a string literal, or a sum with one in it. */
     private static boolean isText(ExpressionTree expression) {
         return switch (expression) {
             case LiteralTree literal -> literal.getValue() instanceof String;
             case ParenthesizedTree inner -> isText(inner.getExpression());
-            case BinaryTree sum when sum.getKind() == Tree.Kind.PLUS -> isText(sum.getLeftOperand());
+            case BinaryTree sum when sum.getKind() == Tree.Kind.PLUS ->
+                    isText(sum.getLeftOperand()) || isText(sum.getRightOperand());
             default -> false;
         };
     }

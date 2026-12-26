@@ -31,9 +31,13 @@ class VerificationChecksTest {
                 <trust file=".*-sources[.]jar" regex="true" reason="read by the IDE alone"/>
                 <trust regex = 'true'
                        file = '.*-src[.]zip'></trust>
+                <trust file="b.*" regex="TRUE"/>
+                <trust file="c.*" regex="True"/>
+                <trust file="d.*" regex="false"/>
                 <trust file="a.jar"/>
                 <!-- <trust group="org.example"/> -->
-                """))).containsExactly(".*-sources[.]jar", ".*-src[.]zip", Pattern.quote("a.jar"));
+                """))).containsExactly(".*-sources[.]jar", ".*-src[.]zip", "b.*", "c.*", Pattern.quote("d.*"),
+                Pattern.quote("a.jar"));
     }
 
     @ParameterizedTest

@@ -2083,7 +2083,7 @@ def test_a_worker_hands_over_the_files_of_a_folder_that_it_could_not_collect(tmp
 
     folder: Any = Folder.__new__(Folder)
     folder.path = tmp_path / "sub"
-    folder.config = SimpleNamespace(pluginmanager=SimpleNamespace(_dirpath2confmods={}))
+    folder.config = SimpleNamespace(pluginmanager=pytest.PytestPluginManager())
     report = SimpleNamespace(nodeid="sub", failed=True, skipped=False, longreprtext="E   ImportError: missing dep")
     worker, controller = _plugin(tmp_path, is_xdist_worker=True), _plugin(tmp_path)
     worker.pytest_collectstart(folder)
@@ -2183,12 +2183,71 @@ _BOUND_AGAIN = (
     "match [1]:\n    case [*slow]:\n        pass", "match {}:\n    case {**slow}:\n        pass",
     "def change():\n    global slow\n    slow = 1", "def helper(size=(slow := 1)):\n    return size",
     "def helper(*, size=(slow := 1)):\n    return size", "helper = lambda size=(slow := 1): size",
-    "@(slow := staticmethod)\ndef helper():\n    pass",
+    "@(slow := staticmethod)\ndef helper():\n    pass", "class Helper:\n    global slow\n    slow = 1",
+    "class Helper:\n    def change(self):\n        global slow\n        slow = 1", "class Helper((slow := object)):\n    pass",
+    "class Helper(metaclass=(slow := type)):\n    pass", "@(slow := staticmethod)\nclass Helper:\n    pass",
 )
 _BOUND_ELSEWHERE = (
     "def helper(slow):\n    return slow", "def helper():\n    slow = 1\n    return slow", "helper = lambda slow: slow",
-    "sizes = [slow for slow in (1, 2)]",
+    "sizes = [slow for slow in (1, 2)]", "class Helper:\n    slow = 1", "class Helper:\n    def slow(self):\n        pass",
+    "class Helper[slow]:\n    pass", "class Helper:\n    class slow:\n        pass", "type Sizes[slow] = list[slow]",
 )
+# in a class a name is that of the module until the class gives it a value, and the class inside does not see that value
+_BOUND_IN_A_CLASS = """slow = pytest.mark.skip
+fast = pytest.mark.usefixtures()
+
+
+class TestOuter:
+    @slow
+    def test_above(self):
+        pass
+
+    slow = pytest.mark.usefixtures()
+    fast = pytest.mark.skip
+
+    @slow
+    def test_slow(self):
+        pass
+
+    @fast
+    def test_fast(self):
+        pass
+
+    class TestInner:
+        @slow
+        def test_slow(self):
+            pass
+
+        @fast
+        def test_fast(self):
+            pass
+
+
+class TestOwnName:
+    @slow
+    def slow(self):
+        pass
+
+    @fast
+    def test_fast(self):
+        pass
+
+
+class TestMarked:
+    slow = pytest.mark.usefixtures()
+    pytestmark = slow
+
+    def test_one(self):
+        pass
+
+
+@slow
+class TestDecorated:
+    slow = 1
+
+    def test_one(self):
+        pass
+"""
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-8135")
@@ -2204,6 +2263,17 @@ def test_static_discovery_knows_a_named_mark_only_while_the_module_gives_the_nam
     runtime, static = _collect_runtime_and_static(tmp_path, *suites("elsewhere", _BOUND_ELSEWHERE))
     assert static == runtime
     assert [row.get("disabled", False) for row in static.values()] == [True] * len(_BOUND_ELSEWHERE)
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8144")
+def test_static_discovery_reads_a_named_mark_in_a_class_by_the_scope_that_python_takes(tmp_path: Path) -> None:
+    suite = _write(tmp_path, "test_scopes.py", f"import pytest\n{UNIT_MODULE}{_BOUND_IN_A_CLASS}")
+    runtime, static = _collect_runtime_and_static(tmp_path, suite)
+    assert static == runtime
+    assert {name.removeprefix("test_scopes."): row.get("disabled", False) for name, row in static.items()} == {
+        "TestOuter.test_above": True, "TestOuter.test_slow": False, "TestOuter.test_fast": True,
+        "TestOuter.TestInner.test_slow": True, "TestOuter.TestInner.test_fast": False, "TestOwnName.test_fast": False,
+        "TestMarked.test_one": False, "TestDecorated.test_one": True}
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-8136")

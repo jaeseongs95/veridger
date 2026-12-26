@@ -107,6 +107,9 @@ class AttachmentLocationsTest {
             var storageIsLinked = locations(link, root.resolve("keys"), List.of(place, other));
             assertThat(storageIsLinked.select(place.toString(), NOT_COMPARED, OWNER)).as("the folder of the files")
                     .isEqualTo(Change.OVERLAPPING);
+            assertThat(locations(root.resolve("attachments"), link.resolve("to-be-made"), List.of(place, other))
+                    .select(place.toString(), NOT_COMPARED, OWNER)).as("a folder of the keys that is not there yet")
+                    .isEqualTo(Change.OVERLAPPING);
             verifyNoInteractions(repository, uploads, audit);
             assertThat(storageIsLinked.select(other.toString(), storageIsLinked.shown(), OWNER)).isEqualTo(Change.SAVED);
         } finally {

@@ -148,7 +148,6 @@ public final class ResidentClient {
         } catch (IOException notAsked) {
             throw new ResidentUnreachableException("the resident hook program cannot be reached", notAsked);
         }
-        boolean handedOver = false;
         try {
             Map<String, String> headers = new LinkedHashMap<>();
             headers.put(AUTHORIZATION, authorization(address));
@@ -166,13 +165,10 @@ public final class ResidentClient {
             if (connection.status() == UNAUTHORIZED) {
                 throw unknownClient();
             }
-            McpAnswer answer = new McpAnswer(connection);
-            handedOver = true;
-            return answer;
-        } finally {
-            if (!handedOver) {
-                connection.close();
-            }
+            return new McpAnswer(connection);
+        } catch (ResidentException | IOException | RuntimeException failure) {
+            OwnerOnlyFiles.closeQuietly(connection, failure);
+            throw failure;
         }
     }
 
@@ -242,17 +238,14 @@ public final class ResidentClient {
     private ResidentConnection connected(ResidentAddress address, int connectTimeoutMillis, int answerTimeoutMillis)
             throws IOException, ResidentUnreachableException {
         ResidentConnection connection = ResidentConnection.to(address.port(), connectTimeoutMillis, answerTimeoutMillis);
-        boolean toTheProgram = false;
         try {
-            toTheProgram = listener.isAt(address);
-            if (!toTheProgram) {
+            if (!listener.isAt(address)) {
                 throw new ResidentUnreachableException("the resident hook program has left its address");
             }
             return connection;
-        } finally {
-            if (!toTheProgram) {
-                connection.close();
-            }
+        } catch (ResidentUnreachableException | IOException | RuntimeException failure) {
+            OwnerOnlyFiles.closeQuietly(connection, failure);
+            throw failure;
         }
     }
 

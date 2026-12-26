@@ -101,8 +101,10 @@ public class AttachmentKeys {
      * ({@link PrivateFiles#writeNewKeyFile}), so no empty or short key file is left for a later start to read as a missing key.
      */
     public String create() {
+        // looked at before the folder is made, so that a refusal leaves no folder in the storage, and again once it is there
+        requireOutsideTheStorage();
         files.ensureDirectory(properties.keyDirectory());
-        files.requireOutside(properties.keyDirectory(), properties.directory());
+        requireOutsideTheStorage();
         byte[] bytes = new byte[KEY_BYTES];
         random.nextBytes(bytes);
         String keyId = PREFIX + HexFormat.of().formatHex(keyIdRandom());
@@ -114,6 +116,12 @@ public class AttachmentKeys {
         } finally {
             Arrays.fill(bytes, (byte) 0);
         }
+    }
+
+    /** A key folder is in no folder that holds the files or that the owner can select for them. */
+    private void requireOutsideTheStorage() {
+        files.requireOutside(properties.keyDirectory(), properties.directory());
+        properties.allowedDirectories().forEach(selectable -> files.requireOutside(properties.keyDirectory(), selectable));
     }
 
     /** Whether something stands at {@code path}; a path that cannot be looked at is a failure of the storage, not a missing one. */
@@ -134,9 +142,11 @@ public class AttachmentKeys {
      * The start check of the keys: the key directory, when it is there, is a directory (a file where it belongs is
      * ARTIFACT_STORAGE_UNSAFE), and every key id in the list has its key file (the active key too). The server does not make the key
      * folder or a key: {@code prepare-host} makes the folder and {@code setup} the key (design 4.3), so a missing key folder is "no
-     * usable key" (ARTIFACT_KEY_MISSING naming the key id only), the answer of a missing key file, and a start that stops.
+     * usable key" (ARTIFACT_KEY_MISSING naming the key id only), the answer of a missing key file, and a start that stops. The keys
+     * are outside the {@code places} too that uploads were sent to: the settings may have changed since a place was selected.
      */
-    public void requirePresent(Collection<String> keyIds) {
+    public void requirePresent(Collection<String> keyIds, Collection<Path> places) {
+        places.forEach(place -> files.requireOutside(properties.keyDirectory(), place));
         if (isPresent(properties.keyDirectory())) {
             files.requireDirectory(properties.keyDirectory());
         }

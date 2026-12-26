@@ -381,7 +381,7 @@ class GradleScriptsDiscoveryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1600")
     @ParameterizedTest
     @EnumSource(Script.class)
-    @DisplayName("a test task created after the projects are evaluated fails the build instead of running without the adapter")
+    @DisplayName("a test task created after its project is evaluated fails the build instead of running without the adapter")
     void aTestTaskCreatedLateFailsTheBuild(Script script, @TempDir Path project) throws IOException, InterruptedException {
         Path scriptFile = fixture(project, script);
         Files.writeString(project.resolve("build.gradle"), """
@@ -397,7 +397,7 @@ class GradleScriptsDiscoveryTest {
         Result result = build(project, script, scriptFile, adapterJar(), "lateTest");
 
         assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isNotZero();
-        assertThat(result.log()).contains("lateTest was created after the projects were evaluated");
+        assertThat(result.log()).contains("lateTest was created after its project was evaluated");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1684")

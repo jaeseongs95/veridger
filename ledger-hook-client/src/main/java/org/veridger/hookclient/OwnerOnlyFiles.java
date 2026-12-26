@@ -3,6 +3,7 @@
 package org.veridger.hookclient;
 
 import java.io.ByteArrayInputStream;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -213,9 +214,10 @@ public final class OwnerOnlyFiles {
         }
     }
 
-    private static void closeQuietly(FileChannel channel, IOException primary) {
+    /** Closes what a failure ends; a failure to close it is added to that failure and never takes its place. */
+    static void closeQuietly(Closeable opened, Exception primary) {
         try {
-            channel.close();
+            opened.close();
         } catch (IOException closeFailure) {
             primary.addSuppressed(closeFailure);
         }

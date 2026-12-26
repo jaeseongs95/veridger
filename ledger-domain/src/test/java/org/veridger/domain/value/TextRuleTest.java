@@ -3,7 +3,6 @@
 package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Locale;
@@ -224,7 +223,10 @@ class TextRuleTest {
 
         String tooLong = "m".repeat(TextRule.MILESTONE_NAME.max() + 1);
         assertThat(TextRule.MILESTONE_NAME.normalized(" " + tooLong + " ")).isEqualTo(tooLong);
-        assertThatThrownBy(() -> TextRule.MILESTONE_NAME.optional(tooLong)).isInstanceOf(ValidationException.class);
+        ValidationIssue refused = onlyIssue(Expect.invalid(() -> TextRule.MILESTONE_NAME.optional(tooLong)));
+        assertThat(refused.path()).isEqualTo(TextRule.MILESTONE_NAME.path());
+        assertThat(refused.reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+        assertThat(refused.reasonArgs()).containsExactly("100");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7828")

@@ -6,11 +6,11 @@
 internal audit marker: (?i:(?:SEC|AUD)-\d+)
 internal audit marker: (?i:Wave\s*\d+)
 internal audit marker: (?i:R\d+-(?:D\d+(?:-[A-Z])?|F\d+|BLOCKING-\d+))
-internal audit marker: R\d+ F\d+
+internal audit marker: (?i:R\d+ F\d+)
 internal audit marker: (?i:I\d{4}-\d+)
 internal audit marker: (?i:AGS-\d+|AGS\d+-[IDST]-\d{4})
 internal audit marker: (?i:BLOCKING-L\d+)
-internal audit marker: (?i:audit)\d* [A-Z]{1,2}\d+
+internal audit marker: (?i:audit\d* [A-Z]{1,2}\d+)
 test-catalogue ID: (?i:(?:ARC|ADM|ATA|BLD|CLI|CMP|DOC|DOM|DRV|E2E|FUP|GUX|INS|LGN|M1X|OPK|PCS|PSK|REL|REM|RET|SET|SFR|SPL|SYS|TDB|TXD|TXF|TXP|UPD|UPG|VRF)-(?:[A-Z0-9]+-)?\d{2,3})
 test-catalogue ID: (?i:W\d+-(?:[A-Z0-9]+-)?\d+)
 test-catalogue ID: (?i:(?:UNIT|INT|E2E|UI|CLI|MIG|MANUAL)-\d{4,})

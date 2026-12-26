@@ -125,6 +125,8 @@ class AdminCssArchitectureTest {
     private static final Map<String, Double> SMALLEST_TEXT = Map.of("px", 12.0, "pt", 9.0, "rem", 0.75, "em", 0.75);
     private static final Pattern WHOLE_VIEWPORT_WIDTH = Pattern.compile("\\b100[dsl]?vw\\b");
     private static final Pattern MIN_WIDTH = Pattern.compile("(?:^|;)\\s*min-width\\s*:\\s*+(?!0)");
+    /** What no browser needs any more: the scrolling prefix of an old iOS and the old spelling of overflow-wrap: anywhere. */
+    private static final Pattern OUTDATED = Pattern.compile("-webkit-overflow-scrolling\\b|\\bword-break\\s*:\\s*break-word\\b");
     private static final Pattern FONT_WEIGHT_NUM = Pattern.compile("font-weight\\s*:\\s*(\\d{3})\\b");
     private static final Pattern CSS_CLASS_DECL = Pattern.compile("\\.([a-zA-Z_][a-zA-Z0-9_-]*)");
     private static final Pattern HTML_CLASS_ATTR = Pattern.compile("(?<![:\\-])\\bclass=\"([^\"]+)\"");
@@ -573,16 +575,18 @@ class AdminCssArchitectureTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8018")
     @Test
     @DisplayName("the check of text sizes and widths finds a small text in every unit and in clamp(), the whole width of the window in "
-            + "every kind and a table with a width it does not go below")
+            + "every kind, an outdated property and a table with a width it does not go below")
     void theSizeCheckKnowsEveryNotation() {
         for (String rule : List.of(".a { font-size: 11px }", ".a { font-size: clamp(8px, 1vw, 20px); }", ".a { font-size: 8pt; }",
                 ".a { color: red; font-size: 0.5em; }", ".a { width: 100vw; }", ".a { width: 100dvw; }",
                 ".a { width: calc(100svw - 1px); }",
+                ".a { overflow: auto; -webkit-overflow-scrolling: touch; }", ".a { word-break: break-word; }",
                 ".table-wrap > table.session-table { min-width: 900px; }", ".a, .b .history-table { min-width: 40rem; }")) {
             assertThat(unfit(rule)).as(rule).hasSize(1);
         }
         assertThat(unfit("""
                 .a { font-size: clamp(var(--text-2xl), 1.5rem + 1.1vw, var(--text-4xl)); min-width: 40rem; }
+                .a { overflow-wrap: break-word; word-break: break-all; }
                 .grant-matrix, .adaptive-table { min-width: 0; font-size: 0.875em; }
                 .table-wrap--matrix > table { min-width: 900px; }
                 .milestone-table .cell-left { min-width: 13rem; }
@@ -599,6 +603,7 @@ class AdminCssArchitectureTest {
             if (WHOLE_VIEWPORT_WIDTH.matcher(rule.body()).find()) {
                 unfit.add(rule.selector() + ": the width of the window, scroll bar included");
             }
+            OUTDATED.matcher(rule.body()).results().forEach(old -> unfit.add(rule.selector() + ": outdated " + old.group()));
             // only the grant matrix scrolls sideways
             boolean ofATable = parts(rule.selector(), ',').stream().filter(selector -> !selector.contains("matrix"))
                     .map(selector -> parts(selector, ' ').getLast()).anyMatch(last -> last.matches("table\\b.*|.*-table\\b(?!-).*"));

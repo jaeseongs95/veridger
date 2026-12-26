@@ -94,7 +94,7 @@ function classifyVitestError(errors) {
   }
   const [first] = errors;
   const message = manifest.errorText(first);
-  return { outcome: outcomeOfError(first && first.name, message), message };
+  return { outcome: outcomeOfError(manifest.memberOf(first, 'name'), message), message };
 }
 
 /**

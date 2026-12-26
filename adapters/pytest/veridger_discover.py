@@ -23,7 +23,6 @@ import os
 import re
 import stat
 import sys
-from collections import Counter
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -152,52 +151,99 @@ def _bound_name(node: ast.AST) -> str | None:
     return name.partition(".")[0] if isinstance(name, str) else None
 
 
-def _bound_names(tree: ast.Module) -> Counter[str]:
-    """How often the module and its classes give each name a value. The parameters and the names of a function are its own, but
-    for those that it declares global, and so is what a comprehension runs over. The decorators, the defaults and the annotations
-    of a function are evaluated where it stands."""
-    bound: Counter[str] = Counter()
-    pending: list[ast.AST] = [tree]
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+
+
+def _nodes_of(scope: ast.Module | ast.ClassDef) -> list[ast.AST]:
+    """The nodes that a module or the body of a class evaluates in its own scope. The names inside a function or a class that
+    stands there are of that one, and so are its type parameters and what a comprehension runs over; the decorators, the bases,
+    the defaults and the annotations are evaluated where it stands."""
+    nodes: list[ast.AST] = []
+    pending: list[ast.AST] = list(scope.body)
     while pending:
         node = pending.pop()
-        name = _bound_name(node)
-        if name is not None:
-            bound[name] += 1
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            bound.update(name for inner in ast.walk(node) if isinstance(inner, ast.Global) for name in inner.names)
-            around = (node.args, *getattr(node, "decorator_list", ()), getattr(node, "returns", None))
+        nodes.append(node)
+        if isinstance(node, _SCOPES):
+            around = (getattr(node, "args", None), getattr(node, "returns", None), *getattr(node, "decorator_list", ()),
+                      *getattr(node, "bases", ()), *getattr(node, "keywords", ()))
             pending.extend(part for part in around if part is not None)
         elif isinstance(node, ast.comprehension):
             pending.extend((node.iter, *node.ifs))
         else:
-            pending.extend(ast.iter_child_nodes(node))
-    return bound
+            own = getattr(node, "type_params", ())
+            pending.extend(child for child in ast.iter_child_nodes(node) if child not in own)
+    return nodes
 
 
-def mark_aliases(tree: ast.Module) -> dict[str, ast.expr]:
-    """The marks that a module gives a name of its own (``slow = pytest.mark.slow``): bound once, at its top level."""
-    bound = _bound_names(tree)
-    return {stmt.targets[0].id: stmt.value for stmt in tree.body
+def _bindings(scope: ast.Module | ast.ClassDef, nodes: list[ast.AST]) -> dict[str, list[ast.AST]]:
+    """The nodes that give each name of a scope a value or delete it. The names that a function or a class declares global are
+    those of the module."""
+    bindings: dict[str, list[ast.AST]] = {}
+    for node in nodes:
+        name = _bound_name(node)
+        if name is not None:
+            bindings.setdefault(name, []).append(node)
+    declared = [node for top in nodes if isinstance(top, _SCOPES) for node in ast.walk(top)] if isinstance(scope, ast.Module) else nodes
+    for node in declared:
+        for name in node.names if isinstance(node, ast.Global) else ():
+            if isinstance(scope, ast.Module):
+                bindings.setdefault(name, []).append(node)
+            else:
+                bindings.pop(name, None)
+    return bindings
+
+
+def _named_marks(scope: ast.Module | ast.ClassDef, bindings: dict[str, list[ast.AST]]) -> dict[str, ast.expr]:
+    """The marks that a scope gives a name of its own (``slow = pytest.mark.slow``): bound once, at its top level."""
+    return {stmt.targets[0].id: stmt.value for stmt in scope.body
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)
-            and stmt.targets[0].id != "pytestmark" and bound[stmt.targets[0].id] == 1 and is_mark(stmt.value)}
+            and stmt.targets[0].id != "pytestmark" and len(bindings.get(stmt.targets[0].id, ())) == 1 and is_mark(stmt.value)}
+
+
+def _position(node: Any) -> tuple[int, int]:
+    return node.lineno, node.col_offset
+
+
+def mark_aliases(tree: ast.Module) -> dict[ast.AST, ast.expr]:
+    """The mark that each name stands for where a module or the body of a class reads it. A name that the class has given a value
+    above that place is its own; any other one is that of the module, and never that of a class around it."""
+    aliases: dict[ast.AST, ast.expr] = {}
+    of_module: dict[str, ast.expr] = {}
+    pending: list[ast.Module | ast.ClassDef] = [tree]
+    while pending:
+        scope = pending.pop()
+        nodes = _nodes_of(scope)
+        bindings = _bindings(scope, nodes)
+        named = _named_marks(scope, bindings)
+        if scope is tree:
+            of_module = named
+        for node in nodes:
+            if isinstance(node, ast.ClassDef):
+                pending.append(node)
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                is_own = any(_position(bound) < _position(node) for bound in bindings.get(node.id, ()))
+                mark = (named if is_own else of_module).get(node.id)
+                if mark is not None:
+                    aliases[node] = mark
+    return aliases
 
 
 class MarkReader:
     """Reads the decorators and the marks of one file, and remembers which calls of the SDK it has read."""
 
-    def __init__(self, rel: str, aliases: dict[str, ast.expr]):
+    def __init__(self, rel: str, aliases: dict[ast.AST, ast.expr]):
         self.rel = rel
         self.aliases = aliases
         # the names of the SDK in the calls that were read; any other one would be lost without a word
         self.read_names: set[ast.expr] = set()
 
     def named_mark(self, node: ast.expr) -> ast.expr:
-        """The mark that a name of the module stands for, or the node itself. The marks that are read are all evaluated while
+        """The mark that a name stands for (``mark_aliases``), or the node itself. The marks that are read are all evaluated while
         the module is loaded, from its top to its end, so a name has no value above the statement that gives it one."""
-        mark = self.aliases.get(node.id) if isinstance(node, ast.Name) else None
+        mark = self.aliases.get(node)
         if mark is None:
             return node
-        if (node.lineno, node.col_offset) < (mark.lineno, mark.col_offset):
+        if _position(node) < _position(mark):
             raise DiscoveryError(f"{self.rel}:{node.lineno}: {ast.unparse(node)} is used before line {mark.lineno} defines it")
         return mark
 
@@ -288,9 +334,6 @@ class MarkReader:
 
 def _is_pytestmark(target: ast.AST) -> bool:
     return isinstance(target, ast.Name) and target.id == "pytestmark"
-
-
-_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
 def touches_pytestmark(stmt: ast.AST) -> bool:

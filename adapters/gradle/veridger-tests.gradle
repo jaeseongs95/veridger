@@ -105,8 +105,7 @@ Closure<String> setting = { String name ->
     return value?.toString()?.trim()
 }
 
-// Run once every project is evaluated: a plugin may still create a test task in its own afterEvaluate.
-gradle.projectsEvaluated {
+def connect = {
     if (!veridgerExt.enabled) {
         return
     }
@@ -175,7 +174,7 @@ gradle.projectsEvaluated {
     // Added after every build script and plugin has added its own, so it runs last on each test task.
     testTasks.configureEach { Test testTask ->
         if (!testNames.contains(testTask.name)) {
-            throw new GradleException("veridger-tests.gradle: the test task ${testTask.path} was created after the projects were "
+            throw new GradleException("veridger-tests.gradle: the test task ${testTask.path} was created after its project was "
                     + "evaluated, so the Veridger adapter cannot put itself on its class path or discover it")
         }
         testTask.classpath = testTask.classpath + adapterFiles
@@ -274,5 +273,13 @@ gradle.projectsEvaluated {
                 }
             }
         }
+    }
+}
+
+// A plugin may still create a test task in its own afterEvaluate. An action that is added in afterEvaluate runs after all that were
+// there before, so the names are read behind them, and no other project is asked for that.
+proj.afterEvaluate {
+    proj.afterEvaluate {
+        connect()
     }
 }

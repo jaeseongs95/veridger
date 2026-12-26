@@ -16,11 +16,11 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -236,15 +236,26 @@ final class SafeFileWriter {
     }
 
     /**
-     * A temporary file in a folder without links above it, which is removed at the end unless it was moved. When a link has taken
-     * the place of one of its folders, the path leads elsewhere and the file there is another one: nothing is removed then, and the
-     * failure names what is left.
+     * A temporary file in a folder without links above it, which is removed at the end unless it was moved. When a link or another
+     * folder has taken the place of one of its folders, the path leads elsewhere and the file there is another one: nothing is
+     * removed then, and the failure names what is left.
      */
-    @RequiredArgsConstructor
     static final class TemporaryFile implements AutoCloseable {
         private final Path path;
         private final TempCleaner cleaner;
+        private final Object identity;
         private boolean moved;
+
+        TemporaryFile(Path path, TempCleaner cleaner) throws IOException {
+            this.path = path;
+            this.cleaner = cleaner;
+            this.identity = identityOf(Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
+        }
+
+        /** What tells the file from another one of its name: its key, or where the system gives none, the time when it was made. */
+        private static Object identityOf(BasicFileAttributes attributes) {
+            return Objects.requireNonNullElseGet(attributes.fileKey(), attributes::creationTime);
+        }
 
         void moved() {
             moved = true;
@@ -259,6 +270,10 @@ final class SafeFileWriter {
                 rejectExistingLinksAlongAncestors(path.getParent());
             } catch (IOException replaced) {
                 throw new IOException("the temporary file was not removed, for its folder was replaced: " + path, replaced);
+            }
+            BasicFileAttributes found = readNoFollowOrNull(path);
+            if (found != null && !(found.isRegularFile() && Objects.equals(identity, identityOf(found)))) {
+                throw new IOException("the temporary file was not removed, for another one has taken its place: " + path);
             }
             cleaner.deleteIfExists(path);
         }

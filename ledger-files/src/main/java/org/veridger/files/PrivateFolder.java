@@ -49,8 +49,8 @@ public final class PrivateFolder {
      * stays.
      *
      * @return what still shows the folder to another account, or empty when the folder is private
-     * @throws IOException when the file system has neither POSIX permissions nor ACLs, the path is a link, a non-directory or a
-     *         folder of another account, or a change fails
+     * @throws IOException when the file system has neither POSIX permissions nor ACLs, the path or a folder above it is a link, the
+     *         path is a non-directory or a folder of another account, or a change fails
      */
     public static Optional<FileProtection.Exposure> ensure(Path directory, AclEntries acl) throws IOException {
         return ensure(directory, FileKind.of(directory), acl, ProcessAccount.name().orElse(null), null);
@@ -66,6 +66,7 @@ public final class PrivateFolder {
         if (kind == FileKind.OTHER) {
             throw new IOException("the file system has neither POSIX permissions nor ACLs");
         }
+        PathGuards.requireNoLinkAncestors(directory);
         Optional<BasicFileAttributes> existing = PathGuards.readPlainIfPresent(directory);
         if (existing.isPresent()) {
             if (!existing.orElseThrow().isDirectory()) {

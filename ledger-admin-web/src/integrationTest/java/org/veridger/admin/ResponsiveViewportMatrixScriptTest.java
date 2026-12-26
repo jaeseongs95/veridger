@@ -50,6 +50,7 @@ import org.veridger.application.admin.GrantPresetService.CreateCommand;
 import org.veridger.application.admin.GrantPresetService.DeleteCommand;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
 import org.veridger.application.ci.CiTokenService;
@@ -305,6 +306,16 @@ class ResponsiveViewportMatrixScriptTest {
               for (const item of document.querySelectorAll("[role=menu] [role=menuitem]")) {
                 for (let at = item.parentElement; !at.matches("[role=menu]"); at = at.parentElement) {
                   if (at.getAttribute("role") !== "none") { problems.push("menu-item-inside: " + at.outerHTML.slice(0, 80)); }
+                }
+              }
+
+              // A row of a table holds cells alone: anything else in it is not read with the row
+              for (const row of document.querySelectorAll("[role=table] [role=row]")) {
+                for (const child of row.children) {
+                  if (child.checkVisibility() && !/^(cell|rowheader|columnheader|none)$/.test(child.getAttribute("role"))
+                      && !child.matches("td, th")) {
+                    problems.push("no-cell-in-row: " + child.outerHTML.slice(0, 80));
+                  }
                 }
               }
 
@@ -649,6 +660,8 @@ class ResponsiveViewportMatrixScriptTest {
 
     private final LinkService links;
 
+    private final ItemStatusService statuses;
+
     private final TestSql jdbc;
 
     private final Clock clock;
@@ -729,11 +742,14 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("milestones", "/milestones?project=" + data.project().project());
             screens.put("milestone-workspace", "/milestones/workspace?milestoneId="
                     + encode(data.milestoneId()) + "&project=" + encode(data.project().project()));
+            screens.put("milestone-none-match", "/milestones/workspace?q=no-such-item&milestoneId="
+                    + encode(data.milestoneId()) + "&project=" + encode(data.project().project()));
             screens.put("criteria", "/criteria?project=" + data.project().project());
             screens.put("criterion-detail", "/criteria/detail?id=" + encode(data.criterionId()));
             screens.put("deliverables", "/deliverables?project=" + data.project().project());
             screens.put("deliverable-detail", "/deliverables/" + data.deliverableId());
             screens.put("verifications", "/verifications?project=" + data.project().project());
+            screens.put("verifications-waiver", "/verifications?show=WAIVED&project=" + projectWithAWaiver());
             screens.put("verification-detail", "/verifications/" + encode(data.verificationId()));
             screens.put("adrs", "/adrs?project=" + data.project().project());
             screens.put("adr-detail", "/adrs/" + encode(data.adrId()));
@@ -1933,6 +1949,9 @@ class ResponsiveViewportMatrixScriptTest {
                 "/issues/" + encode(data.issueId()),
                 "/tests?project=" + data.project().project(),
                 "/milestones/workspace?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
+                // no row fits, and a sentence says so with a link in it
+                "/milestones/workspace?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId())
+                        + "&q=no-such-item",
                 "/projects",
                 "/grants?session=" + encode(Seeds.AUTHOR),
                 "/oauth",
@@ -2778,6 +2797,15 @@ class ResponsiveViewportMatrixScriptTest {
     private record SeededData(Seeded project, String milestoneId, String issueId, String specId, String taskId,
             String criterionId, String adrId, long deliverableId, String verificationId, String consentPath,
             String testCaseId, String testRunId, String sharedRuleSetCode) {
+    }
+
+    /** A project in which the owner completed a task without a check of it and gave the reason. */
+    private String projectWithAWaiver() {
+        Seeded project = seeds.project();
+        seeds.requireVerification(project);
+        statuses.change(TestOwners.OWNER, UUID.randomUUID().toString(), "task", seeds.task(project, "Task completed without a check"), 1L,
+                "COMPLETED", Seeds.REASON, "No bench this week.");
+        return project.project();
     }
 
     private SeededData seedAllScreens() throws Exception {

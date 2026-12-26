@@ -1071,6 +1071,7 @@ module.exports = {
   relativePath,
   sanitizePath,
   sanitizeMessage,
+  memberOf,
   errorText,
   errorCausedBy,
   createFold,

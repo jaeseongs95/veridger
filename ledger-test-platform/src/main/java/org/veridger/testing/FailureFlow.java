@@ -45,6 +45,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -93,6 +94,20 @@ final class FailureFlow {
             return new Exits(next, thrown, more);
         }
 
+        /** These exits, which tell {@code taken} when a way takes one of them. */
+        Exits seenBy(AtomicBoolean taken) {
+            Map<String, Rest> seen = new HashMap<>();
+            jumps.forEach((jump, target) -> seen.put(jump, seenBy(taken, target)));
+            return new Exits(seenBy(taken, next), seenBy(taken, thrown), seen);
+        }
+
+        private static Rest seenBy(AtomicBoolean taken, Rest target) {
+            return holders -> {
+                taken.set(true);
+                return target.keeps(holders);
+            };
+        }
+
         boolean jump(String jump, Set<String> holders) {
             Rest target = jumps.get(jump);
             return target != null && target.keeps(holders);
@@ -134,11 +149,7 @@ final class FailureFlow {
                 yield one.getStatements() == null ? leaving : leaving.withNext(followingCase(choice, one, leaving));
             }
             case LabeledStatementTree labeled -> out.withJump(BREAK + labeled.getLabel(), out.next());
-            case WhileLoopTree loop -> body(loop.getStatement(), List.of(loop.getCondition()), out);
-            case DoWhileLoopTree loop -> body(loop.getStatement(), List.of(loop.getCondition()), out);
-            case ForLoopTree loop -> body(loop.getStatement(),
-                    loop.getCondition() == null ? List.of() : List.of(loop.getCondition()), out);
-            case EnhancedForLoopTree loop -> body(loop.getStatement(), List.of(loop.getExpression()), out);
+            case WhileLoopTree _, DoWhileLoopTree _, ForLoopTree _, EnhancedForLoopTree _ -> roundsOf(statement, out).body(out);
             case IfTree _, SynchronizedTree _, CaseTree _ -> out;
             // an expression that holds statements, such as a switch with a value
             default -> out.withNext(_ -> false);
@@ -172,27 +183,60 @@ final class FailureFlow {
         };
     }
 
-    /** Where the body of a loop goes: to its next round, and out of it unless its condition is always true. */
-    private Exits body(StatementTree body, List<? extends ExpressionTree> condition, Exits out) {
+    /**
+     * The rounds of a loop.
+     *
+     * @param begin where a round begins: at the condition of the loop
+     * @param again what runs after the body: the updates of a {@code for}, and then the next round
+     */
+    private record Rounds(Rest begin, Rest again) {
+
+        /** Where the body of the loop goes, when the loop itself goes to {@code out}. */
+        Exits body(Exits out) {
+            return out.withNext(again).withJump(BREAK, out.next()).withJump(CONTINUE, again);
+        }
+    }
+
+    private Rounds roundsOf(Tree loop, Exits out) {
+        return switch (loop) {
+            case WhileLoopTree one -> rounds(one.getStatement(), List.of(one.getCondition()), List.of(), out);
+            case DoWhileLoopTree one -> rounds(one.getStatement(), List.of(one.getCondition()), List.of(), out);
+            case ForLoopTree one -> rounds(one.getStatement(), one.getCondition() == null ? List.of() : List.of(one.getCondition()),
+                    one.getUpdate(), out);
+            case EnhancedForLoopTree one -> rounds(one.getStatement(), List.of(one.getExpression()), List.of(), out);
+            default -> throw new IllegalArgumentException("not a loop: " + loop.getKind());
+        };
+    }
+
+    /**
+     * A round goes out of the loop unless the condition is always true, and through the body to the next one. A loop whose condition is
+     * always true and that no way leaves keeps the failure for ever, which passes it on to nobody.
+     */
+    private Rounds rounds(StatementTree body, List<? extends ExpressionTree> condition, List<? extends Tree> updates, Exits out) {
         boolean ends = condition.stream().anyMatch(expression -> !isLiteral(expression, Boolean.TRUE));
         Set<Set<String>> begun = new HashSet<>();
-        Rest round = new Rest() {
+        AtomicBoolean left = new AtomicBoolean(ends);
+        Exits leaving = out.seenBy(left);
+        Rest begin = new Rest() {
             @Override
             public boolean keeps(Set<String> holders) {
                 Set<String> then = withoutAssigned(holders, condition);
                 if (then.isEmpty()) {
                     return false;
                 }
+                boolean firstRound = begun.isEmpty();
                 // a round that begins as an earlier one did adds no other way
                 return !begun.add(then)
-                        || (!ends || out.next().keeps(then)) && run(body, then, looping(out, this));
+                        || (!ends || out.next().keeps(then))
+                        && run(body, then, new Rounds(this, updated(this, updates)).body(leaving))
+                        && (!firstRound || left.get());
             }
         };
-        return looping(out, round);
+        return new Rounds(begin, updated(begin, updates));
     }
 
-    private static Exits looping(Exits out, Rest round) {
-        return out.withNext(round).withJump(BREAK, out.next()).withJump(CONTINUE, round);
+    private static Rest updated(Rest round, List<? extends Tree> updates) {
+        return holders -> round.keeps(withoutAssigned(holders, updates));
     }
 
     /** The statements of the case behind {@code one}, into which it falls through. */
@@ -221,7 +265,8 @@ final class FailureFlow {
             return false;
         }
         return switch (statement) {
-            case ThrowTree thrown -> holds(thrown.getExpression(), holders) && out.thrown().keeps(holders);
+            case ThrowTree thrown -> holds(thrown.getExpression(), holders)
+                    && out.thrown().keeps(withoutAssigned(holders, List.of(thrown.getExpression())));
             case ReturnTree _ -> out.jump(RETURN, holders);
             case YieldTree _ -> false;
             case BreakTree leaves -> out.jump(BREAK + (leaves.getLabel() == null ? "" : leaves.getLabel()), holders);
@@ -230,13 +275,13 @@ final class FailureFlow {
             case VariableTree declared -> out.next().keeps(given(declared.getName().toString(), declared.getInitializer(), holders));
             case BlockTree block -> after(null, block.getStatements(), out).keeps(holders);
             case IfTree branches -> runIf(branches, withoutAssigned(holders, List.of(branches.getCondition())), out);
-            case SynchronizedTree locked -> run(locked.getBlock(), holders, out);
+            case SynchronizedTree locked -> run(locked.getBlock(), withoutAssigned(holders, List.of(locked.getExpression())), out);
             case LabeledStatementTree labeled -> run(labeled.getStatement(), holders, inside(labeled, labeled.getStatement(), out));
             case DoWhileLoopTree loop -> run(loop.getStatement(), holders, inside(loop, loop.getStatement(), out));
-            case WhileLoopTree loop -> inside(loop, loop.getStatement(), out).next().keeps(holders);
-            case ForLoopTree loop -> inside(loop, loop.getStatement(), out).next().keeps(holders);
-            case EnhancedForLoopTree loop -> inside(loop, loop.getStatement(), out).next().keeps(holders);
-            case SwitchTree choice -> runSwitch(choice, holders, out);
+            case ForLoopTree loop -> roundsOf(loop, out).begin().keeps(withoutAssigned(holders, loop.getInitializer()));
+            case WhileLoopTree loop -> roundsOf(loop, out).begin().keeps(holders);
+            case EnhancedForLoopTree loop -> roundsOf(loop, out).begin().keeps(holders);
+            case SwitchTree choice -> runSwitch(choice, withoutAssigned(holders, List.of(choice.getExpression())), out);
             case TryTree guarded -> runTry(guarded, holders, out);
             case null, default -> out.next().keeps(holders);
         };
@@ -261,7 +306,8 @@ final class FailureFlow {
                 && choice.getCases().stream().allMatch(one -> runCase(choice, one, holders, inside(choice, one, out)));
     }
 
-    private boolean runCase(SwitchTree choice, CaseTree one, Set<String> holders, Exits leaving) {
+    private boolean runCase(SwitchTree choice, CaseTree one, Set<String> before, Exits leaving) {
+        Set<String> holders = one.getGuard() == null ? before : withoutAssigned(before, List.of(one.getGuard()));
         if (one.getStatements() != null) {
             return after(null, one.getStatements(), leaving.withNext(followingCase(choice, one, leaving))).keeps(holders);
         }
@@ -282,8 +328,9 @@ final class FailureFlow {
                 run(inner.getBlock(), with(thrown, nameOf(inner)), inside(inner, inner.getBlock(), leaving)));
         Exits ofBlock = guarded.getCatches().isEmpty() ? leaving : new Exits(leaving.next(),
                 thrown -> leaving.thrown().keeps(thrown) && caught.keeps(thrown), leaving.jumps());
-        Set<String> untouched = withoutAssigned(holders, List.of(guarded.getBlock()));
-        return run(guarded.getBlock(), holders, ofBlock) && guarded.getCatches().stream().allMatch(inner ->
+        Set<String> opened = withoutAssigned(holders, guarded.getResources());
+        Set<String> untouched = withoutAssigned(opened, List.of(guarded.getBlock()));
+        return run(guarded.getBlock(), opened, ofBlock) && guarded.getCatches().stream().allMatch(inner ->
                 run(inner.getBlock(), untouched, inside(inner, inner.getBlock(), leaving)));
     }
 
@@ -308,7 +355,10 @@ final class FailureFlow {
         return holds(value, then) ? with(then, variable) : without(then, variable);
     }
 
-    /** Whether the failure that the expression gives holds the caught one; the cause is the last argument, as in Java's own. */
+    /**
+     * Whether the failure that the expression gives holds the caught one; the cause is the last argument, as in Java's own, and has the
+     * value that the arguments before it leave.
+     */
     private boolean holds(ExpressionTree expression, Set<String> holders) {
         ExpressionTree failure = unwrapped(expression);
         List<? extends ExpressionTree> madeWith = switch (failure) {
@@ -317,7 +367,8 @@ final class FailureFlow {
             default -> List.of();
         };
         return isVariable(failure) && holders.contains(failure.toString())
-                || causeHolds && !madeWith.isEmpty() && holds(madeWith.getLast(), holders);
+                || causeHolds && !madeWith.isEmpty()
+                && holds(madeWith.getLast(), withoutAssigned(holders, madeWith.subList(0, madeWith.size() - 1)));
     }
 
     private static boolean isVariable(ExpressionTree expression) {
