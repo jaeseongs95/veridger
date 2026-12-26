@@ -559,6 +559,19 @@ class ResponsiveViewportMatrixScriptTest {
                     + " text=" + JSON.stringify(node.data.trim().slice(0, 24)));
                 }
               }
+              // a link among the words of a sentence shows by more than its color (WCAG 1.4.1)
+              for (const link of document.querySelectorAll("p a[href]")) {
+                const cs = getComputedStyle(link);
+                if (cs.display !== "inline" || !link.checkVisibility() || link.closest("dialog:not([open])")) continue;
+                const words = [...link.parentElement.childNodes].filter((node) => node !== link && !node.matches?.("a, .sr-only"))
+                  .map((node) => node.textContent).join("");
+                if (!/\\p{L}/u.test(words) || cs.textDecorationLine.includes("underline")) continue;
+                const [own, around] = [parseColor(cs.color), parseColor(getComputedStyle(link.parentElement).color)];
+                if (own && around && ratio(own, around) < 3) {
+                  pushProblem(theme + " link-in-text: " + describe(link) + " in " + describe(link.parentElement)
+                    + " ratio=" + ratio(own, around).toFixed(2) + " (< 3.0) and no underline");
+                }
+              }
               for (const track of document.querySelectorAll(".toggle-track")) {
                 if (track.closest("[hidden], dialog:not([open]), :disabled, [aria-disabled='true']")) continue;
                 const tr = track.getBoundingClientRect();

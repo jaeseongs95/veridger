@@ -110,6 +110,11 @@
     font-size: var(--text-md);
   }
 
+  .hint a:not(.button) {
+    text-decoration: underline;
+    text-underline-offset: 0.16em;
+  }
+
   .icon {
     width: 16px;
     height: 16px;
