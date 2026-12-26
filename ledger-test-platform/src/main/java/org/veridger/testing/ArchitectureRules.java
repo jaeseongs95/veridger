@@ -15,6 +15,7 @@ import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
+import com.tngtech.archunit.core.domain.JavaFieldAccess;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -22,10 +23,14 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import java.time.Clock;
+import java.util.ArrayDeque;
 import java.util.Date;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -184,39 +189,52 @@ public final class ArchitectureRules {
 
     /**
      * A bean has one constructor, whether its class is a component or a {@code @Bean} method makes it: the container builds it in one
-     * way only, and a second constructor would be there for the tests alone. A {@code @Bean} method that answers an interface is
-     * followed to the class that it makes.
+     * way only, and a second constructor would be there for the tests alone. A {@code @Bean} method is followed to every class of its
+     * type that is made in what it runs, whatever the methods on the way say that they answer.
      */
     public static ArchRule beansHaveOneConstructor(JavaClasses all) {
-        Set<JavaClass> made = new HashSet<>();
-        all.stream().flatMap(type -> type.getMethods().stream()).filter(method -> method.isAnnotatedWith(BEAN))
-                .forEach(method -> addMade(method, method.getRawReturnType(), made, new HashSet<>()));
+        Set<JavaClass> made = all.stream().flatMap(type -> type.getMethods().stream()).filter(method -> method.isAnnotatedWith(BEAN))
+                .flatMap(method -> Stream.concat(Stream.of(method.getRawReturnType()), reachedFrom(method).stream()
+                        .flatMap(unit -> unit.getAccessesFromSelf().stream()).filter(ArchitectureRules::makesAnInstance)
+                        .map(JavaAccess::getTargetOwner)
+                        .filter(type -> type.isAssignableTo(method.getRawReturnType().getName()))))
+                .collect(Collectors.toSet());
         return classes().that(DescribedPredicate.describe("are beans",
                 type -> type.isAnnotatedWith(COMPONENT) || type.isMetaAnnotatedWith(COMPONENT) || made.contains(type)))
                 .should(ArchCondition.from(DescribedPredicate.describe("have one constructor at most",
                         type -> type.getConstructors().size() <= 1)));
     }
 
-    /** Adds the type and each of its implementations that the method makes, itself or in a method that answers one. */
-    private static void addMade(JavaCodeUnit unit, JavaClass type, Set<JavaClass> made, Set<JavaCodeUnit> visited) {
-        made.add(type);
-        if (!visited.add(unit)) {
-            return;
+    /** Whether the access makes an instance; the call of a constructor of the same instance or its superclass makes none. */
+    private static boolean makesAnInstance(JavaAccess<?> access) {
+        return JavaConstructor.CONSTRUCTOR_NAME.equals(access.getTarget().getName())
+                && !(access.getOrigin().isConstructor() && access.getOriginOwner().isAssignableTo(access.getTargetOwner().getName()));
+    }
+
+    /**
+     * The code that may run when the unit runs: what it calls or refers to, the methods that override those, and what gave a field
+     * that it reads its value.
+     */
+    private static Set<JavaCodeUnit> reachedFrom(JavaCodeUnit start) {
+        Set<JavaCodeUnit> reached = new HashSet<>(Set.of(start));
+        Deque<JavaCodeUnit> open = new ArrayDeque<>(reached);
+        while (!open.isEmpty()) {
+            open.pop().getAccessesFromSelf().stream().flatMap(ArchitectureRules::codeBehind).filter(reached::add).forEach(open::push);
         }
-        for (JavaAccess<?> access : unit.getAccessesFromSelf()) {
-            if (access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target) {
-                boolean constructor = JavaConstructor.CONSTRUCTOR_NAME.equals(target.getName());
-                JavaClass answered = constructor ? target.getOwner() : target.getRawReturnType();
-                if (!answered.isAssignableTo(type.getName())) {
-                    continue;
-                }
-                if (constructor) {
-                    made.add(answered);
-                } else {
-                    target.resolveMember().ifPresent(factory -> addMade(factory, answered, made, visited));
-                }
-            }
-        }
+        return reached;
+    }
+
+    private static Stream<JavaCodeUnit> codeBehind(JavaAccess<?> access) {
+        return switch (access.getTarget()) {
+            case AccessTarget.FieldAccessTarget field -> field.resolveMember().stream()
+                    .flatMap(read -> read.getAccessesToSelf().stream())
+                    .filter(write -> write.getAccessType() == JavaFieldAccess.AccessType.SET).map(JavaAccess::getOrigin);
+            case AccessTarget.CodeUnitAccessTarget unit -> Stream.concat(unit.resolveMember().stream(),
+                    JavaConstructor.CONSTRUCTOR_NAME.equals(unit.getName()) ? Stream.of()
+                            : unit.getOwner().getAllSubclasses().stream().flatMap(type -> type.tryGetMethod(unit.getName(),
+                                    unit.getRawParameterTypes().stream().map(JavaClass::getName).toArray(String[]::new)).stream()));
+            default -> Stream.of();
+        };
     }
 
     private static final Set<String> JSON_MAPPERS = Set.of("tools.jackson.databind.json.JsonMapper",
