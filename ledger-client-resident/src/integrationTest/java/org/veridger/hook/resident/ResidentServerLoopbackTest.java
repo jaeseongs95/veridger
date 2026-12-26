@@ -41,6 +41,7 @@ import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.ResidentClient;
+import org.veridger.hookclient.ResidentException;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.hookclient.Wire;
 import org.veridger.testing.Waits;
@@ -118,6 +119,12 @@ class ResidentServerLoopbackTest {
                 assertThat(statusOf(address.port(), "/call", null, new byte[0])).isEqualTo(401);
                 assertThat(statusOf(address.port(), "/stop", null, new byte[0])).isEqualTo(401);
                 assertThat(running).as("the refused /stop did not stop it").isNotDone();
+
+                // the refusal reaches a client that still sends the largest input
+                ResidentAddress unknown = new ResidentAddress(address.port(), address.pid(), address.processStart(), address.build(),
+                        ResidentAddress.newSecret());
+                assertThatThrownBy(() -> client.call(unknown, new HookCall(List.of(), new byte[Wire.MAX_STDIN_BYTES])))
+                        .isInstanceOf(ResidentException.class).hasMessageContaining("does not know this client");
 
                 assertListensOnTheLoopbackOnly(address.port());
 
