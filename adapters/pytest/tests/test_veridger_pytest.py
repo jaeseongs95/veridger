@@ -2012,21 +2012,39 @@ def pytest_collect_directory(path, parent):
 
 
 def test_a_folder_whose_conftest_cannot_be_loaded_holds_none_of_the_files_that_a_conftest_above_leaves_out(tmp_path: Path) -> None:
-    _write(tmp_path, "conftest.py", """collect_ignore = ["sub/test_listed.py"]
+    _write(tmp_path, "conftest.py", """import pytest
+
+collect_ignore = ["sub/test_listed.py"]
 collect_ignore_glob = ["sub/deep/*_off.py"]
 
 
 def pytest_ignore_collect(collection_path):
     return True if collection_path.name == "test_hooked.py" else None
+
+
+class Late(pytest.Dir):
+    is_there = False
+
+    def collect(self):
+        if not self.is_there:
+            self.is_there = True
+            raise OSError("not there yet")
+        return super().collect()
+
+
+def pytest_collect_directory(path, parent):
+    return Late.from_parent(parent, path=path) if path.name == "late" else None
 """)
     _write(tmp_path, "sub/conftest.py", "import no_such_module_anywhere\n")
+    # this folder fails after its own conftest.py was loaded, which then counts for it and the folders below
+    _write(tmp_path, "late/conftest.py", 'collect_ignore = ["test_own.py"]\ncollect_ignore_glob = ["deep/*_off.py"]\n')
     files = ("test_ok.py", "sub/test_inner.py", "sub/deep/test_deep.py", "sub/test_listed.py", "sub/deep/test_glob_off.py",
-             "sub/deep/test_hooked.py")
+             "sub/deep/test_hooked.py", "late/test_late.py", "late/test_own.py", "late/deep/test_own_off.py", "late/test_hooked.py")
     for i, file in enumerate(files, 1):
         _write(tmp_path, file, f'{UNIT_MODULE}@veridger_case("{_case(i)}")\ndef test_{i}():\n    pass\n')
     run = _run(tmp_path, "--continue-on-collection-errors")
-    assert run.outcomes == {_case(1): "PASS", _case(2): "ERROR", _case(3): "ERROR"}, run.stdout + run.stderr
-    assert len(run.kept) == 3
+    assert run.outcomes == {_case(1): "PASS", _case(2): "ERROR", _case(3): "ERROR", _case(7): "ERROR"}, run.stdout + run.stderr
+    assert len(run.kept) == 4
 
 
 def test_the_results_alone_are_written_and_the_skipped_tests_that_they_lose_are_said(tmp_path: Path) -> None:

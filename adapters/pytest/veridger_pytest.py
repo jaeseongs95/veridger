@@ -292,14 +292,14 @@ def _files_below(folder: Any) -> list[str] | str:
     def listed() -> list[str]:
         files: dict[str, None] = {}
         pending = [folder]
-        # pytest keeps the conftest.py modules that count for a folder only when it could load all of them. Without those above
-        # the folder it would list what they leave out (collect_ignore, pytest_ignore_collect), so they are lent to it here.
+        # pytest keeps the conftest.py modules that count for a folder only when it could load all of them. Without any it would
+        # list what they leave out (collect_ignore, pytest_ignore_collect), so a folder that has none is lent those above it.
         loaded = folder.config.pluginmanager._dirpath2confmods
-        above = list(loaded.get(folder.path.parent, ()))
         with pytest.MonkeyPatch.context() as lent:
             while pending:
                 parent = pending.pop()
-                lent.setitem(loaded, parent.path, above)
+                if parent.path not in loaded:
+                    lent.setitem(loaded, parent.path, list(loaded.get(parent.path.parent, ())))
                 for node in parent.collect():
                     if isinstance(node, pytest.Directory):
                         pending.append(node)
