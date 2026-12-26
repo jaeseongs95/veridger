@@ -280,13 +280,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${editFormFailed and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-        <div class="form-actions">
-          <a class="button secondary btn-sm" th:href="@{/tests/{id}(id=${testCase.id()})}" data-spa-bypass="true" th:text="#{status.reloadLatest}">Load latest</a>
-        </div>
-      </div>
+      <th:block th:if="${editFormFailed and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{/tests/{id}(id=${testCase.id()})})}"></div>
+      </th:block>
       <form method="post" th:action="@{/tests/{id}/edit(id=${testCase.id()})}" class="form-wide">
         <input type="hidden" name="projectId" th:value="${editForm.projectId()}">
         <input type="hidden" name="expectedVersion" th:value="${editForm.expectedVersion()}">

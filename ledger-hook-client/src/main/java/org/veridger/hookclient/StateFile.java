@@ -14,6 +14,7 @@ import java.nio.file.StandardCopyOption;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.files.OwnedPath;
 
 /**
  * A small text file of the state folder that the resident program replaces while others may read it: the address file
@@ -70,10 +71,14 @@ public final class StateFile {
         String text(Path file) throws IOException;
     }
 
-    /** The text of the file as UTF-8 (a class of its own, not a method reference: no bootstrap in the cold path of a call). */
+    /**
+     * The text of the file as UTF-8, once the file is found to be the account's own ({@link OwnedPath}). (A class of its own, not a
+     * method reference: no bootstrap in the cold path of a call.)
+     */
     static final class FileText implements Load {
         @Override
         public String text(Path file) throws IOException {
+            OwnedPath.require(file);
             return Files.readString(file, StandardCharsets.UTF_8);
         }
     }
@@ -81,8 +86,8 @@ public final class StateFile {
     /**
      * The text of the file, or {@code null} if there is no file or its bytes are no text. Windows refuses to open the file
      * ({@link AccessDeniedException}) for the moment in which a new file is moved over it; the read is then tried again, with the
-     * waits of a replacement, for at most the wait limit of a replacement. A refusal that lasts longer (a file that is not ours)
-     * is the failure of the read.
+     * waits of a replacement, for at most the wait limit of a replacement. A refusal that lasts longer is the failure of the read,
+     * and so is a file that belongs to another account or that another account can change.
      */
     public @Nullable String read() throws IOException {
         long waited = 0;

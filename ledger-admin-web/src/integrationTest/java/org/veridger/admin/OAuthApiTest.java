@@ -79,7 +79,7 @@ class OAuthApiTest {
     /** Stores the settings as another owner does on the console. */
     private void store(@Nullable Integer dcrMaxClients) {
         settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, dcrMaxClients, null, List.of()),
-                OAuthSettingService.shown(settings.readStored()), CEILING, TestOwners.OWNER);
+                OAuthSettingService.shown(settings.readStored()), CEILING, TestOwners.OWNER, () -> { });
     }
 
     private ResultActions read(String uri, Object... variables) throws Exception {
@@ -227,7 +227,7 @@ class OAuthApiTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10208")
     @Test
-    @DisplayName("the revocation of every connection is 403 REAUTH_REQUIRED and ends none until the owner has authenticated again; then it ends them all, and the reason is in the audit trail")
+    @DisplayName("the revocation of every connection is 403 REAUTH_REQUIRED and ends none until the owner has authenticated again; then it ends them all, and the reason is in the audit trail; a request without a reason is 400 and keeps the re-authentication")
     void everyConnectionIsRevokedAfterAReauthentication() throws Exception {
         String family = connection(client("Api " + UUID.randomUUID()));
         String reason = "Incident " + UUID.randomUUID();
@@ -239,6 +239,8 @@ class OAuthApiTest {
 
         owner.perform(owner.form("/reauth/token", Form.of("token", AdminTestSettings.TOKEN, "returnTo", "/oauth"), csrf))
                 .andExpect(redirectedUrl("/oauth"));
+        post("/api/oauth-grants/revoke-all", "{\"reason\": \" \"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].path").value("reason"));
         int revoked = JsonPath.read(body(post("/api/oauth-grants/revoke-all", request).andExpect(status().isOk())),
                 "$.revokedGrants");
         assertThat(revoked).isPositive();

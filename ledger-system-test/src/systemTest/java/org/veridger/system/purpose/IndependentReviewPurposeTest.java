@@ -60,8 +60,8 @@ class IndependentReviewPurposeTest {
     @EnumSource
     @DisplayName("one session does the work and another approves it, with evidence of its own")
     void anotherSessionApproves(Unit unit) {
-        Session worker = session("worker");
-        Session reviewer = ledger.session(SHOP, Ledger.REVIEW);
+        Session worker = hooked("hooked worker", Ledger.WORK);
+        Session reviewer = hooked("hooked reviewer", Ledger.REVIEW);
         String record = worker.creates(unit);
         reports(worker, unit, record);
         assertThat(reviewer.ask("ledger_review", reviewer.transition(unit, record, APPROVED)).refusal())
@@ -343,5 +343,10 @@ class IndependentReviewPurposeTest {
     /** A session that may do everything that these tests ask for, so that only what it did stands in its way. */
     private Session session(String part) {
         return sessions.computeIfAbsent(part, _ -> ledger.session(SHOP, Ledger.WORK_AND_REVIEW));
+    }
+
+    /** A session on the computer of the hook that may do only this. */
+    private Session hooked(String part, List<String> scopes) {
+        return sessions.computeIfAbsent(part, _ -> ledger.hooked(SHOP, scopes));
     }
 }

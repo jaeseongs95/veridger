@@ -40,12 +40,12 @@ class AgentAddressSystemTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0119")
     @Test
-    @DisplayName("an agent with the address and the header of connect sees the tools that the server itself gives and the two file tools after them, and its signed write is recorded with the session as the author")
+    @DisplayName("an agent with the command of connect sees the tools that the server itself gives and the two file tools after them, and its signed write is recorded with the session as the author")
     void anAgentWorksThroughTheResidentProgram() throws Exception {
         Session session;
         try (Ledger ledger = Ledger.of(product)) {
             ledger.project(PROJECT, Map.of());
-            session = ledger.session(PROJECT, List.of("read", "issue_create"));
+            session = ledger.hooked(PROJECT, List.of("read", "issue_create"));
         }
         try (McpConnection agent = product.connectThroughTheHook();
                 McpConnection direct = McpConnection.open(product.mcpAddress(), product.agentToken())) {
@@ -66,14 +66,14 @@ class AgentAddressSystemTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0121")
     @Test
-    @DisplayName("a call over the address of the PC gets the answer that the server gives directly, a session without the permission gets the same refusal, and a write that is sent again with its operationKey is stored once")
+    @DisplayName("a call through the resident program of the PC gets the answer that the server gives directly, a session without the permission gets the same refusal, and a write that is sent again with its operationKey is stored once")
     void theAnswersAreThoseOfTheServer() throws Exception {
         Session writer;
         Session reader;
         try (Ledger ledger = Ledger.of(product)) {
             ledger.project(PROJECT_OF_ANSWERS, Map.of());
-            writer = ledger.session(PROJECT_OF_ANSWERS, List.of("read", "issue_create"));
-            reader = ledger.session(PROJECT_OF_ANSWERS, List.of("read"));
+            writer = ledger.hooked(PROJECT_OF_ANSWERS, List.of("read", "issue_create"));
+            reader = ledger.hooked(PROJECT_OF_ANSWERS, List.of("read"));
         }
         try (McpConnection agent = product.connectThroughTheHook();
                 McpConnection direct = McpConnection.open(product.mcpAddress(), product.agentToken())) {
@@ -102,7 +102,7 @@ class AgentAddressSystemTest {
         Session session;
         try (Ledger ledger = Ledger.of(product)) {
             ledger.project(PROJECT_OF_FILES, Map.of());
-            session = ledger.session(PROJECT_OF_FILES, List.of("read", "issue_create"));
+            session = ledger.hooked(PROJECT_OF_FILES, List.of("read", "issue_create"));
         }
         // more than one chunk, and a name that is not ASCII
         byte[] large = new byte[300_000];

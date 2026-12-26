@@ -64,7 +64,7 @@ run left.
 ### The files of the tests for the ledger
 
 The tests of this repository run with the adapters that the product ships, so an ordinary run leaves the files that the ledger
-takes: which test checks which test case, and the result of each case. Nothing is sent anywhere.
+takes: which test checks which test case, and the result of each case. A run sends nothing anywhere.
 
 ```sh
 ./gradlew check veridgerTestList veridgerTestResults
@@ -76,6 +76,20 @@ takes: which test checks which test case, and the result of each case. Nothing i
 | `java-results.ndjson` | `veridgerTestResults`, from the last run of each test task; run `check` on the commit first when the results stand for it |
 | `js-manifest.ndjson`, `js-results.ndjson` | `:ledger-test-adapter:repositoryScanTest`, which runs the tests of the JavaScript adapter |
 | `python-manifest.ndjson`, `python-results.ndjson` | the same task, which runs the tests of the pytest adapter |
+
+One command, `veridgerSend`, does the part of the transfer that needs no right to write to the ledger. It calls the installed `ledger-cli.jar`:
+
+```sh
+./gradlew veridgerSend -Pveridger.cli=<ledger-cli.jar>
+./gradlew veridgerSend -Pveridger.cli=<ledger-cli.jar> -Pveridger.staging=staging.json
+```
+
+1. Without `veridger.staging` it checks every file above with `tests-sync plan` or `tests-upload plan` and prints its size and SHA-256. It warns of each file that no run has written.
+2. Register one file with `ledger_test_sync` or `ledger_test_results` and save the answer as `staging.json` outside the repository: it holds the ticket of the transfer.
+3. With `veridger.staging` it finds the file whose SHA-256 the answer names and sends it. A file that a later run wrote again is not sent.
+4. Finish with the same tool and its `ingest_id`, then go on with the next file.
+
+The tool calls of steps 2 and 4 stay, because only a session that may write to the ledger can make them.
 
 [Test client adapters](test-adapters.md) describes the files.
 
@@ -196,6 +210,13 @@ that the private signing key exists only as the secret `RELEASE_SIGNING_SSH_KEY`
 the update check of the admin web verify the signature of `SHA256SUMS` with the public key that they pin (see Verifying a release
 in the installation guide).
 
+The libraries and plugins of Gradle in both publishing workflows, `release-publish.yml` and `docker-publish.yml`, come from the
+package mirror alone. Its address and read login are the repository secrets `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER` and
+`NEXUS_MIRROR_PASSWORD`. Only the steps that download get them. The workflows set `NEXUS_MIRROR_REQUIRED=true`, so a build stops when a secret is missing or when Gradle
+meets a repository that is not on the mirror. The mirror serves neither the base images of the `Dockerfile` nor the
+Gradle distribution nor the JDK of `release-publish.yml`: these come from their publishers, the first two checked against the
+SHA-256 that the repository pins.
+
 A release or hotfix pull request from `release/**` or `hotfix/**` to `main` is verified in a single run of `.github/workflows/repository-checks.yml`
 (while `.github/workflows/release-candidate-verification.yml` remains available for manual `workflow_dispatch` runs on `release/**` before opening a pull request, without duplicating runs on `push`). It runs
 the Ubuntu and Windows checks of the repository, analyzes the commit with SonarQube and waits for the Quality Gate, and then
@@ -245,7 +266,7 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    the release branch after its verification, so the required checks of the pull request do not run again.
 3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
-   note. Two jobs run: `build` has no secret; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is
+   note. Two jobs run: `build` has no signing key, only the read login of the package mirror; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is
    `# veridger-release vX.Y.Z`, its second line `# veridger-required-schema V<n>` with the highest schema file
    `V<n>__*.sql` of the tag, then the five jars and the six scripts) and hands the files over as an artifact. `sign` uses the
    Environment `release` and runs no code of the repository: it computes `SHA256SUMS` again from the files and requires the same

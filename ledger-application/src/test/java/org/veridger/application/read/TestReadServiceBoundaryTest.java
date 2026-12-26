@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +25,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.TestReadService.Query;
 import org.veridger.application.read.TestReadService.View;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.application.write.TestGate;
 import org.veridger.application.write.TestMilestones;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -59,7 +59,7 @@ class TestReadServiceBoundaryTest {
 
     private record Harness(TestReadService service, ProjectRepository projects, TestMilestones milestones,
             TestCaseRepository cases, LinkedTestRepository linkedTests, TestCaseSpecRepository specs, TestTagRepository tags,
-            TestRunRepository runs, TestStandings standings, TestScopeRepository scopes,
+            TestRunRepository runs, TestStandings standings, TestScopeRepository scopes, TestGate testGate,
             EntityLookupRepository lookup) {
     }
 
@@ -73,13 +73,14 @@ class TestReadServiceBoundaryTest {
         TestRunRepository runs = mock(TestRunRepository.class);
         TestStandings standings = mock(TestStandings.class);
         TestScopeRepository scopes = mock(TestScopeRepository.class);
+        TestGate testGate = mock(TestGate.class);
         EntityLookupRepository lookup = mock(EntityLookupRepository.class);
         when(projects.existsById(ProjectId.of("P1"))).thenReturn(true);
         when(milestones.milestone(eq("P1"), any(), any())).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
         TestReadService service = new TestReadService(projects, milestones, cases, linkedTests, specs, tags, runs,
-                standings, scopes, lookup, new Cursors());
+                standings, scopes, testGate, lookup, new Cursors());
         return new Harness(service, projects, milestones, cases, linkedTests, specs, tags, runs, standings, scopes,
-                lookup);
+                testGate, lookup);
     }
 
     private static TestTagRepository.Tag tag(String code, String name) {
@@ -321,10 +322,8 @@ class TestReadServiceBoundaryTest {
                 new TestScopeRepository.Selector("P1", "TASK", "ACME-T-0001", 1, "M1",
                         org.veridger.domain.rule.TestSelectorMode.INCLUDE, org.veridger.domain.rule.TestPatternKind.KIND,
                         "UNIT", "a", NOW)));
-        when(h.scopes.members(taskOwner)).thenReturn(Set.of("ACME-TC-UNIT-0001", "ACME-TC-UNIT-0002"));
-        when(h.standings.of("P1", "M1")).thenReturn(Map.of(
-                "ACME-TC-UNIT-0001", TestStanding.FAIL,
-                "ACME-TC-UNIT-0002", TestStanding.NOT_RUN));
+        Map<String, TestStanding> unmet = Map.of("ACME-TC-UNIT-0001", TestStanding.FAIL, "ACME-TC-UNIT-0002", TestStanding.NOT_RUN);
+        when(h.testGate.standingsOf(taskOwner, "P1", "M1")).thenReturn(unmet);
         when(h.cases.cases(any())).thenReturn(Map.of());
         when(h.linkedTests.ofCases("P1", List.of("ACME-TC-UNIT-0002"))).thenReturn(Map.of("ACME-TC-UNIT-0002",
                 new LinkedTestRepository.LinkedTest("ACME-TC-UNIT-0002", "backend", "pkg.A.t2()", null, null, false)));
@@ -336,6 +335,7 @@ class TestReadServiceBoundaryTest {
                 .satisfies(g -> assertThat(g.caseId()).isEqualTo("ACME-TC-UNIT-0002"));
 
         // GAPS paging with cursor exercises compareTo(after) false branch.
+        when(h.standings.of("P1", "M1")).thenReturn(unmet);
         View gapsPage1 = h.service.read(new Query("P1", "M1", null, "gaps", null, null, null, 1, null));
         assertThat(gapsPage1.truncated()).isTrue();
         assertThat(gapsPage1.gaps()).singleElement().satisfies(g -> assertThat(g.withoutTest()).isTrue());

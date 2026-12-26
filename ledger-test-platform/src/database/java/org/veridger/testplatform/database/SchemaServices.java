@@ -26,6 +26,7 @@ import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaPlacement;
 import org.veridger.database.schema.SchemaProperties;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The product's migrator over a data source the tests hand in, without a Spring context. The container of the product makes these
@@ -42,7 +43,7 @@ public final class SchemaServices {
         JdbcClient jdbc = JdbcClient.create(dataSource);
         ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(dataSource, history,
                 new MigrationDataCheckRepository(jdbc, sqlBuilder), new HistoryMilestoneFillRepository(jdbc,
-                        new HistoryMilestoneRepository(jdbc, new JdbcTemplate(dataSource))),
+                        new HistoryMilestoneRepository(jdbc, new JdbcTemplate(dataSource)), JsonMapper.builder().build()),
                 new TestTagFillRepository(jdbc, new JdbcTemplate(dataSource))));
         proxy.setProxyTargetClass(true);
         // typed as TransactionManager on purpose: the overload for a PlatformTransactionManager is the deprecated one

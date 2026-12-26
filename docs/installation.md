@@ -465,8 +465,16 @@ and the ports from it when an option is not given, and the installers ask for th
 
 ### After the installation
 
-1. Check the MCP server with `ledger-cli mcp-check`; without a registered driver the MCP server stops and says why, and the admin web
-   starts in a setup mode that offers only the login page, which tells you to register the driver with `ledger-server-tool driver-register`
+1. Check the MCP server with `ledger-cli mcp-check`. On Linux run it as the account of the service, which has no home folder, with the
+   data folder of the installation in its place; no other account can enter that folder. The installer ends with this command for
+   the host:
+
+   ```sh
+   sudo -u veridger java -Duser.home=/var/lib/veridger -jar /opt/veridger/ledger-cli.jar \
+     --ledger.secrets.instance=veridger mcp-check --url=http://127.0.0.1:8765/mcp
+   ```
+
+   Without a registered driver the MCP server stops and says why, and the admin web starts in a setup mode that offers only the login page, which tells you to register the driver with `ledger-server-tool driver-register`
    (without a database there is no passkey to sign in with, so the driver page of the admin web is a console page).
 2. Set up the owner side: `project-add` and `code-set`. On Linux run
    `ledger-server-tool` as the service user, for example `sudo -u <name> java -jar /opt/<name>/ledger-server-tool.jar --ledger.secrets.instance=<name> project-add ...`.

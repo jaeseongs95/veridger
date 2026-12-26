@@ -43,9 +43,10 @@ class HelpEntryPointTest {
     private record Run(int exit, List<String> out, String err) {
     }
 
-    private Run run(String language, String... args) throws IOException, InterruptedException {
+    private Run run(String... args) throws IOException, InterruptedException {
         ProcessBuilder builder = ChildJvm.of(tmp, LedgerCliApplication.class,
-                List.of("-Duser.language=" + language, "-Duser.country=", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
+                // the code page of the computer is not UTF-8, and the output goes to no terminal, so it is UTF-8 all the same
+                List.of("-Duser.language=ko", "-Duser.country=", "-Dstdout.encoding=windows-949", "-Dstderr.encoding=windows-949",
                         "-Dledger.secrets.home=" + tmp.resolve("no-installation")),
                 args);
         Path out = Files.createTempFile(tmp, "out", ".txt");
@@ -68,10 +69,10 @@ class HelpEntryPointTest {
     @Test
     @DisplayName("CLH-01 ledger-cli --help with no installation prints the usage of every command to standard output, nothing to standard error and no report of a failed start, and ends with exit code 0")
     void helpPrintsTheUsageAndEndsWithZero() throws Exception {
-        Run result = run("en", "--help");
+        Run result = run("--help");
 
         assertThat(result.err()).isEmpty();
-        assertThat(result.out()).containsExactlyElementsOf(usage(Bundles.ENGLISH.load(), CliCommand.values()));
+        assertThat(result.out()).containsExactlyElementsOf(usage(Bundles.KOREAN.load(), CliCommand.values()));
         assertThat(result.exit()).as(String.join("\n", result.out())).isZero();
     }
 
@@ -95,7 +96,7 @@ class HelpEntryPointTest {
     void hostUpdateUsesTheExitCodesAndTheMessagesOfTheTool(CapturedOutput captured) throws Exception {
         Properties korean = Bundles.KOREAN.load();
 
-        Run positional = run("ko", "host-update", "backup", tmp.resolve("lib").toString(), tmp.resolve("backup").toString());
+        Run positional = run("host-update", "backup", tmp.resolve("lib").toString(), tmp.resolve("backup").toString());
         assertThat(positional.exit()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(positional.err()).contains(korean.getProperty("error.TOO_MANY_ARGUMENTS"))
                 .contains(korean.getProperty(ServerCommand.HOST_UPDATE.usageKey()));

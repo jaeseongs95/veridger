@@ -63,8 +63,8 @@ import org.veridger.domain.value.Tokens;
 
 /**
  * Screen application service for the "Tests" console tabs: project-owned test cases
- * ({@code /tests}, {@code /tests/{id}}, {@code /tests/new}), their tags (a dialog of {@code /tests}), and test runs
- * ({@code /tests/runs}, {@code /tests/runs/{id}}).
+ * ({@code /tests}, {@code /tests/{id}}, {@code /tests/new}), their tags (a dialog of {@code /tests}), and one test run
+ * ({@code /tests/runs/{id}}).
  */
 @Service
 @Transactional

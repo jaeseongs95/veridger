@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.context.support.HttpRequestHandlerServlet;
 import org.veridger.client.attachment.AttachmentTransfers;
+import org.veridger.hookclient.ResidentClient;
 import tools.jackson.databind.json.JsonMapper;
 
 /** What the MCP address of the agents needs besides its own classes. */
@@ -26,7 +27,7 @@ class McpConfiguration {
     @Bean
     ServletContextInitializer mcpServlet() {
         ServletRegistrationBean<HttpRequestHandlerServlet> servlet =
-                new ServletRegistrationBean<>(new HttpRequestHandlerServlet(), AgentAccess.PATH);
+                new ServletRegistrationBean<>(new HttpRequestHandlerServlet(), ResidentClient.MCP_PATH);
         servlet.setName("mcpAddress");
         return servlet;
     }

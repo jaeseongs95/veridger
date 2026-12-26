@@ -21,10 +21,15 @@ export function isImeComposing() {
 /**
  * Registers {@code fill(trigger, dialog)} for the dialog {@code id}: it runs when a trigger opens that dialog, after the
  * errors of a previous attempt are cleared. With {@code afterParent}, it runs once the dialog that held the trigger is
- * closed (when the trigger does not keep it open).
+ * closed (when the trigger does not keep it open). A {@code fill} that holds elements of the page is registered with the
+ * {@code signal} of that page, and is forgotten with it.
  */
-export function onModalOpen(id, fill, { afterParent = false } = {}) {
-  openers.set(id, { fill, afterParent });
+export function onModalOpen(id, fill, { afterParent = false, signal } = {}) {
+  const opener = { fill, afterParent };
+  openers.set(id, opener);
+  signal?.addEventListener("abort", () => {
+    if (openers.get(id) === opener) { openers.delete(id); }
+  }, { once: true });
 }
 
 /** The element that opened {@code dialog}, if any. */
@@ -103,17 +108,19 @@ function promptDirtyClose(dialog) {
     const keepBtn = document.createElement("button");
     keepBtn.type = "button";
     keepBtn.className = "secondary btn-sm";
+    keepBtn.dataset.dirtyKeep = "";
     keepBtn.textContent = message("dirtyKeep", "Keep editing");
     keepBtn.addEventListener("click", () => {
       banner.remove();
       dialog.querySelector('.modal-body input:not([type="hidden"]):not([disabled]), .modal-body textarea:not([disabled]), .modal-body select:not([disabled])')?.focus();
     });
 
-    actions.append(discardBtn, keepBtn);
+    actions.append(keepBtn, discardBtn);
     banner.appendChild(actions);
     body.prepend(banner);
   }
-  banner.querySelector("button")?.focus();
+  // Enter pressed once more must not drop what was typed: the focus is on the button that keeps it
+  banner.querySelector("[data-dirty-keep]").focus();
 }
 
 /**
@@ -314,7 +321,7 @@ export function bindDialogBehavior(dialog) {
 
 // Clears the 4xx server/SPA validation errors and aria-invalid state of a shared <dialog> that opens again.
 function clearPreviousErrors(dialog) {
-  dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error]), .field-error, [data-spa-write-error]")
+  dialog.querySelectorAll(".alert-danger:not([data-modal-status]), .field-error, [data-spa-write-error]")
     .forEach((el) => el.remove());
   dialog.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
   dialog.querySelectorAll("[aria-describedby]").forEach((el) => {
@@ -353,12 +360,13 @@ function measureStickyBar(bar) {
 
 /**
  * Keeps a focused element out from under a bar that sticks to the bottom of what scrolls: the footer of a dialog (inside
- * its scrolling body) and the decision bar of the consent page (on the page). Their height changes with the width (the
- * buttons wrap) and the zoom, so it is measured, and the scroll padding of the scroller (--sticky-bar-room) follows it.
+ * its scrolling body) and the decision bar of the consent page (on the page); and out from under the bar of the chosen
+ * milestones, which sticks to the top. Their height changes with the width (the buttons wrap) and the zoom, so it is
+ * measured, and the scroll padding of the scroller (--sticky-bar-room) follows it.
  */
 function connectStickyBarRoom(signal) {
   if (typeof ResizeObserver !== "function") { return; }
-  const bars = document.querySelectorAll(".modal-body .modal-footer, .oauth-consent-actions");
+  const bars = document.querySelectorAll(".modal-body .modal-footer, .oauth-consent-actions, .milestone-selection");
   const observer = new ResizeObserver((entries) => {
     entries.forEach((entry) => measureStickyBar(entry.target));
   });
@@ -451,7 +459,7 @@ export function connectAutoOpen() {
   const autoOpenModals = document.querySelectorAll('dialog.modal-dialog[data-open-on-load="true"]');
   autoOpenModals.forEach((dialog) => {
     openModal(dialog, null);
-    if (dialog.querySelector('[data-refusal], [data-project-edit-error], [aria-invalid="true"]')) { dialog.dataset.dirty = "true"; }
+    if (dialog.querySelector('[data-refusal], [aria-invalid="true"]')) { dialog.dataset.dirty = "true"; }
   });
   if (autoOpenModals.length === 0) {
     const firstInvalid = document.querySelector('main [aria-invalid="true"]');

@@ -271,19 +271,20 @@ public class WorkRuleDraftService {
     }
 
     /**
-     * Owner decision (ACCEPT/REJECT) on a pending proposal. Re-verifies target rule set membership under the set lock
+     * Owner decision (ACCEPT/REJECT) on a pending proposal to the rule set {@code setCode}; a proposal to another set is not
+     * found there ({@code NOT_FOUND}). Re-verifies target rule set membership under the set lock
      * and stages the proposal as a draft on ACCEPT, recording {@code origin_author = proposedBy}. A rule that has a draft
      * already keeps it, and the proposal stays pending ({@code DRAFT_EXISTS}). {@code expectedDraftRev} is the draft revision that
      * the owner saw: an ACCEPT is refused when the drafts changed since ({@code VERSION_CONFLICT}); a REJECT changes no draft and
      * does not compare it.
      */
-    public long decideProposalAsOwner(String proposalId, boolean accept, @Nullable String rawReason,
+    public long decideProposalAsOwner(String setCode, String proposalId, boolean accept, @Nullable String rawReason,
             long expectedVersion, long expectedDraftRev, OwnerIdentity actor) {
         String reason = accept
                 ? (VisibleText.text("reason", rawReason, true, true) == null ? "Proposal accepted by owner"
                         : Reason.validated(rawReason))
                 : Reason.validated(rawReason);
-        ProposalRow initial = read.findProposal(proposalId)
+        ProposalRow initial = read.findProposal(proposalId).filter(found -> Objects.equals(found.setCode(), setCode))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_proposal", proposalId)));
         if (accept) {
             lockedAtDraftRev(WorkRuleSetCode.of(initial.setCode()), expectedDraftRev);
@@ -326,10 +327,10 @@ public class WorkRuleDraftService {
             ChangeSet changes = ChangeSet.empty()
                     .with("state", WorkRuleProposalState.PENDING.name(), nextState)
                     .with("decided_by", null, actor.value());
-                    history.append(ownerCtx, HistoryWriter.Entry.of(HistoryEntity.RULE_PROPOSAL, proposalId,
-                            HistoryOp.TRANSITION, changes)
-                            .withStates(WorkRuleProposalState.PENDING.name(), nextState)
-                            .withProject(Objects.requireNonNull(set.projectId(), "project_id")));
+            history.append(ownerCtx, HistoryWriter.Entry.of(HistoryEntity.RULE_PROPOSAL, proposalId,
+                    HistoryOp.TRANSITION, changes)
+                    .withStates(WorkRuleProposalState.PENDING.name(), nextState)
+                    .withProject(Objects.requireNonNull(set.projectId(), "project_id")));
         }
         return read.findSet(proposal.setCode()).orElseThrow().draftRev();
     }
@@ -362,15 +363,8 @@ public class WorkRuleDraftService {
                         proposal.proposedBy(), proposal.proposalId());
             }
             case CHANGE -> {
-                String targetRuleId = proposal.targetRuleId();
-                if (targetRuleId == null) {
-                    throw ValidationException.invalid("target_rule_id", ValidationReason.WORK_RULE_WRONG_SET, "null");
-                }
-                RuleVerRow latest = read.findLatestRuleVer(targetRuleId)
-                        .orElseThrow(() -> ValidationException.invalid("target_rule_id",
-                                ValidationReason.WORK_RULE_WRONG_SET, targetRuleId));
-                requireNoDraft(targetRuleId);
-                mut.insertDraft(targetRuleId, set.setCode(), WorkRuleDraftAction.CHANGE,
+                RuleVerRow latest = targetWithoutDraft(proposal);
+                mut.insertDraft(latest.ruleId(), set.setCode(), WorkRuleDraftAction.CHANGE,
                         Objects.requireNonNull(proposal.level(), "level"),
                         Objects.requireNonNull(proposal.role(), "role"),
                         Objects.requireNonNull(proposal.kindCode(), "kind_code"),
@@ -381,20 +375,25 @@ public class WorkRuleDraftService {
                         proposal.proposedBy(), proposal.proposalId());
             }
             case RETIRE -> {
-                String targetRuleId = proposal.targetRuleId();
-                if (targetRuleId == null) {
-                    throw ValidationException.invalid("target_rule_id", ValidationReason.WORK_RULE_WRONG_SET, "null");
-                }
-                RuleVerRow latest = read.findLatestRuleVer(targetRuleId)
-                        .orElseThrow(() -> ValidationException.invalid("target_rule_id",
-                                ValidationReason.WORK_RULE_WRONG_SET, targetRuleId));
-                requireNoDraft(targetRuleId);
-                mut.insertDraft(targetRuleId, set.setCode(), WorkRuleDraftAction.RETIRE, latest.level(),
+                RuleVerRow latest = targetWithoutDraft(proposal);
+                mut.insertDraft(latest.ruleId(), set.setCode(), WorkRuleDraftAction.RETIRE, latest.level(),
                         latest.role(), latest.kindCode(), latest.adrRef(), latest.sourceQuote(),
                         latest.overridesRuleId(), latest.sortOrder(), latest.title(), latest.body(), latest.phases(),
                         proposal.proposedBy(), proposal.proposalId());
             }
         }
+    }
+
+    /** The published rule that the proposal changes or retires; refused while that rule has a draft. */
+    private RuleVerRow targetWithoutDraft(ProposalRow proposal) {
+        String ruleId = proposal.targetRuleId();
+        if (ruleId == null) {
+            throw ValidationException.invalid("target_rule_id", ValidationReason.WORK_RULE_WRONG_SET, "null");
+        }
+        RuleVerRow latest = read.findLatestRuleVer(ruleId).orElseThrow(() -> ValidationException.invalid("target_rule_id",
+                ValidationReason.WORK_RULE_WRONG_SET, ruleId));
+        requireNoDraft(ruleId);
+        return latest;
     }
 
     private void requireNoDraft(String ruleId) {

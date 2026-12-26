@@ -343,7 +343,7 @@ class ResponsiveViewportMatrixScriptTest {
                     if (navFs < 14.9) {
                       problems.push("sidebar-font-small: fontSize=" + navFs);
                     }
-                    if (navH < 33.5) {
+                    if (navH < 35.5) {
                       problems.push("sidebar-item-short: height=" + Math.round(navH));
                     }
                   }
@@ -469,42 +469,27 @@ class ResponsiveViewportMatrixScriptTest {
                 return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
               };
               const canvasBg = theme === "dark" ? { r: 11, g: 15, b: 23, a: 1 } : { r: 255, g: 255, b: 255, a: 1 };
-              const effectiveBackgrounds = (el) => {
-                const chain = [];
-                for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
-                  const st = getComputedStyle(cur);
-                  const bg = parseColor(st.backgroundColor);
-                  const grad = st.backgroundImage && st.backgroundImage.includes("linear-gradient")
-                    ? [...st.backgroundImage.matchAll(/rgba?\\([^)]+\\)/gi)].map((m) => parseColor(m[0])).filter(Boolean)
-                    : [];
-                  if (grad.length > 0) {
-                    chain.push({ stops: grad });
-                  } else if (bg && bg.a > 0) {
-                    chain.push({ stops: [bg] });
-                    if (bg.a >= 0.999) {
-                      break;
-                    }
-                  }
-                }
-                let layers = [canvasBg];
-                for (let i = chain.length - 1; i >= 0; i--) {
-                  const next = [];
-                  for (const stop of chain[i].stops) {
-                    for (const base of layers) {
-                      next.push(composite(stop, base));
-                    }
-                  }
-                  layers = next.slice(0, 6);
-                }
-                return layers;
+              const fade = (color, op) => ({ ...color, a: color.a * op });
+              const opacityOf = (el) => parseFloat(getComputedStyle(el).opacity || "1");
+              // What is seen of ink in el and of the ground beside it, once for each color of a gradient under it. An element is
+              // drawn with all that is in it before its opacity fades it, so the ink and the ground come closer together.
+              const drawn = (el, ink) => {
+                const path = [];
+                for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) { path.unshift(getComputedStyle(cur)); }
+                const draw = (i, under) => {
+                  if (i === path.length) { return [{ ink: composite(ink, under), ground: under }]; }
+                  const base = composite(parseColor(path[i].backgroundColor) || fade(under, 0), under);
+                  const stops = path[i].backgroundImage.includes("linear-gradient")
+                    ? [...path[i].backgroundImage.matchAll(/rgba?\\([^)]+\\)/gi)].map((m) => parseColor(m[0])).filter(Boolean)
+                    : [fade(base, 0)];
+                  const op = parseFloat(path[i].opacity || "1");
+                  return stops.flatMap((stop) => draw(i + 1, composite(stop, base))).map((shown) =>
+                    ({ ink: composite(fade(shown.ink, op), under), ground: composite(fade(shown.ground, op), under) }));
+                };
+                return draw(0, canvasBg);
               };
-              const effectiveOpacity = (el) => {
-                let op = 1;
-                for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
-                  op *= parseFloat(getComputedStyle(cur).opacity || "1");
-                }
-                return op;
-              };
+              const worstOf = (el, ink) => drawn(el, ink).map((shown) => ({ ...shown, ratio: ratio(shown.ink, shown.ground) }))
+                .reduce((worst, shown) => shown.ratio < worst.ratio ? shown : worst);
               const describe = (el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")
                 + (typeof el.className === "string" && el.className.trim()
                   ? "." + el.className.trim().split(/\\s+/).slice(0, 3).join(".") : "");
@@ -531,23 +516,10 @@ class ResponsiveViewportMatrixScriptTest {
                 if (cs.display === "none" || cs.visibility === "hidden") continue;
                 const rect = el.getBoundingClientRect();
                 if (rect.width <= 0 || rect.height <= 0) continue;
-                const op = effectiveOpacity(el);
-                if (op <= 0.01) continue;
-                const fgRaw = parseColor(cs.color);
-                if (!fgRaw) continue;
-                const bgs = effectiveBackgrounds(el);
-                let worst = Infinity;
-                let worstFg = fgRaw;
-                let worstBg = canvasBg;
-                for (const bg of bgs) {
-                  const fg = composite({ r: fgRaw.r, g: fgRaw.g, b: fgRaw.b, a: fgRaw.a * op }, bg);
-                  const r = ratio(fg, bg);
-                  if (r < worst) {
-                    worst = r;
-                    worstFg = fg;
-                    worstBg = bg;
-                  }
-                }
+                if (!el.checkVisibility({ opacityProperty: true })) continue;
+                const color = parseColor(cs.color);
+                if (!color) continue;
+                const { ratio: worst, ink, ground } = worstOf(el, color);
                 const fs = parseFloat(cs.fontSize);
                 const fw = parseInt(cs.fontWeight, 10) || 400;
                 const min = (fs >= 24 || (fs >= 18.66 && fw >= 700)) ? 3.0 : 4.5;
@@ -557,7 +529,7 @@ class ResponsiveViewportMatrixScriptTest {
                     : "text";
                   pushProblem(theme + " " + kind + "-contrast: " + describe(el)
                     + " ratio=" + worst.toFixed(2) + " (< " + min.toFixed(1) + ")"
-                    + " fg=" + fmtRgb(worstFg) + " bg=" + fmtRgb(worstBg)
+                    + " fg=" + fmtRgb(ink) + " bg=" + fmtRgb(ground)
                     + " text=" + JSON.stringify(node.data.trim().slice(0, 24)));
                 }
               }
@@ -565,26 +537,13 @@ class ResponsiveViewportMatrixScriptTest {
                 if (track.closest("[hidden], dialog:not([open]), :disabled, [aria-disabled='true']")) continue;
                 const tr = track.getBoundingClientRect();
                 if (tr.width <= 0 || tr.height <= 0) continue;
-                const trackBg = parseColor(getComputedStyle(track).backgroundColor);
-                const parentBgs = effectiveBackgrounds(track.parentElement);
-                if (trackBg) {
-                  let trackVsBg = Infinity;
-                  for (const pbg of parentBgs) {
-                    trackVsBg = Math.min(trackVsBg, ratio(composite(trackBg, pbg), pbg));
-                  }
-                  if (trackVsBg < 2.99) {
-                    pushProblem(theme + " toggle-track-contrast: " + describe(track)
-                      + " ratio=" + trackVsBg.toFixed(2) + " (< 3.0)");
-                  }
-                  const thumb = track.querySelector(".toggle-thumb");
-                  const thumbBg = thumb ? parseColor(getComputedStyle(thumb).backgroundColor) : null;
-                  if (thumbBg) {
-                    const compTrack = composite(trackBg, parentBgs[0]);
-                    const thumbVsTrack = ratio(composite(thumbBg, compTrack), compTrack);
-                    if (thumbVsTrack < 2.99) {
-                      pushProblem(theme + " toggle-thumb-contrast: " + describe(thumb)
-                        + " ratio=" + thumbVsTrack.toFixed(2) + " (< 3.0)");
-                    }
+                for (const part of [track, track.querySelector(".toggle-thumb")]) {
+                  const color = part && parseColor(getComputedStyle(part).backgroundColor);
+                  if (!color) continue;
+                  const r = worstOf(part.parentElement, fade(color, opacityOf(part))).ratio;
+                  if (r < 2.99) {
+                    pushProblem(theme + (part === track ? " toggle-track-contrast: " : " toggle-thumb-contrast: ") + describe(part)
+                      + " ratio=" + r.toFixed(2) + " (< 3.0)");
                   }
                 }
               }
@@ -596,21 +555,14 @@ class ResponsiveViewportMatrixScriptTest {
                 const rect = field.getBoundingClientRect();
                 if (rect.width <= 0 || rect.height <= 0) continue;
                 const typed = parseColor(cs.color);
-                const shown = effectiveOpacity(field);
-                for (const bg of typed ? effectiveBackgrounds(field) : []) {
-                  const r = ratio(composite({ ...typed, a: typed.a * shown }, bg), bg);
-                  if (r < 4.49) {
-                    pushProblem(theme + " field-text-contrast: " + describe(field) + " ratio=" + r.toFixed(2) + " (< 4.5)");
-                  }
+                const typedRatio = typed ? worstOf(field, typed).ratio : Infinity;
+                if (typedRatio < 4.49) {
+                  pushProblem(theme + " field-text-contrast: " + describe(field) + " ratio=" + typedRatio.toFixed(2) + " (< 4.5)");
                 }
                 if (parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== "none") {
                   const border = parseColor(cs.borderTopColor);
                   if (border && border.a > 0) {
-                    const parentBgs = effectiveBackgrounds(field.parentElement);
-                    let minBorder = Infinity;
-                    for (const pbg of parentBgs) {
-                      minBorder = Math.min(minBorder, ratio(composite({ ...border, a: border.a * shown }, pbg), pbg));
-                    }
+                    const minBorder = worstOf(field.parentElement, fade(border, opacityOf(field))).ratio;
                     if (minBorder < 2.99) {
                       pushProblem(theme + " control-border-contrast: " + describe(field)
                         + " ratio=" + minBorder.toFixed(2) + " (< 3.0)");
@@ -921,24 +873,26 @@ class ResponsiveViewportMatrixScriptTest {
     @Test
     @DisplayName("the lists of a project with hundreds of records of mixed lengths and languages stay readable: full first pages "
             + "with a next page, no overflow and no text cut off, on a phone, a laptop, a wide screen and at a zoom of 200%, in "
-            + "English and in Korean")
+            + "English and in Korean; nothing hides the focus on the page of a milestone with as many rows")
     void listsOfAProjectOfRealisticSizeStayReadable() throws Exception {
         Seeded project = seedProjectOfRealisticSize();
         String base = "http://127.0.0.1:" + port;
         String query = "?project=" + project.project();
+        String milestone = "/milestones/workspace" + query + "&kind=test_case&milestoneId="
+                + encode(seeds.milestoneId(project, "2026.12"));
         List<Executable> lists = new ArrayList<>(sideBySide(() -> chrome.get().page(1440, 900), base,
                 Stream.of(PHONE, LAPTOP, new Viewport("1920x930", 1920, 930, false),
                         new Viewport("640x400 (200% zoom)", 640, 400, false)).<ThrowingConsumer<DevToolsBrowser>>map(
-                                viewport -> page -> auditFullLists(page, base, query, viewport)).toList()));
+                                viewport -> page -> auditFullLists(page, base, query, milestone, viewport)).toList()));
         lists.addAll(sideBySide(this::koreanPage, base,
                 Stream.of(PHONE, LAPTOP).<ThrowingConsumer<DevToolsBrowser>>map(viewport -> page -> {
-                    auditFullLists(page, base, query, viewport);
+                    auditFullLists(page, base, query, milestone, viewport);
                     assertThat(page.evaluate("document.documentElement.lang").asString()).as("the language").isEqualTo("ko");
                 }).toList()));
         assertAll("lists of a full project", lists);
     }
 
-    private static void auditFullLists(DevToolsBrowser browser, String base, String query, Viewport vp) {
+    private static void auditFullLists(DevToolsBrowser browser, String base, String query, String milestone, Viewport vp) {
         List<String> failures = new ArrayList<>();
         browser.setViewport(vp.width(), vp.height(), vp.mobile());
         for (String list : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/tests")) {
@@ -967,6 +921,10 @@ class ResponsiveViewportMatrixScriptTest {
             failures.add("/ @ " + vp.name() + ": " + problem.asString());
         }
         assertThat(failures).as("layout of the lists of a full project").isEmpty();
+        browser.open(base + milestone);
+        assertThat(browser.evaluate("document.querySelectorAll('.milestone-table tbody tr').length").asInt())
+                .as("rows of the milestone, enough to scroll").isGreaterThan(20);
+        verifyFocusStaysInSight(browser, "the page of a milestone @ " + vp.name());
         assertThat(browser.runtimeExceptions()).as("runtime exceptions").isEmpty();
         assertThat(browser.consoleErrors()).as("console errors").isEmpty();
     }
@@ -1604,7 +1562,7 @@ class ResponsiveViewportMatrixScriptTest {
     }
 
     private void verifyDesktop720pAndGrantPresets(DevToolsBrowser browser, String base, SeededData data) {
-        // 11a. Sidebar uses 15px/34px scrollable nav at 1280x720 and excludes /codes
+        // 11a. Sidebar uses 15px/36px scrollable nav at 1280x720 and excludes /codes
         browser.setViewport(1280, 720, false);
         browser.open(base + "/projects");
         JsonNode projectsCheck = browser.evaluate("""
@@ -1631,7 +1589,7 @@ class ResponsiveViewportMatrixScriptTest {
                 """);
         assertThat(projectsCheck.get("hasCodes").asBoolean()).as("sidebar excludes /codes").isFalse();
         assertThat(projectsCheck.get("navFontSize").asDouble()).as("sidebar font >= 15px").isGreaterThanOrEqualTo(14.9);
-        assertThat(projectsCheck.get("navHeight").asDouble()).as("sidebar item >= 34px").isGreaterThanOrEqualTo(33.5);
+        assertThat(projectsCheck.get("navHeight").asDouble()).as("sidebar item >= 36px").isGreaterThanOrEqualTo(35.5);
         assertThat(projectsCheck.get("sidebarOverflowY").asString()).as("sidebar scrollable").isEqualTo("auto");
         assertThat(projectsCheck.get("hasRulesBtn").asBoolean()).as("promoted Work rules button").isTrue();
         assertThat(projectsCheck.get("allSameRow").asBoolean()).as("project actions stay on one row").isTrue();
@@ -1875,8 +1833,8 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(at1200.path("sidebarVisible").asBoolean()).as("1200px fixed sidebar visible").isTrue();
         assertThat(at1200.path("sidebarWidth").asInt()).as("1200px fixed sidebar width").isEqualTo(248);
         assertThat(at1200.path("navGroupGap").asDouble()).as("sidebar nav group spacing").isGreaterThanOrEqualTo(14.0);
-        assertThat(at1200.path("groupLabelGap").asDouble()).as("sidebar group label bottom spacing").isGreaterThanOrEqualTo(4.0);
-        assertThat(at1200.path("navItemGap").asDouble()).as("sidebar sibling item spacing").isGreaterThanOrEqualTo(1.0);
+        assertThat(at1200.path("groupLabelGap").asDouble()).as("sidebar group label bottom spacing").isGreaterThanOrEqualTo(2.0);
+        assertThat(at1200.path("navItemGap").asDouble()).as("sidebar sibling item spacing").isGreaterThanOrEqualTo(2.0);
     }
 
     private void verifyRenderedContrastLightAndDark(DevToolsBrowser browser, String base, SeededData data) {
@@ -1903,6 +1861,13 @@ class ResponsiveViewportMatrixScriptTest {
                 endTransitions(browser);
                 assertThat(browser.evaluate(CONTRAST_SCRIPT.formatted(quoted("light")))).as("the sidebar is checked, too")
                         .anyMatch(problem -> problem.asString().contains("fg=rgb(60,60,60)"));
+            }
+            if ("/projects".equals(path)) {
+                browser.evaluate("[...document.querySelectorAll('.toggle-track')].find((el) => el.checkVisibility())"
+                        + ".style.opacity = '0.3'");
+                assertThat(browser.evaluate(CONTRAST_SCRIPT.formatted(quoted("light")))).as("a faded switch is checked as it is seen")
+                        .anyMatch(problem -> problem.asString().contains("toggle-track-contrast"))
+                        .anyMatch(problem -> problem.asString().contains("toggle-thumb-contrast"));
             }
             if (path.startsWith("/grants?")) {
                 assertThat(browser.evaluate("document.querySelectorAll('.tabulator-row[data-vg-selected]').length").asInt())
@@ -2130,19 +2095,20 @@ class ResponsiveViewportMatrixScriptTest {
         waitForPage(browser, () -> browser.evaluate(send.formatted(quoted("   "), quoted(typed))));
         JsonNode refused = browser.evaluate(shown);
         assertThat(refused.path("invalid").asString()).as("the refused field").isEqualTo("title");
-        assertRefusedEdit(refused, typed);
+        assertRefusedEdit(refused, typed, false);
 
         jdbc.sql("UPDATE test_case SET version = version + 1 WHERE id = :id").param("id", data.testCaseId()).update();
         waitForPage(browser, () -> browser.evaluate(send.formatted(quoted("Title typed before the conflict"), quoted(typed))));
         JsonNode conflict = browser.evaluate(shown);
         assertThat(conflict.path("title").asString()).as("the typed title").isEqualTo("Title typed before the conflict");
-        assertRefusedEdit(conflict, typed);
+        assertRefusedEdit(conflict, typed, true);
     }
 
-    private static void assertRefusedEdit(JsonNode shown, String purpose) {
+    /** {@code changed} says whether the stored case changed meanwhile: only then is there a later version to load. */
+    private static void assertRefusedEdit(JsonNode shown, String purpose, boolean changed) {
         assertThat(shown.path("open").asBoolean()).as("the dialog is open again (%s)", shown).isTrue();
         assertThat(shown.path("alert").asInt()).as("one alert tells the refusal").isEqualTo(1);
-        assertThat(shown.path("latest").asBoolean()).as("the alert offers the latest version").isTrue();
+        assertThat(shown.path("latest").asBoolean()).as("the alert offers the latest version").isEqualTo(changed);
         assertThat(shown.path("purpose").asString()).as("the typed purpose").isEqualTo(purpose);
         assertThat(shown.path("locked").asBoolean()).as("the form can be sent again").isFalse();
     }
@@ -2473,11 +2439,23 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(result.path("padBottom").asDouble()).as("scroll-padding-bottom clears bottom tab bar")
                 .isGreaterThanOrEqualTo(result.path("bottomH").asDouble());
 
+        verifyFocusStaysInSight(browser, "/issues/" + issueId);
+    }
+
+    /** Moves the focus over every control of the open page, down and up again as Tab and Shift+Tab do; no fixed bar hides one. */
+    private static void verifyFocusStaysInSight(DevToolsBrowser browser, String label) {
         JsonNode walked = browser.evaluate("""
                 (() => {
                   const covered = [];
                   let focused = 0;
-                  for (const el of document.querySelectorAll("#main :is(a[href], button, input, select, textarea, summary)")) {
+                  // the fixed or sticky part of the page that el belongs to
+                  const barOf = (el) => {
+                    let bar = el;
+                    while (bar && !["fixed", "sticky"].includes(getComputedStyle(bar).position)) { bar = bar.parentElement; }
+                    return bar;
+                  };
+                  const controls = [...document.querySelectorAll("#main :is(a[href], button, input, select, textarea, summary)")];
+                  for (const el of [...controls, ...controls.toReversed()]) {
                     if (el.disabled || el.type === "hidden" || !el.checkVisibility({ visibilityProperty: true })) continue;
                     el.focus();
                     if (document.activeElement !== el) continue;
@@ -2486,12 +2464,15 @@ class ResponsiveViewportMatrixScriptTest {
                     const nav = document.getElementById("bottom-nav");
                     const bottom = nav.checkVisibility() ? nav.getBoundingClientRect().top : window.innerHeight;
                     const box = el.getBoundingClientRect();
-                    if (box.bottom <= top || box.top >= bottom) { covered.push(el.outerHTML.slice(0, 120)); }
+                    const bar = barOf(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+                    if (box.bottom <= top || box.top >= bottom || bar && !bar.contains(el)) {
+                      covered.push(el.outerHTML.slice(0, 120));
+                    }
                   }
                   return { focused, covered };
                 })()""");
-        assertThat(walked.path("focused").asInt()).as("the controls of the page that took the focus").isPositive();
-        assertThat(walked.path("covered")).as("focused controls that a fixed bar hides").isEmpty();
+        assertThat(walked.path("focused").asInt()).as("%s: the controls of the page that took the focus", label).isPositive();
+        assertThat(walked.path("covered")).as("%s: focused controls that a fixed bar hides", label).isEmpty();
     }
 
     private void verifyDarkThemeFirstPaint(DevToolsBrowser browser, String base, String project) {
@@ -2682,7 +2663,7 @@ class ResponsiveViewportMatrixScriptTest {
                 "https://oidc.ci.example.test", "veridger:test-server", "org/app:ref:refs/heads/main",
                 List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1),
                         new OidcClaimRule("environment", OidcClaimMatch.GLOB, "prod-*", 0)),
-                true, false, "ref_name", "commit_sha", OidcTrustState.ACTIVE), TestOwners.OWNER);
+                true, false, "ref_name", "commit_sha", OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
 
         // Seed OAuth client, live token family, Ed25519 signing key, and rotation request (populates all /oauth tabs)
         DcrOutcome registered = oauthAdmin.registerDynamicClient(new DcrRequest("Viewport Test Client",
@@ -2735,7 +2716,7 @@ class ResponsiveViewportMatrixScriptTest {
                 project.project(), projectSet.setCode(), "ADD", null, "Decided matrix proposal",
                 "Proposal body text for decided proposals table.", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                 null, null, null, "Seeding decided proposal row"));
-        workRuleDrafts.decideProposalAsOwner(prop.proposalId(), false, "Rejected to populate decided table", 0L,
+        workRuleDrafts.decideProposalAsOwner(projectSet.setCode(), prop.proposalId(), false, "Rejected to populate decided table", 0L,
                 seeds.shownDraftRev(projectSet.setCode()), TestOwners.OWNER);
         String sharedRuleSetCode = "SHVP" + project.code().replaceAll("[^A-Z0-9]", "");
         workRuleSets.addSharedSet(sharedRuleSetCode, "Shared Viewport Standards", TestOwners.OWNER);

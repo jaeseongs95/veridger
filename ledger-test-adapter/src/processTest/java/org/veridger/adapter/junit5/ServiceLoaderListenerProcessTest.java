@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.AccessLevel;
@@ -34,6 +35,7 @@ import org.junit.platform.engine.support.descriptor.EngineDescriptor;
 import org.junit.platform.launcher.core.LauncherConfig;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * The listener as a build runs it: a JVM of its own whose JUnit Platform launcher finds the listener through
@@ -155,13 +157,17 @@ class ServiceLoaderListenerProcessTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1614")
     @Test
-    @DisplayName("a run without a fault writes the manifest and the results in place of the files of an earlier run")
+    @DisplayName("a run without a fault writes the manifest and the results in place of the files of an earlier run, with a setting "
+            + "of the environment where no property gives it")
     void aCleanRunWritesBothFiles() throws Exception {
         Outputs outputs = staleOutputs();
 
-        launch(PassingTestCase.class, outputs.root(), outputs.manifest().toString(), outputs.results());
+        launch(PassingTestCase.class, 1, outputs.root(), outputs.manifest().toString(), outputs.results(),
+                Map.of(VeridgerTestExecutionListener.ENV_VARIANT, "windows", VeridgerTestExecutionListener.ENV_SUITE, "of-the-environment"),
+                "-D" + VeridgerTestExecutionListener.PROP_SUITE + "=of-the-property");
 
         assertThat(Files.readString(outputs.manifest(), StandardCharsets.UTF_8)).doesNotContain("STALE-OLD")
+                .contains("\"suite\":\"of-the-property\",\"variant\":\"windows\"")
                 .contains(PassingTestCase.class.getName() + ".passes()");
         assertThat(Files.readString(outputs.results(), StandardCharsets.UTF_8))
                 .contains("\"case_id\":\"SHOP-TC-CLI-0301\",\"outcome\":\"PASS\"");
@@ -173,7 +179,7 @@ class ServiceLoaderListenerProcessTest {
     void aRetryWithANewLauncherIsFlaky() throws Exception {
         Outputs outputs = staleOutputs();
 
-        launch(PassesOnRetryTestCase.class, 2, outputs.root(), outputs.manifest().toString(), outputs.results());
+        launch(PassesOnRetryTestCase.class, 2, outputs.root(), outputs.manifest().toString(), outputs.results(), Map.of());
 
         assertThat(Files.readAllLines(outputs.results(), StandardCharsets.UTF_8)).hasSize(2).last().asString()
                 .contains("SHOP-TC-CLI-0302", "\"outcome\":\"PASS\"", "\"flaky\":true", "\"attempts\":2");
@@ -211,7 +217,7 @@ class ServiceLoaderListenerProcessTest {
     void aBadSuiteLeavesNoFile() throws Exception {
         Outputs outputs = staleOutputs();
 
-        String log = launch(PassingTestCase.class, 1, outputs.root(), outputs.manifest().toString(), outputs.results(),
+        String log = launch(PassingTestCase.class, 1, outputs.root(), outputs.manifest().toString(), outputs.results(), Map.of(),
                 "-D" + VeridgerTestExecutionListener.PROP_SUITE + "=back/end");
 
         assertThat(outputs.manifest()).doesNotExist();
@@ -257,12 +263,12 @@ class ServiceLoaderListenerProcessTest {
     }
 
     private String launch(Class<?> fixture, Path root, String manifest, Path results) throws IOException, InterruptedException {
-        return launch(fixture, 1, root, manifest, results);
+        return launch(fixture, 1, root, manifest, results, Map.of());
     }
 
     /** Runs the fixture in a JVM of its own and answers what the JVM wrote to its two output streams. */
-    private String launch(Class<?> fixture, int runs, Path root, String manifest, Path results, String... options)
-            throws IOException, InterruptedException {
+    private String launch(Class<?> fixture, int runs, Path root, String manifest, Path results, Map<String, String> environment,
+            String... options) throws IOException, InterruptedException {
         String classPath = System.getProperty("veridger.adapter.jar") + File.pathSeparator + System.getProperty("java.class.path");
         List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-cp", classPath,
@@ -274,8 +280,10 @@ class ServiceLoaderListenerProcessTest {
         command.addAll(List.of(options));
         command.addAll(List.of(Launch.class.getName(), fixture.getName(), Integer.toString(runs)));
         Path log = tmp.resolve("child.log");
-        Process child = new ProcessBuilder(command).directory(tmp.toFile()).redirectErrorStream(true)
-                .redirectOutput(log.toFile()).start();
+        ProcessBuilder builder = new ProcessBuilder(command).directory(tmp.toFile()).redirectErrorStream(true)
+                .redirectOutput(log.toFile());
+        ChildEnvironment.putAll(builder.environment(), environment);
+        Process child = builder.start();
         if (!child.waitFor(RUN_MINUTES, TimeUnit.MINUTES)) {
             child.destroyForcibly().waitFor();
             throw new AssertionError("the child JVM did not end in " + RUN_MINUTES + " minutes:\n"

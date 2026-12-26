@@ -4,7 +4,6 @@ package org.veridger.hookclient;
 
 import java.io.IOException;
 import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.util.ArrayList;
@@ -103,7 +102,7 @@ public final class CommandClient {
             endProgramOf(shared.ofCommands(), err);
             return exit;
         } catch (ResidentException | IOException | IllegalArgumentException failure) {
-            report(err, "ledger: the command could not be carried out: " + failure.getMessage());
+            err.println("ledger: the command could not be carried out: " + failure.getMessage());
             return EXIT_FAILED;
         }
     }
@@ -150,13 +149,7 @@ public final class CommandClient {
                 client.stop(left.orElseThrow());
             }
         } catch (ResidentException | IOException failure) {
-            report(err, "ledger: the program that ran the commands before this one did not end: " + failure.getMessage());
+            err.println("ledger: the program that ran the commands before this one did not end: " + failure.getMessage());
         }
-    }
-
-    private static void report(PrintStream err, String message) {
-        byte[] bytes = (message + "\n").getBytes(StandardCharsets.UTF_8);
-        err.write(bytes, 0, bytes.length);
-        err.flush();
     }
 }

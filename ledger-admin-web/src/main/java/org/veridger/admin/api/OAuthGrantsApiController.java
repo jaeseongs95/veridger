@@ -75,7 +75,6 @@ public class OAuthGrantsApiController {
     /** As on the console, ending every connection at once spends a re-authentication of the owner. */
     @PostMapping("/api/oauth-grants/revoke-all")
     RevokedGrants revokeAll(@RequestBody RevokeAll request, OwnerIdentity actor, StepUpState stepUp) {
-        stepUp.requireAndConsume();
-        return new RevokedGrants(oauth.revokeAllFamilies(request.reason(), actor));
+        return new RevokedGrants(oauth.revokeAllFamilies(request.reason(), actor, stepUp::requireAndConsume));
     }
 }

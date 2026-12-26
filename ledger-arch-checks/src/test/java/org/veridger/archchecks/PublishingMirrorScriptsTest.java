@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.archchecks;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+
+/**
+ * The scripts through which a published build takes its packages from the mirror, run in the shell of this host with values that no
+ * server knows. What the init script of Gradle does in a build is the subject of PackageMirrorTest of build-logic.
+ */
+@VeridgerKind("UNIT")
+class PublishingMirrorScriptsTest {
+
+    private static final String GRADLE = "configure-nexus-gradle-mirror.sh";
+    private static final String HIDE = "hide-nexus-mirror.sh";
+
+    @TempDir
+    private Path work;
+
+    /** The secrets of a published build. */
+    private static Map<String, String> secrets() {
+        return new HashMap<>(Map.of("NEXUS_MIRROR_URL", "https://mirror.example.test:8443/base/", "NEXUS_MIRROR_USER", "ci-build",
+                "NEXUS_MIRROR_PASSWORD", "word", "NEXUS_MIRROR_REQUIRED", "true", "GRADLE_USER_HOME", "gradle-home"));
+    }
+
+    private WorkflowScript.Ran run(String script, Map<String, String> environment) throws IOException, InterruptedException {
+        return WorkflowScript.run(work, script, environment);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8009")
+    @ParameterizedTest
+    @ValueSource(strings = {"NEXUS_MIRROR_URL", "NEXUS_MIRROR_USER", "NEXUS_MIRROR_PASSWORD"})
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("without one of the secrets a build that must use the mirror stops and names the secrets, and any other build keeps the public repositories")
+    void aMissingSecretStopsAPublishedBuild(String missing) throws IOException, InterruptedException {
+        Map<String, String> environment = secrets();
+        environment.put(missing, "");
+
+        WorkflowScript.Ran published = run(GRADLE, environment);
+        assertThat(published.exit()).isEqualTo(1);
+        assertThat(published.output()).hasSize(1).allMatch(line -> line.contains("from the package mirror alone") && line.contains(missing));
+
+        environment.put("NEXUS_MIRROR_REQUIRED", "false");
+        assertThat(run(GRADLE, environment).exit()).isZero();
+        assertThat(work.resolve("gradle-home")).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8011")
+    @ParameterizedTest
+    @ValueSource(strings = {" https://mirror.example.test:8443/base/ ", "https://mirror.example.test:8443"})
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("the runner is told to hide the host of the mirror with and without its port, and nothing when there is no mirror")
+    void theHostIsHidden(String url) throws IOException, InterruptedException {
+        WorkflowScript.Ran ran = run(HIDE, Map.of("NEXUS_MIRROR_URL", url));
+
+        assertThat(ran.exit()).isZero();
+        assertThat(ran.output()).startsWith("::add-mask::mirror.example.test:8443", "::add-mask::mirror.example.test")
+                .allMatch(line -> line.startsWith("::add-mask::"));
+        assertThat(run(HIDE, Map.of("NEXUS_MIRROR_URL", ""))).isEqualTo(new WorkflowScript.Ran(0, List.of()));
+    }
+}

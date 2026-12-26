@@ -33,7 +33,7 @@ import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * The tabs of the "Tests" area: project-owned test cases ({@code /tests}, {@code /tests/{id}},
- * {@code /tests/new}), their tags (a dialog of the list), and test runs ({@code /tests/runs}, {@code /tests/runs/{id}}).
+ * {@code /tests/new}), their tags (a dialog of the list), and one test run ({@code /tests/runs/{id}}).
  */
 @Controller
 @RequiredArgsConstructor

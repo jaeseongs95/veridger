@@ -173,13 +173,11 @@ class AttachmentStoreBranchTest {
         long finishedSize = mockedStore.finish(written.key(), fixture.keyId(), bodySize, 1L, chunk.length, chunkSha);
         assertThat(finishedSize).isEqualTo(fullSize);
 
-        // Concurrent unrecorded tail inside lock (not end mark) -> ARTIFACT_INCOMPLETE
+        // A chunk that another request appended and has not recorded yet, seen inside the lock -> ARTIFACT_INCOMPLETE
         StorageKey tailKey = fixture.storageKeys().next();
         long s1 = store.append(tailKey, fixture.keyId(), 0L, 0L, chunk, chunkSha);
         Path tailFile = fixture.fileOf(tailKey);
-        try (FileChannel ch = FileChannel.open(tailFile, StandardOpenOption.WRITE)) {
-            assertThat(ch.write(ByteBuffer.allocate(10), s1)).isEqualTo(10);
-        }
+        assertThat(store.append(tailKey, fixture.keyId(), s1, 1L, chunk, chunkSha)).isGreaterThan(s1);
         FileChannel exactProbe = mock(FileChannel.class);
         when(exactProbe.size()).thenReturn(s1);
         when(mockFiles.openRead(tailFile)).thenReturn(exactProbe);

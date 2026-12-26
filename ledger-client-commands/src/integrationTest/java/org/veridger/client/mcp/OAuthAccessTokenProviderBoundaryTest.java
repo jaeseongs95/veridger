@@ -27,6 +27,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -84,7 +85,7 @@ class OAuthAccessTokenProviderBoundaryTest {
             OAuthTokenCache cache = mockCache(locked);
 
             OAuthLogin provider = new OAuthLogin(new OAuthConfiguration().oauthAccessTokenProvider(JsonMapper.builder().build(), cache,
-                    signIns.callbacks(), Clock.systemUTC(), HttpConnections.ofThisProcess()),
+                    signIns.callbacks(), Clock.systemUTC(), new SecureRandom(), HttpConnections.ofThisProcess()),
                     Calls.writing(new RecordingOutput(), messages()));
 
             assertThat(provider.login(server.endpoint("/mcp"))).isEqualTo("cached-token");
@@ -393,7 +394,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     /** A provider that gives every request two seconds. */
     private OAuthLogin impatientProvider(String name) throws IOException {
         return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), plainCache(name), signIns.callbacks(),
-                OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC(), Duration.ofSeconds(2),
+                OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC(), new SecureRandom(), Duration.ofSeconds(2),
                 HttpConnections.ofThisProcess()), Calls.writing(new RecordingOutput(), messages()));
     }
 
@@ -558,7 +559,8 @@ class OAuthAccessTokenProviderBoundaryTest {
     private OAuthLogin provider(OAuthTokenCache cache, RecordingOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
         return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock,
-                OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.ofThisProcess()), Calls.writing(output, messages()));
+                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.ofThisProcess()),
+                Calls.writing(output, messages()));
     }
 
     private OAuthTokenCache mockCache(OAuthTokenCache.Locked locked) throws IOException {

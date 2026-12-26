@@ -6,8 +6,8 @@ import java.io.InputStream;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Consumer;
 import javax.xml.XMLConstants;
 import javax.xml.stream.XMLInputFactory;
@@ -18,6 +18,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.value.TestCaseId;
 
@@ -33,8 +34,8 @@ import org.veridger.domain.value.TestCaseId;
  * <p>The name of a test is {@code classname.name}, or {@code name} alone when the class name is empty or the name already
  * starts with it (jest-junit writes the suite title in both). The numbers of the cases it checks stand in its property
  * {@value #CASE_ID_PROPERTY}, separated by commas. A retry is read from the case itself: the Surefire elements
- * {@code flakyFailure}, {@code flakyError}, {@code rerunFailure} and {@code rerunError} and the element {@code rerun} count
- * failed attempts before the final one.
+ * {@code flakyFailure}, {@code flakyError}, {@code rerunFailure} and {@code rerunError} and the element {@code rerun} each stand for
+ * one more attempt that failed.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class JUnitXmlReader {
@@ -42,12 +43,24 @@ public final class JUnitXmlReader {
     /** The property of a {@code testcase} that holds the numbers of the cases it checks. */
     public static final String CASE_ID_PROPERTY = "veridger.case_id";
 
-    /** One element {@code testcase} as read: the result of a test and the numbers of the cases it checks, none without one. */
-    public record XmlCase(String name, List<String> caseIds, TestOutcome outcome, int failedAttempts,
+    /** One attempt of a test that failed, and what it said. */
+    public record FailedAttempt(TestOutcome outcome, @Nullable String message) {
+    }
+
+    /**
+     * One element {@code testcase} as read: the result of a test and the numbers of the cases it checks, none without one.
+     *
+     * @param outcome        what the test itself came to, apart from the attempts below
+     * @param failedAttempts the other attempts that the element tells of: those before a pass or a skip, or those that ran again
+     *                       after a failure
+     * @param message        what the test said with this outcome
+     */
+    public record XmlCase(String name, List<String> caseIds, TestOutcome outcome, List<FailedAttempt> failedAttempts,
             @Nullable Long durationMs, @Nullable String message, long line) {
 
         public XmlCase {
             caseIds = List.copyOf(caseIds);
+            failedAttempts = List.copyOf(failedAttempts);
         }
     }
 
@@ -55,8 +68,13 @@ public final class JUnitXmlReader {
     private static final String PROPERTIES = "properties";
     private static final String PROPERTY = "property";
 
-    /** The elements of a case that stand for an attempt that failed before the final one. */
-    private static final Set<String> RETRIES = Set.of("flakyFailure", "flakyError", "rerunFailure", "rerunError", "rerun");
+    /** The elements of a case that tell its own outcome; a case without one passed. */
+    private static final Map<String, TestOutcome> OUTCOMES = Map.of("failure", TestOutcome.FAIL, "error", TestOutcome.ERROR,
+            "skipped", TestOutcome.SKIP);
+
+    /** The elements of a case that stand for one more attempt that failed; {@code rerun} does not say how. */
+    private static final Map<String, TestOutcome> RETRIES = Map.of("flakyFailure", TestOutcome.FAIL, "flakyError", TestOutcome.ERROR,
+            "rerunFailure", TestOutcome.FAIL, "rerunError", TestOutcome.ERROR, "rerun", TestOutcome.FAIL);
 
     /** Reads every case of {@code content} into {@code sink}, in the order of the file; returns how many there were. */
     public static int read(InputStream content, Consumer<XmlCase> sink) {
@@ -206,11 +224,11 @@ public final class JUnitXmlReader {
         private final List<String> caseIds = new ArrayList<>();
         private boolean inProperties;
         private TestOutcome outcome = TestOutcome.PASS;
-        private int failedAttempts;
         private @Nullable String message;
-        private @Nullable String retryMessage;
+        private final List<FailedAttempt> failedAttempts = new ArrayList<>();
         private int textDepth = -1;
-        private boolean textForFinal;
+        /** The element whose text is read, because it has no message. */
+        private String textOf = "";
         private @Nullable StringBuilder text;
 
         /** Reads the numbers of one property; a text that is no number and a number given twice are refused. */
@@ -226,31 +244,16 @@ public final class JUnitXmlReader {
         }
 
         void child(String element, @Nullable String messageAttribute, int at) {
-            boolean last = !RETRIES.contains(element);
-            if (!last) {
-                failedAttempts++;
-            } else if ("failure".equals(element)) {
-                outcome(TestOutcome.FAIL);
-            } else if ("error".equals(element)) {
-                outcome(TestOutcome.ERROR);
-            } else if ("skipped".equals(element)) {
-                outcome(TestOutcome.SKIP);
-            } else {
+            if (!OUTCOMES.containsKey(element) && !RETRIES.containsKey(element)) {
                 return;
             }
             String said = firstLine(messageAttribute);
             if (said != null) {
-                remember(last, said);
+                remember(element, said);
             } else {
                 textDepth = at;
-                textForFinal = last;
+                textOf = element;
                 text = new StringBuilder();
-            }
-        }
-
-        private void outcome(TestOutcome found) {
-            if (outcome == TestOutcome.PASS || rank(found) > rank(outcome)) {
-                outcome = found;
             }
         }
 
@@ -263,19 +266,27 @@ public final class JUnitXmlReader {
         }
 
         void closeText() {
-            String said = firstLine(Objects.requireNonNull(text).toString());
-            if (said != null) {
-                remember(textForFinal, said);
-            }
+            remember(textOf, firstLine(Objects.requireNonNull(text).toString()));
             textDepth = -1;
             text = null;
         }
 
-        private void remember(boolean last, String said) {
-            if (last && message == null) {
-                message = said;
-            } else if (!last && retryMessage == null) {
-                retryMessage = said;
+        /** Keeps what an element tells; of several outcomes of the case the gravest one counts, with a message of its own. */
+        private void remember(String element, @Nullable String said) {
+            String kept = ResultMessage.of(said);
+            TestOutcome retried = RETRIES.get(element);
+            if (retried != null) {
+                if (failedAttempts.size() < TestCaseResult.MAX_ATTEMPTS) {
+                    failedAttempts.add(new FailedAttempt(retried, kept));
+                }
+                return;
+            }
+            TestOutcome found = Objects.requireNonNull(OUTCOMES.get(element));
+            if (rank(found) > rank(outcome)) {
+                outcome = found;
+                message = kept;
+            } else if (found == outcome && message == null) {
+                message = kept;
             }
         }
 
@@ -287,8 +298,7 @@ public final class JUnitXmlReader {
             String owner = classname == null ? "" : classname.strip();
             String fullName = owner.isEmpty() || testName.startsWith(owner + " ") || Objects.equals(testName, owner)
                     ? testName : owner + "." + testName;
-            return new XmlCase(TestNames.clean(fullName), caseIds, outcome, Math.min(failedAttempts, 99), millis(time),
-                    ResultMessage.of(message != null ? message : retryMessage), line);
+            return new XmlCase(TestNames.clean(fullName), caseIds, outcome, failedAttempts, millis(time), message, line);
         }
     }
 

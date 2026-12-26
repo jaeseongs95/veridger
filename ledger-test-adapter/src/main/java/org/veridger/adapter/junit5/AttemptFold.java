@@ -7,7 +7,9 @@ import org.veridger.adapter.junit5.RunResult.Outcome;
 
 /**
  * Collects the attempts of one run: the same test with the same values, tried again. A pass at the end after a failure is a flaky
- * pass; a failure that no later pass follows makes the gravest attempt count, also when an earlier one passed.
+ * pass; a failure that no later pass follows makes the gravest attempt count, also when an earlier one passed. The message is one of
+ * an attempt with the outcome that counts, so an error never carries the reason of a skip. The reader of JUnit XML on the server
+ * folds by the same rule, and the shared contract vectors hold both to it.
  */
 final class AttemptFold {
 
@@ -42,7 +44,7 @@ final class AttemptFold {
         if (worst == null || outcome.compareTo(worst) > 0) {
             worst = outcome;
             worstMessage = message;
-        } else if (worstMessage == null) {
+        } else if (outcome == worst && worstMessage == null) {
             worstMessage = message;
         }
     }

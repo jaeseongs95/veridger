@@ -19,7 +19,8 @@ import org.veridger.system.InstalledProduct;
 import tools.jackson.databind.JsonNode;
 
 /**
- * One session of an agent in a project: its calls are signed by the hook as this session and no other.
+ * One session of an agent in a project: its calls are signed by the hook as this session and no other, or go over the connection
+ * that the session opened when it signed in with OAuth.
  *
  * @param uploaded the files that it gives as evidence, by their text: each is uploaded once, for the first record that needs it
  */
@@ -181,15 +182,16 @@ public record Session(InstalledProduct product, String vendor, String id, String
 
     /**
      * A file of this session, uploaded to its end: the id to give as evidence. The id of the upload, which only this session was told,
-     * is what lets its bytes in, so they are sent without a signature.
+     * is what lets its bytes in, so a session whose calls the hook signs sends them without a signature.
      */
     String evidence(String text) {
-        return uploaded.computeIfAbsent(text, file -> upload(file, (tool, input) -> new Answer(tool, product.send(tool, input))));
+        return uploaded.computeIfAbsent(text, file -> upload(file, InstalledProduct.OAUTH.equals(vendor) ? this::ask
+                : (tool, input) -> new Answer(tool, product.send(tool, input))));
     }
 
-    /** Like {@link #evidence}, with the bytes signed by the hook too, as a host sends them. */
+    /** The file of {@link #evidence()}, with the bytes signed by the hook too, as a host sends them. */
     String signedEvidence() {
-        return upload("The total of the cart is 90", this::ask);
+        return uploaded.computeIfAbsent("The total of the cart is 90", file -> upload(file, this::ask));
     }
 
     private String upload(String text, BiFunction<String, Map<String, ?>, Answer> transfer) {

@@ -249,7 +249,7 @@ class HostKeyCommandTest {
         assertThat(run.stdout()).isEmpty();
         assertThat(run.err())
                 .isEqualTo("usage: java -jar ledger-client-hook.jar <claude|codex|antigravity> | host-key <server>"
-                        + " | connect <server-url> [--port=<port>]\n");
+                        + " | connect <server-url> | mcp\n");
         assertThat(fixture.keyDirectory()).doesNotExist();
     }
 

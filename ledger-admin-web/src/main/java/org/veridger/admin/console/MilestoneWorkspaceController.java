@@ -99,7 +99,7 @@ public class MilestoneWorkspaceController {
     }
 
     @PostMapping("/status")
-    String status(@ModelAttribute Shown shown, @RequestParam(required = false) @Nullable Long version,
+    String status(@ModelAttribute Shown shown, @RequestParam(required = false) Long version,
             @RequestParam String status, @RequestParam(defaultValue = "false") boolean force, OwnerIdentity owner,
             HttpServletRequest request, RedirectAttributes redirect) {
         boolean changed = screens.changeStatus(shown.request(), version, status, force, owner, failure(request, shown));

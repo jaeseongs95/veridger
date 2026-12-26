@@ -63,10 +63,10 @@ final class MarkdownText extends AbstractVisitor {
     }
 
     /**
-     * What a reader sees of {@code text}, on one line. The parser has decoded the entities by now, so a character that no field
-     * of the ledger may hold can be in it; it is dropped, as it shows nothing.
+     * What a reader sees of {@code text}, on one line. A character that no field of the ledger may hold is dropped, as it shows
+     * nothing: the parser decodes the entities that spell one, and a text that was not entered here can hold one as it is.
      */
-    private static String seen(String text) {
+    static String seen(String text) {
         String shown = VisibleText.clipped(VisibleText.collapseInvisibleRuns(text), false, Integer.MAX_VALUE);
         return shown == null ? "" : VisibleText.collapseInvisibleRuns(shown);
     }

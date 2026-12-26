@@ -6,13 +6,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.application.write.TestGate;
 import org.veridger.application.write.TestMilestones;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.KeysetPage;
@@ -157,6 +157,7 @@ public class TestReadService {
     private final TestRunRepository runs;
     private final TestStandings standings;
     private final TestScopeRepository scopes;
+    private final TestGate testGate;
     private final EntityLookupRepository lookup;
     private final Cursors cursors;
 
@@ -292,17 +293,14 @@ public class TestReadService {
             return new View("scope", project, null, TestTally.EMPTY, null, null, null, null, null, List.of(),
                     false, null, row, null);
         }
-        Map<String, TestStanding> all = standings.of(project, milestoneId);
-        Set<String> members = scopes.members(key);
         Filter filter = Filter.of(project, milestoneId, "scope", key.id(), false);
         String after = cursors.decode(cursor, PageCursor.Kind.TESTS, filter).map(Cursors.Position::id).orElse("");
-        List<Map.Entry<String, TestStanding>> inScope = all.entrySet().stream().filter(e -> members.contains(e.getKey()))
-                .sorted(Map.Entry.comparingByKey()).toList();
-        List<Map.Entry<String, TestStanding>> rows = inScope.stream().filter(e -> e.getKey().compareTo(after) > 0)
-                .limit(limit + 1L).toList();
+        Map<String, TestStanding> inScope = testGate.standingsOf(key, project, milestoneId);
+        List<Map.Entry<String, TestStanding>> rows = inScope.entrySet().stream().filter(e -> e.getKey().compareTo(after) > 0)
+                .sorted(Map.Entry.comparingByKey()).limit(limit + 1L).toList();
         Page<GapRow> page = page(rows, limit, filter, gapRows(project, rows), Map.Entry::getKey);
         return new View("scope", project, milestoneId,
-                TestTally.of(inScope.stream().map(Map.Entry::getValue).toList()), null, null, null, null, null,
+                TestTally.of(inScope.values()), null, null, null, null, null,
                 page.items(), page.truncated(), page.nextCursor(), row, null);
     }
 

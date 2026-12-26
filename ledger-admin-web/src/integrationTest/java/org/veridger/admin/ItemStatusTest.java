@@ -199,7 +199,7 @@ class ItemStatusTest {
         String noReason = post(browser, "/issues/" + id, "/issues/" + id + "/status", "version", "2", "to", "VERIFIED")
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
         assertThat(noReason).contains("id=\"status-change\"").contains("alert-danger");
-        assertThat(noReason.split("role=\"alert\">", -1)).as("one alert tells the refused move").hasSize(2);
+        assertThat(noReason.split(" data-refusal>", -1)).as("one alert tells the refused move").hasSize(2);
         String stale = post(browser, "/issues/" + id, "/issues/" + id + "/status", "version", "1", "to", "VERIFIED",
                 "reason", REASON).andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(stale).contains("alert-danger").contains(REASON);

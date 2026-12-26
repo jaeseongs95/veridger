@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -221,6 +222,48 @@ class NdjsonReaderParityTest {
             assertThat(read(Files.readAllBytes(out))).as("what the server reads from the merged file").isEqualTo(read(sample.bytes()));
         } else {
             assertThat(merger).isInstanceOfAny(IllegalArgumentException.class, IllegalStateException.class);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7975")
+    @Test
+    @DisplayName("Both readers take a file in blocks: they never ask its stream for a single byte")
+    void bothReadersTakeAFileInBlocks() throws IOException {
+        byte[] file = (ManifestFiles.HEADER + IntStream.range(0, 2_000)
+                .mapToObj(i -> TEST + "\"name\":\"test %d\"}\n".formatted(i)).collect(Collectors.joining()))
+                .getBytes(StandardCharsets.UTF_8);
+
+        BlocksOnly server = new BlocksOnly(file);
+        assertThat(TestNdjsonReader.read(server, _ -> { })).isEqualTo(2_000);
+        BlocksOnly merger = new BlocksOnly(file);
+        StrictNdjson.Lines lines = new StrictNdjson.Lines(merger);
+        while (lines.next() != null) {
+            assertThat(lines.number()).isPositive();
+        }
+
+        assertThat(lines.number()).isEqualTo(2_001);
+        assertThat(List.of(server.reads, merger.reads)).as("reads of %d bytes", file.length)
+                .allSatisfy(reads -> assertThat(reads).isBetween(1, file.length / 1_024));
+    }
+
+    /** A file that counts how often it is read and refuses to give one byte alone. */
+    private static final class BlocksOnly extends ByteArrayInputStream {
+
+        private int reads;
+
+        BlocksOnly(byte[] file) {
+            super(file);
+        }
+
+        @Override
+        public int read() {
+            throw new AssertionError("read byte by byte");
+        }
+
+        @Override
+        public int read(byte[] target, int offset, int length) {
+            reads++;
+            return super.read(target, offset, length);
         }
     }
 

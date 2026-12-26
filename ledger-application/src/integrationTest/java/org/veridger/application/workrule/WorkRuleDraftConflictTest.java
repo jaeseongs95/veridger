@@ -230,7 +230,7 @@ class WorkRuleDraftConflictTest {
             String ruleId = publishedRule(s);
             String accepted = propose(s, ruleId, WorkRuleDraftAction.CHANGE, "Accepted first");
             String waiting = propose(s, ruleId, action, "Accepted second");
-            s.bean(WorkRuleDraftService.class).decideProposalAsOwner(accepted, true, Scenario.REASON, 0L,
+            s.bean(WorkRuleDraftService.class).decideProposalAsOwner(s.code(), accepted, true, Scenario.REASON, 0L,
                     s.shownDraftRev(s.code()), TestOwners.OWNER);
             return new Rivals(ruleId, waiting);
         }
@@ -264,13 +264,13 @@ class WorkRuleDraftConflictTest {
         Rivals rivals = Rivals.of(s, action);
         Stored before = Stored.of(s);
 
-        assertThatThrownBy(() -> drafts.decideProposalAsOwner(rivals.waiting(), true, Scenario.REASON, 0L,
+        assertThatThrownBy(() -> drafts.decideProposalAsOwner(s.code(), rivals.waiting(), true, Scenario.REASON, 0L,
                 s.shownDraftRev(s.code()), TestOwners.OWNER))
                 .satisfies(failedWith(ConflictCode.DRAFT_EXISTS, rivals.ruleId()));
 
         rivals.assertRefusedLeaving(s, before);
         s.discardDraft(s.code(), rivals.ruleId());
-        drafts.decideProposalAsOwner(rivals.waiting(), true, Scenario.REASON, 0L, s.shownDraftRev(s.code()), TestOwners.OWNER);
+        drafts.decideProposalAsOwner(s.code(), rivals.waiting(), true, Scenario.REASON, 0L, s.shownDraftRev(s.code()), TestOwners.OWNER);
         rivals.assertStaged(s);
     }
 
@@ -284,14 +284,14 @@ class WorkRuleDraftConflictTest {
         s.bean(WorkRulePublishService.class).publishAsOwner(s.code(), Scenario.REASON, shown, TestOwners.OWNER);
         Stored before = Stored.of(s);
 
-        Expect.fails(() -> drafts.decideProposalAsOwner(rivals.waiting(), true, Scenario.REASON, 0L, shown, TestOwners.OWNER),
+        Expect.fails(() -> drafts.decideProposalAsOwner(s.code(), rivals.waiting(), true, Scenario.REASON, 0L, shown, TestOwners.OWNER),
                 ConflictCode.VERSION_CONFLICT);
 
         assertThat(Stored.of(s)).isEqualTo(before);
         assertThat(before.drafts()).isEmpty();
         assertThat(before.proposals()).filteredOn(ProposalView::stale).extracting(ProposalView::proposalId)
                 .contains(rivals.waiting());
-        drafts.decideProposalAsOwner(rivals.waiting(), true, Scenario.REASON, 0L, before.draftRev(), TestOwners.OWNER);
+        drafts.decideProposalAsOwner(s.code(), rivals.waiting(), true, Scenario.REASON, 0L, before.draftRev(), TestOwners.OWNER);
         rivals.assertStaged(s);
     }
 
@@ -303,7 +303,7 @@ class WorkRuleDraftConflictTest {
         s.stageDraft(s.code(), draft(rivals.ruleId(), WorkRuleDraftAction.CHANGE, "Written by the owner"));
         Stored before = Stored.of(s);
 
-        assertThatThrownBy(() -> s.bean(WorkRuleDraftService.class).decideProposalAsOwner(rivals.waiting(), true,
+        assertThatThrownBy(() -> s.bean(WorkRuleDraftService.class).decideProposalAsOwner(s.code(), rivals.waiting(), true,
                 Scenario.REASON, 0L,
                 s.shownDraftRev(s.code()), TestOwners.OWNER)).satisfies(failedWith(ConflictCode.DRAFT_EXISTS, rivals.ruleId()));
 

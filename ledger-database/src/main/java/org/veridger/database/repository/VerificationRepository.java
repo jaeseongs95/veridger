@@ -35,6 +35,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.validation.annotation.Validated;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.validation.HasVisibleText;
 import org.veridger.domain.validation.Inconsistencies;
 import org.veridger.domain.validation.SelfConsistent;
 
@@ -66,7 +67,10 @@ public class VerificationRepository {
     }
 
     /** One check item of a record, numbered from 1 in the order it was given, with optional work rule reference. */
-    public record Item(@Positive int no, String what, @Nullable String how, @Nullable String expected, @Nullable String actual,
+    public record Item(@Positive int no, @HasVisibleText(multiLine = true) String what,
+            @HasVisibleText(multiLine = true, optional = true) @Nullable String how,
+            @HasVisibleText(multiLine = true, optional = true) @Nullable String expected,
+            @HasVisibleText(multiLine = true, optional = true) @Nullable String actual,
             CheckOutcome outcome, @Nullable String ruleId, @Positive @Nullable Long ruleVerNo) implements SelfConsistent {
 
         @Override

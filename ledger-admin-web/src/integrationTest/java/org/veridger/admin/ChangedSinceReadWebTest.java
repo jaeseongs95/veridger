@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.LinkedMultiValueMap;
@@ -37,6 +40,7 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.DefaultCommand;
+import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.application.admin.Shown;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -105,7 +109,7 @@ class ChangedSinceReadWebTest {
 
     private void changeSettings(@Nullable Integer dcrMaxClients) {
         settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, dcrMaxClients, null, List.of()),
-                OAuthSettingService.shown(settings.readStored()), CEILING, TestOwners.OWNER);
+                OAuthSettingService.shown(settings.readStored()), CEILING, TestOwners.OWNER, () -> { });
     }
 
     private void changeTokenPolicy(String access) {
@@ -301,6 +305,54 @@ class ChangedSinceReadWebTest {
         owner.perform(owner.form("/codes", with(with(edit, "state", "INACTIVE"), "version", versionOnThePage(owner, name)), csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(storedCodes.find(CodeGroup.ISSUE_CATEGORY, CodeValue.of(name)).orElseThrow().nameEn()).isEqualTo("Mine");
+    }
+
+    /** The values that the form {@code action} in the row of the project sends, without the token of the session. */
+    private static Map<String, String> rowForm(String html, String action, String project) {
+        String within = "(?:(?!</form>).)*?";
+        Matcher form = Pattern.compile("<form[^>]* action=\"" + action + "\"" + within + "name=\"id\" value=\"" + project + "\""
+                + within + "</form>", Pattern.DOTALL).matcher(html);
+        assertThat(form.find()).as("the form " + action + " of " + project).isTrue();
+        Map<String, String> values = new LinkedHashMap<>();
+        Pattern.compile("name=\"([^\"]*)\" value=\"([^\"]*)\"").matcher(form.group()).results()
+                .filter(input -> !"_csrf".equals(input.group(1))).forEach(input -> values.put(input.group(1), input.group(2)));
+        return values;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10264")
+    @ParameterizedTest
+    @ValueSource(strings = {"/projects/verification", "/projects/active", "/projects/default"})
+    @DisplayName("A switch in the row of a project is refused once the project was changed after the page was read; the page of the "
+            + "refusal keeps the version it sent, so sending it again is refused too; without the version the form is incomplete; "
+            + "from the page read anew it is saved and raises the version")
+    void aSwitchOfARowIsRefusedOnceTheProjectChanged(String action) throws Exception {
+        String project = seeds.project().project();
+        Browser owner = Browser.signedIn(mvc);
+        String csrf = owner.csrfOf("/projects");
+        Map<String, String> sent = rowForm(html(owner, "/projects"), action, project);
+        projects.rename(new RenameCommand(project, "Theirs", Long.valueOf(versionOf(project))), TestOwners.OWNER);
+        String changed = versionOf(project);
+
+        String refused = owner.perform(owner.form(action, form(sent), csrf)).andExpect(status().isConflict()).andReturn()
+                .getResponse().getContentAsString();
+        assertThat(refused).contains("The content changed after you opened this page, so nothing was saved.", ">Load latest</a>");
+        assertThat(rowForm(refused, action, project)).as("the page of the refusal keeps the first reading").isEqualTo(sent);
+        owner.perform(owner.form(action, form(sent), csrf).accept(MediaType.APPLICATION_JSON)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONCURRENT_MODIFICATION"));
+        Map<String, String> incomplete = new LinkedHashMap<>(sent);
+        incomplete.remove("version");
+        owner.perform(owner.form(action, form(incomplete), csrf)).andExpect(status().isBadRequest());
+        assertThat(versionOf(project)).as("nothing was saved").isEqualTo(changed);
+
+        owner.perform(owner.form(action, form(rowForm(html(owner, "/projects"), action, project)), csrf))
+                .andExpect(status().is3xxRedirection());
+        assertThat(versionOf(project)).isEqualTo(Long.toString(Long.parseLong(changed) + 1));
+    }
+
+    private static MultiValueMap<String, String> form(Map<String, String> values) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        values.forEach(form::add);
+        return form;
     }
 
     private static String html(Browser owner, String page) throws Exception {

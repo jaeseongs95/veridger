@@ -33,6 +33,8 @@ class McpFailures {
 
     /** Why there is no answer of the server, with the words for the agent. */
     enum Kind {
+        /** This PC has no server. */
+        NOT_CONNECTED("This PC is connected with no Veridger server. The owner of the PC has to run the command connect."),
         /** The request was not sent. */
         SERVER_UNREACHABLE("The Veridger server cannot be reached, and nothing was sent to it. Send the call again when the server "
                 + "is back."),

@@ -5,6 +5,7 @@ package org.veridger.hookclient;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,9 +16,10 @@ import java.util.Locale;
 import java.util.Map;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.veridger.files.CommandOutput;
 
 /**
- * Entry point of {@code java -jar ledger-client-hook.jar <claude|codex|antigravity>}, {@code ... start} and {@code ... stop}, and the way
+ * Entry point of {@code java -jar ledger-client-hook.jar <claude|codex|antigravity>}, {@code ... start}, {@code ... stop} and {@code ... mcp}, and the way
  * of {@code ledger-cli} into this module ({@link #command}): the one class that reads the process (the properties, the environment,
  * the standard streams) and hands the exit code to it.
  * A call to a running resident program loads nothing but {@code java.base}, the classes of this module and those of ledger-files; JNA
@@ -38,8 +40,11 @@ public final class Main {
 
     private static int run(String[] arguments) {
         try {
-            HookClient hook = HookClient.of(environment());
-            return new ClientCommand(hook, Wire.MAX_STDIN_BYTES, ClientCommand::processStarted).run(arguments, System.in,
+            ClientEnvironment environment = environment();
+            if (arguments.length == 1 && HookCall.MCP.equals(arguments[0])) {
+                return new AgentPipe(SharedResident.of(environment), System.out, System.err).run(System.in);
+            }
+            return new ClientCommand(HookClient.of(environment), new AgentProgram(environment), Wire.MAX_STDIN_BYTES, ClientCommand::processStarted).run(arguments, System.in,
                     System.out, System.err);
         } catch (IOException | URISyntaxException | IllegalArgumentException unusable) {
             byte[] message = ("ledger: the hook program is not available: " + unusable.getMessage() + "\n")
@@ -52,10 +57,11 @@ public final class Main {
 
     /** Has the resident program run a command line of {@code ledger-cli} that {@link CommandClient#takes} and returns the exit code. */
     public static int command(String[] arguments) {
+        PrintStream err = CommandOutput.on(System.err, System.console());
         try {
-            return new CommandClient(environment()).run(request(arguments), System.out, System.err);
+            return new CommandClient(environment()).run(request(arguments), CommandOutput.on(System.out, System.console()), err);
         } catch (IOException | URISyntaxException unusable) {
-            System.err.println("ledger: the command could not be carried out: " + unusable.getMessage());
+            err.println("ledger: the command could not be carried out: " + unusable.getMessage());
             return 1;
         }
     }
@@ -95,8 +101,7 @@ public final class Main {
     }
 
     static ClientEnvironment environment() throws URISyntaxException {
-        // Resolve the OS process account name lazily in ClientEnvironment only when spawning a resident,
-        // avoiding a native ProcessHandle.info().user() lookup on every warm hook invocation.
+        // the account is asked for when a program is started (ClientEnvironment.userName)
         return new ClientEnvironment(System.getProperty("user.home"), null,
                 System.getenv(KEY_DIR_VARIABLE), currentJava(System.getProperty("java.home")),
                 Path.of(System.getProperty("java.io.tmpdir")),

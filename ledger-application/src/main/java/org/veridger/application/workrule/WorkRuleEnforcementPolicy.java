@@ -53,9 +53,10 @@ public class WorkRuleEnforcementPolicy {
 
     /**
      * Verifies the default of the {@code rules_enforce} definition {@code wanted}: a mode of the closed set, and {@code CHECK}
-     * only when no project that would take it keeps no verification records.
+     * only when no project that would take it keeps no verification records. The definition is locked first: a project that ends
+     * its verification records, or its own value of {@code rules_enforce}, at the same moment is either seen here or waits and
+     * then finds the new default.
      */
-    @Transactional(readOnly = true)
     public void requireDefaultAllowed(ProjectAttrDef wanted) {
         String raw = wanted.defaultValue();
         if (raw == null) {
@@ -63,10 +64,20 @@ public class WorkRuleEnforcementPolicy {
         }
         RulesEnforce mode = RulesEnforce.find(raw)
                 .orElseThrow(() -> ValidationException.invalid("default_val", ValidationReason.UNKNOWN_VALUE, raw));
+        attrs.holdDefinition(ProjectAttrDef.RULES_ENFORCE);
         if (mode == RulesEnforce.CHECK && verifications.projectsWithoutVerification().stream()
                 .anyMatch(project -> inEffect(project, List.of(wanted)) == RulesEnforce.CHECK)) {
             throw ValidationException.invalid("default_val", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION);
         }
+    }
+
+    /**
+     * The mode of the default, for a project that is about to follow it. Caller MUST already hold the project row lock; the
+     * definition stays locked until the transaction ends, so the default cannot change behind this answer.
+     */
+    public RulesEnforce defaultAfterProjectLock() {
+        attrs.holdDefinition(ProjectAttrDef.RULES_ENFORCE);
+        return parseCandidate(attrs.findDefinition(ProjectAttrDef.RULES_ENFORCE).map(ProjectAttrDef::defaultValue).orElse(null));
     }
 
     /**
@@ -83,9 +94,10 @@ public class WorkRuleEnforcementPolicy {
 
     /**
      * Verifies {@code verification_required} may be disabled for {@code projectId}. Caller MUST already hold the
-     * project row lock in the same transaction.
+     * project row lock in the same transaction; the default of {@code rules_enforce} is locked too, as the project may follow it.
      */
     public void requireVerificationDisableAllowedAfterProjectLock(ProjectId projectId) {
+        attrs.holdDefinition(ProjectAttrDef.RULES_ENFORCE);
         if (currentForGate(projectId.value()) == RulesEnforce.CHECK) {
             throw ValidationException.invalid("verification_required",
                     ValidationReason.RULES_CHECK_NEEDS_VERIFICATION);

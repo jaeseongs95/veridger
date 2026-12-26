@@ -77,7 +77,7 @@ class OAuthRuntimeStateMcpTest {
         try {
             // Ensure ON state and obtain a live DCR client + access/refresh token pair
             settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, true, 100, "7d", List.of()),
-                    OAuthSettingService.shown(settings.readStored()), CEILING, OWNER);
+                    OAuthSettingService.shown(settings.readStored()), CEILING, OWNER, () -> { });
             endpointPolicy.invalidateCache();
 
             String dcrBody = "{\"client_name\":\"Runtime Client\",\"redirect_uris\":[\"" + REDIRECT + "\"]}";
@@ -152,7 +152,7 @@ class OAuthRuntimeStateMcpTest {
 
             // Switch back to ON -> preserved connection works again immediately!
             settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, false, 100, "7d", List.of()),
-                    OAuthSettingService.shown(settings.readStored()), CEILING, OWNER);
+                    OAuthSettingService.shown(settings.readStored()), CEILING, OWNER, () -> { });
             endpointPolicy.invalidateCache();
             assertThat(mcpInitializeStatus(http, afterRefresh.accessToken())).isEqualTo(200);
             // DCR narrowed off via DB -> 404 on /oauth/register and omitted from discovery metadata
@@ -175,7 +175,7 @@ class OAuthRuntimeStateMcpTest {
             int live = (int) admin.listClients().stream()
                     .filter(client -> client.isLive() && client.registrationKind() == OAuthRegistrationKind.DCR).count();
             settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, true, live + 1, "7d", List.of()),
-                    OAuthSettingService.shown(settings.readStored()), CEILING, OWNER);
+                    OAuthSettingService.shown(settings.readStored()), CEILING, OWNER, () -> { });
             endpointPolicy.invalidateCache();
             assertThat(http.postText("/oauth/register", registration).status()).isEqualTo(201);
 
@@ -192,7 +192,7 @@ class OAuthRuntimeStateMcpTest {
 
     private void putTheSettingsBack() {
         settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
-                OAuthSettingService.shown(settings.readStored()), CEILING, OWNER);
+                OAuthSettingService.shown(settings.readStored()), CEILING, OWNER, () -> { });
         endpointPolicy.invalidateCache();
     }
 

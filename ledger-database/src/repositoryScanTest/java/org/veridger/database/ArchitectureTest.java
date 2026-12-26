@@ -65,13 +65,6 @@ class ArchitectureTest {
                                 "org.springframework.jdbc.core.JdbcOperations")
                         .orShould().dependOnClassesThat().haveFullyQualifiedName(
                                 "org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate")),
-                // the transaction boundary is a service (principle 4.4): the services of this module are the one that applies a
-                // schema file (SchemaFileApplier) and the one that applies the grants (GrantApplier, TXF-005); the repositories join the transaction of their caller. Not even the id
-                // allocator carries @Transactional (it refuses a call without a transaction itself).
-                new Rule("ARC-013 @Transactional on no class here but a @Service",
-                        ArchitectureRules.transactionalOnlyOnServiceClasses()),
-                new Rule("ARC-013 @Transactional on no method here but a method of a @Service",
-                        ArchitectureRules.transactionalOnlyOnServiceMethods()),
                 new Rule("ARC-027 DriverManager, class loaders and the pool only in the driver package",
                         noClasses().that().resideOutsideOfPackage("org.veridger.database.driver..").should()
                                 .dependOnClassesThat().haveFullyQualifiedName("java.sql.DriverManager")

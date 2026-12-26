@@ -30,7 +30,8 @@ import org.jspecify.annotations.Nullable;
  * alternate data streams (a colon outside the drive). It also rejects symbolic links and NTFS junctions (via
  * {@link LinkOption#NOFOLLOW_LINKS}) on the target and its ancestor directories, and a link or a file that a {@code ..} of the
  * given path steps back out of. The rules are those of the path checks of the ledger tools; this adapter keeps its own copy
- * because it has no runtime dependencies.
+ * because it has no runtime dependencies. The files and folders that a program of this adapter is told to read are held to the same
+ * rules ({@link #givenInput}, {@link #givenFolder}).
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class SafeFileWriter {
@@ -50,56 +51,70 @@ final class SafeFileWriter {
     private static final Pattern INVISIBLE_EDGE = Pattern.compile(INVISIBLE + "\\z|\\A" + INVISIBLE);
 
     /** Validates {@code raw} against UNC, device, reserved-name, and link-traversal hazards. */
-    static Path validateOutputPath(@Nullable String raw) throws IOException {
+    static Path validatePath(@Nullable String raw) throws IOException {
         if (raw == null || raw.isBlank()) {
-            throw new IOException("output path must not be blank");
+            throw new IOException("the path must not be blank");
         }
         if (raw.indexOf('\0') >= 0) {
-            throw new IOException("output path must not contain NUL character");
+            throw new IOException("the path must not contain NUL character");
         }
         if (DIRECTION_CONTROL.matcher(raw).find()) {
-            throw new IOException("output path must not contain a text direction control");
+            throw new IOException("the path must not contain a text direction control");
         }
         if (INVISIBLE_EDGE.matcher(raw).find()) {
-            throw new IOException("output path must not start or end with white space or a control character");
+            throw new IOException("the path must not start or end with white space or a control character");
         }
         if (isUncOrDevicePath(raw) || isObjectManagerPath(raw)) {
-            throw new IOException("UNC and device output paths are not permitted");
+            throw new IOException("UNC and device paths are not permitted");
         }
         if (isDriveRelativePath(raw)) {
-            throw new IOException("drive-relative output paths are not permitted");
+            throw new IOException("drive-relative paths are not permitted");
         }
         String[] given = raw.split("[\\\\/]+");
         for (int i = 0; i < given.length; i++) {
             String segment = given[i];
             if (isReservedWindowsName(segment)) {
-                throw new IOException("reserved device name in output path: " + segment);
+                throw new IOException("reserved device name in the path: " + segment);
             }
             boolean drive = i == 0 && segment.length() == 2 && startsWithDrive(segment);
             if (segment.indexOf(':') >= 0 && !drive) {
-                throw new IOException("alternate data streams are not permitted in output path: " + segment);
+                throw new IOException("alternate data streams are not permitted in the path: " + segment);
             }
         }
         Path path;
         try {
             path = normalized(Path.of(raw));
         } catch (InvalidPathException invalid) {
-            throw new IOException("invalid output path", invalid);
+            throw new IOException("invalid path", invalid);
         }
         Path root = path.getRoot();
         if (root != null && root.toString().startsWith("\\\\")) {
-            throw new IOException("UNC root output paths are not permitted");
+            throw new IOException("UNC root paths are not permitted");
         }
         for (Path segment : path) {
             String name = segment.toString();
             if (isReservedWindowsName(name)) {
-                throw new IOException("reserved device name in output path: " + name);
+                throw new IOException("reserved device name in the path: " + name);
             }
         }
         if (path.getParent() == null) {
-            throw new IOException("output path must have a parent directory");
+            throw new IOException("the path must have a parent directory");
         }
         return path;
+    }
+
+    /** The file {@code raw} that a person names to be read, with no link among the folders above it. */
+    static Path givenInput(String raw) throws IOException {
+        Path file = validatePath(raw);
+        rejectExistingLinksAlongAncestors(file.getParent());
+        return file;
+    }
+
+    /** The folder {@code raw} that a person names to be read: neither it nor a folder above it may be a link. */
+    static Path givenFolder(String raw) throws IOException {
+        Path folder = validatePath(raw);
+        rejectExistingLinksAlongAncestors(folder);
+        return folder;
     }
 
     /** The absolute, normalized form of {@code given}, refused when a {@code ..} in it steps back out of a link or a file. */
@@ -155,8 +170,7 @@ final class SafeFileWriter {
         if (rawPath == null || rawPath.isBlank()) {
             return;
         }
-        Path target = validateOutputPath(rawPath);
-        rejectExistingLinksAlongAncestors(target.getParent());
+        Path target = givenInput(rawPath);
         BasicFileAttributes attrs = readNoFollowOrNull(target);
         if (attrs == null) {
             return;
@@ -179,7 +193,7 @@ final class SafeFileWriter {
 
     static void writeLinesAtomically(String rawPath, List<String> lines,
             AtomicReplacer replacer, TempCleaner cleaner) throws IOException {
-        Path target = validateOutputPath(rawPath);
+        Path target = validatePath(rawPath);
         Path parent = target.getParent();
         rejectExistingLinksAlongAncestors(parent);
         Files.createDirectories(parent);

@@ -16,6 +16,7 @@ import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
+import org.veridger.files.CommandOutput;
 import org.veridger.hook.install.HookInstallBootstrap;
 import org.veridger.hook.install.HookInstallCommand;
 import org.veridger.hook.install.HookInstallOutput;
@@ -61,7 +62,8 @@ public final class Main {
         application.setWebApplicationType(WebApplicationType.NONE);
         try (ConfigurableApplicationContext context = application.run(withFixedSettings())) {
             return HookInstallBootstrap.runFromHost(args, hostValues(context.getEnvironment()), context.getBean(JsonMapper.class),
-                    HookInstallOutput.of(System.out::println, System.err::println));
+                    HookInstallOutput.of(CommandOutput.on(System.out, System.console())::println,
+                            CommandOutput.on(System.err, System.console())::println));
         }
     }
 

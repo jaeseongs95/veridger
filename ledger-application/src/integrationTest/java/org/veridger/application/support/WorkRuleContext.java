@@ -10,9 +10,9 @@ import java.lang.annotation.Target;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * A {@link LedgerServiceTest} of the rule sets that every project has. Its property gives it a context, and so a database, that
- * only the classes of this annotation share: a change of such a set is worked out for each project of the database, and the
- * database of {@link LedgerServiceTest} holds the projects of all the other tests.
+ * A {@link LedgerServiceTest} of what every project has: the rule sets and the defaults of the attributes. Its property gives it a
+ * context, and so a database, that only the classes of this annotation share: a change of such a set or default is worked out for
+ * each project of the database, and the database of {@link LedgerServiceTest} holds the projects of all the other tests.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

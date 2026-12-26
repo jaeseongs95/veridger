@@ -89,6 +89,7 @@ final class TimingRig implements AutoCloseable {
     }
 
     final FakeTicker ticker = new FakeTicker();
+    final AgentProgram agentProgram;
     final StateFolder state;
     final ResidentJar jar;
     final AddressFile addressFile;
@@ -105,10 +106,13 @@ final class TimingRig implements AutoCloseable {
     private final AtomicLong pids = new AtomicLong(900_000L);
     private final HttpServer program;
     private final ExecutorService handlers = Executors.newVirtualThreadPerTaskExecutor();
+    /** The exit code of the answers of the program. */
+    volatile int exit;
     private volatile Behaviour behaviour = readyAfter(0);
 
     TimingRig(Path dir) throws IOException {
         ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
+        agentProgram = new AgentProgram(setup.environment());
         state = setup.state();
         jar = setup.jar();
         addressFile = setup.addressFile();
@@ -125,7 +129,7 @@ final class TimingRig implements AutoCloseable {
         program.createContext("/call", exchange -> {
             try (exchange) {
                 HookCall call = wire.decodeCall(exchange.getRequestBody());
-                byte[] body = wire.encode(new HookAnswer(0, call.stdin(), new byte[0]));
+                byte[] body = wire.encode(new HookAnswer(exit, call.stdin(), new byte[0]));
                 // counted before the answer leaves, so that a caller that has the answer sees the count
                 answered.incrementAndGet();
                 exchange.sendResponseHeaders(200, body.length);

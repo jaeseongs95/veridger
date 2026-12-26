@@ -134,6 +134,7 @@ tasks.register<JavaExec>("veridgerTestResults") {
         fileTree(it.layout.buildDirectory.dir("veridger")) { include("results.ndjson", "*-results.ndjson") }
     }))
 }
+apply(from = "gradle/veridger-send.gradle")
 
 tasks.matching { it.name in setOf("generateLicenseReport", "checkLicense", "checkLicensePreparation") }.configureEach {
     notCompatibleWithConfigurationCache("dependency-license-report 3.1.5 tasks retain Project references")

@@ -50,6 +50,8 @@ dependencies {
     // for the repository tests, on a database copied from the template (see the test fixtures below).
     integrationTestImplementation("org.springframework.boot:spring-boot-starter-jdbc-test")
     integrationTestImplementation("org.springframework.boot:spring-boot-starter-data-jdbc-test")
+    // The JsonMapper of Spring Boot, which the applications bring themselves
+    integrationTestImplementation("org.springframework.boot:spring-boot-starter-jackson")
     // JSON test data is written as records and serialized with Jackson 3 (Boot BOM)
     integrationTestImplementation("tools.jackson.core:jackson-databind")
 }

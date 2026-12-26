@@ -16,10 +16,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
-import org.veridger.files.FileKind;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
 import org.veridger.hookclient.ResidentAddress;
+import org.veridger.testing.HostShells;
 import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
 
@@ -44,13 +44,14 @@ class TrayIconProgramTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1630")
     @Test
-    @DisplayName("the built program shows its icon with its version where the desktop is one of Windows with a notification area, and does without it elsewhere")
+    @DisplayName("the built program shows its icon with its version where the desktop has a notification area, and has none where it was started in a session of its own")
     void theProgramShowsItsIcon(HookJar jar) throws Exception {
         jar.prepareResident();
 
         String log = logOnceItAsked(Residents.stateFolders(jar.home()).getFirst().resolve("resident.log"));
 
-        if (FileKind.of(jar.home()) == FileKind.ACL && SystemTray.isSupported()) {
+        // the client starts the program in a session of its own through the shell of the host
+        if (SystemTray.isSupported() && !HostShells.hasPosixShell()) {
             assertThat(log).contains(SHOWN).containsPattern(SHOWN + ".*" + ProductVersion.current().text());
         } else {
             assertThat(log).contains(NONE);

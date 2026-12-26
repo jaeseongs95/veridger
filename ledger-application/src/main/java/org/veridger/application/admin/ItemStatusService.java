@@ -3,15 +3,11 @@
 package org.veridger.application.admin;
 
 import java.util.List;
-import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.ConsoleTransitionService;
-import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.IssueStatus;
-import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -117,14 +113,7 @@ public class ItemStatusService {
             @Nullable Long version, @Nullable String to, @Nullable String reason,
             @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,
             @Nullable String rulesWaivedReason) {
-        boolean completing = (Objects.equals(HistoryEntity.ISSUE.token(), entity)
-                && Objects.equals(IssueStatus.RESOLVED.name(), to))
-                || (Objects.equals(HistoryEntity.TASK.token(), entity)
-                        && Objects.equals(TaskState.COMPLETED.name(), to));
-        RuleCheckStatus status = completing ? transitions.rulesCheckStatus(entity, id)
-                : new RuleCheckStatus(false, 0L, List.of());
-        transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
-                testsWaivedReason, rulesWaivedReason);
-        return status.hasMissing() ? status.missing() : List.of();
+        return transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
+                testsWaivedReason, rulesWaivedReason).waivedRules();
     }
 }

@@ -8,40 +8,43 @@ In the host's MCP settings, register a Streamable HTTP server with the instance'
 
 ### Connect through the resident program
 
-An agent on a PC with the hook can also reach the server through the resident program of the hook. The settings of the agent then hold an address of the PC and a secret that is of use on this PC only, and the token of the server is stored in one place. Install the hook first (see below), then run `connect` once with the MCP address of the server. It reads the token from the standard input to its end; give it from a file or a pipe, never as an argument.
+An agent on a PC with the hook can also reach the server through the resident program of the hook. The settings of the agent then hold a command and no secret, and the token of the server is stored in one place. Install the hook first (see below), then run `connect` once with the MCP address of the server. It reads the token from the standard input to its end; give it from a file or a pipe, never as an argument.
 
 ```text
 java -jar <plugin>/lib/ledger-client-hook.jar connect https://ledger.example.com/mcp < token.txt
 ```
 
-PowerShell has no `<`; there, use `Get-Content token.txt | java -jar <plugin>\lib\ledger-client-hook.jar connect https://ledger.example.com/mcp`. Delete the file afterwards. The command prints two lines, the address and the header for the agents:
+PowerShell has no `<`; there, use `Get-Content token.txt | java -jar <plugin>\lib\ledger-client-hook.jar connect https://ledger.example.com/mcp`. Delete the file afterwards. `connect` prints the command that the agents run as their MCP server:
 
 ```text
-url: http://127.0.0.1:18765/mcp
-header: Authorization: Bearer <local-secret>
+command: java -jar "<home>/.veridger/agent/ledger-client-hook.jar" mcp
 ```
 
 | Agent | Setting |
 |---|---|
-| Claude Code | `claude mcp add --transport http ledger http://127.0.0.1:18765/mcp --header "Authorization: Bearer <local-secret>"` |
-| Codex, Antigravity | In the MCP settings of the host, register a Streamable HTTP server with the printed address and send the printed `Authorization` header with every request. |
+| Claude Code | `claude mcp add ledger -- java -jar "<home>/.veridger/agent/ledger-client-hook.jar" mcp` |
+| Codex | In `~/.codex/config.toml`, under `[mcp_servers.ledger]`: `command = "java"` and `args = ["-jar", "<home>/.veridger/agent/ledger-client-hook.jar", "mcp"]`. In a TOML text in double quotes, write a Windows path with `/`. |
+| Antigravity | In the MCP configuration file of the host, a server with `"command": "java"` and the same `"args"`. |
 
-If the agent already has the server in its settings, keep its name and change the address and the header: the host key of the PC belongs to that name.
+Then start the agent anew. If the agent already has the server in its settings, keep its name and put the command in the place of the address: the host key of the PC belongs to that name.
+
+The agent starts the command and speaks with it over the standard streams (the stdio transport of MCP). The command hands each message to the resident program of your account and starts that program where none runs. It sends nothing to a port before it has checked that the process which the address file names still runs, so another account of the PC that listens there gets neither a request nor a secret.
 
 - The address of the server must be `https`; `http` is accepted for a server on the same PC only. An address with a user name, a query or a fragment is refused.
-- `--port=<port>` after the address chooses another port than 18765. If another program has the port, `connect` fails with exit code 2 and changes nothing.
-- The port belongs to the program that opens it first. On a PC with several accounts, run `connect` before you start an agent: when it succeeds, the resident program of your account has the port. If it fails, give the agents another port with `--port`.
-- Run `connect` again when the token or the address of the server changes. It takes effect at once, and the secret and the port stay the same, so the settings of the agents need no change. Only another `--port` changes the address of the agents.
-- The address answers while the resident program runs. The installer registers the program to start at login; without that registration, run `java -jar ledger-client-hook.jar start` before the agent connects. The connection is kept across restarts and updates.
+- Run `connect` again when the token or the address of the server changes. It takes effect at once, and the settings of the agents stay as they are.
+- The command runs a copy of the client and of the resident program in `~/.veridger/agent/`, so a running agent never locks the jars of the plugin folder. The installer and the start at login bring the copy to the installed release. A copy that an agent runs stays until a later start, and works with a newer resident program.
+- When the server has forgotten the session of an agent, for example after a restart, the command begins it again by itself. The connection is kept across restarts and updates of the PC.
 - If the certificate of the server is a private one or the PC reaches the server through a proxy, the program needs the system properties of Java for them, because it makes this connection itself. Put them in the environment variable `JAVA_TOOL_OPTIONS` of your account, for example `-Djavax.net.ssl.trustStore=NONE -Djavax.net.ssl.trustStoreType=Windows-ROOT` for the certificates that Windows trusts, or `-Djavax.net.ssl.trustStore=<absolute path>`. Then sign in again and run `java -jar ledger-client-hook.jar stop` and `start`. A program that starts at login takes the variable on Linux from `~/.config/environment.d/` and on macOS from `launchctl setenv`. Every Java program of the account uses the variable, and Java writes its value to `resident.log`, so put no password in it.
-- With `LEDGER_HOOK_KEY_DIR` set for the hook, set the same value when you run `connect`: each key folder has a program and a connection of its own.
-- The program passes requests and answers on unchanged, except for the headers that belong to one connection, cookies and the `Authorization` header, and it adds two tools of its own for the files of the PC (see below). The hook still signs the calls, and the grants of the session still decide what it may do. When there is no answer from the server, the agent gets an error that begins with one of these words:
+- With `LEDGER_HOOK_KEY_DIR` set for the hook, set the same value when you run `connect` and in the settings of the MCP server of the agent (`env`): each key folder has a program and a connection of its own.
+- The program passes requests and answers on unchanged, except for the headers that belong to one connection, cookies and the `Authorization` header, and it adds two tools of its own for the files of the PC (see below). It takes a request of up to about 32 MiB, as for a hook call, and answers a larger one with an error. The hook still signs the calls, and the grants of the session still decide what it may do. When there is no answer from the server, the agent gets an error that begins with one of these words:
 
 | Error | Meaning and next step |
 |---|---|
 | `SERVER_UNREACHABLE` | Nothing was sent. Check that the server runs and that the PC reaches it, then send the call again. |
 | `SERVER_ANSWER_LOST` | The call was sent and no answer came. Send the same call again with the same `operationKey`; a write that was done is not done twice. |
 | `SERVER_TOKEN_REFUSED` | The server refuses the saved token. Run `connect` with the current one. |
+| `NOT_CONNECTED` | No server is saved for this PC, or for this key folder. Run `connect`. |
+| `RESIDENT_PROGRAM_UNAVAILABLE` | The resident program could not be started or ended during the call. The message gives the reason; send the same call again with the same `operationKey`. |
 
 #### Upload and download files with one call
 
@@ -52,7 +55,7 @@ An agent that is connected through the resident program has two more tools. The 
 | `artifact_upload` | `operationKey`; `files`, a list of absolute paths; optional `purpose` = `evidence` | the `attachmentId` of the sealed attachment, and the name, the size and the SHA-256 of each file |
 | `artifact_download` | `attachmentId`; `folder`, the absolute path of a folder that exists | the path, the size and the SHA-256 of each file |
 
-- The hook signs the call like every other. The program checks that signature and signs its calls to the server for the same session, so the grants of the session decide, and a refusal of the server reaches the agent as it is.
+- The hook signs the call like every other. The program checks that signature and signs its calls to the server for the same session, so the grants of the session decide, and a refusal of the server reaches the agent as it is. Its calls are as old as the signature of the hook was when the call came, so the time window of the server (`ledger.attestation.window`) holds for them too; the time that a transfer takes does not count.
 - When a call fails or gets no answer, make the same call again. An upload with the same `operationKey` and the same files goes on where the server stands; a file that changed since is refused with `ARTIFACT_OPERATION_CONFLICT`. A download skips the files that are in the folder already.
 - After an upload is sealed, the same call still answers the same attachment. Take a new `operationKey` for the next upload.
 - The rules for files are those of `ledger-cli attachments-upload` and `attachments-download`: plain files, no links, and nothing that exists is replaced. If another file has the name of a file to download, the call is refused and nothing is written.
@@ -131,11 +134,12 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
   take it along. Windows starts it without a window and its own console.
 - On Windows the program has an icon in the notification area of the taskbar while it runs; pointing at the icon shows the name and
   the version. The icon goes away when the program ends. Windows 11 puts a new icon among the hidden ones (`^`); drag it from there
-  to the taskbar to see it all the time. The icon only shows that the program runs and has no menu. Where no icon can be shown, for
+  to the taskbar to see it all the time. The icon has no menu; it shows
+  that the program runs, and a message when the agents have lost their connection at the start. Where no icon can be shown, for
   example with a Java that has no screen, the program works the same. On Linux and macOS there is no icon.
 - A call that finds no program (after a `stop`, or after a restart of a PC on which no registration was made) starts one itself and
   is answered: this is the recovery, not the normal case. When the address file is missing, names a process that is gone (the process id and the start time
-  must both match, so a reused id is not taken for it) or does not answer, the client starts `java -jar` of a copy of the program,
+  must both match, so a reused id is not taken for it, and the process must not be one of another account) or does not answer, the client starts `java -jar` of a copy of the program,
   and only one starts even when several calls arrive together (a lock on the state folder; the program holds a second lock of its
   own). That start takes about a second, more on a loaded PC; a plugin that was copied by hand has no installer, so run `start`
   once after copying or updating it.
@@ -147,19 +151,22 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
   `mcp-check --oauth`: it answers while a sign-in waits only, and takes the `state` of that sign-in only. A request of a page in a
   browser (with an `Origin` header) is refused with 403. The folder and its files are owner-only (POSIX permissions, or an ACL for
   the owner, chosen by what the file system can do).
-- The file `connection` holds the address and the token of the server, the secret of the agents and their port. Only `connect` sets
-  it: no environment variable and no setting changes the server that gets the token. After `connect` the program also listens on
-  that port of `127.0.0.1`. `/mcp` takes the secret of the agents only, and hook calls take the secret of the address file only. A
-  request to `/mcp` with an `Origin` header (a page in a browser) or for another host name than `127.0.0.1` or `localhost` is refused
-  with 403. The program does not follow a redirect of the server. If the port cannot be opened at the start, the program goes on
-  answering the hook and says why in `resident.log`; run `connect` again, with `--port` if the port stays taken.
+- What is already in `~/.veridger` is used only when it belongs to the account that runs the client and no other account can change
+  it. This holds for the folders, the address file, the file `connection` and the copy of the program. Links and junctions are
+  refused. On Windows, the system and the group of the administrators may have rights to them. If something is refused, the call
+  fails with its path and the reason: give the folder back to the account and take the rights of the others away, or remove
+  `resident` and `resident-runtime` as described below. The home folder itself may be a link and is not checked.
+- The file `connection` holds the address and the token of the server. Only `connect` sets it: no environment variable and no setting
+  changes the server that gets the token. The messages of the agents come to `/mcp` at the port of the hook calls, with the secret of
+  the address file, which the command of the agent reads. The program does not follow a redirect of the server. If the file is damaged,
+  the program goes on answering the hook and says why in `resident.log` and, on Windows, in a message of its icon; run `connect` again.
 - The program logs to `resident.log` from the level `WARN` on, so a program that works writes nothing there. To see more while
   looking for a fault, set `LOGGING_LEVEL_<LOGGER>` in the environment of the process that starts the program, for example
   `LOGGING_LEVEL_ORG_VERIDGER_HOOK=DEBUG` for the hook's own loggers or `LOGGING_LEVEL_ROOT=DEBUG` for all of them, then run
   `java -jar ledger-client-hook.jar stop` and `java -jar ledger-client-hook.jar start` in that environment. The value is one of
   `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `OFF` or `ALL`, in any case. Any other value stops the start: `start` fails, and
   `resident.log` names the variable, its value and the accepted levels. The program reads no logging configuration file.
-- The program runs from a copy in `~/.veridger/resident-runtime/<build>/`, so a running program never locks the jars of the
+- The program runs from a copy in `~/.veridger/resident-runtime/<build>/`, which must be byte for byte the program file of the client, so a running program never locks the jars of the
   plugin folder: the plugin can be updated or removed at any time. A client whose program file is another build (an updated plugin)
   asks the running program to end and ends it if it does not. It then removes the copy of the old build once the old process has let
   go of it (Windows keeps the files of a process held a moment after it has ended), and starts the new one.
@@ -169,15 +176,16 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
   starting, to try the call again in a few seconds, and the path of its `resident.log`. Read `resident.log` in the state folder; check that `ledger-client-hook.jar` and
   `ledger-hook-resident.jar` are in the same folder and that `java` is JDK 25 or later. `java -jar ledger-client-hook.jar stop` ends a
   program that behaves oddly; the next call starts a new one. The folders `resident` and `resident-runtime` can be deleted while no
-  program runs. With `resident` the saved connection goes too: run `connect` again and give the agents the new secret.
+  program runs. With `resident` the saved connection goes too: run `connect` again. `connect` also makes the folder `agent` anew, which
+  can be deleted while no agent runs.
 - Limits: network-level authentication relies on `ledger.mcp.token` (plus `Host` and `Origin` allow lists). A holder of that token without a registered host key cannot read or write as an author, because the signature is checked before the grants. The host key protects against forgery from another machine, not against another process of the same PC account, which can read the key file: the same holds for the saved connection. Keep `ledger.mcp.token`, the host key folder and the state folder restricted to trusted owner hosts and accounts.
 
 ### Commands of `ledger-cli` that this program runs
 
-The resident program also runs the commands of `ledger-cli` that work on the PC: `attachments-prepare`, `attachments-send`, `attachments-upload`, `attachments-download`, `tests-convert`, `tests-scan`, `tests-upload`, `tests-status`, `tests-sync`, `tests-migrate plan` and `apply`, and `mcp-check`. Their names, options, exit codes and standard output are the same as before, and so are the messages on the standard error; the log lines of Spring around them are gone. `ledger-cli` sends the command line, prints what the command says as it says it, and ends with its exit code. The other commands, which work on the installation of the server, run in `ledger-cli` itself.
+The resident program also runs the commands of `ledger-cli` that work on the PC: `attachments-prepare`, `attachments-send`, `attachments-upload`, `attachments-download`, `tests-convert`, `tests-scan`, `tests-upload`, `tests-status`, `tests-sync`, `tests-migrate plan` and `apply`, and `mcp-check`. Their names, options, exit codes and standard output are the same as before, and so are the messages on the standard error, with two differences: a secret that is refused on the command line is answered with the usage of these commands only, and a failed `mcp-check` names the kinds of the failure in a line of its own. The log lines of Spring around the messages are gone. `ledger-cli` sends the command line, prints what the command says as it says it, and ends with its exit code. The other commands, which work on the installation of the server, run in `ledger-cli` itself.
 
 - **What a command gets from its caller.** Relative paths start in the folder where `ledger-cli` was started, and the messages are in the language of its Java. Of the environment the command gets the variables that it uses only: the tokens of a CI job, `LEDGER_MCP_TOKEN`, `LEDGER_SECRETS_DIRECTORY`, `LEDGER_SECRETS_HOME`, `LEDGER_SECRETS_INSTANCE`, and those that `node` and `python` need to start, such as `PATH`. A setting given as `-Dledger.…` reaches it too.
-- **Private certificates and a proxy.** The system properties of Java for them, given to `ledger-cli` with `-D` or in `JAVA_TOOL_OPTIONS`, hold for that command only: `javax.net.ssl.trustStore` and `javax.net.ssl.keyStore` with their `Type`, `Provider` and `Password`, `https.proxyHost`, `https.proxyPort`, `http.proxyHost`, `http.proxyPort` and `http.nonProxyHosts`. A relative path starts in the folder where `ledger-cli` was started. `java.net.useSystemProxies` has no effect on one command, which the command says, because Java reads it only when a program starts. Other options of the JVM, such as `-Xmx`, have no effect either: the command runs in the JVM of the resident program.
+- **Private certificates and a proxy.** The system properties of Java for them, given to `ledger-cli` with `-D` or in `JAVA_TOOL_OPTIONS`, hold for that command only: `javax.net.ssl.trustStore` and `javax.net.ssl.keyStore` with their `Type`, `Provider` and `Password`, `https.proxyHost`, `https.proxyPort`, `http.proxyHost`, `http.proxyPort` and `http.nonProxyHosts`. A relative path starts in the folder where `ledger-cli` was started. The program makes the connections of such a command for it alone and keeps nothing of them, so the command takes a moment longer. `java.net.useSystemProxies` has no effect on one command, which the command says, because Java reads it only when a program starts. Other options of the JVM, such as `-Xmx`, have no effect either: the command runs in the JVM of the resident program.
 - **Where no program runs.** `ledger-cli.jar` carries the resident program and starts it, also on a CI runner without the hook. It waits up to 60 seconds for the start and has no time limit for the command. The program needs a home folder that it can write to and goes on running after the command; `java -jar ledger-client-hook.jar stop` ends it. A command uses the program that runs, whatever its build; only the hook replaces a program. Set `LEDGER_HOOK_KEY_DIR` for `ledger-cli` too if you set it for the hook, or the PC runs two programs.
 - **Next to a hook of version 18.0.** The resident program of that version takes no commands. `ledger-cli` then starts its own one beside it, with the state folder `~/.veridger/resident/<id>-commands/`. The first command after the update of the hook goes to the program of the hook and ends the other one.
 - **When the connection breaks.** If the program ends before the command does, for example because an update of the hook replaces it, `ledger-cli` says so and ends with exit code 1. How the command ended is then not known. Run it again: an upload goes on where the server stands. When you interrupt `ledger-cli`, it ends at once, and the command in the program ends when it next has something to print.

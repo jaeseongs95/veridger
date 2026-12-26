@@ -25,6 +25,19 @@ docker build \
 
 `Dockerfile`은 두 베이스 이미지의 다이제스트를 고정하므로 같은 커밋은 언제나 같은 레이어 위에서 빌드됩니다. 베이스 이미지의 새 패치를 받으려면 `docker buildx imagetools inspect eclipse-temurin:25-jre-noble`로 현재 다이제스트를 읽어 `Dockerfile`의 기본값을 바꾸거나, 한 번의 빌드에만 `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>`와 `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>`로 지정합니다.
 
+빌드는 Gradle의 패키지를 공개 저장소에서 내려받습니다. 자체 Nexus 미러에서 받으려면 아래 변수를 셸에 설정하고 빌드 비밀로 넘깁니다. 빌드 비밀은 이미지의 레이어와 기록에 남지 않습니다. Gradle은 미러의 저장소 `maven-public`과 `gradle-plugins`를 씁니다. 미러를 거치지 않게 되는 빌드를 멈추려면 `--build-arg NEXUS_MIRROR_REQUIRED=true`를 더합니다. 베이스 이미지와 Gradle 배포판은 미러에서 받지 않습니다.
+
+```sh
+docker build \
+  --build-arg VERIDGER_VERSION=18.0.0 \
+  --build-arg VERIDGER_REVISION="$(git rev-parse HEAD)" \
+  --build-arg VERIDGER_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --secret id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
+  --secret id=NEXUS_MIRROR_USER,env=NEXUS_MIRROR_USER \
+  --secret id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
+  -t veridger:18.0.0 .
+```
+
 **확인:** 이미지 사용자가 `10001:10001`이고 JAR 네 개가 읽기 전용(`0444`)으로 들어 있는지 확인합니다.
 
 ```sh

@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -37,5 +38,29 @@ class SourceRulesTest {
                 .anyMatch(p -> p.contains("BadHelper.java"))
                 .anyMatch(p -> p.contains("BadPathSep.java"))
                 .noneMatch(p -> p.contains("GoodPathSep.java"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7990")
+    @Test
+    @DisplayName("an annotation that injects a part is found behind another annotation, a comment or a literal, and by its full name; the words in a text or a comment are not")
+    void theInjectionRuleReadsTheCodeAlone(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve("Injected.java"), """
+                class Injected {
+                    @Qualifier("primary") @Autowired Foo first;
+                    /* ctor */ @Autowired(required = false) Foo second;
+                    @Value("x") @jakarta.inject.Inject Foo third;
+                    void set(@Lazy @ Autowired Foo fourth) { }
+                }
+                """);
+        Files.writeString(dir.resolve("Clean.java"), """
+                /** Not {@code @Autowired}: @Inject */
+                class Clean {
+                    // @Autowired
+                    @AutowiredLike String text = "@Autowired";
+                }
+                """);
+
+        assertThat(SourceRules.injectionAnnotations(dir)).extracting(place -> place.substring(place.indexOf(".java:")))
+                .containsExactly(".java:2: @Autowired", ".java:3: @Autowired", ".java:4: @jakarta.inject.Inject", ".java:5: @Autowired");
     }
 }

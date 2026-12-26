@@ -21,6 +21,7 @@ import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.admin.ProjectGrantTerms;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.application.admin.ProjectService.VerificationCommand;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.workrule.WorkRuleDraftService;
@@ -49,6 +50,7 @@ import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SessionGrantRepository;
+import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.VerificationRepository;
@@ -167,7 +169,13 @@ public final class Scenario {
 
     /** Turns on the rule that a completion needs a passing verification record (the default of a real project). */
     public void requireVerification() {
-        ctx.bean(ProjectService.class).setVerificationRequired(projectId, true, TestOwners.OWNER);
+        setVerificationRequired(projectId, true);
+    }
+
+    /** Turns that rule of a project on or off as the owner whose page shows the project as it is now. */
+    public void setVerificationRequired(String project, boolean required) {
+        long version = bean(ProjectRepository.class).findById(ProjectId.of(project)).orElseThrow().version();
+        bean(ProjectService.class).setVerificationRequired(new VerificationCommand(project, required, version), TestOwners.OWNER);
     }
 
     public <T> T bean(Class<T> type) {

@@ -39,6 +39,12 @@ public final class ResidentLauncher {
     static final List<String> JVM_OPTIONS = List.of("-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData",
             "-Xlog:disable", "-XX:+ExitOnOutOfMemoryError", "-Dspring.aot.enabled=true");
 
+    /**
+     * For a program that is started in a session of its own ({@link #detached}): it has no desktop. Opening one would tie it to the
+     * session that started it (the library of X ends the process when the X server goes away) or give it a place in the Dock.
+     */
+    static final String WITHOUT_A_DESKTOP = "-Djava.awt.headless=true";
+
     /** The environment variables of the tokens that a command takes from its caller; they come with the command. */
     static final Set<String> TOKENS_OF_A_COMMAND = Set.of("VERIDGER_CI_TOKEN", "VERIDGER_OIDC_TOKEN", "LEDGER_MCP_TOKEN");
 
@@ -106,7 +112,7 @@ public final class ResidentLauncher {
         Deadline end = Deadline.after(deadlineMillis, ticker);
         try {
             OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
-            files.createDirectories(state.directory());
+            files.createDirectoriesBelow(environment.home(), state.directory());
             // the lock file is made private to its owner here; the lock is taken on it by the wait below
             files.openLockFile(state.startupLock()).close();
             if (finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable(ResidentAddress usable)) {
@@ -259,6 +265,9 @@ public final class ResidentLauncher {
         List<String> command = new ArrayList<>();
         command.add(environment.java().toString());
         command.addAll(JVM_OPTIONS);
+        if (hasPosixShell(POSIX_SH)) {
+            command.add(WITHOUT_A_DESKTOP);
+        }
         command.add("-Duser.home=" + environment.home());
         command.add("-jar");
         command.add(copy.toString());

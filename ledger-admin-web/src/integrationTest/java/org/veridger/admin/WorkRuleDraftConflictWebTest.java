@@ -119,15 +119,17 @@ class WorkRuleDraftConflictWebTest {
 
     /** Sends a form of the page that was open before "Staged since" was staged, and the one that came back once more. */
     private void assertRefusedTwice(Browser owner, RuleSet set, String address, MultiValueMap<String, String> form,
-            String shown) throws Exception {
+            String tab, String shown) throws Exception {
         String csrf = owner.csrfOf(set.page());
         String refused = owner.perform(owner.form(address, with(form, "expectedDraftRev", shown), csrf))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
 
         assertThat(shownRevs(refused)).as("what the forms that came back send").containsExactly(shown);
-        assertThat(refused).contains("The content changed after you opened this page, so nothing was saved.")
+        assertThat(refused).contains("publish".equals(tab)
+                ? "The drafts changed after you opened this preview, so nothing was published."
+                : "The content changed after you opened this page, so nothing was saved.")
                 .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(set.page())
-                        + "\\?tab=rules\" data-spa-bypass=\"true\">Load latest</a>");
+                        + "\\?tab=" + tab + "\" data-spa-bypass=\"true\">Load latest</a>");
         owner.perform(owner.form(address, with(with(form, "expectedDraftRev", shownRevs(refused).getFirst()), "operationKey",
                 UUID.randomUUID().toString()), csrf)).andExpect(status().isConflict());
         assertThat(draftTitles(set)).containsExactly("Staged since");
@@ -148,7 +150,7 @@ class WorkRuleDraftConflictWebTest {
         String address = set.page() + "/drafts";
         MultiValueMap<String, String> form = changeForm(set);
 
-        assertRefusedTwice(owner, set, address, form, shown);
+        assertRefusedTwice(owner, set, address, form, "rules", shown);
 
         List<String> now = shownRevs(page(owner, set.page()));
         assertThat(now).hasSize(1).doesNotContain(shown);
@@ -224,7 +226,7 @@ class WorkRuleDraftConflictWebTest {
         String address = set.page() + "/drafts/delete";
         MultiValueMap<String, String> form = Form.of("ruleId", set.ruleId());
 
-        assertRefusedTwice(owner, set, address, form, shown);
+        assertRefusedTwice(owner, set, address, form, "rules", shown);
 
         String now = shownRevs(page(owner, set.page())).getFirst();
         owner.perform(owner.form(address, with(form, "expectedDraftRev", now), owner.csrfOf(set.page())))
@@ -246,6 +248,58 @@ class WorkRuleDraftConflictWebTest {
 
         assertThat(draftTitles(set)).containsExactly("Not seen");
         assertThat(read.findSet(set.code()).latestRevNo()).isEqualTo(1L);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10265")
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    @DisplayName("Setting the drafts back to a revision and publishing them from a page that does not show the draft staged since are "
+            + "refused with 409, come back with the state they sent and are refused again, and the draft stays; the page loaded anew "
+            + "does it")
+    void aRevertAndAPublicationFromAnOldPageAreRefused(Kind kind) throws Exception {
+        for (String tab : List.of("revisions", "publish")) {
+            RuleSet set = ruleSet(kind);
+            Browser owner = Browser.signedIn(mvc);
+            boolean revert = "revisions".equals(tab);
+            String page = set.page() + "?tab=" + tab;
+            String shown = shownRevs(page(owner, page)).getFirst();
+            seeds.stageDraft(set.code(), draft(set.ruleId(), WorkRuleDraftAction.CHANGE, "Staged since"));
+            String address = set.page() + (revert ? "/revert" : "/publish");
+            MultiValueMap<String, String> form = revert ? Form.of("revNo", "1") : Form.of("reason", REASON);
+
+            assertRefusedTwice(owner, set, address, form, tab, shown);
+            assertThat(read.findSet(set.code()).latestRevNo()).as("the published revision").isEqualTo(1L);
+
+            String now = shownRevs(page(owner, page)).getFirst();
+            owner.perform(owner.form(address, with(form, "expectedDraftRev", now), owner.csrfOf(set.page())))
+                    .andExpect(redirectedUrl(set.page() + "?tab=" + (revert ? "publish" : "revisions")));
+            assertThat(draftTitles(set)).as("the drafts that restore the revision, or none after a publication")
+                    .isEqualTo(revert ? List.of("Published") : List.of());
+            assertThat(read.findSet(set.code()).latestRevNo()).isEqualTo(revert ? 1L : 2L);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10266")
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    @DisplayName("A decision on a proposal sent to the address of another project or shared set finds no proposal there and leaves it "
+            + "pending")
+    void aProposalIsDecidedOnlyAtItsOwnSet(Kind kind) throws Exception {
+        RuleSet set = ruleSet(kind);
+        RuleSet other = ruleSet(kind);
+        String proposal = proposal(set);
+        Browser owner = Browser.signedIn(mvc);
+        String csrf = owner.csrfOf(other.page());
+
+        for (String decision : List.of("ACCEPT", "REJECT")) {
+            owner.perform(owner.form(other.page() + "/proposals/" + proposal + "/decide", Form.of("decision", decision,
+                    "expectedVersion", "0", "reason", "Decided at the wrong address", "expectedDraftRev",
+                    Long.toString(seeds.shownDraftRev(set.code()))), csrf)).andExpect(status().isNotFound());
+        }
+
+        assertThat(read.proposalsOfSet(set.code(), null)).extracting(ProposalView::state)
+                .containsExactly(WorkRuleProposalState.PENDING);
+        assertThat(draftTitles(set)).isEmpty();
     }
 
     /** A pending proposal of a session to change the rule of the set. */

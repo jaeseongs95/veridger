@@ -30,13 +30,16 @@ import org.springframework.web.HttpRequestHandler;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.client.ResourceAccessException;
 import org.veridger.hook.WriteTool;
+import org.veridger.hook.resident.CallMemory;
+import org.veridger.hookclient.ResidentClient;
+import org.veridger.hookclient.Wire;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.MissingNode;
 
 /**
- * The MCP address of the agents of this PC ({@link AgentAccess#PATH}). A request goes on to the server with the token of the server,
+ * The MCP address of the agents of this PC ({@link ResidentClient#MCP_PATH}), which their light client sends to. A request goes on to the server with the token of the server,
  * and what the server answers is the answer of the request, as it comes: the tools, the notifications and the sessions are the
  * server's. The {@code _hostAttestation} of a call says who asks; the hook has signed it before the agent sent the call. The one
  * thing that this program adds is the two tools for the files of this PC ({@link FileTools}).
@@ -62,6 +65,8 @@ final class McpAddress implements HttpRequestHandler, ApplicationListener<Contex
     /** Made for the first call of a file tool: most agents never make one. */
     private final ObjectProvider<FileTools> fileTools;
     private final JsonMapper mapper;
+    /** The memory that the requests with a body share with the hook calls. */
+    private final CallMemory memory;
     /** The answers to GET that are being passed on: streams of the server's own messages, which have no end of their own. */
     private final Set<InputStream> listening = ConcurrentHashMap.newKeySet();
 
@@ -70,7 +75,44 @@ final class McpAddress implements HttpRequestHandler, ApplicationListener<Contex
         if (!METHODS.contains(request.getMethod())) {
             throw new HttpRequestMethodNotSupportedException(request.getMethod(), METHODS);
         }
-        forward(request, response);
+        long most = mostBytes(request);
+        if (most == 0) {
+            // a stream of events lasts for hours and needs no memory for a body
+            forward(request, new byte[0], response);
+            return;
+        }
+        if (most > Wire.MAX_REQUEST_BYTES) {
+            response.setStatus(HttpStatus.CONTENT_TOO_LARGE.value());
+            return;
+        }
+        int share = memory.shareOf(most);
+        if (!memory.enter(share)) {
+            LOG.warn("a request of an agent was refused, because other large calls hold the memory of the program");
+            response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+            return;
+        }
+        try {
+            byte[] message = request.getInputStream().readNBytes(Wire.MAX_REQUEST_BYTES + 1);
+            if (message.length > Wire.MAX_REQUEST_BYTES) {
+                response.setStatus(HttpStatus.CONTENT_TOO_LARGE.value());
+            } else {
+                forward(request, message, response);
+            }
+        } finally {
+            memory.leave(share);
+        }
+    }
+
+    /**
+     * The most bytes that the body of the request can have, before it is read. The limit is the one of the hook calls
+     * ({@link Wire#MAX_REQUEST_BYTES}): the hook cannot sign a larger call. A body in chunks declares no length and counts as the largest.
+     */
+    private static long mostBytes(HttpServletRequest request) {
+        long declared = request.getContentLengthLong();
+        if (declared >= 0) {
+            return declared;
+        }
+        return request.getHeader(HttpHeaders.TRANSFER_ENCODING) == null ? 0 : Wire.MAX_REQUEST_BYTES;
     }
 
     /** The program ends: the calls get the time to finish, but a stream that only listens would use that time up for nothing. */
@@ -85,10 +127,13 @@ final class McpAddress implements HttpRequestHandler, ApplicationListener<Contex
         }
     }
 
-    private void forward(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        // AgentAccess has let the request through, so there is a connection
-        AgentSession agent = new AgentSession(headers(request), connections.current().orElseThrow());
-        byte[] message = request.getInputStream().readAllBytes();
+    private void forward(HttpServletRequest request, byte[] message, HttpServletResponse response) throws IOException {
+        Optional<ServerConnection> connection = connections.current();
+        if (connection.isEmpty()) {
+            failures.answer(McpFailures.Kind.NOT_CONNECTED, message, response);
+            return;
+        }
+        AgentSession agent = new AgentSession(headers(request), connection.orElseThrow());
         JsonNode sent = read(message);
         Optional<WriteTool> fileTool = FileTools.called(sent);
         boolean lists = FileToolList.asked(sent);

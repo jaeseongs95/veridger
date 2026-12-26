@@ -45,6 +45,12 @@ class ResultOptionsTest {
                 "child", Map.of("type", "string"),
                 "other", Map.of("type", "integer"))));
         properties.put("meta", Map.of("type", "object"));
+        Map<String, Object> chain = Map.of("type", "array", "items", Map.of("type", "object", "properties", Map.of(
+                "id", Map.of("type", "string"))));
+        properties.put("chain", chain);
+        properties.put("chain_truncated", Map.of("type", "boolean"));
+        properties.put("details", Map.of("type", "array", "items", Map.of("type", "object", "properties", Map.of(
+                "chain", chain, "chain_truncated", Map.of("type", "boolean")))));
         properties.put("items", Map.of("type", "array", "items", Map.of("type", "object", "properties", Map.of(
                 "id", Map.of("type", "string"),
                 "title", Map.of("type", "string")))));
@@ -253,6 +259,22 @@ class ResultOptionsTest {
         // Non-transfer payload with transferUrl does not force transferUrl preservation
         Map<String, Object> unrelated = Map.of("attachmentId", "att-1", "transferUrl", "https://ledger.example");
         assertThat(idOnlyTransfer.fields().project(unrelated, mapper)).isEqualTo(Map.of("attachmentId", "att-1"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7970")
+    @Test
+    @DisplayName("a selected chain of decisions keeps the mark that it was cut, also in a list of records; an answer without the chain does not get the mark")
+    void aSelectedChainKeepsTheMarkThatItWasCut() {
+        Map<String, Object> cut = Map.of("id", "D-1", "chain", List.of(Map.of("id", "D-2", "depth", 1)), "chain_truncated", true);
+        Map<String, Object> narrowed = Map.of("chain", List.of(Map.of("id", "D-2")), "chain_truncated", true);
+
+        assertThat(narrowed("chain.id", cut)).isEqualTo(narrowed);
+        assertThat(narrowed("details.chain.id", Map.of("details", List.of(cut)))).isEqualTo(Map.of("details", List.of(narrowed)));
+        assertThat(narrowed("id", cut)).isEqualTo(Map.of("id", "D-1"));
+    }
+
+    private Object narrowed(String field, Map<String, Object> output) {
+        return ResultOptions.parse(Map.of("fields", List.of(field)), sampleOutputSchema()).fields().project(output, mapper);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6651")

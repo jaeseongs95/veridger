@@ -13,6 +13,7 @@ import org.veridger.domain.value.ProjectId;
  *
  * <ol>
  *   <li>{@code project} rows by {@link #PROJECT}</li>
+ *   <li>the {@code project_attr_def} row whose default a change of the owner sets or relies on</li>
  *   <li>{@code ledger_session} rows (only the changes of grants, sessions and consents lock them, no write of an agent)</li>
  *   <li>Work-rule locks: {@code work_rule_lock} sentinel -> {@code work_rule_set} rows by the characters of their code ->
  *       {@code project_rules_head} rows by {@link #PROJECT} (no path that holds any of these pins a {@code project}

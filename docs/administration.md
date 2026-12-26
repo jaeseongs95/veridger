@@ -23,6 +23,9 @@ that command; `--version` alone prints the version of the jar. These print to st
 reading a setting, a secret or the database. A command line that is wrong is refused with exit code `2` and the usage in the
 report.
 
+The text on standard output and on standard error is in the encoding of the terminal. When a command runs without one, because another
+program reads its output or its input is not a terminal, both are in UTF-8.
+
 A secret is never given as an option. An option that names a secret of the product (`ledger.jdbc.password`, `ledger.mcp.token`,
 `ledger.admin.token`, `ledger.admin.agent-token`, or the client secret of an OpenID Connect
 registration, in every spelling that Spring Boot binds to the same name) is refused with `SECRET_ON_COMMAND_LINE` (exit code `2`)

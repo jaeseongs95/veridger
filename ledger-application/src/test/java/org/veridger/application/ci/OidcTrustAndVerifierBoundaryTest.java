@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -54,6 +55,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.OidcTrustPolicy;
@@ -451,45 +453,45 @@ class OidcTrustAndVerifierBoundaryTest {
         verify(trusts).listAll(500);
 
         // Validation rejections on create
-        assertThatThrownBy(() -> service.create(null, ACTOR)).satisfies(refusal("oidc_trust", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> service.create(null, ACTOR, () -> { })).satisfies(refusal("oidc_trust", ValidationReason.REQUIRED));
         when(projects.existsById(ProjectId.of("MISSING"))).thenReturn(false);
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("MISSING", "CI", "https://idp.example",
-                "veridger:x", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
+                "veridger:x", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR, () -> { }))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "project", "MISSING"));
 
         when(projects.existsById(ProjectId.of("DEMO"))).thenReturn(true);
 
         // Issuer rejections (malformed URI preserves URISyntaxException cause; http/blank host/userinfo/query/fragment)
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://[::bad",
-                "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
+                "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR, () -> { }))
                 .satisfies(refusal("issuer", ValidationReason.CI_OIDC_ISSUER_HTTPS))
                 .hasCauseInstanceOf(java.net.URISyntaxException.class);
         for (String badIssuer : List.of("http://idp.example", "https:///nohost",
                 "https://u@idp.example", "https://idp.example?q=1", "https://idp.example#f")) {
             assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", badIssuer,
-                    "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
+                    "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR, () -> { }))
                     .satisfies(refusal("issuer", ValidationReason.CI_OIDC_ISSUER_HTTPS));
         }
 
         // Label blank / overlong / control char / format char
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "  ", "https://idp.example",
-                "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
+                "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR, () -> { }))
                 .satisfies(refusal("label", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "a".repeat(121), "https://idp.example",
-                "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
+                "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR, () -> { }))
                 .satisfies(refusal("label", ValidationReason.MUST_BE_AT_MOST_CHARS, "120"));
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "bad\u0007label", "https://idp.example",
-                "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
+                "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR, () -> { }))
                 .satisfies(refusal("label", ValidationReason.MUST_MATCH, "printable text"));
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "bad\u202Elabel", "https://idp.example",
-                "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
+                "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR, () -> { }))
                 .satisfies(refusal("label", ValidationReason.MUST_MATCH, "printable text"));
 
         // Wildcard-only subject without rules, or only with rules that accept every value, rejected
         for (List<OidcClaimRule> rules : List.of(List.<OidcClaimRule>of(),
                 List.of(new OidcClaimRule("repository", OidcClaimMatch.GLOB, "*", 0)))) {
             assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
-                    "veridger:demo", " * ", rules, false, false, null, null, null), ACTOR))
+                    "veridger:demo", " * ", rules, false, false, null, null, null), ACTOR, () -> { }))
                     .satisfies(refusal("subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD));
         }
 
@@ -497,7 +499,7 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
                 "veridger:demo", "repo:acme/*",
                 List.of(new OidcClaimRule("ref", OidcClaimMatch.EXACT, "refs/heads/main", 0)),
-                true, false, null, null, null), ACTOR))
+                true, false, null, null, null), ACTOR, () -> { }))
                 .satisfies(refusal("allow_sync", ValidationReason.CI_OIDC_SYNC_REQUIRES_PROTECTED));
 
         // Claim rule boundaries: >20 rules, null rule, reserved claim, overlong claim/value, control char, protected + GLOB
@@ -506,13 +508,13 @@ class OidcTrustAndVerifierBoundaryTest {
             tooMany.add(new OidcClaimRule("c" + i, OidcClaimMatch.EXACT, "v" + i, 0));
         }
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
-                "veridger:demo", "repo:acme/*", tooMany, false, false, null, null, null), ACTOR))
+                "veridger:demo", "repo:acme/*", tooMany, false, false, null, null, null), ACTOR, () -> { }))
                 .satisfies(refusal("claim_rules", ValidationReason.MUST_HOLD_ITEMS, "0", "20"));
 
         List<@Nullable OidcClaimRule> listWithNull = new ArrayList<>();
         listWithNull.add(null);
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
-                "veridger:demo", "repo:acme/*", listWithNull, false, false, null, null, null), ACTOR))
+                "veridger:demo", "repo:acme/*", listWithNull, false, false, null, null, null), ACTOR, () -> { }))
                 .satisfies(refusal("claim_rules[0]", ValidationReason.CI_OIDC_CLAIM_RULE_INVALID));
 
         for (OidcClaimRule badRule : List.of(
@@ -523,27 +525,27 @@ class OidcTrustAndVerifierBoundaryTest {
                 new OidcClaimRule("c", OidcClaimMatch.EXACT, "v\u0000", 0),
                 new OidcClaimRule("ref", OidcClaimMatch.GLOB, "refs/*", 1))) {
             assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
-                    "veridger:demo", "repo:acme/*", List.of(badRule), false, false, null, null, null), ACTOR))
+                    "veridger:demo", "repo:acme/*", List.of(badRule), false, false, null, null, null), ACTOR, () -> { }))
                     .satisfies(refusal("claim_rules[0]", ValidationReason.CI_OIDC_CLAIM_RULE_INVALID));
         }
 
         // Optional ref_claim / commit_claim validation
         for (String badClaim : List.of("iss", "x".repeat(121), "bad\u0007claim")) {
             assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
-                    "veridger:demo", "repo:acme/*", List.of(), false, false, badClaim, null, null), ACTOR))
+                    "veridger:demo", "repo:acme/*", List.of(), false, false, badClaim, null, null), ACTOR, () -> { }))
                     .satisfies(refusal("ref_claim", ValidationReason.CI_OIDC_CLAIM_RULE_INVALID));
         }
 
         // Successful create with protected rule, allowSync=true, allowPrivateJwks=true, explicit state=PAUSED and default state=null
         OidcClaimRule protRule = new OidcClaimRule("ref", OidcClaimMatch.EXACT, "refs/heads/main", 1);
         OidcTrustPolicy created = service.create(new SavePolicyCommand("DEMO", "Main", "https://idp.example",
-                "veridger:demo", "*", List.of(protRule), true, true, "ref", "sha", OidcTrustState.PAUSED), ACTOR);
+                "veridger:demo", "*", List.of(protRule), true, true, "ref", "sha", OidcTrustState.PAUSED), ACTOR, () -> { });
         assertThat(created.state()).isEqualTo(OidcTrustState.PAUSED);
         assertThat(created.allowsSync()).isTrue();
         assertThat(created.allowsPrivateJwks()).isTrue();
 
         OidcTrustPolicy createdDefaultState = service.create(new SavePolicyCommand("DEMO", "Default", "https://idp.example",
-                "veridger:demo", "repo:acme/*", List.of(), false, false, "  ", null, null), ACTOR);
+                "veridger:demo", "repo:acme/*", List.of(), false, false, "  ", null, null), ACTOR, () -> { });
         assertThat(createdDefaultState.state()).isEqualTo(OidcTrustState.ACTIVE);
         assertThat(createdDefaultState.refClaim()).isNull();
 
@@ -551,14 +553,14 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThat(service.listByProject("DEMO")).isEmpty();
 
         // Update boundaries: blank policyId, missing policy, version conflict, allowSync downgrade revokes exchanges, state->PAUSED revokes exchanges
-        assertThatThrownBy(() -> service.update(" ", null, 0L, ACTOR))
+        assertThatThrownBy(() -> service.update(" ", null, 0L, ACTOR, () -> { }))
                 .satisfies(refusal("policy_id", ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> service.update(null, null, 0L, ACTOR))
+        assertThatThrownBy(() -> service.update(null, null, 0L, ACTOR, () -> { }))
                 .satisfies(refusal("policy_id", ValidationReason.REQUIRED));
         when(trusts.findById("tp_missing")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.update("tp_missing", new SavePolicyCommand("DEMO", "Main",
                 "https://idp.example", "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null),
-                0L, ACTOR)).satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", "tp_missing"));
+                0L, ACTOR, () -> { })).satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", "tp_missing"));
 
         PolicyRow existingRow = new PolicyRow("tp_1", "DEMO", "Main", "https://idp.example", "veridger:demo",
                 "repo:acme/*", JsonDocument.of("[{\"claim\":\"ref\",\"match\":\"EXACT\",\"expected\":\"refs/heads/main\",\"protected_flag\":1}]"),
@@ -566,7 +568,7 @@ class OidcTrustAndVerifierBoundaryTest {
         when(trusts.findById("tp_1")).thenReturn(Optional.of(existingRow));
         when(trusts.update(any(), eq(1L))).thenReturn(false);
         assertThatThrownBy(() -> service.update("tp_1", new SavePolicyCommand("DEMO", "Main", "https://idp.example",
-                "veridger:demo", "repo:acme/*", List.of(protRule), true, false, "ref", "sha", null), 1L, ACTOR))
+                "veridger:demo", "repo:acme/*", List.of(protRule), true, false, "ref", "sha", null), 1L, ACTOR, () -> { }))
                 .isInstanceOf(ConflictException.class)
                 .extracting(e -> ((ConflictException) e).code())
                 .isEqualTo(ConflictCode.VERSION_CONFLICT);
@@ -574,7 +576,7 @@ class OidcTrustAndVerifierBoundaryTest {
         // Update keeping ACTIVE + allowSync=true does NOT revoke exchanges
         when(trusts.update(any(), eq(2L))).thenReturn(true);
         OidcTrustPolicy updatedSame = service.update("tp_1", new SavePolicyCommand("DEMO", "Main2", "https://idp.example",
-                "veridger:demo", "repo:acme/*", List.of(protRule), true, false, "ref", "sha", null), 2L, ACTOR);
+                "veridger:demo", "repo:acme/*", List.of(protRule), true, false, "ref", "sha", null), 2L, ACTOR, () -> { });
         assertThat(updatedSame.state()).isEqualTo(OidcTrustState.ACTIVE);
         assertThat(updatedSame.version()).isEqualTo(3L);
         verify(exchanges, never()).revokeByTrustId(eq("tp_1"), any());
@@ -583,21 +585,56 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThat(service.findById(" tp_1 ")).isPresent();
         service.update("tp_1", new SavePolicyCommand("DEMO", "Main3", "https://idp.example",
                 "veridger:demo", "repo:acme/*", List.of(protRule), false, true, "ref", "sha", OidcTrustState.PAUSED),
-                2L, ACTOR);
+                2L, ACTOR, () -> { });
         verify(exchanges).revokeByTrustId(eq("tp_1"), any());
 
         // setState boundaries: null state, version conflict, transition to PAUSED revokes exchanges
-        assertThatThrownBy(() -> service.setState("tp_1", null, 2L, ACTOR))
+        assertThatThrownBy(() -> service.setState("tp_1", null, 2L, ACTOR, () -> { }))
                 .satisfies(refusal("state", ValidationReason.REQUIRED));
         when(trusts.updateState(eq("tp_1"), eq(OidcTrustState.PAUSED), eq(1L), any(), any())).thenReturn(false);
-        assertThatThrownBy(() -> service.setState("tp_1", OidcTrustState.PAUSED, 1L, ACTOR))
+        assertThatThrownBy(() -> service.setState("tp_1", OidcTrustState.PAUSED, 1L, ACTOR, () -> { }))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
 
         when(trusts.updateState(eq("tp_1"), eq(OidcTrustState.PAUSED), eq(2L), any(), any())).thenReturn(true);
-        service.setState("tp_1", OidcTrustState.PAUSED, 2L, ACTOR);
+        service.setState("tp_1", OidcTrustState.PAUSED, 2L, ACTOR, () -> { });
         when(trusts.updateState(eq("tp_1"), eq(OidcTrustState.ACTIVE), eq(2L), any(), any())).thenReturn(true);
-        service.setState("tp_1", OidcTrustState.ACTIVE, 2L, ACTOR);
+        service.setState("tp_1", OidcTrustState.ACTIVE, 2L, ACTOR, () -> { });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7969")
+    @Test
+    @DisplayName("a trust policy that is refused for what it says or for its version keeps the re-authentication, and each change spends one")
+    void aRefusedTrustPolicyKeepsTheReauthentication() {
+        OidcTrustRepository trusts = mock(OidcTrustRepository.class);
+        ProjectRepository projects = mock(ProjectRepository.class);
+        OwnerAuditWriter audit = new OwnerAuditWriter(mock(OwnerAuditRepository.class), mock(IdAllocator.class), FIXED_CLOCK);
+        OidcTrustService service = new OidcTrustService(trusts, mock(CiExchangeTokenRepository.class), projects, JSON, audit,
+                FIXED_CLOCK, new SecureRandom());
+        when(projects.existsById(ProjectId.of("DEMO"))).thenReturn(true);
+        when(trusts.findById("tp_1")).thenReturn(Optional.of(new PolicyRow("tp_1", "DEMO", "Main", "https://idp.example",
+                "veridger:demo", "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, OidcTrustState.ACTIVE, 2L, ACTOR.value(), NOW,
+                ACTOR.value(), NOW)));
+        when(trusts.update(any(), eq(2L))).thenReturn(true);
+        when(trusts.updateState(eq("tp_1"), eq(OidcTrustState.PAUSED), eq(2L), any(), any())).thenReturn(true);
+        SavePolicyCommand good = new SavePolicyCommand("DEMO", "Main", "https://idp.example", "veridger:demo", "repo:acme/*",
+                List.of(), false, false, null, null, null);
+        SavePolicyCommand tooBroad = new SavePolicyCommand("DEMO", "Main", "https://idp.example", "veridger:demo", "*",
+                List.of(), false, false, null, null, null);
+        AtomicInteger spent = new AtomicInteger();
+
+        assertThatThrownBy(() -> service.create(tooBroad, ACTOR, spent::incrementAndGet)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.update("tp_1", tooBroad, 2L, ACTOR, spent::incrementAndGet))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.update("tp_1", good, 1L, ACTOR, spent::incrementAndGet)).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> service.setState("tp_1", OidcTrustState.PAUSED, 1L, ACTOR, spent::incrementAndGet))
+                .isInstanceOf(ConflictException.class);
+        assertThat(spent).hasValue(0);
+
+        service.create(good, ACTOR, spent::incrementAndGet);
+        service.update("tp_1", good, 2L, ACTOR, spent::incrementAndGet);
+        service.setState("tp_1", OidcTrustState.PAUSED, 2L, ACTOR, spent::incrementAndGet);
+        assertThat(spent).hasValue(3);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1655")

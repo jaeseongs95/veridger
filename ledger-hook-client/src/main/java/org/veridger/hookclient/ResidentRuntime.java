@@ -5,6 +5,7 @@ package org.veridger.hookclient;
 import java.io.IOException;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
@@ -12,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.veridger.files.OwnedPath;
 import org.veridger.files.PathGuards;
 
 /**
@@ -20,7 +22,8 @@ import org.veridger.files.PathGuards;
  * removal of the plugin. So the client copies the file to a folder of its own,
  * {@code <home>/.veridger/resident-runtime/<build>/}, and starts the program from the copy. There is one copy per build,
  * shared by the programs of every key folder; a copy is made once, into a file of its own that is moved into place in one step,
- * so a copy that exists is complete.
+ * so a copy that exists is complete. No copy is started before it is found to be the account's own, in folders that no other
+ * account can change, and byte for byte the file it is a copy of.
  */
 public final class ResidentRuntime {
 
@@ -29,32 +32,43 @@ public final class ResidentRuntime {
     private static final long REMOVE_LONGEST_WAIT_MILLIS = 50;
     private static final long REMOVE_WAIT_LIMIT_MILLIS = 1_000;
 
+    private final Path home;
     private final Path root;
     private final OwnerOnlyFiles files;
     private final Ticker ticker;
 
     ResidentRuntime(Path home, OwnerOnlyFiles files, Ticker ticker) {
+        this.home = home;
         this.root = home.resolve(".veridger").resolve(FOLDER);
         this.files = files;
         this.ticker = ticker;
     }
 
-    /** The copy of the program of this build; made now if it does not exist. */
+    /**
+     * The copy of the program of this build; made now if it does not exist.
+     *
+     * @throws IOException when the copy or a folder of it is not the account's own ({@link OwnedPath}), or the copy is another
+     *         program than the file next to the client
+     */
     public Path install(ResidentJar jar) throws IOException {
         Path folder = root.resolve(jar.build());
         Path copy = folder.resolve(ResidentJar.FILE_NAME);
-        // the home of the user may be reached through a link, nothing that the product makes in it is one
-        for (Path own : new Path[] {root.getParent(), root, folder, copy}) {
-            PathGuards.readPlainIfPresent(own);
+        files.createDirectoriesBelow(home, folder);
+        if (!Files.exists(copy, LinkOption.NOFOLLOW_LINKS)) {
+            create(jar, copy);
         }
-        if (isPlainRegularFile(copy)) {
-            return copy;
+        OwnedPath.require(copy);
+        if (Files.mismatch(jar.file(), copy) >= 0) {
+            throw new FileSystemException(copy.toString(), null, "it is not the program of this version; remove the file and try again");
         }
-        files.createDirectories(folder);
-        Path partial = folder
-                .resolve(ResidentJar.FILE_NAME + ".tmp-" + ProcessHandle.current().pid() + "-" + System.nanoTime());
+        return copy;
+    }
+
+    private void create(ResidentJar jar, Path copy) throws IOException {
+        Path partial = copy
+                .resolveSibling(ResidentJar.FILE_NAME + ".tmp-" + ProcessHandle.current().pid() + "-" + System.nanoTime());
         try {
-            Files.copy(jar.file(), partial);
+            files.writeNew(partial, Files.readAllBytes(jar.file()));
             // without ATOMIC_MOVE, which would replace the copy that another client made and may run already
             Files.move(partial, copy);
         } catch (IOException failure) {
@@ -63,13 +77,11 @@ public final class ResidentRuntime {
             } catch (IOException cleanup) {
                 failure.addSuppressed(cleanup);
             }
-            if (isPlainRegularFile(copy)) {
-                // another client made the copy first: it is complete, because it was moved into place in one step
-                return copy;
+            // another client may have made the copy first: it is complete, because it was moved into place in one step
+            if (!Files.exists(copy, LinkOption.NOFOLLOW_LINKS)) {
+                throw failure;
             }
-            throw failure;
         }
-        return copy;
     }
 
     /**
@@ -139,11 +151,6 @@ public final class ResidentRuntime {
                 wait = Math.min(wait * 2, REMOVE_LONGEST_WAIT_MILLIS);
             }
         }
-    }
-
-    private static boolean isPlainRegularFile(Path path) throws IOException {
-        BasicFileAttributes attributes = readAttributesIfPresent(path);
-        return attributes != null && attributes.isRegularFile() && !PathGuards.isLinkOrReparse(attributes);
     }
 
     private static boolean notPlainDirectory(Path path) throws IOException {

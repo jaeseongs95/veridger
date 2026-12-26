@@ -60,7 +60,7 @@ Quality Gate가 지키는 80%의 최저선만 있으며, 이 값을 넘긴 것�
 ### 장부에 올릴 시험 파일
 
 이 저장소의 시험은 제품이 배포하는 어댑터를 붙여 실행합니다. 그래서 평소처럼 시험을 돌리면 장부가 받는 파일, 곧 어느 시험이 어느
-테스트케이스를 확인하는지와 케이스마다의 결과가 남습니다. 어디로도 보내지는 않습니다.
+테스트케이스를 확인하는지와 케이스마다의 결과가 남습니다. 시험 실행은 어디로도 보내지 않습니다.
 
 ```sh
 ./gradlew check veridgerTestList veridgerTestResults
@@ -72,6 +72,20 @@ Quality Gate가 지키는 80%의 최저선만 있으며, 이 값을 넘긴 것�
 | `java-results.ndjson` | `veridgerTestResults`. 시험 태스크마다 마지막 실행의 결과를 모읍니다. 어떤 커밋의 결과로 쓰려면 그 커밋에서 `check`를 먼저 실행합니다 |
 | `js-manifest.ndjson`, `js-results.ndjson` | JavaScript 어댑터의 시험을 실행하는 `:ledger-test-adapter:repositoryScanTest` |
 | `python-manifest.ndjson`, `python-results.ndjson` | pytest 어댑터의 시험을 실행하는 같은 태스크 |
+
+전송 과정에서 장부 쓰기 권한이 필요 없는 부분은 명령 하나, `veridgerSend`가 맡습니다. 이 명령은 설치된 `ledger-cli.jar`를 부릅니다.
+
+```sh
+./gradlew veridgerSend -Pveridger.cli=<ledger-cli.jar>
+./gradlew veridgerSend -Pveridger.cli=<ledger-cli.jar> -Pveridger.staging=staging.json
+```
+
+1. `veridger.staging` 없이 실행하면 위의 파일을 모두 `tests-sync plan`이나 `tests-upload plan`으로 검사하고 크기와 SHA-256을 출력합니다. 아직 어떤 실행도 쓰지 않은 파일은 경고로 알립니다.
+2. 파일 하나를 `ledger_test_sync`나 `ledger_test_results`로 등록하고 그 응답을 저장소 밖에 `staging.json`으로 저장합니다. 응답에는 전송 티켓이 들어 있습니다.
+3. `veridger.staging`을 지정하면 응답에 적힌 SHA-256과 같은 파일을 찾아 보냅니다. 그 뒤의 실행이 다시 쓴 파일은 보내지 않습니다.
+4. 같은 도구를 `ingest_id`로 불러 마치고 다음 파일로 넘어갑니다.
+
+2단계와 4단계의 도구 호출은 남습니다. 장부에 쓸 권한이 있는 세션만 할 수 있기 때문입니다.
 
 파일의 형식은 [테스트 클라이언트 어댑터](test-adapters.ko.md)에 있습니다.
 
@@ -182,6 +196,12 @@ IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없
 GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGNING_SSH_KEY`로만 존재합니다. 설치기, 호스트 업데이터, 관리 웹의 업데이트 확인은 각자 내장한 공개키로
 `SHA256SUMS`의 서명을 검증합니다(설치 안내의 릴리스 검증 참조).
 
+두 발행 워크플로(`release-publish.yml`, `docker-publish.yml`)의 Gradle 라이브러리·플러그인은 패키지
+미러에서만 받습니다. 미러의 주소와 읽기 로그인은 저장소 비밀 `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER`,
+`NEXUS_MIRROR_PASSWORD`입니다. 비밀은 내려받는 단계에만 전달합니다. 워크플로가 `NEXUS_MIRROR_REQUIRED=true`를
+지정하므로, 비밀이 없거나 Gradle이 미러에 없는 저장소를 만나면 빌드가 멈춥니다. `Dockerfile`의 베이스 이미지, Gradle 배포판,
+`release-publish.yml`의 JDK는 미러가 제공하지 않아 배포처에서 받으며, 앞의 둘은 저장소에 고정한 SHA-256으로 확인합니다.
+
 `release/**` 또는 `hotfix/**`에서 `main`으로 가는 릴리스·핫픽스 풀 리퀘스트는 `.github/workflows/repository-checks.yml` 한 번의 실행으로 검증합니다
 (`.github/workflows/release-candidate-verification.yml`은 PR 전에 필요할 때 수동 `workflow_dispatch`로만 실행하며 `push` 중복 실행을 하지 않습니다). 이 워크플로는
 저장소의 Ubuntu·Windows 검사를 실행하고, 커밋을 SonarQube로 분석해 Quality Gate를 기다린 다음, 처리가 끝난 분석을
@@ -227,7 +247,7 @@ README는 직전 릴리스의 분석을 보여 줍니다.
    않으므로 풀 리퀘스트의 필수 검사가 다시 실행되지 않습니다.
 3. `main`에서 태그만 입력으로 워크플로를 실행합니다. `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    `main`에 없는 태그, 빌드와 설치기 네 개의 버전과 다른 태그, 릴리스 노트가 없는 태그는 거부합니다. 잡 두 개가 돕니다. `build`는
-   비밀이 없고 `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
+   서명 키가 없고 패키지 미러의 읽기 로그인만 받으며, `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
    `# veridger-required-schema V<n>`, 이어서 jar 다섯 개와 스크립트 여섯 개)를
    만들어 아티팩트로 넘깁니다. `sign`은 Environment `release`를 쓰며 저장소 코드를 실행하지 않습니다. 파일에서 `SHA256SUMS`를 다시
    계산해 같은 바이트인지 확인하고, `ssh-keygen -Y sign -n veridger-release`로 서명하고, 스크립트가 내장한 키로 서명을 확인한 뒤 모든

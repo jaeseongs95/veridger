@@ -60,7 +60,7 @@ public class MilestonesController {
 
     @PostMapping("/milestones/status")
     String status(@RequestParam String project, @RequestParam String milestoneId,
-            @RequestParam(required = false) @Nullable Long version, @RequestParam String status,
+            @RequestParam(required = false) Long version, @RequestParam String status,
             @RequestParam(defaultValue = "false") boolean force, @RequestParam(defaultValue = "") String tab,
             OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
         var result = screens.changeStatus(project, new ReadMilestone(milestoneId, version), status, force, tab, owner,

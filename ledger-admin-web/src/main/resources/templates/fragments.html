@@ -15,7 +15,6 @@
 <!--/*@thymesVar id="editForm" type="java.lang.Object"*/-->
 <!--/*@thymesVar id="editFormFailed" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="enrolling" type="java.lang.Boolean"*/-->
-<!--/*@thymesVar id="failedWaiverId" type="java.lang.String"*/-->
 <!--/*@thymesVar id="flashArgs" type="java.lang.Object[]"*/-->
 <!--/*@thymesVar id="flashKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="flashWarningArgs" type="java.lang.Object[]"*/-->
@@ -262,7 +261,7 @@
     <!--/* the one alert of a refused form that has no alert of its own: a dialog, the state panel (statusFormFailed) and the
            milestones of an item (linkedMilestones) show theirs. Of the pages with an editForm only the projects always show the
            refusal in its dialog: the page of a test case has one without a refusal too, and the milestones edit in the list */-->
-    <th:block th:if="${formErrorDetail != null and projectForm == null and (editForm == null or active != 'projects') and attrForm == null and codeForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and consentPreset == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and failedWaiverId == null and statusFormFailed == null and linkedMilestones == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed) and !#bools.isTrue(dialogRefused) and addDraft == null and changeDraft == null}">
+    <th:block th:if="${formErrorDetail != null and projectForm == null and (editForm == null or active != 'projects') and attrForm == null and codeForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and consentPreset == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and statusFormFailed == null and linkedMilestones == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed) and !#bools.isTrue(dialogRefused) and addDraft == null and changeDraft == null}">
       <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
     </th:block>
     <p id="passkey-status" class="alert alert-danger error" role="alert" tabindex="-1" hidden
@@ -313,10 +312,11 @@
   </nav>
 </th:block>
 
-<!-- why a form was refused; when its content changed meanwhile, latestHref opens the present content -->
+<!-- why a form was refused, and whether that used up the re-authentication; when its content changed meanwhile, latestHref opens the present content -->
 <div th:fragment="refusal(latestHref)" class="alert alert-danger" role="alert" data-refusal>
   <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
   <p th:text="${formErrorDetail}">Validation failed.</p>
+  <p th:if="${@ui.reauthSpent()}" th:text="#{reauth.spent}">This attempt used up your re-authentication.</p>
   <div th:if="${#bools.isTrue(formOutdated) and latestHref != null}" class="form-actions">
     <a class="button secondary btn-sm" th:href="${latestHref}" data-spa-bypass="true" th:text="#{status.reloadLatest}">Load latest</a>
   </div>

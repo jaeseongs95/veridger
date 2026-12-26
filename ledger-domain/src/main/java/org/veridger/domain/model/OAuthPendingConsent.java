@@ -35,7 +35,7 @@ public record OAuthPendingConsent(String consentId, String clientId, String owne
     @Override
     public List<ValidationIssue> inconsistencies() {
         return new Inconsistencies()
-                .when(!expiresAt.isAfter(createdAt), "expires_at", ValidationReason.MUST_EXCEED, "created_at")
+                .when(!expiresAt.isAfter(createdAt), "expires_at", ValidationReason.MUST_BE_AFTER, "created_at")
                 .list();
     }
 

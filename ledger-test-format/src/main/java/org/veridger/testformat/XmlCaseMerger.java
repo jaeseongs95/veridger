@@ -21,8 +21,10 @@ import org.veridger.domain.rule.TestResultPart;
 /**
  * Folds the tests of one or more JUnit XML files into one result for each case number they carry. A name that one file lists more
  * than once is a retry that the tool writes as another {@code testcase}: the last attempt counts, as in the
- * files of the adapters. A pass after a failure is flaky, and a failure that no later pass follows makes the worst attempt count. The same name in another file is another run of the same part, so
- * the worse outcome stays: a pass there hides no failure here. Tests of different names with one number are the parts of its case.
+ * files of the adapters. A pass after a failure is flaky, and a failure that no later pass follows makes the worst attempt count,
+ * with a message of an attempt that has its outcome. The attempts that one {@code testcase} tells of count like those of several.
+ * The same name in another file is another run of the same part, so the worse outcome stays: a pass there hides no failure here.
+ * Tests of different names with one number are the parts of its case.
  */
 public final class XmlCaseMerger {
 
@@ -115,24 +117,43 @@ public final class XmlCaseMerger {
         private @Nullable Long durationMs;
 
         void add(XmlCase found) {
-            attempts = Math.min(TestCaseResult.MAX_ATTEMPTS, attempts + 1 + found.failedAttempts());
-            TestOutcome outcome = found.outcome();
-            lastPassed = outcome == TestOutcome.PASS;
-            if (found.failedAttempts() > 0 || outcome == TestOutcome.FAIL || outcome == TestOutcome.ERROR) {
-                failed = true;
-                failMessage = failMessage == null ? found.message() : failMessage;
+            // the retries of a test that failed come after its failure; a pass or a skip comes after the failures it tells of
+            boolean failedFirst = isFailure(found.outcome());
+            if (failedFirst) {
+                addAttempt(found.outcome(), found.message());
             }
-            if (lastPassed) {
-                passed = true;
-            } else if (worst == null || JUnitXmlReader.rank(outcome) > JUnitXmlReader.rank(worst)) {
-                worst = outcome;
-                worstMessage = found.message();
+            found.failedAttempts().forEach(attempt -> addAttempt(attempt.outcome(), attempt.message()));
+            if (!failedFirst) {
+                addAttempt(found.outcome(), found.message());
             }
             Long took = found.durationMs();
             if (took != null) {
                 long before = durationMs == null ? 0 : durationMs;
                 durationMs = took > Long.MAX_VALUE - before ? Long.MAX_VALUE : before + took;
             }
+        }
+
+        private void addAttempt(TestOutcome outcome, @Nullable String message) {
+            attempts = Math.min(TestCaseResult.MAX_ATTEMPTS, attempts + 1);
+            lastPassed = outcome == TestOutcome.PASS;
+            if (lastPassed) {
+                passed = true;
+                return;
+            }
+            if (isFailure(outcome)) {
+                failed = true;
+                failMessage = failMessage == null ? message : failMessage;
+            }
+            if (worst == null || JUnitXmlReader.rank(outcome) > JUnitXmlReader.rank(worst)) {
+                worst = outcome;
+                worstMessage = message;
+            } else if (outcome == worst && worstMessage == null) {
+                worstMessage = message;
+            }
+        }
+
+        private static boolean isFailure(TestOutcome outcome) {
+            return outcome == TestOutcome.FAIL || outcome == TestOutcome.ERROR;
         }
 
         TestCaseResult result(@Nullable String part) {

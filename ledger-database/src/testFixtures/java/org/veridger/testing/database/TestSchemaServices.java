@@ -30,6 +30,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionManager;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The schema services of the product over a data source a test hands in, for the tests that run the migration by hand and do not
@@ -99,7 +100,8 @@ public final class TestSchemaServices {
     /** The step after the schema file that made the table of the milestones of the history rows. */
     public static HistoryMilestoneFillRepository historyMilestoneFill(DataSource dataSource) {
         JdbcClient jdbc = JdbcClient.create(dataSource);
-        return new HistoryMilestoneFillRepository(jdbc, new HistoryMilestoneRepository(jdbc, new JdbcTemplate(dataSource)));
+        return new HistoryMilestoneFillRepository(jdbc, new HistoryMilestoneRepository(jdbc, new JdbcTemplate(dataSource)),
+                JsonMapper.builder().build());
     }
 
     /** The step of the schema file that made the tables of the tags of the test cases. */

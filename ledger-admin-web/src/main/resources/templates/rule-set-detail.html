@@ -2,6 +2,7 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
 <!--/*@thymesVar id="addDraftKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="changeDraft" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
 <!--/*@thymesVar id="changeDraftKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
 <!--/*@thymesVar id="draftCount" type="java.lang.Integer"*/-->
@@ -10,6 +11,8 @@
 <!--/*@thymesVar id="drafts" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.DraftItemView>"*/-->
 <!--/*@thymesVar id="filter" type="org.veridger.application.admin.WorkRuleScreens.RuleFilter"*/-->
 <!--/*@thymesVar id="formErrorCode" type="java.lang.Object"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="formOutdated" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="fromRev" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="kinds" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
 <!--/*@thymesVar id="levels" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
@@ -19,11 +22,11 @@
 <!--/*@thymesVar id="phases" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
 <!--/*@thymesVar id="preview" type="org.veridger.application.workrule.WorkRuleModels.PublishPreview"*/-->
 <!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
-<!--/*@thymesVar id="publishReason" type="java.lang.String"*/-->
 <!--/*@thymesVar id="reauthFresh" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="reauthMethod" type="java.lang.String"*/-->
 <!--/*@thymesVar id="reauthReturnTo" type="java.lang.String"*/-->
 <!--/*@thymesVar id="refusedDecision" type="org.veridger.application.admin.WorkRuleScreens.RefusedDecision"*/-->
+<!--/*@thymesVar id="refusedPublication" type="org.veridger.application.admin.WorkRuleScreens.RefusedPublication"*/-->
 <!--/*@thymesVar id="retireDraftKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="revDiff" type="org.veridger.application.workrule.WorkRuleModels.RuleChanges"*/-->
 <!--/*@thymesVar id="revisions" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.SetRevView>"*/-->
@@ -35,7 +38,10 @@
 <!--/*@thymesVar id="togglePreview" type="org.veridger.application.workrule.WorkRuleSetService.TogglePreview"*/-->
 <head th:replace="~{fragments :: head(${ruleSet.setCode() + ' — ' + ruleSet.name()})}"><title>Ledger admin</title></head>
 <body th:with="latestHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab=${activeTab})}">
-<th:block th:replace="~{fragments :: header('rule-sets')}"></th:block>
+<!--/* a refused publication keeps the drafts that its page showed, so it is refused again until the page is loaded anew */-->
+<th:block th:with="formErrorDetail=${activeTab == 'publish' and #bools.isTrue(formOutdated)} ? #{rules.publish.outdated} : ${formErrorDetail}">
+  <th:block th:replace="~{fragments :: header('rule-sets')}"></th:block>
+</th:block>
 <main id="main" class="record-page">
   <nav class="breadcrumb" th:attr="aria-label=#{nav.rule-sets}">
     <a th:href="@{/rule-sets}" th:text="#{nav.rule-sets}">Shared rule sets</a>
@@ -152,7 +158,7 @@
           <h3 th:text="${r.title()}">Rule title</h3>
           <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 3)}">Rule body</div>
           <th:block th:if="${ruleSet.state().name() == 'ACTIVE'}">
-            <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, draftRev=${draftRev}, changeKey=${changeDraftKeys[r.ruleId()]}, retireKey=${retireDraftKeys[r.ruleId()]}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+            <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, draftRev=${draftRev}, changeKey=${changeDraftKeys[r.ruleId()]}, retireKey=${retireDraftKeys[r.ruleId()]}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds}, changeDraft=${changeDraft})}"></th:block>
           </th:block>
         </article>
       </div>
@@ -166,12 +172,12 @@
 
   <!-- TAB 2: Publish (requires re-auth when allProjects=true) -->
   <th:block th:if="${activeTab == 'publish'}">
-    <th:block th:replace="~{rule-fragments :: publishPanel(preview=${preview}, publishAction=@{/rule-sets/{code}/publish(code=${ruleSet.setCode()})}, hasLiveDelegated=false, requireReauth=${ruleSet.allProjects()}, reauthMethod=${reauthMethod}, reauthFresh=${reauthFresh}, reauthReturnTo=${reauthReturnTo}, publishReason=${publishReason})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: publishPanel(preview=${preview}, publishAction=@{/rule-sets/{code}/publish(code=${ruleSet.setCode()})}, hasLiveDelegated=false, requireReauth=${ruleSet.allProjects()}, reauthMethod=${reauthMethod}, reauthFresh=${reauthFresh}, reauthReturnTo=${reauthReturnTo}, draftRev=${draftRev}, publishReason=${refusedPublication?.reason()})}"></th:block>
   </th:block>
 
   <!-- TAB 3: Revisions -->
   <th:block th:if="${activeTab == 'revisions'}">
-    <th:block th:replace="~{rule-fragments :: revisionsPanel(revisionRows=${revisions}, fromRev=${fromRev}, toRev=${toRev}, revDiff=${revDiff}, draftCount=${draftCount}, draftRev=${ruleSet.draftRev()}, tabUrl=@{/rule-sets/{code}(code=${ruleSet.setCode()})}, revertAction=@{/rule-sets/{code}/revert(code=${ruleSet.setCode()})})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: revisionsPanel(revisionRows=${revisions}, fromRev=${fromRev}, toRev=${toRev}, revDiff=${revDiff}, draftCount=${draftCount}, draftRev=${draftRev}, tabUrl=@{/rule-sets/{code}(code=${ruleSet.setCode()})}, revertAction=@{/rule-sets/{code}/revert(code=${ruleSet.setCode()})})}"></th:block>
   </th:block>
 
   <!-- TAB 4: Proposals -->

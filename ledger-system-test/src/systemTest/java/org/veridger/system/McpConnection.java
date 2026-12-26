@@ -7,15 +7,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
+import io.modelcontextprotocol.client.transport.ServerParameters;
+import io.modelcontextprotocol.client.transport.StdioClientTransport;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
+import io.modelcontextprotocol.spec.McpClientTransport;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.net.URI;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -40,6 +45,18 @@ record McpConnection(McpSyncClient client) implements AutoCloseable {
                 .jsonMapper(new JacksonMcpJsonMapper(MAPPER))
                 .addHttpRequestCustomizer((request, _, _, _, _) -> headers.forEach(request::header))
                 .build();
+        return open(transport, toolsChange);
+    }
+
+    /** Starts the MCP server of a program of this computer, as an agent does, and speaks with it over its standard streams. */
+    static McpConnection ofCommand(Path java, List<String> options, Path jar, Map<String, String> environment) {
+        ServerParameters command = ServerParameters.builder(java.toString()).args(Stream.concat(options.stream(),
+                Stream.of("-jar", jar.toString(), "mcp")).toList()).env(environment).build();
+        return open(new StdioClientTransport(command, new JacksonMcpJsonMapper(MAPPER)), _ -> {
+        });
+    }
+
+    private static McpConnection open(McpClientTransport transport, Consumer<List<Tool>> toolsChange) {
         McpSyncClient client = McpClient.sync(transport).requestTimeout(TIMEOUT).initializationTimeout(TIMEOUT)
                 .toolsChangeConsumer(toolsChange).build();
         client.initialize();

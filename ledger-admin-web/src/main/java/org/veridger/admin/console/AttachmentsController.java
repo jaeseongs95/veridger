@@ -44,6 +44,7 @@ public class AttachmentsController {
         flash.addFlashAttribute("storageMessage", FlashKeys.storageChoice(result));
         flash.addFlashAttribute("storageSaved", FlashKeys.storageSaved(result));
         flash.addFlashAttribute("storageForm", FlashKeys.STORAGE_SELECT_FORM);
+        flash.addFlashAttribute("storageRejectedPath", FlashKeys.rejectedPlace(result, directory));
         flash.addFlashAttribute("rejectedStorageShown", FlashKeys.rejectedShown(FlashKeys.storageSaved(result), shown));
         return FlashKeys.attachmentsAt(FlashKeys.storageSaved(result), "attachment-storage-select-message",
                 "attachment-storage-path");
@@ -61,7 +62,7 @@ public class AttachmentsController {
         flash.addFlashAttribute("storageMessage", FlashKeys.storageCreation(result));
         flash.addFlashAttribute("storageSaved", FlashKeys.storageSaved(result));
         flash.addFlashAttribute("storageForm", FlashKeys.STORAGE_CREATE_FORM);
-        flash.addFlashAttribute("storageRejectedName", FlashKeys.rejectedName(result, name));
+        flash.addFlashAttribute("storageRejectedName", FlashKeys.rejectedPlace(result, name));
         flash.addFlashAttribute("rejectedStorageShown", FlashKeys.rejectedShown(FlashKeys.storageSaved(result), shown));
         return FlashKeys.attachmentsAt(FlashKeys.storageSaved(result), "attachment-storage-new-message",
                 "attachment-storage-name");

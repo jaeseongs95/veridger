@@ -7,11 +7,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.awt.AWTError;
 import java.awt.AWTException;
 import java.awt.HeadlessException;
-import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -25,11 +26,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
-import org.veridger.hook.resident.mcp.AgentPort;
 import org.veridger.hook.resident.mcp.ServerConnections;
+import org.veridger.hookclient.OwnerOnlyFiles;
 import org.veridger.hookclient.ResidentProcess;
 import org.veridger.hookclient.StateFolder;
 
@@ -42,7 +44,7 @@ class TrayNoticeTest {
 
     private static ResidentLife lifeOn(NotificationArea desktop) {
         return new ResidentLife(ResidentSecret.random(), new ResidentAccountProperties(""), new ResidentProcess(),
-                new ServerConnections(new AgentPort()), new TrayNotice(desktop));
+                new ServerConnections(), new TrayNotice(desktop));
     }
 
     private static StateFolder state(Path home) {
@@ -56,7 +58,7 @@ class TrayNoticeTest {
         StateFolder state = state(home);
         CompletableFuture<Boolean> addressBeforeIcon = new CompletableFuture<>();
         CountDownLatch neverDuringTheTest = new CountDownLatch(1);
-        ResidentLife life = lifeOn(_ -> {
+        ResidentLife life = lifeOn((_, _) -> {
             addressBeforeIcon.complete(Files.exists(state.addressFile()));
             try {
                 neverDuringTheTest.await();
@@ -84,20 +86,20 @@ class TrayNoticeTest {
     /** A desktop that cannot show the icon, by the way it says so. */
     private static Stream<Named<NotificationArea>> brokenDesktops() {
         return Stream.of(
-                Named.of("the area takes no icon", _ -> {
+                Named.of("the area takes no icon", (_, _) -> {
                     throw new AWTException("no icon can be added");
                 }),
-                Named.of("no screen", _ -> {
+                Named.of("no screen", (_, _) -> {
                     throw new HeadlessException("no screen");
                 }),
-                Named.of("no toolkit", _ -> {
+                Named.of("no toolkit", (_, _) -> {
                     throw new AWTError("no toolkit");
                 }),
-                Named.of("no library of the desktop", _ -> {
+                Named.of("no library of the desktop", (_, _) -> {
                     throw new UnsatisfiedLinkError("no library of the desktop");
                 }),
-                Named.of("no answer about the volume", _ -> {
-                    throw new IOException("the volume of the home folder cannot be asked");
+                Named.of("no area any more", (_, _) -> {
+                    throw new UnsupportedOperationException("the area has gone since it was asked for");
                 }));
     }
 
@@ -108,9 +110,9 @@ class TrayNoticeTest {
     void aBrokenDesktopDoesNotEndTheProgram(NotificationArea broken, @TempDir Path home) throws Exception {
         StateFolder state = state(home);
         CompletableFuture<Thread> asked = new CompletableFuture<>();
-        ResidentLife life = lifeOn(text -> {
+        ResidentLife life = lifeOn((text, warning) -> {
             asked.complete(Thread.currentThread());
-            return broken.show(text);
+            return broken.show(text, warning);
         });
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
             Future<?> running = pool.submit(() -> {
@@ -126,6 +128,38 @@ class TrayNoticeTest {
             } finally {
                 life.end();
             }
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7939")
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("the user is told to run connect again when the saved connection of the agents cannot be used, and is told nothing when there is none")
+    void theUserIsToldThatTheAgentsAreCutOff(boolean savedAndUnusable, @TempDir Path home) throws Exception {
+        StateFolder state = state(home);
+        if (savedAndUnusable) {
+            OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), new ResidentAccountProperties("").userName());
+            files.createDirectories(state.directory());
+            files.writeNew(state.connectionFile(), "no connection".getBytes(StandardCharsets.UTF_8));
+        }
+        CompletableFuture<Optional<String>> told = new CompletableFuture<>();
+        ResidentLife life = lifeOn((_, warning) -> told.complete(Optional.ofNullable(warning)));
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> running = pool.submit(() -> {
+                life.run(state, "build-test", 1);
+                return null;
+            });
+            try {
+                Optional<String> warning = told.get(HANGS.toSeconds(), TimeUnit.SECONDS);
+                if (savedAndUnusable) {
+                    assertThat(warning).hasValueSatisfying(text -> assertThat(text).contains("connect", "resident.log"));
+                } else {
+                    assertThat(warning).isEmpty();
+                }
+            } finally {
+                life.end();
+            }
+            assertThat(running).succeedsWithin(HANGS);
         }
     }
 

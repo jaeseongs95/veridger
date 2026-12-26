@@ -4,12 +4,18 @@ package org.veridger.archfixture;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.file.FileSystem;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Date;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -23,6 +29,7 @@ import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.database.time.JvmZone;
 
 /**
  * Deliberately bad code (negative control): each nested class does one thing that an architecture rule must refuse, so a test
@@ -161,6 +168,58 @@ public final class BadCode {
         @Override
         public Process call() throws IOException {
             return Runtime.getRuntime().exec(new String[] {"ls"}, new String[0], null);
+        }
+    }
+
+    /** Names a class of Lombok, which no runtime class path has. */
+    public static final class NeedsLombok implements Supplier<Class<?>> {
+        @Override
+        public Class<?> get() {
+            return NoArgsConstructor.class;
+        }
+    }
+
+    public static final class AsksForViews implements Function<FileSystem, Set<String>> {
+        @Override
+        public Set<String> apply(FileSystem files) {
+            return files.supportedFileAttributeViews();
+        }
+    }
+
+    public static final class WritesAMode implements Supplier<Set<PosixFilePermission>> {
+        @Override
+        public Set<PosixFilePermission> get() {
+            return PosixFilePermissions.fromString("rw-------");
+        }
+    }
+
+    public static final class ReadsPermissions implements ThrowingFunction<Path, Set<PosixFilePermission>> {
+        @Override
+        public Set<PosixFilePermission> apply(Path file) throws IOException {
+            return Files.getPosixFilePermissions(file);
+        }
+    }
+
+    /** What a file operation is to a sample. */
+    @FunctionalInterface
+    interface ThrowingFunction<T, R> {
+        R apply(T given) throws IOException;
+    }
+
+    /** A program that starts in the zone of the host. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    public static final class HostZoneProgram {
+        static void main(String[] arguments) {
+            throw new UnsupportedOperationException(String.join(" ", arguments));
+        }
+    }
+
+    /** A program that starts in UTC. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    public static final class UtcProgram {
+        static void main(String[] arguments) {
+            JvmZone.pinUtc();
+            throw new UnsupportedOperationException(String.join(" ", arguments));
         }
     }
 }

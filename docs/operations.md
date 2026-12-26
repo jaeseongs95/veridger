@@ -8,14 +8,18 @@ Follow the [installation and configuration reference](installation.md) for the h
 
 For containerized deployments using Docker Compose, see [Run Veridger with Docker and Compose](docker.md) for volume backup separation, health checks, upgrades, and rollbacks.
 
-On Linux, these read-only checks use the default instance name and ports. Substitute the names and ports configured for your installation.
+On Linux, these checks change nothing in the ledger and use the default instance name and ports. Substitute the names and ports configured for your installation.
 
 ```sh
 systemctl is-active veridger.service veridger-admin.service
 systemctl is-active veridger-updater.path
 curl -fsS --max-time 5 http://127.0.0.1:8765/healthz
 curl -fsS --max-time 5 http://127.0.0.1:8865/healthz
+sudo -u veridger java -Duser.home=/var/lib/veridger -jar /opt/veridger/ledger-cli.jar \
+  --ledger.secrets.instance=veridger mcp-check --url=http://127.0.0.1:8765/mcp
 ```
+
+The last command confirms that the MCP tools are reachable. It runs as the account of the service, which has no home folder, and keeps its files in the data folder of the installation, which no other account can enter.
 
 On Windows, check the two WinSW services with `Get-Service veridger,veridger-admin` and query the same health endpoints. Run `ledger-cli mcp-check` with the instance's settings to confirm the MCP tools are reachable. Sign in to the admin console and open a project to check the owner path too.
 

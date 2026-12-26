@@ -11,6 +11,7 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -41,7 +42,8 @@ public final class PrivateFolder {
 
     /**
      * Creates {@code directory} when it is not there and makes it private. Refuses symbolic links, reparse points, and existing
-     * non-directories.
+     * non-directories. A folder that this call created and that could not be made private is deleted again, so that no later run
+     * finds it and takes it for a prepared one; a folder that was there stays.
      *
      * @return what still shows the folder to another account, or empty when the folder is private
      * @throws IOException when the file system has neither POSIX permissions nor ACLs, the path is a link/non-directory, or a
@@ -57,30 +59,42 @@ public final class PrivateFolder {
             throw new IOException("the file system has neither POSIX permissions nor ACLs");
         }
         Optional<BasicFileAttributes> existing = PathGuards.readPlainIfPresent(directory);
-        if (existing.isPresent() && !existing.orElseThrow().isDirectory()) {
-            throw new FileSystemException(directory.toString(), null, "not a directory");
+        if (existing.isPresent()) {
+            if (!existing.orElseThrow().isDirectory()) {
+                throw new FileSystemException(directory.toString(), null, "not a directory");
+            }
+            return settle(directory, kind, acl);
         }
-        FileSystem fileSystem = directory.getFileSystem();
-        return switch (kind) {
-            case POSIX -> {
-                FileProtection posix = new FileProtection.Posix();
-                if (existing.isEmpty()) {
-                    Files.createDirectory(directory, posix.directoryAttributes());
-                }
-                PathGuards.requirePlainDirectory(directory);
-                yield posix.openExposure(directory);
+        List<AclEntry> desired = kind == FileKind.ACL ? acl.on(directory.getFileSystem()) : List.of();
+        Files.createDirectory(directory, kind == FileKind.ACL
+                ? new FileAttribute<?>[] {new FileProtection.AclAttribute(desired)}
+                : new FileProtection.Posix().directoryAttributes());
+        Optional<FileProtection.Exposure> open;
+        try {
+            open = settle(directory, kind, _ -> desired);
+        } catch (IOException failure) {
+            try {
+                Files.deleteIfExists(directory);
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
             }
-            case ACL -> {
-                List<AclEntry> desired = acl.on(fileSystem);
-                if (existing.isEmpty()) {
-                    Files.createDirectory(directory, new FileProtection.AclAttribute(desired));
-                }
-                PathGuards.requirePlainDirectory(directory);
-                AclAccess.set(directory, desired);
-                yield aclExposure(directory, desired);
-            }
-            case OTHER -> throw new IOException("the file system has neither POSIX permissions nor ACLs");
-        };
+            throw failure;
+        }
+        if (open.isPresent()) {
+            Files.deleteIfExists(directory);
+        }
+        return open;
+    }
+
+    /** Makes the existing folder private and says what still shows it to another account. */
+    private static Optional<FileProtection.Exposure> settle(Path directory, FileKind kind, AclEntries acl) throws IOException {
+        PathGuards.requirePlainDirectory(directory);
+        if (kind == FileKind.POSIX) {
+            return new FileProtection.Posix().openExposure(directory);
+        }
+        List<AclEntry> desired = acl.on(directory.getFileSystem());
+        AclAccess.set(directory, desired);
+        return aclExposure(directory, desired);
     }
 
     /** The exposure of the ACL of {@code directory}, judged against {@code desired}: no principal may have more than it gives. */

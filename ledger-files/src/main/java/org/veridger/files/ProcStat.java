@@ -5,17 +5,19 @@ package org.veridger.files;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.Optional;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Shared procfs {@code stat} reader for detecting terminated zombie ({@code Z}) or dead ({@code X}/{@code x}) processes on
- * hosts where {@link ProcessHandle#isAlive()} still reports true for an unreaped child. Uses capability probing (presence of
- * {@code self/stat} under the procfs root) and decodes with {@link StandardCharsets#ISO_8859_1} so arbitrary non-ASCII bytes
- * in the command name never fail decoding.
+ * Shared procfs reader: the account of a process, and its {@code stat} for detecting terminated zombie ({@code Z}) or dead
+ * ({@code X}/{@code x}) processes on hosts where {@link ProcessHandle#isAlive()} still reports true for an unreaped child. Uses
+ * capability probing (presence of {@code self/stat} under the procfs root) and decodes with {@link StandardCharsets#ISO_8859_1} so
+ * arbitrary non-ASCII bytes in the command name never fail decoding.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ProcStat {
@@ -45,6 +47,19 @@ public final class ProcStat {
             return missingMeansDead;
         } catch (IOException unreadable) {
             return false;
+        }
+    }
+
+    /** The owner of the entry of {@code pid}, which is the account of the process; empty when no procfs is mounted or it has none. */
+    static Optional<String> ownerOf(long pid) {
+        // where the file system has drives, /proc is a folder of the current one and says nothing about processes
+        if (!PROC_ROOT.isAbsolute()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(Files.getOwner(PROC_ROOT.resolve(Long.toString(pid)), LinkOption.NOFOLLOW_LINKS).getName());
+        } catch (IOException untold) {
+            return Optional.empty();
         }
     }
 

@@ -59,19 +59,25 @@ public class CiAuthService {
         return Optional.empty();
     }
 
-    /**
-     * {@link #requireLive} for a write: the row that a revocation changes (the upload token, the trust policy of an exchange
-     * token) is written first, so a revocation at the same moment waits until the write has ended, and a write behind a
-     * revocation is refused.
-     */
+    /** {@link #authorizeWrite(AuthorId, String, String, String, Scope)} for a caller of this request. */
     public void authorizeWrite(CiCaller caller, String projectId, Scope requiredScope) {
-        String credential = caller.authorId().session();
-        boolean live = caller.oidc() ? oidcTrusts.holdActive(credential)
+        authorizeWrite(caller.authorId(), caller.credentialId(), projectId, caller.milestoneId(), requiredScope);
+    }
+
+    /**
+     * {@link #requireLive} for a write, called in every transaction that writes for a CI caller: the row that a revocation changes
+     * (the upload token, the trust policy of an exchange token) is written first, so a revocation at the same moment waits until
+     * the write has ended, and a write behind a revocation is refused.
+     */
+    public void authorizeWrite(AuthorId author, @Nullable String credentialId, String projectId,
+            @Nullable String milestoneId, Scope requiredScope) {
+        String credential = author.session();
+        boolean live = author.value().startsWith(AuthorId.CI_OIDC_PREFIX) ? oidcTrusts.holdActive(credential)
                 : ciTokens.touchLastUsed(credential, clock.instant());
         if (!live) {
             throw new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of());
         }
-        requireLive(caller.authorId(), caller.credentialId(), projectId, caller.milestoneId(), requiredScope);
+        requireLive(author, credentialId, projectId, milestoneId, requiredScope);
     }
 
     /**

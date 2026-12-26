@@ -9,8 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +19,6 @@ import org.veridger.application.read.DetailService.ChangeSummary;
 import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.application.read.DetailService.MilestoneRef;
 import org.veridger.application.read.VerificationReadService;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.TestGate;
@@ -103,7 +100,6 @@ public class DetailScreens {
     private final TestScopeRepository testScopes;
     private final TestScopeDropRepository testScopeDrops;
     private final TestCaseRepository testCases;
-    private final TestStandings testStandings;
     private final TestCompletionWaiverRepository testCompletionWaivers;
     private final TestGate testGate;
     private final MilestoneRepository milestoneRepo;
@@ -310,14 +306,7 @@ public class DetailScreens {
         String milestoneId = selectors.getFirst().milestoneId();
         String milestoneName = milestoneRepo.findById(projectId, milestoneId)
                 .map(MilestoneRepository.Stored::name).orElse(milestoneId);
-        Set<String> members = testScopes.members(owner);
-        if (members.isEmpty()) {
-            return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,
-                    0, 0, 0, attrs.testGate(), selectorViews, List.of(), false, completionWaivers, dropped);
-        }
-        Optional<Instant> returned = testGate.returnedAt(entity, id);
-        Map<String, TestStanding> scoped = testStandings.ofScope(projectId, milestoneId, members,
-                returned.isPresent() ? returned.orElseThrow() : null);
+        Map<String, TestStanding> scoped = testGate.standingsOf(owner, projectId, milestoneId);
         TestTally tally = TestTally.of(scoped.values());
         List<Map.Entry<String, TestStanding>> unmetEntries = new ArrayList<>();
         boolean hasMore = false;

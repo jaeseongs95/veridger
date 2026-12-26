@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -21,6 +22,7 @@ import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
+import org.veridger.application.read.TestReadService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
@@ -278,6 +280,31 @@ class TestGateTest {
         later(s);
         publish(s, "PASS", "a::one");
         assertThat(complete(s, task).to()).isEqualTo("COMPLETED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10255")
+    @Test
+    @DisplayName("ledger_tests shows the scope of returned work as its completion is judged: a result published before the return is not counted, a new one is")
+    void theScopeViewCountsAsTheGateDoes(Scenario s) {
+        enable(s);
+        sync(s, "view::one");
+        String task = taskIn(s);
+        scope(s, task, "view");
+        publish(s, "PASS", "view::one");
+        assertThat(satisfied(s, task)).isTrue();
+        completeAndReturn(s, task);
+
+        assertThat(satisfied(s, task)).as("after the return").isFalse();
+
+        later(s);
+        publish(s, "PASS", "view::one");
+        assertThat(satisfied(s, task)).as("after a new result").isTrue();
+    }
+
+    /** Whether the scope view of {@code ledger_tests} shows every case of the task as met. */
+    private static boolean satisfied(Scenario s, String task) {
+        return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
+                "scope", task, null, null, null, null)).tally()).satisfied();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10001")

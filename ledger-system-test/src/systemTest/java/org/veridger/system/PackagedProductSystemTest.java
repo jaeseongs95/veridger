@@ -271,7 +271,7 @@ class PackagedProductSystemTest {
     @Test
     @Order(4)
     @DisplayName("SYS-004: migrate as the owner account creates the schema, applies the files and grants the application account")
-    void migrateAsOwner() {
+    void migrateAsOwner() throws IOException {
         JavaProcess.Result result = cli(false, ownerPassword() + "\n", "migrate", "--owner-account=" + database.user(),
                 "--stdin", "--app-account=" + database.appUser());
         assertThat(result.exit()).as(result.streams()).isZero();
@@ -281,7 +281,7 @@ class PackagedProductSystemTest {
         assertThat(tables).contains("project", "issue", "spec", "task", "milestone_criterion", "deliverable", "history",
                 "request_receipt", "session_key", "session_token", "session_grant", "host_key", "schema_history");
         List<Map<String, String>> migrated = schemaHistory(schema);
-        assertThat(migrated).hasSize(ShippedMigrations.count()).allSatisfy(row -> assertThat(row.get("outcome"))
+        assertThat(migrated).hasSize(ShippedMigrations.count(cliJar)).allSatisfy(row -> assertThat(row.get("outcome"))
                 .isEqualTo("SUCCEEDED"));
         schemaHistoryAfterMigrate.set(migrated);
         assertThat(privileges("history")).containsExactlyInAnyOrder("SELECT", "INSERT");

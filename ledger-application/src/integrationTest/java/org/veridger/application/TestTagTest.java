@@ -176,7 +176,6 @@ class TestTagTest {
         }
         for (Bad bad : List.of(new Bad(op(s, "delete", "AUTH", null, 0L), "action", ValidationReason.UNKNOWN_VALUE),
                 new Bad(op(s, "create", "auth", "a", null), "code", ValidationReason.TEST_CASE_KIND_FORMAT),
-                new Bad(op(s, "create", "NEW", "a,b", null), "name", ValidationReason.MUST_MATCH),
                 new Bad(op(s, "create", "NEW", null, null), "name", ValidationReason.REQUIRED),
                 new Bad(op(s, "create", "NEW", "new", 0L), "expected_version", ValidationReason.EXISTS_ONLY_FOR),
                 new Bad(op(s, "retire", "AUTH", "new", 0L), "name", ValidationReason.EXISTS_ONLY_FOR),
@@ -213,6 +212,23 @@ class TestTagTest {
         TestCaseSaveResult cleared = retag(s, kept, List.of());
         assertThat(TestRuns.tagsOf(s, saved.id())).isEmpty();
         Expect.fails(() -> retag(s, cleared, List.of("SLOW")), ValidationCode.CODE_INVALID);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10251")
+    @Test
+    @DisplayName("the history of a case tells one tag whose name holds a comma from two tags with the parts of that name")
+    void aNameWithACommaIsOneTag(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        tag(s, "create", "A", "a", null);
+        tag(s, "create", "B", "b", null);
+        tag(s, "create", "BOTH", "a,b", null);
+        tag(s, "create", "QUOTED", "the \"slow\" ones", null);
+
+        TestCaseSaveResult two = newCase(s, List.of("A", "B"));
+        TestCaseSaveResult one = retag(s, two, List.of("BOTH"));
+        assertThat(tagChange(s, one)).isEqualTo(new Change("a,b", "\"a,b\""));
+        TestCaseSaveResult quoted = retag(s, one, List.of("QUOTED"));
+        assertThat(tagChange(s, quoted)).isEqualTo(new Change("\"a,b\"", "\"the \"\"slow\"\" ones\""));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10022")

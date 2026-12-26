@@ -305,7 +305,7 @@ class ResidentClientAndRuntimeTest {
                 });
         HookClient hookClient = new HookClient(jar, finder, client, launcher, HookClient.CALL_BUDGET_MILLIS, ticker);
 
-        ClientCommand command = new ClientCommand(hookClient, 1024, ticker::nanoTime);
+        ClientCommand command = new ClientCommand(hookClient, new AgentProgram(environment), 1024, ticker::nanoTime);
         ByteArrayOutputStream stdout = new ByteArrayOutputStream();
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
         int exit = command.run(new String[] { "claude", "some", "words" },

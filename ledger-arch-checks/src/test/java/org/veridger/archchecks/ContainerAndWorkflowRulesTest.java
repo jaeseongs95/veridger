@@ -29,7 +29,8 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /**
  * Rules of the container files and of the workflows that need the module list or the sources of the whole repository: every image is
- * pinned by digest, the repository checks run every module on both systems, and a published image moves no tag backwards.
+ * pinned by digest, the repository checks run every module on both systems, a published build takes its packages from the mirror,
+ * and a published image moves no tag backwards.
  */
 @VeridgerKind("UNIT")
 class ContainerAndWorkflowRulesTest {
@@ -161,17 +162,13 @@ class ContainerAndWorkflowRulesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7003")
     @Test
-    @DisplayName("The one health check of the servers is the script of the image, and it goes past a proxy of the environment")
+    @DisplayName("The one health check of the servers is the script of the image, and it needs no program that asks a proxy of the environment")
     void theHealthCheckUsesNoProxy() {
-        assertThat(loopbackCalls("deploy/docker/healthcheck.sh")).hasSize(1).allMatch(line -> line.contains("wget --no-proxy "));
+        assertThat(DOWNLOADS.matcher(read("deploy/docker/healthcheck.sh")).find()).isFalse();
         assertThat(read("Dockerfile")).contains("CMD [\"/opt/veridger/bin/healthcheck.sh\"]");
-        for (String file : List.of("Dockerfile", COMPOSE)) {
-            assertThat(loopbackCalls(file)).as(file).isEmpty();
-        }
-    }
-
-    private static List<String> loopbackCalls(String file) {
-        return read(file).lines().filter(line -> line.contains("wget ") && line.contains("127.0.0.1")).toList();
+        assertThat(map(yaml(read(COMPOSE)), "services").entrySet().stream()
+                .filter(service -> service.getValue() instanceof Map<?, ?> values && values.containsKey("healthcheck"))
+                .map(service -> service.getKey().toString())).containsExactly("postgres");
     }
 
     // ---- the repository checks ----------------------------------------------------------------------------------------
@@ -184,6 +181,39 @@ class ContainerAndWorkflowRulesTest {
             Pattern.compile("\"([^\"]+)\"").matcher(include.group(1)).results().forEach(module -> modules.add(module.group(1)));
         }
         return modules;
+    }
+
+    /** A file of the root directory that the build logic makes an input of a task or applies. */
+    private static final Pattern ROOT_FILE = Pattern.compile("\\broot\\.file\\(\"([^\"]+)\"\\)");
+
+    /** What the stage that builds copies from the build context, by the first part of the path. */
+    static Set<String> copiedToTheBuild(String dockerfile) {
+        Set<String> copied = new TreeSet<>();
+        String builder = dockerfile.substring(dockerfile.indexOf(" AS builder"), dockerfile.indexOf(" AS runtime"));
+        Pattern.compile("(?m)^COPY (?!--from)(.+) \\S+$").matcher(builder).results()
+                .forEach(copy -> copied.addAll(List.of(copy.group(1).split(" +"))));
+        return copied;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7994")
+    @Test
+    @DisplayName("The image is built from every module and from every file of the root directory that the build logic reads, and the build context leaves none of them out")
+    void theImageBuildHasEveryInputOfTheBuild() throws IOException {
+        Set<String> needed = new TreeSet<>(modulesOfTheBuild());
+        needed.addAll(List.of("gradlew", "settings.gradle.kts", "build.gradle.kts", "gradle.properties", "gradle", "build-logic"));
+        Set<String> declared = new TreeSet<>();
+        try (Stream<Path> sources = Files.walk(ROOT.resolve("build-logic/src/main/java"))) {
+            for (Path source : sources.filter(file -> file.toString().endsWith(".java")).toList()) {
+                ROOT_FILE.matcher(Files.readString(source)).results()
+                        .forEach(file -> declared.add(file.group(1).replaceAll("/.*", "")));
+            }
+        }
+        assertThat(declared).as("the inputs were found").contains("lombok.config");
+        needed.addAll(declared);
+
+        assertThat(needed).allMatch(name -> Files.exists(ROOT.resolve(name)));
+        assertThat(copiedToTheBuild(read("Dockerfile"))).containsAll(needed);
+        assertThat(read(".dockerignore").lines().map(String::strip)).doesNotContainAnyElementsOf(needed);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7004")
@@ -219,7 +249,7 @@ class ContainerAndWorkflowRulesTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7005")
     @ParameterizedTest
     @ValueSource(strings = {"ubuntu-group", "windows-group"})
-    @DisplayName("The core group installs pytest from hashed requirements before the checks, and the checks fail instead of skipping when pytest is missing")
+    @DisplayName("The core group installs pytest from hashed requirements before the checks, whose tests of the pytest adapter fail without it")
     void theChecksRequirePytest(String name) {
         List<Map<?, ?>> steps = maps(job(REPOSITORY_CHECKS, name), "steps");
         List<String> runs = steps.stream().map(step -> text(step, "run")).toList();
@@ -229,29 +259,138 @@ class ContainerAndWorkflowRulesTest {
         assertThat(text(steps.get(installed), "if")).isEqualTo("matrix.group == 'core'");
         int checks = steps.stream().map(step -> text(step, "name")).toList().indexOf("Run the checks of the group");
         assertThat(checks).isGreaterThan(installed);
-        assertThat(text(map(steps.get(checks), "env"), "VERIDGER_REQUIRE_PYTEST")).isEqualTo("true");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7006")
     @Test
-    @DisplayName("Every VERIDGER_REQUIRE variable that a workflow sets is read by a test")
-    void everyRequirementOfAWorkflowIsRead() throws IOException {
+    @DisplayName("Every VERIDGER variable that a workflow sets is read by a test")
+    void everyVariableOfAWorkflowIsRead() throws IOException {
         Set<String> set = new TreeSet<>();
         try (Stream<Path> workflows = Files.list(ROOT.resolve(".github/workflows"))) {
             for (Path workflow : workflows.toList()) {
-                Pattern.compile("\\bVERIDGER_REQUIRE_\\w+").matcher(Files.readString(workflow)).results()
-                        .forEach(variable -> set.add(variable.group()));
+                Pattern.compile("(?m)^ +(VERIDGER_\\w+):").matcher(Files.readString(workflow)).results()
+                        .forEach(variable -> set.add(variable.group(1)));
             }
         }
-        assertThat(set).isNotEmpty();
         String readers = TestCodeRulesTest.testCode(ROOT).stream().map(file -> {
             try {
                 return Files.readString(file);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-        }).filter(source -> source.contains("System.getenv(\"VERIDGER_REQUIRE_")).reduce("", String::concat);
-        assertThat(set).allMatch(variable -> readers.contains("System.getenv(\"" + variable + "\")"));
+        }).filter(source -> source.contains("System.getenv(")).reduce("", String::concat);
+        assertThat(set).isNotEmpty().allMatch(variable -> readers.contains("\"" + variable + "\""));
+    }
+
+    // ---- the package mirror of the published builds ---------------------------------------------------------------------
+
+    private static final List<String> MIRROR_LOGIN = List.of("NEXUS_MIRROR_URL", "NEXUS_MIRROR_USER", "NEXUS_MIRROR_PASSWORD");
+    /** The commands of a workflow or an image that download packages. */
+    private static final Pattern DOWNLOADS = Pattern.compile(
+            "\\bgradlew? |\\bdocker (?:buildx )?build |\\bapt(?:-get)? |\\bpip3? |\\bnpm |\\bcurl |\\bwget ");
+
+    /** The workflows that publish: one of their jobs uses the Environment of the releases. */
+    private static List<String> publishingWorkflows() throws IOException {
+        try (Stream<Path> files = Files.list(ROOT.resolve(".github/workflows"))) {
+            return files.map(file -> ".github/workflows/" + file.getFileName()).sorted()
+                    .filter(file -> map(yaml(read(file)), "jobs").values().stream()
+                            .anyMatch(job -> job instanceof Map<?, ?> named && "release".equals(named.get("environment"))))
+                    .toList();
+        }
+    }
+
+    private static Map<?, ?> env(Map<?, ?> holder) {
+        return holder.get("env") instanceof Map<?, ?> env ? env : Map.of();
+    }
+
+    private static String secret(String name) {
+        return "${{ secrets." + name + " }}";
+    }
+
+    /** Checks the steps of a job in order and gives back how many of them download packages. */
+    private static int downloadsFromTheMirror(Map<?, ?> job) {
+        assertThat(env(job).values()).as("a secret goes to a step and not to a job")
+                .noneMatch(value -> value.toString().contains("secrets."));
+        int downloads = 0;
+        StringBuilder before = new StringBuilder();
+        for (Map<?, ?> step : maps(job, "steps")) {
+            String run = text(step, "run");
+            assertThat(run).doesNotContain("secrets.");
+            Matcher download = DOWNLOADS.matcher(run);
+            if (download.find()) {
+                downloads++;
+                before.append(run, 0, download.start());
+                assertThat(before).as("before %s", run).contains("bash .github/scripts/hide-nexus-mirror.sh\n");
+                assertThat(MIRROR_LOGIN).allSatisfy(login -> assertThat(env(step).get(login)).isEqualTo(secret(login)));
+                if (download.group().startsWith("docker")) {
+                    assertThat(run).contains(" --build-arg NEXUS_MIRROR_REQUIRED=true ");
+                    assertThat(MIRROR_LOGIN).allMatch(id -> run.contains(" --secret id=" + id + ",env=" + id + " "));
+                } else {
+                    assertThat(before).as("before %s", run).contains("bash .github/scripts/configure-nexus-gradle-mirror.sh\n");
+                    assertThat(env(job).get("NEXUS_MIRROR_REQUIRED")).isEqualTo("true");
+                }
+            }
+            before.append(run).append('\n');
+        }
+        return downloads;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8012")
+    @Test
+    @DisplayName("Every step of a publishing workflow that downloads packages has the login of the mirror and must use it; the login goes to the steps that need it alone and is no text of a command")
+    void aPublishedBuildTakesItsPackagesFromTheMirror() throws IOException {
+        Set<String> downloading = new TreeSet<>();
+        for (String workflow : publishingWorkflows()) {
+            for (Object name : map(yaml(read(workflow)), "jobs").keySet()) {
+                if (downloadsFromTheMirror(job(workflow, name.toString())) > 0) {
+                    downloading.add(workflow + ":" + name);
+                }
+            }
+        }
+        assertThat(downloading).containsExactly(DOCKER_PUBLISH + ":build", ".github/workflows/release-publish.yml:build");
+    }
+
+    /** The steps of a Dockerfile that download packages, but for a build of Gradle that the script pointed to the mirror before. */
+    static List<String> stepsPastTheMirror(String dockerfile) {
+        List<String> past = new ArrayList<>();
+        for (String instruction : dockerfile.replace("\\\n", " ").split("\n")) {
+            if (!instruction.startsWith("RUN ") || !DOWNLOADS.matcher(instruction).find()) {
+                continue;
+            }
+            Matcher script = Pattern.compile("source=\\.github/scripts/configure-nexus-gradle-mirror\\.sh,target=(\\S+)")
+                    .matcher(instruction);
+            Matcher first = Pattern.compile("^RUN(?:\\s+--\\S+)*\\s+bash (\\S+)").matcher(instruction);
+            boolean otherTool = DOWNLOADS.matcher(instruction).results().anyMatch(tool -> !tool.group().startsWith("gradle"));
+            if (otherTool || !script.find() || !first.find() || !first.group(1).equals(script.group(1))
+                    || !MIRROR_LOGIN.stream().allMatch(id -> instruction.contains("--mount=type=secret,id=" + id + ",env=" + id + " "))) {
+                past.add(instruction);
+            }
+        }
+        return past;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8013")
+    @Test
+    @DisplayName("The one step of the Dockerfile that downloads packages is the Gradle build, which is pointed to the mirror first; the address and the login are build secrets and no argument or variable of the image, and the layer of the Gradle build keeps nothing but the JARs")
+    void theImageBuildTakesItsPackagesFromTheMirror() {
+        String dockerfile = read("Dockerfile");
+        assertThat(stepsPastTheMirror(dockerfile)).isEmpty();
+        assertThat(dockerfile.lines().filter(line -> line.startsWith("ARG ") || line.startsWith("ENV "))
+                .filter(line -> line.contains("NEXUS")).distinct()).containsExactly("ARG NEXUS_MIRROR_REQUIRED=false");
+        assertThat(dockerfile).contains("          /out/ \\\n    && cd / \\\n    && rm -rf /src \"$HOME/.gradle\"\n");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8014")
+    @Test
+    @DisplayName("The rule finds a step of a Dockerfile that has no secret, one that has not all of them, one that does not run the script first and one that downloads with another tool")
+    void theMirrorRuleFindsAStepThatGoesAround() {
+        String secrets = MIRROR_LOGIN.stream().map(id -> "--mount=type=secret,id=" + id + ",env=" + id + " ").reduce("", String::concat);
+        String script = "--mount=type=bind,source=.github/scripts/configure-nexus-gradle-mirror.sh,target=/m.sh ";
+        assertThat(stepsPastTheMirror("RUN " + secrets + script + "\\\n    bash /m.sh && ./gradlew assemble\nRUN echo a\n")).isEmpty();
+        assertThat(stepsPastTheMirror("RUN ./gradlew assemble\n"
+                + "RUN " + script + "bash /m.sh && ./gradlew assemble\n"
+                + "RUN " + secrets + script + "./gradlew assemble && bash /m.sh\n"
+                + "RUN " + secrets + script + "bash /m.sh && apt-get update\n")).hasSize(4);
     }
 
     // ---- the publication of the image ---------------------------------------------------------------------------------

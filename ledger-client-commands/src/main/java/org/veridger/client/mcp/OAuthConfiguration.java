@@ -3,6 +3,7 @@
 package org.veridger.client.mcp;
 
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.function.UnaryOperator;
 import org.springframework.context.annotation.Bean;
@@ -22,10 +23,16 @@ class OAuthConfiguration {
                 OAuthTokenCache.LOCK_WAIT);
     }
 
+    /** What the state and the code verifier of a sign-in are made of; a {@code @Bean} method because it is a class of the JDK. */
+    @Bean
+    SecureRandom secureRandom() {
+        return new SecureRandom();
+    }
+
     @Bean
     OAuthAccessTokenProvider oauthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
-            Clock clock, HttpConnections connections) {
-        return new OAuthAccessTokenProvider(json, tokenCache, callbacks, OAuthAccessTokenProvider::openBrowser, clock,
+            Clock clock, SecureRandom random, HttpConnections connections) {
+        return new OAuthAccessTokenProvider(json, tokenCache, callbacks, OAuthAccessTokenProvider::openBrowser, clock, random,
                 OAuthAccessTokenProvider.HTTP_TIMEOUT, connections);
     }
 

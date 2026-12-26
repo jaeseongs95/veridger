@@ -9,6 +9,7 @@ import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -313,23 +314,23 @@ class WorkRuleDraftAndSetBoundaryTest {
                 s.projectId(), s.code(), "RETIRE", r2.ruleId(), null, null, null, null, null, null, null, null, null,
                 Scenario.REASON));
 
-        assertThatThrownBy(() -> drafts.decideProposalAsOwner(propChange.proposalId(), false, "   ", 0L,
+        assertThatThrownBy(() -> drafts.decideProposalAsOwner(s.code(), propChange.proposalId(), false, "   ", 0L,
                 s.shownDraftRev(s.code()), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.code()).isEqualTo(ValidationCode.REASON_INVALID));
-        assertThatThrownBy(() -> drafts.decideProposalAsOwner(propChange.proposalId(), true, null, 99L,
+        assertThatThrownBy(() -> drafts.decideProposalAsOwner(s.code(), propChange.proposalId(), true, null, 99L,
                 s.shownDraftRev(s.code()), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
 
-        long revAfterChange = drafts.decideProposalAsOwner(propChange.proposalId(), true, "   ", 0L,
+        long revAfterChange = drafts.decideProposalAsOwner(s.code(), propChange.proposalId(), true, "   ", 0L,
                 s.shownDraftRev(s.code()), TestOwners.OWNER);
         assertThat(revAfterChange).isGreaterThan(0L);
-        long revAfterRetire = drafts.decideProposalAsOwner(propRetire.proposalId(), true,
+        long revAfterRetire = drafts.decideProposalAsOwner(s.code(), propRetire.proposalId(), true,
                 "Owner explicitly accepts retire proposal", 0L, s.shownDraftRev(s.code()), TestOwners.OWNER);
         assertThat(revAfterRetire).isGreaterThan(revAfterChange);
         // Re-deciding already accepted proposal -> VERSION_CONFLICT
-        assertThatThrownBy(() -> drafts.decideProposalAsOwner(propChange.proposalId(), false,
+        assertThatThrownBy(() -> drafts.decideProposalAsOwner(s.code(), propChange.proposalId(), false,
                 "Cannot reject after accept", 1L, s.shownDraftRev(s.code()), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
@@ -508,8 +509,11 @@ class WorkRuleDraftAndSetBoundaryTest {
             TogglePreview overPreview = sets.previewAllProjectsToggle(big2, true);
             assertThat(overPreview.limitExceeded()).isTrue();
             assertThat(overPreview.exceededProjects()).contains("ALL_PROJECTS");
-            assertThatThrownBy(() -> sets.setAllProjects(big2, true, "exceed global canonical limit", TestOwners.OWNER))
+            AtomicInteger spent = new AtomicInteger();
+            assertThatThrownBy(() -> sets.setAllProjects(big2, true, "exceed global canonical limit", TestOwners.OWNER,
+                    spent::incrementAndGet))
                     .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_LIMIT));
+            assertThat(spent).as("a refused change keeps the re-authentication").hasValue(0);
 
             // Linking big2 directly to project (while big1 is already global) exceeds 64 KiB composition limit -> RULES_LIMIT
             assertThatThrownBy(() -> sets.linkSharedSet(s.projectId(), big2, 50, TestOwners.OWNER))
@@ -710,7 +714,7 @@ class WorkRuleDraftAndSetBoundaryTest {
             RuleProposeResult pubOwnProp = writes.propose(PUBLISHER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
                     s.code(), "ADD", null, "Publisher own draft", "Body", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                     null, null, null, Scenario.REASON));
-            long draftRevWithSelf = drafts.decideProposalAsOwner(pubOwnProp.proposalId(), true, null, 0L,
+            long draftRevWithSelf = drafts.decideProposalAsOwner(s.code(), pubOwnProp.proposalId(), true, null, 0L,
                     s.shownDraftRev(s.code()), TestOwners.OWNER);
             assertThatThrownBy(() -> writes.publish(PUBLISHER, new RulesPublishCommand(Scenario.uuid(), s.projectId(),
                     draftRevWithSelf, "publisher trying to publish own draft")))

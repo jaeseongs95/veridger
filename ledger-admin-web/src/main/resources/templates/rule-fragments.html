@@ -262,6 +262,7 @@
   <!--/*@thymesVar id="reauthFresh" type="java.lang.Boolean"*/-->
   <!--/*@thymesVar id="reauthReturnTo" type="java.lang.String"*/-->
   <!--/*@thymesVar id="publishReason" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
   <div class="card-header">
     <h2 th:text="#{rules.publish.title}">Publish preview</h2>
     <span class="badge" th:text="#{rules.publish.draftRev(${preview.draftRev()})}">Draft rev 0</span>
@@ -351,7 +352,7 @@
   </div>
 
   <form method="post" th:action="${publishAction}" class="form-wide">
-    <input type="hidden" name="expectedDraftRev" th:value="${preview.draftRev()}">
+    <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
     <th:block th:if="${requireReauth}">
       <th:block th:replace="~{rule-fragments :: reauthPanel('publish', ${reauthMethod}, ${reauthFresh}, ${reauthReturnTo})}"></th:block>
     </th:block>

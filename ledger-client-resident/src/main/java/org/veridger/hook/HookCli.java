@@ -46,7 +46,7 @@ public final class HookCli {
     private static final int EXIT_OK = 0;
     private static final int EXIT_BLOCK_OR_USAGE = 2;
     private static final String USAGE = "usage: java -jar ledger-client-hook.jar <" + Client.choices() + "> | "
-            + HOST_KEY_COMMAND + " <server> | " + HookCall.CONNECT + " <server-url> [--port=<port>]";
+            + HOST_KEY_COMMAND + " <server> | " + HookCall.CONNECT + " <server-url> | " + HookCall.MCP;
     private static final String SERVER_INVALID = "ledger: the server must be the MCP server name of the host "
             + "(1 to 100 characters of A-Z a-z 0-9 . _ -)";
 

@@ -20,6 +20,7 @@ import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -388,6 +389,11 @@ class AnsiRulesTest {
         Pattern assignment = Pattern.compile("(?i)\\b(revoked|retired)_at\\s*=(?!\\s*NULL)");
         assertThat(repositorySources().filter(s -> assignment.matcher(s.stripped()).find()).map(SqlText::name))
                 .containsExactly("EndTime.java");
+        String endTime = repositorySources().filter(s -> "EndTime.java".equals(s.name())).map(SqlText::stripped)
+                .collect(Collectors.joining());
+        Pattern neverBefore = Pattern.compile("(?:revoked|retired)_at = CASE WHEN (\\w+) > :at THEN \\1 ELSE :at END(?=;|$)");
+        assertThat(neverBefore.matcher(endTime).results().count()).as("the assignments that keep the beginning when it is later")
+                .isPositive().isEqualTo(assignment.matcher(endTime).results().count());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6465")

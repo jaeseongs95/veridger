@@ -59,9 +59,13 @@ class ToolBindingEdgeTest {
         }
     }
 
+    enum Besides {
+        NONE, OTHER
+    }
+
     public record NestedChoiceRecord(
             @Choice(from = Color.class) String color,
-            @CommonCode(group = CodeGroup.ISSUE_SEVERITY, fixed = "NONE") String severity) {
+            @CommonCode(group = CodeGroup.ISSUE_SEVERITY, from = Besides.class, except = "OTHER") String severity) {
     }
 
     public record NestedListChoice(

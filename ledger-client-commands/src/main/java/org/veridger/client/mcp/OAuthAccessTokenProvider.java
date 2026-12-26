@@ -12,7 +12,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
@@ -57,7 +57,6 @@ import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.FailureException;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthGrantType;
-import org.veridger.files.FileKind;
 import org.veridger.hookclient.WebAddress;
 import org.veridger.release.ResponseDeadline;
 import tools.jackson.core.JacksonException;
@@ -86,10 +85,10 @@ public class OAuthAccessTokenProvider {
     private final AuthorizationBrowser browser;
     private final Clock clock;
     private final RestClient tokenRestClient;
-    private final java.security.SecureRandom random = new java.security.SecureRandom();
+    private final SecureRandom random;
 
     OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
-            AuthorizationBrowser browser, Clock clock, Duration requestTime, HttpConnections connections) {
+            AuthorizationBrowser browser, Clock clock, SecureRandom random, Duration requestTime, HttpConnections connections) {
         HttpClient.Builder client = HttpClient.newBuilder().connectTimeout(requestTime).followRedirects(HttpClient.Redirect.NEVER);
         connections.applyTo(client);
         this.http = client.build();
@@ -99,6 +98,7 @@ public class OAuthAccessTokenProvider {
         this.callbacks = callbacks;
         this.browser = browser;
         this.clock = clock;
+        this.random = random;
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(http);
         requestFactory.setReadTimeout(requestTime);
         this.tokenRestClient = RestClient.builder().requestFactory(requestFactory)
@@ -584,13 +584,12 @@ public class OAuthAccessTokenProvider {
     }
 
     /**
-     * Opens the browser on Windows, which a home folder on a volume of Windows tells. The program that runs the command outlives it,
-     * and on another system a program that has opened the desktop ends with it or shows up in it; the address is printed on each.
+     * Opens the browser where this program has a desktop that can ({@link Desktop.Action#BROWSE}). The program that runs the command
+     * has none on Linux and macOS, where it was started without a screen; the address is printed in every case.
      */
     static void openBrowser(URI authorizationUri) {
         try {
-            if (FileKind.of(Path.of(System.getProperty("user.home"))) == FileKind.ACL && Desktop.isDesktopSupported()
-                    && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
                 Desktop.getDesktop().browse(authorizationUri);
             }
         } catch (IOException | HeadlessException | AWTError noDesktop) {

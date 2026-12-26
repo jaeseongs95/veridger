@@ -181,7 +181,7 @@
         <dd>
           <span class="badge" th:classappend="${effectiveOAuthSetting.opState().name() == 'ON'} ? ' badge-ACTIVE' : ''"
                 th:text="#{${'oauth.opState.' + effectiveOAuthSetting.opState().name()}}">On</span>
-          <span class="muted" th:text="#{oauth.status.storedState(${oauthSetting.opState().name()})}">(DB: ON)</span>
+          <span class="muted" th:text="#{oauth.status.storedState(${#messages.msg('oauth.opState.' + oauthSetting.opState().name())})}">(DB setting: On)</span>
         </dd>
         <dt th:text="#{oauth.status.dcrUsage}">Dynamic clients (DCR)</dt>
         <dd>
@@ -584,7 +584,7 @@
             <option value="PAUSED" th:selected="${settingForm.opState() == 'PAUSED'}" th:text="#{oauth.opState.PAUSED}">Paused</option>
             <option value="OFF" th:selected="${settingForm.opState() == 'OFF'}" th:text="#{oauth.opState.OFF}">Off</option>
           </select>
-          <p class="hint" th:text="#{oauth.settings.opStateHint}">PAUSED blocks new authorizations, DCR, and code exchanges while keeping existing tokens active; OFF returns 404 and refuses OAuth bearer tokens while preserving data.</p>
+          <p class="hint" th:text="#{oauth.settings.opStateHint}">“Paused” refuses new authorizations, DCR, and code exchanges while keeping existing tokens active; “Off” returns 404 and refuses OAuth bearer tokens while preserving data.</p>
           <p th:replace="~{fragments :: inputError('opState', 'oauth-op-state-error')}">Not valid.</p>
         </div>
         <div class="form-field">
@@ -1007,10 +1007,10 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${revokeClientForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${fieldErrors != null and fieldErrors.containsKey('confirmName')} ? ${fieldErrors.get('confirmName')} : ${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${revokeClientForm != null and formErrorDetail != null}"
+                th:with="formErrorDetail=${fieldErrors != null and fieldErrors.containsKey('confirmName')} ? ${fieldErrors.get('confirmName')} : ${formErrorDetail}">
+        <div th:replace="~{fragments :: refusal(@{/oauth})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box is-danger">
         <p id="revoke-client-impact" th:attr="data-pattern=#{oauth.confirm.clientImpact}"

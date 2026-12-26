@@ -4,6 +4,7 @@ package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -23,16 +24,19 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
+import org.veridger.files.PathGuards;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WellKnownAccounts;
+import org.veridger.testing.BroadAccess;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 
@@ -177,5 +181,53 @@ class OwnerOnlyFilesTest {
         assertThat(target).isDirectory();
         assertThat(protection().openExposure(outer)).isEmpty();
         assertThat(protection().openExposure(target)).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7951")
+    @Test
+    @DisplayName("an existing folder or file that another account can change is refused: the folder itself, a folder between the home and "
+            + "it, the lock file and the log file")
+    void whatAnotherAccountCanChangeIsRefused() throws IOException {
+        assumeTrue(BroadAccess.supported(root), "another account is kept out by permissions or ACLs");
+        Path open = Files.createDirectory(root.resolve("open"));
+        Path state = Files.createDirectory(open.resolve("state"));
+        Path file = Files.createFile(root.resolve("file"));
+        BroadAccess.open(open);
+        BroadAccess.open(file);
+
+        assertChangeableIsRefused(() -> files().createDirectories(open));
+        assertChangeableIsRefused(() -> files().createDirectoriesBelow(root, state));
+        assertChangeableIsRefused(() -> files().openLockFile(file).close());
+        assertChangeableIsRefused(() -> files().createIfMissing(file));
+    }
+
+    private static void assertChangeableIsRefused(ThrowingCallable use) {
+        assertThatThrownBy(use).isInstanceOf(FileSystemException.class).hasMessageContaining("another account can change it");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7952")
+    @Test
+    @DisplayName("a link in the place of a folder is refused, also when it names no folder, when it lies between the home and the folder "
+            + "and when it is made at the moment of the creation; the home itself may be a link")
+    void aLinkInThePlaceOfAFolderIsRefused() throws IOException {
+        Path target = Files.createDirectory(root.resolve("target"));
+        Path link = root.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, target);
+        Path gone = Files.createDirectory(root.resolve("gone"));
+        Path dangling = root.resolve("dangling");
+        DirectoryLinks.createDirectoryLink(dangling, gone);
+        Files.delete(gone);
+        FaultFileSystem racing = new FaultFileSystem(FileSystems.getDefault())
+                .before(FaultFileSystem.Operation.CREATE_DIRECTORY, missing -> DirectoryLinks.createDirectoryLink(missing, target));
+
+        assertThatThrownBy(() -> files().createDirectories(link)).isInstanceOf(PathGuards.LinkException.class);
+        assertThatThrownBy(() -> files().createDirectories(dangling)).isInstanceOf(PathGuards.LinkException.class);
+        assertThatThrownBy(() -> files().createDirectoriesBelow(root, link.resolve("state"))).isInstanceOf(PathGuards.LinkException.class);
+        assertThatThrownBy(() -> files().createDirectories(racing.wrap(root.resolve("raced"))))
+                .isInstanceOf(PathGuards.LinkException.class);
+        assertThat(target).isEmptyDirectory();
+
+        files().createDirectoriesBelow(link, link.resolve("state"));
+        assertThat(target.resolve("state")).isDirectory();
     }
 }

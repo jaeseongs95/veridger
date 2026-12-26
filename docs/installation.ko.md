@@ -409,7 +409,15 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 
 ### 설치 뒤
 
-1. `ledger-cli mcp-check`로 MCP 서버를 확인합니다. 등록된 드라이버가 없으면 MCP 서버는 이유를 밝히고 멈추며, 관리 웹은 로그인 화면만 제공하는 설정 모드로 시작합니다.
+1. `ledger-cli mcp-check`로 MCP 서버를 확인합니다. Linux에서는 서비스 계정으로 실행합니다. 이 계정에는 홈 폴더가 없으므로 설치의 데이터
+   폴더를 홈으로 줍니다. 그 폴더에는 다른 계정이 들어갈 수 없습니다. 설치기가 마지막에 그 호스트에 맞는 이 명령을 보여 줍니다.
+
+   ```sh
+   sudo -u veridger java -Duser.home=/var/lib/veridger -jar /opt/veridger/ledger-cli.jar \
+     --ledger.secrets.instance=veridger mcp-check --url=http://127.0.0.1:8765/mcp
+   ```
+
+   등록된 드라이버가 없으면 MCP 서버는 이유를 밝히고 멈추며, 관리 웹은 로그인 화면만 제공하는 설정 모드로 시작합니다.
    그 화면이 `ledger-server-tool driver-register`로 드라이버를 등록하라고 알려 줍니다(데이터베이스가 없으면 로그인에 쓸 패스키가 없으므로 관리 웹의 드라이버 화면은 콘솔 화면입니다).
 2. 소유자 쪽 설정을 합니다. `project-add`, `code-set`을 실행합니다. Linux에서는
    `ledger-server-tool`을 서비스 사용자로 실행합니다. 예: `sudo -u <name> java -jar /opt/<name>/ledger-server-tool.jar --ledger.secrets.instance=<name> project-add ...`.

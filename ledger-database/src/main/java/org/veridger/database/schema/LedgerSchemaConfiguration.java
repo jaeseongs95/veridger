@@ -27,7 +27,7 @@ import org.springframework.context.annotation.FilterType;
  * are the classes that the scan of the repository package finds too, with the same bean names, so an application that has both
  * scans gets each once. Nothing runs at startup here: the startup guard ({@link SchemaGuard}) is left out of the scan on purpose, and is
  * added by {@link LedgerSchemaGuardConfiguration} for the applications that want it. The {@code JdbcClient}, the
- * {@code DataSource} and the transaction manager are the ones of the application (Spring Boot).
+ * {@code DataSource}, the transaction manager and the {@code JsonMapper} are the ones of the application (Spring Boot).
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(SchemaProperties.class)

@@ -98,7 +98,7 @@ class ChangedSinceReadTest {
         uploads.setManifestLimitKiB(256, uploads.shown(), TestOwners.OWNER);
         OAuthSettingService settings = ctx.bean(OAuthSettingService.class);
         settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
-                OAuthSettingService.shown(settings.readStored()), CEILING, TestOwners.OWNER);
+                OAuthSettingService.shown(settings.readStored()), CEILING, TestOwners.OWNER, () -> { });
         OAuthTokenPolicyService tokens = ctx.bean(OAuthTokenPolicyService.class);
         tokens.resetPolicy(tokens.currentStoredPolicy().shown(), TestOwners.OWNER);
     }
@@ -309,7 +309,7 @@ class ChangedSinceReadTest {
         OAuthSettingService settings = s.bean(OAuthSettingService.class);
         return new Form(_ -> settings.readStored(), _ -> OAuthSettingService.shown(settings.readStored()),
                 (_, value, shown) -> settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, true, 20 + value, "7d",
-                        List.of()), shown, CEILING, TestOwners.OWNER));
+                        List.of()), shown, CEILING, TestOwners.OWNER, () -> { }));
     }
 
     private static Form tokenPolicy(Scenario s) {

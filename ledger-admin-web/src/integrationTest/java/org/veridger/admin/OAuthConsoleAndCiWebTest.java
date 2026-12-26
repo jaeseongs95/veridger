@@ -280,7 +280,7 @@ class OAuthConsoleAndCiWebTest {
             settingService.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
                     OAuthSettingService.shown(settingService.readStored()),
                     new YamlCeiling(true, true, 100, OAuthSettingService.DEFAULT_PRUNE_RETENTION),
-                    OwnerIdentity.of("token:owner"));
+                    OwnerIdentity.of("token:owner"), () -> { });
         }
     }
 
@@ -392,7 +392,7 @@ class OAuthConsoleAndCiWebTest {
             settingService.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
                     OAuthSettingService.shown(settingService.readStored()),
                     new YamlCeiling(true, true, 100, OAuthSettingService.DEFAULT_PRUNE_RETENTION),
-                    OwnerIdentity.of("token:owner"));
+                    OwnerIdentity.of("token:owner"), () -> { });
         }
     }
 
@@ -560,7 +560,7 @@ class OAuthConsoleAndCiWebTest {
         reauthenticate(owner, csrf, ciPage);
         assertThat(marked(owner, csrf, ciPage + "/trust", "label", "Release", "issuer", "https://oidc.ci.example.test",
                 "audience", "veridger:test-server", "subjectPattern", "*")).containsExactly("ci-oidc-subject");
-        reauthenticate(owner, csrf, "/oauth?tab=settings");
+        // the refused policy did not use up the re-authentication
         assertThat(marked(owner, csrf, "/oauth/settings", "opState", "ON", "dcrMaxClients", "0", "returnTo",
                 "/oauth?tab=settings")).containsExactly("oauth-dcr-max");
         assertThat(marked(owner, csrf, "/oauth/keys/retire", "keyId", "ok_one", "confirmKeyId", "ok_other", "returnTo",
@@ -583,28 +583,31 @@ class OAuthConsoleAndCiWebTest {
         String projectId = seeds.project().project();
         OidcTrustPolicy policy = trusts.create(new SavePolicyCommand(projectId, "Seen", "https://oidc.seen.example.test",
                 "veridger:test-server", "org/app:ref:main", List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1)), true, false,
-                "ref_name", "commit_sha", OidcTrustState.ACTIVE), TestOwners.OWNER);
-        trusts.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER);
-        trusts.setState(policy.id(), OidcTrustState.ACTIVE, policy.version() + 1, TestOwners.OWNER);
+                "ref_name", "commit_sha", OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
+        trusts.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER, () -> { });
+        trusts.setState(policy.id(), OidcTrustState.ACTIVE, policy.version() + 1, TestOwners.OWNER, () -> { });
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/oauth");
         String seen = Long.toString(policy.version());
 
+        // one re-authentication: a refusal does not use it up
+        reauthenticate(owner, csrf, "/oauth?tab=ci");
         for (String action : List.of("/oauth/ci/trust/state", "/projects/" + projectId + "/ci/trust/state")) {
-            reauthenticate(owner, csrf, "/oauth?tab=ci");
             String refused = owner.perform(owner.form(action, Form.of("policyId", policy.id(), "state", "PAUSED", "version", seen,
                             "returnTo", "/oauth?tab=ci"), csrf))
                     .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
             assertThat(refused).as("%s keeps the first version", action)
                     .containsPattern("name=\"policyId\" value=\"" + policy.id() + "\">\\s*<input type=\"hidden\" name=\"version\"\\s+value=\""
                             + seen + "\"");
-            reauthenticate(owner, csrf, "/oauth?tab=ci");
             owner.perform(owner.form(action, Form.of("policyId", policy.id(), "state", "PAUSED"), csrf)
                             .accept(MediaType.APPLICATION_JSON))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].path").value("version"));
         }
 
         assertThat(trusts.findById(policy.id()).orElseThrow().state()).isEqualTo(OidcTrustState.ACTIVE);
+        owner.perform(owner.form("/oauth/ci/trust/state", Form.of("policyId", policy.id(), "state", "PAUSED", "version",
+                Long.toString(policy.version() + 2), "returnTo", "/oauth?tab=ci"), csrf)).andExpect(status().is3xxRedirection());
+        assertThat(trusts.findById(policy.id()).orElseThrow().state()).isEqualTo(OidcTrustState.PAUSED);
     }
 
     private static void reauthenticate(Browser owner, String csrf, String returnTo) throws Exception {

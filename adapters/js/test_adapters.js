@@ -16,6 +16,7 @@ const VeridgerVitestReporter = require('./veridger-vitest-reporter.js');
 const discover = require('./veridger-js-discover.js');
 const { callSdk } = require('./sdk-calls.js');
 const nodeReporter = require('./veridger-node-reporter.js');
+const { writeRun } = require('./veridger-run-recorder.js');
 const { SDK_VERSION, veridgerCase, veridgerKind } = require('./veridger-sdk.js');
 
 veridgerKind('UNIT');
@@ -42,7 +43,8 @@ const BUILD_VERSION = /^version = "([^"]+)"$/m.exec(
  *   messages: {cases: Object[]}, results: {combinations: Object[], tests: Object[]},
  *   givenPaths: {accepted: string[], refused: string[]},
  *   linkedCases: {accepted: {name: string, groups: Object[]}[], refused: {why: string, groups: Object[]}[]},
- *   suites: {valid: string[], invalid: (string|Object)[], blank: string[]}, limits: Object}}
+ *   suites: {valid: string[], invalid: (string|Object)[], blank: string[]},
+ *   switchedOff: {tests: {name: string, disabled: boolean, outcome: string, resultLine: boolean}[]}, limits: Object}}
  */
 const VECTORS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contract', 'manifest-vectors.json'), 'utf8'));
 
@@ -196,12 +198,12 @@ function runJest(root, files, options, runResults) {
   });
 }
 
-/** What the Vitest reporter makes of the files of a Vitest 2 run. */
-function runVitest2(root, files, errors) {
+/** What the Vitest reporter makes of the files of a Vitest 2 run, each with a result unless it says otherwise, as after its end. */
+function runVitest2(root, files, errors = /** @type {any} */ ([]), isCancelling = false) {
   return reported(root, (settings) => {
     const reporter = new VeridgerVitestReporter({ ...settings, projectRoot: undefined });
-    reporter.onInit({ config: { root } });
-    reporter.onFinished(files, errors);
+    reporter.onInit({ config: { root }, isCancelling });
+    reporter.onFinished(files.map((file) => ({ result: { state: 'pass' }, ...file })), errors);
     return reporter;
   });
 }
@@ -457,7 +459,7 @@ test('a problem that stops the results as well is never turned into one of the k
 test('the runs of one test become one result as the contract vectors say, and a row that passes hides no failure', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6817', () => {
   const runOf = ({ part, attempts }) => {
     const fold = manifest.createFold();
-    attempts.forEach(({ outcome, message, duration_ms: durationMs }) => manifest.addAttemptToFold(fold, { outcome, message, durationMs }));
+    attempts.forEach(({ duration_ms: durationMs, ...attempt }) => manifest.addAttemptToFold(fold, { ...attempt, durationMs }));
     return { part, ...manifest.finalizeFold(fold) };
   };
   const lineOf = (runs) => JSON.parse(manifest.formatResultLine(caseNo(1), manifest.resultOfRuns(runs.map(runOf))));
@@ -471,8 +473,20 @@ test('the runs of one test become one result as the contract vectors say, and a 
       assert.strictEqual(line.part_count, order.length > 1 ? order.length : undefined);
     }
   }
+  // a runner that folds the failure before a pass into it says the same as one that gives both
+  const folded = (attempts) => attempts.flatMap((attempt, index) => {
+    const before = attempts[index - 1];
+    const isFolded = (one, next) => one !== undefined && next !== undefined && one.outcome === 'FAIL' && next.outcome === 'PASS';
+    if (isFolded(attempt, attempts[index + 1])) {
+      return [];
+    }
+    return isFolded(before, attempt) ? [{ ...attempt, flaky: true, attempts: 2, message: before.message,
+      duration_ms: before.duration_ms === undefined ? attempt.duration_ms : before.duration_ms + attempt.duration_ms }] : [attempt];
+  });
   for (const { name, runs, expect } of tests) {
-    assert.deepStrictEqual(lineOf(runs), { format_version: 3, kind: 'result', case_id: caseNo(1), ...expect }, name);
+    const line = { format_version: 3, kind: 'result', case_id: caseNo(1), ...expect };
+    assert.deepStrictEqual(lineOf(runs), line, name);
+    assert.deepStrictEqual(lineOf(runs.map((run) => ({ ...run, attempts: folded(run.attempts) }))), line, `${name}, folded`);
   }
 
   // more parts than a line holds: the failed ones are all there, and the count tells that others are left out
@@ -744,6 +758,22 @@ test('the project root is a folder that no link leads to, and a file is checked 
     assert.throws(() => discover.loadFileTests(file, { projectRoot }), expected);
     assert.throws(() => discover.discoverFiles([file], { projectRoot }), expected);
     assert.throws(() => discover.runCli([`--out=${path.join(real, 'o.ndjson')}`, `--root=${projectRoot}`, file], 'jest'), expected);
+  }
+  // a run without a test file reads no source, and still writes nothing for such a root, also where the output itself is fine
+  const vitestAtLink = (settings) => {
+    const reporter = new VeridgerVitestReporter({ ...settings, projectRoot: undefined });
+    reporter.onInit({ config: { root: link } });
+    return reporter;
+  };
+  for (const [runner, report] of Object.entries({
+    jest: (settings) => new VeridgerJestReporter({ rootDir: link }, { ...settings, projectRoot: link }).onRunComplete(new Set()),
+    vitest2: (settings) => vitestAtLink(settings).onFinished([], []),
+    vitest3: (settings) => vitestAtLink(settings).onTestRunEnd([], [], 'passed'),
+    node: (settings) => writeRun(nodeReporter.collectNodeTestEvents([], { projectRoot: link }), settings)
+  })) {
+    const { tests, results, said, exitCode } = reported(real, report);
+    assert.deepStrictEqual([tests, results, exitCode], [null, null, 1], runner);
+    assert.match(said, /symlink or junction/, runner);
   }
   assert.throws(() => discover.loadFileTests('   ', { projectRoot: real }), /must not be blank/);
   assert.throws(() => manifest.readPlainFileSync(`${link}${path.sep}..${path.sep}plain.txt`, 10), /step back out/);
@@ -1089,9 +1119,60 @@ test('every way to write the numbers is read or refused, never passed over', ver
     ...['sdk[k]', 'sdk[`veridger${s}`]', 'sdk?.[k]', 'sdk[k]<Fn>'].map((callee) => [
       `const sdk = require('./veridger-sdk.js');\ntest('t', ${callee}('${one}', () => {}));`, hidden])
   ], (source) => testsOfSource('computed-calls', source));
-  assert.throws(() => discover.discoverFiles([writeFile(newProject('computed-kind'), 'a.test.js',
-    `const sdk = require('./tools');\nsdk.veridgerKind('UNIT');\ntest('t', sdk[k]('${one}', () => {}));`)],
-  { projectRoot: path.join(tmpRoot, 'computed-kind') }), /a\.test\.js:3: a function of the SDK must be called by its name/);
+  // a module of the project that gives the functions holds more than the SDK, so it may be given away, but its keys must be read
+  const withTools = (line) => discover.discoverFiles([writeFile(newProject('computed-kind'), 'a.test.js',
+    `const sdk = require('./tools');\nsdk.veridgerKind('UNIT');\n${line}\ntest('last', () => {});`)],
+  { projectRoot: path.join(tmpRoot, 'computed-kind') });
+  assertRefusals([`test('t', sdk[k]('${one}', () => {}));`, 'const fn = sdk[k];', 'const { [k]: fn } = sdk;']
+    .map((line) => [line, /a\.test\.js:3: a function of the SDK must be called by its name/]), withTools);
+  assert.strictEqual(withTools('setUp(sdk);').length, 1);
+  // whatever else happens to the SDK is told as well: a key that is read and not called, and the SDK given away as a whole
+  const asWhole = /src\/probe\.test\.ts:\d+: the SDK must be used by the names of its functions/;
+  const loaded = "const s = require('./veridger-sdk.js');\n";
+  const given = `('${one}', () => {})`;
+  assertRefusals([
+    [`test('t', require('./veridger-sdk.js')['veridger' + 'Case']${given});`, hidden],
+    [`${loaded}const fn = s['veridger' + 'Case'];`, hidden],
+    ["const s: any = require('./veridger-sdk.js');\nconst fn = s[k];", hidden],
+    ["const s = (require('./veridger-sdk.js'));\ns[k];", hidden],
+    ["const a = 1, s: Tools = await import('./veridger-sdk.js');\ns[k];", hidden],
+    ["const s = require('./veridger-sdk.js') as any;\ns[k];", hidden],
+    ["import s = require('./veridger-sdk.js');\ns[k];", hidden], ["import { default as s } from './veridger-sdk.js';\ns[k];", hidden],
+    ["const s = require(path.join(__dirname, 'veridger-sdk.js'));\ns[k];", hidden],
+    ["const s = jest.requireActual('./veridger-sdk.js');\ns[k];", hidden],
+    ["(await import('./veridger-sdk.js'))[k];", hidden], ["(require('./veridger-sdk.js') as any)[k];", hidden],
+    [`${loaded}test('t', (0, s[k])${given});`, hidden], [`${loaded}test('t', s[k].call(null, '${one}', () => {}));`, hidden],
+    [`${loaded}const { [k]: fn } = s;`, hidden], ["import * as s from './veridger-sdk.js';\nconst { [k]: fn } = s;", hidden],
+    ["const { [k]: fn } = require('./veridger-sdk.js');", hidden], [`${loaded}(s as any)[k];`, hidden], [`${loaded}s\n[k];`, hidden],
+    [`${loaded}const m = s;`, asWhole], [`${loaded}Reflect.get(s, k);`, asWhole], [`${loaded}const all = { s };`, asWhole],
+    [`${loaded}const [m] = [s];`, asWhole], [`${loaded}const { ...all } = s;`, asWhole], [`${loaded}(<any>s)[k];`, asWhole],
+    [`${loaded}const m = on ? s : other;`, asWhole],
+    [`${loaded}export { s };`, asWhole], ["let s;\ns = require('./veridger-sdk.js');", asWhole],
+    ["wrap(require('./veridger-sdk.js'));", asWhole],
+    ["const { default: s } = await import('./veridger-sdk.js');", asWhole], ["import('./veridger-sdk.js').then((s) => s[k]);", asWhole],
+    ["const s = import('./veridger-sdk.js');", asWhole], [`${loaded}s.default[k];`, hidden], [`${loaded}const m = s['default'];`, asWhole],
+    ["const load = () => require('./veridger-sdk.js');", asWhole], ["const all = { s: require('./veridger-sdk.js') };", asWhole]
+  ], (source) => testsOfSource('hidden-uses', `${source}\ntest('last', () => {});`));
+  // a number that a call takes in the arguments of a test is told whatever gives the call, and other texts with a number are not
+  const lost = new RegExp(`src/probe\\.test\\.ts:\\d+: the number ${one} is in a call that is not veridgerCase by its name`);
+  assertRefusals([`helpers[k]${given}`, `numbered${given}`, `require(file)[k](['${one}'], () => {})`, `{ timeout: 5 }, numbered${given}`]
+    .map((argument) => [`test('t', ${argument});`, lost]), (source) => testsOfSource('lost-numbers', source));
+  for (const source of [
+    `test('${one}', () => {});`, `test.each([rowOf('${one}')])('row %s', () => {});`, `const texts = [textOf('${one}')];`,
+    `test('t', () => { check('${one}'); });`, `test('t', { tags: ['${one}'] }, () => {});`,
+    "import sdk from './veridger-sdk.js';\nconst { veridgerCase } = sdk;",
+    "const assert = require('assert'), s = require('./veridger-sdk.js');\ns.SDK_VERSION;",
+    "const s = require('./veridger-sdk.js')\ns?.SDK_VERSION",
+    "const { veridgerCase } = require('./veridger-sdk.js') as typeof import('./veridger-sdk.js');",
+    "import type * as s from './veridger-sdk.js';\ntype A = 1;",
+    "import type { A } from './veridger-sdk.js';\ntype B = A;", "const { SDK_VERSION: v } = require('./veridger-sdk.js');",
+    "import './veridger-sdk.js';",
+    "const s = require('./veridger-sdk.js');\ntest('body', () => { use(s); });",
+    "const s = require('./veridger-sdk.js');\nconst a = { s: 1 }, b = c.s;",
+    "jest.mock('./veridger-sdk.js', () => ({}));", "const s = require('./veridger-sdk.js');\nconst v = s.default.SDK_VERSION;"
+  ]) {
+    assert.strictEqual(titlesOfSource('simple-uses', `${source}\ntest('last', () => {});\n`).pop(), 'last', source);
+  }
   for (const source of [
     "import * as handlers from './handlers';\nhandlers[k]();", "const handlers = require('./handlers');\nhandlers['a' + 'b']();",
     "import { SDK_VERSION } from './veridger-sdk';\nhandlers[k]();", "const sdk = require('./veridger-sdk');\nother.sdk[k]();",
@@ -1570,6 +1651,11 @@ test('a test that its source turns off is in the manifest alone, and one that sk
   })) {
     assert.deepStrictEqual(Array.from(tests.values()).map((row) => row.disabled === true), [true, false, false], runner);
     assert.deepStrictEqual(Array.from(results, ([caseId, { outcome }]) => [caseId, outcome]), [[caseNo(2), 'SKIP'], [caseNo(3), 'ERROR']], runner);
+    for (const { name, disabled, outcome, resultLine } of VECTORS.switchedOff.tests) {
+      const [title, number] = disabled ? ['off', 1] : ['skips', 2];
+      assert.strictEqual(tests.get(`a.test.js > ${title}`).disabled === true, disabled, `${runner}: ${name}`);
+      assert.strictEqual((results.get(caseNo(number)) || {}).outcome, resultLine ? outcome : undefined, `${runner}: ${name}`);
+    }
   }
 }));
 
@@ -1609,6 +1695,11 @@ test('a run that failed or was stopped never ends as one in which everything pas
   assert.deepStrictEqual(jestBeside({ wasInterrupted: true }, 'passed', 'failed'), ['ERROR: the run was interrupted', 'FAIL']);
   assert.deepStrictEqual(jestBeside({ runExecError: { message: 'no worker' } }, 'passed', 'failed'), ['PASS', 'FAIL']);
   assert.deepStrictEqual(jestBeside({ numFailedTests: 0 }, 'passed', 'pending'), ['PASS', 'SKIP: skipped (pending)']);
+
+  // with `bail` Jest leaves the files behind the failed one, and says so in its counts alone
+  const files = { numTotalTestSuites: 3, numPassedTestSuites: 1, numFailedTestSuites: 1, numPendingTestSuites: 0 };
+  assert.deepStrictEqual(jestBeside(files, 'failed'), everyTest('the run stopped before all test files had run'));
+  assert.deepStrictEqual(jestBeside({ ...files, numPendingTestSuites: 1 }, 'failed'), passed);
 
   const silent = 'failed without an error (a hook, the setup or the module itself)';
   const children = [{ test: 'a', state: 'passed' }, { suite: 'S', children: [{ test: 'b', state: 'passed' }] }];
@@ -1664,6 +1755,148 @@ test('a run that failed or was stopped never ends as one in which everything pas
   const alone = runNodeEvents(root, [nodeEvent('start', file, 0, 'a'), nodeEvent('pass', file, 0, 'a'),
     nodeEvent('start', broken, 0, broken), nodeEvent('fail', broken, 0, broken, hookFailed)]);
   assert.strictEqual(alone.results.get(caseNo(1)).outcome, 'ERROR');
+}));
+
+test('a Vitest test that the run left without a result is an ERROR and never a skipped one', veridgerCase('PG_LEDGER_MCP-TC-UNIT-7983', () => {
+  const root = newProject('vitest-unfinished');
+  const file = writeFile(root, 'a.test.js', ["veridgerKind('UNIT');", ...[1, 2].map((number) =>
+    `test('t${number}', veridgerCase('${caseNo(number)}', () => {}));`)]);
+  const behind = writeFile(root, 'b.test.js', `veridgerKind('UNIT');\ntest('t3', veridgerCase('${caseNo(3)}', () => {}));\n`);
+  const outcomes = ({ results }) => Array.from(results.values(),
+    ({ outcome, message }) => (message === undefined ? outcome : `${outcome}: ${message}`));
+  const left = 'ERROR: the test did not finish';
+  const vitest3 = (states, more, reason, others = []) => outcomes(runVitest3(root, [vitestModule({ moduleId: file, ...more,
+    children: states.map((state, index) => ({ test: `t${index + 1}`, state,
+      errors: state === 'failed' ? [{ message: 'boom' }] : undefined })) }), ...others], [], reason));
+  assert.deepStrictEqual(vitest3(['passed', 'pending'], { errors: [{ message: 'afterAll boom' }] }, 'failed'),
+    ['ERROR: afterAll boom', left]);
+  assert.deepStrictEqual(vitest3(['failed', 'pending'], { state: 'failed' }, 'failed'), ['FAIL: boom', left]);
+  assert.deepStrictEqual(vitest3(['passed', 'pending'], {}, 'passed'), ['PASS', left]);
+  assert.deepStrictEqual(vitest3(['passed', 'skipped'], {}, 'passed'), ['PASS', 'SKIP']);
+  assert.deepStrictEqual(vitest3(['passed', 'pending'], { state: 'pending' }, 'passed'), ['ERROR: the test file did not finish', left]);
+  // `bail`: the test behind the failed one and the file behind it never ran
+  const uncollected = vitestModule({ moduleId: behind, state: 'pending', children: [] });
+  const bailed = ['FAIL: boom', left, 'ERROR: the test file did not finish'];
+  assert.deepStrictEqual(vitest3(['failed', 'pending'], { state: 'failed' }, 'interrupted', [uncollected]), bailed);
+
+  // Vitest 2 gives such a test and such a file no result at all, and the reporter no reason
+  const vitest2 = (results, more, others = [], isCancelling = false) => outcomes(runVitest2(root, [{ filepath: file, ...more,
+    tasks: results.map((result, index) => ({ type: 'test', name: `t${index + 1}`, mode: 'run', result })) }, ...others], [], isCancelling));
+  const [passed, failed] = [{ state: 'pass' }, { state: 'fail', errors: [{ message: 'boom' }] }];
+  assert.deepStrictEqual(vitest2([failed, undefined], { result: { state: 'fail' } }, [{ filepath: behind, tasks: [], result: undefined }],
+    true), bailed);
+  assert.deepStrictEqual(vitest2([passed, { state: 'run' }], {}), ['PASS', left]);
+  assert.deepStrictEqual(vitest2([passed, passed], {}, [], true), Array(2).fill('ERROR: the run was interrupted'));
+  assert.deepStrictEqual(vitest2([passed, passed], {}), ['PASS', 'PASS']);
+
+  // the same for a word of Jest that names no result
+  const jest = (status) => outcomes(runJest(root, [[file, [jestResult(['t1'], 'passed'), jestResult(['t2'], status)]]]));
+  assert.deepStrictEqual(jest('pending'), ['PASS', 'SKIP: skipped (pending)']);
+  assert.deepStrictEqual([jest('running'), jest(undefined)], [['PASS', left], ['PASS', left]]);
+}));
+
+test('a node:test run that was stopped leaves no pass, and a process that ended early fails the tests of its file alone', veridgerCase('PG_LEDGER_MCP-TC-UNIT-7984', () => {
+  const root = newProject('node-stopped');
+  const [first, second] = ['a', 'b'].map((name, index) => writeFile(root, `${name}.test.js`, ["veridgerKind('UNIT');",
+    ...[1, 2].map((number) => `test('t${number}', veridgerCase('${caseNo(index * 2 + number)}', () => {}));`),
+    "test('no number', () => {});"]));
+  const passing = (file, name, nesting = 0) => [nodeEvent('start', file, nesting, name), nodeEvent('pass', file, nesting, name)];
+  const failing = (file, name, failureType, message) => [nodeEvent('start', file, 0, name),
+    nodeEvent('fail', file, 0, name, { details: { error: { failureType, message } } })];
+  const outcomes = (...events) => Array.from(runNodeEvents(root, events.flat()).results, ([caseId, { outcome, message }]) =>
+    `${Number(caseId.slice(-4))} ${outcome}${message === null ? '' : `: ${message}`}`);
+  const interrupted = 'ERROR: the run was interrupted';
+  const left = 'ERROR: the test did not finish';
+  assert.deepStrictEqual(outcomes(passing(first, 't1'), passing(second, 't1')), ['1 PASS', '3 PASS']);
+
+  // the stream ends while a test is open, also one without a number or below another test
+  assert.deepStrictEqual(outcomes(passing(first, 't1'), nodeEvent('start', first, 0, 't2')), [`1 ${left}`, `2 ${left}`]);
+  assert.deepStrictEqual(outcomes(passing(first, 't1'), nodeEvent('start', second, 0, 'no number'), nodeEvent('start', second, 1, 'step')),
+    [`1 ${interrupted}`, `3 ${left}`, `4 ${left}`]);
+  assert.deepStrictEqual(outcomes(passing(first, 't1'), { type: 'test:interrupted', data: { tests: [] } }), [`1 ${interrupted}`]);
+  // the signal of the run stops the process of a file: the file itself is aborted, though only a test without a number ran in it
+  for (const type of ['testAborted', 'cancelledByParent']) {
+    assert.deepStrictEqual(outcomes(passing(first, 't1'), passing(second, 'no number'), failing(second, second, type, 'stopped')),
+      [`1 ${interrupted}`, '3 ERROR: stopped', '4 ERROR: stopped'], type);
+  }
+
+  // the process of one file ends before its tests do: the tests of the other file have their results
+  assert.deepStrictEqual(outcomes(passing(first, 't1'), passing(second, 't1'), failing(second, 't2', 'cancelledByParent', 'still pending')),
+    ['1 PASS', '3 ERROR: still pending', '4 ERROR: still pending']);
+  assert.deepStrictEqual(outcomes(passing(first, 't1'), nodeEvent('start', second, 0, 't1'),
+    failing(second, second, 'testCodeFailure', 'test failed')),
+    ['1 PASS', `3 ${left}`, '4 ERROR: test failed']);
+  // a test that its own signal stops is no end of the run
+  assert.deepStrictEqual(outcomes(passing(first, 't1'), failing(first, 't2', 'testAborted', 'too late')), ['1 PASS', '2 ERROR: too late']);
+
+  // the end of the run tells of an error that belongs to no test; a coverage below its threshold is none
+  const summary = { type: 'test:summary', data: { success: false, counts: {} } };
+  const coverage = (percent) => ({ type: 'test:coverage', data: { summary: {
+    totals: { coveredLinePercent: percent, coveredBranchPercent: 90, coveredFunctionPercent: 90 },
+    thresholds: { line: 80, branch: 80, function: 80 } } } });
+  assert.deepStrictEqual(outcomes(passing(first, 't1'), summary), ['1 ERROR: the run failed outside its tests']);
+  assert.deepStrictEqual(outcomes(passing(first, 't1'), coverage(90), summary), ['1 ERROR: the run failed outside its tests']);
+  assert.deepStrictEqual(outcomes(passing(first, 't1'), coverage(70), summary), ['1 PASS']);
+  assert.deepStrictEqual(outcomes(passing(first, 't1'), failing(first, 'no number', 'testCodeFailure', 'no'), summary), ['1 PASS']);
+
+  // a helper of another file declares tests below the tests of this one; each keeps its own titles
+  const helper = writeFile(root, 'helper.js', '');
+  const nested = runNodeEvents(root, [nodeEvent('start', first, 0, 't1'), ...passing(helper, 'one', 1), ...passing(helper, 'two', 1),
+    nodeEvent('pass', first, 0, 't1')]);
+  assert.deepStrictEqual(Array.from(nested.tests.keys()), ['helper.js > one', 'helper.js > two', 'a.test.js > t1']);
+  assert.strictEqual(nested.results.get(caseNo(1)).outcome, 'PASS');
+}));
+
+test('a real run of node:test that its signal stops ends without a pass, whatever file it stops in', veridgerCase('PG_LEDGER_MCP-TC-UNIT-7985', () => {
+  const root = newProject('real-node-abort');
+  const sdkPath = path.resolve(__dirname, 'veridger-sdk.js').replace(/\\/g, '/');
+  const head = ["const test = require('node:test');", `const { veridgerCase, veridgerKind } = require('${sdkPath}');`,
+    "veridgerKind('UNIT');"];
+  const done = writeFile(root, 'a.test.js', [...head, `test('done', veridgerCase('${caseNo(1)}', () => {}));`]);
+  // the signal comes when the test before the waiting one is over, and nothing but the signal ends the wait
+  const waiting = writeFile(root, 'b.test.js', [...head, "test('ready', () => {});",
+    "test('waits', () => new Promise((resolve) => { setTimeout(resolve, 600000); }));"]);
+  const behind = writeFile(root, 'c.test.js', [...head, `test('behind', veridgerCase('${caseNo(2)}', () => {}));`]);
+  const driver = writeFile(root, 'run.js', ["const { run } = require('node:test');",
+    `const reporter = require(${JSON.stringify(path.join(__dirname, 'veridger-node-reporter.js'))});`,
+    'const stop = new AbortController();',
+    'const events = run({ files: process.argv.slice(2), concurrency: 1, signal: stop.signal });',
+    "events.on('test:pass', ({ name }) => { if (name === 'ready') { stop.abort(); } });",
+    'events.compose(reporter).resume();']);
+  const resultsOut = path.join(root, 'out', 'r.ndjson');
+  const { stderr } = childProcess.spawnSync(process.execPath, [driver, done, waiting, behind], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, NODE_TEST_CONTEXT: undefined, VERIDGER_PROJECT_ROOT: root, VERIDGER_RESULTS_OUT: resultsOut }
+  });
+  assert.ok(fs.existsSync(resultsOut), stderr);
+  assert.deepStrictEqual(readNdjson(resultsOut).slice(1).map((row) => [row.case_id, row.outcome]),
+    [[caseNo(1), 'ERROR'], [caseNo(2), 'ERROR']]);
+}));
+
+test('an error after the end of its test fails a file that node runs directly, and no test of it passes', veridgerCase('PG_LEDGER_MCP-TC-UNIT-7986', () => {
+  const root = newProject('real-node-late-error');
+  const sdkPath = path.resolve(__dirname, 'veridger-sdk.js').replace(/\\/g, '/');
+  const file = writeFile(root, 'a.test.js', ["const test = require('node:test');",
+    `const { veridgerCase, veridgerKind } = require('${sdkPath}');`, "veridgerKind('UNIT');", 'let ended;',
+    'const late = new Promise((resolve) => { ended = resolve; });',
+    `test('starts it', veridgerCase('${caseNo(1)}', () => { setImmediate(() => { ended(); throw new Error('late'); }); }));`,
+    `test('waits for it', veridgerCase('${caseNo(2)}', () => late));`]);
+  const reporterPath = path.join(__dirname, 'veridger-node-reporter.js');
+  // some versions of Node.js send no summary of the run
+  const withoutSummary = writeFile(root, 'without-summary.js', [`const reporter = require(${JSON.stringify(reporterPath)});`,
+    "async function* others(source) { for await (const event of source) { if (event.type !== 'test:summary') { yield event; } } }",
+    'module.exports = (source) => reporter(others(source));']);
+  for (const [index, reporter] of [reporterPath, withoutSummary].entries()) {
+    const resultsOut = path.join(root, 'out', `r${index}.ndjson`);
+    const { status, stderr } = childProcess.spawnSync(process.execPath,
+      [`--test-reporter=${url.pathToFileURL(reporter).href}`, '--test-reporter-destination=stdout', file], {
+        cwd: root, encoding: 'utf8',
+        env: { ...process.env, NODE_TEST_CONTEXT: undefined, VERIDGER_PROJECT_ROOT: root, VERIDGER_RESULTS_OUT: resultsOut }
+      });
+    assert.strictEqual(status, 1, stderr);
+    assert.deepStrictEqual(readNdjson(resultsOut).slice(1).map((row) => [row.case_id, row.outcome]),
+      [[caseNo(1), 'ERROR'], [caseNo(2), 'ERROR']], path.basename(reporter));
+  }
 }));
 
 test('the fields that earlier versions read from the meta of a Vitest test are refused, and other fields belong to the project', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6847', () => {
@@ -1942,6 +2175,7 @@ test('a slash is a division or a regular expression by the grammar around it, ne
     'const a = b ? { v: 1 } / 2 : 3, c = "/";', 'const a = async function () {} / 2, b = "/";',
     'const a = [1].length / 2, b = "/";', 'switch (1) { case { v: 1 } / 2: break; }; const b = "/";',
     'type = 4\n/ 2; const b = "/";', 'type\n/ 2; const b = "/";', 'import.meta.x\n/ 2; const b = "/";', 'type T = A; const a = b\n/ 2, c = "/";',
+    'let a = b\n/ 2, c = "/";', 'var a, d = b\n/ 2, c = "/";', 'let a\nb\n/ 2; const c = "/";', 'const a = obj.break\n/ 2, c = "/";',
     'const a = b as number / 2, c = "/";', 'const a = (b as number\n/ 2), c = "/";', 'const a = (b) / 2, c = "/";', 'const of = 4, a = of / 2, b = "/";'
   ];
   const literal = '/test("GHOST", () => {})/';
@@ -1957,7 +2191,11 @@ test('a slash is a division or a regular expression by the grammar around it, ne
     `type N = A\n${literal}.test(x);`, `interface Box<T> { v: T }\n${literal}.test(x);`, `import { a } from "m"\n${literal}.test(x);`,
     `import "m"\n${literal}.test(x);`, `import type { A } from "m"\n${literal}.test(x);`, `import a\n  from "m"\n${literal}.test(x);`,
     `export { a } from "m"\n${literal}.test(x);`, `declare const q: { a: 1 }\n${literal}.test(x);`,
-    `function g(): Promise<void> { run(); } ${literal}.test(x);`, `function h() { return\n{ run(); } ${literal}.test(x); }`
+    `function g(): Promise<void> { run(); } ${literal}.test(x);`, `function h() { return\n{ run(); } ${literal}.test(x); }`,
+    ...['break', 'continue', 'break lbl', 'continue lbl', 'debugger', 'break /* why */', 'if (x) break'].flatMap((jump) => [
+      `lbl: for (;;) { ${jump}\n${literal}.test(x); }`, `lbl: for (;;) { ${jump}\n{ run(); } ${literal}.test(x); }`]),
+    `function* g() { yield\n{ run(); } ${literal}.test(x); }`, `let a\n${literal}.test(x);`, `var a = 1, b\n${literal}.test(x);`,
+    `let a: A | B\n${literal}.test(x);`, `let a: (x: A) => B\n${literal}.test(x);`
   ];
   for (const line of [...divisions, ...regexes]) {
     assert.deepStrictEqual(titlesOfSource('slash', `${line}\ntest('real', () => {});\n`), ['real'], line);
@@ -2007,7 +2245,16 @@ test('the options object marks a test as its runner does', veridgerCase('PG_LEDG
     ['{ skip: 1 }', true, true], ['({ skip: true })', true, true], ["{ 'todo': 'later' }", true, true], ['{ skip: !0 }', true, true],
     ['{ skip: 0 }', true, false], ['{ todo: null }', true, false], ['{ skip: false }', false, false], ['{ skip: undefined }', false, false],
     ["{ skip: '' }", false, false], ['{ skip: isCi() }', false, false], ['{ nested: { skip: true } }', false, false],
-    ["{ ['skip']: true }", true, true], ["{ [('todo')]: 'later' }", true, true], ["{ ['other']: true }", false, false]
+    ["{ ['skip']: true }", true, true], ["{ [('todo')]: 'later' }", true, true], ["{ ['other']: true }", false, false],
+    ['{ skip: true, skip: false }', false, false], ["{ skip: false, 'skip': true }", true, true],
+    ["{ skip: true, ['skip']: undefined }", false, false],
+    ['{ skip: false, todo: true }', true, true], ['{ skip: true, skip: isCi() }', false, false], ['{ skip: -1 }', true, true],
+    ['{ skip: +1 }', true, true],
+    ['{ skip: -0 }', true, false], ['{ skip: +(0) }', true, false], ['{ skip: ~-1 }', true, false], ['{ skip: !-1 }', false, false],
+    ["{ skip: +'' }", true, false], ['{ skip: - -1 }', true, true], ['{ skip: true as boolean }', true, true],
+    ['{ skip: <boolean>false }', false, false],
+    ['<Options>{ skip: true }', true, true], ['<{ skip: boolean }>({ skip: true })', true, true],
+    ['<Options>{ skip: true, skip: false }', false, false]
   ]) {
     assert.strictEqual(disabled(options, 'node-test'), nodeTest, `node:test ${options}`);
     assert.strictEqual(disabled(options, 'vitest'), others, `vitest ${options}`);
@@ -2024,7 +2271,10 @@ test('the options object marks a test as its runner does', veridgerCase('PG_LEDG
   assert.strictEqual(disabled('{ timeout, concurrency: 2 }', 'node-test'), false);
   // what node:test itself says of the same options
   const root = newProject('node-marks');
-  const given = ['{ skip: 1 }', '{ skip: 0 }', '{ todo: null }', '{ skip: false }', '{ skip: undefined }', "{ skip: '' }", "{ ['skip']: true }"];
+  const given = ['{ skip: 1 }', '{ skip: 0 }', '{ todo: null }', '{ skip: false }', '{ skip: undefined }', "{ skip: '' }",
+    "{ ['skip']: true }", '{ skip: true, skip: false }', '{ skip: false, skip: true }', "{ todo: true, ['todo']: undefined }",
+    '{ skip: -1 }', '{ skip: +1 }',
+    '{ skip: -0 }', '{ skip: ~-1 }', '{ skip: !-1 }', "{ skip: +'' }"];
   const file = writeFile(root, 'marks.js', ["const test = require('node:test');", 'function veridgerKind() {}', "veridgerKind('UNIT');",
     ...given.map((o, i) => `test('t${i}', ${o}, () => {});`)]);
   const manifestOut = path.join(root, 'out', 'm.ndjson');

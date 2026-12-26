@@ -512,7 +512,7 @@ class GrantsOAuthScriptTest {
 
                 const initial = {
                   open: dialog.open,
-                  alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error])").length,
+                  alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status])").length,
                   fieldErrors: dialog.querySelectorAll(".field-error").length,
                   spaErrors: dialog.querySelectorAll("[data-spa-write-error]").length,
                   ariaInvalid: dialog.querySelectorAll("[aria-invalid]").length,
@@ -537,7 +537,7 @@ class GrantsOAuthScriptTest {
 
                   reopened = {
                     open: dialog.open,
-                    alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error])").length,
+                    alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status])").length,
                     fieldErrors: dialog.querySelectorAll(".field-error").length,
                     spaErrors: dialog.querySelectorAll("[data-spa-write-error]").length,
                     ariaInvalid: dialog.querySelectorAll("[aria-invalid]").length,
@@ -824,6 +824,7 @@ class GrantsOAuthScriptTest {
                 dialog.querySelector(".modal-close").click();
                 r.openAfterClose = dialog.open;
                 r.asked = Boolean(dialog.querySelector("[data-dirty-confirm]"));
+                r.focusKeeps = document.activeElement === dialog.querySelector("[data-dirty-confirm] .secondary");
                 dialog.querySelector("[data-dirty-confirm] .danger").click();
                 r.openAfterDiscard = dialog.open;
                 awm.done(r);
@@ -835,6 +836,7 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("locked").asBoolean()).isTrue();
         assertThat(result.get("openAfterClose").asBoolean()).isTrue();
         assertThat(result.get("asked").asBoolean()).isTrue();
+        assertThat(result.get("focusKeeps").asBoolean()).as("Enter pressed once more keeps what was typed").isTrue();
         assertThat(result.get("openAfterDiscard").asBoolean()).isFalse();
     }
 
