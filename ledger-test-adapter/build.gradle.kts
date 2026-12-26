@@ -38,7 +38,7 @@ dependencies {
 // The shared contract vectors of the manifest (adapters/contract) are test resources: the JavaScript and pytest adapters read
 // the same file from the repository.
 sourceSets.named("test") {
-    resources.srcDir(rootProject.layout.projectDirectory.dir("adapters/contract"))
+    resources.srcDir(rootDir.resolve("adapters/contract"))
 }
 
 tasks.jar {
@@ -52,18 +52,18 @@ tasks.test {
         excludeTags("veridger-fixture")
     }
     // The tests that resolve the sources of this module use the repository root as the project root.
-    systemProperty("veridger.repo.root", rootProject.layout.projectDirectory.asFile.absolutePath)
+    systemProperty("veridger.repo.root", rootDir.absolutePath)
 }
 
 tasks.named<Test>("repositoryScanTest") {
-    systemProperty("veridger.repo.root", rootProject.layout.projectDirectory.asFile.absolutePath)
-    inputs.files(rootProject.fileTree(rootProject.layout.projectDirectory) {
-        include("adapters/**", "build.gradle.kts", "docs/test-adapters.md", "docs/test-adapters.ko.md")
+    systemProperty("veridger.repo.root", rootDir.absolutePath)
+    inputs.files(fileTree(rootDir) {
+        include("adapters/**", "gradle.properties", "docs/test-adapters.md", "docs/test-adapters.ko.md")
         exclude("**/__pycache__/**", "**/*.pyc", "**/build/**")
     }).withPropertyName("adapterTrees").withPathSensitivity(PathSensitivity.RELATIVE)
     // The tests of the JavaScript and the pytest adapter run with their own adapter and leave their files for the ledger next to
     // the joined ones of the Java tests.
-    val ledgerFiles = rootProject.layout.buildDirectory.dir("veridger").get().asFile
+    val ledgerFiles = rootDir.resolve("build/veridger")
     systemProperty("veridger.ledger.files", ledgerFiles.path)
     outputs.files(listOf("js", "python").flatMap { suite -> listOf("manifest", "results").map { ledgerFiles.resolve("$suite-$it.ndjson") } })
         .withPropertyName("ledgerFiles")
@@ -129,24 +129,25 @@ tasks.named<Test>("processTest") {
     }
     val adapterJar = tasks.jar.flatMap { it.archiveFile }
     inputs.file(adapterJar).withPropertyName("adapterJar").withPathSensitivity(PathSensitivity.NONE)
-    inputs.files(rootProject.layout.projectDirectory.dir("adapters/gradle")).withPropertyName("gradleScripts")
+    inputs.files(rootDir.resolve("adapters/gradle")).withPropertyName("gradleScripts")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.files(rootProject.layout.projectDirectory.dir("adapters/maven")).withPropertyName("mavenWrappers")
+    inputs.files(rootDir.resolve("adapters/maven")).withPropertyName("mavenWrappers")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.files(rootProject.layout.projectDirectory.dir("adapters/contract")).withPropertyName("contractVectors")
+    inputs.files(rootDir.resolve("adapters/contract")).withPropertyName("contractVectors")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.file(rootProject.layout.projectDirectory.file("gradle/veridger-send.gradle")).withPropertyName("sendScript")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
+    // the classes of build-logic, whose task veridgerSend a fixture project uses; they are compiled before any script of this build
+    val buildLogic = rootDir.resolve("build-logic/build/classes/java/main")
+    inputs.files(buildLogic).withPropertyName("buildLogic").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(unpackMaven).withPropertyName("mavenDistribution").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(layOutMavenRepository).withPropertyName("mavenRepository").withPathSensitivity(PathSensitivity.RELATIVE)
     val mavenHome = layout.buildDirectory.dir("maven/distribution/apache-maven-${libs.versions.maven.get()}").get().asFile.absolutePath
     val mavenRepository = layout.buildDirectory.dir("maven/repository").get().asFile.absolutePath
     val gradleHome = gradle.gradleHomeDir!!.absolutePath
     val gradleUserHome = layout.buildDirectory.dir("gradle-user-home").get().asFile.absolutePath
-    val repositoryRoot = rootProject.layout.projectDirectory.asFile.absolutePath
+    val repositoryRoot = rootDir.absolutePath
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-Dveridger.adapter.jar=" + adapterJar.get().asFile.absolutePath, "-Dveridger.gradle.home=$gradleHome",
-            "-Dveridger.gradle.user.home=$gradleUserHome",
+            "-Dveridger.gradle.user.home=$gradleUserHome", "-Dveridger.build.logic=$buildLogic",
             "-Dveridger.maven.home=$mavenHome", "-Dveridger.maven.repository=$mavenRepository", "-Dveridger.repo.root=$repositoryRoot")
     })
 }

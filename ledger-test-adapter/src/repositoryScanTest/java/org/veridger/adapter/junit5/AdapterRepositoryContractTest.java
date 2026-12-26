@@ -52,7 +52,7 @@ class AdapterRepositoryContractTest {
             "\\b(?:os" + "\\.name|sys\\.platform|process\\.platform)\\b"
                     + "|\\b(?:os\\.platform|os\\.type|platform\\.system|platform\\.platform)\\s*\\(");
     private static final Pattern ROOT_BUILD_VERSION = Pattern.compile(
-            "(?m)^version\\s*=\\s*\"([0-9]+\\.[0-9]+\\.[0-9]+)\"$");
+            "(?m)^version=([0-9]+\\.[0-9]+\\.[0-9]+)$");
 
     private static Path repoRoot() {
         String configured = System.getProperty("veridger.repo.root");
@@ -182,12 +182,12 @@ class AdapterRepositoryContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6785")
     @Test
-    @DisplayName("All five test client adapter files and both test-adapters docs match the root build.gradle.kts project version")
+    @DisplayName("All five test client adapter files and both test-adapters docs match the project version in gradle.properties")
     void allAdapterVersionsAndDocsMatchRootBuildVersion() throws IOException {
         Path root = repoRoot();
-        String rootBuild = Files.readString(root.resolve("build.gradle.kts"), StandardCharsets.UTF_8);
+        String rootBuild = Files.readString(root.resolve("gradle.properties"), StandardCharsets.UTF_8);
         Matcher versionMatch = ROOT_BUILD_VERSION.matcher(rootBuild);
-        assertThat(versionMatch.find()).as("version declaration in root build.gradle.kts").isTrue();
+        assertThat(versionMatch.find()).as("version in gradle.properties").isTrue();
         String expected = versionMatch.group(1);
 
         assertThat(ManifestFormat.DEFAULT_TOOL_VERSION)

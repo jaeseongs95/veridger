@@ -2,22 +2,26 @@
 
 package org.veridger.gradle;
 
+import groovy.lang.GroovyObject;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.artifacts.result.ResolvedComponentResult;
 import org.gradle.api.artifacts.result.ResolvedDependencyResult;
-import org.gradle.api.file.RegularFile;
+import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
+import org.gradle.api.tasks.TaskCollection;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
@@ -29,23 +33,26 @@ import org.sonarqube.gradle.SonarExtension;
 /**
  * What every module of the repository shares: Java 25 with -Werror, the BOMs and the patched versions, JUnit, JaCoCo, the limits of the
  * test JVMs that a machine may pass, and the dependency checks of the module wired to its {@code check}. A module script names the
- * plugin ({@code id("veridger.java-module")}); nothing is pushed into a module from the root script.
+ * plugin ({@code id("veridger.java-module")}); nothing is pushed into a module from the root script, and the module configures nothing
+ * but itself: what another project reads of it is in the configurations {@value #TEST_RESULTS} and {@value #TEST_LISTS}. The version is
+ * the one of gradle.properties, which Gradle sets on every project.
  */
 public class JavaModulePlugin implements Plugin<Project> {
 
-    static final String AGGREGATED_JACOCO_XML = "reports/jacoco/jacocoAggregateReport/jacocoAggregateReport.xml";
+    static final String AGGREGATED_JACOCO_XML = "build/reports/jacoco/jacocoAggregateReport/jacocoAggregateReport.xml";
+
+    /** What the test tasks leave: the folder of the coverage data and the folder of the files for the ledger. */
+    static final String TEST_RESULTS = "testResults";
+    /** The lists of the tests that the discovery of each test task writes. */
+    static final String TEST_LISTS = "testLists";
 
     @Override
     public void apply(Project project) {
         project.getPluginManager().apply("java-library");
         project.getPluginManager().apply("jacoco");
 
-        Project root = project.getRootProject();
+        Path root = project.getRootDir().toPath();
         project.setGroup("org.veridger");
-        project.setVersion(root.getVersion());
-
-        // The summary of the test times (the root project's testTimeSummary) reads the results once the tests of the build ran.
-        root.getTasks().withType(TestTimeSummary.class).configureEach(summary -> summary.mustRunAfter(project.getTasks().withType(Test.class)));
 
         project.getTasks().withType(JacocoReport.class).configureEach(report -> {
             report.mustRunAfter(project.getTasks().withType(Test.class));
@@ -55,11 +62,10 @@ public class JavaModulePlugin implements Plugin<Project> {
         });
 
         if (project.file("src/main/java").isDirectory()) {
-            Provider<RegularFile> aggregatedXml = root.getLayout().getBuildDirectory().file(AGGREGATED_JACOCO_XML);
+            String aggregatedXml = project.getRootDir().toPath().resolve(AGGREGATED_JACOCO_XML).toString();
             SonarExtension sonar = project.getExtensions().findByType(SonarExtension.class);
             if (sonar != null) {
-                sonar.properties(properties -> properties.property("sonar.coverage.jacoco.xmlReportPaths",
-                        aggregatedXml.get().getAsFile().getAbsolutePath()));
+                sonar.properties(properties -> properties.property("sonar.coverage.jacoco.xmlReportPaths", aggregatedXml));
                 if (project.getPath().equals(VerifyRuntimeClasspath.TEST_PLATFORM)) {
                     // test code: analyzed as tests, not counted as product code that the tests must cover
                     sonar.properties(properties -> {
@@ -71,21 +77,14 @@ public class JavaModulePlugin implements Plugin<Project> {
             }
         }
 
+        // The analysis plugin of the root project gives every module this task.
+        project.getTasks().named(name -> name.equals("sonarResolver")).configureEach(task -> task.notCompatibleWithConfigurationCache(
+                "the classpath resolver of SonarQube must not be serialized into the configuration cache"));
+
         project.getExtensions().configure(JavaPluginExtension.class,
                 java -> java.getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25)));
 
-        project.getConfigurations().configureEach(configuration -> configuration.getResolutionStrategy().eachDependency(details -> {
-            String group = details.getRequested().getGroup();
-            String name = details.getRequested().getName();
-            if (group.equals("org.apache.tomcat.embed")
-                    && List.of("tomcat-embed-core", "tomcat-embed-el", "tomcat-embed-websocket").contains(name)) {
-                details.useVersion(Catalog.TOMCAT_VERSION);
-            } else if (group.equals("ch.qos.logback") && List.of("logback-classic", "logback-core").contains(name)) {
-                details.useVersion(Catalog.LOGBACK_VERSION);
-            } else if (group.equals("org.objenesis") && name.equals("objenesis")) {
-                details.useVersion(Catalog.OBJENESIS_VERSION);
-            }
-        }));
+        project.getConfigurations().configureEach(PatchedVersions::use);
 
         // JSONAssert brings android-json, a copy of org.json that parses without a limit of depth and gets no fixed release; the
         // tests compare JSON with JsonPath instead, so no configuration resolves it.
@@ -131,7 +130,7 @@ public class JavaModulePlugin implements Plugin<Project> {
             // those of JSpecify, Spring and JUnit are meant for other readers.
             compile.getOptions().getCompilerArgs().addAll(List.of("-Werror", "-Xlint:all,-processing", "-parameters"));
             // Lombok reads this file by itself, so Gradle has to be told that the classes depend on it.
-            compile.getInputs().file(root.file("lombok.config")).withPropertyName("lombokConfig")
+            compile.getInputs().file(root.resolve("lombok.config")).withPropertyName("lombokConfig")
                     .withPathSensitivity(PathSensitivity.NONE);
         });
 
@@ -139,8 +138,42 @@ public class JavaModulePlugin implements Plugin<Project> {
 
         registerSuites(project);
         registerChecks(project);
-        // The test adapter of the product, applied to the tests of the product: every test task writes its files for the ledger.
-        project.apply(Map.of("from", root.file("gradle/veridger-tests.gradle")));
+        applyTestAdapter(project, root.resolve("adapters/gradle/veridger-tests.gradle"));
+        shareTestFiles(project);
+    }
+
+    /**
+     * The test adapter of the product on the tests of the product, applied as a user applies it: every test task of the module leaves
+     * the list of its tests and the result of each test case in build/veridger. The script is what the product ships, so it stays a
+     * script; its extension has a class of the script, which only its properties reach from here.
+     */
+    private static void applyTestAdapter(Project project, Path script) {
+        Configuration adapter = project.getConfigurations().create("veridgerAdapter", configuration -> {
+            configuration.setCanBeConsumed(false);
+            configuration.setTransitive(false);
+        });
+        adapter.getDependencies().addLater(project.provider(
+                () -> project.getDependencies().project(Map.of("path", ":ledger-test-adapter"))));
+        project.apply(Map.of("from", script));
+        GroovyObject settings = (GroovyObject) project.getExtensions().getByName("veridgerTests");
+        settings.setProperty("adapterFiles", adapter);
+        settings.setProperty("suite", "java");
+    }
+
+    /** Hands the files of the tests to the root project, which joins those of all modules, without a look into the tasks of the module. */
+    private static void shareTestFiles(Project project) {
+        DirectoryProperty build = project.getLayout().getBuildDirectory();
+        project.getConfigurations().consumable(TEST_RESULTS, configuration -> {
+            configuration.getOutgoing().artifact(build.dir("jacoco"),
+                    coverage -> coverage.builtBy(project.getTasks().withType(Test.class)));
+            configuration.getOutgoing().artifact(build.dir("veridger"),
+                    results -> results.builtBy(project.getTasks().named(name -> name.startsWith("veridgerJoin"))));
+        });
+        TaskCollection<Task> discovery = project.getTasks()
+                .named(name -> name.startsWith("veridgerDiscover") && name.endsWith("Cases"));
+        project.getConfigurations().consumable(TEST_LISTS, configuration -> configuration.getOutgoing().artifacts(
+                project.provider(() -> discovery.stream().flatMap(task -> task.getOutputs().getFiles().getFiles().stream()).toList()),
+                list -> list.builtBy(discovery)));
     }
 
     /**
@@ -250,7 +283,8 @@ public class JavaModulePlugin implements Plugin<Project> {
     private static void registerChecks(Project project) {
         String projectName = project.getName();
         List<String> trustPatterns = VerifyTrustedArtifactsOffClasspath.trustPatterns(project.getProviders()
-                .fileContents(project.getRootProject().getLayout().getProjectDirectory().file("gradle/verification-metadata.xml"))
+                .fileContents(project.getLayout().file(project.provider(() -> project.file(project.getRootDir()
+                        .toPath().resolve("gradle/verification-metadata.xml")))))
                 .getAsText().get());
 
         var verifyRuntimeClasspath = project.getTasks().register("verifyRuntimeClasspath", VerifyRuntimeClasspath.class, task -> {
@@ -271,7 +305,7 @@ public class JavaModulePlugin implements Plugin<Project> {
             var checkThirdPartyNotices = project.getTasks().register("checkThirdPartyNotices", VerifyThirdPartyNotices.class, task -> {
                 task.setGroup("verification");
                 task.setDescription("Verifies that THIRD_PARTY_NOTICES.md covers every external runtime dependency group of the module.");
-                task.getNoticesFile().set(project.getRootProject().getLayout().getProjectDirectory().file("THIRD_PARTY_NOTICES.md"));
+                task.getNoticesFile().fileValue(project.getRootDir().toPath().resolve("THIRD_PARTY_NOTICES.md").toFile());
                 task.getRuntimeGroups().addAll(externalArtifacts(project.getConfigurations().getByName("runtimeClasspath"))
                         .map(ids -> ids.stream().map(ModuleComponentIdentifier::getGroup).toList()));
             });

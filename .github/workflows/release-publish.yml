@@ -16,14 +16,14 @@ name: Release Publish
 # the admin web reads the schema version that the release needs from there, after the signature, and refuses an update without it.
 #
 # Run it by hand after the release pull request is merged to main and the tag is pushed:
-#   gh workflow run release-publish.yml --ref main -f tag=v11.0.0
+#   gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z
 # then check the draft release and publish it.
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag that points at a commit of main (for example v11.0.0)
+        description: Release tag that points at a commit of main (vX.Y.Z)
         required: true
         type: string
 
@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "The tag must look like v11.0.0."
+            echo "The tag must look like vX.Y.Z."
             exit 1
           fi
 
@@ -72,9 +72,9 @@ jobs:
             echo "The tag $TAG does not point at a commit of main: only a tag on main is published."
             exit 1
           fi
-          version="$(sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' build.gradle.kts)"
+          version="$(sed -n 's/^version=\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' gradle.properties)"
           if [[ "v$version" != "$TAG" ]]; then
-            echo "The tag $TAG does not match the version $version of build.gradle.kts."
+            echo "The tag $TAG does not match the version $version of gradle.properties."
             exit 1
           fi
           grep -qxF "VERSION=$TAG" deploy/install.sh
@@ -176,7 +176,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "The tag must look like v11.0.0."
+            echo "The tag must look like vX.Y.Z."
             exit 1
           fi
 

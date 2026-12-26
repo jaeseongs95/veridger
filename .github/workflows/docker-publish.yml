@@ -18,13 +18,13 @@ name: Docker Publish
 # the newest release of all, so publishing an older release again never moves them back.
 #
 # Run manually after the release tag is pushed on main:
-#   gh workflow run docker-publish.yml --ref main -f tag=v18.0.0
+#   gh workflow run docker-publish.yml --ref main -f tag=vX.Y.Z
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag on main to build and publish (for example v18.0.0)
+        description: Release tag on main to build and publish (vX.Y.Z)
         required: true
         type: string
 
@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "The tag must look like v18.0.0."
+            echo "The tag must look like vX.Y.Z."
             exit 1
           fi
 
@@ -71,7 +71,7 @@ jobs:
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
-      - name: Verify the tag belongs to main and matches build.gradle.kts
+      - name: Verify the tag belongs to main and matches the version of the build
         id: meta
         run: |
           set -euo pipefail
@@ -79,9 +79,11 @@ jobs:
             echo "The tag $TAG does not point at a commit of main."
             exit 1
           fi
-          version="$(sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' build.gradle.kts)"
+          # a release up to 18.0 has its version in build.gradle.kts
+          version="$(sed -n -e 's/^version=\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' \
+            -e 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' gradle.properties build.gradle.kts)"
           if [[ "v$version" != "$TAG" ]]; then
-            echo "The tag $TAG does not match build.gradle.kts version $version."
+            echo "The tag $TAG does not match the version $version of the build."
             exit 1
           fi
           major_minor="${version%.*}"
