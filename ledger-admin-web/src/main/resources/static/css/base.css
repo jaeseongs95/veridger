@@ -110,6 +110,8 @@
     font-size: var(--text-md);
   }
 
+  /* A link among the words of a sentence shows by more than its color. */
+  p a:not(.button),
   .hint a:not(.button) {
     text-decoration: underline;
     text-underline-offset: 0.16em;

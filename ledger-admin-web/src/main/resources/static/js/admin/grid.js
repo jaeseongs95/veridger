@@ -897,6 +897,7 @@ function upgradeTable(tableEl) {
       if (subTd) {
         const note = document.createElement("div");
         note.className = "waiver-row";
+        note.setAttribute("role", "cell");
         note.dataset.vgWaiverNote = "";
         if (subTd.id) { note.id = subTd.id; }
         while (subTd.firstChild) { note.appendChild(subTd.firstChild); }
