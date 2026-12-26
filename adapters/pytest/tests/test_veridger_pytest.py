@@ -19,7 +19,6 @@ from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest import mock
 
 import pytest
 
@@ -64,18 +63,16 @@ def _write(root: Path, relative: str, source: str) -> Path:
 
 
 def _run_pytest(root: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    """Runs pytest with the plugin in the folder ``root``, in this process: an interpreter takes many times longer to start than
-    such a run takes. What a run changes in the process (folder, environment, import path, loaded modules) is put back, so the
-    runs go one after the other. The suite itself and the test of the installed package run the plugin in processes of its own."""
-    variables = {key: value for key, value in os.environ.items() if not key.startswith("VERIDGER_")} | (env or {})
-    path = [str(root), *variables.get("PYTHONPATH", "").split(os.pathsep), *sys.path]
-    out, err = io.StringIO(), io.StringIO()
-    importlib.invalidate_caches()
-    with (pytest.MonkeyPatch.context() as folder, mock.patch.dict(os.environ, variables, clear=True), mock.patch.dict(sys.modules),
-          mock.patch.object(sys, "path", path), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
-        folder.chdir(root)
-        code = pytest.main(["-p", "veridger_pytest", "-p", "no:cacheprovider", f"--rootdir={root}", "--import-mode=importlib", *args])
-    return subprocess.CompletedProcess(args, int(code), out.getvalue(), err.getvalue())
+    """Runs pytest with the plugin in the folder ``root``, in a process of its own: what a run loads and sets stays in its
+    process, so a second run there would not be the one that a user starts. Runs that do not need each other go through
+    ``_at_once``."""
+    variables = {key: value for key, value in os.environ.items() if not key.startswith(("VERIDGER_", "PYTEST_"))}
+    variables |= {"PYTHONPATH": str(ADAPTER_DIR), "PYTHONIOENCODING": "utf-8", **(env or {})}
+    return subprocess.run(
+        [sys.executable, "-B", "-m", "pytest", "-p", "veridger_pytest", "-p", "no:cacheprovider", f"--rootdir={root}",
+         "--import-mode=importlib", *args],
+        cwd=str(root), env=variables, capture_output=True, encoding="utf-8", errors="replace", check=False, stdin=subprocess.DEVNULL,
+    )
 
 
 def _run_discover(root: Path, *args: str, script: str = "veridger_discover.py") -> subprocess.CompletedProcess[str]:
@@ -130,8 +127,9 @@ def _keyed(rows: list[dict[str, Any]], key: str) -> dict[str, dict[str, Any]]:
     return keyed
 
 
-def _run(root: Path, *args: str, env: dict[str, str] | None = None) -> Outcome:
-    manifest_out, results_out = root / "out" / "m.ndjson", root / "out" / "r.ndjson"
+def _run(root: Path, *args: str, env: dict[str, str] | None = None, out_folder: str = "out") -> Outcome:
+    """A run that writes both files, to ``out_folder``: runs of one folder at the same time need one each."""
+    manifest_out, results_out = root / out_folder / "m.ndjson", root / out_folder / "r.ndjson"
     for out in (manifest_out, results_out):
         out.unlink(missing_ok=True)
     proc = _run_pytest(root, f"--veridger-manifest={manifest_out}", f"--veridger-results={results_out}", *args, env=env)
@@ -492,11 +490,14 @@ def test_without_a_number():
 def test_the_sources_of_the_contract_vectors_give_the_same_tests_in_a_run_and_in_the_static_discovery(tmp_path: Path) -> None:
     entries = VECTORS["sources"]["python"]
     assert entries
+    calls = []
     for i, entry in enumerate(entries):
         root = tmp_path / f"vector-{i}"
-        files = [_write(root, file["path"], file["source"]) for file in entry["files"]]
+        calls.append(partial(_collect_runtime_and_static, root,
+                             *[_write(root, file["path"], file["source"]) for file in entry["files"]]))
+    for entry, found in zip(entries, _at_once(calls), strict=True):
         expected = [(test["name"], test["kind"], test["caseIds"]) for test in entry["tests"]]
-        for rows in _collect_runtime_and_static(root, *files):
+        for rows in found:
             assert [(row["name"], row["case_kind"], row["case_ids"]) for row in rows.values()] == expected, entry["name"]
 
 
@@ -515,7 +516,7 @@ def test_what_the_contract_refuses_is_refused_with_every_place_named_and_nothing
         assert all(mention in str(told.value) for mention in entry["mentions"]), (entry["why"], str(told.value))
         assert not out.exists(), entry["why"]
 
-    runs = [_run(tmp_path / f"refused-{i}") for i in range(len(entries))]
+    runs = _at_once(partial(_run, tmp_path / f"refused-{i}") for i in range(len(entries)))
     for entry, run in zip(entries, runs, strict=True):
         if entry in static_only:
             assert (run.returncode, run.tests is not None) == (0, True), entry["why"]
@@ -706,8 +707,8 @@ def test_a_kind_from_any_other_place_is_refused_and_does_not_touch_a_run_that_wr
         _write(root, "test_kind.py", source)
     failing = tmp_path / "failing"
     _write(failing, "test_f.py", "def test_f():\n    assert False\n")
-    runs = [_run(root) for root in [*roots, failing]]
-    alones = [_run_pytest(root, f"--veridger-results={root / 'alone.ndjson'}") for root in roots]
+    runs = _at_once(partial(_run, root) for root in [*roots, failing])
+    alones = _at_once(partial(_run_pytest, root, f"--veridger-results={root / 'alone.ndjson'}") for root in roots)
     for root, run, alone, (why, (_, mention)) in zip(roots, runs[:-1], alones, sources.items(), strict=True):
         assert (run.returncode, run.tests, run.results) == (4, None, None), (why, run.stdout, run.stderr)
         assert mention in run.stderr and "test_kind.py" in run.stderr, (why, run.stderr)
@@ -857,12 +858,12 @@ def test_the_suite_and_the_variant_are_set_by_option_or_environment(tmp_path: Pa
         (("--veridger-suite=web",), env, ("web", "py3.14", "nose")),
     )
     invalid = ("--veridger-suite=a b", "--veridger-variant=a/b")
-    for i, (options, variables, expected) in enumerate(named):
-        run = run_in(f"named-{i}", options, variables)
+    runs = _at_once(partial(run_in, f"named-{i}", options, variables) for i, (options, variables, _) in enumerate(named))
+    for run, (options, variables, expected) in zip(runs, named, strict=True):
         assert run.header is not None, run.stdout + run.stderr
         assert (run.header["suite"], run.header.get("variant"), run.kept["test_s.test_one"]["framework"]) == expected, (options, variables)
-    for i, option in enumerate(invalid):
-        refused = run_in(f"invalid-{i}", (option,))
+    refusals = _at_once(partial(run_in, f"invalid-{i}", (option,)) for i, option in enumerate(invalid))
+    for option, refused in zip(invalid, refusals, strict=True):
         assert (refused.returncode, refused.tests) == (4, None), option
         assert "invalid" in refused.stderr
 
@@ -876,9 +877,7 @@ def test_the_suite_and_the_variant_are_set_by_option_or_environment(tmp_path: Pa
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6972")
-def test_a_worker_hands_the_tests_over_and_the_controller_finds_what_only_two_workers_together_show(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_worker_hands_the_tests_over_and_the_controller_finds_what_only_two_workers_together_show(tmp_path: Path) -> None:
     """The reports of real runs as a worker of xdist sends them, where a tuple arrives as a list."""
     files = {
         "test_worker_a.py": f"""import pytest
@@ -905,29 +904,32 @@ def helper():
     """
 ''',
         "test_worker_twice.py": f'{UNIT_MODULE}@veridger_case("SHOP-TC-UNIT-0003")\ndef test_twice():\n    pass\n',
+        "recorder.py": """import json
+import os
+
+
+def pytest_runtest_logreport(report):
+    fields = {key: getattr(report, key) for key in ("nodeid", "when", "outcome", "duration", "longrepr", "longreprtext", "user_properties")}
+    with open(os.environ["RECORDED_REPORTS"], "a", encoding="utf-8") as out:
+        out.write(json.dumps(fields, default=str) + "\\n")
+""",
         "test_worker_kindless.py": f'{SDK_IMPORT}@veridger_case("SHOP-TC-UNIT-0004")\ndef test_kindless():\n    pass\n',
     }
     for name, source in files.items():
         _write(tmp_path, name, source)
     manifest_out, results_out = tmp_path / "m.ndjson", tmp_path / "r.ndjson"
 
-    def reports_of(worker_id: str, *suites: str) -> list[SimpleNamespace]:
-        sent: list[SimpleNamespace] = []
+    def reports_of(worker_id: str, suite: str) -> list[SimpleNamespace]:
+        recorded = tmp_path / f"{suite}.reports"
+        run = _run_pytest(tmp_path, str(tmp_path / suite), "-p", "recorder", "--doctest-modules", f"--veridger-manifest={manifest_out}",
+                          f"--veridger-results={results_out}", env={"PYTEST_XDIST_WORKER": worker_id, "RECORDED_REPORTS": str(recorded)})
+        assert recorded.exists(), run.stdout + run.stderr
+        return [SimpleNamespace(**json.loads(line)) for line in recorded.read_text(encoding="utf-8").splitlines()]
 
-        def record(report: Any) -> None:
-            fields = {key: getattr(report, key) for key in ("nodeid", "when", "outcome", "duration", "longrepr", "longreprtext")}
-            sent.append(SimpleNamespace(**fields, user_properties=[list(pair) for pair in report.user_properties]))
-
-        monkeypatch.setenv("PYTEST_XDIST_WORKER", worker_id)
-        pytest.main([*(str(tmp_path / suite) for suite in suites), f"--rootdir={tmp_path}", "-p", "veridger_pytest", "-p",
-                     "no:cacheprovider", "--import-mode=importlib", "--doctest-modules", "-q", f"--veridger-manifest={manifest_out}",
-                     f"--veridger-results={results_out}"], plugins=[SimpleNamespace(pytest_runtest_logreport=record)])
-        monkeypatch.delenv("PYTEST_XDIST_WORKER")
-        assert not manifest_out.exists() and not results_out.exists(), "a worker writes nothing"
-        return sent
-
-    first, second = reports_of("gw0", "test_worker_a.py"), reports_of("gw1", "test_worker_b.py")
-    twice, kindless = reports_of("gw0", "test_worker_twice.py"), reports_of("gw1", "test_worker_kindless.py")
+    first, second, twice, kindless = _at_once((
+        partial(reports_of, "gw0", "test_worker_a.py"), partial(reports_of, "gw1", "test_worker_b.py"),
+        partial(reports_of, "gw0", "test_worker_twice.py"), partial(reports_of, "gw1", "test_worker_kindless.py")))
+    assert not manifest_out.exists() and not results_out.exists(), "a worker writes nothing"
 
     def control(*reports: SimpleNamespace, more: tuple[SimpleNamespace, ...] = ()) -> int:
         controller = _plugin(tmp_path, manifest_out=str(manifest_out), results_out=str(results_out))
@@ -1392,11 +1394,15 @@ def test_setup(broken):
     expected = {_case(1): "FAIL", _case(3): "SKIP", _case(4): "FAIL", _case(5): "ERROR", _case(6): "ERROR"}
     assert alone.outcomes == expected
     assert alone.results is not None and alone.results[_case(4)]["message"] == "no price"
-    grouped = _run(tmp_path, "--continue-on-collection-errors", "-n2", "--dist=loadgroup")
-    assert (grouped.returncode, grouped.tests) == (alone.returncode, alone.tests), grouped.stdout + grouped.stderr
-    assert _without_times(grouped.results) == _without_times(alone.results)
+    ways = [("-n0",), ("-n2",), ("-nauto",),
+            *(("-n2", f"--dist={way}") for way in ("loadfile", "loadscope", "loadgroup", "worksteal", "each"))]
+    *shared, everywhere = _at_once(
+        partial(_run, tmp_path, "--continue-on-collection-errors", *way, env={"PYTEST_XDIST_AUTO_NUM_WORKERS": "2"},
+                out_folder=f"out-{i}") for i, way in enumerate(ways))
+    for way, run in zip(ways, shared):
+        assert (run.returncode, run.tests) == (alone.returncode, alone.tests), (way, run.stdout, run.stderr)
+        assert _without_times(run.results) == _without_times(alone.results), way
     # each worker runs every test: two runs of a test at the same time, neither of them a retry of the other
-    everywhere = _run(tmp_path, "--continue-on-collection-errors", "-n2", "--dist=each")
     assert (everywhere.tests, everywhere.outcomes) == (alone.tests, expected), everywhere.stdout + everywhere.stderr
     assert everywhere.results is not None
     assert {case_id: row.get("attempts", 1) for case_id, row in everywhere.results.items()} == {
@@ -1474,10 +1480,11 @@ def test_end(at_end):
 def test_never():
     assert False, "always"
 """
-    for folder, workers in (("alone", ()), ("workers", ("-n2",))):
-        root = tmp_path / folder
-        _write(root, "test_again.py", source)
-        run = _run(root, "--reruns=2", *workers)
+    ways: dict[str, tuple[str, ...]] = {"alone": (), "workers": ("-n2",)}
+    for folder in ways:
+        _write(tmp_path / folder, "test_again.py", source)
+    runs = _at_once(partial(_run, tmp_path / folder, "--reruns=2", *workers) for folder, workers in ways.items())
+    for folder, run in zip(ways, runs, strict=True):
         assert run.results is not None, run.stdout + run.stderr
         assert {case_id: (row["outcome"], row.get("flaky", False), row.get("attempts", 1), row.get("message"))
                 for case_id, row in run.results.items()} == {
@@ -2129,7 +2136,8 @@ class TestInheritsInit(WithInit):
         suites.append(_write(tmp_path, f"late/test_late_{i}.py", source))
         with pytest.raises(vd.DiscoveryError, match=rf"^late/test_late_{i}\.py:{used_at}: late_skip is used before line \d+ defines it"):
             _static_tests(tmp_path, suites[i])
-    proc, *procs = [_run_pytest(tmp_path, "--collect-only", "-q", str(asked)) for asked in (tmp_path / "refused", *suites)]
+    proc, *procs = _at_once(
+        partial(_run_pytest, tmp_path, "--collect-only", "-q", str(asked)) for asked in (tmp_path / "refused", *suites))
     assert proc.returncode == 2, proc.stdout + proc.stderr
     assert "test_one" not in proc.stdout.partition("ERRORS")[0]
     for proc in procs:
