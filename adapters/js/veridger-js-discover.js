@@ -750,13 +750,24 @@ const CONSTANTS = new Map([
 /** The value of an expression that only a run can tell. */
 const UNKNOWN_VALUE = Symbol('unknownValue');
 
+/** The operators before a literal. A number made of an object or a list is not worked out. */
+const UNARY_OPERATORS = Object.freeze({
+  '!': (value) => !value,
+  '+': (value) => (isObject(value) ? UNKNOWN_VALUE : Number(value)),
+  '-': (value) => (isObject(value) ? UNKNOWN_VALUE : -Number(value)),
+  '~': (value) => (isObject(value) ? UNKNOWN_VALUE : ~Number(value))
+});
+
+function isObject(value) {
+  return typeof value === 'object' && value !== null;
+}
+
 /** The value of the literal in the range (an empty object for every object, list and regular expression), or UNKNOWN_VALUE. */
 function literalValue(tokens, start, end) {
-  let { start: from, end: to } = unwrapParentheses(tokens, start, end);
-  let negations = 0;
-  while (from < to && isPunctuator(tokens[from], '!')) {
-    negations++;
-    ({ start: from, end: to } = unwrapParentheses(tokens, from + 1, to));
+  const { start: from, end: to } = withoutAssertion(tokens, start, end);
+  if (to > from + 1 && tokens[from].type === 'punctuator' && Object.hasOwn(UNARY_OPERATORS, tokens[from].value)) {
+    const operand = literalValue(tokens, from + 1, to);
+    return operand === UNKNOWN_VALUE ? operand : UNARY_OPERATORS[tokens[from].value](operand);
   }
   let value = UNKNOWN_VALUE;
   if (isBracketed(tokens, from, to, '{') || isBracketed(tokens, from, to, '[')) {
@@ -773,10 +784,7 @@ function literalValue(tokens, start, end) {
       value = CONSTANTS.get(token.value);
     }
   }
-  if (value === UNKNOWN_VALUE || negations === 0) {
-    return value;
-  }
-  return negations % 2 === 1 ? !value : Boolean(value);
+  return value;
 }
 
 /** The value of a number literal, with its separators and the mark of a big integer. */
@@ -891,8 +899,9 @@ function literalCaseIds(tokens, start, end) {
  * Whether the argument is an object literal as a whole, the options of the runner, that skips the test or suite. node:test
  * marks a test for every value of `skip` and `todo` but false and undefined, so also for 0 and null; the others ask if the
  * value is true. An empty text gives no reason and runs the test, and counts as no mark, here as in the node:test reporter.
- * Whatever might hide one of the two is refused: a computed key that is no text, a spread, a method or an accessor, `skip` and
- * `todo` without a value, and an object literal that is only a part of the argument.
+ * Of two members with one name the last one counts, as at run time. Whatever might hide one of the two is refused: a computed key
+ * that is no text, a spread, a method or an accessor, `skip` and `todo` without a value, and an object literal that is only a part
+ * of the argument.
  */
 function optionsDisable(tokens, start, end, ctx) {
   const refuse = (index, why) => ctx.addProblem(`${ctx.placeOf(tokens[index])}: ${why}, because the options are read in the source`);
@@ -911,8 +920,9 @@ function optionsDisable(tokens, start, end, ctx) {
       refuse(member.start, 'the options of a test must be written as names with values, such as { skip: true }');
     }
   }
-  return members.some((member) => member.name !== null && member.valueStart >= 0
-    && DISABLED_MODIFIERS.has(member.name) && disables(literalValue(tokens, member.valueStart, member.end)));
+  const last = new Map(members.filter((member) => member.valueStart >= 0).map((member) => [member.name, member]));
+  return Array.from(DISABLED_MODIFIERS, (name) => last.get(name))
+    .some((member) => member !== undefined && disables(literalValue(tokens, member.valueStart, member.end)));
 }
 
 function parseSuiteCall(tokens, openParenIndex, ctx) {
@@ -1022,14 +1032,43 @@ function isTypeAssertion(tokens, start, end) {
   return true;
 }
 
-/** The range without the parentheses around the whole of it, also when type assertions follow them: `({ skip: true }) as Options`. */
+/**
+ * The range without the parentheses around the whole of it and the type assertions of TypeScript on it, before a value
+ * (`<Options>{ skip: true }`) or after one that is one token or in brackets (`({ skip: true }) as Options`).
+ */
 function withoutAssertion(tokens, start, end) {
-  let range = unwrapParentheses(tokens, start, end);
-  while (range.start < range.end && isPunctuator(tokens[range.start], '(')
-    && isTypeAssertion(tokens, skipBalanced(tokens, range.start), range.end)) {
-    range = unwrapParentheses(tokens, range.start, skipBalanced(tokens, range.start));
+  let range = { start, end };
+  for (;;) {
+    const { start: from, end: to } = unwrapParentheses(tokens, range.start, range.end);
+    if (from >= to) {
+      return { start: from, end: to };
+    }
+    const value = isPunctuator(tokens[from], '<') ? assertedValue(tokens, from, to) : from;
+    const valueEnd = tokens[from].close === undefined ? from + 1 : skipBalanced(tokens, from);
+    if (value > from) {
+      range = { start: value, end: to };
+    } else if (valueEnd < to && isTypeAssertion(tokens, valueEnd, to)) {
+      range = { start: from, end: valueEnd };
+    } else {
+      return { start: from, end: to };
+    }
   }
-  return range;
+}
+
+/** The index after the `<Type>` that starts at tokens[start], where a value starts, so that the '<' compares nothing. */
+function assertedValue(tokens, start, end) {
+  let depth = 0;
+  for (let k = start; k < end; k = tokens[k].close === undefined ? k + 1 : skipBalanced(tokens, k)) {
+    if (isPunctuator(tokens[k], '<')) {
+      depth++;
+    } else if (isPunctuator(tokens[k], '>') && !isPunctuator(tokens[k - 1], '=')) {
+      depth--;
+      if (depth === 0) {
+        return k + 1;
+      }
+    }
+  }
+  return start;
 }
 
 /**

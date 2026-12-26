@@ -2188,7 +2188,16 @@ test('the options object marks a test as its runner does', veridgerCase('PG_LEDG
     ['{ skip: 1 }', true, true], ['({ skip: true })', true, true], ["{ 'todo': 'later' }", true, true], ['{ skip: !0 }', true, true],
     ['{ skip: 0 }', true, false], ['{ todo: null }', true, false], ['{ skip: false }', false, false], ['{ skip: undefined }', false, false],
     ["{ skip: '' }", false, false], ['{ skip: isCi() }', false, false], ['{ nested: { skip: true } }', false, false],
-    ["{ ['skip']: true }", true, true], ["{ [('todo')]: 'later' }", true, true], ["{ ['other']: true }", false, false]
+    ["{ ['skip']: true }", true, true], ["{ [('todo')]: 'later' }", true, true], ["{ ['other']: true }", false, false],
+    ['{ skip: true, skip: false }', false, false], ["{ skip: false, 'skip': true }", true, true],
+    ["{ skip: true, ['skip']: undefined }", false, false],
+    ['{ skip: false, todo: true }', true, true], ['{ skip: true, skip: isCi() }', false, false], ['{ skip: -1 }', true, true],
+    ['{ skip: +1 }', true, true],
+    ['{ skip: -0 }', true, false], ['{ skip: +(0) }', true, false], ['{ skip: ~-1 }', true, false], ['{ skip: !-1 }', false, false],
+    ["{ skip: +'' }", true, false], ['{ skip: - -1 }', true, true], ['{ skip: true as boolean }', true, true],
+    ['{ skip: <boolean>false }', false, false],
+    ['<Options>{ skip: true }', true, true], ['<{ skip: boolean }>({ skip: true })', true, true],
+    ['<Options>{ skip: true, skip: false }', false, false]
   ]) {
     assert.strictEqual(disabled(options, 'node-test'), nodeTest, `node:test ${options}`);
     assert.strictEqual(disabled(options, 'vitest'), others, `vitest ${options}`);
@@ -2205,7 +2214,10 @@ test('the options object marks a test as its runner does', veridgerCase('PG_LEDG
   assert.strictEqual(disabled('{ timeout, concurrency: 2 }', 'node-test'), false);
   // what node:test itself says of the same options
   const root = newProject('node-marks');
-  const given = ['{ skip: 1 }', '{ skip: 0 }', '{ todo: null }', '{ skip: false }', '{ skip: undefined }', "{ skip: '' }", "{ ['skip']: true }"];
+  const given = ['{ skip: 1 }', '{ skip: 0 }', '{ todo: null }', '{ skip: false }', '{ skip: undefined }', "{ skip: '' }",
+    "{ ['skip']: true }", '{ skip: true, skip: false }', '{ skip: false, skip: true }', "{ todo: true, ['todo']: undefined }",
+    '{ skip: -1 }', '{ skip: +1 }',
+    '{ skip: -0 }', '{ skip: ~-1 }', '{ skip: !-1 }', "{ skip: +'' }"];
   const file = writeFile(root, 'marks.js', ["const test = require('node:test');", 'function veridgerKind() {}', "veridgerKind('UNIT');",
     ...given.map((o, i) => `test('t${i}', ${o}, () => {});`)]);
   const manifestOut = path.join(root, 'out', 'm.ndjson');
