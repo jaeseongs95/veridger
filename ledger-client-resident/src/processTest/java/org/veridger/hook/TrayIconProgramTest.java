@@ -19,6 +19,9 @@ import org.veridger.attestation.ProductVersion;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
 import org.veridger.hookclient.ResidentAddress;
+import org.veridger.hookclient.ResidentClient;
+import org.veridger.hookclient.ResidentProcess;
+import org.veridger.hookclient.Wire;
 import org.veridger.testing.HostShells;
 import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
@@ -52,7 +55,8 @@ class TrayIconProgramTest {
         Path file = Residents.stateFolders(jar.home()).getFirst().resolve("resident.log");
         String log = logOnceItAsked(file);
         ResidentAddress program = Residents.running(jar.home()).getFirst();
-        Residents.stopAll(jar.home());
+        // asked and not killed: a program that is killed cannot take its icon away
+        new ResidentClient(new Wire(), (int) HANGS.toMillis(), new ResidentProcess()::isLive).stop(program);
         assertThat(Residents.awaitGone(program, HANGS.toMillis())).as("the program has ended").isTrue();
         String logAtTheEnd = Files.readString(file);
 
