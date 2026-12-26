@@ -221,9 +221,12 @@ function runVitest3(root, modules, unhandled = [], reason = 'passed') {
   });
 }
 
-/** The tests by name and the results by number that the node:test reporter collects from events. */
-function runNodeEvents(root, events) {
-  const { result: recorder, said } = observed(() => nodeReporter.collectNodeTestEvents(events, { projectRoot: root }));
+/** The last of the counts with which every version of node:test ends a run. */
+const NODE_RUN_END = { type: 'test:diagnostic', data: { nesting: 0, message: 'duration_ms 12.5' } };
+
+/** The tests by name and the results by number that the node:test reporter collects from the events of a run and its `ending`. */
+function runNodeEvents(root, events, ending = [NODE_RUN_END]) {
+  const { result: recorder, said } = observed(() => nodeReporter.collectNodeTestEvents([...events, ...ending], { projectRoot: root }));
   return { said, tests: new Map(recorder.tests.map((found) => [found.name, found])), results: new Map(recorder.results) };
 }
 
@@ -1003,17 +1006,10 @@ test('the Vitest reporter handles the v1/v2 onFinished and the v3/v4 onTestRunEn
   assert.strictEqual(second.results.has('SHOP-TC-E2E-0003'), false, 'off in the source: in the manifest alone');
   assert.strictEqual(second.results.get('SHOP-TC-E2E-0004').outcome, 'SKIP');
 
-  const suite = { type: 'suite', name: 'Order', parent: null };
-  const third = runVitest3(root, [{
-    relativeModuleId: 'src/order.spec.ts',
-    children: { allTests: () => [
-      { name: 'retries payment', parent: suite, options: { mode: 'run' }, meta: () => ({ tags: ['e2e'] }),
-        result: () => ({ state: 'passed', errors: [{ message: 'retry once' }] }),
-        diagnostic: () => ({ duration: 22, retryCount: 1, flaky: true }) },
-      { name: 'creates order', parent: suite, options: { mode: 'run' }, meta: () => ({}),
-        result: () => ({ state: 'skipped' }), diagnostic: () => ({}) }
-    ] }
-  }]);
+  const third = runVitest3(root, [vitestModule({ relativeModuleId: 'src/order.spec.ts', children: [{ suite: 'Order', children: [
+    { test: 'retries payment', state: 'passed', errors: [{ message: 'retry once' }], duration: 22, retryCount: 1, meta: { tags: ['e2e'] } },
+    { test: 'creates order', state: 'skipped' }
+  ] }] })]);
   assert.strictEqual(third.tests.get('src/order.spec.ts > Order > creates order').disabled, undefined);
   assert.strictEqual(third.results.get('SHOP-TC-E2E-0001').outcome, 'SKIP');
   assert.strictEqual(third.results.get('SHOP-TC-E2E-0002').flaky, true);
@@ -1732,9 +1728,10 @@ test('a run that failed or was stopped never ends as one in which everything pas
   const jestBeside = (more, beside, status = 'passed') => outcomes(runJest(root, [[file, [jestResult(['a'], 'passed'), jestResult(['S', 'b'], status),
     jestResult(['no number'], beside)]]], {}, { numFailedTests: 1, ...more }));
   assert.deepStrictEqual(jestBeside({}, 'failed'), passed, 'the failed test without a number is all that is wrong');
-  assert.deepStrictEqual(jestBeside({ snapshot: { failure: true, unmatched: 1 } }, 'failed'), passed);
+  assert.deepStrictEqual(jestBeside({ snapshot: { failure: true, unmatched: 1, unchecked: 0, filesRemoved: 0 } }, 'failed'), passed);
   for (const [more, message] of [[{ wasInterrupted: true }, 'the run was interrupted'], [{ runExecError: { message: 'no worker' } }, 'no worker'],
-    [{ snapshot: { failure: true, unmatched: 0 } }, 'the run failed, and no test says why']]) {
+    ...[{ unmatched: 0 }, { unmatched: 1, unchecked: 2 }, { unmatched: 1, filesRemoved: 1 }].map((snapshot) =>
+      [{ snapshot: { failure: true, ...snapshot } }, 'the run failed, and no test says why'])]) {
     for (const status of ['passed', 'pending']) {
       assert.deepStrictEqual(jestBeside(more, 'failed', status), everyTest(message), `${message} ${status}`);
     }
@@ -1945,6 +1942,172 @@ test('an error after the end of its test fails a file that node runs directly, a
       [[caseNo(1), 'ERROR'], [caseNo(2), 'ERROR']], path.basename(reporter));
   }
 }));
+
+test('a Vitest failure counts whatever form its errors have, and a file or a suite that did not finish is no pass', () => {
+  const root = newProject('vitest-forms');
+  const file = writeFile(root, 'a.test.js', ["veridgerKind('UNIT');", `test('t1', veridgerCase('${caseNo(1)}', () => {}));`,
+    `describe('S', () => { test('t2', veridgerCase('${caseNo(2)}', () => {})); });`]);
+  const rows = ({ results }) => [1, 2].map((number) => {
+    const { outcome, message } = results.get(caseNo(number));
+    return message === undefined ? outcome : `${outcome}: ${message}`;
+  });
+  const errors = { message: 'one alone' };
+  const both = Array(2).fill('ERROR: one alone');
+  const unfinishedFile = Array(2).fill('ERROR: the test file did not finish');
+  const unfinishedSuite = ['PASS', 'ERROR: the suite did not finish'];
+
+  const v2 = ({ ofFile, ofSuite, ofTest, beside = [], inSuite = [{ type: 'test', name: 't2', result: { state: 'pass' } }] }) =>
+    rows(runVitest2(root, [{ filepath: file, result: { state: 'pass', ...ofFile }, tasks: [
+      { type: 'test', name: 't1', result: { state: 'pass', ...ofTest } },
+      { type: 'suite', name: 'S', result: { state: 'pass', ...ofSuite }, tasks: inSuite }, ...beside] }]));
+  assert.deepStrictEqual(v2({}), ['PASS', 'PASS']);
+  assert.deepStrictEqual(v2({ ofFile: { errors } }), both);
+  assert.deepStrictEqual(v2({ ofSuite: { errors } }), ['PASS', 'ERROR: one alone']);
+  assert.deepStrictEqual(v2({ ofFile: { state: 'fail' }, ofTest: { state: 'fail', errors } }), ['FAIL: one alone', 'PASS']);
+  for (const state of ['pass', 'fail']) {
+    assert.deepStrictEqual(v2({ beside: [{ type: 'collector', name: 'c', result: { state, errors } }] }), both, state);
+  }
+
+  const v3 = ({ ofFile, ofSuite, ofTest }) => rows(runVitest3(root, [vitestModule({ moduleId: file, ...ofFile, children: [
+    { test: 't1', state: 'passed', ...ofTest }, { suite: 'S', ...ofSuite, children: [{ test: 't2', state: 'passed' }] }] })]));
+  assert.deepStrictEqual(v3({}), ['PASS', 'PASS']);
+  assert.deepStrictEqual(v3({ ofFile: { errors } }), both);
+  assert.deepStrictEqual(v3({ ofSuite: { errors } }), ['PASS', 'ERROR: one alone']);
+  assert.deepStrictEqual(v3({ ofFile: { state: 'failed' }, ofTest: { state: 'failed', errors } }), ['FAIL: one alone', 'PASS']);
+
+  for (const state of ['pending', 'queued', 'running', 'run']) {
+    assert.deepStrictEqual(v2({ ofFile: { state } }), unfinishedFile, state);
+    assert.deepStrictEqual(v2({ ofSuite: { state }, inSuite: [] }), unfinishedSuite, state);
+    assert.deepStrictEqual(v3({ ofFile: { state } }), unfinishedFile, state);
+    assert.deepStrictEqual(v3({ ofSuite: { state } }), unfinishedSuite, state);
+  }
+
+  // a suite that is off turns the tests in it off, also those that the source does not show, and they are not unfinished
+  for (const mode of ['skip', 'skipped', 'todo']) {
+    const children = [{ test: 't1', state: 'passed' },
+      { suite: 'made', mode, state: 'skipped', children: [{ test: 'x', state: 'pending' }] }];
+    const { tests, results } = runVitest3(root, [vitestModule({ moduleId: file, children })]);
+    assert.strictEqual(tests.get('a.test.js > made > x').disabled, true, mode);
+    assert.deepStrictEqual(Array.from(results.values()).map((row) => row.outcome), ['PASS'], mode);
+  }
+});
+
+test('a failure of a test that its source turns off has no result, explains no other failure and is not lost, in each reporter', () => {
+  const root = newProject('off-but-failed');
+  const file = writeFile(root, 'a.test.js', ["veridgerKind('UNIT');", `test.skip('off', veridgerCase('${caseNo(1)}', () => {}));`,
+    `test('on', veridgerCase('${caseNo(2)}', () => {}));`]);
+  const errors = [{ message: 'off boom' }];
+  const jest = (more) => runJest(root, [[file,
+    [jestResult(['off'], 'failed', { failureMessages: ['off boom'] }), jestResult(['on'], 'passed')], more]]);
+  const vitest2 = (state) => runVitest2(root, [{ filepath: file, result: { state }, tasks: [
+    { type: 'test', name: 'off', mode: 'skip', result: { state: 'fail', errors } },
+    { type: 'test', name: 'on', result: { state: 'pass' } }] }]);
+  const vitest3 = (state) => runVitest3(root, [vitestModule({ moduleId: file, state, children: [
+    { test: 'off', mode: 'skip', state: 'failed', errors }, { test: 'on', state: 'passed' }] })]);
+  const silent = 'failed without an error (a hook, the setup or the module itself)';
+  for (const [runner, { tests, results }, message] of [
+    ['jest', jest({}), 'off boom'], ['jest file', jest({ failureMessage: 'suite hook exploded' }), 'suite hook exploded'],
+    ['vitest2', vitest2('pass'), 'off boom'], ['vitest2 file', vitest2('fail'), silent],
+    ['vitest3', vitest3('passed'), 'off boom'], ['vitest3 file', vitest3('failed'), silent],
+    ['node', runNodeEvents(root, [nodeEvent('fail', file, 0, 'off', { details: { error: errors[0] } }),
+      nodeEvent('pass', file, 0, 'on')]), 'off boom']
+  ]) {
+    assert.strictEqual(tests.get('a.test.js > off').disabled, true, runner);
+    assert.deepStrictEqual(Array.from(results, ([caseId, row]) => [caseId, row.outcome, row.message]),
+      [[caseNo(2), 'ERROR', message]], runner);
+  }
+});
+
+test('a failed node:test test without a number hides no other failure of the run or of the process of a file', () => {
+  const root = newProject('node-causes');
+  const [first, second] = ['a', 'b'].map((name, index) => writeFile(root, `${name}.test.js`, ["veridgerKind('UNIT');",
+    ...[1, 2].map((number) => `test('t${number}', veridgerCase('${caseNo(index * 2 + number)}', () => {}));`),
+    "test('no number', () => {});"]));
+  const outcomesOf = (events, ending) => Array.from(runNodeEvents(root, events.flat(), ending).results, ([caseId, { outcome, message }]) =>
+    `${Number(caseId.slice(-4))} ${outcome}${message === null ? '' : `: ${message}`}`).sort();
+  const passing = (file) => [nodeEvent('start', file, 0, 't1'), nodeEvent('pass', file, 0, 't1')];
+  const failing = (file) => [nodeEvent('start', file, 0, 'no number'), nodeEvent('fail', file, 0, 'no number',
+    { details: { error: { failureType: 'testCodeFailure', message: 'no' } } })];
+  const summary = (file, success = false) => ({ type: 'test:summary', data: { success, file } });
+  const said = (message, more) => ({ type: 'test:diagnostic', data: { nesting: 0, message, ...more } });
+
+  // the end of a process, as node:test tells it when a test in the file had a result
+  const processOf = (file, error) => nodeEvent('complete', file, 0, file, { details: { error } });
+  const testsFailed = { failureType: 'subtestsFailed', message: 'test failed', exitCode: 1, signal: null };
+  const other = [passing(first), summary(first, true), processOf(first)];
+  const failed = [failing(second), passing(second)];
+  assert.deepStrictEqual(outcomesOf([...other, ...failed, summary(second), processOf(second, testsFailed), summary()]),
+    ['1 PASS', '3 PASS']);
+  const inSecond = (message) => ['1 PASS', `3 ERROR: ${message}`, `4 ERROR: ${message}`];
+  const ended = 'the process of the test file ended before its tests did';
+  assert.deepStrictEqual(outcomesOf([...other, ...failed, processOf(second, testsFailed), summary()]), inSecond(ended));
+  assert.deepStrictEqual(outcomesOf([...other, passing(second), processOf(second), summary(undefined, true)]), inSecond(ended),
+    'also when the process ended without a failure');
+  for (const [error, message] of [[{ exitCode: 5, signal: null }, 'the process of the test file ended with the exit code 5'],
+    [{ exitCode: null, signal: 'SIGKILL' }, 'the signal SIGKILL ended the process of the test file']]) {
+    assert.deepStrictEqual(outcomesOf([...other, ...failed, summary(second), processOf(second, { ...testsFailed, ...error }), summary()]),
+      inSecond(message));
+  }
+  // versions of Node.js without a summary do not tell of an early end, and a file without a test of node:test has none
+  assert.deepStrictEqual(outcomesOf([passing(first), processOf(first), ...failed, processOf(second, testsFailed)]), ['1 PASS', '3 PASS']);
+  assert.deepStrictEqual(outcomesOf([...other, processOf(second), nodeEvent('start', second, 0, second),
+    nodeEvent('pass', second, 0, second), summary(undefined, true)]), ['1 PASS']);
+
+  // what the run says of itself has no place in a file, or the first one
+  const late = 'Error: Test "t1" generated asynchronous activity after the test ended';
+  const top = { file: first, line: 1, column: 1 };
+  const direct = [failing(first), passing(first)];
+  assert.deepStrictEqual(outcomesOf([...direct, summary(first)]), ['1 PASS']);
+  assert.deepStrictEqual(outcomesOf([...direct, said(late, top), summary(first)]), [`1 ERROR: ${late}`, `2 ERROR: ${late}`]);
+  assert.deepStrictEqual(outcomesOf([...direct, passing(second), said(late), summary()]), [`1 ERROR: ${late}`, `3 ERROR: ${late}`]);
+  assert.deepStrictEqual(outcomesOf([...direct, said('Error: of the test', { file: first, line: 4, column: 1 }), summary(first)]),
+    ['1 PASS'], 'a test may say what it wants');
+  // a coverage below its threshold explains a failed run, but no other failure
+  const coverage = { type: 'test:coverage', data: { summary: { totals: { coveredLinePercent: 70 }, thresholds: { line: 80 } } } };
+  const threshold = said('Error: 70.00% line coverage does not meet threshold of 80%.', { level: 'error' });
+  assert.deepStrictEqual(outcomesOf([passing(first), threshold, coverage, summary()]), ['1 PASS']);
+  assert.deepStrictEqual(outcomesOf([passing(first), said(late, top), threshold, coverage, summary()]),
+    [`1 ERROR: ${late}`, `2 ERROR: ${late}`]);
+
+  // events that stop before the end of the run, also behind the summary of one file
+  for (const events of [[passing(first)], [...direct], [...other]]) {
+    assert.deepStrictEqual(outcomesOf(events, []), ['1 ERROR: the run was interrupted']);
+  }
+  assert.deepStrictEqual(outcomesOf([...other, summary(undefined, true)], []), ['1 PASS']);
+});
+
+test('in a real run of node:test a failed test without a number hides neither a late error nor another exit code', () => {
+  const root = newProject('real-node-causes');
+  const sdkPath = path.resolve(__dirname, 'veridger-sdk.js').replace(/\\/g, '/');
+  const head = ["const test = require('node:test');", `const { veridgerCase, veridgerKind } = require('${sdkPath}');`,
+    "veridgerKind('UNIT');"];
+  const failing = "test('no number', () => { throw new Error('no'); });";
+  const lateError = (first, statement) => [...head, failing, 'let ended;', 'const late = new Promise((resolve) => { ended = resolve; });',
+    `test('starts it', veridgerCase('${caseNo(first)}', () => { setImmediate(() => { ended(); ${statement} }); }));`,
+    `test('waits for it', veridgerCase('${caseNo(first + 1)}', () => late));`];
+  const thrown = writeFile(root, 'a.test.js', lateError(1, "throw new Error('late');"));
+  const rejected = writeFile(root, 'b.test.js', lateError(3, "Promise.reject(new Error('late'));"));
+  const exits = writeFile(root, 'c.test.js', [...head, failing, `test('passes', veridgerCase('${caseNo(5)}', () => {}));`,
+    "process.on('exit', () => { process.exitCode = 5; });"]);
+  const calm = writeFile(root, 'd.test.js', [...head, failing, `test('passes', veridgerCase('${caseNo(6)}', () => {}));`]);
+  const alone = writeFile(root, 'e.test.js', [...head, `test('passes', veridgerCase('${caseNo(7)}', () => { process.exitCode = 5; }));`]);
+  const reporterUrl = url.pathToFileURL(path.join(__dirname, 'veridger-node-reporter.js')).href;
+  const run = (name, ...args) => {
+    const resultsOut = path.join(root, 'out', `${name}.ndjson`);
+    const { status, stderr } = childProcess.spawnSync(process.execPath,
+      [`--test-reporter=${reporterUrl}`, '--test-reporter-destination=stdout', ...args], {
+        cwd: root, encoding: 'utf8',
+        env: { ...process.env, NODE_TEST_CONTEXT: undefined, VERIDGER_PROJECT_ROOT: root, VERIDGER_RESULTS_OUT: resultsOut }
+      });
+    assert.ok(fs.existsSync(resultsOut), stderr);
+    return [status, ...readNdjson(resultsOut).slice(1).map((row) => `${Number(row.case_id.slice(-4))} ${row.outcome}`).sort()];
+  };
+  assert.deepStrictEqual(run('all', '--test', thrown, rejected, exits, calm),
+    [1, '1 ERROR', '2 ERROR', '3 ERROR', '4 ERROR', '5 ERROR', '6 PASS']);
+  assert.deepStrictEqual(run('direct', thrown), [1, '1 ERROR', '2 ERROR']);
+  assert.deepStrictEqual(run('calm', calm), [1, '6 PASS']);
+  assert.deepStrictEqual(run('alone', alone), [5, '7 ERROR'], 'every test passed, and the process still failed');
+});
 
 test('the fields that earlier versions read from the meta of a Vitest test are refused, and other fields belong to the project', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6847', () => {
   const root = newProject('vitest-meta');
