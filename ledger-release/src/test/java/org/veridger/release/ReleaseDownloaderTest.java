@@ -28,12 +28,15 @@ import java.net.http.HttpResponse.PushPromiseHandler;
 import java.net.http.HttpResponse.ResponseInfo;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.SecureDirectoryStream;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -42,12 +45,14 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -478,6 +483,29 @@ class ReleaseDownloaderTest {
                     .isInstanceOf(TargetWriteException.class)
                     .isNotInstanceOf(ReleaseDownloadException.class);
         }
+    }
+
+    @Test
+    @DisplayName("A target that the host would not let be replaced at the end, because the file has a second name, is refused before "
+            + "anything is requested")
+    void refusesATargetWithASecondNameBeforeTheRequest(@TempDir Path dir) throws Exception {
+        try (DirectoryStream<Path> folder = Files.newDirectoryStream(dir)) {
+            Assumptions.assumeFalse(folder instanceof SecureDirectoryStream, "this host does not tell the names of a file");
+        }
+        Path target = Files.writeString(dir.resolve("artifact.jar"), "installed");
+        Path second = Files.createLink(dir.resolve("second.jar"), target);
+        AtomicInteger requests = new AtomicInteger();
+        Objects.requireNonNull(server).createContext("/counted", ex -> {
+            requests.incrementAndGet();
+            sendFixed(ex, PAYLOAD);
+        });
+
+        try (ReleaseDownloader downloader = loopbackDownloader(0)) {
+            assertThatThrownBy(() -> downloader.downloadToFile(URI.create(baseUrl + "/counted"), target, 128))
+                    .isInstanceOf(TargetWriteException.class).hasMessage("download target is not a regular file");
+        }
+        assertThat(requests).hasValue(0);
+        assertThat(second).hasContent("installed");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7116")
