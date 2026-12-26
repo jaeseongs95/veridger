@@ -28,7 +28,10 @@ public enum Scope implements Token {
     MILESTONE_UPDATE("milestone_update"),
     ADR_CREATE("adr_create"),
     ADR_UPDATE("adr_update"),
-    /** Recording a verification; the stored name fits the 16 characters of {@code session_grant.grant_scope}. */
+    /**
+     * Recording a verification; a grant stores the name of the constant, which fits the 16 characters of
+     * {@code session_grant.grant_scope}, and not the token.
+     */
     VERIFICATION_REC("verification_record"),
     VERIFY("verify"),
     /** Syncing the plan of test cases of a milestone from a manifest. */
