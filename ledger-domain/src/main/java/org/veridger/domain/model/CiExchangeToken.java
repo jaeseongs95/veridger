@@ -40,7 +40,7 @@ public record CiExchangeToken(String id, String trustId, String projectId, Strin
     @Override
     public List<ValidationIssue> inconsistencies() {
         return new Inconsistencies()
-                .when(!expiresAt.isAfter(createdAt), "expires_at", ValidationReason.MUST_EXCEED, "created_at")
+                .when(!expiresAt.isAfter(createdAt), "expires_at", ValidationReason.MUST_BE_AFTER, "created_at")
                 .when(revokedAt != null && revokedAt.isBefore(createdAt), "revoked_at",
                         ValidationReason.MUST_NOT_BE_BEFORE, "created_at")
                 .list();

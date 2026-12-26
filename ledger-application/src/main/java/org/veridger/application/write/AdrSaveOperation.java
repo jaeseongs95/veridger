@@ -552,7 +552,8 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     }
 
     private Optional<MilestoneRepository.Stored> findMilestoneByName(String project, String raw) {
-        return Optional.ofNullable(TextRule.MILESTONE_NAME.normalized(raw)).flatMap(name -> milestones.find(project, name));
+        return Optional.ofNullable(TextRule.MILESTONE_NAME.optional("links.id", raw))
+                .flatMap(name -> milestones.find(project, name));
     }
 
     private void authorize(WriteContext ctx, ProjectId project, Input in) {

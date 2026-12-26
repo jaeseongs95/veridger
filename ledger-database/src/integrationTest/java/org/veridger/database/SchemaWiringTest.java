@@ -22,6 +22,7 @@ import org.veridger.database.schema.UtcSessionCheck;
 import org.veridger.database.support.Databases;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
@@ -49,7 +50,7 @@ class SchemaWiringTest {
                 .withBean(JdbcClient.class, () -> JdbcClient.create(pool))
                 .withBean(JdbcTemplate.class, () -> new JdbcTemplate(pool))
                 .withConfiguration(AutoConfigurations.of(DataSourceTransactionManagerAutoConfiguration.class,
-                        TransactionAutoConfiguration.class))
+                        TransactionAutoConfiguration.class, JacksonAutoConfiguration.class))
                 .withBean(Clock.class, Clock::systemUTC)
                 .withPropertyValues("ledger.schema.name=" + schema, "ledger.schema.require-utc=false");
     }

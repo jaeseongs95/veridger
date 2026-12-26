@@ -22,6 +22,7 @@ import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleAckRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
+import org.veridger.database.repository.WorkRuleReadRepository.WaiverRow;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.rule.CheckOutcome;
@@ -134,9 +135,7 @@ public class WorkRuleCheckGate {
         if (!status.hasMissing()) {
             return null;
         }
-        List<String> tokens = status.missing().stream()
-                .map(m -> m.ruleId() + "@v" + m.verNo())
-                .toList();
+        List<String> tokens = status.missing().stream().map(WorkRuleCheckGate::token).toList();
         if (waiverReason == null || !ctx.session().console()) {
             Map<String, List<String>> details = new LinkedHashMap<>();
             details.put("project_id", List.of(projectId.value()));
@@ -147,6 +146,24 @@ public class WorkRuleCheckGate {
                     details);
         }
         return new WaiverPlan(status.rulesRev(), String.join(",", tokens), waiverReason);
+    }
+
+    /** The waiver that the completion of the history row {@code historyId} was recorded with; empty when it went past no rule. */
+    Optional<WaiverRow> waiver(long historyId) {
+        return read.findWaiver(historyId);
+    }
+
+    /** The rules that a waiver names, with their titles in the revision it was decided on. */
+    List<MissingRule> waivedRules(WaiverRow waiver) {
+        List<String> tokens = List.of(waiver.missingRules().split(","));
+        return read.rulesOfProjectRev(waiver.projectId(), waiver.rulesRev()).stream()
+                .map(rule -> new MissingRule(rule.ruleId(), rule.verNo(), rule.title()))
+                .filter(rule -> tokens.contains(token(rule))).toList();
+    }
+
+    /** A rule in its version, as the refusal and the waiver name it. */
+    private static String token(MissingRule rule) {
+        return rule.ruleId() + "@v" + rule.verNo();
     }
 
     /** Records an immutable {@code work_rule_waiver} row bound to {@code historyId}. */

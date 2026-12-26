@@ -12,9 +12,11 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.DeliverableRepository;
+import org.veridger.database.repository.WorkRuleReadRepository.WaiverRow;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -208,7 +210,8 @@ public class ConsoleTransitionService {
     /**
      * As {@link #change(OwnerIdentity, String, String, String, Long, String, String, String)}, with the waiver reasons of a
      * completion whose test scope is not met in a project whose test gate is on ({@link TestGate}), and of one whose
-     * verification did not check every required work rule ({@link WorkRuleCheckGate}).
+     * verification did not check every required work rule ({@link WorkRuleCheckGate}). A completion that went past such rules is one
+     * {@code RULE_GATE_OVERRIDE} row of the owner's audit trail.
      */
     public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id,
             @Nullable Long version, @Nullable String to, @Nullable String reason,
@@ -221,38 +224,26 @@ public class ConsoleTransitionService {
         if (reason == null || reason.isBlank()) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
-        RuleCheckStatus unchecked = uncheckedRulesOfCompletion(entity, id, to);
         TransitionResult result = operation.runAsConsole(new TransitionCommand(operationKey, entity, id, version, to,
                 reason, EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason,
                 rulesWaivedReason));
-        if (unchecked != null && unchecked.hasMissing()) {
-            String missing = unchecked.missing().stream()
-                    .map(m -> m.ruleId() + "@v" + m.verNo())
-                    .reduce((a, b) -> a + "," + b).orElse("");
-            audit.record(owner, OwnerAction.RULE_GATE_OVERRIDE, id,
-                    "entity=" + entity + ", to=" + to + ", rules_rev=" + unchecked.rulesRev() + ", missing="
-                            + missing);
-        }
+        waiverOf(result).ifPresent(waiver -> audit.record(owner, OwnerAction.RULE_GATE_OVERRIDE, id, "entity=" + entity + ", to="
+                + to + ", rules_rev=" + waiver.rulesRev() + ", missing=" + waiver.missingRules()));
         return result;
     }
 
-    private @Nullable RuleCheckStatus uncheckedRulesOfCompletion(String entity, String id, String to) {
-        Optional<HistoryEntity> kindOpt = Tokens.find(entity, STATEFUL);
-        if (kindOpt.isEmpty()) {
-            return null;
-        }
-        HistoryEntity kind = kindOpt.orElseThrow();
-        if (kind == HistoryEntity.ISSUE && Objects.equals(IssueStatus.RESOLVED.name(), to)) {
-            return IssueId.parse(id).flatMap(rows::findIssue)
-                    .map(row -> workRuleCheckGate.status(kind, id, row.projectId()))
-                    .orElse(new RuleCheckStatus(false, 0L, List.of()));
-        }
-        if (kind == HistoryEntity.TASK && Objects.equals(TaskState.COMPLETED.name(), to)) {
-            return TaskId.parse(id).flatMap(rows::findTask)
-                    .map(row -> workRuleCheckGate.status(kind, id, row.projectId()))
-                    .orElse(new RuleCheckStatus(false, 0L, List.of()));
-        }
-        return null;
+    /** The required work rules that the move of {@code result} went past, for the warning after it; none when it was a replay. */
+    @Transactional(readOnly = true)
+    public List<MissingRule> waivedRules(TransitionResult result) {
+        return waiverOf(result).map(workRuleCheckGate::waivedRules).orElse(List.of());
+    }
+
+    /**
+     * The waiver of the work rules that this very call recorded with its move, which was decided while the move held the row. A replay
+     * moved nothing, and a move that needed no waiver (all rules checked, a return that is undone) has none.
+     */
+    private Optional<WaiverRow> waiverOf(TransitionResult result) {
+        return result.status() == WriteStatus.COMMITTED ? workRuleCheckGate.waiver(result.historyId()) : Optional.empty();
     }
 
     private static LookupException notFound(HistoryEntity kind, @Nullable String id) {
