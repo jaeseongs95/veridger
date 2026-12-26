@@ -9,7 +9,7 @@ if (require.main === module) {
     discover.runCli(process.argv.slice(2), 'jest');
   } catch (err) {
     process.stderr.write(`veridger-jest-discover: ${err.message}\n`);
-    process.exit(1);
+    process.exitCode = 2;
   }
 }
 

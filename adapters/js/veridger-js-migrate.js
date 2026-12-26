@@ -24,9 +24,12 @@ function argumentsOf(tokens, open) {
     .filter((arg) => arg.start < arg.end);
 }
 
-/** The text of a member of the old metadata: undefined when it is not there, null when only a run can tell it. */
+/**
+ * The text of a member of the old metadata: undefined when it is not there, null when only a run can tell it. Of a name that is
+ * written twice JavaScript takes the last value.
+ */
 function memberText(tokens, members, name) {
-  const member = members.find((candidate) => candidate.name === name);
+  const member = members.findLast((candidate) => candidate.name === name);
   if (member === undefined) {
     return undefined;
   }
@@ -108,35 +111,64 @@ function readMarkedSuite(tokens, suite, file, tests) {
 }
 
 /**
- * The import or the declaration with a `require` that starts at tokens[start], or null for any other statement: the index of
- * its last token, the module that it names, whether it is an `import`, and the '{' of the names it takes (-1 for none).
+ * The modules that the statement at tokens[start] takes, or null when it is no import and no declaration with a `require`: the
+ * index of its last token, and for each module its name, whether it comes with an `import`, and the '{' of the names it gives
+ * (-1 for none). One declaration may take several modules, each with a declarator of its own.
  */
 function importAt(tokens, start) {
   const isModule = isKeyword(tokens[start], 'import') && !isPunctuator(tokens[start + 1], '(') && !isPunctuator(tokens[start + 1], '.');
-  if (!isModule && !DECLARATIONS.some((word) => isKeyword(tokens[start], word)) && !isKeyword(tokens[start], 'require')) {
+  const isDeclaration = DECLARATIONS.some((word) => isKeyword(tokens[start], word));
+  if (!isModule && !isDeclaration && !isKeyword(tokens[start], 'require')) {
     return null;
   }
+  const commas = [];
+  let limit = start;
+  while (limit < tokens.length && !isPunctuator(tokens[limit], ';') && (limit === start || !startsStatement(tokens[limit]))) {
+    if (isPunctuator(tokens[limit], ',')) {
+      commas.push(limit);
+    }
+    limit = skipToken(tokens, limit);
+  }
+  const end = limit < tokens.length && isPunctuator(tokens[limit], ';') ? limit : limit - 1;
+  let modules;
+  if (isModule) {
+    modules = [moduleOfImport(tokens, start, limit)];
+  } else {
+    const starts = [isDeclaration ? start + 1 : start, ...commas.map((comma) => comma + 1)];
+    modules = starts.map((from, k) => moduleOfDeclarator(tokens, from, k < commas.length ? commas[k] : limit));
+  }
+  const found = modules.filter((taken) => taken !== null).map((taken) => ({ ...taken, end, isModule }));
+  return found.length === 0 ? null : { end, modules: found };
+}
+
+/** The index after a token, or after its closing bracket when it opens one. */
+function skipToken(tokens, index) {
+  return tokens[index].close === undefined ? index + 1 : skipBalanced(tokens, index);
+}
+
+function moduleOfImport(tokens, start, limit) {
   let brace = -1;
-  let specifier = null;
-  let end = start;
-  for (let k = start; k < tokens.length && (k === start || !startsStatement(tokens[k])); k++) {
-    end = k;
-    if (isPunctuator(tokens[k], ';')) {
-      break;
+  for (let k = start; k < limit; k = skipToken(tokens, k)) {
+    if (tokens[k].type === 'string') {
+      return { specifier: tokens[k].value, brace };
     }
-    if (isPunctuator(tokens[k], '{') && brace < 0 && specifier === null) {
+    if (isPunctuator(tokens[k], '{')) {
       brace = k;
-    } else if (isModule && tokens[k].type === 'string' && specifier === null) {
-      specifier = tokens[k].value;
-    } else if (!isModule && isPunctuator(tokens[k], '(') && isKeyword(tokens[k - 1], 'require') && specifier === null) {
-      specifier = stringLiteral(tokens, k + 1, tokens[k].close);
-    }
-    if (tokens[k].close !== undefined) {
-      k = tokens[k].close;
-      end = k;
     }
   }
-  return specifier === null ? null : { end, specifier, isModule, brace };
+  return null;
+}
+
+/** The module of `<names> = require('<module>')`, or of a call alone. The names are those of the module only when nothing follows it. */
+function moduleOfDeclarator(tokens, start, limit) {
+  for (let k = start; k < limit; k = skipToken(tokens, k)) {
+    if (isPunctuator(tokens[k], '(') && k > start && isKeyword(tokens[k - 1], 'require')) {
+      const specifier = stringLiteral(tokens, k + 1, tokens[k].close);
+      const givesNames = isPunctuator(tokens[start], '{') && isPunctuator(tokens[k - 2], '=') && skipToken(tokens, k) === limit;
+      return specifier === null ? null : { specifier, brace: givesNames ? start : -1 };
+    }
+  }
+  return null;
 }
 
 /** Whether a statement starts at the token. A sign at the start of a line goes on with the statement before it. */
@@ -150,7 +182,7 @@ function importsOf(tokens, firstTestCall) {
   for (let k = 0; k < Math.min(tokens.length, firstTestCall); k++) {
     const statement = startsStatement(tokens[k]) ? importAt(tokens, k) : null;
     if (statement !== null) {
-      found.push(statement);
+      found.push(...statement.modules);
       k = statement.end;
     } else if (tokens[k].close !== undefined) {
       k = tokens[k].close;
@@ -213,8 +245,14 @@ function readSdkImport(tokens, imports, top, file, sdkFile) {
   if (isModule === null) {
     return { ...nowhere, refusal: 'the file has no import, so whether it takes the SDK with import or with require is not known' };
   }
-  const [open, close] = isModule ? ['import { ', ` } from '${specifier}';`] : ['const { ', ` } = require('${specifier}');`];
+  const name = quoted(specifier);
+  const [open, close] = isModule ? ['import { ', ` } from ${name};`] : ['const { ', ` } = require(${name});`];
   return { ...missing, at: top.at, before: `${top.before}${open}`, separator: ', ', after: `${close}${top.after}` };
+}
+
+/** The text as JavaScript writes it between single quotes. */
+function quoted(text) {
+  return `'${JSON.stringify(text).slice(1, -1).replaceAll("'", "\\'")}'`;
 }
 
 /** Whether the file is an ES module; null when nothing tells. */
@@ -273,9 +311,9 @@ function readOptions(argv) {
   return options;
 }
 
-/** The absolute path of a file that a person gave, which no link leads to. */
-function givenFile(rawPath, label) {
-  const file = manifest.validateSafePath(rawPath, label);
+/** The absolute path of a file that a person gave, which no link leads to; a relative one starts at `baseFolder`. */
+function givenFile(rawPath, label, baseFolder) {
+  const file = manifest.validateSafePath(rawPath, label, baseFolder);
   manifest.rejectLinksAlongPath(file);
   return file;
 }
@@ -283,8 +321,8 @@ function givenFile(rawPath, label) {
 function run(argv) {
   const options = readOptions(argv);
   const projectRoot = manifest.validateProjectRoot(options.get('root'));
-  const sdkFile = options.has('sdk') ? givenFile(options.get('sdk'), '--sdk path') : null;
-  const files = readNulSeparatedList(options.get('files0-from')).map((file) => givenFile(file, 'source file path'));
+  const sdkFile = options.has('sdk') ? givenFile(options.get('sdk'), '--sdk path', process.cwd()) : null;
+  const files = readNulSeparatedList(options.get('files0-from')).map((file) => givenFile(file, 'source file path', projectRoot));
   const sources = files.map((file) => readFile(file, projectRoot, sdkFile));
   manifest.writeTextAtomically(options.get('out'), JSON.stringify(sources));
 }
@@ -294,6 +332,6 @@ if (require.main === module) {
     run(process.argv.slice(2));
   } catch (err) {
     process.stderr.write(`veridger-js-migrate: ${err.message}\n`);
-    process.exit(2);
+    process.exitCode = 2;
   }
 }

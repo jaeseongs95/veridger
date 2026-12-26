@@ -50,7 +50,10 @@ const VECTORS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contract'
 
 const HEADER = manifest.formatHeaderLine({ tool: 'test', suite: 'jest' });
 
-/** A project folder under the temporary root. */
+/**
+ * A project folder under the temporary root.
+ * @returns {string}
+ */
 function newProject(name) {
   const dir = path.join(tmpRoot, name);
   fs.mkdirSync(dir, { recursive: true });
@@ -833,6 +836,50 @@ test('the migration script takes the paths that discovery takes, writes its answ
   assert.strictEqual(fs.readFileSync(kept, 'utf8'), 'kept');
   assert.deepStrictEqual(fs.readdirSync(outside, { withFileTypes: true }).map((entry) => entry.name), ['kept.json']);
 }));
+
+test('the migration script reads each module of a declaration by itself, quotes a path, and takes paths below the root', () => {
+  const root = newProject('migrate-declarations');
+  const elsewhere = newProject('migrate-elsewhere');
+  const sources = {
+    'object.test.js': "const opts = { a: 1 }, sdk = require('./veridger-sdk.js');\ntest('t', () => {});\n",
+    'second.test.js': "const { a } = require('./a.js'), { veridgerCase } = require('./veridger-sdk.js');\n"
+      + "test('t', veridgerCase({ testRef: 'first', testRef: 'second', kind: 'UNIT', kind: 'INT' }, () => {}));\n",
+    'quote.test.js': "const a = require('./a.js');\ntest('t', () => {});\n",
+    'computed.test.js': "const { veridgerCase } = require('./veridger-sdk.js');\ntest('t', veridgerCase({ testRef: ref }, () => {}));\n"
+  };
+  Object.entries(sources).forEach(([name, source]) => writeFile(root, name, source));
+  const list = writeFile(root, 'files.txt', Object.keys(sources).map((name) => `${name}\0`).join(''));
+  const sdk = writeFile(root, "it's/veridger-sdk.js", '');
+  const out = path.join(root, 'answer.json');
+  const { status, stderr } = childProcess.spawnSync(process.execPath, [path.join(__dirname, 'veridger-js-migrate.js'), `--root=${root}`,
+    `--files0-from=${list}`, `--out=${out}`, `--sdk=${sdk}`], { cwd: elsewhere, encoding: 'utf8' });
+  assert.deepStrictEqual([status, stderr], [0, '']);
+  const answers = new Map(JSON.parse(fs.readFileSync(out, 'utf8')).map((answer) => [answer.path, answer]));
+  const importsOf = (name) => {
+    const { at, before, caseName, kindName, separator, after } = answers.get(name).imports;
+    const names = [caseName, kindName].filter(Boolean).join(separator);
+    return `${sources[name].slice(0, at)}${before}${names}${after}${sources[name].slice(at)}`.split("\ntest('t'")[0];
+  };
+  assert.strictEqual(importsOf('object.test.js'), "const opts = { a: 1 }, sdk = require('./veridger-sdk.js');\n"
+    + "const { veridgerCase, veridgerKind } = require('./veridger-sdk.js');");
+  assert.strictEqual(importsOf('second.test.js'),
+    "const { a } = require('./a.js'), { veridgerCase, veridgerKind } = require('./veridger-sdk.js');");
+  assert.strictEqual(importsOf('quote.test.js'), "const a = require('./a.js');\n"
+    + "const { veridgerCase, veridgerKind } = require('./it\\'s/veridger-sdk.js');");
+  // of a name that is written twice, the last value is the one that a run saw
+  const [{ refs, kind, refusal }] = answers.get('second.test.js').tests;
+  assert.deepStrictEqual([refs, kind, refusal], [['second'], 'INT', null]);
+  assert.match(answers.get('computed.test.js').tests[0].refusal, /testRef of its veridgerCase is not a text written there/);
+});
+
+test('every script that reads sources says in one line why it refuses, and ends with the code 2', () => {
+  for (const name of ['js-discover', 'jest-discover', 'vitest-discover', 'js-migrate']) {
+    const { status, stderr } = childProcess.spawnSync(process.execPath, [path.join(__dirname, `veridger-${name}.js`), '--none'],
+      { encoding: 'utf8' });
+    assert.strictEqual(status, 2, name);
+    assert.match(stderr, new RegExp(`^veridger-${name}: [^\\n]*--none[^\\n]*\\n$`));
+  }
+});
 
 test('a folder swapped for a link after the paths were checked never gives a file from outside', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6827', () => {
   const outside = newProject('swap-outside');
@@ -2086,6 +2133,12 @@ test('the type declarations name every export of the SDK', veridgerCase('PG_LEDG
   const declarations = fs.readFileSync(path.join(__dirname, 'veridger-sdk.d.ts'), 'utf8');
   const declared = Array.from(declarations.matchAll(/^export declare (?:const|function) (\w+)/gm), (m) => m[1]).sort();
   assert.deepStrictEqual(declared, Object.keys(require('./veridger-sdk.js')).sort());
+  const parametersOf = (declaration) => Array.from(declaration.slice(declaration.lastIndexOf('(')).matchAll(/(\w+):/g), (m) => m[1]);
+  const functions = Array.from(declarations.matchAll(/^export declare function (\w+).*$/gm), ([line, name]) => [name, parametersOf(line)]);
+  assert.deepStrictEqual(functions, [veridgerKind, veridgerCase].map((given) =>
+    [given.name, /\(([^)]*)\)/.exec(given.toString())[1].split(', ')]));
+  assert.strictEqual(typeof SDK_VERSION, /const SDK_VERSION: (\w+);/.exec(declarations)[1]);
+  assert.ok(Object.isFrozen(require('./veridger-sdk.js')), 'what one file takes from the SDK, no other can change');
 }));
 
 test('static discovery reads regular expressions, template escapes, type arguments and expression suites as JavaScript does', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6854', () => {
@@ -2290,7 +2343,9 @@ test('the options object marks a test as its runner does', veridgerCase('PG_LEDG
 test('a project of ES modules runs its tests with the copied folder', veridgerCase('PG_LEDGER_MCP-TC-UNIT-7847', () => {
   const root = newProject('es-modules');
   writeFile(root, 'package.json', '{"type":"module"}\n');
-  fs.cpSync(__dirname, path.join(root, 'adapters', 'js'), { recursive: true });
+  // the files that the guide says to leave out: they test the adapters
+  const leftOut = ['test_adapters.js', 'test_jsx_samples.txt', 'sdk-calls.js'];
+  fs.cpSync(__dirname, path.join(root, 'adapters', 'js'), { recursive: true, filter: (from) => !leftOut.includes(path.basename(from)) });
   writeFile(root, 'cart.test.js', ["import test from 'node:test';",
     "import { veridgerCase, veridgerKind } from './adapters/js/veridger-sdk.js';", "veridgerKind('UNIT');",
     `test('adds', veridgerCase('${caseNo(1)}', () => {}));`]);
@@ -2302,4 +2357,6 @@ test('a project of ES modules runs its tests with the copied folder', veridgerCa
     });
   assert.strictEqual(run.status, 0, run.stderr);
   assert.deepStrictEqual(readNdjson(resultsOut).slice(1).map((row) => [row.case_id, row.outcome]), [[caseNo(1), 'PASS']]);
+  assert.deepStrictEqual(discover.discoverFiles([root], { projectRoot: root }).map((found) => found.name), ['cart.test.js > adds'],
+    'a discovery from the root of the project lists its tests alone');
 }));
