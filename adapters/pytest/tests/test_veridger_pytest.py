@@ -1829,8 +1829,10 @@ def test_the_reader_for_the_migration_keeps_two_classes_of_one_name_apart(tmp_pa
 def test_what_fails_afterwards_never_replaces_the_first_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     class BrokenStream(io.TextIOBase):
         def write(self, _text: str) -> int:
-            raise RuntimeError("the stream is gone")
+            raise BrokenPipeError("the reader is gone")
 
+    closed = io.StringIO()
+    closed.close()
     real_unlink = Path.unlink
 
     def fail_replace(_src: Any, _dst: Any) -> None:
@@ -1841,7 +1843,7 @@ def test_what_fails_afterwards_never_replaces_the_first_error(tmp_path: Path, mo
         raise OSError("unlink refused")
 
     kindless = _write(tmp_path, "test_kindless.py", "def test_one():\n    pass\n")
-    for stream in (BrokenStream(), None):
+    for stream in (BrokenStream(), closed, None):
         with monkeypatch.context() as patched:
             patched.setattr(vp.os, "replace", fail_replace)
             patched.setattr(Path, "unlink", fail_unlink)
@@ -1921,6 +1923,7 @@ def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path)
     }.items():
         assert [test.place for test in vp._tests_below(names, tests)] == ([] if place is None else [place]), names
         assert place is None or vp.is_run_of(names, place), names
+    assert not vp.is_run_of("test_x", ())
     # a search that tries every way to divide such a text into names and parameters never comes to an end
     nested = ("TestIn",) * 20
     many = "TestIn[" + "x]::TestIn[" * 500

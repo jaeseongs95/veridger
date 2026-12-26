@@ -16,7 +16,7 @@ import re
 import stat
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from enum import Enum
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Iterable, Iterator, Sequence
@@ -205,14 +205,12 @@ def sanitize_message(raw: str | None) -> str | None:
     return _strip_controlling(mask_ledger_ids(first))[:MAX_MESSAGE_CHARS] or None
 
 
-def warn(text: str) -> Exception | None:
-    """Writes one warning line to the standard error stream. A stream that is gone or broken never replaces the error or
-    the result that the caller is about: the failure is answered, and there is no other place to tell it."""
-    try:
-        sys.stderr.write(f"veridger: {text}\n")
-    except Exception as stream_failure:
-        return stream_failure
-    return None
+def warn(text: str) -> None:
+    """Writes one warning line to the standard error stream. A stream that is gone, closed or broken never replaces the error
+    or the result that the caller is about, and there is no other place to tell it."""
+    if sys.stderr is not None:
+        with suppress(OSError, ValueError):
+            sys.stderr.write(f"veridger: {text}\n")
 
 
 def _note(primary: BaseException, text: str) -> None:
@@ -259,12 +257,13 @@ def without_group(nodeid: str) -> str:
 def is_run_of(names: str, place: Sequence[str]) -> bool:
     """Whether the names of a nodeid are those of ``place``, each with whatever parameters it has. A group of xdist may stand
     behind them, after an '@'. Parameters may hold any text, also one that reads as the next name, so every place where a name
-    can end is kept, and the text is searched once for each name: the time grows with its length, whatever it holds."""
-    first, *inner = place
-    # an '@' more at the end, so that one always follows the last name
-    text = f"{names}@"
-    ends = {len(first)} if text.startswith(first) else set()
-    for below in (*(f"::{name}" for name in inner), "@"):
+    can end is kept, and the text is searched once for each name: the time grows with its length, whatever it holds. Where the
+    parameters of a class and a name below it read like the parameters of another name, the text is a run of both places, as
+    nothing in it tells them apart."""
+    # a '::' and an '@' more, so that the first name begins as the others do, and an '@' always follows the last one
+    text = f"::{names}@"
+    ends = {0}
+    for below in (*(f"::{name}" for name in place), "@"):
         # the parameters that open first can hold all that later ones could
         opened = min((end for end in ends if text.startswith("[", end)), default=len(text))
         ends = {end + len(below) for end in ends if text.startswith(below, end)}
@@ -1115,8 +1114,7 @@ class VeridgerPytestPlugin:
     def _declaration_of(self, item: Any) -> Declaration:
         """What the source says of a collected test function; it is known by the module and the class that declare it."""
         function_name = getattr(item, "originalname", None) or item.name
-        item_path = getattr(item, "path", None) or getattr(item, "fspath", None)
-        path = self._relative(item_path)
+        path = self._relative(item.path)
         shown_path = path or item.nodeid
         owner = _declaring_class(item.cls, function_name)
         declared_in = _declaring_module(item, function_name, owner)
