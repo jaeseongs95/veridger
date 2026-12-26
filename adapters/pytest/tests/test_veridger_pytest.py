@@ -1956,6 +1956,39 @@ def pytest_collect_directory(path, parent):
     assert "not known: sub: ValueError: the list of tests is broken" in run.stderr
 
 
+def test_a_folder_whose_conftest_cannot_be_loaded_holds_none_of_the_files_that_a_conftest_above_leaves_out(tmp_path: Path) -> None:
+    _write(tmp_path, "conftest.py", """collect_ignore = ["sub/test_listed.py"]
+collect_ignore_glob = ["sub/deep/*_off.py"]
+
+
+def pytest_ignore_collect(collection_path):
+    return True if collection_path.name == "test_hooked.py" else None
+""")
+    _write(tmp_path, "sub/conftest.py", "import no_such_module_anywhere\n")
+    files = ("test_ok.py", "sub/test_inner.py", "sub/deep/test_deep.py", "sub/test_listed.py", "sub/deep/test_glob_off.py",
+             "sub/deep/test_hooked.py")
+    for i, file in enumerate(files, 1):
+        _write(tmp_path, file, f'{UNIT_MODULE}@veridger_case("{_case(i)}")\ndef test_{i}():\n    pass\n')
+    run = _run(tmp_path, "--continue-on-collection-errors")
+    assert run.outcomes == {_case(1): "PASS", _case(2): "ERROR", _case(3): "ERROR"}, run.stdout + run.stderr
+    assert len(run.kept) == 3
+
+
+def test_the_results_alone_are_written_and_the_skipped_tests_that_they_lose_are_said(tmp_path: Path) -> None:
+    _write(tmp_path, "test_ok.py", _numbered_functions(["test_ok"]))
+    _write(tmp_path, "sub/conftest.py", "import pytest\n\npytest.skip('not on this system', allow_module_level=True)\n")
+    _write(tmp_path, "sub/test_inner.py", f'{UNIT_MODULE}@veridger_case("{_case(2)}")\ndef test_inner():\n    pass\n')
+    _write(tmp_path, "sub/test_syntax.py", "def test_x(:\n")
+    results_out = tmp_path / "r.ndjson"
+    alone, both = _at_once((partial(_run_pytest, tmp_path, f"--veridger-results={results_out}"), partial(_run, tmp_path)))
+    assert alone.returncode == 0, alone.stdout + alone.stderr
+    assert {row["case_id"]: row["outcome"] for row in _read_ndjson(results_out)[1:]} == {_case(1): "PASS", _case(2): "SKIP"}
+    assert "sub/test_syntax.py:1: Python cannot parse it" in alone.stderr
+    assert "no result is recorded for them" in alone.stderr
+    # a manifest without them would say that they are gone
+    assert (both.returncode, both.tests, both.results) == (4, None, None)
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6996")
 def test_a_worker_hands_over_the_files_of_a_folder_that_it_could_not_collect(tmp_path: Path) -> None:
     _write(tmp_path, "sub/test_inner.py", _numbered_functions(["test_inner"]))
@@ -1966,9 +1999,12 @@ def test_a_worker_hands_over_the_files_of_a_folder_that_it_could_not_collect(tmp
         def collect(self) -> Any:
             return [SimpleNamespace(nodeid=f"{self.nodeid}/test_inner.py")]
 
+    folder: Any = Folder.__new__(Folder)
+    folder.path = tmp_path / "sub"
+    folder.config = SimpleNamespace(pluginmanager=SimpleNamespace(_dirpath2confmods={}))
     report = SimpleNamespace(nodeid="sub", failed=True, skipped=False, longreprtext="E   ImportError: missing dep")
     worker, controller = _plugin(tmp_path, is_xdist_worker=True), _plugin(tmp_path)
-    worker.pytest_collectstart(Folder.__new__(Folder))
+    worker.pytest_collectstart(folder)
     worker.pytest_collectreport(report)
     sent = SimpleNamespace(**json.loads(json.dumps(vars(report))))
     for _ in range(2):

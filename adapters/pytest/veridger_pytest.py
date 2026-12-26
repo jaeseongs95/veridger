@@ -273,18 +273,26 @@ def _files_below(folder: Any) -> list[str] | str:
     why they are not known. Listing a folder runs neither a test module nor a conftest.py."""
     import pytest
 
-    files: dict[str, None] = {}
-    pending = [folder]
-    try:
-        while pending:
-            for node in pending.pop().collect():
-                if isinstance(node, pytest.Directory):
-                    pending.append(node)
-                else:
-                    files[node.nodeid] = None
-    except Exception as unlisted:
-        return f"{type(unlisted).__name__}: {unlisted}"
-    return list(files)
+    def listed() -> list[str]:
+        files: dict[str, None] = {}
+        pending = [folder]
+        # pytest keeps the conftest.py modules that count for a folder only when it could load all of them. Without those above
+        # the folder it would list what they leave out (collect_ignore, pytest_ignore_collect), so they are lent to it here.
+        loaded = folder.config.pluginmanager._dirpath2confmods
+        above = list(loaded.get(folder.path.parent, ()))
+        with pytest.MonkeyPatch.context() as lent:
+            while pending:
+                parent = pending.pop()
+                lent.setitem(loaded, parent.path, above)
+                for node in parent.collect():
+                    if isinstance(node, pytest.Directory):
+                        pending.append(node)
+                    else:
+                        files[node.nodeid] = None
+        return list(files)
+
+    listing = pytest.CallInfo.from_call(listed, "collect", reraise=(KeyboardInterrupt, SystemExit))
+    return listing.result if listing.excinfo is None else listing.excinfo.exconly()
 
 
 class Problem:
@@ -1170,8 +1178,6 @@ class VeridgerPytestPlugin:
             return
         self._uncollected.add(nodeid)
         found = self._uncollected_tests(nodeid, files, skipped)
-        if found is None:
-            return
         message = _extract_failure_message(report) if failed else _extract_skip_reason(report)
         reached = False
         for test in found:
@@ -1185,24 +1191,27 @@ class VeridgerPytestPlugin:
             warn("a failure outside the tests reaches no test with a number, so no result holds it: "
                  + ": ".join(part for part in (nodeid, message) if part))
 
-    def _uncollected_tests(self, nodeid: str, files: list[str] | str | None, skipped: bool) -> list[SourceTest] | None:
-        """The tests below a nodeid that was not collected, in ``files`` when it is a folder; None, with a problem for each
-        place, when not all of them are known."""
+    def _uncollected_tests(self, nodeid: str, files: list[str] | str | None, skipped: bool) -> list[SourceTest]:
+        """The tests below a nodeid that was not collected, in ``files`` when it is a folder, with a problem for each place whose
+        tests are not known."""
         if isinstance(files, str):
-            self._declared.add_problem(Problem(
-                f"the tests of a folder that was not collected are not known: {nodeid}: {files}", skipped))
-            return None
+            self._add_unknown(f"the tests of a folder that was not collected are not known: {nodeid}: {files}", skipped)
+            return []
         file_part, names = split_nodeid(nodeid)
         found: list[SourceTest] = []
-        is_known = True
         for file in [file_part] if files is None else files:
             try:
                 found.extend(_tests_below(names, self._source_tests(file)))
             except ValueError as unreadable:
-                is_known = False
-                self._declared.add_problem(Problem(
-                    f"the tests of a file that was not collected are not known: {unreadable}", skipped))
-        return found if is_known else None
+                self._add_unknown(f"the tests of a file that was not collected are not known: {unreadable}", skipped)
+        return found
+
+    def _add_unknown(self, text: str, skipped: bool) -> None:
+        """Tests that are lost keep the files from being written. Of skipped ones the results alone lose no more than a SKIP, as
+        when this Python cannot parse a file that is skipped for that reason: they are written, and the loss is said."""
+        self._declared.add_problem(Problem(text, manifest_only=skipped))
+        if skipped and self.manifest_out is None:
+            warn(f"{text}; no result is recorded for them")
 
     def _known_run(self, report: Any, nodeid: str) -> tuple[str, str] | None:
         """The test and the part that a report on ``nodeid`` is about, or None when it is about none that is listed."""
