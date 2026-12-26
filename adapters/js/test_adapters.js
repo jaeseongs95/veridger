@@ -1881,16 +1881,22 @@ test('an error after the end of its test fails a file that node runs directly, a
     'const late = new Promise((resolve) => { ended = resolve; });',
     `test('starts it', veridgerCase('${caseNo(1)}', () => { setImmediate(() => { ended(); throw new Error('late'); }); }));`,
     `test('waits for it', veridgerCase('${caseNo(2)}', () => late));`]);
-  const resultsOut = path.join(root, 'out', 'r.ndjson');
-  const reporter = url.pathToFileURL(path.join(__dirname, 'veridger-node-reporter.js')).href;
-  const { status, stderr } = childProcess.spawnSync(process.execPath,
-    [`--test-reporter=${reporter}`, '--test-reporter-destination=stdout', file], {
-      cwd: root, encoding: 'utf8',
-      env: { ...process.env, NODE_TEST_CONTEXT: undefined, VERIDGER_PROJECT_ROOT: root, VERIDGER_RESULTS_OUT: resultsOut }
-    });
-  assert.strictEqual(status, 1, stderr);
-  assert.deepStrictEqual(readNdjson(resultsOut).slice(1).map((row) => [row.case_id, row.outcome]),
-    [[caseNo(1), 'ERROR'], [caseNo(2), 'ERROR']]);
+  const reporterPath = path.join(__dirname, 'veridger-node-reporter.js');
+  // some versions of Node.js send no summary of the run
+  const withoutSummary = writeFile(root, 'without-summary.js', [`const reporter = require(${JSON.stringify(reporterPath)});`,
+    "async function* others(source) { for await (const event of source) { if (event.type !== 'test:summary') { yield event; } } }",
+    'module.exports = (source) => reporter(others(source));']);
+  for (const [index, reporter] of [reporterPath, withoutSummary].entries()) {
+    const resultsOut = path.join(root, 'out', `r${index}.ndjson`);
+    const { status, stderr } = childProcess.spawnSync(process.execPath,
+      [`--test-reporter=${url.pathToFileURL(reporter).href}`, '--test-reporter-destination=stdout', file], {
+        cwd: root, encoding: 'utf8',
+        env: { ...process.env, NODE_TEST_CONTEXT: undefined, VERIDGER_PROJECT_ROOT: root, VERIDGER_RESULTS_OUT: resultsOut }
+      });
+    assert.strictEqual(status, 1, stderr);
+    assert.deepStrictEqual(readNdjson(resultsOut).slice(1).map((row) => [row.case_id, row.outcome]),
+      [[caseNo(1), 'ERROR'], [caseNo(2), 'ERROR']], path.basename(reporter));
+  }
 });
 
 test('the fields that earlier versions read from the meta of a Vitest test are refused, and other fields belong to the project', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6847', () => {
