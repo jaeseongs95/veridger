@@ -11,17 +11,25 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.engine.DiscoverySelector;
+import org.junit.platform.engine.Filter;
+import org.junit.platform.engine.FilterResult;
+import org.junit.platform.engine.TestDescriptor;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.engine.support.descriptor.MethodSource;
 import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
+import org.junit.platform.launcher.PostDiscoveryFilter;
 import org.junit.platform.launcher.TagFilter;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
+import org.junit.platform.launcher.core.LauncherConfig;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 
@@ -39,6 +47,9 @@ import org.junit.platform.launcher.core.LauncherFactory;
 public final class VeridgerJUnitDiscovery {
 
     public static final String DEFAULT_TOOL_NAME = "veridger-junit5-discovery";
+
+    /** The types of the segment of a unique id that names a class template, such as a parameterized class: top-level and nested. */
+    private static final Set<String> CLASS_TEMPLATES = Set.of("class-template", "nested-class-template");
 
     /**
      * CLI entry point:
@@ -140,15 +151,41 @@ public final class VeridgerJUnitDiscovery {
      */
     public static List<TestEntry> discover(LauncherDiscoveryRequest request, Path projectRoot, String framework,
             @Nullable List<String> sourceRoots) {
-        Launcher launcher = LauncherFactory.create();
+        // The tests of a class template (@ParameterizedClass) come into a plan only with the invocations of the class, which are
+        // known when it runs. The tree that the filters of the request go through has them.
+        Filter<TestDescriptor> chosen = Filter.composeFilters(request.getPostDiscoveryFilters());
+        List<TestDescriptor> inClassTemplates = new ArrayList<>();
+        PostDiscoveryFilter keep = descriptor -> {
+            if (isMethodOfClassTemplate(descriptor) && chosen.apply(descriptor).included()) {
+                inClassTemplates.add(descriptor);
+            }
+            return FilterResult.included(null);
+        };
+        Launcher launcher = LauncherFactory.create(LauncherConfig.builder().addPostDiscoveryFilters(keep).build());
         TestPlan plan = launcher.discover(request);
         TestCollection collection = new TestCollection();
         JUnitTests tests = new JUnitTests(projectRoot, sourceRoots == null ? List.of() : sourceRoots, framework, collection);
         for (TestIdentifier root : plan.getRoots()) {
             JUnitTests.testsBelow(plan, root).forEach(id -> tests.add(id, plan));
         }
+        for (TestDescriptor descriptor : inClassTemplates) {
+            if (descriptor.getSource().orElse(null) instanceof MethodSource method) {
+                tests.add(method, ancestors(descriptor).flatMap(around -> around.getSource().stream()).toList());
+            }
+        }
         collection.requireNoProblems(true);
         return collection.tests();
+    }
+
+    private static boolean isMethodOfClassTemplate(TestDescriptor descriptor) {
+        return descriptor.getSource().orElse(null) instanceof MethodSource
+                && ancestors(descriptor).anyMatch(around -> CLASS_TEMPLATES.contains(around.getUniqueId().getLastSegment().getType()));
+    }
+
+    /** The nodes around a node, the nearest one first. */
+    private static Stream<TestDescriptor> ancestors(TestDescriptor descriptor) {
+        return Stream.iterate(descriptor.getParent(), Optional::isPresent, node -> node.flatMap(TestDescriptor::getParent))
+                .flatMap(Optional::stream);
     }
 
     private static List<DiscoverySelector> buildSelectors(List<String> packages, List<String> classes,

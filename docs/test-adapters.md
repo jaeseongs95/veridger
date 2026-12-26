@@ -131,7 +131,8 @@ class CartTest {
 - The tests of an abstract class or an interface have the kind of the class that runs them, so an abstract class needs no kind. When classes of different kinds run the same method, it is refused: a test has one kind.
 - `@VeridgerCase` belongs on methods only. A number on an inherited method counts once, whichever subclasses run it.
 - Write numbers and kinds as string literals or as `static final String` constants of the same file. The compiler takes other constants too, but `tests-scan` cannot read them.
-- A test is named by the class that declares it, the method, and its parameter types: `org.shop.CartTest$WhenEmpty.adds(int)`. Dynamic tests belong to their `@TestFactory` method.
+- A test is named by the class that declares it, the method, and its parameter types: `org.shop.CartTest$WhenEmpty.adds(int)`. Dynamic tests belong to their `@TestFactory` method, and the tests of a `@ParameterizedClass` are one test each, whatever the number of its rows.
+- A `@ParameterizedClass` that is turned off, or whose rows cannot be made, tells the listener nothing of its tests. They are in the list of a discovery, but the run writes no result for them.
 - A test is `disabled` when `@Disabled` or `@Ignore` turns it off in every class that runs it.
 
 ### Settings

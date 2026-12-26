@@ -16,9 +16,12 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerTestExecutionListener.Config;
@@ -55,6 +58,53 @@ class VeridgerJUnitDiscoveryTest {
         @ValueSource(strings = { "x", "y" })
         void parameterizedTemplate(String value) {
             assertThat(EXECUTION_COUNT.incrementAndGet() + value).isNotBlank();
+        }
+    }
+
+    @Tag("veridger-fixture")
+    @ParameterizedClass
+    @ValueSource(strings = { "x", "y" })
+    record ParameterizedTestCase(String value) {
+
+        @Test
+        @VeridgerCase("SHOP-TC-UNIT-0203")
+        void ofEveryRow() {
+            assertThat(EXECUTION_COUNT.incrementAndGet() + value).isNotBlank();
+        }
+
+        @Test
+        @Tag("smoke")
+        @Disabled("turned off in source")
+        void turnedOff() {
+            assertThat(EXECUTION_COUNT.incrementAndGet()).isPositive();
+        }
+
+        @Nested
+        class Inside {
+            @ParameterizedTest
+            @ValueSource(ints = { 1, 2 })
+            @VeridgerCase("SHOP-TC-UNIT-0204")
+            void rows(int row) {
+                assertThat(EXECUTION_COUNT.incrementAndGet() + row).isPositive();
+            }
+        }
+    }
+
+    @Tag("veridger-fixture")
+    static class NestedParameterizedTestCase {
+
+        @Nested
+        @ParameterizedClass
+        @ValueSource(ints = { 1, 2 })
+        class Rows {
+            @Parameter
+            int row;
+
+            @Test
+            @VeridgerCase("SHOP-TC-UNIT-0205")
+            void ofEveryRow() {
+                assertThat(EXECUTION_COUNT.incrementAndGet() + row).isPositive();
+            }
         }
     }
 
@@ -115,6 +165,41 @@ class VeridgerJUnitDiscoveryTest {
         });
         assertThat(tests.get(prefix + "disabledTest()").disabled()).isTrue();
         assertThat(tests.get(prefix + "parameterizedTemplate(String)").disabled()).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8015")
+    @Test
+    @DisplayName("The tests of a parameterized class, top-level or nested, and of the classes nested in it are found without running it, and the tag filters select them")
+    void discoversTheTestsOfAParameterizedClass() throws IOException {
+        EXECUTION_COUNT.set(0);
+        Path out = tmp.resolve("manifest.ndjson");
+        String type = select(ParameterizedTestCase.class);
+        String name = ParameterizedTestCase.class.getName();
+
+        discover(out, type);
+
+        Map<String, TestLine> tests = ManifestFiles.tests(out);
+        assertThat(tests).containsOnlyKeys(name + ".ofEveryRow()", name + ".turnedOff()", name + "$Inside.rows(int)");
+        assertThat(tests.get(name + ".ofEveryRow()")).satisfies(test -> {
+            assertThat(test.caseKind()).isEqualTo("UNIT");
+            assertThat(test.caseIds()).containsExactly("SHOP-TC-UNIT-0203");
+            assertThat(test.path()).isEqualTo(RepoRoot.TEST_SOURCES + "/org/veridger/adapter/junit5/VeridgerJUnitDiscoveryTest.java");
+            assertThat(test.disabled()).isFalse();
+        });
+        assertThat(tests.get(name + ".turnedOff()").disabled()).isTrue();
+        assertThat(tests.get(name + "$Inside.rows(int)").caseIds()).containsExactly("SHOP-TC-UNIT-0204");
+
+        discover(out, type, "--exclude-tag=smoke");
+        assertThat(ManifestFiles.tests(out)).containsOnlyKeys(name + ".ofEveryRow()", name + "$Inside.rows(int)");
+        discover(out, type, "--include-tag=smoke");
+        assertThat(ManifestFiles.tests(out)).containsOnlyKeys(name + ".turnedOff()");
+
+        discover(out, select(NestedParameterizedTestCase.class));
+        assertThat(ManifestFiles.tests(out).values()).singleElement().satisfies(test -> {
+            assertThat(test.name()).isEqualTo(NestedParameterizedTestCase.class.getName() + "$Rows.ofEveryRow()");
+            assertThat(test.caseIds()).containsExactly("SHOP-TC-UNIT-0205");
+        });
+        assertThat(EXECUTION_COUNT.get()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7352")
