@@ -269,8 +269,10 @@ final class AgentPipe {
         @Override
         public void run() {
             try {
-                while (mayListenAgain() && !stopped.await(LISTEN_AGAIN_SECONDS, TimeUnit.SECONDS)) {
-                    // the pause between two streams is over
+                boolean again = mayListenAgain();
+                while (again) {
+                    // the pause between two streams
+                    again = !stopped.await(LISTEN_AGAIN_SECONDS, TimeUnit.SECONDS) && mayListenAgain();
                 }
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();

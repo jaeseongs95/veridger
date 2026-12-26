@@ -46,7 +46,7 @@ public final class OAuthUriPolicy {
      * issuer. Returns empty when malformed or when a non-loopback host is not {@code https}.
      */
     public static Optional<String> canonicalHttpUri(@Nullable String raw) {
-        if (raw == null || !VisibleText.hasVisibleGlyph(raw)) {
+        if (!VisibleText.hasVisibleGlyph(raw)) {
             return Optional.empty();
         }
         URI parsed;
@@ -102,7 +102,7 @@ public final class OAuthUriPolicy {
      * {@code '*'}.
      */
     public static Optional<String> validateRedirectUri(@Nullable String raw) {
-        if (raw == null || !VisibleText.hasVisibleGlyph(raw) || raw.length() > 2000 || raw.indexOf('*') >= 0) {
+        if (!VisibleText.hasVisibleGlyph(raw) || raw.length() > 2000 || raw.indexOf('*') >= 0) {
             return Optional.empty();
         }
         String trimmed = VisibleText.stripEdges(raw);
@@ -136,7 +136,7 @@ public final class OAuthUriPolicy {
      * least one fixed non-empty path segment and no userinfo, query, or fragment.
      */
     public static Optional<String> validateManualRedirectUri(@Nullable String raw) {
-        if (raw == null || !VisibleText.hasVisibleGlyph(raw) || raw.length() > 2000) {
+        if (!VisibleText.hasVisibleGlyph(raw) || raw.length() > 2000) {
             return Optional.empty();
         }
         String trimmed = VisibleText.stripEdges(raw);
@@ -320,7 +320,7 @@ public final class OAuthUriPolicy {
      * whitespace) and returns its canonical lowercase form.
      */
     public static Optional<String> validateRedirectHost(@Nullable String raw) {
-        if (raw == null || !VisibleText.hasVisibleGlyph(raw)) {
+        if (!VisibleText.hasVisibleGlyph(raw)) {
             return Optional.empty();
         }
         String trimmed = VisibleText.stripEdges(raw).toLowerCase(Locale.ROOT);
@@ -370,7 +370,7 @@ public final class OAuthUriPolicy {
         }
         Set<String> normalized = new LinkedHashSet<>();
         for (String raw : hosts) {
-            if (raw == null || !VisibleText.hasVisibleGlyph(raw)) {
+            if (!VisibleText.hasVisibleGlyph(raw)) {
                 continue;
             }
             String valid = validateRedirectHost(raw)
@@ -387,7 +387,7 @@ public final class OAuthUriPolicy {
 
     /** Extracts the lowercased host of a valid redirect URI for prominent consent-screen display, or empty if invalid. */
     public static String extractRedirectHost(@Nullable String redirectUri) {
-        if (redirectUri == null || !VisibleText.hasVisibleGlyph(redirectUri)) {
+        if (!VisibleText.hasVisibleGlyph(redirectUri)) {
             return "";
         }
         try {
@@ -413,7 +413,7 @@ public final class OAuthUriPolicy {
      * {@code "mcp:tools offline_access"}. Any unsupported scope token returns empty.
      */
     public static Optional<String> normalizeScopes(@Nullable String rawScope) {
-        if (rawScope == null || !VisibleText.hasVisibleGlyph(rawScope)) {
+        if (!VisibleText.hasVisibleGlyph(rawScope)) {
             return Optional.of(SCOPE_MCP_TOOLS + " " + SCOPE_OFFLINE_ACCESS);
         }
         Set<String> tokens = new LinkedHashSet<>();
@@ -439,7 +439,7 @@ public final class OAuthUriPolicy {
      * Checks that {@code narrowedScope} is a valid subset of {@code grantedScopes} during refresh-token exchange.
      */
     public static Optional<String> narrowScopes(@Nullable String narrowedScope, String grantedScopes) {
-        if (narrowedScope == null || !VisibleText.hasVisibleGlyph(narrowedScope)) {
+        if (!VisibleText.hasVisibleGlyph(narrowedScope)) {
             return Optional.of(grantedScopes);
         }
         Set<String> grantedSet = Set.of(WHITESPACE.split(VisibleText.stripEdges(grantedScopes)));
@@ -486,7 +486,7 @@ public final class OAuthUriPolicy {
 
     /** Whether a space-delimited scope string holds {@code scope} as one of its tokens. */
     public static boolean containsScope(@Nullable String scopes, String scope) {
-        if (scopes == null || !VisibleText.hasVisibleGlyph(scopes)) {
+        if (!VisibleText.hasVisibleGlyph(scopes)) {
             return false;
         }
         return List.of(WHITESPACE.split(VisibleText.stripEdges(scopes))).contains(scope);

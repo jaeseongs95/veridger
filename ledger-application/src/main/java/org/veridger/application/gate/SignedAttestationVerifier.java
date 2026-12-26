@@ -115,7 +115,7 @@ public class SignedAttestationVerifier implements AttestationVerifier {
      * value that is not a token has a malformed author, which the caller decides.
      */
     private static void requireTokenForm(@Nullable String presented) {
-        if (presented == null || !VisibleText.hasVisibleGlyph(presented)) {
+        if (!VisibleText.hasVisibleGlyph(presented)) {
             throw new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
         }
         if (isNoToken(presented) && AuthorId.matches(presented)) {

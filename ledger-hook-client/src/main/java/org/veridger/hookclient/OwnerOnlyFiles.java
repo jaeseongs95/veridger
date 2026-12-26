@@ -5,7 +5,8 @@ package org.veridger.hookclient;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
+import java.io.OutputStream;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystem;
@@ -156,14 +157,11 @@ public final class OwnerOnlyFiles {
         FileChannel channel = FileChannel.open(file, Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE),
                 protection.fileAttributes());
         try {
-            try (FileChannel open = channel) {
+            try (FileChannel open = channel; OutputStream out = Channels.newOutputStream(open)) {
                 require(file);
                 byte[] piece = new byte[COPY_BYTES];
                 for (int count = content.read(piece); count >= 0; count = content.read(piece)) {
-                    ByteBuffer remaining = ByteBuffer.wrap(piece, 0, count);
-                    while (remaining.hasRemaining()) {
-                        open.write(remaining);
-                    }
+                    out.write(piece, 0, count);
                 }
             }
         } catch (IOException failure) {

@@ -5,6 +5,7 @@ package org.veridger.application.workrule;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -106,7 +107,7 @@ public class WorkRuleNoticeService {
         if (entityIds == null || entityIds.isEmpty()) {
             return Set.of();
         }
-        List<String> nonBlank = entityIds.stream().filter(VisibleText::hasVisibleGlyph).distinct().toList();
+        List<String> nonBlank = entityIds.stream().filter(Objects::nonNull).filter(VisibleText::hasVisibleGlyph).distinct().toList();
         if (nonBlank.isEmpty()) {
             return Set.of();
         }
@@ -149,7 +150,7 @@ public class WorkRuleNoticeService {
     }
 
     private static void addIfPresent(@Nullable String projectId, Set<String> out) {
-        if (projectId != null && VisibleText.hasVisibleGlyph(projectId)) {
+        if (VisibleText.hasVisibleGlyph(projectId)) {
             out.add(projectId);
         }
     }

@@ -544,7 +544,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         List<@Nullable String> ids = decodeList(encoded);
         List<String> out = new ArrayList<>(ids.size());
         for (String id : ids) {
-            if (id == null || !VisibleText.hasVisibleGlyph(id)) {
+            if (!VisibleText.hasVisibleGlyph(id)) {
                 throw new IllegalStateException("Malformed encoded target_milestones: blank item");
             }
             out.add(id);

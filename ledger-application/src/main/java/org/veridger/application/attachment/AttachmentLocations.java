@@ -102,7 +102,7 @@ public class AttachmentLocations {
      */
     @Transactional
     public Change select(@Nullable String input, @Nullable String shown, OwnerIdentity owner) {
-        if (input == null || !VisibleText.hasVisibleGlyph(input) || input.length() > 1000) {
+        if (!VisibleText.hasVisibleGlyph(input) || input.length() > 1000) {
             return Change.NOT_ALLOWED;
         }
         Path path;

@@ -39,10 +39,10 @@ public class AttachmentRekey {
 
     public Result rekey(OwnerIdentity actor, @Nullable String fromKeyId) {
         String activeKeyId = properties.activeKeyId();
-        if (activeKeyId == null || !VisibleText.hasVisibleGlyph(activeKeyId)) {
+        if (!VisibleText.hasVisibleGlyph(activeKeyId)) {
             throw new IllegalStateException("ledger.attachments.active-key-id is not set");
         }
-        if (fromKeyId == null || !VisibleText.hasVisibleGlyph(fromKeyId)) {
+        if (!VisibleText.hasVisibleGlyph(fromKeyId)) {
             throw ValidationException.invalid("from", ValidationReason.REQUIRED);
         }
         if (Objects.equals(fromKeyId, activeKeyId)) {

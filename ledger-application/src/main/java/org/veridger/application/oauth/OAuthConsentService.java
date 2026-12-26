@@ -351,8 +351,11 @@ public class OAuthConsentService {
     @Transactional(readOnly = true)
     public CompletedRedirect deny(@Nullable AuthorizeQuery query) {
         List<String> allowedDcrHosts = requireOAuthActive();
-        String redirectUri = query == null ? null : query.redirectUri();
-        requireLiveRegisteredClient(query == null ? null : query.clientId(), redirectUri, allowedDcrHosts);
+        if (query == null) {
+            throw ValidationException.invalid("client_id", ValidationReason.REQUIRED);
+        }
+        String redirectUri = query.redirectUri();
+        requireLiveRegisteredClient(query.clientId(), redirectUri, allowedDcrHosts);
         String state = checkedState(query.state());
         // requireLiveRegisteredClient matched the requested URI against a registered one (a loopback IP literal may
         // differ in its port only), so the answer goes to the URI of the request as RFC 6749 section 4.1.2.1 requires
@@ -457,13 +460,14 @@ public class OAuthConsentService {
         String expectedResource = OAuthUriPolicy.canonicalHttpUri(query.expectedResourceUri())
                 .orElseThrow(() -> ValidationException.invalid("resource", ValidationReason.REQUIRED));
         String resolvedResource = expectedResource;
-        if (!VisibleText.token(query.resource()).isEmpty()) {
-            String requestedResource = OAuthUriPolicy.canonicalHttpUri(query.resource())
+        String asked = query.resource();
+        if (asked != null && !VisibleText.token(asked).isEmpty()) {
+            String requestedResource = OAuthUriPolicy.canonicalHttpUri(asked)
                     .orElseThrow(() -> ValidationException.invalid("resource", ValidationReason.UNKNOWN_VALUE,
-                            List.of(expectedResource), query.resource()));
+                            List.of(expectedResource), asked));
             if (!Objects.equals(expectedResource, requestedResource)) {
                 throw ValidationException.invalid("resource", ValidationReason.UNKNOWN_VALUE,
-                        List.of(expectedResource), query.resource());
+                        List.of(expectedResource), asked);
             }
             resolvedResource = requestedResource;
         }
@@ -504,7 +508,7 @@ public class OAuthConsentService {
     }
 
     private static @Nullable String checkedState(@Nullable String state) {
-        if (state == null || !VisibleText.hasVisibleGlyph(state)) {
+        if (!VisibleText.hasVisibleGlyph(state)) {
             return null;
         }
         if (state.length() > MAX_STATE_LENGTH) {

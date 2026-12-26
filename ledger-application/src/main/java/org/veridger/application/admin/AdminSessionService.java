@@ -278,7 +278,7 @@ public class AdminSessionService {
      * an unknown family on the next request anyway.
      */
     public boolean hasEnded(@Nullable String familyId) {
-        if (familyId == null || !VisibleText.hasVisibleGlyph(familyId)) {
+        if (!VisibleText.hasVisibleGlyph(familyId)) {
             return false;
         }
         Instant now = clock.instant();
@@ -289,7 +289,7 @@ public class AdminSessionService {
     }
 
     public VerifyResult verifyAndTouch(@Nullable String familyId, @Nullable String clientFamily) {
-        if (familyId == null || !VisibleText.hasVisibleGlyph(familyId)) {
+        if (!VisibleText.hasVisibleGlyph(familyId)) {
             return new VerifyResult(VerifyStatus.EXPIRED_OR_REVOKED, null);
         }
         Optional<FamilyRow> found = repository.findFamily(familyId);
@@ -379,7 +379,7 @@ public class AdminSessionService {
 
     public void revokeOnLogout(@Nullable String familyId, @Nullable String rawToken) {
         Instant now = clock.instant();
-        if (familyId != null && VisibleText.hasVisibleGlyph(familyId)) {
+        if (VisibleText.hasVisibleGlyph(familyId)) {
             repository.revokeFamily(familyId, now, "self", AdminSessionRevocationReason.LOGOUT);
             return;
         }

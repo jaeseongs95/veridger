@@ -75,6 +75,7 @@ import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
+import org.veridger.domain.value.WholeNumber;
 
 /**
  * Application screen service for the OAuth 2.1 browser authorization flow ({@code /oauth/authorize},
@@ -555,7 +556,7 @@ public class OAuthScreens {
             throw ValidationException.invalid("policyId", ValidationReason.REQUIRED);
         }
         OidcTrustState next = parseTrustState(stateText);
-        long version = parseVersion(versionText);
+        long version = WholeNumber.required("version", versionText);
         // refuses an id that names no policy
         oidcTrustService.setState(id, next, version, actor, stepUp::requireAndConsume);
     }
@@ -771,17 +772,13 @@ public class OAuthScreens {
     }
 
     private static @Nullable Boolean parseOptionalBoolean(@Nullable String raw) {
-        String lower = VisibleText.token(raw).toLowerCase(Locale.ROOT);
-        if (lower.isEmpty()) {
-            return null;
-        }
-        if ("true".equals(lower) || "1".equals(lower) || "on".equals(lower)) {
-            return Boolean.TRUE;
-        }
-        if ("false".equals(lower) || "0".equals(lower) || "off".equals(lower)) {
-            return Boolean.FALSE;
-        }
-        throw ValidationException.invalid("dcrEnabled", ValidationReason.UNKNOWN_VALUE, List.of("true", "false"), raw);
+        String given = VisibleText.token(raw);
+        return switch (given.toLowerCase(Locale.ROOT)) {
+            case "" -> null;
+            case "true", "1", "on" -> Boolean.TRUE;
+            case "false", "0", "off" -> Boolean.FALSE;
+            default -> throw ValidationException.invalid("dcrEnabled", ValidationReason.UNKNOWN_VALUE, List.of("true", "false"), given);
+        };
     }
 
     private static @Nullable Integer parseDcrMaxClients(@Nullable String raw) {
@@ -793,18 +790,6 @@ public class OAuthScreens {
             return Integer.parseInt(max);
         } catch (NumberFormatException bad) {
             throw ValidationException.invalid("dcrMaxClients", ValidationReason.NOT_AN_INTEGER, bad);
-        }
-    }
-
-    private static long parseVersion(@Nullable String raw) {
-        String version = VisibleText.token(raw);
-        if (version.isEmpty()) {
-            throw ValidationException.invalid("version", ValidationReason.REQUIRED);
-        }
-        try {
-            return Long.parseLong(version);
-        } catch (NumberFormatException bad) {
-            throw ValidationException.invalid("version", ValidationReason.NOT_AN_INTEGER, bad);
         }
     }
 

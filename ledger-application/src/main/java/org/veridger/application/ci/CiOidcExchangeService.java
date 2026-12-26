@@ -84,7 +84,7 @@ public class CiOidcExchangeService {
         }
         ParsedJwt parsed = parsedOpt.orElseThrow();
         String issuer = parsed.issuer();
-        if (issuer == null || !VisibleText.hasVisibleGlyph(issuer)) {
+        if (!VisibleText.hasVisibleGlyph(issuer)) {
             throw rejected();
         }
         List<OidcTrustPolicy> candidates = steps.activePolicies(normalizedProject, issuer);

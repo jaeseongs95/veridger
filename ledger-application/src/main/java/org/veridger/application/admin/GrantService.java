@@ -43,7 +43,6 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
-import org.veridger.domain.value.VisibleText;
 import org.veridger.domain.value.UtcInstant;
 import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;

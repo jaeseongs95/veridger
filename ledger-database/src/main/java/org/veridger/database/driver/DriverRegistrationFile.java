@@ -20,6 +20,7 @@ import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
@@ -57,12 +58,12 @@ public final class DriverRegistrationFile {
     }
 
     /** The file as the configuration reads it: {@code ledger.jdbc.driver.<key>}. */
-    record Document(@Nullable Ledger ledger) {
+    record Document(Ledger ledger) {
 
-        record Ledger(@Nullable Jdbc jdbc) {
+        record Ledger(Jdbc jdbc) {
         }
 
-        record Jdbc(@Nullable Driver driver) {
+        record Jdbc(Driver driver) {
         }
 
         record Driver(@Nullable String jar, @Nullable String className, @Nullable String sha256, @Nullable Instant registeredAt) {
@@ -129,15 +130,15 @@ public final class DriverRegistrationFile {
         if (!Files.isRegularFile(file)) {
             return Optional.empty();
         }
-        Document document;
+        Optional<Document.Driver> driver;
         try {
-            document = YAML.readValue(file, Document.class);
+            JsonNode values = YAML.readTree(file).at("/ledger/jdbc/driver");
+            driver = values.isObject() ? Optional.of(YAML.treeToValue(values, Document.Driver.class)) : Optional.empty();
         } catch (JacksonException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
                     List.of("the registration file " + file + " cannot be read"), e);
         }
-        return Optional.of(Optional.ofNullable(document).map(Document::ledger).map(Document.Ledger::jdbc)
-                .map(Document.Jdbc::driver).flatMap(DriverRegistrationFile::entry)
+        return Optional.of(driver.flatMap(DriverRegistrationFile::entry)
                 .orElseThrow(() -> new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of("the registration file "
                         + file + " does not name the jar, the class-name, the sha256 and the registered-at of a driver"))));
     }

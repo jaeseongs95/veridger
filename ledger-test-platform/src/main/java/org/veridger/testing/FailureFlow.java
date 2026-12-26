@@ -145,8 +145,8 @@ final class FailureFlow {
         };
     }
 
-    /** What runs after one of the statements of a block, which end the scope of the names that they declare. */
-    private Rest after(Tree part, List<? extends StatementTree> statements, Exits out) {
+    /** What runs after {@code part} of a block, or the whole block when it is null; the end of a block ends the scope of its names. */
+    private Rest after(@Nullable Tree part, List<? extends StatementTree> statements, Exits out) {
         List<String> declared = statements.stream().filter(VariableTree.class::isInstance)
                 .map(variable -> ((VariableTree) variable).getName().toString()).toList();
         Rest rest = holders -> out.next().keeps(without(holders, declared.toArray(String[]::new)));
@@ -221,7 +221,6 @@ final class FailureFlow {
             return false;
         }
         return switch (statement) {
-            case null -> out.next().keeps(holders);
             case ThrowTree thrown -> holds(thrown.getExpression(), holders) && out.thrown().keeps(holders);
             case ReturnTree _ -> out.jump(RETURN, holders);
             case YieldTree _ -> false;
@@ -239,7 +238,7 @@ final class FailureFlow {
             case EnhancedForLoopTree loop -> inside(loop, loop.getStatement(), out).next().keeps(holders);
             case SwitchTree choice -> runSwitch(choice, holders, out);
             case TryTree guarded -> runTry(guarded, holders, out);
-            default -> out.next().keeps(holders);
+            case null, default -> out.next().keeps(holders);
         };
     }
 

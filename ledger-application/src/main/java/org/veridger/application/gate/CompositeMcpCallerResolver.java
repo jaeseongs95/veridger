@@ -38,7 +38,7 @@ public class CompositeMcpCallerResolver implements McpCallerResolver {
             rejectAttestationInOAuthSession(presented);
             return new Proof.Proven(oauthCaller.orElseThrow());
         }
-        if (presented != null && VisibleText.hasVisibleGlyph(presented)) {
+        if (VisibleText.hasVisibleGlyph(presented)) {
             return attestationVerifier.prove(presented, call, operationKey);
         }
         throw new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
@@ -51,7 +51,7 @@ public class CompositeMcpCallerResolver implements McpCallerResolver {
             rejectAttestationInOAuthSession(presented);
             return oauthCaller.orElseThrow();
         }
-        if (presented != null && VisibleText.hasVisibleGlyph(presented)) {
+        if (VisibleText.hasVisibleGlyph(presented)) {
             return attestationVerifier.verifyForWrite(presented, call, operationKey);
         }
         throw new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());

@@ -296,10 +296,13 @@ public class VerificationQueryRepository {
         appendWhere(statement, waiverConditions(filter));
         String sql = statement.toString();
         if (spansAllowed(filter)) {
-            return InLists.sum(allowedChunks(filter),
-                    chunk -> bindWaivers(jdbc.sql(sql), filter, chunk).query(Long.class).single());
+            return InLists.sum(allowedChunks(filter), chunk -> countWaivers(sql, filter, chunk));
         }
-        return bindWaivers(jdbc.sql(sql), filter, null).query(Long.class).single();
+        return countWaivers(sql, filter, null);
+    }
+
+    private long countWaivers(String sql, Filter filter, @Nullable List<String> allowedChunk) {
+        return bindWaivers(jdbc.sql(sql), filter, allowedChunk).query(Long.class).single();
     }
 
     /** The conditions of the records that the list shows and the counts count, whatever {@code show} the filter has. */

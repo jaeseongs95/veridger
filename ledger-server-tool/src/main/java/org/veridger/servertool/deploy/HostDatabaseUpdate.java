@@ -195,7 +195,7 @@ public final class HostDatabaseUpdate {
      */
     private static String copyDriver(Path driver, Path target) throws IOException {
         Path given = driver.toAbsolutePath();
-        var digest = new AtomicReference<String>();
+        var digest = new AtomicReference<@Nullable String>();
         try (PinnedDirectory folder = PinnedDirectory.open(given.getParent())) {
             replacePrivateFile(target, out -> {
                 var copy = new DigestedCopy(out);
@@ -203,7 +203,7 @@ public final class HostDatabaseUpdate {
                 digest.set(copy.digest());
             });
         }
-        return digest.get();
+        return Objects.requireNonNull(digest.get());
     }
 
     private static void replacePrivateFile(Path target, PinnedDirectory.Content content) throws IOException {

@@ -155,7 +155,7 @@ class WorkParticipants {
                     case TASK -> json.read(entry.beforeData(), Snapshot.TaskRow.class).ownerActorId();
                     default -> null;
                 };
-                if (beforeOwner != null && VisibleText.hasVisibleGlyph(beforeOwner)) {
+                if (VisibleText.hasVisibleGlyph(beforeOwner)) {
                     owners.add(ActorId.ofStored(beforeOwner).sessionKey());
                 }
             }

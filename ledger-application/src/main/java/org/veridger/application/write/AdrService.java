@@ -54,7 +54,7 @@ public class AdrService {
         if (VisibleText.isBlank("to", to)) {
             throw ValidationException.invalid("to", ValidationReason.REQUIRED);
         }
-        if (VisibleText.token(reason).isEmpty()) {
+        if (reason == null || VisibleText.token(reason).isEmpty()) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
         // a move to PROPOSED is refused by the rules of the status, one to SUPERSEDED for want of the superseding record

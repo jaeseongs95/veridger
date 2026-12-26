@@ -123,7 +123,7 @@ public class HttpOidcKeySource implements OidcKeySource {
 
     @Override
     public List<VerificationKey> resolveKeys(@Nullable String issuer, @Nullable String kid, boolean allowPrivateJwks) {
-        if (issuer == null || !VisibleText.hasVisibleGlyph(issuer) || !trusts.hasActivePolicyForIssuer(issuer)) {
+        if (!VisibleText.hasVisibleGlyph(issuer) || !trusts.hasActivePolicyForIssuer(issuer)) {
             throw rejected();
         }
         CacheKey cacheKey = new CacheKey(issuer, allowPrivateJwks);

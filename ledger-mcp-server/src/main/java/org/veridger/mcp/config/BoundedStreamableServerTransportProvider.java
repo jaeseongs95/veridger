@@ -803,17 +803,17 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     record JsonRpcErrorDetail(int code, String message) {
     }
 
-    /** Whether the {@code Accept} header lists the type, whatever parameters it carries there; {@code q=0} excludes it. */
-    private static boolean accepts(ServerRequest request, MediaType type) {
+    /** Whether the {@code Accept} header does not list the type, whatever parameters it carries there, or excludes it by {@code q=0}. */
+    private static boolean refuses(ServerRequest request, MediaType type) {
         return request.headers().accept().stream()
-                .anyMatch(listed -> listed.equalsTypeAndSubtype(type) && listed.getQualityValue() > 0);
+                .noneMatch(listed -> listed.equalsTypeAndSubtype(type) && listed.getQualityValue() > 0);
     }
 
     private ServerResponse handleGet(ServerRequest request) {
         if (closing) {
             return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
         }
-        if (!accepts(request, MediaType.TEXT_EVENT_STREAM)) {
+        if (refuses(request, MediaType.TEXT_EVENT_STREAM)) {
             return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Invalid Accept header. Expected TEXT_EVENT_STREAM");
         }
         String sessionId = request.headers().firstHeader(HttpHeaders.MCP_SESSION_ID);
@@ -878,7 +878,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         if (closing) {
             return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
         }
-        if (!accepts(request, MediaType.TEXT_EVENT_STREAM) || !accepts(request, MediaType.APPLICATION_JSON)) {
+        if (refuses(request, MediaType.TEXT_EVENT_STREAM) || refuses(request, MediaType.APPLICATION_JSON)) {
             return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Invalid Accept header. Expected both application/json and text/event-stream");
         }
         McpSchema.JSONRPCMessage message;

@@ -278,7 +278,7 @@ public class OidcTrustService {
             }
             String claim = VisibleText.token(rule.claim());
             String expected = VisibleText.token(rule.expected());
-            if (!isClaimText(claim, MAX_CLAIM_NAME_LENGTH) || !isClaimText(expected, MAX_CLAIM_VALUE_LENGTH)
+            if (isNoClaimText(claim, MAX_CLAIM_NAME_LENGTH) || isNoClaimText(expected, MAX_CLAIM_VALUE_LENGTH)
                     || RESERVED_CLAIMS.contains(claim)) {
                 throw ValidationException.invalid(path, ValidationReason.CI_OIDC_CLAIM_RULE_INVALID);
             }
@@ -295,14 +295,14 @@ public class OidcTrustService {
         if (name.isEmpty()) {
             return null;
         }
-        if (!isClaimText(name, MAX_CLAIM_NAME_LENGTH) || RESERVED_CLAIMS.contains(name)) {
+        if (isNoClaimText(name, MAX_CLAIM_NAME_LENGTH) || RESERVED_CLAIMS.contains(name)) {
             throw ValidationException.invalid(field, ValidationReason.CI_OIDC_CLAIM_RULE_INVALID);
         }
         return name;
     }
 
-    private static boolean isClaimText(String text, int maxLength) {
-        return !text.isEmpty() && text.length() <= maxLength && VisibleText.firstDisallowed(text, false) < 0;
+    private static boolean isNoClaimText(String text, int maxLength) {
+        return text.isEmpty() || text.length() > maxLength || VisibleText.firstDisallowed(text, false) >= 0;
     }
 
     /** A value that is compared with a claim of a token: checked as a text field is, and kept in the Unicode form it was given in. */

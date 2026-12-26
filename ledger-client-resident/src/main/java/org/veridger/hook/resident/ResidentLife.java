@@ -27,7 +27,7 @@ import org.veridger.hookclient.StateFolder;
  * to end and closes the application itself: a client sends the secret only while the file names the port ({@code ResidentClient}), so
  * the file must not outlive the web server, whose port another program can take.
  *
- * The program is a server: it runs until a client asks it to end ({@code /stop}: the {@code stop} word, or the replacement by a
+ * <p>The program is a server: it runs until a client asks it to end ({@code /stop}: the {@code stop} word, or the replacement by a
  * client of another build) or until its process ends (it is killed, the PC shuts down). Nothing ends it because it is not called.
  */
 @Component

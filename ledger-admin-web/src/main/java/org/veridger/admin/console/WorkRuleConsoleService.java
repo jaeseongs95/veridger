@@ -213,7 +213,7 @@ public class WorkRuleConsoleService {
         return with(base, added);
     }
 
-    private static PageModel with(PageModel base, Map<String, ? extends @Nullable Object> added) {
+    private static PageModel with(PageModel base, Map<String, @Nullable Object> added) {
         Map<String, @Nullable Object> merged = new LinkedHashMap<>(base.attributes());
         merged.putAll(added);
         return new PageModel(merged, base.sessions());

@@ -209,7 +209,11 @@ public class LedgerSessionRepository {
     private JdbcClient.StatementSpec listed(String selected, SessionFilter filter, Instant now) {
         StringBuilder statement = new StringBuilder("SELECT ").append(selected).append(' ').append(LISTED);
         appendNarrowing(statement, filter);
-        return bindNarrowing(jdbc.sql(statement.toString()).param("now", UtcTime.toDb(now)), filter, now);
+        return narrowed(statement.toString(), filter, now);
+    }
+
+    private JdbcClient.StatementSpec narrowed(String sql, SessionFilter filter, Instant now) {
+        return bindNarrowing(jdbc.sql(sql).param("now", UtcTime.toDb(now)), filter, now);
     }
 
     /** The number of listed sessions of each host (the text before the colon of the author), by host name. */

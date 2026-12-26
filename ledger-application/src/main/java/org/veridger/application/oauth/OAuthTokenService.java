@@ -220,7 +220,7 @@ public class OAuthTokenService {
 
     private Optional<AuthenticatedOAuthCaller> authenticateAccessToken(@Nullable String rawJwt, String expectedIssuer,
             String expectedResourceUri, Duration retiredKeyLifetime) {
-        if (rawJwt == null || !VisibleText.hasVisibleGlyph(rawJwt)) {
+        if (!VisibleText.hasVisibleGlyph(rawJwt)) {
             return Optional.empty();
         }
         Optional<String> canonicalAudience = OAuthUriPolicy.canonicalHttpUri(expectedResourceUri);
@@ -259,7 +259,7 @@ public class OAuthTokenService {
      */
     @Transactional(readOnly = true)
     public boolean isFamilyLive(@Nullable String familyId, Duration accessTokenTtl) {
-        if (familyId == null || !VisibleText.hasVisibleGlyph(familyId)) {
+        if (!VisibleText.hasVisibleGlyph(familyId)) {
             return false;
         }
         Optional<OAuthTokenFamily> family = tokens.findFamily(familyId);
@@ -577,7 +577,7 @@ public class OAuthTokenService {
         if (canonicalServer.isEmpty() || !Objects.equals(canonicalServer.orElseThrow(), boundResource)) {
             return Optional.empty();
         }
-        if (requestedResource == null || !VisibleText.hasVisibleGlyph(requestedResource)) {
+        if (!VisibleText.hasVisibleGlyph(requestedResource)) {
             return Optional.of(boundResource);
         }
         Optional<String> canonicalRequested = OAuthUriPolicy.canonicalHttpUri(requestedResource);

@@ -50,11 +50,11 @@ final class AttentionSql {
     }
 
     /**
-     * Whether a flag attribute is on in effect for the project that the rows of {@code table} name: the value of the project, else
-     * the default of the definition, as {@code ProjectAttributes.flag} reads it. Each of the two is one row of a primary key.
+     * Whether a flag attribute is on in effect for the project that the rows {@code tm} of the test scope name: the value of the
+     * project, else the default of the definition, as {@code ProjectAttributes.flag} reads it. Each of the two is one row of a primary key.
      */
-    private static String flagOn(String attribute, String table) {
-        return "EXISTS (SELECT 1 FROM project_attr_def pd LEFT JOIN project_attr pa ON pa.project_id = " + table + ".project_id "
+    private static String flagOn(String attribute) {
+        return "EXISTS (SELECT 1 FROM project_attr_def pd LEFT JOIN project_attr pa ON pa.project_id = tm.project_id "
                 + "AND pa.attr_name = pd.attr_name WHERE pd.attr_name = " + StateParameters.flag(attribute)
                 + " AND COALESCE(pa.val_text, pd.default_val) = " + StateParameters.ON + ")";
     }
@@ -70,7 +70,7 @@ final class AttentionSql {
     private static String failedAfterCompletion(String entity, String table, String completedState) {
         String completedAt = "(SELECT MAX(tc.occurred_at) FROM history tc WHERE tc.entity = " + entity
                 + " AND tc.entity_id = " + table + ".id AND tc.to_state = " + completedState + ")";
-        String ciGateOn = flagOn(ProjectAttrDef.TEST_CI_GATE, "tm");
+        String ciGateOn = flagOn(ProjectAttrDef.TEST_CI_GATE);
         return "EXISTS (SELECT 1 FROM test_scope_member tm "
                 + "JOIN test_case_milestone tcm ON tcm.project_id = tm.project_id "
                 + "AND tcm.milestone_id = tm.milestone_id AND tcm.case_id = tm.case_id AND tcm.disabled_flag = 0 "
@@ -79,7 +79,7 @@ final class AttentionSql {
                 + "JOIN test_case_state ts ON ts.project_id = tm.project_id AND ts.milestone_id = tm.milestone_id "
                 + "AND ts.case_id = tm.case_id "
                 + "WHERE tm.owner_entity = " + entity + " AND tm.owner_id = " + table + ".id "
-                + "AND " + flagOn(ProjectAttrDef.TEST_CASES, "tm") + " AND ((" + ciGateOn + " AND ts.publish_seq > tcm.linked_seq "
+                + "AND " + flagOn(ProjectAttrDef.TEST_CASES) + " AND ((" + ciGateOn + " AND ts.publish_seq > tcm.linked_seq "
                 + "AND ts.outcome IN (" + FAILED + ") AND ts.result_at > " + completedAt + ") "
                 + "OR (NOT " + ciGateOn + " AND ts.non_ci_publish_seq > tcm.linked_seq "
                 + "AND ts.non_ci_outcome IN (" + FAILED + ") AND ts.non_ci_result_at > " + completedAt + ")))";
