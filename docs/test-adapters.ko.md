@@ -432,7 +432,9 @@ PYTHONPATH=adapters/pytest pytest -p veridger_pytest \
   pkg/test_cart.py
 ```
 
-pytest-xdist를 쓰면 `-n`이 있든 없든 결과가 같고, 작업 프로세스를 멎게 한 시험은 `ERROR`로 기록합니다(pytest-xdist 3.9.0으로 확인).
+pytest-xdist를 쓰면 `-n`이 있든 없든 매니페스트와 결과가 같습니다. `--dist=each`에서는 작업 프로세스마다 실행한 것을 각각 한 번의 시도로 셉니다. 작업 프로세스를 멎게 한 시험은 다른 작업 프로세스에서 다시 통과해도 `ERROR`로 기록합니다. 작업 프로세스를 쓰는 실행이 모든 시험을 돌리기 전에 멈추면(`-x`를 썼거나 작업 프로세스가 너무 많이 멎은 때) 매니페스트에는 작업 프로세스가 보고한 시험만 들어갑니다. 이때는 매니페스트를 `--collect-only`로 씁니다.
+
+pytest-rerunfailures가 다시 실행한 시험(`--reruns`)은 마지막 시도가 통과하면 flaky `PASS`입니다. 어댑터의 시험은 두 플러그인을 실제로 실행합니다(pytest-xdist 3.9.0, pytest-rerunfailures 16.7).
 
 `--collect-only`를 추가하면 시험을 실행하지 않고 매니페스트만 씁니다.
 

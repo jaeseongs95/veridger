@@ -9,10 +9,10 @@ import io
 import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
-import tomllib
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -35,7 +35,7 @@ from veridger_sdk import veridger_case, veridger_kind
 pytestmark = veridger_kind("UNIT")
 
 # the version of the package (pyproject.toml), which the release raises: the adapter and its SDK name the same one
-PACKAGE_VERSION = tomllib.loads((ADAPTER_DIR / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+[PACKAGE_VERSION] = re.findall(r'(?m)^version = "(.+)"$', (ADAPTER_DIR / "pyproject.toml").read_text(encoding="utf-8"))
 
 # the contract vectors that the Java and JavaScript producers and the server share
 VECTORS = json.loads((ADAPTER_DIR.parent / "contract" / "manifest-vectors.json").read_text(encoding="utf-8"))
@@ -71,8 +71,9 @@ def _run_pytest(root: Path, *args: str, env: dict[str, str] | None = None) -> su
     path = [str(root), *variables.get("PYTHONPATH", "").split(os.pathsep), *sys.path]
     out, err = io.StringIO(), io.StringIO()
     importlib.invalidate_caches()
-    with (contextlib.chdir(root), mock.patch.dict(os.environ, variables, clear=True), mock.patch.dict(sys.modules),
+    with (pytest.MonkeyPatch.context() as folder, mock.patch.dict(os.environ, variables, clear=True), mock.patch.dict(sys.modules),
           mock.patch.object(sys, "path", path), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
+        folder.chdir(root)
         code = pytest.main(["-p", "veridger_pytest", "-p", "no:cacheprovider", f"--rootdir={root}", "--import-mode=importlib", *args])
     return subprocess.CompletedProcess(args, int(code), out.getvalue(), err.getvalue())
 
@@ -113,6 +114,14 @@ class Outcome:
     def kept(self) -> dict[str, dict[str, Any]]:
         assert self.tests is not None, self.stdout + self.stderr
         return self.tests
+
+
+def _require_tools(*modules: str) -> None:
+    """Fails the test when a tool that it runs is not there: a skipped test would look like a checked one."""
+    missing = [module for module in modules if importlib.util.find_spec(module) is None]
+    if missing:
+        pytest.fail(f"{sys.executable} has no {', '.join(missing)}; install the tools of these tests with "
+                    "python -m pip install --require-hashes -r .github/scripts/pytest-requirements.txt")
 
 
 def _keyed(rows: list[dict[str, Any]], key: str) -> dict[str, dict[str, Any]]:
@@ -1034,13 +1043,15 @@ def test_a_failure_around_the_call_makes_the_test_an_error_whatever_the_call_did
         "test_only_a_rerun": [("setup", "rerun", setup)],
         "test_without_a_call": [("setup", "passed", None), ("teardown", "passed", None)],
         "test_only_a_setup": [("setup", "passed", None)],
+        "test_skipped_at_the_end": [("setup", "passed", None), ("teardown", "skipped", "nothing to clean")],
     })
     assert {name: (r["outcome"], r["message"]) for name, r in results.items()} == {
         "test_passed": ("ERROR", "RuntimeError: teardown"), "test_failed": ("ERROR", "RuntimeError: teardown"),
         "test_setup": ("ERROR", "OSError: setup [id]"), "test_skipped": ("ERROR", "RuntimeError: teardown"),
         "test_only_a_rerun": ("ERROR", "OSError: setup [id]"),
         "test_without_a_call": ("ERROR", "pytest did not report the call of the test"),
-        "test_only_a_setup": ("ERROR", "pytest did not report the call of the test")}
+        "test_only_a_setup": ("ERROR", "pytest did not report the call of the test"),
+        "test_skipped_at_the_end": ("ERROR", "pytest did not report the call of the test")}
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6976")
@@ -1109,6 +1120,17 @@ def test_an_output_that_cannot_be_written_after_the_tests_ends_the_run_with_a_fa
     assert failed.exitstatus == 1, "the status of failed tests stays"
 
 
+class Noted(OSError):
+    """An error that keeps its notes, as every exception does since Python 3.11."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.notes: list[str] = []
+
+    def add_note(self, note: str) -> None:
+        self.notes.append(note)
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6979")
 def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1129,7 +1151,7 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
     def fail_replace(src: Path, dst: Path) -> None:
         # the temporary file is written beside the target, so replacing it is a rename within one directory
         assert (Path(dst).name, Path(src).parent) == ("failed.ndjson", Path(dst).parent)
-        raise OSError("primary replace failure")
+        raise Noted("primary replace failure")
 
     def fail_unlink(self: Path, missing_ok: bool = False) -> None:
         # the cleanup must tolerate a temporary file that is already gone
@@ -1140,10 +1162,11 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
     monkeypatch.setattr(vp.os, "replace", fail_replace)
     monkeypatch.setattr(Path, "unlink", fail_unlink)
     failed_target = tmp_path / "failed.ndjson"
-    with pytest.raises(OSError, match="primary replace failure") as primary:
+    with pytest.raises(Noted, match="primary replace failure") as primary:
         vp.write_ndjson_atomically(str(failed_target), [vp.format_header_line()])
     assert len(unlink_calls) == 1
-    assert any("cleanup unlink ebusy" in note for note in getattr(primary.value, "__notes__", []))
+    [note] = primary.value.notes
+    assert "cleanup unlink ebusy" in note
     # Clean up the leftover temp file after monkeypatch restored by fixture
     monkeypatch.setattr(Path, "unlink", real_unlink)
     for leftover in unlink_calls:
@@ -1263,12 +1286,10 @@ def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6983")
 def test_the_package_that_pip_installs_loads_the_plugin_once_whether_or_not_it_is_named(tmp_path: Path) -> None:
-    """The wheel of the package in a virtual environment of its own: pytest loads the plugin by its entry point, naming it
-    with -p does not register it a second time, and the package holds every module that a run needs."""
-    for tool in ("pip", "setuptools"):
-        if importlib.util.find_spec(tool) is None:
-            pytest.fail(f"{sys.executable} has no {tool}, which builds the package; install the tools of these tests with "
-                        "python -m pip install --require-hashes -r .github/scripts/pytest-requirements.txt")
+    """The wheel of the package in a virtual environment of its own, and then the editable package that the guide names: pytest
+    loads the plugin by its entry point, naming it with -p does not register it a second time, and the package holds every module
+    that a run needs."""
+    _require_tools("pip", "setuptools")
     env = {key: value for key, value in os.environ.items() if not key.startswith(("PYTHON", "PYTEST_", "PIP_", "VERIDGER_"))}
 
     def python(executable: Path | str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -1287,30 +1308,178 @@ def test_the_package_that_pip_installs_loads_the_plugin_once_whether_or_not_it_i
     [wheel] = wheels.iterdir()
     assert made.returncode == 0, made.stdout + made.stderr
     installed_python = home / ("Scripts/python.exe" if (home / "Scripts").is_dir() else "bin/python")
-    installed = python(sys.executable, *pip, f"--python={installed_python}", "install", "--no-index", "--no-deps", str(wheel))
-    assert installed.returncode == 0, installed.stdout + installed.stderr
     asked = python(installed_python, "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")
     assert asked.returncode == 0, asked.stderr
-    # pytest itself comes from the environment of these tests, as nothing may be downloaded
-    (Path(asked.stdout.strip()) / "pytest_of_the_tests.pth").write_text(f"{Path(pytest.__file__).parents[1]}\n", encoding="utf-8")
+    # pytest and setuptools come from the environment of these tests, as nothing may be downloaded
+    (Path(asked.stdout.strip()) / "tools_of_the_tests.pth").write_text(f"{Path(pytest.__file__).parents[1]}\n", encoding="utf-8")
 
     project = tmp_path / "project"
-    _write(project, "test_installed.py", f"import sys\nfrom pathlib import Path\n\nimport veridger_pytest\n{UNIT_MODULE}"
+    _write(project, "test_installed.py", f"import os\nfrom pathlib import Path\n\nimport veridger_pytest\n{UNIT_MODULE}"
            f'@veridger_case("{_case(1)}")\ndef test_one():\n'
-           "    assert Path(veridger_pytest.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())\n")
+           "    assert Path(veridger_pytest.__file__).resolve().is_relative_to(Path(os.environ['INSTALLED_IN']).resolve())\n")
     # a module that is not collected needs the static discovery, so the package has to hold it
     _write(project, "test_skipped.py", f"import pytest\n{UNIT_MODULE}pytest.importorskip('no_such_module')\n\n\n"
            f'@veridger_case("{_case(2)}")\ndef test_two():\n    pass\n')
     ways = ((), ("-p", "veridger_pytest"))
-    outs = [[tmp_path / f"{kind}-{len(named)}.ndjson" for kind in ("manifest", "results")] for named in ways]
-    procs = _at_once(
-        partial(python, installed_python, "-m", "pytest", *named, "-p", "no:cacheprovider", f"--rootdir={project}",
-                f"--veridger-manifest={manifest_out}", f"--veridger-results={results_out}", str(project))
-        for named, (manifest_out, results_out) in zip(ways, outs, strict=True))
-    for named, (manifest_out, results_out), proc in zip(ways, outs, procs, strict=True):
-        assert proc.returncode == 0, (named, proc.stdout, proc.stderr)
-        assert sorted(row["name"] for row in _read_ndjson(manifest_out)[1:]) == ["test_installed.test_one", "test_skipped.test_two"], named
-        assert {row["case_id"]: row["outcome"] for row in _read_ndjson(results_out)[1:]} == {_case(1): "PASS", _case(2): "SKIP"}, named
+    for package, folder in ((("--no-deps", str(wheel)), home), (("--no-deps", "--no-build-isolation", "-e", str(source)), source)):
+        installed = python(sys.executable, *pip, f"--python={installed_python}", "install", "--no-index", *package)
+        assert installed.returncode == 0, installed.stdout + installed.stderr
+        env["INSTALLED_IN"] = str(folder)
+        outs = [[tmp_path / f"{kind}-{folder.name}-{len(named)}.ndjson" for kind in ("manifest", "results")] for named in ways]
+        procs = _at_once(
+            partial(python, installed_python, "-m", "pytest", *named, "-p", "no:cacheprovider", f"--rootdir={project}",
+                    f"--veridger-manifest={manifest_out}", f"--veridger-results={results_out}", str(project))
+            for named, (manifest_out, results_out) in zip(ways, outs, strict=True))
+        for named, (manifest_out, results_out), proc in zip(ways, outs, procs, strict=True):
+            assert proc.returncode == 0, (package, named, proc.stdout, proc.stderr)
+            assert sorted(row["name"] for row in _read_ndjson(manifest_out)[1:]) == [
+                "test_installed.test_one", "test_skipped.test_two"], (package, named)
+            assert {row["case_id"]: row["outcome"] for row in _read_ndjson(results_out)[1:]} == {
+                _case(1): "PASS", _case(2): "SKIP"}, (package, named)
+
+
+def _without_times(results: dict[str, dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
+    """The results without what differs from run to run: the times, and the order in which the parts ended."""
+    assert results is not None
+    rows: dict[str, dict[str, Any]] = json.loads(json.dumps(results))
+    for row in rows.values():
+        for timed in (row, *row.get("parts", ())):
+            timed.pop("duration_ms", None)
+        row.get("parts", []).sort(key=lambda part: part["name"])
+    return rows
+
+
+def test_a_run_on_workers_writes_what_a_run_without_them_writes(tmp_path: Path) -> None:
+    """Real workers of pytest-xdist, which send each report as JSON to the process that writes the files."""
+    _require_tools("xdist")
+    _write(tmp_path, "test_rows.py", f"""import pytest
+{UNIT_MODULE}@pytest.mark.parametrize("ip", ["fe80::1", "a]::b", "x@y"])
+@pytest.mark.xdist_group("net::1")
+@veridger_case("SHOP-TC-UNIT-0001")
+def test_rows(ip):
+    assert ip != "a]::b"
+
+
+@pytest.mark.skip(reason="later")
+@veridger_case("SHOP-TC-UNIT-0002")
+def test_off():
+    pass
+
+
+@veridger_case("SHOP-TC-UNIT-0003")
+def test_skips():
+    pytest.skip("missing env")
+
+
+@veridger_case("SHOP-TC-UNIT-0004")
+def test_says_one_line():
+    pytest.fail("no price", pytrace=False)
+
+
+@pytest.fixture
+def broken():
+    raise OSError("no disk")
+
+
+@veridger_case("SHOP-TC-UNIT-0005")
+def test_setup(broken):
+    pass
+""")
+    _write(tmp_path, "sub/conftest.py", "import no_such_module_anywhere\n")
+    _write(tmp_path, "sub/test_inner.py", f'{UNIT_MODULE}@veridger_case("SHOP-TC-UNIT-0006")\ndef test_inner():\n    pass\n')
+    alone = _run(tmp_path, "--continue-on-collection-errors")
+    expected = {_case(1): "FAIL", _case(3): "SKIP", _case(4): "FAIL", _case(5): "ERROR", _case(6): "ERROR"}
+    assert alone.outcomes == expected
+    assert alone.results is not None and alone.results[_case(4)]["message"] == "no price"
+    grouped = _run(tmp_path, "--continue-on-collection-errors", "-n2", "--dist=loadgroup")
+    assert (grouped.returncode, grouped.tests) == (alone.returncode, alone.tests), grouped.stdout + grouped.stderr
+    assert _without_times(grouped.results) == _without_times(alone.results)
+    # each worker runs every test: two runs of a test at the same time, neither of them a retry of the other
+    everywhere = _run(tmp_path, "--continue-on-collection-errors", "-n2", "--dist=each")
+    assert (everywhere.tests, everywhere.outcomes) == (alone.tests, expected), everywhere.stdout + everywhere.stderr
+    assert everywhere.results is not None
+    assert {case_id: row.get("attempts", 1) for case_id, row in everywhere.results.items()} == {
+        _case(1): 6, _case(3): 2, _case(4): 2, _case(5): 2, _case(6): 1}
+
+
+def test_a_test_that_ended_its_worker_is_an_error_also_when_another_worker_passes_it(tmp_path: Path) -> None:
+    _require_tools("xdist")
+    # xdist gives a test of a group to the next worker, and names the group in the report of the crash alone
+    _write(tmp_path, "test_ends.py", f"""import os
+from pathlib import Path
+
+import pytest
+{UNIT_MODULE}@pytest.mark.xdist_group("one")
+@veridger_case("SHOP-TC-UNIT-0001")
+def test_ends_the_process():
+    seen = Path(__file__).with_name("seen")
+    if not seen.exists():
+        seen.touch()
+        os._exit(3)
+
+
+@veridger_case("SHOP-TC-UNIT-0002")
+def test_after():
+    pass
+""")
+    run = _run(tmp_path, "-n1", "--dist=loadgroup")
+    assert (run.returncode, run.outcomes) == (1, {_case(1): "ERROR", _case(2): "PASS"}), run.stdout + run.stderr
+    assert run.results is not None
+    assert run.results[_case(1)]["message"].startswith("worker 'gw0' crashed while running 'test_ends.py::test_ends_the_process")
+    assert "attempts" not in run.results[_case(1)]
+
+
+def test_a_test_that_rerunfailures_runs_again_is_flaky_only_when_it_passes_in_the_end(tmp_path: Path) -> None:
+    _require_tools("xdist", "pytest_rerunfailures")
+    source = f"""from pathlib import Path
+
+import pytest
+{UNIT_MODULE}def fails_first(name):
+    seen = Path(__file__).with_name(name)
+    if not seen.exists():
+        seen.touch()
+        raise OSError(name)
+
+
+@pytest.fixture
+def at_start():
+    fails_first("start")
+
+
+@pytest.fixture
+def at_end():
+    yield
+    fails_first("end")
+
+
+@veridger_case("SHOP-TC-UNIT-0001")
+def test_call():
+    fails_first("call")
+
+
+@veridger_case("SHOP-TC-UNIT-0002")
+def test_start(at_start):
+    pass
+
+
+@veridger_case("SHOP-TC-UNIT-0003")
+def test_end(at_end):
+    pass
+
+
+@veridger_case("SHOP-TC-UNIT-0004")
+def test_never():
+    assert False, "always"
+"""
+    for folder, workers in (("alone", ()), ("workers", ("-n2",))):
+        root = tmp_path / folder
+        _write(root, "test_again.py", source)
+        run = _run(root, "--reruns=2", *workers)
+        assert run.results is not None, run.stdout + run.stderr
+        assert {case_id: (row["outcome"], row.get("flaky", False), row.get("attempts", 1), row.get("message"))
+                for case_id, row in run.results.items()} == {
+            _case(1): ("PASS", True, 2, "OSError: call"), _case(2): ("PASS", True, 2, "OSError: start"),
+            _case(3): ("PASS", True, 2, "OSError: end"), _case(4): ("FAIL", False, 3, "AssertionError: always")}, folder
 
 
 class NoNotes(OSError):
@@ -1435,6 +1604,10 @@ def test_a_path_is_checked_as_it_is_given(tmp_path: Path) -> None:
         proc = _run_pytest(tmp_path, *args, str(suite))
         assert proc.returncode == 4, proc.stdout + proc.stderr
         assert "veridger:" in proc.stderr and "INTERNALERROR" not in proc.stdout + proc.stderr
+    # so may the folder that the nodeids are relative to, also when the project root is another one
+    _write(real, "test_linked.py", "import no_such_module_anywhere\n")
+    proc = _run_pytest(linked, f"--veridger-project-root={tmp_path}", f"--veridger-results={tmp_path / 'r.ndjson'}")
+    assert proc.returncode == 4 and "symlink or reparse point" in proc.stderr, proc.stdout + proc.stderr
     assert not ran.exists()
 
 
@@ -1466,6 +1639,25 @@ def test_a_folder_swapped_for_a_link_after_the_check_never_gives_a_file_from_out
             vd.run([f"--out={out}", f"--root={project}", str(project / "first" / "test_t.py"), str(project / "sub" / "test_t.py")])
         monkeypatch.setattr(os, "open", real_open)
         assert swapped and not out.exists(), trigger
+
+
+def test_a_folder_swapped_for_a_link_while_the_output_is_written_gets_no_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, aside = tmp_path / "out", tmp_path / "aside"
+    real_opened = vp._opened
+
+    @contextlib.contextmanager
+    def opened_and_swapped(*args: Any, **text: Any) -> Any:
+        with real_opened(*args, **text) as handle:
+            yield handle
+        folder.rename(aside)
+        _link_or_junction(folder, aside)
+
+    monkeypatch.setattr(vp, "_opened", opened_and_swapped)
+    with pytest.raises(OSError, match="symlink or reparse point"):
+        vp.write_ndjson_atomically(str(folder / "r.ndjson"), [vp.format_header_line()])
+    assert list(aside.iterdir()) == []
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6989")
@@ -1624,10 +1816,17 @@ def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path)
         "TestCls[a]::test_foo]::test_m1": ("TestCls", "test_m1"),
         "TestCls[a]::test_foo[b]::test_m1": ("TestCls", "test_m1"),
         "TestCls[]]::TestIn[[]::test_m[x::y]": ("TestCls", "TestIn", "test_m"),
+        "TestCls[a]::TestIn[b]::TestIn::test_m": ("TestCls", "TestIn", "test_m"),
+        "test_x[": None, "test_x]": None, "TestCls[::test_m": None,
         "test_other": None, "test_x2": None, "xtest_x": None,
     }.items():
         assert [test.place for test in vp._tests_below(names, tests)] == ([] if place is None else [place]), names
         assert place is None or vp.is_run_of(names, place), names
+    # a search that tries every way to divide such a text into names and parameters never comes to an end
+    nested = ("TestIn",) * 20
+    many = "TestIn[" + "x]::TestIn[" * 500
+    assert not vp.is_run_of(f"{many}x", nested)
+    assert vp.is_run_of(f"{many}x]", nested)
     in_class = places[2:]
     assert [[test.place for test in vp._tests_below(names, tests)] for names in ("", "TestCls", "TestCls[a[0]]", "TestCls[1]::TestIn")
             ] == [places, in_class, in_class, in_class[-1:]]
@@ -1740,6 +1939,23 @@ def test_the_folder_of_the_nodeids_may_be_another_one_than_the_project_root(tmp_
     assert list(run.kept) == ["py.tests.test_b.test_b"]
 
 
+def test_a_nodeid_that_leads_out_of_the_root_folder_of_pytest_gives_no_test(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret = _write(tmp_path, "outside/test_secret.py", _numbered_functions(["test_secret"]))
+    project = tmp_path / "project"
+    _write(project, "sub/test_own.py", _numbered_functions(["test_own"]))
+    for file in ("../outside/test_secret.py", "sub/../../outside/test_secret.py", secret.as_posix()):
+        plugin = _plugin(project)
+        plugin.pytest_runtest_logreport(_report(f"{file}::test_secret", "???", "failed", "worker 'gw0' crashed"))
+        assert (plugin.tests, plugin.results) == ([], []), file
+        assert "outside the root folder of pytest" in capsys.readouterr().err, file
+        # a file that was not collected is a loss that keeps the files from being written
+        plugin.pytest_collectreport(SimpleNamespace(nodeid=file, failed=True, skipped=False, longreprtext="E   ImportError: x"))
+        assert (plugin.tests, _finish(plugin)) == ([], 4), file
+        assert not (project / "r.ndjson").exists(), file
+
+
 _DISABLED = {
     "unittest.skipUnless(False, 'r')": True, "unittest.skipUnless(condition=False, reason='r')": True,
     "unittest.skipUnless(0, 'r')": True, "unittest.skipUnless(True, 'r')": False, "unittest.skipUnless(not True, 'r')": True,
@@ -1814,7 +2030,7 @@ def test_static_discovery_reads_pytestmark_as_pytest_does_or_says_that_it_cannot
 
     def in_class(statements: str) -> str:
         body = "".join(f"    {line}\n" if line else "\n" for line in statements.split("\n"))
-        return f"{head}{test.replace('    def test_one', f'{body}\n    def test_one')}"
+        return head + test.replace("    def test_one", f"{body}\n    def test_one")
 
     shapes = {"module": module, "class": in_class}
     # which marks are left shows in the one that skips: each letter takes its turn to be that one

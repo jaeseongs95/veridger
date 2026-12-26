@@ -231,12 +231,31 @@ def split_nodeid(nodeid: str) -> tuple[str, str]:
     return file_part, names
 
 
+def without_group(nodeid: str) -> str:
+    """The nodeid of a Python test without the group of xdist (``--dist loadgroup``), which stands behind the names after an '@'.
+    Some reports of one run have it and others do not, such as the one of a worker that crashed."""
+    names_at = nodeid.find(".py::")
+    group_at = nodeid.find("@", max(names_at, nodeid.rfind("]")))
+    return nodeid if names_at < 0 or group_at < 0 else nodeid[:group_at]
+
+
 def is_run_of(names: str, place: Sequence[str]) -> bool:
     """Whether the names of a nodeid are those of ``place``, each with whatever parameters it has. A group of xdist may stand
-    behind them, after an '@'."""
-    parameters = r"(?:\[.*\])?"
-    declared = f"{parameters}::".join(re.escape(name) for name in place)
-    return re.fullmatch(rf"{declared}{parameters}(?:@.*)?", names, re.DOTALL) is not None
+    behind them, after an '@'. Parameters may hold any text, also one that reads as the next name, so every place where a name
+    can end is kept, and the text is searched once for each name: the time grows with its length, whatever it holds."""
+    first, *inner = place
+    # an '@' more at the end, so that one always follows the last name
+    text = f"{names}@"
+    ends = {len(first)} if text.startswith(first) else set()
+    for below in (*(f"::{name}" for name in inner), "@"):
+        # the parameters that open first can hold all that later ones could
+        opened = min((end for end in ends if text.startswith("[", end)), default=len(text))
+        ends = {end + len(below) for end in ends if text.startswith(below, end)}
+        closed = text.find(f"]{below}", opened + 1)
+        while closed >= 0:
+            ends.add(closed + 1 + len(below))
+            closed = text.find(f"]{below}", closed + 1)
+    return bool(ends)
 
 
 def _tests_below(names: str, tests: list[SourceTest]) -> list[SourceTest]:
@@ -483,7 +502,8 @@ def result_of_runs(runs: Sequence[Run]) -> JoinedResult:
 
 class ResultFold:
     """Folds the attempts of one run: the same test with the same values, which the runner tried again. A pass at the end after a
-    failure is a flaky PASS; a failure that no later pass follows makes the gravest attempt count."""
+    failure is a flaky PASS; a failure that no later pass follows makes the gravest attempt count, with the first message that an
+    attempt with this outcome has."""
 
     def __init__(self):
         self.attempts = 0
@@ -516,7 +536,7 @@ class ResultFold:
             if self.worst is None or _OUTCOME_RANK[outcome] > _OUTCOME_RANK[self.worst]:
                 self.worst = outcome
                 self.worst_message = msg
-            elif self.worst_message is None and msg is not None:
+            elif outcome == self.worst and self.worst_message is None:
                 self.worst_message = msg
         if duration_ms is not None and duration_ms >= 0:
             self.duration_ms = min(_MAX_DURATION_MS, (self.duration_ms or 0) + int(duration_ms))
@@ -743,6 +763,13 @@ def reject_links_along_ancestors(directory: Path) -> None:
             raise OSError(f"ancestor is not a directory: {current}")
 
 
+def _plain_folder(raw_path: str | os.PathLike[str], label: str) -> Path:
+    """The absolute path of a folder that the sources are read below, never reached through a link."""
+    folder = validate_user_path(os.fspath(raw_path), label)
+    reject_links_along_ancestors(folder)
+    return folder
+
+
 def _reject_link_or_dir_target(target: Path) -> None:
     st = lstat_or_none(target)
     if st is None:
@@ -813,6 +840,8 @@ def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
     try:
         with _opened(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(payload)
+        # looked at again: a folder above may have been swapped for a link while the file was written
+        reject_links_along_ancestors(parent)
         _reject_link_or_dir_target(target)
         os.replace(tmp_path, target)
     except BaseException as primary:
@@ -822,6 +851,12 @@ def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
             _note(primary, f"failed to remove temporary file {tmp_path}: {cleanup_err}")
         raise
     return target
+
+
+def _failure_text(report: Any) -> str | None:
+    """What a report says of a failure, without the line about the worker that ``longreprtext`` has first when xdist sent it."""
+    longrepr = getattr(report, "longrepr", None)
+    return getattr(report, "longreprtext", None) if longrepr is None else str(longrepr)
 
 
 def _extract_skip_reason(report: Any) -> str | None:
@@ -834,24 +869,19 @@ def _extract_skip_reason(report: Any) -> str | None:
     wasxfail = getattr(report, "wasxfail", None)
     if isinstance(wasxfail, str) and wasxfail.strip():
         return sanitize_message(wasxfail)
-    return sanitize_message(getattr(report, "longreprtext", None))
+    return sanitize_message(_failure_text(report))
 
 
 def _extract_failure_message(report: Any) -> str | None:
-    longreprtext = getattr(report, "longreprtext", None)
-    if isinstance(longreprtext, str) and longreprtext.strip():
-        # Prefer the pytest 'E   ...' assertion/exception summary line when present
-        for line in longreprtext.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("E   "):
-                candidate = sanitize_message(stripped[4:])
-                if candidate is not None:
-                    return candidate
-        return sanitize_message(longreprtext)
-    longrepr = getattr(report, "longrepr", None)
-    if longrepr is not None:
-        return sanitize_message(str(longrepr))
-    return None
+    text = _failure_text(report)
+    # Prefer the pytest 'E   ...' assertion/exception summary line when present
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("E   "):
+            candidate = sanitize_message(stripped[4:])
+            if candidate is not None:
+                return candidate
+    return sanitize_message(text)
 
 
 def _is_unittest_item(item: Any) -> bool:
@@ -924,10 +954,10 @@ def _module_kind(item: Any, path: str) -> tuple[str | None, list[Problem]]:
 
 
 class _AttemptState:
-    """What the reports of one attempt of the test ``nodeid`` have said so far."""
+    """What the reports of one attempt of the run ``key`` have said so far."""
 
-    def __init__(self, nodeid: str):
-        self.nodeid = nodeid
+    def __init__(self, key: tuple[str, str | None]):
+        self.key = key
         self.outcome: Outcome | None = None
         self.message: str | None = None
         self.duration_sec = 0.0
@@ -947,7 +977,7 @@ class _AttemptState:
 
 
 class _Folded:
-    """The attempts of one nodeid, a part of the test ``name``."""
+    """The attempts of one run, a part of the test ``name``."""
 
     def __init__(self, name: str, part: str):
         self.name = name
@@ -971,6 +1001,7 @@ class VeridgerPytestPlugin:
         tool_name: str = DEFAULT_TOOL_NAME,
         tool_version: str = DEFAULT_TOOL_VERSION,
         is_xdist_worker: bool = False,
+        runs_on_each_worker: bool = False,
     ):
         self.manifest_out = manifest_out if manifest_out and manifest_out.strip() else None
         self.results_out = results_out if results_out and results_out.strip() else None
@@ -978,12 +1009,11 @@ class VeridgerPytestPlugin:
         for output in (self.manifest_out, self.results_out):
             if output is not None:
                 validate_output_path(output)
-        self.project_root = validate_user_path(os.fspath(project_root), "project root")
-        reject_links_along_ancestors(self.project_root)
+        self.project_root = _plain_folder(project_root, "project root")
         # one spelling of the same folder (letter case, short names of Windows) for the paths that are made relative to it
         self._resolved_root = self.project_root.resolve()
         # the folder that the nodeids of pytest are relative to, which may be another one
-        self._nodeid_root = self._resolved_root if nodeid_root is None else Path(nodeid_root).resolve()
+        self._nodeid_root = self.project_root if nodeid_root is None else _plain_folder(nodeid_root, "root folder of pytest")
         # A framework given by option or environment names every test; otherwise a test of a unittest.TestCase is
         # unittest and any other is pytest, as the static discovery (veridger_discover) names them.
         self.framework = sanitize_framework(framework)
@@ -992,14 +1022,17 @@ class VeridgerPytestPlugin:
         self.tool_name = tool_name
         self.tool_version = tool_version
         self.is_xdist_worker = bool(is_xdist_worker)
+        # with "--dist each" every worker of xdist runs every test, and the runs of two workers are no retries of each other
+        self.runs_on_each_worker = runs_on_each_worker
         self._declared = DeclaredTests()
         # what each nodeid is a run of; None for an item that is no Python test function, such as a doctest
         self._items: dict[str, tuple[str, str] | None] = {}
-        self._folds: dict[str, _Folded] = {}
+        # a run is known by its nodeid, and by its worker too when each worker has one
+        self._folds: dict[tuple[str, str | None], _Folded] = {}
         self._outside: list[tuple[str, Run]] = []
         self._uncollected: set[str] = set()
         self._folders: dict[str, Any] = {}
-        self._in_progress: dict[str, _AttemptState] = {}
+        self._in_progress: dict[tuple[str, str | None], _AttemptState] = {}
         self._relative_paths: dict[str, str | None] = {}
         self._sources: dict[str, list[SourceTest]] = {}
 
@@ -1077,15 +1110,21 @@ class VeridgerPytestPlugin:
         return self._relative(file)
 
     def _source_tests(self, file_part: str) -> list[SourceTest]:
-        """The tests that the source of a file shows, by the static discovery: for a file whose items pytest does not give."""
+        """The tests that the source of a file shows, by the static discovery: for a file whose items pytest does not give. The
+        file is one below the folder of the nodeids; any other is refused (``ValueError``), as is one reached through a link."""
         # imported here: the discovery is built on this module, and most runs never need it
         import veridger_discover
 
         if not file_part.endswith(".py"):
             return []
         if file_part not in self._sources:
-            self._sources[file_part] = veridger_discover.read_tests(
-                self._nodeid_root / file_part, self._relative(self._nodeid_root / file_part) or file_part, self.framework)
+            try:
+                file = validate_user_path(str(self._nodeid_root / file_part), "test file path")
+            except OSError as refused:
+                raise ValueError(str(refused)) from refused
+            if not file.is_relative_to(self._nodeid_root):
+                raise ValueError(f"the test file is outside the root folder of pytest: {file_part}")
+            self._sources[file_part] = veridger_discover.read_tests(file, self._relative(file) or file_part, self.framework)
         return self._sources[file_part]
 
     def pytest_collectstart(self, collector: Any) -> None:
@@ -1148,9 +1187,8 @@ class VeridgerPytestPlugin:
                     f"the tests of a file that was not collected are not known: {unreadable}", skipped))
         return found if is_known else None
 
-    def _known_run(self, report: Any) -> tuple[str, str] | None:
-        """The test and the part that a report is about, or None when it is about none that is listed."""
-        nodeid = report.nodeid
+    def _known_run(self, report: Any, nodeid: str) -> tuple[str, str] | None:
+        """The test and the part that a report on ``nodeid`` is about, or None when it is about none that is listed."""
         carried = next((value for key, value in getattr(report, "user_properties", None) or () if key == _WORKER_PROPERTY), None)
         if carried is not None and nodeid not in self._items:
             self._add_run(nodeid, Declaration.from_json(carried) if carried else None)
@@ -1170,20 +1208,24 @@ class VeridgerPytestPlugin:
         return self._items[nodeid]
 
     def pytest_runtest_logreport(self, report: Any) -> None:
-        if not self.enabled or self.is_xdist_worker or self._known_run(report) is None:
+        if not self.enabled or self.is_xdist_worker:
             return
+        nodeid = without_group(report.nodeid)
+        if self._known_run(report, nodeid) is None:
+            return
+        key = (nodeid, report.node.gateway.id if self.runs_on_each_worker else None)
         when = getattr(report, "when", "call")
         outcome = getattr(report, "outcome", "")
         duration = float(getattr(report, "duration", 0.0) or 0.0)
 
-        state = self._in_progress.get(report.nodeid)
+        state = self._in_progress.get(key)
         if state is not None and state.rerun and when != "teardown":
             # The report "rerun" does not end an attempt: its teardown may still follow, which is no attempt of its own.
             # Only the next setup or call starts another one.
             self._finish_attempt(state)
             state = None
         if state is None:
-            state = self._in_progress[report.nodeid] = _AttemptState(report.nodeid)
+            state = self._in_progress[key] = _AttemptState(key)
         if hasattr(report, "context"):
             # a subtest: the report of the call that holds it follows, with the time of both
             if outcome == "failed":
@@ -1204,17 +1246,17 @@ class VeridgerPytestPlugin:
             self._finish_attempt(state)
 
     def _finish_attempt(self, state: _AttemptState) -> None:
-        self._in_progress.pop(state.nodeid, None)
+        self._in_progress.pop(state.key, None)
         if state.outcome is None:
             state.outcome = Outcome.ERROR
             state.message = "pytest did not report the call of the test"
-        run = self._items.get(state.nodeid)
+        run = self._items.get(state.key[0])
         if run is None:
             return
-        # Folded by nodeid, so only retries of the SAME run make a flaky PASS; the runs of one test are its parts.
-        folded = self._folds.get(state.nodeid)
+        # Folded by the key, so only retries of the SAME run make a flaky PASS; the runs of one test are its parts.
+        folded = self._folds.get(state.key)
         if folded is None:
-            folded = self._folds[state.nodeid] = _Folded(*run)
+            folded = self._folds[state.key] = _Folded(*run)
         folded.fold.add_attempt(state.outcome, int(round(state.duration_sec * 1000.0)), state.message)
 
     @property
@@ -1326,6 +1368,8 @@ def pytest_configure(config: Any) -> None:
             suite=setting("veridger_suite", "VERIDGER_SUITE"),
             variant=setting("veridger_variant", "VERIDGER_VARIANT"),
             is_xdist_worker=hasattr(config, "workerinput") or bool(os.environ.get("PYTEST_XDIST_WORKER")),
+            # an option of xdist, unknown without it
+            runs_on_each_worker=config.getoption("dist", None) == "each",
         )
     except (OSError, ValueError) as refused:
         import pytest
