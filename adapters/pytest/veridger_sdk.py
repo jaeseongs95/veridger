@@ -29,7 +29,7 @@ LEDGER_ID_PATTERN = re.compile(
 _CASE_ID_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{4,18}")
 _KIND_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}")
 _CONTROLLING_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
-_FILLERS = frozenset({0x3164, 0x115F, 0x1160, 0xFFA0, 0x2800})
+_FILLERS = frozenset({0x3164, 0x115F, 0x1160, 0xFFA0, 0x2800, 0x1D159, 0x13441, 0x13442})
 _GRAPHEME_JOINER = 0x034F
 
 

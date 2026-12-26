@@ -34,7 +34,7 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.workrule.WorkRuleMarkdown;
+import org.veridger.domain.workrule.ExportLanguage;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
 
 /**
@@ -123,7 +123,7 @@ public class WorkRuleMcpFeatures implements SmartInitializingSingleton {
 
     private String renderAuthorized(String projectId, @Nullable String resourceUri) {
         try {
-            return reads.renderRulesMarkdown(null, projectId, WorkRuleMarkdown.LANG_EN);
+            return reads.renderRulesMarkdown(null, projectId, ExportLanguage.EN.token());
         } catch (TrustException e) {
             if (resourceUri != null) {
                 throw McpError.RESOURCE_NOT_FOUND.apply(resourceUri);

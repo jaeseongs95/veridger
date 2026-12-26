@@ -118,7 +118,10 @@ final class ManifestText {
                 || cp == 0x1160 // HANGUL JUNGSEONG FILLER
                 || cp == 0xFFA0 // HALFWIDTH HANGUL FILLER
                 || cp == 0x2800 // BRAILLE PATTERN BLANK
-                || cp == 0x034F; // COMBINING GRAPHEME JOINER
+                || cp == 0x034F // COMBINING GRAPHEME JOINER
+                || cp == 0x1D159 // MUSICAL SYMBOL NULL NOTEHEAD
+                || cp == 0x13441 // EGYPTIAN HIEROGLYPH FULL BLANK
+                || cp == 0x13442; // EGYPTIAN HIEROGLYPH HALF BLANK
     }
 
     private static boolean isDisallowed(int cp) {

@@ -28,6 +28,8 @@ import org.veridger.commandline.testing.EnglishMessages;
 import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.RecordingOutput;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
 import org.veridger.seed.SeedBundle;
 import org.veridger.seed.SeedCode;
 import org.veridger.servertool.support.CliExtension;
@@ -74,14 +76,14 @@ class SetupCommandTest {
     private static List<SeedCode> codesOfTheDatabase(TestLedgerDatabase database) {
         return database.jdbc().sql(CODES).query().listOfRows().stream()
                 .map(row -> new SeedCode(
-                        Objects.requireNonNull((String) row.get("code_group")),
+                        CodeGroup.valueOf(Objects.requireNonNull((String) row.get("code_group"))),
                         Objects.requireNonNull((String) row.get("code")),
                         Objects.requireNonNull((String) row.get("name_ko")),
                         Objects.requireNonNull((String) row.get("name_en")),
                         Objects.requireNonNull((String) row.get("description_ko")),
                         Objects.requireNonNull((String) row.get("description_en")),
                         ((Number) Objects.requireNonNull(row.get("sort_order"))).intValue(),
-                        Objects.requireNonNull((String) row.get("state"))))
+                        CodeState.valueOf(Objects.requireNonNull((String) row.get("state")))))
                 .toList();
     }
 

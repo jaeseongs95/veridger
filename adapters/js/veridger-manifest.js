@@ -26,9 +26,9 @@ const LEDGER_ID_RE = /(?<![A-Za-z0-9])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP
 const CASE_ID_RE = /^[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{4,18}$/;
 const KIND_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
 const CONTROLLING_GLOBAL_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu;
-const INVISIBLE_EDGE_CHAR_RE = /[\s\p{Zs}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u2800\u034F]/u;
+const INVISIBLE_EDGE_CHAR_RE = /[\s\p{Zs}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u2800\u034F\u{1D159}\u{13441}\u{13442}]/u;
 /** A character of its own: not white space, a filler or a mark that needs a base character. */
-const VISIBLE_GLYPH_RE = /[^\s\p{Zs}\p{Mn}\p{Me}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u2800]/u;
+const VISIBLE_GLYPH_RE = /[^\s\p{Zs}\p{Mn}\p{Me}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u2800\u{1D159}\u{13441}\u{13442}]/u;
 const ANSI_ESCAPE_RE = /\u001B\[[0-?]{0,32}[ -/]{0,8}[@-~]/g;
 const FRAMEWORK_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 const SUITE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;

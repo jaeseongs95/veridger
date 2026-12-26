@@ -61,6 +61,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
+import org.veridger.domain.workrule.ExportLanguage;
 import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleCanonical;
 import org.veridger.domain.workrule.WorkRuleCheckStatus;
@@ -101,7 +102,7 @@ public class WorkRuleReadService {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value()));
         }
         WorkRuleFormat fmt = WorkRuleFormat.parseOrDefault("format", format);
-        String language = WorkRuleMarkdown.parseLang(lang);
+        ExportLanguage language = ExportLanguage.parseOrDefault("lang", lang);
         boolean ofOnePhase = !VisibleText.isBlank("phase", phase);
         boolean ofOneRole = !VisibleText.isBlank("role", role);
         if (fmt == WorkRuleFormat.MARKDOWN && (ofOnePhase || ofOneRole || sinceRev != null)) {
@@ -154,8 +155,8 @@ public class WorkRuleReadService {
     /** The published rules of {@code projectId} as the document that {@code rules-export} writes, with the revision it shows. */
     public RulesExport exportRules(String projectId, @Nullable String lang) {
         RulesSnapshot rules = readRules(projectId, null, null, true, null, WorkRuleFormat.MARKDOWN.token(), lang);
-        return new RulesExport(rules.projectId(), rules.rulesRev(), rules.rulesSha256(), WorkRuleMarkdown.parseLang(lang),
-                Objects.requireNonNull(rules.markdown(), "markdown"));
+        return new RulesExport(rules.projectId(), rules.rulesRev(), rules.rulesSha256(),
+                ExportLanguage.parseOrDefault("lang", lang).token(), Objects.requireNonNull(rules.markdown(), "markdown"));
     }
 
     /**
@@ -163,7 +164,8 @@ public class WorkRuleReadService {
      * header names, or in {@code lang} when it has no such header.
      */
     public ExportComparison compareExport(String projectId, byte[] document, @Nullable String lang) {
-        RulesExport expected = exportRules(projectId, WorkRuleMarkdown.headerLang(document).orElse(lang));
+        RulesExport expected = exportRules(projectId,
+                WorkRuleMarkdown.headerLang(document).map(ExportLanguage::token).orElse(lang));
         int line = WorkRuleMarkdown.firstDiffLine(expected.content().getBytes(StandardCharsets.UTF_8), document);
         return new ExportComparison(expected.projectId(), expected.lang(), line == 0, line);
     }
