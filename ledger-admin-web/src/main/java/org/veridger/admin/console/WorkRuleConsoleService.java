@@ -10,6 +10,7 @@ import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.reauth.ReauthService;
 import org.veridger.admin.reauth.StepUpReauthResolver;
 import org.veridger.application.admin.FailurePage;
@@ -25,6 +26,7 @@ import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
 import org.veridger.application.workrule.WorkRuleModels.RevertResult;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.workrule.WorkRuleText;
 
 /**
  * Console screen coordinator for project work rules ({@code /projects/{id}/rules}) and shared rule sets
@@ -107,7 +109,7 @@ public class WorkRuleConsoleService {
 
     public void renameSharedSet(String setCode, RenameSetForm form, OwnerIdentity actor, HttpServletRequest request,
             FailurePage<PageModel> failure) {
-        FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
+        FailurePage<PageModel> wrapped = wrapSettings(failure, request, setCode);
         screens.renameSharedSet(setCode, form, actor, wrapped);
     }
 
@@ -120,7 +122,7 @@ public class WorkRuleConsoleService {
     /** Toggles {@code all_projects} on a shared set after spending one per-sign-in-method owner re-authentication. */
     public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, @Nullable String reason,
             @Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
-        FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
+        FailurePage<PageModel> wrapped = wrapSettings(failure, request, setCode);
         wrapped.show(() -> screens.sharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null));
         StepUpState stepUp = prepareStepUp(reauthToken, actor, request);
         return screens.toggleAllProjects(setCode, allProjects, reason, actor, wrapped, stepUp::requireAndConsume);
@@ -186,20 +188,34 @@ public class WorkRuleConsoleService {
         return supplier -> failure.show(() -> detailWithReauth(supplier.get(), request, setCode));
     }
 
+    /** As {@link #wrapDetail} for the forms of the set settings, which the page folds: it shows them open after their refusal. */
+    private FailurePage<PageModel> wrapSettings(FailurePage<PageModel> failure, HttpServletRequest request, String setCode) {
+        return supplier -> failure.show(() ->
+                with(detailWithReauth(supplier.get(), request, setCode), Map.of("settingsRefused", true)));
+    }
+
     /**
      * The detail page of a set with the state of the re-authentication, which leads back to the tab that the page shows. The
      * tab is the one the screen chose, never the text of the request.
      */
     private PageModel detailWithReauth(PageModel page, HttpServletRequest request, String setCode) {
-        return withReauthModel(page, request, SETS + "/" + setCode + "?tab=" + page.attributes().get("activeTab"));
+        String returnTo = UriComponentsBuilder.fromPath(SETS + "/{code}").queryParam("tab", "{tab}").encode()
+                .buildAndExpand(setCode, String.valueOf(page.attributes().get("activeTab"))).toUriString();
+        return withReauthModel(with(page, Map.of("maxCanonicalBytes", WorkRuleText.MAX_CANONICAL_BYTES)), request, returnTo);
     }
 
     private PageModel withReauthModel(PageModel base, HttpServletRequest request, String returnTo) {
-        Map<String, @Nullable Object> merged = new LinkedHashMap<>(base.attributes());
         StepUpState stepUp = stepUps.resolve(request);
-        merged.put("reauthMethod", stepUp.signInMethod());
-        merged.put("reauthFresh", stepUp.verified());
-        merged.put("reauthReturnTo", returnTo);
+        Map<String, @Nullable Object> added = new LinkedHashMap<>();
+        added.put("reauthMethod", stepUp.signInMethod());
+        added.put("reauthFresh", stepUp.verified());
+        added.put("reauthReturnTo", returnTo);
+        return with(base, added);
+    }
+
+    private static PageModel with(PageModel base, Map<String, ? extends @Nullable Object> added) {
+        Map<String, @Nullable Object> merged = new LinkedHashMap<>(base.attributes());
+        merged.putAll(added);
         return new PageModel(merged, base.sessions());
     }
 }

@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -210,7 +211,35 @@ class WorkRuleDraftConflictWebTest {
 
             String sender = decision.toLowerCase(Locale.ROOT) + "-reason-" + proposal;
             assertThat(refused).containsPattern("<input id=\"" + sender + "\"[^>]* value=\"Short\"").containsOnlyOnce("value=\"Short\"");
+            // the alert names the input by the label that the reader sees, never by its name in the request
+            assertThat(refused).containsPattern("role=\"alert\" data-refusal[^>]*>\\s*<div[^>]*>[^<]*</div>\\s*<p>Reason: [^<]+</p>");
         }
+    }
+
+    @Test
+    @DisplayName("The settings of a shared set are folded, and a refused form of theirs (a name of spaces, a reason that is too short) "
+            + "comes back in the open settings; a refused rule leaves them folded")
+    void aRefusedSettingComesBackOpen() throws Exception {
+        RuleSet set = ruleSet(Kind.SHARED);
+        Browser owner = Browser.signedIn(mvc);
+        String folded = "<details class=\"disclosure\">";
+        String open = "<details class=\"disclosure\" open=\"open\">";
+        String name = "id=\"rename-set-name\"";
+        assertThat(around(page(owner, set.page()), name)).contains(folded);
+
+        String renamed = refusedForm(owner, set, "/rename", Form.of("name", "  ", "shown",
+                owner.shown(set.page(), set.page() + "/rename")));
+        assertThat(around(renamed, name)).contains(open);
+        assertThat(renamed).contains("Set name: Enter a value.");
+        assertThat(around(refusedForm(owner, set, "/all-projects", Form.of("allProjects", "true", "reason", "Short")), name))
+                .contains(open);
+        assertThat(around(refusedForm(owner, set, "/drafts", with(with(changeForm(set), "level", "NONE"),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(set.code())))), name)).contains(folded);
+    }
+
+    private static String refusedForm(Browser owner, RuleSet set, String form, MultiValueMap<String, String> fields) throws Exception {
+        return owner.perform(owner.form(set.page() + form, fields, owner.csrfOf(set.page())))
+                .andExpect(status().is4xxClientError()).andReturn().getResponse().getContentAsString();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10123")
