@@ -278,8 +278,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <p th:if="${editForm != null and formErrorDetail != null}" class="alert alert-danger"
-         data-project-edit-error role="alert" th:text="${formErrorDetail}">Could not edit the project.</p>
+      <th:block th:if="${editForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{/projects})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <form method="post" th:action="@{/projects/edit}" class="form-wide">
         <input id="edit-project" name="id" type="hidden" th:value="${editForm != null} ? ${editForm.id()}">

@@ -512,7 +512,7 @@ class GrantsOAuthScriptTest {
 
                 const initial = {
                   open: dialog.open,
-                  alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error])").length,
+                  alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status])").length,
                   fieldErrors: dialog.querySelectorAll(".field-error").length,
                   spaErrors: dialog.querySelectorAll("[data-spa-write-error]").length,
                   ariaInvalid: dialog.querySelectorAll("[aria-invalid]").length,
@@ -537,7 +537,7 @@ class GrantsOAuthScriptTest {
 
                   reopened = {
                     open: dialog.open,
-                    alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error])").length,
+                    alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status])").length,
                     fieldErrors: dialog.querySelectorAll(".field-error").length,
                     spaErrors: dialog.querySelectorAll("[data-spa-write-error]").length,
                     ariaInvalid: dialog.querySelectorAll("[aria-invalid]").length,

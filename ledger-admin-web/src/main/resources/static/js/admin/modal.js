@@ -314,7 +314,7 @@ export function bindDialogBehavior(dialog) {
 
 // Clears the 4xx server/SPA validation errors and aria-invalid state of a shared <dialog> that opens again.
 function clearPreviousErrors(dialog) {
-  dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error]), .field-error, [data-spa-write-error]")
+  dialog.querySelectorAll(".alert-danger:not([data-modal-status]), .field-error, [data-spa-write-error]")
     .forEach((el) => el.remove());
   dialog.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
   dialog.querySelectorAll("[aria-describedby]").forEach((el) => {
@@ -451,7 +451,7 @@ export function connectAutoOpen() {
   const autoOpenModals = document.querySelectorAll('dialog.modal-dialog[data-open-on-load="true"]');
   autoOpenModals.forEach((dialog) => {
     openModal(dialog, null);
-    if (dialog.querySelector('[data-refusal], [data-project-edit-error], [aria-invalid="true"]')) { dialog.dataset.dirty = "true"; }
+    if (dialog.querySelector('[data-refusal], [aria-invalid="true"]')) { dialog.dataset.dirty = "true"; }
   });
   if (autoOpenModals.length === 0) {
     const firstInvalid = document.querySelector('main [aria-invalid="true"]');

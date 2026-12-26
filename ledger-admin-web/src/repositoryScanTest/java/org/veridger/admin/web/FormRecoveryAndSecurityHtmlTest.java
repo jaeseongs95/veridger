@@ -322,6 +322,49 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(twice).isEmpty();
     }
 
+    @Test
+    @DisplayName("every dialog that a refusal opens again tells it with the one alert that all pages share, which offers the latest "
+            + "content after a change of somebody else and makes the dialog ask before it is closed; no dialog has an alert of its own")
+    void everyDialogTellsItsRefusalWithTheSharedAlert() throws Exception {
+        List<String> ownWay = new ArrayList<>();
+        int dialogs = 0;
+        try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
+            for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
+                List<Element> all = elements(Files.readString(tpl, StandardCharsets.UTF_8));
+                dialogs += Math.toIntExact(all.stream().filter(FormRecoveryAndSecurityHtmlTest::opensOnLoad).count());
+                dialogsWithAnAlertOfTheirOwn(all).forEach(id -> ownWay.add(tpl.getFileName() + "#" + id));
+            }
+        }
+        assertThat(dialogs).as("dialogs that open with the page").isGreaterThanOrEqualTo(25);
+        assertThat(ownWay).isEmpty();
+
+        String shared = "<div th:replace='~{fragments :: refusal(${latestHref})}'></div>";
+        String own = "<p class='alert alert-danger' role='alert' th:text='${formErrorDetail}'></p>";
+        String status = "<p class='alert alert-danger' role='alert' data-modal-status hidden></p>";
+        String dialog = "<dialog id='d' th:attr='data-open-on-load=${form != null}'>%s</dialog>";
+        for (String body : List.of(own, shared + own, status, "<p>x</p>")) {
+            assertThat(dialogsWithAnAlertOfTheirOwn(elements(dialog.formatted(body)))).as(body).containsExactly("d");
+        }
+        assertThat(dialogsWithAnAlertOfTheirOwn(elements(dialog.formatted(shared + status)))).isEmpty();
+    }
+
+    private static boolean opensOnLoad(Element element) {
+        return named(element, "dialog") && (element.hasAttribute("data-open-on-load")
+                || Objects.requireNonNullElse(element.getAttributeValue("th:attr"), "").contains("data-open-on-load="));
+    }
+
+    /** The dialogs that open with the page and do not tell a refusal with the shared alert, or not only with it. */
+    private static List<String> dialogsWithAnAlertOfTheirOwn(List<Element> all) {
+        return all.stream().filter(FormRecoveryAndSecurityHtmlTest::opensOnLoad).filter(dialog -> {
+            List<Element> parts = all.stream().filter(element -> inside(element, dialog)).toList();
+            boolean shared = parts.stream().anyMatch(part -> Objects.requireNonNullElse(part.getAttributeValue("th:replace"), "")
+                    .contains("fragments :: refusal("));
+            boolean own = parts.stream().anyMatch(part -> Objects.requireNonNullElse(part.getAttributeValue("class"), "")
+                    .contains("alert-danger") && !part.hasAttribute("data-modal-status"));
+            return !shared || own;
+        }).map(dialog -> dialog.getAttributeValue("id")).toList();
+    }
+
     private static List<Element> destructiveForms(List<Element> all) {
         return all.stream().filter(element -> named(element, "form")).filter(form -> {
             List<Element> submits = all.stream().filter(element -> named(element, "button")
