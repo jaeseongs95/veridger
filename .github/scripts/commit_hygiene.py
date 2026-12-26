@@ -184,7 +184,7 @@ def check_git_range(
     every other finding is reported.
     """
     accepted_by_commit = PUBLISHED_EXCEPTIONS if published_exceptions is None else published_exceptions
-    log_args = ["log", "-z", "--format=%H%n%B", rev_range]
+    log_args = ["log", "-z", "--format=%H%n%B", "--end-of-options", rev_range]
     if exclude_ancestors and _commit_exists(exclude_ancestors, cwd=cwd):
         log_args.append(f"^{exclude_ancestors}")
     log_args.append("--")

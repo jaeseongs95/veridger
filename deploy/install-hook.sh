@@ -79,7 +79,8 @@ compute_sha256() {
 # digest and the plain name of one file, and no two names differ only in case.
 sums_entry() {
   LC_ALL=C awk -v target="$2" '
-    { sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/[ \t]+$/, ""); if ($0 == "" || /^#/) next }
+    { sub(/\r$/, ""); if (/[\r\v\f]/) { bad = 1; exit }
+      sub(/^[ \t]+/, ""); sub(/[ \t]+$/, ""); if ($0 == "" || /^#/) next }
     { name = $2; sub(/^\*/, "", name); key = tolower(name); stem = key; sub(/\..*$/, "", stem)
       if ($0 !~ /^[0-9a-fA-F]+[ \t]+\*?[A-Za-z0-9._-]+$/ || length($1) != 64 || name ~ /\.$/ \
           || stem ~ /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/ || key in seen) { bad = 1; exit }
