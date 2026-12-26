@@ -67,16 +67,21 @@ class ReleasePublishWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6199")
     @Test
-    @DisplayName("REL-11 the private key is in the sign job only: the Environment release, no build, no Gradle, no script of the repository run there; the key goes to one step, is written with umask 077 to a file that is removed on exit and by an always step, never printed; the signature is made in the namespace veridger-release and verified with the key that the scripts pin before the draft release")
+    @DisplayName("REL-11 the private key is in the sign job only, and the build job has no other secret than the login of the package mirror: the Environment release, no build, no Gradle, no script of the repository run there; the key goes to one step, is written with umask 077 to a file that is removed on exit and by an always step, never printed; the signature is made in the namespace veridger-release and verified with the key that the scripts pin before the draft release")
     void rel11_keyHandlingAndOrder() {
         String text = workflow();
         String build = job(text, "build");
         String sign = job(text, "sign");
-        assertThat(build).doesNotContain("secrets.").doesNotContain("environment:").doesNotContain("ssh-keygen");
+        assertThat(build).doesNotContain("environment:").doesNotContain("ssh-keygen");
+        assertThat(Pattern.compile("\\bsecrets\\b(\\.\\w+)?").matcher(build).results().map(secret -> secret.group(1)))
+                .as("the two steps that point Gradle to the mirror and that build, and no other").containsExactly(
+                        ".NEXUS_MIRROR_URL", ".NEXUS_MIRROR_USER", ".NEXUS_MIRROR_PASSWORD",
+                        ".NEXUS_MIRROR_URL", ".NEXUS_MIRROR_USER", ".NEXUS_MIRROR_PASSWORD");
         assertThat(sign).contains("    needs: build\n", "    environment: release\n");
         assertThat(sign).doesNotContain("gradlew", "setup-java", "./deploy", "bash ", "sha256sum -c");
         assertThat(Pattern.compile("(?m)^\\s*(sh|bash)\\s").matcher(sign).find()).as("no script is started by the sign job").isFalse();
-        assertThat(Pattern.compile("secrets\\.").matcher(text).results().count()).isEqualTo(1);
+        assertThat(Pattern.compile("secrets\\.").matcher(sign).results().count()).isEqualTo(1);
+        assertThat(sign).doesNotContain("NEXUS");
         assertThat(Pattern.compile("(?m)^\\s*RELEASE_SIGNING_SSH_KEY: \\$\\{\\{ secrets\\.RELEASE_SIGNING_SSH_KEY }}$")
                 .matcher(sign).results().count()).isEqualTo(1);
         assertThat(text).doesNotContain("echo \"$RELEASE_SIGNING_SSH_KEY\"", "echo $RELEASE_SIGNING_SSH_KEY", "set -x",
