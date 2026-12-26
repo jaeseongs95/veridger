@@ -29,11 +29,12 @@ const CONTROLLING_GLOBAL_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu;
 const INVISIBLE_EDGE_CHAR_RE = /[\s\p{Zs}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u2800\u034F]/u;
 /** A character of its own: not white space, a filler or a mark that needs a base character. */
 const VISIBLE_GLYPH_RE = /[^\s\p{Zs}\p{Mn}\p{Me}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u2800]/u;
-const ANSI_ESCAPE_RE = /\u001B\[[0-?]{0,32}[ -/]{0,8}[@-~]/g;
+/** An escape sequence of a terminal: one that sets a color or the like, or one with a text of its own, such as a link or a title. */
+const ANSI_ESCAPE_RE = /\u001B(?:\[[0-?]{0,32}[ -/]{0,8}[@-~]|\][^\u0007\u001B]*(?:\u0007|\u001B\\))/g;
 const FRAMEWORK_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 const SUITE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-/** A device name of Windows, also with an extension, a stream or trailing spaces and dots; the same names as PathGuards. */
+/** A device name of Windows, also with an extension, a stream or trailing spaces and dots; the same names as SafeFileWriter. */
 const RESERVED_WINDOWS_NAME_RE =
   /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3]) *(?:[.:].*)?$/is;
 /** White space and control characters, which a path that a person gives may not have at an edge. */
@@ -43,11 +44,14 @@ const BLANK_PATH_RE = new RegExp(`^${PATH_EDGE_CHARS}*$`);
 /** A character that embeds, overrides or isolates the direction of text, so that a name reads as another one. */
 const DIRECTION_CONTROL_RE = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 
+/** The outcomes of a test, as a result line names them. */
+const Outcome = Object.freeze({ PASS: 'PASS', FAIL: 'FAIL', ERROR: 'ERROR', SKIP: 'SKIP' });
+
 const OUTCOME_RANK = Object.freeze({
-  PASS: 0,
-  SKIP: 1,
-  FAIL: 2,
-  ERROR: 3
+  [Outcome.PASS]: 0,
+  [Outcome.SKIP]: 1,
+  [Outcome.FAIL]: 2,
+  [Outcome.ERROR]: 3
 });
 
 /**
@@ -231,27 +235,39 @@ function isInsideFolder(folder, file) {
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
+/** The member of a value that somebody threw, or undefined when it cannot be read: a getter and a proxy may throw as well. */
+function memberOf(value, name) {
+  try {
+    return value[name];
+  } catch {
+    return undefined;
+  }
+}
+
+/** What to say of a thrown value whose description threw `failure`. */
+function undescribed(failure) {
+  const name = memberOf(failure, 'name');
+  return `${typeof name === 'string' && name.length > 0 ? name : 'Error'} while describing the error`;
+}
+
 /**
  * The text of what a runner gives as an error: a string, an Error, or any other thrown value. An object says its message, its
  * stack or its code, else its own content; `[object Object]` tells nobody anything, so it is never the answer. `emptyText` is
- * the answer for an object that says nothing.
+ * the answer for an object that says nothing. It throws for no value, whatever the members of it do.
  */
 function errorText(error, emptyText = 'failed without an error message') {
-  if (error === null || typeof error !== 'object') {
-    return String(error);
+  const isObject = error !== null && typeof error === 'object';
+  const said = isObject ? ['message', 'stack', 'code'].map((name) => memberOf(error, name))
+    .find((part) => typeof part === 'string' && part.trim().length > 0) : undefined;
+  if (said !== undefined) {
+    return said;
   }
-  const parts = [error.message, error.stack, error.code]
-    .filter((part) => typeof part === 'string' && part.trim().length > 0);
-  if (parts.length > 0) {
-    return parts[0];
-  }
-  let serialized;
   try {
-    serialized = JSON.stringify(error);
-  } catch (circular) {
-    serialized = `${circular && circular.name ? circular.name : 'Error'} while describing the error`;
+    const text = isObject ? JSON.stringify(error) : String(error);
+    return isObject && (!text || text === '{}') ? emptyText : text;
+  } catch (failure) {
+    return undescribed(failure);
   }
-  return serialized && serialized !== '{}' ? serialized : emptyText;
 }
 
 function sanitizeMessage(raw) {
@@ -295,18 +311,18 @@ function createFold() {
 
 /**
  * Adds a try of the run. `flaky`: the runner folded the failures before a pass into it, so it counts as such a failure and then
- * the pass; `attempts` is the number of all of them.
+ * the pass, and says nothing beside another outcome; `attempts` is the number of all of them.
  */
 function addAttemptToFold(fold, attempt) {
   const { outcome, flaky } = attempt;
-  if (!(outcome in OUTCOME_RANK)) {
+  if (!Object.hasOwn(OUTCOME_RANK, outcome)) {
     throw new Error(`invalid outcome: ${outcome}`);
   }
   const count = Math.max(1, Math.min(Number.isInteger(attempt.attempts) ? attempt.attempts : 1, MAX_ATTEMPTS));
   fold.attempts = Math.min(MAX_ATTEMPTS, fold.attempts + count);
   const msg = sanitizeMessage(attempt.message);
-  if (flaky) {
-    addOutcomeToFold(fold, 'FAIL', msg);
+  if (flaky && outcome === Outcome.PASS) {
+    addOutcomeToFold(fold, Outcome.FAIL, msg);
   }
   addOutcomeToFold(fold, outcome, msg);
   if (typeof attempt.durationMs === 'number' && Number.isFinite(attempt.durationMs) && attempt.durationMs >= 0) {
@@ -322,12 +338,12 @@ function addAttemptToFold(fold, attempt) {
 
 /** The message of the worst outcome is the first one that a try with this outcome has, never the one of a lesser outcome. */
 function addOutcomeToFold(fold, outcome, msg) {
-  fold.lastPassed = outcome === 'PASS';
+  fold.lastPassed = outcome === Outcome.PASS;
   if (fold.lastPassed) {
     fold.passed = true;
     return;
   }
-  if (outcome !== 'SKIP') {
+  if (outcome !== Outcome.SKIP) {
     fold.failed = true;
     fold.failMessage = fold.failMessage === null ? msg : fold.failMessage;
   }
@@ -346,7 +362,7 @@ function finalizeFold(fold) {
     const flaky = fold.failed;
     const finalTries = flaky ? Math.max(2, tries) : tries;
     return {
-      outcome: 'PASS',
+      outcome: Outcome.PASS,
       flaky,
       attempts: finalTries,
       durationMs: fold.durationMs,
@@ -354,7 +370,7 @@ function finalizeFold(fold) {
     };
   }
   return {
-    outcome: fold.worst || 'SKIP',
+    outcome: fold.worst || Outcome.SKIP,
     flaky: false,
     attempts: tries,
     durationMs: fold.durationMs,
@@ -379,12 +395,12 @@ function joinRuns(runs) {
     if (typeof run.durationMs === 'number') {
       durationMs = durationMs === null ? run.durationMs : Math.min(Number.MAX_SAFE_INTEGER, durationMs + run.durationMs);
     }
-    if (run.outcome === 'PASS') {
+    if (run.outcome === Outcome.PASS) {
       passed = true;
       if (run.flaky && flaky === null) {
         flaky = run;
       }
-    } else if (run.outcome === 'SKIP') {
+    } else if (run.outcome === Outcome.SKIP) {
       if (skipMessage === null && run.message) {
         skipMessage = run.message;
       }
@@ -399,18 +415,18 @@ function joinRuns(runs) {
   }
   if (passed) {
     return {
-      outcome: 'PASS',
+      outcome: Outcome.PASS,
       flaky: flaky !== null,
       attempts: flaky !== null ? Math.max(2, tries) : tries,
       durationMs,
       message: flaky !== null ? flaky.message : null
     };
   }
-  return { outcome: 'SKIP', flaky: false, attempts: tries, durationMs, message: skipMessage };
+  return { outcome: Outcome.SKIP, flaky: false, attempts: tries, durationMs, message: skipMessage };
 }
 
 /** Where the parts of an outcome stand in a result line; a part that is not named here keeps its place behind them. */
-const PART_ORDER = Object.freeze({ ERROR: 0, FAIL: 1 });
+const PART_ORDER = Object.freeze({ [Outcome.ERROR]: 0, [Outcome.FAIL]: 1 });
 
 /**
  * The result of a test from its runs, each a finalized fold with the name of its `part`: the joined result with its `parts`,
@@ -758,8 +774,8 @@ function formatErrorDetail(error) {
     }
     return String(error);
   } catch (formatErr) {
-    const name = formatErr && typeof formatErr.name === 'string' ? formatErr.name : 'unknown';
-    return `[unformattable error: ${name}]`;
+    const name = memberOf(formatErr, 'name');
+    return `[unformattable error: ${typeof name === 'string' ? name : 'unknown'}]`;
   }
 }
 
@@ -826,9 +842,9 @@ function attachSuppressed(primaryError, secondaryError) {
   warn(`a second failure during cleanup: ${formatErrorDetail(secondaryError)}`);
 }
 
-/** An error with the failure behind it as its `cause`, as the options of the Error constructor of a newer runtime set it. */
+/** An error with the failure behind it as its `cause`. */
 function errorCausedBy(cause, message) {
-  return Object.defineProperty(new Error(message), 'cause', { value: cause, writable: true, enumerable: false, configurable: true });
+  return new Error(message, { cause });
 }
 
 const UNNAMED_TEST = '(unnamed test)';
@@ -917,9 +933,6 @@ function readPlainFileSync(file, maxBytes) {
   if (before.isSymbolicLink() || !before.isFile()) {
     throw new Error('not a regular file');
   }
-  if (before.size > BigInt(maxBytes)) {
-    throw new Error(`larger than ${maxBytes} bytes`);
-  }
   return withDescriptor(fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)), (fd) => {
     const opened = fs.fstatSync(fd, { bigint: true });
     rejectLinksAlongAncestors(folder);
@@ -927,7 +940,12 @@ function readPlainFileSync(file, maxBytes) {
     if (!opened.isFile() || !isSameFile(opened, before) || after === null || !isSameFile(opened, after)) {
       throw new Error('changed while it was read');
     }
-    const buffer = Buffer.alloc(maxBytes + 1);
+    if (opened.size > BigInt(maxBytes)) {
+      throw new Error(`larger than ${maxBytes} bytes`);
+    }
+    // one byte more than the file has, to see that it did not grow
+    const size = Number(opened.size);
+    const buffer = Buffer.alloc(size + 1);
     let length = 0;
     for (;;) {
       const read = fs.readSync(fd, buffer, length, buffer.length - length, length);
@@ -937,8 +955,8 @@ function readPlainFileSync(file, maxBytes) {
       }
       length += read;
     }
-    if (length > maxBytes) {
-      throw new Error(`larger than ${maxBytes} bytes`);
+    if (length > size) {
+      throw new Error('changed while it was read');
     }
     return buffer.subarray(0, length);
   });
@@ -975,7 +993,8 @@ class TestCollection {
 
   /**
    * Adds a test, or one more run of a test that is known; answers the entry that is kept. A test whose runs are not all
-   * disabled is not disabled.
+   * disabled is not disabled. `kind` is null when the file declares none, and undefined when what it declares was refused, which
+   * is told already.
    */
   add({ name, kind, caseIds, framework, path: relPath, disabled }) {
     const shown = displayName(name);
@@ -983,6 +1002,9 @@ class TestCollection {
     if (known) {
       if (known.caseIds.join() !== caseIds.join()) {
         this.addProblem(`two tests with different test case numbers have the name ${shown}: give them different titles`);
+      }
+      if (typeof known.kind === 'string' && typeof kind === 'string' && known.kind !== kind) {
+        this.addProblem(`two tests of the kinds ${known.kind} and ${kind} have the name ${shown}: give them different titles`, true);
       }
       known.disabled = known.disabled && disabled;
       return known;
@@ -1003,7 +1025,7 @@ class TestCollection {
       } else {
         this._testOfCase.set(caseId, entry);
       }
-      if (kind !== null && kindOfCaseId(caseId) !== kind) {
+      if (typeof kind === 'string' && kindOfCaseId(caseId) !== kind) {
         this.addProblem(`${shown}: the number ${caseId} is of the kind ${kindOfCaseId(caseId)}, but the file declares the kind ${kind}`,
           true);
       }
@@ -1024,6 +1046,7 @@ class TestCollection {
 }
 
 module.exports = {
+  Outcome,
   FORMAT_VERSION,
   DEFAULT_TOOL_VERSION,
   MAX_NAME_BYTES,

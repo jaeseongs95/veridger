@@ -508,7 +508,47 @@ test('the runs of one test become one result as the contract vectors say, and a 
   assert.ok(Buffer.byteLength(text, 'utf8') < 1024 * 1024, String(Buffer.byteLength(text, 'utf8')));
   assert.strictEqual(Array.from(JSON.parse(text).parts[0].message).length, manifest.MAX_PART_MESSAGE_CHARS);
   assert.throws(() => manifest.addAttemptToFold(manifest.createFold(), { outcome: 'passed' }), /invalid outcome/);
+  assert.throws(() => manifest.addAttemptToFold(manifest.createFold(), { outcome: 'toString' }), /invalid outcome/);
+  // only a pass has failures before it folded into it
+  for (const outcome of [manifest.Outcome.SKIP, manifest.Outcome.FAIL, manifest.Outcome.ERROR]) {
+    const result = runOf({ part: 'p', attempts: [{ outcome, flaky: true, message: 'why' }] });
+    assert.deepStrictEqual([result.outcome, result.flaky, result.message], [outcome, false, 'why']);
+  }
 }));
+
+test('whatever is thrown has a text, and a message keeps nothing of the sequences of a terminal', () => {
+  const failing = () => { throw new Error('boom'); };
+  const unreadable = new Proxy({}, { get: failing, ownKeys: failing, getPrototypeOf: failing });
+  assert.strictEqual(manifest.errorText(Object.defineProperty({ code: 'E_READ' }, 'message', { get: failing })), 'E_READ');
+  assert.strictEqual(manifest.errorText({ get message() { return failing(); } }), 'Error while describing the error');
+  assert.strictEqual(manifest.errorText(unreadable), 'Error while describing the error');
+  assert.strictEqual(manifest.errorText({ toJSON() { throw unreadable; } }), 'Error while describing the error');
+  assert.strictEqual(manifest.errorText(Object.assign(() => {}, { toString: failing })), 'Error while describing the error');
+  assert.strictEqual(manifest.errorText({}, 'nothing said'), 'nothing said');
+  assert.strictEqual(manifest.errorText(null), 'null');
+  assert.strictEqual(manifest.sanitizeMessage(unreadable), 'Error while describing the error');
+
+  for (const [message, expected] of [
+    ['\u001B]8;;https://example.org\u0007click\u001B]8;;\u0007 here', 'click here'],
+    ['\u001B]8;;https://example.org\u001B\\click\u001B]8;;\u001B\\ here', 'click here'],
+    ['\u001B]0;a title\u0007\u001B[1;31mred\u001B[0m', 'red']
+  ]) {
+    assert.strictEqual(manifest.sanitizeMessage(message), expected);
+  }
+});
+
+test('one name stands for tests of one kind, and a kind that was refused is told once', () => {
+  const entry = { name: 'a.test.js > t', caseIds: [caseNo(1)], framework: 'jest', path: 'a.test.js', disabled: false };
+  const collect = (...kinds) => {
+    const collection = new manifest.TestCollection();
+    kinds.forEach((kind) => collection.add({ ...entry, kind }));
+    return () => collection.requireNoProblems(true);
+  };
+  assert.doesNotThrow(collect('UNIT', 'UNIT'));
+  assert.doesNotThrow(collect(undefined));
+  assert.throws(collect('UNIT', 'INT'), /two tests of the kinds UNIT and INT have the name a\.test\.js > t/);
+  assert.throws(collect('INT'), /the number SHOP-TC-UNIT-0001 is of the kind UNIT, but the file declares the kind INT/);
+});
 
 test('safe atomic writer rejects UNC, mixed-slash UNC, reserved device names, and directory junctions/symlinks', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6818', () => {
   assert.throws(() => manifest.validateOutputPath(''));
@@ -539,6 +579,15 @@ test('safe atomic writer rejects UNC, mixed-slash UNC, reserved device names, an
   assert.throws(() => manifest.readPlainFileSync(plainFile, 2), /larger than 2 bytes/);
   assert.throws(() => manifest.readPlainFileSync(tmpRoot, 10), /not a regular file/);
   assert.throws(() => manifest.readPlainFileSync(path.join(tmpRoot, 'missing.txt'), 10), (err) => err.code === 'ENOENT');
+  let hasGrown = false;
+  withFs('readSync', (read) => (...args) => {
+    if (!hasGrown) {
+      hasGrown = true;
+      fs.appendFileSync(plainFile, 'def');
+    }
+    return read(...args);
+  }, () => assert.throws(() => manifest.readPlainFileSync(plainFile, 10), /changed while it was read/));
+  assert.strictEqual(new TextDecoder().decode(manifest.readPlainFileSync(plainFile, 10)), 'abcdef');
 
   const realDir = path.join(tmpRoot, 'real-dir');
   const nestedReal = path.join(realDir, 'sub');
@@ -2097,7 +2146,9 @@ test('a Jest file that only its failureMessage calls failed is an ERROR, and no 
 test('the type declarations name every export of the SDK', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6853', () => {
   const declarations = fs.readFileSync(path.join(__dirname, 'veridger-sdk.d.ts'), 'utf8');
   const declared = Array.from(declarations.matchAll(/^export declare (?:const|function) (\w+)/gm), (m) => m[1]).sort();
-  assert.deepStrictEqual(declared, Object.keys(require('./veridger-sdk.js')).sort());
+  const sdk = require('./veridger-sdk.js');
+  assert.deepStrictEqual(declared, Object.keys(sdk).sort());
+  assert.ok(Object.isFrozen(sdk), 'no file of a run changes the SDK for another one');
 }));
 
 test('static discovery reads regular expressions, template escapes, type arguments and expression suites as JavaScript does', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6854', () => {
