@@ -77,7 +77,7 @@ public final class WebAddress {
         }
     }
 
-    /** Four groups of one to three ASCII digits, separated by dots. */
+    /** Four groups of one to three ASCII digits, separated by dots; that each is at most 255 is judged by {@link #literal}. */
     private static boolean isDottedQuad(String name) {
         int groups = 1;
         int digits = 0;

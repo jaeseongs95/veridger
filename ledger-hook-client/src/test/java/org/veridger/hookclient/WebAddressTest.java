@@ -53,7 +53,7 @@ class WebAddressTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6376")
     @ParameterizedTest
-    @ValueSource(strings = {"127.0.0.1", "0.0.0.0", "255.1.1.1", "1.2.3.4", "::1", "0:0:0:0:0:0:0:1", "2001:db8::1", "::",
+    @ValueSource(strings = {"127.0.0.1", "0.0.0.0", "255.255.255.255", "1.2.3.4", "::1", "0:0:0:0:0:0:0:1", "2001:db8::1", "::",
             "::ffff:127.0.0.1", "1:2:3:4:5:6:1.2.3.4", "FE80::ABCD"})
     void anAddressOfFourNumbersOrOfIpv6IsALiteral(String name) {
         assertThat(WebAddress.isLiteral(name)).isTrue();
@@ -63,7 +63,7 @@ class WebAddressTest {
     @ParameterizedTest
     @ValueSource(strings = {"", ".", "...", "....", "1.2.3", "1.2.3.4.5", "1..2.3", ".1.2.3", "1.2.3.", "1234.1.1.1", "a.b.c.d",
             "localhost", "example.test", "127.0.0.1.example.test", "12345", "abcdef", "::g", "::1%eth0", "::1 ", "[::1]",
-            "256.1.1.1", "999.999.999.999", ":", ":::", "a:", ":.", "1.2.3.4:", "1.:", ":1.2.3.4.5.6", "1:2:3:4:5:6:7:8:9",
+            "256.1.1.1", "999.0.0.1", "1.1.1.256", ":", ":::", "a:", ":.", "1.2.3.4:", "1.:", ":1.2.3.4.5.6", "1:2:3:4:5:6:7:8:9",
             "١.٢.٣.٤"})
     void anythingElseIsNotALiteral(String name) {
         assertThat(WebAddress.isLiteral(name)).isFalse();
