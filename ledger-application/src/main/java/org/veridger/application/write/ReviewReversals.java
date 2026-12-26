@@ -2,8 +2,9 @@
 
 package org.veridger.application.write;
 
-import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -11,7 +12,9 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
+import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueCaseRepository;
+import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.Channel;
@@ -38,6 +41,8 @@ class ReviewReversals {
     private final DeliverableRepository deliverables;
     private final IssueCaseRepository cases;
     private final HistoryQueryRepository historyQueries;
+    private final HistoryRepository historyRows;
+    private final VerificationRepository verifications;
 
     /**
      * The rows of a record that are steps of the work, without those that undid a return that stood. The reviewer who undoes a
@@ -47,27 +52,48 @@ class ReviewReversals {
      * @param entries the whole history of the record, oldest first
      */
     List<HistoryEntry> workRows(HistoryEntity entity, String id, List<HistoryEntry> entries) {
-        List<HistoryEntry> work = new ArrayList<>();
+        Map<Long, Long> undone = undoneReturns(entity, id, entries);
+        return entries.stream().filter(row -> !undone.containsKey(row.id())).toList();
+    }
+
+    /**
+     * The last return of reported work by a reviewer that no reviewer undid: what was checked before it does not count for the next
+     * completion. A return that was undone found nothing wrong with the work, so the checks before it still count.
+     */
+    Optional<HistoryEntry> lastReturn(HistoryEntity entity, String id) {
+        if (verifications.lastReturn(DeliverableTarget.of(entity), id).isEmpty()) {
+            return Optional.empty();
+        }
+        List<HistoryEntry> entries = historyRows.findByEntityAndEntityIdOrderById(entity, id);
+        Map<Long, Long> undone = undoneReturns(entity, id, entries);
+        return entries.reversed().stream()
+                .filter(row -> row.op() == HistoryOp.TRANSITION && isReturnInto(row, row.toState())
+                        && !undone.containsValue(row.id()))
+                .findFirst();
+    }
+
+    /** The returns that a reviewer undid while they stood: the id of the move that undid each, and the id of the return. */
+    private Map<Long, Long> undoneReturns(HistoryEntity entity, String id, List<HistoryEntry> entries) {
+        Map<Long, Long> undone = new HashMap<>();
         HistoryEntry previousMove = null;
         boolean changedSinceMove = false;
         for (HistoryEntry row : entries) {
             if (row.op() != HistoryOp.TRANSITION) {
-                work.add(row);
                 changedSinceMove |= !Objects.equals(Channel.REVIEWER.login(), row.login());
                 continue;
             }
-            if (changedSinceMove || !undoes(entity, id, row, previousMove)) {
-                work.add(row);
+            if (previousMove != null && !changedSinceMove && undoes(entity, id, row, previousMove)) {
+                undone.put(Objects.requireNonNull(row.id()), Objects.requireNonNull(previousMove.id()));
             }
             previousMove = row;
             changedSinceMove = false;
         }
-        return work;
+        return undone;
     }
 
     /** Whether the move undid the return {@code previous}, and no deliverable or observation came between the two. */
-    private boolean undoes(HistoryEntity entity, String id, HistoryEntry row, @Nullable HistoryEntry previous) {
-        return previous != null && Objects.equals(Channel.REVIEWER.login(), row.login())
+    private boolean undoes(HistoryEntity entity, String id, HistoryEntry row, HistoryEntry previous) {
+        return Objects.equals(Channel.REVIEWER.login(), row.login())
                 && LifecycleState.isReviewReversal(row.fromState(), row.toState())
                 && isReturnInto(previous, row.fromState())
                 && !childrenChangedBetween(entity, id, Objects.requireNonNull(previous.id()), Objects.requireNonNull(row.id()));

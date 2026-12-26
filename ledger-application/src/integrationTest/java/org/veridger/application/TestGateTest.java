@@ -282,6 +282,30 @@ class TestGateTest {
         assertThat(complete(s, task).to()).isEqualTo("COMPLETED");
     }
 
+    @Test
+    @DisplayName("a return that the reviewer undid takes no result away: the scope counts the results from before it again, "
+            + "and work that is taken up once more is completed on them")
+    void anUndoneReturnTakesNoResultAway(Scenario s) {
+        enable(s);
+        sync(s, "a::one");
+        String task = taskIn(s);
+        scope(s, task, "a");
+        publish(s, "PASS", "a::one");
+        completeAndReturn(s, task);
+        assertThat(satisfied(s, task)).as("while the return stands").isFalse();
+
+        later(s);
+        String reviewer = s.actorWith("verify");
+        TransitionResult undone = s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer,
+                s.move("task", task, s.task(task).version(), "COMPLETED", Scenario.EVIDENCE)));
+        assertThat(undone.reviewReversal()).isTrue();
+        assertThat(satisfied(s, task)).as("once it is undone").isTrue();
+
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                s.move("task", task, s.task(task).version(), "ACTIVE", null));
+        assertThat(complete(s, task).to()).isEqualTo("COMPLETED");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10255")
     @Test
     @DisplayName("ledger_tests shows the scope of returned work as its completion is judged: a result published before the return is not counted, a new one is")

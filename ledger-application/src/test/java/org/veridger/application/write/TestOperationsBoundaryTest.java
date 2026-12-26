@@ -47,7 +47,6 @@ import org.veridger.application.write.TestResultsCommand.UploadInput;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.EntityLookupRepository;
-import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
@@ -58,7 +57,6 @@ import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -479,8 +477,8 @@ class TestOperationsBoundaryTest {
         // TestGate: non-issue/task entity -> NOT_REQUIRED; empty members -> TESTS_INCOMPLETE + milestonePin.pin.
         TestScopeRepository gateScopes = mock(TestScopeRepository.class);
         TestMilestonePin gatePin = mock(TestMilestonePin.class);
-        TestGate testGate = new TestGate(attrSvc, gateScopes, standings, gatePin, mock(VerificationRepository.class),
-                mock(HistoryRepository.class), mock(TestCompletionWaiverRepository.class), CLOCK);
+        TestGate testGate = new TestGate(attrSvc, gateScopes, standings, gatePin, mock(ReviewReversals.class),
+                mock(TestCompletionWaiverRepository.class), CLOCK);
         assertThat(testGate.status(HistoryEntity.SPEC, "ACME-S-0001", ProjectId.of("P1")).required()).isFalse();
 
         ProjectAttrDef tcDef = ProjectAttrDef.of(ProjectAttrDef.TEST_CASES, "t", "t", AttributeFormat.FLAG, null,
@@ -514,7 +512,7 @@ class TestOperationsBoundaryTest {
         assertThat(waived.milestoneId()).isNull();
         verifyNoMoreInteractions(gatePin);
 
-        // A milestone that is gone (the pin finds nothing to lock) fails loudly instead of silently skipping Tier 9 lock.
+        // A milestone that is gone (the pin finds nothing to lock) fails loudly instead of silently skipping the lock.
         LookupException gone = new LookupException(LookupCode.NOT_FOUND, List.of("milestone", "M1"));
         org.mockito.Mockito.doThrow(gone).when(gatePin).pin("P1", "M1");
         assertThatThrownBy(() -> testGate.waiverOf(agent, HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),

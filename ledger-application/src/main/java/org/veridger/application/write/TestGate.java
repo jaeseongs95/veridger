@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.LongConsumer;
 import lombok.RequiredArgsConstructor;
@@ -16,11 +15,9 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestScopeRepository;
-import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.model.HistoryEntry;
@@ -39,8 +36,8 @@ import org.veridger.domain.value.ProjectId;
  * has no case (research, a document, an installation) is completed with {@code tests_waived_reason}, which its reviewer
  * judges. While a case is unmet only the owner at the admin console can complete the work, for a reason too.
  *
- * <p>The gate pins the eager {@code test_ms_summary} row of the milestone ({@link TestMilestonePin}, Tier 9 in the
- * global lock order) before reading case states and scope membership so a concurrent publication or unlink cannot slip
+ * <p>The gate pins the eager {@code test_ms_summary} row of the milestone ({@link TestMilestonePin}, in the order of
+ * {@code LockOrder}) before reading case states and scope membership so a concurrent publication or unlink cannot slip
  * past the gate.
  */
 @Component
@@ -65,8 +62,7 @@ public class TestGate {
     private final TestScopeRepository scopes;
     private final TestStandings standings;
     private final TestMilestonePin milestonePin;
-    private final VerificationRepository verifications;
-    private final HistoryRepository history;
+    private final ReviewReversals reversals;
     private final TestCompletionWaiverRepository waivers;
     private final Clock clock;
 
@@ -108,13 +104,9 @@ public class TestGate {
         return standings.ofScope(project, milestoneId, members, returned.isPresent() ? returned.orElseThrow() : null);
     }
 
-    /** When a reviewer last returned the work, if anyone did: results published until then do not count. */
+    /** When a reviewer last returned the work, unless the return was undone: results published until then do not count. */
     Optional<Instant> returnedAt(HistoryEntity entity, String id) {
-        OptionalLong returned = verifications.lastReturn(DeliverableTarget.of(entity), id);
-        if (returned.isEmpty()) {
-            return Optional.empty();
-        }
-        return history.findById(returned.getAsLong()).map(HistoryEntry::at);
+        return reversals.lastReturn(entity, id).map(HistoryEntry::at);
     }
 
     /**
