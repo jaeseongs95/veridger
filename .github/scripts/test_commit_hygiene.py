@@ -53,12 +53,12 @@ class CommitHygieneTest(unittest.TestCase):
             *(
                 ("internal audit marker", f"fix: {token}")
                 for token in ("SEC-7", "SEC-0001", "AUD-1", "R9-D0065", "R5-F2", "R2-BLOCKING-1", "I0130-01", "AGS-3446",
-                              "BLOCKING-L3", "audit F4", "R3 F1", "Wave3")
+                              "BLOCKING-L3", "audit F4", "audit f4", "R3 F1", "r3 f1", "Wave3", "fix_SEC-001", "fix_Wave3")
             ),
             *(
                 ("test-catalogue ID", f"fix: {token}")
                 for token in ("BLD-01", "CMP-01", "DOM-01", "REL-01", "SFR-01", "SPL-01", "TDB-01", "UPG-01", "VRF-01",
-                              "UNIT-6077", "E2E-0041", "CLI-1340")
+                              "UNIT-6077", "E2E-0041", "CLI-1340", "fix_UNIT-6077")
             ),
             *(
                 ("static-analysis marker", f"chore: drop {token}")

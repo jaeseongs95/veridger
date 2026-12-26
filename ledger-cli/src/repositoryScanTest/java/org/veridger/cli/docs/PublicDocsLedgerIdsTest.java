@@ -63,9 +63,9 @@ class PublicDocsLedgerIdsTest {
 
     /** The forms that only a document is checked for; the ones it shares with a commit message are in {@link #INTERNAL_IDS}. */
     private static final List<Pattern> OF_DOCUMENTS = List.of(
-            Pattern.compile("(?<![A-Za-z0-9_<>-])[IDSTC]-\\d{4}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("(?<![A-Za-z0-9_<>-])ADR-\\d{4}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("(?<![A-Za-z0-9_<>-])TC-[A-Z][A-Z0-9_]*-\\d{4,}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("(?<![A-Za-z0-9<>-])[IDSTC]-\\d{4}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("(?<![A-Za-z0-9<>-])(?:ADR|VER)-\\d{4,}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("(?<![A-Za-z0-9<>-])TC-[A-Z][A-Z0-9_]*-\\d{4,}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\\bPG_LEDGER_MCP\\b", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\\bLedger-(?:Issue|Task|Spec|Criterion)\\s*:", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\\bplan \\d+(?:\\.\\d+)*\\b", Pattern.CASE_INSENSITIVE),
@@ -78,7 +78,7 @@ class PublicDocsLedgerIdsTest {
     /** The ids of audits, reviews and test catalogues: the list that the check of commit messages reads as well. */
     private static final List<Pattern> INTERNAL_IDS = Repository.read(".github/scripts/internal-ids.txt").lines()
             .filter(line -> !line.isEmpty() && !line.startsWith("#"))
-            .map(line -> Pattern.compile("(?<![A-Za-z0-9_-])(%s)(?![A-Za-z0-9])".formatted(line.substring(line.indexOf(": ") + 2))))
+            .map(line -> Pattern.compile("(?<![A-Za-z0-9-])(%s)(?![A-Za-z0-9])".formatted(line.substring(line.indexOf(": ") + 2))))
             .toList();
 
     /**
@@ -232,7 +232,9 @@ class PublicDocsLedgerIdsTest {
                 "UNIT-6077", "E2E-0041", "CLI-1340",
                 "SYS-001", "SYS-012", "REL-01", "ARC-021", "DOC-012", "W7-SEC-01", "W7-SYS-02", "R9-D0065", "R9-D0095-A",
                 "R2-BLOCKING-1", "R5-F2", "I0130-01", "Ledger-Issue: x", "AGS-3446", "ags-3446-solid-plan.md", "AGS3-D-0268",
-                "BLOCKING-L3", "(BLOCKING-L1)", "audit F4", "audit D8", "audit2 N3", "Audit U7", "R3 F1", "R5 F1, NB3");
+                "BLOCKING-L3", "(BLOCKING-L1)", "audit F4", "audit D8", "audit2 N3", "Audit U7", "R3 F1", "R5 F1, NB3",
+                "VER-0223", "ver-0223", "r3 f1", "audit f4", "fix_I-1046", "fix_ADR-0059", "fix_VER-0223", "fix_SEC-001", "fix_Wave3",
+                "fix_UNIT-6077");
         for (String text : found) {
             assertThat(disclosures("fixed by " + text + ".", names)).as(text).isNotEmpty();
         }
