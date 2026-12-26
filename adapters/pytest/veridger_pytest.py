@@ -16,7 +16,7 @@ import re
 import stat
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from enum import Enum
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Iterable, Iterator, Sequence
@@ -83,6 +83,23 @@ class Outcome(str, Enum):
     SKIP = "SKIP"
     FAIL = "FAIL"
     ERROR = "ERROR"
+
+
+class _Phase(str, Enum):
+    """The part of a test that a report of pytest is about. The report of a worker of xdist that crashed names another one."""
+
+    SETUP = "setup"
+    CALL = "call"
+    TEARDOWN = "teardown"
+
+
+class _Reported(str, Enum):
+    """The outcome that a report of pytest names; "rerun" is the one of pytest-rerunfailures for a test that runs again."""
+
+    PASSED = "passed"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+    RERUN = "rerun"
 
 
 _OUTCOME_RANK = {
@@ -189,14 +206,12 @@ def sanitize_message(raw: str | None) -> str | None:
     return _strip_controlling(mask_ledger_ids(first))[:MAX_MESSAGE_CHARS] or None
 
 
-def warn(text: str) -> Exception | None:
-    """Writes one warning line to the standard error stream. A stream that is gone or broken never replaces the error or
-    the result that the caller is about: the failure is answered, and there is no other place to tell it."""
-    try:
-        sys.stderr.write(f"veridger: {text}\n")
-    except Exception as stream_failure:
-        return stream_failure
-    return None
+def warn(text: str) -> None:
+    """Writes one warning line to the standard error stream. A stream that is gone, closed or broken never replaces the error
+    or the result that the caller is about, and there is no other place to tell it."""
+    if sys.stderr is not None:
+        with suppress(OSError, ValueError):
+            sys.stderr.write(f"veridger: {text}\n")
 
 
 def _note(primary: BaseException, text: str) -> None:
@@ -243,12 +258,13 @@ def without_group(nodeid: str) -> str:
 def is_run_of(names: str, place: Sequence[str]) -> bool:
     """Whether the names of a nodeid are those of ``place``, each with whatever parameters it has. A group of xdist may stand
     behind them, after an '@'. Parameters may hold any text, also one that reads as the next name, so every place where a name
-    can end is kept, and the text is searched once for each name: the time grows with its length, whatever it holds."""
-    first, *inner = place
-    # an '@' more at the end, so that one always follows the last name
-    text = f"{names}@"
-    ends = {len(first)} if text.startswith(first) else set()
-    for below in (*(f"::{name}" for name in inner), "@"):
+    can end is kept, and the text is searched once for each name: the time grows with its length, whatever it holds. Where the
+    parameters of a class and a name below it read like the parameters of another name, the text is a run of both places, as
+    nothing in it tells them apart."""
+    # a '::' and an '@' more, so that the first name begins as the others do, and an '@' always follows the last one
+    text = f"::{names}@"
+    ends = {0}
+    for below in (*(f"::{name}" for name in place), "@"):
         # the parameters that open first can hold all that later ones could
         opened = min((end for end in ends if text.startswith("[", end)), default=len(text))
         ends = {end + len(below) for end in ends if text.startswith(below, end)}
@@ -274,18 +290,26 @@ def _files_below(folder: Any) -> list[str] | str:
     why they are not known. Listing a folder runs neither a test module nor a conftest.py."""
     import pytest
 
-    files: dict[str, None] = {}
-    pending = [folder]
-    try:
-        while pending:
-            for node in pending.pop().collect():
-                if isinstance(node, pytest.Directory):
-                    pending.append(node)
-                else:
-                    files[node.nodeid] = None
-    except Exception as unlisted:
-        return f"{type(unlisted).__name__}: {unlisted}"
-    return list(files)
+    def listed() -> list[str]:
+        files: dict[str, None] = {}
+        pending = [folder]
+        # pytest keeps the conftest.py modules that count for a folder only when it could load all of them. Without any it would
+        # list what they leave out (collect_ignore, pytest_ignore_collect), so a folder that has none is lent those above it.
+        loaded = folder.config.pluginmanager._dirpath2confmods
+        with pytest.MonkeyPatch.context() as lent:
+            while pending:
+                parent = pending.pop()
+                if parent.path not in loaded:
+                    lent.setitem(loaded, parent.path, list(loaded.get(parent.path.parent, ())))
+                for node in parent.collect():
+                    if isinstance(node, pytest.Directory):
+                        pending.append(node)
+                    else:
+                        files[node.nodeid] = None
+        return list(files)
+
+    listing = pytest.CallInfo.from_call(listed, "collect", reraise=(KeyboardInterrupt, SystemExit))
+    return listing.result if listing.excinfo is None else listing.excinfo.exconly()
 
 
 class Problem:
@@ -829,6 +853,15 @@ def read_plain_file(file: Path, max_bytes: int) -> bytes:
     return data
 
 
+def _remove_created(file: Path, created: os.stat_result) -> None:
+    """Removes the file that this program created at ``file``, and no other one: a folder above may lead somewhere else by now,
+    where a file of the same name belongs to somebody else. Raises ``OSError`` when it is not there."""
+    now = lstat_or_none(file)
+    if now is None or not os.path.samestat(created, now):
+        raise OSError("it is no longer at this path")
+    file.unlink(missing_ok=True)
+
+
 def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
     target = validate_output_path(raw_path)
     parent = target.parent
@@ -840,6 +873,7 @@ def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
     payload = "\n".join(lines) + "\n"
     fd, tmp_name = tempfile.mkstemp(prefix=".veridger-adapter-", suffix=".tmp", dir=str(parent))
     tmp_path = Path(tmp_name)
+    created = os.fstat(fd)
     try:
         with _opened(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(payload)
@@ -849,7 +883,7 @@ def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
         os.replace(tmp_path, target)
     except BaseException as primary:
         try:
-            tmp_path.unlink(missing_ok=True)
+            _remove_created(tmp_path, created)
         except OSError as cleanup_err:
             _note(primary, f"failed to remove temporary file {tmp_path}: {cleanup_err}")
         raise
@@ -885,6 +919,12 @@ def _extract_failure_message(report: Any) -> str | None:
             if candidate is not None:
                 return candidate
     return sanitize_message(text)
+
+
+def _worker_of(report: Any) -> str | None:
+    """The id of the worker that a report comes from. xdist puts its node on the reports that it passes on; one that another
+    plugin makes in the controller has none, and is of no worker."""
+    return getattr(getattr(getattr(report, "node", None), "gateway", None), "id", None)
 
 
 def _is_unittest_item(item: Any) -> bool:
@@ -967,10 +1007,10 @@ class _AttemptState:
         # reported as "rerun": it failed and the test runs again
         self.rerun = False
 
-    def fail(self, when: str, message: str | None) -> None:
+    def fail(self, when: _Phase | str, message: str | None) -> None:
         """A failure of the call is a FAIL, whose first message (the one of a failed subtest) is kept; one around it an ERROR,
         the worst outcome, whatever the call did; an ERROR of the setup keeps its message."""
-        if when == "call":
+        if when == _Phase.CALL:
             if self.outcome != Outcome.FAIL:
                 self.outcome = Outcome.FAIL
                 self.message = message
@@ -1075,8 +1115,7 @@ class VeridgerPytestPlugin:
     def _declaration_of(self, item: Any) -> Declaration:
         """What the source says of a collected test function; it is known by the module and the class that declare it."""
         function_name = getattr(item, "originalname", None) or item.name
-        item_path = getattr(item, "path", None) or getattr(item, "fspath", None)
-        path = self._relative(item_path)
+        path = self._relative(item.path)
         shown_path = path or item.nodeid
         owner = _declaring_class(item.cls, function_name)
         declared_in = _declaring_module(item, function_name, owner)
@@ -1108,13 +1147,16 @@ class VeridgerPytestPlugin:
     def _path_of_module(self, name: str) -> str | None:
         """The path of an imported module below the project root, or None for one from elsewhere."""
         file = getattr(sys.modules.get(name), "__file__", None)
-        if file is None or not Path(file).resolve().is_relative_to(self._resolved_root):
-            return None
-        return self._relative(file)
+        return self._relative(file) if file is not None and self._is_in_project(Path(file)) else None
+
+    def _is_in_project(self, file: Path) -> bool:
+        return file.resolve().is_relative_to(self._resolved_root)
 
     def _source_tests(self, file_part: str) -> list[SourceTest]:
-        """The tests that the source of a file shows, by the static discovery: for a file whose items pytest does not give. The
-        file is one below the folder of the nodeids; any other is refused (``ValueError``), as is one reached through a link."""
+        """The tests that the source of a file shows, by the static discovery: for a file whose items pytest does not give. This
+        is the only place where the name in a report opens a file. It has to be the name of a file below the folder of the
+        nodeids, without a step back out of it, and the file has to be in the project; any other is refused (``ValueError``), as
+        is one reached through a link."""
         # imported here: the discovery is built on this module, and most runs never need it
         import veridger_discover
 
@@ -1125,8 +1167,10 @@ class VeridgerPytestPlugin:
                 file = validate_user_path(str(self._nodeid_root / file_part), "test file path")
             except OSError as refused:
                 raise ValueError(str(refused)) from refused
-            if not file.is_relative_to(self._nodeid_root):
+            if ".." in file_part.split("/") or not file.is_relative_to(self._nodeid_root):
                 raise ValueError(f"the test file is outside the root folder of pytest: {file_part}")
+            if not self._is_in_project(file):
+                raise ValueError(f"the test file is outside the project root: {file_part}")
             self._sources[file_part] = veridger_discover.read_tests(file, self._relative(file) or file_part, self.framework)
         return self._sources[file_part]
 
@@ -1139,8 +1183,7 @@ class VeridgerPytestPlugin:
     def pytest_collectreport(self, report: Any) -> None:
         """A folder, a module or a class that cannot be collected runs no test at all: each test in it is an ERROR, never a
         missing result, and a SKIP when it skips itself."""
-        failed = getattr(report, "failed", False)
-        skipped = getattr(report, "skipped", False)
+        failed, skipped = report.failed, report.skipped
         if not self.enabled or not (failed or skipped):
             return
         nodeid = str(report.nodeid)
@@ -1156,8 +1199,6 @@ class VeridgerPytestPlugin:
             return
         self._uncollected.add(nodeid)
         found = self._uncollected_tests(nodeid, files, skipped)
-        if found is None:
-            return
         message = _extract_failure_message(report) if failed else _extract_skip_reason(report)
         reached = False
         for test in found:
@@ -1171,24 +1212,27 @@ class VeridgerPytestPlugin:
             warn("a failure outside the tests reaches no test with a number, so no result holds it: "
                  + ": ".join(part for part in (nodeid, message) if part))
 
-    def _uncollected_tests(self, nodeid: str, files: list[str] | str | None, skipped: bool) -> list[SourceTest] | None:
-        """The tests below a nodeid that was not collected, in ``files`` when it is a folder; None, with a problem for each
-        place, when not all of them are known."""
+    def _uncollected_tests(self, nodeid: str, files: list[str] | str | None, skipped: bool) -> list[SourceTest]:
+        """The tests below a nodeid that was not collected, in ``files`` when it is a folder, with a problem for each place whose
+        tests are not known."""
         if isinstance(files, str):
-            self._declared.add_problem(Problem(
-                f"the tests of a folder that was not collected are not known: {nodeid}: {files}", skipped))
-            return None
+            self._add_unknown(f"the tests of a folder that was not collected are not known: {nodeid}: {files}", skipped)
+            return []
         file_part, names = split_nodeid(nodeid)
         found: list[SourceTest] = []
-        is_known = True
         for file in [file_part] if files is None else files:
             try:
                 found.extend(_tests_below(names, self._source_tests(file)))
             except ValueError as unreadable:
-                is_known = False
-                self._declared.add_problem(Problem(
-                    f"the tests of a file that was not collected are not known: {unreadable}", skipped))
-        return found if is_known else None
+                self._add_unknown(f"the tests of a file that was not collected are not known: {unreadable}", skipped)
+        return found
+
+    def _add_unknown(self, text: str, skipped: bool) -> None:
+        """Tests that are lost keep the files from being written. Of skipped ones the results alone lose no more than a SKIP, as
+        when this Python cannot parse a file that is skipped for that reason: they are written, and the loss is said."""
+        self._declared.add_problem(Problem(text, manifest_only=skipped))
+        if skipped and self.manifest_out is None:
+            warn(f"{text}; no result is recorded for them")
 
     def _known_run(self, report: Any, nodeid: str) -> tuple[str, str] | None:
         """The test and the part that a report on ``nodeid`` is about, or None when it is about none that is listed."""
@@ -1216,13 +1260,13 @@ class VeridgerPytestPlugin:
         nodeid = without_group(report.nodeid)
         if self._known_run(report, nodeid) is None:
             return
-        key = (nodeid, report.node.gateway.id if self.runs_on_each_worker else None)
-        when = getattr(report, "when", "call")
+        key = (nodeid, _worker_of(report) if self.runs_on_each_worker else None)
+        when = getattr(report, "when", _Phase.CALL)
         outcome = getattr(report, "outcome", "")
         duration = float(getattr(report, "duration", 0.0) or 0.0)
 
         state = self._in_progress.get(key)
-        if state is not None and state.rerun and when != "teardown":
+        if state is not None and state.rerun and when != _Phase.TEARDOWN:
             # The report "rerun" does not end an attempt: its teardown may still follow, which is no attempt of its own.
             # Only the next setup or call starts another one.
             self._finish_attempt(state)
@@ -1231,21 +1275,21 @@ class VeridgerPytestPlugin:
             state = self._in_progress[key] = _AttemptState(key)
         if hasattr(report, "context"):
             # a subtest: the report of the call that holds it follows, with the time of both
-            if outcome == "failed":
+            if outcome == _Reported.FAILED:
                 state.fail(when, _extract_failure_message(report))
             return
         if duration > 0.0:
             state.duration_sec += duration
 
-        if outcome in ("failed", "rerun"):
+        if outcome in (_Reported.FAILED, _Reported.RERUN):
             state.fail(when, _extract_failure_message(report))
-            state.rerun = state.rerun or outcome == "rerun"
-        elif outcome == "skipped" and when != "teardown" and state.outcome is None:
+            state.rerun = state.rerun or outcome == _Reported.RERUN
+        elif outcome == _Reported.SKIPPED and when != _Phase.TEARDOWN and state.outcome is None:
             state.outcome = Outcome.SKIP
             state.message = _extract_skip_reason(report)
-        elif outcome == "passed" and when == "call" and state.outcome is None:
+        elif outcome == _Reported.PASSED and when == _Phase.CALL and state.outcome is None:
             state.outcome = Outcome.PASS
-        if when == "teardown" and not state.rerun:
+        if when == _Phase.TEARDOWN and not state.rerun:
             self._finish_attempt(state)
 
     def _finish_attempt(self, state: _AttemptState) -> None:
