@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -65,6 +66,7 @@ final class AgentPipe {
     private volatile byte[] beginning = new byte[0];
     private volatile McpSession session = McpSession.NONE;
     private @Nullable Listener listener;
+    private @Nullable Thread listening;
     private volatile boolean outputLost;
 
     /** Carries the messages until the agent closes the input, and answers the exit code of the process. */
@@ -248,14 +250,16 @@ final class AgentPipe {
         stopListening();
         Listener next = new Listener(session);
         listener = next;
-        Thread.ofPlatform().daemon().name("messages-of-the-server").start(next);
+        listening = Thread.ofPlatform().daemon().name("messages-of-the-server").start(next);
     }
 
-    private synchronized void stopListening() {
+    /** Ends the stream of the messages of the server and answers its thread, which ends soon. */
+    private synchronized @Nullable Thread stopListening() {
         if (listener != null) {
             listener.stop();
             listener = null;
         }
+        return listening;
     }
 
     /** Prints the messages that the server sends of its own accord in one session, until it is stopped. */
@@ -269,7 +273,7 @@ final class AgentPipe {
         @Override
         public void run() {
             try {
-                boolean again = mayListenAgain();
+                boolean again = stopped.getCount() > 0 && mayListenAgain();
                 while (again) {
                     // the pause between two streams
                     again = !stopped.await(LISTEN_AGAIN_SECONDS, TimeUnit.SECONDS) && mayListenAgain();
@@ -325,12 +329,16 @@ final class AgentPipe {
 
     /** The agent has closed the input: the calls that still run get a short time, and the server may forget the session. */
     private void leave() {
-        stopListening();
         calls.shutdown();
         try {
             if (!calls.awaitTermination(LEAVE_SECONDS, TimeUnit.SECONDS)) {
                 err.println("ledger: the agent has left before its last call was answered");
                 calls.shutdownNow();
+            }
+            // the last call can have begun a new session; a request to listen that is on its way must not reach the server after the end
+            Thread last = stopListening();
+            if (last != null) {
+                last.join(Duration.ofSeconds(LEAVE_SECONDS));
             }
         } catch (InterruptedException interrupted) {
             calls.shutdownNow();

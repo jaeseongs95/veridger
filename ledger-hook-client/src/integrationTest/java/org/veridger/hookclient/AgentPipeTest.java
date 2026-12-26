@@ -25,6 +25,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -66,6 +67,7 @@ class AgentPipeTest {
     private final List<Received> received = new CopyOnWriteArrayList<>();
     private Behaviour calls = (exchange, _) -> send(exchange, 200, "application/json", RESULT);
     private Behaviour streams = (exchange, _) -> exchange.sendResponseHeaders(405, -1);
+    private final CountDownLatch sessionEnd = new CountDownLatch(1);
     private int sessions;
 
     AgentPipeTest(@TempDir Path dir) throws IOException {
@@ -93,7 +95,10 @@ class AgentPipeTest {
                 send(exchange, 200, "application/json", BEGUN);
             } else if (Objects.equals("GET", request.method())) {
                 streams.answer(exchange, request);
-            } else if (Objects.equals("DELETE", request.method()) || !request.body().contains("\"id\"")) {
+            } else if (Objects.equals("DELETE", request.method())) {
+                sessionEnd.countDown();
+                exchange.sendResponseHeaders(202, -1);
+            } else if (!request.body().contains("\"id\"")) {
                 exchange.sendResponseHeaders(202, -1);
             } else {
                 calls.answer(exchange, request);
@@ -160,7 +165,14 @@ class AgentPipeTest {
     @Test
     @DisplayName("a message reaches the program as the agent wrote it, with the secret of the address file, and after the beginning with the session and the version that the server gave; the answers are lines, and the session ends with the agent")
     void theMessagesAndTheAnswersAreHandedOn() throws Exception {
+        AtomicBoolean endedWhileListening = new AtomicBoolean();
+        streams = (exchange, _) -> {
+            endedWhileListening.set(isOver(sessionEnd));
+            exchange.sendResponseHeaders(405, -1);
+        };
+
         List<String> answers = answersTo(INITIALIZE, INITIALIZED, CALL);
+        handlers.close();
 
         assertThat(answers).containsExactly(BEGUN, RESULT);
         assertThat(received.getFirst()).satisfies(first -> {
@@ -176,6 +188,17 @@ class AgentPipeTest {
             assertThat(call.protocol()).isEqualTo("2025-11-25");
         });
         assertThat(received.getLast()).extracting(Received::method, Received::session).containsExactly("DELETE", "session-1");
+        assertThat(endedWhileListening).as("the end of the session waits for the request to listen").isFalse();
+    }
+
+    /** Whether this comes to pass in the time that a request which overtakes another one needs. */
+    private static boolean isOver(CountDownLatch event) {
+        try {
+            return event.await(300, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10270")
