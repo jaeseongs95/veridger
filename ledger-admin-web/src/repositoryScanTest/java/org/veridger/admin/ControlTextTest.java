@@ -97,9 +97,9 @@ class ControlTextTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7045")
     @Test
-    @DisplayName("a button that is pressed or not names its state: the text for the pressed state comes with aria-pressed, and "
-            + "it is not the action of its tooltip, which would say the opposite")
-    void aPressedButtonNamesItsState() throws IOException {
+    @DisplayName("a button that is pressed or not has one name for both states, and only aria-pressed tells which it is: a text "
+            + "that changes with the state is hidden from a screen reader, goes with aria-pressed, and is not the action of the tooltip")
+    void aPressedButtonKeepsItsName() throws IOException {
         List<String> wrong = new ArrayList<>();
         int toggles = 0;
         for (Path template : templates()) {
@@ -109,13 +109,15 @@ class ControlTextTest {
         assertThat(wrong).isEmpty();
 
         String toggle = """
-                <button th:attr="aria-pressed=${p.on()},title=${p.on()} ? #{turn.off} : #{turn.on}"><b th:text="%s">On</b></button>
+                <button th:attr="aria-pressed=${p.on()},title=${p.on()} ? #{turn.off} : #{turn.on}"><b%s th:text="%s">On</b></button>
                 """;
+        String hidden = " aria-hidden=\"true\"";
+        String state = "${p.on()} ? #{on} : #{off}";
         for (String text : List.of("${p.on()} ? #{turn.off} : #{turn.on}", "${!p.on()} ? #{off} : #{on}")) {
-            List<String> found = new ArrayList<>();
-            checkToggles("bad", toggle.formatted(text), found);
-            assertThat(found).containsExactly("bad: " + text);
+            assertThat(wrongToggles(toggle.formatted(hidden, text))).containsExactly("bad: " + text);
         }
+        assertThat(wrongToggles(toggle.formatted("", state))).as("the name changes with the state").containsExactly("bad: " + state);
+        assertThat(wrongToggles(toggle.formatted(hidden, state))).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7046")
@@ -220,7 +222,16 @@ class ControlTextTest {
         return compared;
     }
 
-    /** Adds the texts of the toggle buttons of {@code html} that do not name their state; returns the number of buttons. */
+    private static List<String> wrongToggles(String html) {
+        List<String> found = new ArrayList<>();
+        checkToggles("bad", html, found);
+        return found;
+    }
+
+    /**
+     * Adds the texts of the toggle buttons of {@code html} that change with the state and are a part of the name of the button,
+     * or say another state than aria-pressed; returns the number of buttons.
+     */
     private static int checkToggles(String file, String html, List<String> wrong) {
         int toggles = 0;
         Matcher control = CONTROL.matcher(html);
@@ -232,11 +243,13 @@ class ControlTextTest {
             toggles++;
             Matcher title = TITLE.matcher(control.group(2));
             List<String> actions = title.find() ? keys(title.group(1)) : List.of();
-            for (String text : TEXT.matcher(control.group(2) + control.group(3)).results().map(found -> found.group(1)).toList()) {
-                int choice = text.indexOf(" ? ");
-                if (choice >= 0 && !(text.substring(0, choice).equals(pressed.group(1))
-                        && Collections.disjoint(keys(text), actions))) {
-                    wrong.add(file + ": " + text);
+            for (String attributes : TAG.matcher(control.group()).results().map(found -> found.group(1)).toList()) {
+                Matcher text = TEXT.matcher(attributes);
+                int choice = text.find() ? text.group(1).indexOf(" ? ") : -1;
+                if (choice >= 0 && !(attributes.contains("aria-hidden=\"true\"")
+                        && text.group(1).substring(0, choice).equals(pressed.group(1))
+                        && Collections.disjoint(keys(text.group(1)), actions))) {
+                    wrong.add(file + ": " + text.group(1));
                 }
             }
         }
