@@ -16,6 +16,9 @@ import org.springframework.stereotype.Component;
  * loopback address is open to every account of the PC and to the pages in a browser, so a request that a page has sent (it has an
  * {@code Origin}) or that was sent to another name than the one of this PC (a name that was made to lead here) is refused before
  * its secret is looked at. The secret of the hook calls is not taken here, and the one of the agents nowhere else.
+ *
+ * <p>The address is there at the port of the connection only, which this program has opened for the agents. At the port of the hook
+ * calls there is none: a program that has taken the port of the agents, and gets their requests, cannot pass them on to this one.
  */
 @Component
 @RequiredArgsConstructor
@@ -28,11 +31,16 @@ public final class AgentAccess {
 
     /** Whether the request may go on; if not, the response has the status that refuses it. */
     public boolean admits(HttpServletRequest request, HttpServletResponse response) {
+        ServerConnection connection = connections.current().orElse(null);
+        if (connection == null || connection.port() != request.getLocalPort()) {
+            response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+            return false;
+        }
         if (request.getHeader(HttpHeaders.ORIGIN) != null || !namesThisPc(request.getHeader(HttpHeaders.HOST))) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             return false;
         }
-        if (!knowsTheSecret(request.getHeader(HttpHeaders.AUTHORIZATION))) {
+        if (!knowsTheSecret(connection, request.getHeader(HttpHeaders.AUTHORIZATION))) {
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             return false;
@@ -40,9 +48,8 @@ public final class AgentAccess {
         return true;
     }
 
-    private boolean knowsTheSecret(@Nullable String authorization) {
-        return authorization != null && connections.current().filter(connection -> MessageDigest.isEqual(
-                bytes("Bearer " + connection.agentSecret()), bytes(authorization))).isPresent();
+    private static boolean knowsTheSecret(ServerConnection connection, @Nullable String authorization) {
+        return authorization != null && MessageDigest.isEqual(bytes("Bearer " + connection.agentSecret()), bytes(authorization));
     }
 
     private static boolean namesThisPc(@Nullable String host) {

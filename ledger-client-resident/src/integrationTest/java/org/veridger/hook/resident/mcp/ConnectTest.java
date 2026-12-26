@@ -54,9 +54,13 @@ class ConnectTest {
     private FakeServer.Received callOf(Agent agent) throws Exception {
         server.answers((_, _) -> {
         });
-        assertThat(http.send(agent.request().POST(BodyPublishers.ofString("{}")).build(), BodyHandlers.discarding()).statusCode())
-                .isEqualTo(200);
+        assertThat(statusOf(agent)).isEqualTo(200);
         return server.received().getFirst();
+    }
+
+    /** The status that this agent gets for a call. */
+    private int statusOf(Agent agent) throws Exception {
+        return http.send(agent.request().POST(BodyPublishers.ofString("{}")).build(), BodyHandlers.discarding()).statusCode();
     }
 
     private static String text(byte[] output) {
@@ -65,8 +69,8 @@ class ConnectTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10148")
     @Test
-    @DisplayName("connect saves the connection in a file of the owner alone, and a later connect takes effect at once: the new server and token with the settings of the agents unchanged, and with --port the address moves and the old port is closed")
-    void aLaterConnectKeepsTheSettingsOfTheAgents() throws Exception {
+    @DisplayName("connect saves the connection in a file of the owner alone, and a later connect takes effect at once: the new server and token at the same port with a new secret, while the secret of before is refused, and with --port the address moves and the old port is closed")
+    void aLaterConnectMakesANewSecret() throws Exception {
         try (RunningProgram program = RunningProgram.start(state)) {
             Agent first = program.connect(server.address("/first"), "token-1", "--port=" + port);
             assertThat(first.url().getPort()).isEqualTo(port);
@@ -74,15 +78,16 @@ class ConnectTest {
             assertThatThrownBy(() -> new Socket("127.0.0.2", port).close()).as("another address").isInstanceOf(ConnectException.class);
             assertThat(BroadAccess.ownerOnly(state.connectionFile())).isTrue();
 
-            assertThat(program.connect(server.address("/second"), "token-2")).as("the settings of the agents").isEqualTo(first);
-            FakeServer.Received call = callOf(first);
+            Agent second = program.connect(server.address("/second"), "token-2");
+            assertThat(second.url()).isEqualTo(first.url());
+            assertThat(statusOf(first)).as("the secret of before").isEqualTo(401);
+            FakeServer.Received call = callOf(second);
             assertThat(call.path()).isEqualTo("/second");
             assertThat(call.headers()).containsEntry("Authorization", "Bearer token-2");
 
             int otherPort = RunningProgram.freePort();
             Agent moved = program.connect(server.address("/second"), "token-2", "--port=" + otherPort);
             assertThat(moved.url().getPort()).isEqualTo(otherPort);
-            assertThat(moved.secret()).isEqualTo(first.secret());
             callOf(moved);
             assertThatThrownBy(() -> new Socket("127.0.0.1", port).close()).as("the old port").isInstanceOf(ConnectException.class);
         }
@@ -126,7 +131,7 @@ class ConnectTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10150")
     @Test
-    @DisplayName("a program that finds the port of the saved connection taken answers the hook calls all the same, and connect opens the address again with the settings of the agents unchanged")
+    @DisplayName("a program that finds the port of the saved connection taken answers the hook calls all the same, but has no MCP address at any port and gives the saved connection up: the secret that the agents sent to the port of the other program is never taken again, also after the next connect")
     void aTakenPortAtTheStartLeavesTheHookAlone() throws Exception {
         Agent agent;
         try (RunningProgram program = RunningProgram.start(state)) {
@@ -135,8 +140,12 @@ class ConnectTest {
         try (RunningProgram program = startWithThePortTaken()) {
             assertThat(text(program.call("").stderr())).as("the answer of the hook to a call without words").startsWith("usage: ");
 
-            assertThat(program.connect(server.address("/mcp"), "token-1")).isEqualTo(agent);
-            callOf(agent);
+            Agent atTheHookPort = new Agent(agent.url().resolve("//127.0.0.1:" + program.address().port() + "/mcp"), agent.secret());
+            assertThat(statusOf(atTheHookPort)).isEqualTo(404);
+            assertThat(state.connectionFile()).doesNotExist();
+
+            callOf(program.connect(server.address("/mcp"), "token-1", "--port=" + port));
+            assertThat(statusOf(agent)).as("the secret of before").isEqualTo(401);
         }
     }
 

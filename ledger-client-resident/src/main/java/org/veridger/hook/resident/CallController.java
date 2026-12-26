@@ -42,7 +42,7 @@ final class CallController {
             return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).build();
         }
         int share = memory.shareOf(length);
-        if (!entered(share)) {
+        if (!memory.enter(share)) {
             return answer(new HookAnswer(EXIT_FAILED, new byte[0], BUSY));
         }
         try {
@@ -55,15 +55,6 @@ final class CallController {
             return answer(service.answer(call));
         } finally {
             memory.leave(share);
-        }
-    }
-
-    private boolean entered(int share) {
-        try {
-            return memory.enter(share);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            return false;
         }
     }
 

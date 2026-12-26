@@ -3,7 +3,6 @@
 package org.veridger.hook;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.util.Map;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +23,10 @@ import tools.jackson.databind.node.ObjectNode;
  * The attestation of the calls that this program carries out itself. The hook has signed such a call like every other
  * ({@link LedgerHook}); here the signature is checked as the server checks it, with the same codes, and the calls to the server that
  * follow are signed for the same session with the same key. So the server sees who asks and decides what they may do.
+ *
+ * <p>How old a signature may be is a setting of the server ({@code ledger.attestation.window}), so it is not decided here: the calls
+ * that follow are as old as the signature of the hook was when its call came, and the server takes or refuses them for it. The time that
+ * the work itself takes, such as the transfer of a large file, does not count.
  */
 @Component
 @Slf4j
@@ -31,8 +34,6 @@ import tools.jackson.databind.node.ObjectNode;
 public final class CallAttestations {
 
     private static final String RESERVED_KEY = Intake.RESERVED_KEY;
-    /** The time that the server gives a signature unless its owner has set another ({@code ledger.attestation.window}). */
-    private static final Duration WINDOW = Duration.ofMinutes(5);
 
     private final JsonCodec codec;
     private final Clock clock;
@@ -44,12 +45,14 @@ public final class CallAttestations {
 
         private final String author;
         private final HostKey key;
+        /** How old the signature of the call was when the call came, in seconds. */
+        private final long age;
 
         /** The arguments with the attestation of this session, for a tool whose claim names no operation key. */
         public ObjectNode signed(WriteTool tool, ObjectNode arguments) {
             ObjectNode signed = arguments.deepCopy();
             signed.put(RESERVED_KEY, key.sign(author, tool.canonicalName(), "", digest(arguments),
-                    clock.instant().getEpochSecond()).text());
+                    clock.instant().getEpochSecond() - age).text());
             return signed;
         }
     }
@@ -68,11 +71,7 @@ public final class CallAttestations {
         AttestationClaims claims = token.claims();
         HostKey key = signer(token);
         requireThisCall(claims, tool, sent);
-        if (Math.abs(clock.instant().getEpochSecond() - claims.issuedAt()) > WINDOW.toSeconds()) {
-            throw new CallRefusedException("ATTESTATION_TIME_WINDOW", "The call was signed more than " + WINDOW.toSeconds()
-                    + " seconds ago. Make the call again.");
-        }
-        return new Session(claims.author(), key);
+        return new Session(claims.author(), key, clock.instant().getEpochSecond() - claims.issuedAt());
     }
 
     private static AttestationToken parsed(String presented) {

@@ -114,7 +114,7 @@ final class RunningProgram implements AutoCloseable {
         String[] words = options.length == 0 ? new String[] {"connect", server.toString()}
                 : new String[] {"connect", server.toString(), options[0]};
         HookAnswer answer = call(token + "\n", words);
-        assertThat(answer.stderr()).asString(StandardCharsets.UTF_8).isEmpty();
+        assertThat(answer.stderr()).asString(StandardCharsets.UTF_8).contains("new secret").doesNotContain(token);
         assertThat(answer.exit()).isZero();
         String printed = new String(answer.stdout(), StandardCharsets.UTF_8);
         assertThat(printed).matches("url: http://127\\.0\\.0\\.1:\\d+/mcp\nheader: Authorization: Bearer [\\w-]{43}\n")

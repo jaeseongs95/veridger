@@ -118,10 +118,16 @@ public final class ClientCommand {
 
     /**
      * Whether the command has an input: the event of a host, or the token of {@code connect}. Any other command that a person
-     * types would wait for the end of the terminal.
+     * types, and a {@code connect} that is not in its form, would wait for the end of the terminal for nothing.
      */
     private static boolean hasInput(String[] arguments) {
-        return isOfAHost(arguments) || arguments.length > 1 && HookCall.CONNECT.equals(arguments[0]);
+        return isOfAHost(arguments) || isConnect(arguments);
+    }
+
+    /** {@code connect <server-url> [--port=<port>]}; what the values are worth is for the resident program to say. */
+    private static boolean isConnect(String[] arguments) {
+        return (arguments.length == 2 || arguments.length == 3 && arguments[2].startsWith(HookCall.PORT_OPTION))
+                && HookCall.CONNECT.equals(arguments[0]) && !arguments[1].startsWith("-");
     }
 
     private static byte[] readBounded(InputStream in, int limit) throws IOException {
