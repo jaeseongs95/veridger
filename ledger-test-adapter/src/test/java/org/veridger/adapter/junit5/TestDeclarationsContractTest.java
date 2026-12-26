@@ -10,6 +10,7 @@ import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -17,12 +18,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.platform.engine.DiscoverySelector;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
-import org.junit.platform.launcher.LauncherDiscoveryRequest;
 import org.junit.platform.launcher.TestPlan;
-import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
-import org.veridger.adapter.junit5.VeridgerTestExecutionListener.Config;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -72,7 +71,8 @@ class TestDeclarationsContractTest {
 
         withClassesOf(vector, () -> {
             discover(discovered);
-            listen(new Config(listened.toString(), null, tmp, null, null, null, null, null, null));
+            listen(Map.of(VeridgerTestExecutionListener.PROP_MANIFEST_OUT, listened.toString(),
+                    VeridgerTestExecutionListener.PROP_PROJECT_ROOT, tmp.toString()));
         });
 
         for (Path file : List.of(discovered, listened)) {
@@ -101,8 +101,7 @@ class TestDeclarationsContractTest {
             assertThat(manifest).as("the file of an earlier discovery").doesNotExist();
 
             ManifestFiles.write(manifest);
-            Throwable listener = catchThrowable(() -> listen(new Config(manifest.toString(), results.toString(), tmp, null, null,
-                    null, null, null, null)));
+            Throwable listener = catchThrowable(() -> listen(ListenerRuns.settings(tmp, manifest, results)));
             assertThat(listener).isInstanceOf(IllegalStateException.class).message().contains(mentions);
         });
 
@@ -116,11 +115,10 @@ class TestDeclarationsContractTest {
     }
 
     /** Runs a listener through a plan of the compiled classes without running them, as its exceptions would only be logged. */
-    private void listen(Config config) {
-        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
-                .selectors(DiscoverySelectors.selectClasspathRoots(Set.of(ContractVectors.classesOf(tmp)))).build();
-        TestPlan plan = LauncherFactory.create().discover(request);
-        VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(config, () -> 0L);
+    private void listen(Map<String, String> settings) {
+        TestPlan plan = LauncherFactory.create().discover(ListenerRuns.request(settings,
+                DiscoverySelectors.selectClasspathRoots(Set.of(ContractVectors.classesOf(tmp))).toArray(DiscoverySelector[]::new)));
+        VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener();
         listener.testPlanExecutionStarted(plan);
         listener.testPlanExecutionFinished(plan);
     }

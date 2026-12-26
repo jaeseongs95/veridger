@@ -29,8 +29,6 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -53,13 +51,11 @@ import org.junit.jupiter.api.extension.TestTemplateInvocationContextProvider;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.junit.platform.engine.DiscoverySelector;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
-import org.junit.platform.launcher.LauncherDiscoveryRequest;
+import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
-import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 import org.veridger.adapter.junit5.VeridgerTestExecutionListener.Config;
 import org.veridger.testformat.TestRecord.TestLine;
@@ -71,10 +67,10 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("UNIT")
 class VeridgerTestExecutionListenerTest {
 
-    /** The test task runs classes in parallel; a nested launch runs its fixture classes one after another (a shared clock). */
-    private static final String PARALLEL_ENABLED = "junit.jupiter.execution.parallel.enabled";
-
     private static final String SOME_TEXT = "some text";
+
+    /** How long the fixture takes whose duration a test looks at. */
+    private static final Duration SLOW = Duration.ofMillis(20);
 
     /** How often a fixture ran in the thread of a test, which sets it to zero first. */
     private static final ThreadLocal<AtomicInteger> TRIES = ThreadLocal.withInitial(AtomicInteger::new);
@@ -99,7 +95,8 @@ class VeridgerTestExecutionListenerTest {
 
         @Test
         @VeridgerCase("SHOP-TC-UNIT-0101")
-        void passes() {
+        void passes() throws InterruptedException {
+            Waits.hang(SLOW);
             assertThat(SOME_TEXT).isNotEmpty();
         }
 
@@ -153,9 +150,13 @@ class VeridgerTestExecutionListenerTest {
     void outcomes() throws IOException {
         Path manifest = tmp.resolve("manifest.ndjson");
         Path results = tmp.resolve("results.ndjson");
-        AtomicLong clock = new AtomicLong();
-        run(new VeridgerTestExecutionListener(new Config(manifest.toString(), results.toString(), RepoRoot.path(), null, null,
-                "ubuntu", null, null, List.of(RepoRoot.TEST_SOURCES)), () -> clock.addAndGet(5_000_000L)), OutcomesTestCase.class);
+        long before = System.nanoTime();
+        ListenerRuns.run(Map.of(VeridgerTestExecutionListener.PROP_MANIFEST_OUT, manifest.toString(),
+                VeridgerTestExecutionListener.PROP_RESULTS_OUT, results.toString(),
+                VeridgerTestExecutionListener.PROP_PROJECT_ROOT, RepoRoot.path().toString(),
+                VeridgerTestExecutionListener.PROP_VARIANT, "ubuntu",
+                VeridgerTestExecutionListener.PROP_SOURCE_ROOTS, RepoRoot.TEST_SOURCES), OutcomesTestCase.class);
+        long wholeRunMs = Duration.ofNanos(System.nanoTime() - before).toMillis();
 
         assertThat(ManifestFiles.header(manifest)).satisfies(header -> {
             assertThat(header.tool()).isEqualTo(VeridgerTestExecutionListener.DEFAULT_TOOL_NAME);
@@ -181,7 +182,8 @@ class VeridgerTestExecutionListenerTest {
                 .doesNotContainKey("SHOP-TC-UNIT-0105");
         assertThat(byCase.get("SHOP-TC-UNIT-0101")).satisfies(result -> {
             assertResult(result, TestOutcome.PASS, null);
-            assertThat(result.durationMs()).isEqualTo(5L);
+            assertThat(result.durationMs()).as("milliseconds from the start to the end of the test")
+                    .isBetween(SLOW.toMillis() / 2, wholeRunMs);
             assertThat(result.attempts()).isEqualTo(1);
             assertThat(result.parts()).singleElement().satisfies(part -> {
                 assertThat(part.name()).isNull();
@@ -205,7 +207,7 @@ class VeridgerTestExecutionListenerTest {
     void switchedOff() throws IOException {
         Path manifest = tmp.resolve("manifest.ndjson");
         Path results = tmp.resolve("results.ndjson");
-        run(listener(manifest, results), OutcomesTestCase.class);
+        ListenerRuns.run(ListenerRuns.settings(tmp, manifest, results), OutcomesTestCase.class);
         Map<String, TestLine> tests = ManifestFiles.tests(manifest);
         Map<String, TestCaseResult> byCase = ManifestFiles.results(results);
 
@@ -326,7 +328,7 @@ class VeridgerTestExecutionListenerTest {
     void inheritedTests() throws IOException {
         Path manifest = tmp.resolve("manifest.ndjson");
         Path results = tmp.resolve("results.ndjson");
-        run(listener(manifest, results), DiskStoreTestCase.class, MemoryStoreTestCase.class);
+        ListenerRuns.run(ListenerRuns.settings(tmp, manifest, results), DiskStoreTestCase.class, MemoryStoreTestCase.class);
 
         assertThat(ManifestFiles.tests(manifest).keySet()).containsExactlyInAnyOrder(
                 StoreContractCases.class.getName() + ".roundTrips()", StoreContractCases.WhenEmpty.class.getName() + ".isEmpty()");
@@ -337,6 +339,41 @@ class VeridgerTestExecutionListenerTest {
                     DiskStoreTestCase.class.getName() + " > " + method + " FAIL",
                     MemoryStoreTestCase.class.getName() + " > " + method + " PASS");
         }
+    }
+
+    @Test
+    @DisplayName("Classes that inherit a test and run in several JVMs are the parts of its result, as in one JVM; a test with one "
+            + "part lists none")
+    void inheritedTestsOfSeveralJvms() throws IOException {
+        Path alone = tmp.resolve("one-jvm.ndjson");
+        ListenerRuns.run(ListenerRuns.settings(tmp, alone), DiskStoreTestCase.class, MemoryStoreTestCase.class,
+                AbortedSetUpTestCase.class);
+        Path parts = Files.createDirectory(tmp.resolve("parts"));
+        for (Class<?> suite : List.of(DiskStoreTestCase.class, MemoryStoreTestCase.class, AbortedSetUpTestCase.class)) {
+            // the JVM of this test stands for one JVM after another: each has a folder of its own, whose files then come together
+            Path own = Files.createDirectory(tmp.resolve(suite.getSimpleName()));
+            Map<String, String> settings = new HashMap<>(ListenerRuns.settings(tmp, tmp.resolve("unused.ndjson")));
+            settings.put(VeridgerTestExecutionListener.PROP_PARTS_DIR, own.toString());
+            ListenerRuns.run(settings, suite);
+            try (Stream<Path> files = Files.list(own)) {
+                Path file = files.reduce((_, _) -> fail("one file, and no mark of a JVM that did not finish")).orElseThrow();
+                Files.move(file, parts.resolve(suite.getSimpleName() + VeridgerRunParts.RESULTS));
+            }
+        }
+        Path joined = tmp.resolve("several-jvms.ndjson");
+
+        VeridgerRunParts.join(parts.toString(), new VeridgerRunParts.Output("results", VeridgerRunParts.RESULTS, joined.toString()),
+                VeridgerTestExecutionListener.DEFAULT_TOOL_NAME);
+
+        assertThat(withoutDurations(joined)).isEqualTo(withoutDurations(alone)).hasSize(4)
+                .anyMatch(line -> line.contains("\"part_count\":2"));
+        assertThat(tmp.resolve("unused.ndjson")).doesNotExist();
+    }
+
+    /** The lines of a file in the order of their texts, but for how long the tests took. */
+    private static List<String> withoutDurations(Path file) throws IOException {
+        return Files.readAllLines(file, StandardCharsets.UTF_8).stream()
+                .map(line -> line.replaceAll(",\"duration_ms\":[0-9]+", "")).sorted().toList();
     }
 
     @Tag("veridger-fixture")
@@ -524,12 +561,13 @@ class VeridgerTestExecutionListenerTest {
     void aLaterPlanClearsOnlyWhatRanAndPassed() throws IOException {
         TRIES.get().set(0);
         Path results = tmp.resolve("results.ndjson");
-        VeridgerTestExecutionListener listener = listener(null, results);
-        run(listener, FlakySetUpTestCase.class);
+        Map<String, String> settings = ListenerRuns.settings(tmp, results);
+        ListenerRuns.run(settings, FlakySetUpTestCase.class);
 
-        LauncherFactory.create().execute(request(DiscoverySelectors.selectMethod(FlakySetUpTestCase.class, "second"),
+        LauncherFactory.create().execute(ListenerRuns.request(settings,
+                DiscoverySelectors.selectMethod(FlakySetUpTestCase.class, "second"),
                 DiscoverySelectors.selectMethod(FlakySetUpTestCase.class, "failsInTheSecondPlan"),
-                DiscoverySelectors.selectClass(SteadySetUpTestCase.class)), listener);
+                DiscoverySelectors.selectClass(SteadySetUpTestCase.class)));
 
         Map<String, TestCaseResult> byCase = ManifestFiles.results(results);
         assertResult(byCase.get("SHOP-TC-UNIT-0145"), TestOutcome.ERROR, "set-up exploded once");
@@ -540,7 +578,7 @@ class VeridgerTestExecutionListenerTest {
         assertThat(partsOf(byCase.get("SHOP-TC-UNIT-0148"))).containsExactlyInAnyOrder("(outside the test) ERROR",
                 "failsInTheSecondPlan() FAIL");
 
-        run(listener, FlakySetUpTestCase.class);
+        ListenerRuns.run(settings, FlakySetUpTestCase.class);
 
         assertThat(ManifestFiles.results(results)).hasSize(4).allSatisfy((caseId, result) -> {
             assertThat(result.outcome()).as(caseId).isEqualTo(TestOutcome.PASS);
@@ -631,7 +669,7 @@ class VeridgerTestExecutionListenerTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7376")
     @Test
-    @DisplayName("A listener without a fixed configuration reads its settings at each test plan, starts afresh for other files and is dormant without one")
+    @DisplayName("The listener reads its settings at each test plan, starts afresh for other files and is dormant without one")
     void settings() throws IOException {
         Path manifest = tmp.resolve("manifest.ndjson");
         Path first = tmp.resolve("first.ndjson");
@@ -645,14 +683,12 @@ class VeridgerTestExecutionListenerTest {
                 VeridgerTestExecutionListener.PROP_PROJECT_ROOT, tmp.toString(),
                 VeridgerTestExecutionListener.PROP_SUITE, "backend",
                 VeridgerTestExecutionListener.PROP_TOOL_NAME, "custom-tool",
-                // an environment variable stands in for a property that is not set
-                VeridgerTestExecutionListener.ENV_VARIANT, "windows",
-                VeridgerTestExecutionListener.ENV_SOURCE_ROOTS, "custom-src"));
-        VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(
-                null, (property, variable) -> settings.containsKey(property) ? settings.get(property) : settings.get(variable),
-                () -> 0L, ManifestFormat.MAX_TESTS, new AtomicReference<>());
+                VeridgerTestExecutionListener.PROP_VARIANT, "windows",
+                VeridgerTestExecutionListener.PROP_SOURCE_ROOTS, "custom-src"));
+        // one launcher keeps its listener for every plan
+        Launcher launcher = LauncherFactory.create();
 
-        run(listener, OutcomesTestCase.class);
+        launcher.execute(ListenerRuns.request(settings, OutcomesTestCase.class));
 
         assertThat(ManifestFiles.header(manifest)).satisfies(header -> {
             assertThat(header.tool()).isEqualTo("custom-tool");
@@ -665,11 +701,11 @@ class VeridgerTestExecutionListenerTest {
 
         settings.remove(VeridgerTestExecutionListener.PROP_MANIFEST_OUT);
         settings.put(VeridgerTestExecutionListener.PROP_RESULTS_OUT, second.toString());
-        run(listener, AbortedSetUpTestCase.class);
+        launcher.execute(ListenerRuns.request(settings, AbortedSetUpTestCase.class));
         assertThat(ManifestFiles.results(second)).containsOnlyKeys("SHOP-TC-UNIT-0134");
 
         settings.remove(VeridgerTestExecutionListener.PROP_RESULTS_OUT);
-        run(listener, OutcomesTestCase.class);
+        launcher.execute(ListenerRuns.request(settings, OutcomesTestCase.class));
         assertThat(ManifestFiles.results(second)).as("a dormant plan leaves the files of the last one")
                 .containsOnlyKeys("SHOP-TC-UNIT-0134");
     }
@@ -678,23 +714,21 @@ class VeridgerTestExecutionListenerTest {
     @Test
     @DisplayName("The defaults stand in for blank settings, and an invalid name of a suite or a variant is refused")
     void configuration() {
-        Config defaults = new Config(" ", null, null, " ", " ", " ", " ", " ", null);
-        assertThat(defaults.manifestOut()).isNull();
-        assertThat(new Config(" out.ndjson", null, null, null, null, null, null, null, null).manifestOut())
-                .as("a path is not trimmed: the writer refuses it").isEqualTo(" out.ndjson");
+        Config defaults = config(Map.of());
         assertThat(defaults.projectRoot()).isAbsolute();
         assertThat(defaults.framework()).isEqualTo("junit5");
         assertThat(defaults.suite()).isEqualTo("junit5");
         assertThat(defaults.variant()).isNull();
         assertThat(defaults.toolName()).isEqualTo(VeridgerTestExecutionListener.DEFAULT_TOOL_NAME);
-        assertThat(new Config(null, null, null, "junit4", null, null, null, null, null).suite()).isEqualTo("junit4");
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> new Config(null, null, null, null, "back end", null, null, null, null));
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> new Config(null, null, null, null, null, "win/dows", null, null, null));
-        assertThatIllegalArgumentException().isThrownBy(
-                () -> listener(defaults, ManifestFormat.MAX_TESTS + 1));
-        assertThatIllegalArgumentException().isThrownBy(() -> listener(defaults, 0));
+        assertThat(config(Map.of(VeridgerTestExecutionListener.PROP_FRAMEWORK, "junit4")).suite()).isEqualTo("junit4");
+        for (Map<String, String> refused : List.of(Map.of(VeridgerTestExecutionListener.PROP_SUITE, "back end"),
+                Map.of(VeridgerTestExecutionListener.PROP_VARIANT, "win/dows"))) {
+            assertThatIllegalArgumentException().as(refused.toString()).isThrownBy(() -> config(refused));
+        }
+    }
+
+    private static Config config(Map<String, String> settings) {
+        return Config.from(ListenerRuns.request(settings, OutcomesTestCase.class).getConfigurationParameters());
     }
 
     /** A failure whose message is read only when the test lets it: the listener reads it while it records the result. */
@@ -728,8 +762,8 @@ class VeridgerTestExecutionListenerTest {
     @DisplayName("A result that comes from another thread while one is recorded waits for it, and both are recorded")
     void aResultWaitsForTheOneBeingRecorded() throws Exception {
         Path results = tmp.resolve("results.ndjson");
-        VeridgerTestExecutionListener listener = listener(null, results);
-        TestPlan plan = LauncherFactory.create().discover(request(OutcomesTestCase.class));
+        VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener();
+        TestPlan plan = plan(ListenerRuns.settings(tmp, results));
         TestIdentifier failing = testNamed(plan, "fails()");
         TestIdentifier passing = testNamed(plan, "passes()");
         HeldFailure failure = new HeldFailure();
@@ -759,27 +793,39 @@ class VeridgerTestExecutionListenerTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7379")
     @Test
-    @DisplayName("When a file cannot be written or there are too many tests, neither file is left, also not one of an earlier run")
+    @DisplayName("When a file cannot be written or a setting is refused, neither file is left, also not one of an earlier run")
     void failuresClearBothFiles() throws IOException {
         Path folder = Files.createDirectory(tmp.resolve("folder"));
         Path manifest = tmp.resolve("manifest.ndjson");
-        TestPlan plan = LauncherFactory.create().discover(request(OutcomesTestCase.class));
 
-        VeridgerTestExecutionListener unwritable = listener(manifest, folder);
-        unwritable.testPlanExecutionStarted(plan);
-        assertThatThrownBy(() -> unwritable.testPlanExecutionFinished(plan)).isInstanceOf(UncheckedIOException.class);
-        assertThat(manifest).as("the manifest was written before the results failed").doesNotExist();
-        assertThat(folder).isDirectory();
+        for (String unwritable : List.of(folder.toString(), folder + "/a path is not trimmed.ndjson ")) {
+            Map<String, String> settings = new HashMap<>(ListenerRuns.settings(tmp, manifest, folder));
+            settings.put(VeridgerTestExecutionListener.PROP_RESULTS_OUT, unwritable);
+            VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener();
+            TestPlan plan = plan(settings);
+            listener.testPlanExecutionStarted(plan);
+            assertThatThrownBy(() -> listener.testPlanExecutionFinished(plan)).isInstanceOf(UncheckedIOException.class);
+            assertThat(manifest).as("the manifest was written before the results failed").doesNotExist();
+            assertThat(folder).isEmptyDirectory();
+        }
 
         Path results = ManifestFiles.write(tmp.resolve("results.ndjson"));
         ManifestFiles.write(manifest);
-        VeridgerTestExecutionListener full = listener(config(manifest, results), 2);
-        assertThatThrownBy(() -> full.testPlanExecutionStarted(plan)).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("exceeds limit 2");
-        assertThatThrownBy(() -> full.testPlanExecutionFinished(plan)).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("exceeds limit 2");
+        Map<String, String> settings = new HashMap<>(ListenerRuns.settings(tmp, manifest, results));
+        settings.put(VeridgerTestExecutionListener.PROP_SUITE, "back end");
+        TestPlan plan = plan(settings);
+        VeridgerTestExecutionListener refusing = new VeridgerTestExecutionListener();
+        assertThatThrownBy(() -> refusing.testPlanExecutionStarted(plan)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("back end");
+        assertThatThrownBy(() -> refusing.testPlanExecutionFinished(plan)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("back end");
         assertThat(manifest).doesNotExist();
         assertThat(results).doesNotExist();
+    }
+
+    /** The plan of the fixture with every outcome, for a listener that the test calls itself. */
+    private static TestPlan plan(Map<String, String> settings) {
+        return LauncherFactory.create().discover(ListenerRuns.request(settings, OutcomesTestCase.class));
     }
 
     private static List<String> partsOf(TestCaseResult result) {
@@ -792,41 +838,12 @@ class VeridgerTestExecutionListenerTest {
         assertThat(result.message()).isEqualTo(message);
     }
 
-    /** Runs the suites as often as told with one listener and answers the results by the number of the test case. */
+    /** Runs the suites as often as told, each time with a launcher of its own, and answers the results by the number of the test case. */
     private Map<String, TestCaseResult> resultsOf(int runs, Class<?>... suites) throws IOException {
         Path results = tmp.resolve(suites[0].getSimpleName() + ".ndjson");
-        VeridgerTestExecutionListener listener = listener(null, results);
         for (int run = 0; run < runs; run++) {
-            run(listener, suites);
+            ListenerRuns.run(ListenerRuns.settings(tmp, results), suites);
         }
         return ManifestFiles.results(results);
-    }
-
-    private Config config(@Nullable Path manifest, Path results) {
-        return new Config(manifest == null ? null : manifest.toString(), results.toString(), tmp, null, null, null, null, null,
-                null);
-    }
-
-    private VeridgerTestExecutionListener listener(@Nullable Path manifest, Path results) {
-        return new VeridgerTestExecutionListener(config(manifest, results), () -> 0L);
-    }
-
-    /** A listener that takes at most {@code maxTests} tests. */
-    private static VeridgerTestExecutionListener listener(Config config, int maxTests) {
-        return new VeridgerTestExecutionListener(config, VeridgerTestExecutionListener.Settings.SYSTEM, () -> 0L, maxTests,
-                new AtomicReference<>());
-    }
-
-    private static void run(VeridgerTestExecutionListener listener, Class<?>... suites) {
-        LauncherFactory.create().execute(request(suites), listener);
-    }
-
-    private static LauncherDiscoveryRequest request(Class<?>... suites) {
-        return request(Stream.of(suites).map(DiscoverySelectors::selectClass).toArray(DiscoverySelector[]::new));
-    }
-
-    private static LauncherDiscoveryRequest request(DiscoverySelector... selectors) {
-        return LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false").selectors(selectors)
-                .build();
     }
 }
