@@ -1,0 +1,229 @@
+name: Mutation Tests
+
+# PIT changes the compiled classes in memory, one small change at a time, and runs the tests that cover it: a change that no test
+# notices shows a gap in the tests. It takes long, so it is started by hand and holds no pull request back.
+on:
+  workflow_dispatch:
+    inputs:
+      since:
+        description: Commit or tag; the classes that changed since then are examined
+        type: string
+        required: true
+  # GitHub offers the start by hand only for a workflow that is on the default branch. Until then a push to this branch starts it.
+  push:
+    branches: [feature/mutation-tests-in-ci]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build the modules and their tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.classes.outputs.matrix }}
+    env:
+      NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+      NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+      NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # the commit to compare with
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Choose the classes
+        id: classes
+        env:
+          SINCE: ${{ inputs.since || 'bd230496c' }}
+        run: |
+          set -euo pipefail
+          matrix="$(python3 -B .github/scripts/mutation_matrix.py --since="$SINCE")"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Hide the address of the mirror
+        run: sh .github/scripts/hide-nexus-mirror.sh
+
+      - name: Configure Gradle Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Compile the modules and their tests
+        run: |
+          set -euo pipefail
+          rm -rf "$HOME/.gradle/caches/build-cache-1"
+          ./gradlew --no-daemon --parallel --max-workers=4 \
+            classes testClasses testFixturesClasses integrationTestClasses processTestClasses jar bootJar \
+            startClasses aotClasses aotTestClasses
+
+      - name: Upload the compiled modules
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compiled-modules
+          path: ~/.gradle/caches/build-cache-1
+          # the folder lies under the hidden folder .gradle
+          include-hidden-files: true
+          # the entries of the build cache are compressed already
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Collect the libraries
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --parallel --max-workers=4 --quiet --dry-run check pitest > /dev/null
+          mkdir -p .gradle/libraries
+          cp -r "$HOME/.gradle/caches/modules-2" .gradle/libraries/
+          find .gradle/libraries \( -name '*.lock' -o -name gc.properties \) -delete
+
+      - name: Hand the libraries to the groups
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/libraries
+          key: libraries-${{ github.run_id }}
+
+  pitest:
+    needs: build
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+    env:
+      NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+      NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+      NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+    services:
+      postgres:
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_root_pw
+          POSTGRES_DB: postgres
+          TZ: UTC
+          PGTZ: UTC
+        ports:
+          - 127.0.0.1:55432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Hide the address of the mirror
+        run: sh .github/scripts/hide-nexus-mirror.sh
+
+      - name: Configure Gradle Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Empty the build cache
+        shell: bash
+        run: rm -rf "$HOME/.gradle/caches/build-cache-1"
+
+      - name: Download the compiled modules
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiled-modules
+          path: ~/.gradle/caches/build-cache-1
+
+      - name: Take the libraries of the build job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/libraries
+          key: libraries-${{ github.run_id }}
+          fail-on-cache-miss: true
+
+      - name: Provision test PostgreSQL roles and database
+        env:
+          PGPASSWORD: ci_postgres_root_pw
+        run: |
+          OWNER_PW="ci_ledger_owner_pw_2026"
+          APP_PW="ci_ledger_app_pw_2026"
+          printf '%s\n' "$OWNER_PW" > "$RUNNER_TEMP/owner.pw"
+          printf '%s\n' "$APP_PW" > "$RUNNER_TEMP/app.pw"
+          chmod 600 "$RUNNER_TEMP/owner.pw" "$RUNNER_TEMP/app.pw"
+          psql -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 <<SQL
+          ALTER SYSTEM SET timezone = 'UTC';
+          ALTER SYSTEM SET synchronous_commit = 'off';
+          SELECT pg_reload_conf();
+          CREATE ROLE ledger_test LOGIN CREATEDB PASSWORD '${OWNER_PW}';
+          CREATE ROLE ledger_test_app LOGIN PASSWORD '${APP_PW}';
+          GRANT ledger_test TO ledger_test_app WITH INHERIT FALSE, SET FALSE;
+          CREATE ROLE ledger_test_owner NOLOGIN;
+          GRANT ledger_test_owner TO ledger_test;
+          CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
+          ALTER ROLE ledger_test SET timezone = 'UTC';
+          ALTER ROLE ledger_test_app SET timezone = 'UTC';
+          SQL
+
+      - name: Run PIT
+        env:
+          MODULE: ${{ matrix.module }}
+          CLASSES: ${{ matrix.classes }}
+          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
+        run: |
+          set -euo pipefail
+          targets=""
+          # a class and the classes nested in it
+          for name in $CLASSES; do targets+="$name,$name\$*,"; done
+          ./gradlew --no-daemon --console=plain --max-workers=3 ":$MODULE:pitest" \
+            "-PpitestClasses=${targets%,}" -PpitestThreads=2 \
+            -Pledger.test.jdbc-password-file="$RUNNER_TEMP/owner.pw" \
+            -Pledger.test.app-password-file="$RUNNER_TEMP/app.pw"
+
+      - name: Name the report
+        id: report
+        if: always()
+        env:
+          NAME: ${{ matrix.name }}
+        run: echo "name=pit-${NAME// /-}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.report.outputs.name }}
+          path: "*/build/reports/pitest/mutations.xml"
+          retention-days: 7
+          if-no-files-found: warn

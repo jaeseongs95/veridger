@@ -5,6 +5,7 @@ package org.veridger.gradle;
 import info.solidsoft.gradle.pitest.PitestPluginExtension;
 import java.util.List;
 import java.util.Set;
+import org.gradle.api.Buildable;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.SourceSetContainer;
@@ -29,9 +30,9 @@ public class MutationTestsPlugin implements Plugin<Project> {
         project.getExtensions().configure(PitestPluginExtension.class, pitest -> {
             pitest.getPitestVersion().set(Catalog.PITEST_VERSION);
             pitest.getJunit5PluginVersion().set(Catalog.PITEST_JUNIT5_VERSION);
-            pitest.getTargetClasses().set(Set.of("org.veridger.*"));
+            pitest.getTargetClasses().set(Set.of(project.getProviders().gradleProperty("pitestClasses").getOrElse("org.veridger.*").split(",")));
             pitest.getTargetTests().set(Set.of("org.veridger.*Test"));
-            pitest.getThreads().set(2);
+            pitest.getThreads().set(project.getProviders().gradleProperty("pitestThreads").map(Integer::valueOf).getOrElse(2));
             pitest.getOutputFormats().set(Set.of("XML", "HTML"));
             pitest.getTimestampedReports().set(false);
             // The mutants are run by the small tests and, where the module has them, its integration tests (src/integrationTest/java)
@@ -56,12 +57,23 @@ public class MutationTestsPlugin implements Plugin<Project> {
                     arguments.addAll(test.getJvmArgs());
                     test.getJvmArgumentProviders().forEach(provider -> provider.asArguments().forEach(arguments::add));
                 }
-                arguments.removeIf(argument -> argument.startsWith("-javaagent:"));
+                // PIT tells which test covers which line only when one test runs at a time
+                arguments.removeIf(argument -> argument.startsWith("-javaagent:")
+                        || argument.startsWith("-Djunit.jupiter.execution.parallel"));
+                arguments.add("-Djunit.jupiter.execution.parallel.enabled=false");
                 return List.copyOf(arguments);
             }));
             pitest.getFailWhenNoMutations().set(false);
         });
-        project.getTasks().matching(task -> task.getName().equals("pitest"))
-                .configureEach(task -> task.notCompatibleWithConfigurationCache("PIT mutation testing executes dynamic mutant runs"));
+        project.getTasks().matching(task -> task.getName().equals("pitest")).configureEach(task -> {
+            task.notCompatibleWithConfigurationCache("PIT mutation testing executes dynamic mutant runs");
+            // what the test tasks need first, such as the packaged program that a process test starts
+            for (String suite : List.of("test", TestSuites.INTEGRATION, TestSuites.PROCESS)) {
+                if (project.file("src/" + suite + "/java").isDirectory()) {
+                    Test test = project.getTasks().named(suite, Test.class).get();
+                    task.dependsOn((Buildable) test::getTaskDependencies);
+                }
+            }
+        });
     }
 }

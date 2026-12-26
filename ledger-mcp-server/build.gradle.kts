@@ -1,6 +1,7 @@
 import org.veridger.gradle.ConcurrentClasses
 
 plugins {
+    id("veridger.mutation-tests")
     // the tests use the test PostgreSQL instance
     id("veridger.database-tests")
     // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-mcp-server.jar); version managed at the root.

@@ -4,6 +4,7 @@ import org.veridger.gradle.ConcurrentClasses
 // with zero network calls and zero runtime dependencies outside the user's test classpath.
 // It is built for Java 25, as every module of the repository is.
 plugins {
+    id("veridger.mutation-tests")
     id("veridger.java-module")
 }
 

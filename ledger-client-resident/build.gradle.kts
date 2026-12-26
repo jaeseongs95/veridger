@@ -6,6 +6,7 @@ import org.veridger.gradle.ConcurrentClasses
 // The hook is a Spring Boot application without a web server: bootJar builds the executable jar, and Spring Boot AOT (processAot)
 // pre-computes bean definitions at build time to skip runtime ASM scanning and condition probing.
 plugins {
+    id("veridger.mutation-tests")
     id("veridger.java-module")
     // The process tests hold the resident program to the real budget of a host call: they run alone (TimedProcessTestsPlugin).
     id("veridger.timed-process-tests")

@@ -1,4 +1,5 @@
 plugins {
+    id("veridger.mutation-tests")
     // the tests use the test PostgreSQL instance
     id("veridger.database-tests")
 }

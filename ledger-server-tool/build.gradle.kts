@@ -4,6 +4,7 @@ import org.veridger.gradle.ConcurrentClasses
 import org.veridger.gradle.JarPathProperty
 
 plugins {
+    id("veridger.mutation-tests")
     // the tests use the test PostgreSQL instance
     id("veridger.database-tests")
     `java-test-fixtures`
