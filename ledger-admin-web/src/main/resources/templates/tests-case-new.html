@@ -136,7 +136,9 @@
                     th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('environment')} ? 'case-environment-error'"></textarea>
           <p th:replace="~{fragments :: inputError('environment', 'case-environment-error')}">Not valid.</p>
         </div>
-        <fieldset class="form-field form-field-full" th:if="${!#lists.isEmpty(activeMilestones)}">
+        <fieldset class="form-field form-field-full" th:if="${!#lists.isEmpty(activeMilestones)}"
+                  th:with="milestonesFailed=${fieldErrors != null and fieldErrors.containsKey('milestoneIds')}"
+                  th:attr="aria-invalid=${milestonesFailed} ? 'true',aria-describedby=${milestonesFailed} ? 'case-milestoneIds-error'">
           <legend th:text="#{tests.cases.includeMilestones}">Link to active milestones (optional)</legend>
           <div class="filter-field-check">
             <div th:each="m : ${activeMilestones}" class="filter-check-row">
@@ -146,7 +148,7 @@
             </div>
           </div>
           <p class="hint" th:text="#{tests.cases.includeMilestoneHelp}">Leave unchecked to register in the project catalog only.</p>
-          <p th:if="${fieldErrors != null and fieldErrors.containsKey('milestoneIds')}" id="case-milestoneIds-error" class="field-error"
+          <p th:if="${milestonesFailed}" id="case-milestoneIds-error" class="field-error"
              th:text="${fieldErrors.get('milestoneIds')}">Not valid.</p>
         </fieldset>
         <fieldset th:replace="~{fragments :: tagPicker('case-tags')}"></fieldset>

@@ -4,12 +4,10 @@ package org.veridger.admin.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -74,10 +72,6 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
      */
     private static final List<String> PROBLEM_HEADERS =
             List.of(HttpHeaders.ALLOW, HttpHeaders.ACCEPT, HttpHeaders.ACCEPT_PATCH);
-
-    /** The refusals of a form whose content somebody else changed after its page was opened, or while it was sent. */
-    private static final Set<ConflictCode> OUTDATED = EnumSet.of(ConflictCode.VERSION_CONFLICT,
-            ConflictCode.CHANGED_SINCE_READ, ConflictCode.CONCURRENT_MODIFICATION);
 
     /** {@code inputs} maps the wire path of a failed input to the name of its input in the form; null when the form does not mark inputs. */
     private record HtmlRecovery(String view, Supplier<Map<String, @Nullable Object>> model, @Nullable Map<String, String> inputs) {
@@ -183,6 +177,8 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     private Object render(ProblemDetail problem, HttpServletRequest request, LedgerException failure) {
         if (inDispatcher(request) && BrowserNavigation.navigates(request)) {
             int status = problem.getStatus();
+            Locale locale = locales.resolveLocale(request);
+            String detail = problems.pageDetail(failure, problem, locale);
             // the problem of a ledger failure always has its code, and its status is a client or a server error
             // (AdminProblems.problem)
             Map<String, Object> properties = problem.getProperties();
@@ -191,16 +187,15 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             if (status < 500
                     && request.getAttribute(RECOVERY_ATTRIBUTE) instanceof HtmlRecovery(var view, var model, var inputs)) {
                 Map<String, @Nullable Object> page = new LinkedHashMap<>(model.get());
-                page.put("formErrorDetail", problem.getDetail());
+                page.put("formErrorDetail", detail);
                 page.put("formErrorCode", code);
-                if (failure.code() instanceof ConflictCode conflict && OUTDATED.contains(conflict)) {
-                    page.put("formErrorDetail", problems.outdatedForm(locales.resolveLocale(request)));
+                if (AdminProblems.isOutdated(failure)) {
                     page.put("formOutdated", true);
                 }
-                explain(page, failure, problem, inputs == null ? Map.of() : inputs, locales.resolveLocale(request));
+                explain(page, failure, detail, inputs == null ? Map.of() : inputs, locale);
                 return new ModelAndView(view, page, HttpStatus.valueOf(status));
             }
-            return new ModelAndView(ERROR_VIEW, errorModel(status, code, problem.getDetail(), traceId),
+            return new ModelAndView(ERROR_VIEW, errorModel(status, code, detail, traceId),
                     HttpStatus.valueOf(status));
         }
         if (refusedBeforeDispatcher(request)) {
@@ -225,20 +220,19 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     }
 
     /** What is wrong with the inputs, by the path of the failure; nothing for a failure that is not about an input. */
-    private Map<String, String> inputSentences(LedgerException failure, ProblemDetail problem, Locale locale) {
+    private Map<String, String> inputSentences(LedgerException failure, @Nullable String detail, Locale locale) {
         if (failure instanceof ValidationException invalid) {
             return problems.fieldMessages(invalid, locale);
         }
-        String detail = problem.getDetail();
         return failure instanceof ConflictException && failure.code() == ConflictCode.DUPLICATE_KEY && detail != null
                 ? Map.of(TAKEN_VALUE, detail) : Map.of();
     }
 
     /** Puts the sentences of the failed inputs on the page: next to the inputs of the form, and in its banner for the others. */
-    private void explain(Map<String, @Nullable Object> model, LedgerException failure, ProblemDetail problem,
+    private void explain(Map<String, @Nullable Object> model, LedgerException failure, @Nullable String detail,
             Map<String, String> inputs, Locale locale) {
         Map<String, String> byInput = new LinkedHashMap<>();
-        inputSentences(failure, problem, locale).forEach((path, sentence) -> {
+        inputSentences(failure, detail, locale).forEach((path, sentence) -> {
             String input = resolveInputName(path, inputs);
             if (input != null) {
                 byInput.putIfAbsent(input, sentence);

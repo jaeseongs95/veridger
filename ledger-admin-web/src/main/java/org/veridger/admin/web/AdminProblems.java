@@ -2,14 +2,17 @@
 
 package org.veridger.admin.web;
 
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ConflictCode;
@@ -115,14 +118,17 @@ public class AdminProblems {
             Map.entry("project_id", "common.project"));
 
     private static final Map<String, String> REASON_ERROR_KEYS = Map.of(
-            "REQUIRED", "form.error.REQUIRED",
-            "MUST_NOT_BE_BLANK", "form.error.REQUIRED",
-            "MUST_MATCH", "form.error.MUST_MATCH",
-            "MUST_BE_AT_MOST_CHARS", "form.error.MUST_BE_AT_MOST_CHARS",
-            "MUST_BE_CHARS_RANGE", "form.error.MUST_BE_CHARS_RANGE",
-            "NOT_AN_INTEGER", "form.error.NOT_AN_INTEGER",
-            "OUT_OF_RANGE", "form.error.OUT_OF_RANGE",
-            "UNKNOWN_VALUE", "form.error.UNKNOWN_VALUE");
+            ValidationReason.REQUIRED.name(), "form.error.REQUIRED",
+            ValidationReason.MUST_NOT_BE_BLANK.name(), "form.error.REQUIRED",
+            ValidationReason.MUST_MATCH.name(), "form.error.MUST_MATCH",
+            ValidationReason.MUST_BE_AT_MOST_CHARS.name(), "form.error.MUST_BE_AT_MOST_CHARS",
+            ValidationReason.MUST_BE_CHARS_RANGE.name(), "form.error.MUST_BE_CHARS_RANGE",
+            ValidationReason.NOT_AN_INTEGER.name(), "form.error.NOT_AN_INTEGER",
+            ValidationReason.OUT_OF_RANGE.name(), "form.error.OUT_OF_RANGE",
+            ValidationReason.UNKNOWN_VALUE.name(), "form.error.UNKNOWN_VALUE");
+
+    private static final Set<ConflictCode> OUTDATED = EnumSet.of(ConflictCode.VERSION_CONFLICT,
+            ConflictCode.CHANGED_SINCE_READ, ConflictCode.CONCURRENT_MODIFICATION);
 
     private final MessageSource messages;
     private final IdGenerator ids;
@@ -275,9 +281,25 @@ public class AdminProblems {
         return label + ": " + sentence;
     }
 
-    /** What a page says when the content of its form changed after it was opened: nothing was saved, and what to do. */
-    public String outdatedForm(Locale locale) {
-        return messages.getMessage("form.outdated", new Object[0], locale);
+    /**
+     * What a page says about a refusal. The sentence of the problem is made for a client: where it names an entity as the store
+     * does (a value that is taken, content that changed, an entity that is not there), the page has a sentence of its own.
+     */
+    public @Nullable String pageDetail(LedgerException failure, ProblemDetail problem, Locale locale) {
+        return switch (failure) {
+            case ConflictException conflict when conflict.code() == ConflictCode.DUPLICATE_KEY ->
+                messages.getMessage("form.taken", new Object[0], locale);
+            case ConflictException conflict when isOutdated(conflict) ->
+                messages.getMessage("form.outdated", new Object[0], locale);
+            case LookupException lookup when lookup.code() == LookupCode.NOT_FOUND ->
+                messages.getMessage("form.notFound", new Object[] {lookup.args().getLast()}, locale);
+            default -> problem.getDetail();
+        };
+    }
+
+    /** Whether somebody else changed the content of a form after its page was opened, or while it was sent. */
+    static boolean isOutdated(LedgerException failure) {
+        return failure.code() instanceof ConflictCode code && OUTDATED.contains(code);
     }
 
     /** The one sentence above a form whose inputs are marked: the details are next to the inputs. */
