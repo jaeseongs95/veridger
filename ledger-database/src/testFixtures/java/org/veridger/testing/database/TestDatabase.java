@@ -30,6 +30,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.CannotAcquireLockException;
 
 /**
  * Local PostgreSQL instance used as the database for tests. H2 is not a test database.
@@ -307,19 +308,27 @@ public final class TestDatabase {
     /** Drops the leftover {@code name}; false when another session holds a lock in it. */
     private boolean dropUnlessLocked(String name) {
         try {
+            dropWithoutWaiting(name);
+        } catch (CannotAcquireLockException e) {
+            LOG.info("the old test schema {} is locked by another session and stays", name);
+            return false;
+        }
+        schemas.remove(name);
+        return true;
+    }
+
+    private void dropWithoutWaiting(String name) {
+        try {
             inTransaction(pool(), connection -> {
                 setLocalConfig(connection, "lock_timeout", SWEEP_LOCK_TIMEOUT);
                 execute(connection, SchemaDdl.DROP_SCHEMA_IF_EXISTS_CASCADE, name, null, null);
             });
         } catch (SQLException e) {
             if (LOCK_NOT_AVAILABLE.equals(e.getSQLState())) {
-                LOG.info("the old test schema {} is locked by another session and stays", name);
-                return false;
+                throw new CannotAcquireLockException("the leftover schema " + name + " is locked by another session", e);
             }
             throw new IllegalStateException("the test database refused to drop the leftover schema " + name, e);
         }
-        schemas.remove(name);
-        return true;
     }
 
     /** The test schemas that another session locks or names in a running query; a failure to read them is thrown. */
