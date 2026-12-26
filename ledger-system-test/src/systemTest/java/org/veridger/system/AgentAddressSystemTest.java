@@ -40,7 +40,7 @@ class AgentAddressSystemTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0119")
     @Test
-    @DisplayName("an agent with the address and the header of connect sees the tools that the server itself gives and the two file tools after them, and its signed write is recorded with the session as the author")
+    @DisplayName("an agent with the command of connect sees the tools that the server itself gives and the two file tools after them, and its signed write is recorded with the session as the author")
     void anAgentWorksThroughTheResidentProgram() throws Exception {
         Session session;
         try (Ledger ledger = Ledger.of(product)) {
@@ -66,7 +66,7 @@ class AgentAddressSystemTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0121")
     @Test
-    @DisplayName("a call over the address of the PC gets the answer that the server gives directly, a session without the permission gets the same refusal, and a write that is sent again with its operationKey is stored once")
+    @DisplayName("a call through the resident program of the PC gets the answer that the server gives directly, a session without the permission gets the same refusal, and a write that is sent again with its operationKey is stored once")
     void theAnswersAreThoseOfTheServer() throws Exception {
         Session writer;
         Session reader;

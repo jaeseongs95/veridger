@@ -137,9 +137,14 @@ final class JavaProcess {
      */
     static Result runHook(Path work, Path home, Path keys, String stdin, int seconds, Path jar, String... arguments)
             throws IOException {
+        return run(work, hookOptions(home), Map.of("LEDGER_HOOK_KEY_DIR", keys.toString()), stdin, seconds, jar, arguments);
+    }
+
+    /** The options of the JVM that a host gives the hook, with the home folder that the process sees. */
+    static List<String> hookOptions(Path home) {
         List<String> options = new ArrayList<>(HOOK_OPTIONS);
         options.add("-Duser.home=" + home);
-        return run(work, options, Map.of("LEDGER_HOOK_KEY_DIR", keys.toString()), stdin, seconds, jar, arguments);
+        return options;
     }
 
     /**

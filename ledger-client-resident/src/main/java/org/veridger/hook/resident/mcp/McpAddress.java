@@ -31,6 +31,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.client.ResourceAccessException;
 import org.veridger.hook.WriteTool;
 import org.veridger.hook.resident.CallMemory;
+import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.Wire;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -38,7 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.MissingNode;
 
 /**
- * The MCP address of the agents of this PC ({@link AgentAccess#PATH}). A request goes on to the server with the token of the server,
+ * The MCP address of the agents of this PC ({@link ResidentClient#MCP_PATH}), which their light client sends to. A request goes on to the server with the token of the server,
  * and what the server answers is the answer of the request, as it comes: the tools, the notifications and the sessions are the
  * server's. The {@code _hostAttestation} of a call says who asks; the hook has signed it before the agent sent the call. The one
  * thing that this program adds is the two tools for the files of this PC ({@link FileTools}).
@@ -127,8 +128,12 @@ final class McpAddress implements HttpRequestHandler, ApplicationListener<Contex
     }
 
     private void forward(HttpServletRequest request, byte[] message, HttpServletResponse response) throws IOException {
-        // AgentAccess has let the request through, so there is a connection
-        AgentSession agent = new AgentSession(headers(request), connections.current().orElseThrow());
+        Optional<ServerConnection> connection = connections.current();
+        if (connection.isEmpty()) {
+            failures.answer(McpFailures.Kind.NOT_CONNECTED, message, response);
+            return;
+        }
+        AgentSession agent = new AgentSession(headers(request), connection.orElseThrow());
         JsonNode sent = read(message);
         Optional<WriteTool> fileTool = FileTools.called(sent);
         boolean lists = FileToolList.asked(sent);

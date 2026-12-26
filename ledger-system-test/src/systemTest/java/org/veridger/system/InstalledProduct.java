@@ -202,12 +202,15 @@ public final class InstalledProduct implements AutoCloseable {
     }
 
     /**
-     * Connects this computer with the server through the resident program of the hook, as its owner does, and opens the connection of
-     * an agent with the address and the header that the command prints. The agent does not have the token of the server.
+     * Connects this computer with the server through the resident program of the hook, as its owner does, and starts the command that is
+     * printed for the agents, as an agent starts it. The agent does not have the token of the server.
      */
-    McpConnection connectThroughTheHook() throws IOException {
-        String printed = succeeded(hookWithInput(agentToken + "\n", "connect", mcpAddress().toString(), "--port=" + LoopbackPorts.next()));
-        return McpConnection.open(URI.create(printedLine(printed, "url: ")), printedLine(printed, "header: Authorization: Bearer "));
+    McpConnection connectThroughTheHook() {
+        String printed = succeeded(hookWithInput(agentToken + "\n", "connect", mcpAddress().toString()));
+        String command = printedLine(printed, "command: java -jar ");
+        assertThat(command).matches("\".+\" mcp");
+        return McpConnection.ofCommand(JavaProcess.java(), JavaProcess.hookOptions(work.resolve("hook-home")),
+                Path.of(command.substring(1, command.lastIndexOf('"'))), Map.of("LEDGER_HOOK_KEY_DIR", work.resolve("keys").toString()));
     }
 
     /**

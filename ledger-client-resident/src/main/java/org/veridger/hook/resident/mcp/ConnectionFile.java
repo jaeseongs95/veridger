@@ -23,8 +23,6 @@ record ConnectionFile(StateFile file, OwnerOnlyFiles files) {
 
     private static final String SERVER = "server";
     private static final String TOKEN = "token";
-    private static final String AGENT_SECRET = "agentSecret";
-    private static final String PORT = "port";
 
     /**
      * The saved connection, or empty if there is no file.
@@ -39,8 +37,7 @@ record ConnectionFile(StateFile file, OwnerOnlyFiles files) {
         try {
             Properties saved = new Properties();
             saved.load(new StringReader(text));
-            return Optional.of(new ServerConnection(URI.create(value(saved, SERVER)), value(saved, TOKEN),
-                    value(saved, AGENT_SECRET), Integer.parseInt(value(saved, PORT))));
+            return Optional.of(new ServerConnection(URI.create(value(saved, SERVER)), value(saved, TOKEN)));
         } catch (IllegalArgumentException malformed) {
             // without the cause: its message can quote the text of the file
             throw new IOException("the file is damaged");
@@ -60,15 +57,8 @@ record ConnectionFile(StateFile file, OwnerOnlyFiles files) {
         Properties saved = new Properties();
         saved.setProperty(SERVER, connection.server().toString());
         saved.setProperty(TOKEN, connection.token());
-        saved.setProperty(AGENT_SECRET, connection.agentSecret());
-        saved.setProperty(PORT, Integer.toString(connection.port()));
         StringWriter text = new StringWriter();
         saved.store(text, null);
         file.write(text.toString(), files);
-    }
-
-    /** Removes the saved connection. */
-    void remove() throws IOException {
-        file.remove();
     }
 }

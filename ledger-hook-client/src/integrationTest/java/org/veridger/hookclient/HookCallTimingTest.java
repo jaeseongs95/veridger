@@ -50,7 +50,7 @@ class HookCallTimingTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         LongSupplier began = () -> rig.ticker.nanoTime() - TimeUnit.MILLISECONDS.toNanos(beganMillisAgo);
-        int exit = new ClientCommand(rig.hook(), Wire.MAX_STDIN_BYTES, began).run(new String[] {"codex"},
+        int exit = new ClientCommand(rig.hook(), rig.agentProgram, Wire.MAX_STDIN_BYTES, began).run(new String[] {"codex"},
                 new ByteArrayInputStream(input), new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8));
         return new Result(exit, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
@@ -352,7 +352,7 @@ class HookCallTimingTest {
 
             long before = rig.ticker.elapsedMillis();
             ByteArrayOutputStream err = new ByteArrayOutputStream();
-            int exit = new ClientCommand(rig.hook(), Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
+            int exit = new ClientCommand(rig.hook(), rig.agentProgram, Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
                     new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
                     new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
@@ -373,7 +373,7 @@ class HookCallTimingTest {
             rig.programs(TimingRig.neverReady());
             ByteArrayOutputStream err = new ByteArrayOutputStream();
 
-            int exit = new ClientCommand(rig.hook(), Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
+            int exit = new ClientCommand(rig.hook(), rig.agentProgram, Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
                     new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
                     new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
@@ -392,14 +392,14 @@ class HookCallTimingTest {
             rig.programs(TimingRig.readyAfter(9_500));
             ByteArrayOutputStream out = new ByteArrayOutputStream();
 
-            int exit = new ClientCommand(rig.hook(), Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
+            int exit = new ClientCommand(rig.hook(), rig.agentProgram, Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
                     new String[] {"connect", "https://ledger.example.com/mcp"},
                     new ByteArrayInputStream("the token".getBytes(StandardCharsets.UTF_8)),
                     new PrintStream(out, true, StandardCharsets.UTF_8),
                     new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
 
             assertThat(exit).isZero();
-            assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("the token");
+            assertThat(out.toString(StandardCharsets.UTF_8)).startsWith("command: ");
             assertThat(rig.starts).hasSize(1);
         }
     }

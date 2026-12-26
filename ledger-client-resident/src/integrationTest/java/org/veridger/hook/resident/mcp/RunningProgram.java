@@ -8,14 +8,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.io.UncheckedIOException;
-import java.net.InetAddress;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -46,12 +44,12 @@ final class RunningProgram implements AutoCloseable {
     /** Only bounds a program that hangs: far above what a start, an answer or an end takes on a busy machine. */
     static final Duration HANGS = Duration.ofSeconds(30);
 
-    /** What an agent of the PC has in its settings. */
-    record Agent(URI url, String secret) {
+    /** The way of an agent of the PC to the program: the MCP address, and the secret that its light client reads in the address file. */
+    record Agent(URI url, String authorization) {
 
-        /** A request of the agent, with its secret. */
+        /** A request of the light client of the agent. */
         HttpRequest.Builder request() {
-            return HttpRequest.newBuilder(url).timeout(HANGS).header("Authorization", "Bearer " + secret);
+            return HttpRequest.newBuilder(url).timeout(HANGS).header("Authorization", authorization);
         }
     }
 
@@ -109,19 +107,19 @@ final class RunningProgram implements AutoCloseable {
         return signed;
     }
 
-    /** Connects the PC with the server and answers what the command prints for the agents. */
-    Agent connect(URI server, String token, String... options) {
-        String[] words = options.length == 0 ? new String[] {"connect", server.toString()}
-                : new String[] {"connect", server.toString(), options[0]};
-        HookAnswer answer = call(token + "\n", words);
-        assertThat(answer.stderr()).asString(StandardCharsets.UTF_8).contains("new secret").doesNotContain(token);
-        assertThat(answer.exit()).isZero();
-        String printed = new String(answer.stdout(), StandardCharsets.UTF_8);
-        assertThat(printed).matches("url: http://127\\.0\\.0\\.1:\\d+/mcp\nheader: Authorization: Bearer [\\w-]{43}\n")
-                .doesNotContain(token);
-        List<String> lines = printed.lines().toList();
-        return new Agent(URI.create(lines.getFirst().substring("url: ".length())),
-                lines.getLast().substring("header: Authorization: Bearer ".length()));
+    /** An agent of this PC. */
+    Agent agent() {
+        return new Agent(URI.create("http://127.0.0.1:" + address.port() + ResidentClient.MCP_PATH), "Basic " + Base64.getEncoder()
+                .encodeToString(("hook:" + address.secret()).getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** Connects the PC with the server, which the program does without a word. */
+    Agent connect(URI server, String token) {
+        HookAnswer answer = call(token + "\n", "connect", server.toString());
+        assertThat(answer.exit()).as("the exit code of connect").isZero();
+        assertThat(answer.stdout()).isEmpty();
+        assertThat(answer.stderr()).isEmpty();
+        return agent();
     }
 
     /** What {@code mcp-check} says of this server on its standard error, run as {@code ledger-cli} has it run. */
@@ -133,15 +131,6 @@ final class RunningProgram implements AutoCloseable {
                 state.directory(), Path.of("no-jar"))).run(request, new PrintStream(OutputStream.nullOutputStream(), true,
                 StandardCharsets.UTF_8), new PrintStream(errors, true, StandardCharsets.UTF_8));
         return errors.toString(StandardCharsets.UTF_8);
-    }
-
-    /** A port of the loopback address that nothing listens on. */
-    static int freePort() {
-        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            return socket.getLocalPort();
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        }
     }
 
     @Override

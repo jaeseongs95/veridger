@@ -19,7 +19,7 @@ import lombok.NoArgsConstructor;
 import org.veridger.files.CommandOutput;
 
 /**
- * Entry point of {@code java -jar ledger-client-hook.jar <claude|codex|antigravity>}, {@code ... start} and {@code ... stop}, and the way
+ * Entry point of {@code java -jar ledger-client-hook.jar <claude|codex|antigravity>}, {@code ... start}, {@code ... stop} and {@code ... mcp}, and the way
  * of {@code ledger-cli} into this module ({@link #command}): the one class that reads the process (the properties, the environment,
  * the standard streams) and hands the exit code to it.
  * A call to a running resident program loads nothing but {@code java.base}, the classes of this module and those of ledger-files; JNA
@@ -40,8 +40,11 @@ public final class Main {
 
     private static int run(String[] arguments) {
         try {
-            HookClient hook = HookClient.of(environment());
-            return new ClientCommand(hook, Wire.MAX_STDIN_BYTES, ClientCommand::processStarted).run(arguments, System.in,
+            ClientEnvironment environment = environment();
+            if (arguments.length == 1 && HookCall.MCP.equals(arguments[0])) {
+                return new AgentPipe(SharedResident.of(environment), System.out, System.err).run(System.in);
+            }
+            return new ClientCommand(HookClient.of(environment), new AgentProgram(environment), Wire.MAX_STDIN_BYTES, ClientCommand::processStarted).run(arguments, System.in,
                     System.out, System.err);
         } catch (IOException | URISyntaxException | IllegalArgumentException unusable) {
             byte[] message = ("ledger: the hook program is not available: " + unusable.getMessage() + "\n")

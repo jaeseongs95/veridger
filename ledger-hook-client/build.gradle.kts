@@ -1,5 +1,5 @@
 // The light client of the client hook: the program a host starts for every tool call, `java -jar ledger-client-hook.jar
-// <claude|codex|antigravity>` (and `host-key <server>`, `connect <server-url>`, `stop`). It carries the call to the resident hook program
+// <claude|codex|antigravity>` (and `host-key <server>`, `connect <server-url>`, `mcp`, `stop`). It carries the call to the resident hook program
 // (module ledger-client-resident, a Spring Boot application) over the loopback and prints what that answers. It starts the resident
 // program when there is none. Only java.base, ledger-files, and JNA (for Windows process/SID boundaries) are loaded:
 // no Spring, no Jackson, no logging library. The shared wire format, the state folder and its files live in

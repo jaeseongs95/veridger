@@ -35,18 +35,19 @@ class CommandAccessTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10186")
     @Test
-    @DisplayName("the address of the commands and the one that a browser comes back to refuse a request without the secret of the program (401), with the secret of the agents (401) and, also with the right secret, one that a page has sent (403); with the secret alone the request is read (400 for one that is no command)")
+    @DisplayName("the address of the commands and the one that a browser comes back to refuse a request without the secret of the program (401), with the token of the server (401) and, also with the right secret, one that a page has sent (403); with the secret alone the request is read (400 for one that is no command)")
     void onlyTheOwnerOfTheSecretRunsACommand(@TempDir Path home) throws Exception {
         try (FakeServer server = new FakeServer(); RunningProgram program = RunningProgram.start(RunningProgram.state(home));
                 HttpClient http = HttpClient.newHttpClient()) {
-            String agents = program.connect(server.address("/mcp"), "the-token-of-the-server").secret();
+            String token = "the-token-of-the-server";
+            program.connect(server.address("/mcp"), token);
             String owner = basic(program.address().secret());
             HttpRequest.Builder command = HttpRequest.newBuilder(at(program, "/command")).POST(HttpRequest.BodyPublishers.ofByteArray(
                     new byte[] {1, 2, 3}));
 
             assertThat(statusOf(http, command)).isEqualTo(401);
-            assertThat(statusOf(http, command.copy().header("Authorization", basic(agents)))).isEqualTo(401);
-            assertThat(statusOf(http, command.copy().header("Authorization", "Bearer " + agents))).isEqualTo(401);
+            assertThat(statusOf(http, command.copy().header("Authorization", basic(token)))).isEqualTo(401);
+            assertThat(statusOf(http, command.copy().header("Authorization", "Bearer " + token))).isEqualTo(401);
             assertThat(statusOf(http, command.copy().header("Authorization", owner).header("Origin", "https://page.example"))).isEqualTo(403);
             assertThat(statusOf(http, command.copy().header("Authorization", owner))).isEqualTo(400);
             assertThat(statusOf(http, HttpRequest.newBuilder(at(program, "/oauth/callback?code=c&state=s")))).as("no sign-in waits")
@@ -77,7 +78,7 @@ class CommandAccessTest {
         }
     }
 
-    /** What the methods of the controllers of the program are mapped to; the MCP address is a servlet at the port of the agents. */
+    /** What the methods of the controllers of the program are mapped to; the MCP address is a servlet. */
     private static List<RequestMapping> addresses() {
         ClassPathScanningCandidateComponentProvider controllers = new ClassPathScanningCandidateComponentProvider(false);
         controllers.addIncludeFilter(new AnnotationTypeFilter(Controller.class));

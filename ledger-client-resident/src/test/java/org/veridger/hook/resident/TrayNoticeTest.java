@@ -30,7 +30,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
-import org.veridger.hook.resident.mcp.AgentPort;
 import org.veridger.hook.resident.mcp.ServerConnections;
 import org.veridger.hookclient.OwnerOnlyFiles;
 import org.veridger.hookclient.ResidentProcess;
@@ -45,7 +44,7 @@ class TrayNoticeTest {
 
     private static ResidentLife lifeOn(NotificationArea desktop) {
         return new ResidentLife(ResidentSecret.random(), new ResidentAccountProperties(""), new ResidentProcess(),
-                new ServerConnections(new AgentPort()), new TrayNotice(desktop));
+                new ServerConnections(), new TrayNotice(desktop));
     }
 
     private static StateFolder state(Path home) {

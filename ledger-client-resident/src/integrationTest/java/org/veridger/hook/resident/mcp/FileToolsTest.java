@@ -75,7 +75,7 @@ class FileToolsTest {
         this.home = home.toRealPath();
         state = RunningProgram.state(this.home);
         program = RunningProgram.start(state);
-        agent = program.connect(server.address("/mcp"), "the-token-of-the-server", "--port=" + RunningProgram.freePort());
+        agent = program.connect(server.address("/mcp"), "the-token-of-the-server");
     }
 
     @BeforeEach

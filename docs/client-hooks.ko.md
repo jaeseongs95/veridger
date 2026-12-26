@@ -8,45 +8,43 @@
 
 ### 상주 프로그램을 거쳐 연결
 
-훅을 설치한 PC의 에이전트는 훅의 상주 프로그램을 거쳐 서버에 연결할 수도 있습니다. 그러면 에이전트 설정에는 PC 안의 주소와 이 PC에서만 쓸 수 있는 비밀 값만 두고, 서버 토큰은 한곳에만 저장합니다. 먼저 훅을 설치하고(아래 참조) 서버의 MCP 주소로 `connect`를 한 번 실행합니다. 토큰은 표준 입력을 끝까지 읽어 받으므로 파일이나 파이프로 주고, 인자로는 주지 않습니다.
+훅을 설치한 PC의 에이전트는 훅의 상주 프로그램을 거쳐 서버에 연결할 수도 있습니다. 그러면 에이전트 설정에는 명령만 두고 비밀 값을 넣지 않으며, 서버 토큰은 한곳에만 저장합니다. 먼저 훅을 설치하고(아래 참조) 서버의 MCP 주소로 `connect`를 한 번 실행합니다. 토큰은 표준 입력을 끝까지 읽어 받으므로 파일이나 파이프로 주고, 인자로는 주지 않습니다.
 
 ```text
 java -jar <plugin>/lib/ledger-client-hook.jar connect https://ledger.example.com/mcp < token.txt
 ```
 
-PowerShell에는 `<`가 없으므로 `Get-Content token.txt | java -jar <plugin>\lib\ledger-client-hook.jar connect https://ledger.example.com/mcp`를 씁니다. 실행한 뒤 파일을 지웁니다. 명령은 에이전트에 넣을 주소와 머리글 두 줄을 출력합니다.
+PowerShell에는 `<`가 없으므로 `Get-Content token.txt | java -jar <plugin>\lib\ledger-client-hook.jar connect https://ledger.example.com/mcp`를 씁니다. 실행한 뒤 파일을 지웁니다. `connect`는 에이전트가 MCP 서버로 실행할 명령을 출력합니다.
 
 ```text
-url: http://127.0.0.1:18765/mcp
-header: Authorization: Bearer <local-secret>
+command: java -jar "<home>/.veridger/agent/ledger-client-hook.jar" mcp
 ```
 
 | 에이전트 | 설정 |
 |---|---|
-| Claude Code | `claude mcp add --transport http ledger http://127.0.0.1:18765/mcp --header 'Authorization: Bearer ${VERIDGER_LOCAL_SECRET}'`. 작은따옴표를 쓰면 PowerShell에서도 변수 이름이 그대로 저장되고, Claude Code가 시작할 때 그 값을 읽습니다. |
-| Codex | `~/.codex/config.toml`의 `[mcp_servers.ledger]`에 `url = "http://127.0.0.1:18765/mcp"`와 `bearer_token_env_var = "VERIDGER_LOCAL_SECRET"`를 적습니다. |
-| Antigravity | 호스트의 MCP 설정 파일에 출력된 주소와 출력된 `Authorization` 머리글로 원격 서버를 적습니다. |
+| Claude Code | `claude mcp add ledger -- java -jar "<home>/.veridger/agent/ledger-client-hook.jar" mcp` |
+| Codex | `~/.codex/config.toml`의 `[mcp_servers.ledger]`에 `command = "java"`와 `args = ["-jar", "<home>/.veridger/agent/ledger-client-hook.jar", "mcp"]`를 적습니다. TOML의 큰따옴표 문자열에는 Windows 경로를 `/`로 적습니다. |
+| Antigravity | 호스트의 MCP 설정 파일에 `"command": "java"`와 같은 `"args"`로 서버를 적습니다. |
 
-비밀 값은 명령줄에 쓰지 않습니다. PC의 다른 계정이 실행 중인 프로그램의 명령줄을 볼 수 있고, 셸이 명령 기록에 남기기 때문입니다. Claude Code와 Codex에는 내 계정의 환경 변수 `VERIDGER_LOCAL_SECRET`에 `<local-secret>`, 곧 머리글에서 `Bearer` 뒤의 값을 설정합니다. Windows에서는 **계정의 환경 변수 편집** 창에서, Linux와 macOS에서는 로그인할 때 읽히고 나만 읽을 수 있는 파일(`chmod 600`)에서 설정합니다. 비밀 값이 직접 든 설정 파일은 내 계정만 읽을 수 있게 하고 버전 관리에 넣지 않습니다. 그런 다음 에이전트를 새로 시작합니다.
+그런 다음 에이전트를 새로 시작합니다. 에이전트 설정에 이미 이 서버가 있으면 이름은 그대로 두고 주소 자리에 명령을 넣습니다. PC의 호스트 키가 그 이름에 속하기 때문입니다.
 
-에이전트 설정에 이미 이 서버가 있으면 이름은 그대로 두고 주소와 머리글만 바꿉니다. PC의 호스트 키가 그 이름에 속하기 때문입니다.
+에이전트는 명령을 실행하고 표준 입출력으로 주고받습니다(MCP의 stdio 전송). 명령은 메시지마다 내 계정의 상주 프로그램에 넘기고, 실행 중인 프로그램이 없으면 띄웁니다. 주소 파일이 가리키는 프로세스가 아직 실행 중인지 확인하기 전에는 포트에 아무것도 보내지 않으므로, PC의 다른 계정이 그 포트에서 기다려도 요청이나 비밀 값을 받지 못합니다.
 
 - 서버 주소는 `https`여야 하며, `http`는 같은 PC의 서버에만 쓸 수 있습니다. 사용자 이름, 쿼리, 프래그먼트가 있는 주소는 거부합니다.
-- 주소 뒤에 `--port=<port>`를 붙이면 18765 대신 다른 포트를 씁니다. 다른 프로그램이 그 포트를 쓰고 있으면 `connect`는 종료 코드 2로 실패하고 아무것도 바꾸지 않습니다.
-- 포트는 먼저 연 프로그램의 것입니다. 계정이 여럿인 PC에서는 에이전트를 시작하기 전에 `connect`를 실행합니다. 성공하면 내 계정의 상주 프로그램이 그 포트를 가진 것입니다. 실패하면 `--port`로 에이전트에 다른 포트를 줍니다. 에이전트가 요청을 보내기 전에 프로그램이 포트를 갖도록 로그인 때 시작하게 둡니다.
-- 상주 프로그램이 시작할 때 다른 프로그램이 그 포트를 쓰고 있으면, 에이전트가 비밀 값을 그 프로그램에 보냈을 수 있습니다. 그래서 상주 프로그램은 그 비밀 값을 더는 받지 않습니다. 저장한 연결을 지우고, 그 사실을 `resident.log`에 적고 Windows에서는 아이콘의 메시지로도 알립니다. `connect`를 다시 실행하고, 포트를 계속 쓸 수 없으면 다른 `--port`를 줍니다.
-- 서버의 토큰이나 주소가 바뀌면 `connect`를 다시 실행합니다. 바로 적용됩니다. 실행할 때마다 비밀 값을 새로 만들고 이전 값은 쓸 수 없게 하므로, 모든 에이전트의 설정에 새 머리글을 넣고(위의 `VERIDGER_LOCAL_SECRET` 값이나 파일의 머리글을 바꿉니다) 에이전트를 새로 시작합니다. 다른 `--port`를 주지 않으면 포트는 그대로입니다.
-- 다른 사람이 비밀 값을 보았을 수 있는 때처럼 비밀 값만 바꾸려면 같은 주소와 토큰으로 `connect`를 다시 실행합니다.
-- 이 주소는 상주 프로그램이 실행 중일 때 응답합니다. 설치기는 프로그램이 로그인 때 시작하도록 등록합니다. 등록이 없으면 에이전트가 연결하기 전에 `java -jar ledger-client-hook.jar start`를 실행합니다. 연결은 다시 시작하거나 갱신해도 유지됩니다.
+- 서버의 토큰이나 주소가 바뀌면 `connect`를 다시 실행합니다. 바로 적용되며 에이전트 설정은 그대로 둡니다.
+- 명령은 `~/.veridger/agent/`에 있는 클라이언트와 상주 프로그램의 복사본을 실행하므로, 실행 중인 에이전트가 플러그인 폴더의 jar를 잠그지 않습니다. 설치기와 로그인 때의 시작이 복사본을 설치된 릴리스로 맞춥니다. 에이전트가 실행 중인 복사본은 다음 시작까지 그대로 두며, 더 새 상주 프로그램과도 함께 동작합니다.
+- 서버가 다시 시작하는 등으로 에이전트의 세션을 잊으면 명령이 스스로 세션을 다시 시작합니다. 연결은 PC를 다시 시작하거나 갱신해도 유지됩니다.
 - 서버의 인증서가 사설 인증서이거나 PC가 프록시를 거쳐 서버에 연결한다면, 이를 정하는 Java의 시스템 속성을 프로그램에 줘야 합니다. 이 연결은 프로그램이 스스로 하기 때문입니다. 계정의 환경 변수 `JAVA_TOOL_OPTIONS`에 넣습니다. 예를 들어 Windows가 신뢰하는 인증서를 쓰려면 `-Djavax.net.ssl.trustStore=NONE -Djavax.net.ssl.trustStoreType=Windows-ROOT`, 파일을 쓰려면 `-Djavax.net.ssl.trustStore=<absolute path>`입니다. 그런 다음 다시 로그인하고 `java -jar ledger-client-hook.jar stop`과 `start`를 실행합니다. 로그인 때 시작하는 프로그램은 이 변수를 Linux에서는 `~/.config/environment.d/`에서, macOS에서는 `launchctl setenv`에서 받습니다. 계정의 모든 Java 프로그램이 이 변수를 쓰고 Java가 그 값을 `resident.log`에 적으므로 비밀번호는 넣지 않습니다.
-- 훅에 `LEDGER_HOOK_KEY_DIR`을 설정했다면 `connect`를 실행할 때도 같은 값을 설정합니다. 키 폴더마다 프로그램과 연결이 따로 있습니다.
-- 프로그램은 연결 하나에만 속하는 머리글, 쿠키, `Authorization` 머리글을 빼고는 요청과 답을 그대로 전달하고, PC의 파일을 다루는 자체 도구 두 개를 더합니다(아래 참조). 요청은 훅 호출처럼 약 32 MiB까지 받고, 더 큰 요청에는 상태 413으로 답합니다. 호출에는 지금처럼 훅이 서명하고, 세션이 무엇을 할 수 있는지도 지금처럼 세션의 권한이 정합니다. 서버의 답이 없으면 에이전트는 다음 낱말로 시작하는 오류를 받습니다.
+- 훅에 `LEDGER_HOOK_KEY_DIR`을 설정했다면 `connect`를 실행할 때와 에이전트의 MCP 서버 설정(`env`)에도 같은 값을 설정합니다. 키 폴더마다 프로그램과 연결이 따로 있습니다.
+- 프로그램은 연결 하나에만 속하는 머리글, 쿠키, `Authorization` 머리글을 빼고는 요청과 답을 그대로 전달하고, PC의 파일을 다루는 자체 도구 두 개를 더합니다(아래 참조). 요청은 훅 호출처럼 약 32 MiB까지 받고, 더 큰 요청에는 오류로 답합니다. 호출에는 지금처럼 훅이 서명하고, 세션이 무엇을 할 수 있는지도 지금처럼 세션의 권한이 정합니다. 서버의 답이 없으면 에이전트는 다음 낱말로 시작하는 오류를 받습니다.
 
 | 오류 | 의미와 다음 조치 |
 |---|---|
 | `SERVER_UNREACHABLE` | 아무것도 보내지 않았습니다. 서버가 실행 중이고 PC에서 닿는지 확인한 뒤 호출을 다시 보냅니다. |
 | `SERVER_ANSWER_LOST` | 호출을 보냈지만 답이 오지 않았습니다. 같은 `operationKey`로 같은 호출을 다시 보냅니다. 이미 처리된 쓰기는 두 번 처리되지 않습니다. |
-| `SERVER_TOKEN_REFUSED` | 서버가 저장된 토큰을 거절합니다. 현재 토큰으로 `connect`를 실행하고 에이전트에 새 머리글을 넣습니다. |
+| `SERVER_TOKEN_REFUSED` | 서버가 저장된 토큰을 거절합니다. 현재 토큰으로 `connect`를 실행합니다. |
+| `NOT_CONNECTED` | 이 PC나 이 키 폴더에 저장된 서버가 없습니다. `connect`를 실행합니다. |
+| `RESIDENT_PROGRAM_UNAVAILABLE` | 상주 프로그램을 띄우지 못했거나 호출하는 동안 프로그램이 끝났습니다. 까닭은 메시지에 있습니다. 같은 `operationKey`로 같은 호출을 다시 보냅니다. |
 
 #### 한 번의 호출로 파일 올리기와 받기
 
@@ -146,12 +144,10 @@ JNA도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르�
   파일, 프로그램의 복사본이 모두 그렇습니다. 링크와 정션은 거절합니다. Windows에서는 시스템과 관리자 그룹이 권한을 가져도 됩니다. 거절되면
   호출은 그 경로와 이유를 밝히며 실패합니다. 폴더를 그 계정의 것으로 되돌리고 다른 계정의 권한을 없애거나, 아래에 적은 대로 `resident`와
   `resident-runtime`을 지웁니다. 홈 폴더 자체는 링크여도 되며 확인하지 않습니다.
-- `connection` 파일에는 서버의 주소와 토큰, 에이전트용 비밀 값과 포트가 있습니다. `connect`만 이 파일을 쓰며, 환경 변수나 설정으로는 토큰을
-  받을 서버를 바꿀 수 없습니다. `connect`를 실행한 뒤에는 프로그램이 `127.0.0.1`의 그 포트에서도 연결을 받습니다. `/mcp`는 그 포트에만 있고(훅 호출의
-  포트에서는 404) 에이전트용 비밀 값만 받으며, 훅 호출은 주소 파일의 비밀 값만 받습니다. `/mcp`로 온 요청에 `Origin` 머리글이 있거나(브라우저의 화면) 호스트 이름이
-  `127.0.0.1`이나 `localhost`가 아니면 403으로 거절합니다. 프로그램은 서버의 리다이렉트를 따라가지 않습니다. 시작할 때 포트를 열지 못하면
-  프로그램은 훅에 계속 답하고, `connection` 파일을 지우고, 까닭을 `resident.log`에 적습니다. `connect`를 다시 실행하고(포트를 계속 쓸 수
-  없으면 `--port`를 줍니다) 에이전트에 새 머리글을 넣습니다.
+- `connection` 파일에는 서버의 주소와 토큰이 있습니다. `connect`만 이 파일을 쓰며, 환경 변수나 설정으로는 토큰을 받을 서버를 바꿀 수
+  없습니다. 에이전트의 메시지는 훅 호출과 같은 포트의 `/mcp`로 오며, 에이전트의 명령이 읽는 주소 파일의 비밀 값을 가져야 합니다.
+  프로그램은 서버의 리다이렉트를 따라가지 않습니다. 파일이 손상되었으면 프로그램은 훅에 계속 답하고, 까닭을 `resident.log`에 적고
+  Windows에서는 아이콘의 메시지로도 알립니다. `connect`를 다시 실행합니다.
 - 프로그램은 `WARN` 수준부터 `resident.log`에 기록하므로, 잘 동작하는 프로그램은 그곳에 아무것도 쓰지 않습니다. 장애를 찾으며 더 보려면
   프로그램을 띄우는 프로세스의 환경에 `LOGGING_LEVEL_<LOGGER>`를 설정합니다. 예를 들어 훅 자체의 로거는
   `LOGGING_LEVEL_ORG_VERIDGER_HOOK=DEBUG`, 모든 로거는 `LOGGING_LEVEL_ROOT=DEBUG`입니다. 그 환경에서
@@ -167,8 +163,8 @@ JNA도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르�
   프로그램이 아직 시작 중이었다면, 메시지는 프로그램이 계속 시작 중이니 몇 초 뒤 호출을 다시 시도하라고 하고 그 `resident.log`의 경로를 알려 줍니다. 상태 폴더의
   `resident.log`를 읽고, `ledger-client-hook.jar`와 `ledger-hook-resident.jar`가 같은 폴더에 있는지, `java`가 JDK 25 이상인지 확인합니다.
   `java -jar ledger-client-hook.jar stop`은 이상하게 동작하는 프로그램을 끝내며, 다음 호출이 새 프로그램을 띄웁니다. 프로그램이 실행 중이
-  아닐 때는 `resident`와 `resident-runtime` 폴더를 지워도 됩니다. `resident`를 지우면 저장한 연결도 없어지므로, `connect`를 다시 실행하고
-  에이전트에 새 비밀 값을 넣습니다.
+  아닐 때는 `resident`와 `resident-runtime` 폴더를 지워도 됩니다. `resident`를 지우면 저장한 연결도 없어지므로 `connect`를 다시 실행합니다.
+  `connect`는 `agent` 폴더도 새로 만들며, 이 폴더는 실행 중인 에이전트가 없을 때 지워도 됩니다.
 - 한계: 네트워크 수준의 인증은 `ledger.mcp.token`(및 `Host`와 `Origin` 허용 목록)에 의존합니다. 서명을 부여보다 먼저 검사하므로, 이 토큰만 가지고 등록된 호스트 키가 없는 쪽은 작성자로 읽거나 쓸 수 없습니다. 호스트 키는 다른 기계에서의 위조를 막을 뿐, 키 파일을 읽을 수 있는 같은 PC 계정의 다른 프로세스는 막지 못합니다. 저장한 연결도 마찬가지입니다. `ledger.mcp.token`, 호스트 키 폴더, 상태 폴더는 신뢰하는 소유자 호스트와 계정에만 두십시오.
 
 ### 이 프로그램이 실행하는 `ledger-cli` 명령

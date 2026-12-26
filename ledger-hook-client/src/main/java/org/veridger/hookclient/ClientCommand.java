@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
  * answers as it is: the bytes on the standard output are the answer of the hook, nothing is added to them and no log line can
  * reach them (the client logs nothing). The meaning of a call (the usage, the attestation, the refusals) is the resident
  * program's; the client knows two words of its own, {@code start} and {@code stop} (the pair that begins and ends the resident program).
+ * After {@code connect} it prints the command that the agents run ({@link AgentProgram}).
  *
  * <p>The contract with the host stays as it always was: exit 0 after a JSON answer or silence, 2 when the call cannot be
  * answered. A resident program that cannot be reached or started is such a case, with a line on the standard error that names it.
@@ -41,6 +42,7 @@ public final class ClientCommand {
     private static final byte[] OUTPUT_FAILED = "ledger: could not write the hook output\n".getBytes(StandardCharsets.UTF_8);
 
     private final HookClient hook;
+    private final AgentProgram agentProgram;
     private final int maxStdinBytes;
     /**
      * When the host call began ({@link System#nanoTime}); the process of the client gives {@link #processStarted()}, since the
@@ -78,6 +80,7 @@ public final class ClientCommand {
                 return 0;
             }
             if (arguments.length == 1 && START.equals(arguments[0])) {
+                agentProgram.refresh();
                 hook.start();
                 return 0;
             }
@@ -88,6 +91,9 @@ public final class ClientCommand {
                 return 0;
             }
             HookAnswer answer = isOfAHost(arguments) ? hook.call(call, began) : callOfAPerson(call);
+            if (answer.exit() == 0 && isConnect(arguments)) {
+                answer = commandOfTheAgents();
+            }
             out.write(answer.stdout(), 0, answer.stdout().length);
             out.flush();
             err.write(answer.stderr(), 0, answer.stderr().length);
@@ -116,6 +122,13 @@ public final class ClientCommand {
         return hook.call(call);
     }
 
+    /** What the owner of the PC puts into the settings of the agents; it holds no secret. */
+    private HookAnswer commandOfTheAgents() throws IOException {
+        agentProgram.install();
+        return new HookAnswer(0, ("command: java -jar \"" + agentProgram.jar() + "\" " + HookCall.MCP + "\n")
+                .getBytes(StandardCharsets.UTF_8), new byte[0]);
+    }
+
     private static boolean isOfAHost(String[] arguments) {
         return arguments.length == 1 && HookCall.HOST_WORDS.contains(arguments[0]);
     }
@@ -128,10 +141,9 @@ public final class ClientCommand {
         return isOfAHost(arguments) || isConnect(arguments);
     }
 
-    /** {@code connect <server-url> [--port=<port>]}; what the values are worth is for the resident program to say. */
+    /** {@code connect <server-url>}; what the address is worth is for the resident program to say. */
     private static boolean isConnect(String[] arguments) {
-        return (arguments.length == 2 || arguments.length == 3 && arguments[2].startsWith(HookCall.PORT_OPTION))
-                && HookCall.CONNECT.equals(arguments[0]) && !arguments[1].startsWith("-");
+        return arguments.length == 2 && HookCall.CONNECT.equals(arguments[0]) && !arguments[1].startsWith("-");
     }
 
     private static byte[] readBounded(InputStream in, int limit) throws IOException {

@@ -16,6 +16,7 @@ import org.springframework.web.client.RestClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.resident.CallMemory;
+import org.veridger.hookclient.ResidentClient;
 import tools.jackson.databind.json.JsonMapper;
 
 /** {@link McpAddress} admits a request with a body by the memory that it needs, as the address of the hook calls does. */
@@ -30,10 +31,10 @@ class McpAddressBusyTest {
         when(taken.enter(anyInt())).thenReturn(false);
         JsonMapper mapper = JsonMapper.builder().build();
         StaticListableBeanFactory none = new StaticListableBeanFactory();
-        McpAddress address = new McpAddress(new ServerConnections(new AgentPort()),
+        McpAddress address = new McpAddress(new ServerConnections(),
                 new ServerCalls(none.getBeanProvider(RestClient.class), mapper), new McpFailures(mapper),
                 new FileToolList(mapper), none.getBeanProvider(FileTools.class), mapper, taken);
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", AgentAccess.PATH);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", ResidentClient.MCP_PATH);
         request.setContent(new byte[] {1});
         MockHttpServletResponse response = new MockHttpServletResponse();
 
