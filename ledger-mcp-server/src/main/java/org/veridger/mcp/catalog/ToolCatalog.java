@@ -42,6 +42,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.workrule.WorkRuleFormat;
 import org.veridger.mcp.error.ToolResults;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
+import org.veridger.mcp.reflection.ChoiceSlot;
 import org.veridger.mcp.reflection.CodeSlot;
 import org.veridger.mcp.reflection.ToolBinding;
 import org.veridger.mcp.reflection.ToolBindings;
@@ -238,7 +239,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
         SchemaDocument input = SchemaDocument.copyOf(original.inputSchema());
         input.addResponseOptions(text("param.result_fields"), text("param.structured_only"));
         input.closeObjects();
-        binding.choiceSlots().forEach(slot -> input.restrict(slot.path(), slot.values()));
+        binding.choiceSlots().forEach(slot -> showChoice(input, slot));
         input.rewriteDescriptions(this::text);
         binding.codeSlots().forEach(slot -> fillCodes(input, slot));
         versions.markParameters(original.name(), input);
@@ -255,6 +256,15 @@ public class ToolCatalog implements SmartInitializingSingleton {
             definition.outputSchema(output.toSdk());
         }
         return definition.build();
+    }
+
+    /** A closed set is an enumeration; the values of one that the tool reads itself are examples, since it takes other spellings. */
+    private static void showChoice(SchemaDocument input, ChoiceSlot slot) {
+        if (slot.readByTheTool()) {
+            input.suggest(slot.path(), slot.values());
+        } else {
+            input.restrict(slot.path(), slot.values());
+        }
     }
 
     private static ToolAnnotations defaultAnnotations(Tool original) {
