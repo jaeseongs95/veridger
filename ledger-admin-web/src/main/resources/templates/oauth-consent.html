@@ -64,12 +64,14 @@
            th:text="${fieldErrors.get('author')}">Use an ID of the form oauth:name.</p>
       </div>
 
-      <div class="form-field">
+      <div class="form-field" th:with="noteError=${fieldErrors != null and fieldErrors.containsKey('note')}">
         <label for="oauth-note" th:text="#{oauth.consent.noteLabel}">Audit note (optional)</label>
         <input id="oauth-note" name="note" type="text" maxlength="500"
                th:value="${consentForm.note()}"
-               aria-describedby="oauth-note-hint">
+               th:aria-invalid="${noteError} ? 'true'"
+               th:aria-describedby="${noteError} ? 'oauth-note-hint oauth-note-error' : 'oauth-note-hint'">
         <p id="oauth-note-hint" class="hint" th:text="#{oauth.consent.noteHint}">Recorded in session grants and the owner audit trail.</p>
+        <p th:replace="~{fragments :: inputError('note', 'oauth-note-error')}">Not valid.</p>
       </div>
 
       <p th:if="${#lists.isEmpty(projects)}" class="hint" th:text="#{oauth.consent.projectsNone}">No active projects exist yet. You can approve the connection now (only ledger_whoami will work) and grant project scopes later from Grants.</p>

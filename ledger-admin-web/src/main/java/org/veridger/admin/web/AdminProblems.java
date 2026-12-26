@@ -111,6 +111,7 @@ public class AdminProblems {
             Map.entry("active", "projects.status"),
             Map.entry("note", "oauth.keys.rotateNote"),
             Map.entry("milestone_ids", "milestones.title"),
+            Map.entry("fromMilestoneId", "milestones.tests.source"),
             Map.entry("scope", "grants.scopes"),
             Map.entry("scopes", "grants.scopes"),
             Map.entry("projectScopes", "grants.scopes"),

@@ -68,11 +68,11 @@ public class OAuthAuthorizeController {
         }
     }
 
-    /** The input of the consent form that a refusal marks: the session author. */
-    private static final Map<String, String> CONSENT_INPUTS = Map.of("author", "author");
+    /** The inputs of the consent form that a refusal marks: the session author and the note. */
+    static final Map<String, String> CONSENT_INPUTS = Map.of("author", "author", "grant_note", "note");
 
     /** The input of the preset dialog that a refusal marks: the name, also when another preset has it. */
-    private static final Map<String, String> PRESET_INPUTS = Map.of("name", "presetName",
+    static final Map<String, String> PRESET_INPUTS = Map.of("name", "presetName",
             AdminHttpExceptionAdvice.TAKEN_VALUE, "presetName");
 
     private final OAuthScreens screens;
