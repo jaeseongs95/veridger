@@ -803,6 +803,25 @@
     }
   }
 
+  /* every link has the color of a link here, and shadows are gone, so the current one is filled */
+  @media (forced-colors: active) {
+    :is(.nav-list a, .bottom-nav-item)[aria-current] {
+      forced-color-adjust: none;
+      background: Highlight;
+      box-shadow: none;
+      color: HighlightText;
+    }
+
+    .nav-list a[aria-current] .icon {
+      color: HighlightText;
+    }
+
+    .nav-list a[aria-current]:focus-visible {
+      outline-color: HighlightText;
+      outline-offset: -6px;
+    }
+  }
+
   /* XL (>= 100rem / 1600px) */
   @media (min-width: 100rem) {
     main,

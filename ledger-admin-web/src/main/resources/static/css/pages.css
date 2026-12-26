@@ -2857,6 +2857,18 @@
       outline-offset: -2px;
     }
 
+    .tab-row > a[aria-current="page"] {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    .tab-row > a[aria-current="page"]:focus-visible {
+      outline-color: HighlightText;
+      outline-offset: -6px;
+    }
+
     .gate-progress {
       forced-color-adjust: none;
       border: 1px solid CanvasText;

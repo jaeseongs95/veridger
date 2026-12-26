@@ -1492,6 +1492,14 @@ class AdminPageScriptsTest {
                   <a class="button secondary btn-sm" id="view-marked" aria-current="page" href="#">View</a></div>
                 <nav class="version-kinds"><a class="button secondary" id="kind" href="#">Kind</a>
                   <a class="button secondary" id="kind-marked" aria-current="page" href="#">Kind</a></nav>
+                <nav class="tab-row"><a id="milestone-tab" href="#">Tasks</a>
+                  <a id="milestone-tab-marked" aria-current="page" href="#">Tasks</a></nav>
+                <aside class="sidebar"><ul class="nav-list"><li><a id="menu" href="#">Issues</a></li>
+                  <li><a id="menu-marked" aria-current="page" href="#">Issues</a></li></ul></aside>
+                <nav class="bottom-nav"><a class="bottom-nav-item" id="bottom" href="#">Issues</a>
+                  <a class="bottom-nav-item" id="bottom-marked" aria-current="page" href="#">Issues</a>
+                  <button type="button" class="bottom-nav-item" id="bottom-menu">Menu</button>
+                  <button type="button" class="bottom-nav-item" id="bottom-menu-marked" aria-current="true">Menu</button></nav>
                 <div class="rollup-card" id="rollup"><a class="rollup-card-link" href="#">1.0</a></div>
                 <div class="rollup-card" id="rollup-marked"><a class="rollup-card-link" aria-current="page" href="#">1.0</a></div>
                 <span class="toggle-track" id="track"><span class="toggle-thumb" id="thumb"></span></span>
