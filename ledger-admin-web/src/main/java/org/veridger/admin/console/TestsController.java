@@ -124,7 +124,7 @@ public class TestsController {
             Map.entry("reason", "reason"),
             Map.entry("milestone_ids", "milestoneIds"));
 
-    private static final Map<String, String> TAG_INPUTS = Map.of("code", "code", "name", "name");
+    static final Map<String, String> TAG_INPUTS = Map.of("code", "code", "name", "name");
 
     private static final Map<String, String> SPEC_INPUTS = Map.of("spec_id", "specId");
 
