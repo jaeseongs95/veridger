@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.admin.update.UpdateService;
 import org.veridger.admin.update.UpdateStatus;
 import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.CriterionVersionLinkService;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.read.CatalogService.CodeView;
@@ -98,9 +99,10 @@ public class Labels {
             "consequences", "adr.consequences");
 
     private static final Map<String, String> ARCHIVED_LINK_SOURCE_KEYS = Map.of(
+            // written by the backup import of an earlier version; no source of today writes it
             "BACKUP", "criteria.detail.archivedSource.BACKUP",
-            "HISTORY_KEEP", "criteria.detail.archivedSource.HISTORY_KEEP",
-            "HISTORY", "criteria.detail.archivedSource.HISTORY");
+            CriterionVersionLinkService.Source.HISTORY_KEEP.name(), "criteria.detail.archivedSource.HISTORY_KEEP",
+            CriterionVersionLinkService.Source.HISTORY.name(), "criteria.detail.archivedSource.HISTORY");
 
     private static final Map<String, String> ATTENTION_KEYS = Map.ofEntries(
             Map.entry(AttentionKind.OPEN_WITH_DELIVERABLE.name(), "attention.OPEN_WITH_DELIVERABLE"),
@@ -178,7 +180,7 @@ public class Labels {
             AdminSignInMethod.OIDC.name(), "sessions.method.OIDC",
             AdminSignInMethod.TOKEN.name(), "sessions.method.TOKEN",
             "CLI", "sessions.method.CLI",
-            "DCR", "sessions.method.DCR",
+            OAuthRegistrationKind.DCR.name(), "sessions.method.DCR",
             "SYSTEM", "sessions.method.SYSTEM",
             "OTHER", "sessions.method.OTHER",
             "unknown", "sessions.method.unknown");
