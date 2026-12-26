@@ -96,6 +96,7 @@ class StepUpReauthMethodsWebTest {
                 .andExpect(status().isForbidden());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10267")
     @Test
     @DisplayName("a refused form says that its attempt used up the re-authentication, so that the owner verifies again first; "
             + "one that spent none does not say so")

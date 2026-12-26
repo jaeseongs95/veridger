@@ -298,6 +298,7 @@ class AdminCssArchitectureTest {
         assertThat(failures).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7973")
     @Test
     @DisplayName("the check of text colors follows the cascade: important values, fallbacks, gradients, choices of selectors, the "
             + "background of an element around the text and the rule that wins over another")

@@ -43,6 +43,7 @@ class VeridgerRunPartsTest {
         assertThat(Files.readString(results)).contains("SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0002");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7976")
     @Test
     @DisplayName("a folder of parts that is a link, stands below one or is on another host is not read, and the file of the run "
             + "before is gone")

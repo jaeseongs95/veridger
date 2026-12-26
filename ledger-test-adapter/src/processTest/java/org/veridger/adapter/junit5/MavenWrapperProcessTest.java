@@ -245,6 +245,7 @@ class MavenWrapperProcessTest {
      * One shell runs the wrapper on every path, each time with a function in the place of Maven, for a start of a shell takes most
      * of the time. A path stands in the script as the numbers of its characters or bytes: no console and no command line changes it.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1658")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("the wrapper refuses every path of the shared vectors that the adapter refuses before it deletes a file, and takes the "
@@ -316,6 +317,7 @@ class MavenWrapperProcessTest {
                 """, ""));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1659")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("an output whose path steps out of a file, or goes on after a link with a separator, is refused before Maven runs")

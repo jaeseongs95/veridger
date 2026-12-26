@@ -209,6 +209,7 @@ class PrivateFolderTest {
         assertThat(PrivateFolder.ensure(closed, ownerOnly(temp, new AtomicInteger()))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7956")
     @Test
     @DisplayName("a folder that this call made and that another account can still reach is reported and gone again; one that was there is "
             + "reported and stays")
@@ -225,6 +226,7 @@ class PrivateFolderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7957")
     @Test
     @DisplayName("a folder that this call made is gone again when its ACL cannot be set; one that was there stays")
     void aNewFolderWhoseAclCannotBeSetIsGoneAgain() {

@@ -792,6 +792,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("padding").asDouble()).isGreaterThanOrEqualTo(result.get("footer").asDouble());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1656")
     @Test
     @DisplayName("the bar of the chosen milestones, which stays at the top of the window, hides no part of a control that takes the "
             + "focus, forwards or backwards, on a laptop, on a phone and at a zoom of 200%")
@@ -843,6 +844,7 @@ class AdminPageScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1657")
     @Test
     @DisplayName("a row of tabs that is wider than a phone has a shadow at each edge that hides a tab, and none at its ends")
     void aRowOfTabsShowsThatItGoesOn() throws Exception {

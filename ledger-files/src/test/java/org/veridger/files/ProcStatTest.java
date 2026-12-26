@@ -76,6 +76,7 @@ class ProcStatTest {
         assertThat(ProcStat.isZombieOrDead(0, true)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7950")
     @Test
     @DisplayName("the account of a process is the owner of its entry in the procfs, by the name that the file system gives the owner of a "
             + "file; no entry tells none")

@@ -891,6 +891,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7971")
     @Test
     @DisplayName("the texts of the work rules call the argument role by its name in both languages")
     void theArgumentRoleIsCalledByItsName() {

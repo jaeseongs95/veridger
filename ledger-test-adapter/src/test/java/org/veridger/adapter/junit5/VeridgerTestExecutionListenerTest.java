@@ -341,6 +341,7 @@ class VeridgerTestExecutionListenerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7977")
     @Test
     @DisplayName("Classes that inherit a test and run in several JVMs are the parts of its result, as in one JVM; a test with one "
             + "part lists none")

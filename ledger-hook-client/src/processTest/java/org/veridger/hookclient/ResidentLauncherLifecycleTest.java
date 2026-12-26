@@ -115,6 +115,7 @@ class ResidentLauncherLifecycleTest {
                 .hasCauseInstanceOf(FileAlreadyExistsException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1650")
     @Test
     @DisplayName("no program is started where another account can change a folder between the home and the state folder; the refusal "
             + "names the folder")

@@ -129,6 +129,7 @@ class ControlTextTest {
         assertThat(wrongToggles(toggle.formatted(hidden, state))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7967")
     @ParameterizedTest
     @ValueSource(strings = {"admin.properties", "admin_ko.properties"})
     @DisplayName("no sentence of the pages names a state by the word it is stored as, and no page puts such a word into a sentence: "

@@ -239,13 +239,14 @@ class CiAuthAndGateIntegrationTest {
         assertThat(s.requestReceiptCountForKey(key)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10259")
     @Test
     @DisplayName("an exchange that meets the pause of its trust policy issues no token, so none is live when the policy returns")
     void anExchangeBehindThePauseOfItsPolicyIssuesNothing(Scenario s) throws Exception {
         String issuer = "https://oidc-pause.example.test";
         OidcTrustService policies = s.bean(OidcTrustService.class);
         OidcTrustPolicy policy = policies.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "pipeline", issuer,
-                "veridger:pause", "job:build-*", List.of(), false, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER);
+                "veridger:pause", "job:build-*", List.of(), false, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
         KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
         generator.initialize(new ECGenParameterSpec("secp256r1"));
         KeyPair keys = generator.generateKeyPair();
@@ -257,7 +258,7 @@ class CiAuthAndGateIntegrationTest {
                 now.plusSeconds(300).getEpochSecond(), "jti", "j-pause-1"));
 
         HeldTransaction<OidcTrustPolicy> pause = HeldTransaction.start(s.ctx(),
-                () -> policies.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER));
+                () -> policies.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER, () -> { }));
         assertThat(pause.commitAgainst(() -> s.bean(CiOidcExchangeService.class).exchange(s.projectId(), jwt, null)))
                 .contains(TrustCode.CI_OIDC_REJECTED);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?").param(policy.id())

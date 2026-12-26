@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
@@ -68,6 +69,7 @@ class XmlAttemptsContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7974")
     @ParameterizedTest
     @MethodSource("vectors")
     @DisplayName("The attempts of a test in JUnit XML come to the result that the vectors expect, each in a test case of its own or "

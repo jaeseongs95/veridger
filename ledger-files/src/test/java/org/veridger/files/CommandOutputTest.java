@@ -9,12 +9,14 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The encoding of what a command writes where it has no terminal; with a terminal it is the terminal's, which no test has. */
 @VeridgerKind("UNIT")
 class CommandOutputTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7958")
     @Test
     @DisplayName("without a terminal a command writes UTF-8, whatever the encoding of the standard stream is")
     void withoutATerminalTheOutputIsUtf8() {

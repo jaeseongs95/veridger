@@ -132,6 +132,7 @@ class TrayNoticeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7939")
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     @DisplayName("the user is told to run connect again when the saved connection of the agents cannot be used, and is told nothing when there is none")

@@ -170,6 +170,7 @@ class McpAddressTest {
         assertThat(server.received()).extracting(FakeServer.Received::path).containsExactly("/mcp");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10249")
     @Test
     @DisplayName("a request with a larger body than a hook call can have is refused with 413, whether it declares its length or comes in chunks, and nothing of it reaches the server")
     void aBodyThatIsTooLargeIsRefused() throws Exception {
@@ -364,6 +365,7 @@ class McpAddressTest {
         assertThat(raw("POST /stop", List.of("Host: 127.0.0.1", secret))).isEqualTo(401);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10248")
     @Test
     @DisplayName("the port of the hook calls has no MCP address: a request with the secret of the agents gets 404 there, and nothing of it reaches the server")
     void thePortOfTheHookCallsHasNoMcpAddress() throws Exception {

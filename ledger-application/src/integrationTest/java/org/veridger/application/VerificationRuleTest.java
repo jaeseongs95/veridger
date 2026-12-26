@@ -373,6 +373,7 @@ class VerificationRuleTest {
         assertThat(state.status()).isEqualTo("LATEST_FAILED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10263")
     @Test
     @DisplayName("the owner turns the verification rule of a project off only from the version that the page showed: a change of the "
             + "project that commits meanwhile refuses it, and turning the rule off raises the version")

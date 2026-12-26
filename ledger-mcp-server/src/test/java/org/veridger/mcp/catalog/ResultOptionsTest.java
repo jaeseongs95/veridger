@@ -261,6 +261,7 @@ class ResultOptionsTest {
         assertThat(idOnlyTransfer.fields().project(unrelated, mapper)).isEqualTo(Map.of("attachmentId", "att-1"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7970")
     @Test
     @DisplayName("a selected chain of decisions keeps the mark that it was cut, also in a list of records; an answer without the chain does not get the mark")
     void aSelectedChainKeepsTheMarkThatItWasCut() {

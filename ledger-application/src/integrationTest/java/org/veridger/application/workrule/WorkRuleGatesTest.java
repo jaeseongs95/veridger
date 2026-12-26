@@ -369,6 +369,7 @@ class WorkRuleGatesTest {
                 .filter(row -> row.operation() == OwnerAction.RULE_GATE_OVERRIDE).count();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10252")
     @Test
     @DisplayName("a completion past an unchecked rule that is sent twice is warned of and audited once")
     void aRepeatedOverrideIsAuditedOnce(Scenario s) {
@@ -384,6 +385,7 @@ class WorkRuleGatesTest {
         assertThat(overrides(s, task)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10253")
     @Test
     @DisplayName("undoing the return of a reported record goes past no rule: the owner is not warned and nothing is audited")
     void anUndoneReturnIsNoOverride(Scenario s) {
@@ -402,6 +404,7 @@ class WorkRuleGatesTest {
         assertThat(overrides(s, issue)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10254")
     @Test
     @DisplayName("a rule that is checked while the owner's completion waits for the record is not gone past: no warning, no audit")
     void aRuleCheckedInTheMeantimeIsNoOverride(Scenario s) throws Exception {

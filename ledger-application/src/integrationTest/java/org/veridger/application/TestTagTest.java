@@ -214,6 +214,7 @@ class TestTagTest {
         Expect.fails(() -> retag(s, cleared, List.of("SLOW")), ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10251")
     @Test
     @DisplayName("the history of a case tells one tag whose name holds a comma from two tags with the parts of that name")
     void aNameWithACommaIsOneTag(Scenario s) {

@@ -10,6 +10,7 @@ import java.util.Objects;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.ci.OidcTrustService;
@@ -45,7 +46,7 @@ class CiIngestRevocationTest {
         return s.bean(OidcTrustService.class).create(new OidcTrustService.SavePolicyCommand(s.projectId(), "pipeline",
                 "https://oidc-files.example.test", "veridger:files", "job:build-*",
                 List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1)), true, false, null, null,
-                OidcTrustState.ACTIVE), TestOwners.OWNER);
+                OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
     }
 
     /** {@code write} starts while the pause of the policy is done and not committed yet; afterward the policy is active again. */
@@ -54,9 +55,9 @@ class CiIngestRevocationTest {
         OidcTrustService policies = s.bean(OidcTrustService.class);
         long version = policies.findById(policy.id()).orElseThrow().version();
         HeldTransaction<OidcTrustPolicy> pause = HeldTransaction.start(s.ctx(),
-                () -> policies.setState(policy.id(), OidcTrustState.PAUSED, version, TestOwners.OWNER));
+                () -> policies.setState(policy.id(), OidcTrustState.PAUSED, version, TestOwners.OWNER, () -> { }));
         assertThat(pause.commitAgainst(write)).as(what).contains(TrustCode.CI_CREDENTIAL_INVALID);
-        policies.setState(policy.id(), OidcTrustState.ACTIVE, version + 1, TestOwners.OWNER);
+        policies.setState(policy.id(), OidcTrustState.ACTIVE, version + 1, TestOwners.OWNER, () -> { });
     }
 
     private static UploadInput upload(byte[] bytes, String format) {
@@ -71,6 +72,7 @@ class CiIngestRevocationTest {
         return s.ctx().jdbc().sql("SELECT state FROM " + table + " WHERE id = ?").param(id).query(String.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10258")
     @Test
     @DisplayName("a file of a pipeline takes no chunk, no shard, no seal and no failure once the pause of the trust policy is done")
     void noStepOfAFileWritesBehindThePauseOfThePolicy(Scenario s) throws Exception {

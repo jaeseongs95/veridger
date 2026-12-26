@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
@@ -47,6 +48,7 @@ class PipMirrorScriptTest {
         return new Ran(process.waitFor(), output.lines().toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7995")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("the login is written encoded into the file that pip is pointed to, and the output holds it, encoded and with the host, only in the lines that hide it")
@@ -63,6 +65,7 @@ class PipMirrorScriptTest {
                 "Configured the Nexus mirror as the index of pip.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7996")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("without one of the secrets, as in a fork, pip keeps its own index and nothing is written")
@@ -74,6 +77,7 @@ class PipMirrorScriptTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7997")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("an address that is not https stops the job before the login is written, and is not printed")

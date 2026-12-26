@@ -40,6 +40,7 @@ class SourceRulesTest {
                 .noneMatch(p -> p.contains("GoodPathSep.java"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7990")
     @Test
     @DisplayName("an annotation that injects a part is found behind another annotation, a comment or a literal, and by its full name; the words in a text or a comment are not")
     void theInjectionRuleReadsTheCodeAlone(@TempDir Path dir) throws IOException {

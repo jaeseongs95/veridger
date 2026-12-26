@@ -1757,7 +1757,7 @@ test('a run that failed or was stopped never ends as one in which everything pas
   assert.strictEqual(alone.results.get(caseNo(1)).outcome, 'ERROR');
 }));
 
-test('a Vitest test that the run left without a result is an ERROR and never a skipped one', () => {
+test('a Vitest test that the run left without a result is an ERROR and never a skipped one', veridgerCase('PG_LEDGER_MCP-TC-UNIT-7983', () => {
   const root = newProject('vitest-unfinished');
   const file = writeFile(root, 'a.test.js', ["veridgerKind('UNIT');", ...[1, 2].map((number) =>
     `test('t${number}', veridgerCase('${caseNo(number)}', () => {}));`)]);
@@ -1793,9 +1793,9 @@ test('a Vitest test that the run left without a result is an ERROR and never a s
   const jest = (status) => outcomes(runJest(root, [[file, [jestResult(['t1'], 'passed'), jestResult(['t2'], status)]]]));
   assert.deepStrictEqual(jest('pending'), ['PASS', 'SKIP: skipped (pending)']);
   assert.deepStrictEqual([jest('running'), jest(undefined)], [['PASS', left], ['PASS', left]]);
-});
+}));
 
-test('a node:test run that was stopped leaves no pass, and a process that ended early fails the tests of its file alone', () => {
+test('a node:test run that was stopped leaves no pass, and a process that ended early fails the tests of its file alone', veridgerCase('PG_LEDGER_MCP-TC-UNIT-7984', () => {
   const root = newProject('node-stopped');
   const [first, second] = ['a', 'b'].map((name, index) => writeFile(root, `${name}.test.js`, ["veridgerKind('UNIT');",
     ...[1, 2].map((number) => `test('t${number}', veridgerCase('${caseNo(index * 2 + number)}', () => {}));`),
@@ -1845,9 +1845,9 @@ test('a node:test run that was stopped leaves no pass, and a process that ended 
     nodeEvent('pass', first, 0, 't1')]);
   assert.deepStrictEqual(Array.from(nested.tests.keys()), ['helper.js > one', 'helper.js > two', 'a.test.js > t1']);
   assert.strictEqual(nested.results.get(caseNo(1)).outcome, 'PASS');
-});
+}));
 
-test('a real run of node:test that its signal stops ends without a pass, whatever file it stops in', () => {
+test('a real run of node:test that its signal stops ends without a pass, whatever file it stops in', veridgerCase('PG_LEDGER_MCP-TC-UNIT-7985', () => {
   const root = newProject('real-node-abort');
   const sdkPath = path.resolve(__dirname, 'veridger-sdk.js').replace(/\\/g, '/');
   const head = ["const test = require('node:test');", `const { veridgerCase, veridgerKind } = require('${sdkPath}');`,
@@ -1871,9 +1871,9 @@ test('a real run of node:test that its signal stops ends without a pass, whateve
   assert.ok(fs.existsSync(resultsOut), stderr);
   assert.deepStrictEqual(readNdjson(resultsOut).slice(1).map((row) => [row.case_id, row.outcome]),
     [[caseNo(1), 'ERROR'], [caseNo(2), 'ERROR']]);
-});
+}));
 
-test('an error after the end of its test fails a file that node runs directly, and no test of it passes', () => {
+test('an error after the end of its test fails a file that node runs directly, and no test of it passes', veridgerCase('PG_LEDGER_MCP-TC-UNIT-7986', () => {
   const root = newProject('real-node-late-error');
   const sdkPath = path.resolve(__dirname, 'veridger-sdk.js').replace(/\\/g, '/');
   const file = writeFile(root, 'a.test.js', ["const test = require('node:test');",
@@ -1897,7 +1897,7 @@ test('an error after the end of its test fails a file that node runs directly, a
     assert.deepStrictEqual(readNdjson(resultsOut).slice(1).map((row) => [row.case_id, row.outcome]),
       [[caseNo(1), 'ERROR'], [caseNo(2), 'ERROR']], path.basename(reporter));
   }
-});
+}));
 
 test('the fields that earlier versions read from the meta of a Vitest test are refused, and other fields belong to the project', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6847', () => {
   const root = newProject('vitest-meta');

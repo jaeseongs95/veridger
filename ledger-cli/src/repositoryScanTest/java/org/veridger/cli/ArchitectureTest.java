@@ -182,6 +182,7 @@ class ArchitectureTest {
                 .callMethod(CommonCodeService.class, "seed", List.class, OwnerIdentity.class).check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8000")
     @Test
     @DisplayName("a command of the server side works on the ledger only behind the one door that checks the schema and turns a "
             + "refusal of the ledger into one of the command line")
@@ -207,6 +208,7 @@ class ArchitectureTest {
                 .anyMatch(call -> call.getTargetOwner().isEquivalentTo(CliLedger.class) && "call".equals(call.getName()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8001")
     @Test
     @DisplayName("a request of a client command is sent by the class of the transfers or by the one of the sign-in, which hold the "
             + "time limits, the redirects and the words of a failure")
@@ -220,6 +222,7 @@ class ArchitectureTest {
                 .orShould().dependOnClassesThat().areAssignableTo(URLConnection.class).check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8002")
     @Test
     @DisplayName("a command makes a path of a word of its command line only through the checks of the call, and a client command "
             + "opens the file of such a path only through the reader that follows no link")

@@ -1349,6 +1349,7 @@ def _without_times(results: dict[str, dict[str, Any]] | None) -> dict[str, dict[
     return rows
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-7978")
 def test_a_run_on_workers_writes_what_a_run_without_them_writes(tmp_path: Path) -> None:
     """Real workers of pytest-xdist, which send each report as JSON to the process that writes the files."""
     _require_tools("xdist")
@@ -1402,6 +1403,7 @@ def test_setup(broken):
         _case(1): 6, _case(3): 2, _case(4): 2, _case(5): 2, _case(6): 1}
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-7979")
 def test_a_test_that_ended_its_worker_is_an_error_also_when_another_worker_passes_it(tmp_path: Path) -> None:
     _require_tools("xdist")
     # xdist gives a test of a group to the next worker, and names the group in the report of the crash alone
@@ -1429,6 +1431,7 @@ def test_after():
     assert "attempts" not in run.results[_case(1)]
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-7980")
 def test_a_test_that_rerunfailures_runs_again_is_flaky_only_when_it_passes_in_the_end(tmp_path: Path) -> None:
     _require_tools("xdist", "pytest_rerunfailures")
     source = f"""from pathlib import Path
@@ -1641,6 +1644,7 @@ def test_a_folder_swapped_for_a_link_after_the_check_never_gives_a_file_from_out
         assert swapped and not out.exists(), trigger
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-7981")
 def test_a_folder_swapped_for_a_link_while_the_output_is_written_gets_no_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1939,6 +1943,7 @@ def test_the_folder_of_the_nodeids_may_be_another_one_than_the_project_root(tmp_
     assert list(run.kept) == ["py.tests.test_b.test_b"]
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-7982")
 def test_a_nodeid_that_leads_out_of_the_root_folder_of_pytest_gives_no_test(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

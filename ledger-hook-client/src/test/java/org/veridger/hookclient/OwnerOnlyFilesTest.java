@@ -183,6 +183,7 @@ class OwnerOnlyFilesTest {
         assertThat(protection().openExposure(target)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7951")
     @Test
     @DisplayName("an existing folder or file that another account can change is refused: the folder itself, a folder between the home and "
             + "it, the lock file and the log file")
@@ -204,6 +205,7 @@ class OwnerOnlyFilesTest {
         assertThatThrownBy(use).isInstanceOf(FileSystemException.class).hasMessageContaining("another account can change it");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7952")
     @Test
     @DisplayName("a link in the place of a folder is refused, also when it names no folder, when it lies between the home and the folder "
             + "and when it is made at the moment of the creation; the home itself may be a link")

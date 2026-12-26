@@ -423,6 +423,7 @@ class GradleScriptsDiscoveryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1660")
     @Test
     @DisplayName("veridgerSend checks every file for the ledger with the installed ledger-cli, and sends the one file that a saved "
             + "answer of the ledger is about, without a word of its ticket")

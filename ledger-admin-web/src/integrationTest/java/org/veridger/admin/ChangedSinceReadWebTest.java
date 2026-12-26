@@ -319,6 +319,7 @@ class ChangedSinceReadWebTest {
         return values;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10264")
     @ParameterizedTest
     @ValueSource(strings = {"/projects/verification", "/projects/active", "/projects/default"})
     @DisplayName("A switch in the row of a project is refused once the project was changed after the page was read; the page of the "

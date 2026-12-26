@@ -10,6 +10,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
@@ -107,6 +108,7 @@ class EndTimeTest {
                         (ctx, key, at) -> ctx.bean(CiExchangeTokenRepository.class).revokeByTrustId((String) key, at)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10257")
     @ParameterizedTest
     @MethodSource("revocations")
     @DisplayName("a row that is revoked after the clock was set back is revoked, at the time it began")

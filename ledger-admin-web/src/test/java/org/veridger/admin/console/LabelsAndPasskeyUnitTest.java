@@ -129,6 +129,7 @@ class LabelsAndPasskeyUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7965")
     @Test
     @DisplayName("every constant of the states, kinds and results that a page shows has a Korean name of its own, among them the "
             + "states of an update that needs recovery or cannot be read")

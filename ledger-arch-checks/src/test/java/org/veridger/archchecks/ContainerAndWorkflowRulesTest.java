@@ -198,6 +198,7 @@ class ContainerAndWorkflowRulesTest {
         return copied;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7994")
     @Test
     @DisplayName("The image is built from every module and from every file of the root directory that the build logic reads, and the build context leaves none of them out")
     void theImageBuildHasEveryInputOfTheBuild() throws IOException {

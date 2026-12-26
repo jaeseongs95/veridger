@@ -13,6 +13,7 @@ import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.client.RestClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.resident.CallMemory;
 import tools.jackson.databind.json.JsonMapper;
@@ -21,6 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("UNIT")
 class McpAddressBusyTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7938")
     @Test
     @DisplayName("a request whose share of the memory is not free gets 503, without its body being read")
     void aRequestBeyondTheBudgetIsRefused() throws Exception {

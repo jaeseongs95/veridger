@@ -227,6 +227,7 @@ class AttachmentStoreEdgeUnitTest {
         assertThat(store.finish(key, fixture.keyId(), size1, 1L, chunk.length, chunkSha)).isEqualTo(finishedSize);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7968")
     @ParameterizedTest
     @ValueSource(ints = {1, SegmentCipher.LENGTH_BYTES, SegmentCipher.OVERHEAD - 1})
     @DisplayName("a finish that was stopped while it wrote the end of the file is finished by the next one, whether the bytes had arrived or the file had only grown")

@@ -282,6 +282,7 @@ class TestGateTest {
         assertThat(complete(s, task).to()).isEqualTo("COMPLETED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10255")
     @Test
     @DisplayName("ledger_tests shows the scope of returned work as its completion is judged: a result published before the return is not counted, a new one is")
     void theScopeViewCountsAsTheGateDoes(Scenario s) {

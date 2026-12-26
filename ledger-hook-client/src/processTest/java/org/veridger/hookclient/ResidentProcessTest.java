@@ -60,6 +60,7 @@ class ResidentProcessTest {
         return Path.of(System.getProperty("java.home"), "bin", "java").toString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1649")
     @Test
     @DisplayName("a process of another account is not the program, although its pid and its start time are the ones of the address")
     void aProcessOfAnotherAccountIsNotTheProgram() {

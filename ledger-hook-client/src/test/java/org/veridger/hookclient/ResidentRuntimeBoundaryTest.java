@@ -294,6 +294,7 @@ class ResidentRuntimeBoundaryTest {
         return new ResidentRuntime(home, OwnerOnlyFiles.forFolder(home, ProcessAccount.name().orElse("")), Ticker.SYSTEM);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7953")
     @Test
     @DisplayName("a copy that is not byte for byte the program file of the client is refused and stays as it is")
     void aCopyOfAnotherProgramIsRefused() throws IOException {
@@ -306,6 +307,7 @@ class ResidentRuntimeBoundaryTest {
         assertThat(copy).hasContent("progrom");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7954")
     @Test
     @DisplayName("a copy that another account can change is refused, and so is a copy in a folder that another account can change")
     void aCopyThatAnotherAccountCanChangeIsRefused() throws IOException {

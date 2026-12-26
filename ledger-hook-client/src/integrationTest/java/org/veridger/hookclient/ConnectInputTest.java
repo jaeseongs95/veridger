@@ -45,6 +45,7 @@ class ConnectInputTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10250")
     @ParameterizedTest
     @ValueSource(strings = {"connect --help", "connect https://ledger.example.com/mcp --help",
             "connect https://ledger.example.com/mcp --port=20000 more"})

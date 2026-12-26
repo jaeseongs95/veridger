@@ -369,6 +369,7 @@ class AdminFormScriptsTest {
         assertThat(result.get("toast").asString()).isEqualTo("Waiver approved.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1651")
     @Test
     @DisplayName("a row of the attention card links its title and its id to the record, and links nothing when the address leads "
             + "out of the console")
@@ -397,6 +398,7 @@ class AdminFormScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1652")
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
         "a storage that the browser refuses | Object.defineProperty(window, name, { get: refuse(\"SecurityError\") }) | 0",
@@ -444,6 +446,7 @@ class AdminFormScriptsTest {
         assertThat(texts(result.get("logged"))).as(cause).hasSize(logged);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1653")
     @Test
     @DisplayName("in a browser without popovers a toast is still shown and removed, and the keys on the button of a menu raise no error")
     void withoutPopoversToastsAndMenusRaiseNoError() throws Exception {
@@ -471,6 +474,7 @@ class AdminFormScriptsTest {
         assertThat(result.get("left").asInt()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1654")
     @Test
     @DisplayName("a page that was left asks and fills nothing more: its running request for milestones ends without an error, its "
             + "filter asks no new one, and its link dialog is not filled by the dialog of the next page")
@@ -520,6 +524,7 @@ class AdminFormScriptsTest {
         assertThat(texts(result.get("logged"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1655")
     @Test
     @DisplayName("a list whose choices may be cut off tells the whole text of its choice in its tooltip, also after another choice")
     void aListTellsItsWholeChoice() throws Exception {

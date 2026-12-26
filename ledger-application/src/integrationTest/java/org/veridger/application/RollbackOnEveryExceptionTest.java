@@ -55,6 +55,7 @@ class RollbackOnEveryExceptionTest {
         assertThat(write.rollbackOn(new IOException("the disk is full"))).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10256")
     @Test
     @DisplayName("a write that a checked exception ends leaves no row in the database")
     void aCheckedExceptionLeavesNoRow(Scenario s) {

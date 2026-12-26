@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
@@ -75,6 +76,7 @@ class ProjectAttributeDefaultsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10260")
     @Test
     @DisplayName("a new default of test_ci_gate or test_cases counts the results of the milestones again in every project that "
             + "follows it, also those that a run published meanwhile, and in no project with a value of its own")
@@ -102,6 +104,7 @@ class ProjectAttributeDefaultsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10261")
     @Test
     @DisplayName("of CHECK as the default of rules_enforce and a project that ends its verification records, or its own value of "
             + "rules_enforce, at the same time, the one that comes second waits for the first and is refused")

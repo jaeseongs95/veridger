@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.files.InMemoryFileSystem;
 import org.veridger.testing.files.InMemoryFileSystem.Account;
@@ -54,6 +55,7 @@ class OwnedPathTest {
         assertThatThrownBy(check).isInstanceOf(FileSystemException.class).hasMessageContaining(reason);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7940")
     @ParameterizedTest
     @ValueSource(strings = {"rwx------", "rwxr-xr-x"})
     @DisplayName("POSIX: a path of the account that others can at most read is accepted")
@@ -64,6 +66,7 @@ class OwnedPathTest {
         assertThatCode(() -> OwnedPath.require(path, OWNER.name(), HOST)).doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7941")
     @ParameterizedTest
     @ValueSource(strings = {"rwx-w----", "rwx----w-"})
     @DisplayName("POSIX: a path that the group or others can write to is refused")
@@ -74,6 +77,7 @@ class OwnedPathTest {
         assertRefused(() -> OwnedPath.require(path, OWNER.name(), HOST), "another account can change it");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7942")
     @Test
     @DisplayName("POSIX: a path of another account is refused, however closed it is")
     void aForeignPathWithAModeIsRefused() {
@@ -83,6 +87,7 @@ class OwnedPathTest {
         assertRefused(() -> OwnedPath.require(path, OWNER.name(), HOST), "does not belong to the account");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7943")
     @Test
     @DisplayName("ACL: a path of the account is accepted when another account can only read it, and when the system and the "
             + "administrators can do everything")
@@ -94,6 +99,7 @@ class OwnedPathTest {
         assertThatCode(() -> OwnedPath.require(path, OWNER.name(), HOST)).doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7944")
     @Test
     @DisplayName("ACL: a path that belongs to the group of the administrators is accepted, as a program with their rights leaves it")
     void aPathOfTheAdministratorsIsAccepted() {
@@ -103,6 +109,7 @@ class OwnedPathTest {
         assertThatCode(() -> OwnedPath.require(path, OWNER.name(), HOST)).doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7945")
     @ParameterizedTest
     @EnumSource(value = AclEntryPermission.class,
             names = {"WRITE_DATA", "APPEND_DATA", "DELETE", "DELETE_CHILD", "WRITE_ACL", "WRITE_OWNER"})
@@ -114,6 +121,7 @@ class OwnedPathTest {
         assertRefused(() -> OwnedPath.require(path, OWNER.name(), HOST), "another account can change it");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7946")
     @Test
     @DisplayName("ACL: a path of another account is refused, although its entries name the account of the program only")
     void aForeignPathWithAnAclIsRefused() {
@@ -123,6 +131,7 @@ class OwnedPathTest {
         assertRefused(() -> OwnedPath.require(path, OWNER.name(), HOST), "does not belong to the account");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7947")
     @Test
     @DisplayName("where the account of the program is not known, no path counts as its own")
     void withoutAnAccountNothingIsOwn() {
@@ -132,6 +141,7 @@ class OwnedPathTest {
         assertRefused(() -> OwnedPath.require(path, null, HOST), "does not belong to the account");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7948")
     @Test
     @DisplayName("a link and a reparse point are refused as such, and a path that is not there is told as missing")
     void aLinkIsRefusedAndAMissingPathIsMissing() {
@@ -145,6 +155,7 @@ class OwnedPathTest {
         assertThatThrownBy(() -> OwnedPath.require(posix.path("/absent"), OWNER.name(), HOST)).isInstanceOf(NoSuchFileException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7949")
     @Test
     @DisplayName("on a volume without permissions and ACLs, which answers with made-up ones or none, a path is accepted")
     void aVolumeWithoutProtectionIsAccepted() {

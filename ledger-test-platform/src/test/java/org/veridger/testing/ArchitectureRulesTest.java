@@ -82,6 +82,7 @@ class ArchitectureRulesTest {
                 .as("%s allows %s", rule.getDescription(), sample.getSimpleName()).isFalse());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7991")
     @Test
     @DisplayName("a bean with two constructors is found as a component, as what a bean method makes behind an interface and as what a factory makes for it; a class that is no bean may have two")
     void aBeanWithTwoConstructorsIsFoundBehindAnInterface() {

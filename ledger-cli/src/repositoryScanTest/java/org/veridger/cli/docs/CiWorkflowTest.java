@@ -366,6 +366,7 @@ class CiWorkflowTest {
     private static final Pattern PIP = Pattern.compile("(?m)(?:^|[\\s\"&|;(])pip3?(?:\\.exe)?\\s+\\S");
     private static final String PIP_MIRROR = "bash .github/scripts/configure-nexus-pip-mirror.sh";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7998")
     @Test
     @DisplayName("every job that sets up Python or calls pip has pip take its packages from the mirror first, under no other condition and with the three secrets, and no file of requirements goes around the index")
     void everyJobWithPipTakesThePackagesFromTheMirror() {
@@ -402,6 +403,7 @@ class CiWorkflowTest {
                 Repository.read(".github/scripts/" + file.getFileName())).contains("--hash=sha256:").doesNotContain("://", "index-url"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7999")
     @Test
     @DisplayName("a call of pip is found as a module, as a program and in a virtual environment, and the word in another name is none")
     void theCallsOfPipAreFound() {

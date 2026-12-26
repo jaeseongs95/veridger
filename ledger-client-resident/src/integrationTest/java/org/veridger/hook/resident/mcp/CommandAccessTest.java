@@ -54,6 +54,7 @@ class CommandAccessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10268")
     @Test
     @DisplayName("every address that the program serves refuses a request without a secret (401), also one that is added later")
     void everyAddressAsksForASecret(@TempDir Path home) throws Exception {

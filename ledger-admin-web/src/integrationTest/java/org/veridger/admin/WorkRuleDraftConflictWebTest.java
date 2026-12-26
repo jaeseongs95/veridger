@@ -248,6 +248,7 @@ class WorkRuleDraftConflictWebTest {
         assertThat(read.findSet(set.code()).latestRevNo()).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10265")
     @ParameterizedTest
     @EnumSource(Kind.class)
     @DisplayName("Setting the drafts back to a revision and publishing them from a page that does not show the draft staged since are "
@@ -275,6 +276,7 @@ class WorkRuleDraftConflictWebTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10266")
     @ParameterizedTest
     @EnumSource(Kind.class)
     @DisplayName("A decision on a proposal sent to the address of another project or shared set finds no proposal there and leaves it "

@@ -325,6 +325,7 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(twice).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7966")
     @Test
     @DisplayName("every dialog that a refusal opens again tells it with the one alert that all pages share, which offers the latest "
             + "content after a change of somebody else and makes the dialog ask before it is closed; no dialog has an alert of its own")

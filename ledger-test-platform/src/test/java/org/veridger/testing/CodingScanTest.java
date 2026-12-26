@@ -81,6 +81,7 @@ class CodingScanTest {
         assertThat(CodingScan.catchProblems(Set.of(), "driver", root)).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7987")
     @Test
     @DisplayName("an empty block of a broad type is reported for both, also when the code behind it throws a failure of the same name")
     void anEmptyBlockEndsAtItsOwnBrace() throws IOException {
@@ -89,6 +90,7 @@ class CodingScanTest {
                         broad -> assertThat(broad).contains("catches Exception"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7988")
     @Test
     @DisplayName("in the code of tests SQLException may be the cause of the failure that is thrown on every way, and nothing less")
     void testsMaySayWhatAStatementWasFor() throws IOException {
@@ -109,6 +111,7 @@ class CodingScanTest {
         assertThat(CodingScan.catchProblemsOfTests(Set.of(), root)).hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7989")
     @Test
     @DisplayName("a source that the parser refuses is an error of the scan and not a file without problems")
     void aSourceThatIsNoJavaIsAnError() throws IOException {

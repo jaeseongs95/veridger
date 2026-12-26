@@ -133,6 +133,7 @@ class PrincipleRulesTest {
         ArchitectureRules.beansHaveOneConstructor(ALL_MAIN).check(ALL_MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7992")
     @Test
     @DisplayName("@Transactional stands on a @Service or on a method of one, in every module")
     void onlyServicesOpenTransactions() {
@@ -141,6 +142,7 @@ class PrincipleRulesTest {
         ArchitectureRules.transactionalOnlyOnServiceMethods().check(ALL_MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7993")
     @Test
     @DisplayName("no module makes a JsonMapper of its own: the one of Spring Boot is injected")
     void noModuleMakesAJsonMapper() {

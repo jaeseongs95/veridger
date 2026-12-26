@@ -225,6 +225,7 @@ class NdjsonReaderParityTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7975")
     @Test
     @DisplayName("Both readers take a file in blocks: they never ask its stream for a single byte")
     void bothReadersTakeAFileInBlocks() throws IOException {

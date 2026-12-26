@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.SchemaCopy;
 import org.veridger.database.support.SchemaFiles;
@@ -86,6 +87,7 @@ class DefaultTestCountsMigrationTest {
                 .single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10262")
     @Test
     @DisplayName("the milestones of a project that follows a changed default of test_ci_gate are counted by it, a case that passes only "
             + "on retries as failed, and those of a project with a value of its own stay as they are")

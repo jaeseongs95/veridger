@@ -126,6 +126,7 @@ class UserTextInputTest {
                 .satisfies(refusal("items[0].rule_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0007"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7963")
     @ParameterizedTest
     @CsvSource({"what,0", "how,1", "expected,2", "actual,3"})
     @DisplayName("a character that does not show is refused in each text of a check item, under the path of that text")

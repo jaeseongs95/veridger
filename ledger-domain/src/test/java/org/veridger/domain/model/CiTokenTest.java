@@ -43,6 +43,7 @@ class CiTokenTest {
         assertThat(revoked.isLive(T0.plusSeconds(10))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7964")
     @Test
     @DisplayName("a token or a consent that would end when it begins is told that its end must be after its beginning")
     void anEndThatIsNotAfterTheBeginning() {

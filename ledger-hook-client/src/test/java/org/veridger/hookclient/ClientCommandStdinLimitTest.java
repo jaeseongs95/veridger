@@ -42,6 +42,7 @@ class ClientCommandStdinLimitTest {
         assertThat(setup.state().directory()).as("a call that reaches the client makes the state folder").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7955")
     @Test
     @DisplayName("an address file that another account can change is not used: the call ends with exit code 2 and names the file and the "
             + "reason")

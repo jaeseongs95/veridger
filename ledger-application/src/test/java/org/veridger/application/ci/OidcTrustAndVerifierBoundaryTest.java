@@ -602,6 +602,7 @@ class OidcTrustAndVerifierBoundaryTest {
         service.setState("tp_1", OidcTrustState.ACTIVE, 2L, ACTOR, () -> { });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7969")
     @Test
     @DisplayName("a trust policy that is refused for what it says or for its version keeps the re-authentication, and each change spends one")
     void aRefusedTrustPolicyKeepsTheReauthentication() {

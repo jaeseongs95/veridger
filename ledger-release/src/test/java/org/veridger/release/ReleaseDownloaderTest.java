@@ -186,6 +186,7 @@ class ReleaseDownloaderTest {
         sendRedirect(ex, 302, hop == 0 ? "/ok" : "/slow-chain/" + (hop - 1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7962")
     @Test
     @DisplayName("Redirects that each answer within the time limit, but not all of them together, are given up at the limit of the whole "
             + "download")
