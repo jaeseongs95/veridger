@@ -45,7 +45,7 @@ class AgentAddressSystemTest {
         Session session;
         try (Ledger ledger = Ledger.of(product)) {
             ledger.project(PROJECT, Map.of());
-            session = ledger.session(PROJECT, List.of("read", "issue_create"));
+            session = ledger.hooked(PROJECT, List.of("read", "issue_create"));
         }
         try (McpConnection agent = product.connectThroughTheHook();
                 McpConnection direct = McpConnection.open(product.mcpAddress(), product.agentToken())) {
@@ -72,8 +72,8 @@ class AgentAddressSystemTest {
         Session reader;
         try (Ledger ledger = Ledger.of(product)) {
             ledger.project(PROJECT_OF_ANSWERS, Map.of());
-            writer = ledger.session(PROJECT_OF_ANSWERS, List.of("read", "issue_create"));
-            reader = ledger.session(PROJECT_OF_ANSWERS, List.of("read"));
+            writer = ledger.hooked(PROJECT_OF_ANSWERS, List.of("read", "issue_create"));
+            reader = ledger.hooked(PROJECT_OF_ANSWERS, List.of("read"));
         }
         try (McpConnection agent = product.connectThroughTheHook();
                 McpConnection direct = McpConnection.open(product.mcpAddress(), product.agentToken())) {
@@ -102,7 +102,7 @@ class AgentAddressSystemTest {
         Session session;
         try (Ledger ledger = Ledger.of(product)) {
             ledger.project(PROJECT_OF_FILES, Map.of());
-            session = ledger.session(PROJECT_OF_FILES, List.of("read", "issue_create"));
+            session = ledger.hooked(PROJECT_OF_FILES, List.of("read", "issue_create"));
         }
         // more than one chunk, and a name that is not ASCII
         byte[] large = new byte[300_000];

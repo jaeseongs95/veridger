@@ -174,14 +174,15 @@ public class SafeMarkdown {
 
     /**
      * The text a reader sees of {@code text} once rendered, on one line ({@link MarkdownText}). A text that is not parsed (over
-     * a budget of the parser) or shows nothing but formatting is given as it is written, on one line.
+     * a budget of the parser) or shows nothing but formatting is given as it is written, on one line and without
+     * the characters that show nothing.
      */
     static String plainText(String text) {
         String normalized = withLineFeeds(text);
         Node document = parse(normalized);
         String shown = document == null ? "" : MarkdownText.of(document);
         return shown.isEmpty()
-                ? VisibleText.collapseInvisibleRuns(normalized.substring(0, Math.min(normalized.length(), MAX_INPUT_CHARS)))
+                ? MarkdownText.seen(normalized.substring(0, Math.min(normalized.length(), MAX_INPUT_CHARS)))
                 : shown;
     }
 

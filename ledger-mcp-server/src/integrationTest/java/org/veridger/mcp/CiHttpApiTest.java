@@ -393,7 +393,7 @@ class CiHttpApiTest {
     private String oidcSyncToken(String project) throws Exception {
         trusts.create(new OidcTrustService.SavePolicyCommand(project, "ci sync", OIDC_ISSUER, OIDC_AUDIENCE,
                 "job:release-*", List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1)), true, false,
-                "branch", "sha", OidcTrustState.ACTIVE), TestOwners.OWNER);
+                "branch", "sha", OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         KeyPair pair = generator.generateKeyPair();

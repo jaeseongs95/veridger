@@ -37,6 +37,8 @@ class CompletionPurposeTest {
     private final Ledger ledger;
     /** The session that does the work: what it did for one record says nothing about another. */
     private final Session agent;
+    /** A session that does as much on the computer of the hook. */
+    private final Session hooked;
     private final Session reviewer;
 
     CompletionPurposeTest(InstalledProduct product) {
@@ -45,6 +47,7 @@ class CompletionPurposeTest {
         ledger.project(SKETCHES, Map.of());
         ledger.withoutChecks(SKETCHES);
         agent = ledger.session(SHOP, Ledger.WORK);
+        hooked = ledger.hooked(SHOP, Ledger.WORK);
         reviewer = ledger.session(SHOP, Ledger.REVIEW);
     }
 
@@ -53,17 +56,17 @@ class CompletionPurposeTest {
     @EnumSource
     @DisplayName("work with evidence and a passing check is reported as done, and the evidence can be opened")
     void workWithEvidenceIsDone(Unit unit) {
-        String record = agent.creates(unit);
-        String evidence = agent.signedEvidence();
-        agent.checks(unit, record, "PASS");
+        String record = hooked.creates(unit);
+        String evidence = hooked.signedEvidence();
+        hooked.checks(unit, record, "PASS");
 
-        agent.delivers(unit, record, Map.of("attachment_id", evidence)).data();
+        hooked.delivers(unit, record, Map.of("attachment_id", evidence)).data();
 
-        JsonNode shown = agent.reads(unit, record);
+        JsonNode shown = hooked.reads(unit, record);
         assertThat(shown.path(unit == Unit.TASK ? "state" : "status").asString()).isEqualTo(unit.reported());
-        assertThat(shown.path(unit == Unit.ISSUE ? "resolved_by" : "completed_by").asString()).isEqualTo(agent.author());
+        assertThat(shown.path(unit == Unit.ISSUE ? "resolved_by" : "completed_by").asString()).isEqualTo(hooked.author());
         assertThat(shown.path("deliverables").get(0).path("attachment_id").asString()).isEqualTo(evidence);
-        JsonNode opened = agent.does("artifact_read", Map.of("attachmentId", evidence, "seq", 0));
+        JsonNode opened = hooked.does("artifact_read", Map.of("attachmentId", evidence, "seq", 0));
         assertThat(opened.path("fileName").asString()).isEqualTo("evidence.txt");
     }
 

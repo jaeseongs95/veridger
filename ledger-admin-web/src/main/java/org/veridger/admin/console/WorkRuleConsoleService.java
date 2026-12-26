@@ -122,8 +122,8 @@ public class WorkRuleConsoleService {
             @Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
         wrapped.show(() -> screens.sharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null));
-        requireReauth(reauthToken, actor, request);
-        return screens.toggleAllProjects(setCode, allProjects, reason, actor, wrapped);
+        StepUpState stepUp = prepareStepUp(reauthToken, actor, request);
+        return screens.toggleAllProjects(setCode, allProjects, reason, actor, wrapped, stepUp::requireAndConsume);
     }
 
     public void saveSharedDraft(String setCode, DraftForm form, OwnerIdentity actor, HttpServletRequest request,
@@ -165,18 +165,10 @@ public class WorkRuleConsoleService {
     }
 
     /**
-     * Spends the session's step-up proof ({@link StepUpState#requireAndConsume()}). A token-signed-in owner may type the
-     * admin token into the form instead of re-authenticating first: it is checked by {@link ReauthService#verifyToken}
-     * (the check of {@code /reauth/token}), which stores the proof that is spent right after.
+     * The step-up proof of the session, which the change itself spends as its last check ({@link StepUpState#requireAndConsume()}).
+     * A token-signed-in owner may type the admin token into the form instead of re-authenticating first: it is checked by
+     * {@link ReauthService#verifyToken} (the check of {@code /reauth/token}), which stores the proof.
      */
-    private void requireReauth(@Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request) {
-        StepUpState stepUp = stepUps.resolve(request);
-        if (reauthToken != null && Objects.equals(StepUpState.METHOD_TOKEN, stepUp.signInMethod())) {
-            reauth.verifyToken(reauthToken, null, actor, request);
-        }
-        stepUp.requireAndConsume();
-    }
-
     private StepUpState prepareStepUp(@Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request) {
         StepUpState stepUp = stepUps.resolve(request);
         if (reauthToken != null && !reauthToken.isBlank()

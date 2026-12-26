@@ -213,7 +213,7 @@ class CiAuthAndGateIntegrationTest {
         OidcTrustService policies = s.bean(OidcTrustService.class);
         OidcTrustPolicy policy = policies.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "pipeline",
                 "https://oidc-race.example.test", "veridger:race-test", "job:build-*", List.of(), false, false, null, null,
-                OidcTrustState.ACTIVE), TestOwners.OWNER);
+                OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
         Instant now = s.bean(Clock.class).instant();
         CiExchangeToken exchanged = new CiExchangeToken("cx_" + Scenario.uuid(), policy.id(), s.projectId(),
                 Sha256.ofBytes(policy.id().getBytes(StandardCharsets.UTF_8)).hex(), CiExchangeToken.UPLOAD_ONLY, "job:build-1",
@@ -222,7 +222,7 @@ class CiAuthAndGateIntegrationTest {
         CiCaller pipeline = new CiCaller(exchanged.authorId(), exchanged.id(), s.projectId(), null, false, "job:build-1", null,
                 null, true);
         refusedBehind(s, pipeline, milestone,
-                () -> policies.setState(policy.id(), OidcTrustState.REVOKED, policy.version(), TestOwners.OWNER));
+                () -> policies.setState(policy.id(), OidcTrustState.REVOKED, policy.version(), TestOwners.OWNER, () -> { }));
     }
 
     /** An upload of {@code caller} that starts while {@code revocation} is done and not committed yet leaves nothing behind. */
@@ -258,20 +258,20 @@ class CiAuthAndGateIntegrationTest {
 
         // Wildcard-only subject with no claim rules -> rejected
         Expect.refused(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "too broad",
-                issuer, aud, "*", List.of(), false, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER),
+                issuer, aud, "*", List.of(), false, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { }),
                 "subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD);
 
         // allowSync without protected EXACT claim rule -> rejected (even with GLOB rule!)
         Expect.refused(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "sync no prot",
                 issuer, aud, "job:build-*", List.of(new OidcClaimRule("branch", OidcClaimMatch.GLOB, "release/*", 0)),
-                true, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER), "allow_sync",
+                true, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { }), "allow_sync",
                 ValidationReason.CI_OIDC_SYNC_REQUIRES_PROTECTED);
 
         // Valid policy with protected EXACT claim rule -> allows test_sync and maps ref/commit from generic claims
         OidcTrustPolicy policy = trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(),
                 "release pipeline", issuer, aud, "job:release-*",
                 List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1)),
-                true, false, "branch", "sha", OidcTrustState.ACTIVE), TestOwners.OWNER);
+                true, false, "branch", "sha", OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
         assertThat(policy.allowsSync()).isTrue();
 
         KeyPairGenerator rsaGen = KeyPairGenerator.getInstance("RSA");
@@ -361,11 +361,11 @@ class CiAuthAndGateIntegrationTest {
                 .singleElement().extracting(TestScopeDropRepository.Drop::droppedBy).isEqualTo("ci-oidc:" + policy.id());
 
         // Pausing the policy immediately invalidates issued vdc_ tokens
-        trustService.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER);
+        trustService.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER, () -> { });
         assertThat(s.bean(CiAuthService.class).authenticateBearer(exchangedEs.accessToken())).isEmpty();
 
         // A policy that is active again takes tokens again
-        trustService.setState(policy.id(), OidcTrustState.ACTIVE, policy.version() + 1, TestOwners.OWNER);
+        trustService.setState(policy.id(), OidcTrustState.ACTIVE, policy.version() + 1, TestOwners.OWNER, () -> { });
         String afterThePause = signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
                 "sub", "job:release-99", "branch", "main", "iat", now.getEpochSecond(),
                 "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-unique-3"));
@@ -381,7 +381,7 @@ class CiAuthAndGateIntegrationTest {
         String aud = "veridger:replay-test";
         OidcTrustPolicy policy = trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(),
                 "replay policy", issuer, aud, "job:build-*", List.of(), false, false, null, null,
-                OidcTrustState.ACTIVE), TestOwners.OWNER);
+                OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
 
         KeyPairGenerator ecGen = KeyPairGenerator.getInstance("EC");
         ecGen.initialize(new ECGenParameterSpec("secp256r1"));

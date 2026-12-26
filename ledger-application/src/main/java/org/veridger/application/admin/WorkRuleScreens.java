@@ -275,9 +275,9 @@ public class WorkRuleScreens {
     }
 
     public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, @Nullable String reason,
-            OwnerIdentity actor, FailurePage<PageModel> failure) {
+            OwnerIdentity actor, FailurePage<PageModel> failure, Runnable reauthentication) {
         failure.show(() -> buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, null, null));
-        return sets.setAllProjects(setCode, allProjects, reason, actor);
+        return sets.setAllProjects(setCode, allProjects, reason, actor, reauthentication);
     }
 
     public void saveSharedDraft(String setCode, DraftForm form, OwnerIdentity actor, FailurePage<PageModel> failure) {

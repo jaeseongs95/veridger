@@ -62,14 +62,23 @@ class OAuthSystemTest {
     @Test
     @DisplayName("OAUTH-SYS-01: packaged MCP server, Admin Web, and CLI complete full RFC 9728/8414/7591/7636/8707/7009 OAuth 2.1 lifecycle without a client hook")
     void fullMultiProcessOAuthLifecycle() throws Exception {
+        HttpClient.Builder program = HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(Duration.ofSeconds(10));
+        HttpClient.Builder browser = HttpClient.newBuilder()
+                .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(Duration.ofSeconds(10));
+        try (HttpClient rawHttp = program.build(); HttpClient ownerBrowser = browser.build()) {
+            completeLifecycle(rawHttp, ownerBrowser);
+        }
+    }
+
+    private void completeLifecycle(HttpClient rawHttp, HttpClient ownerBrowser) throws Exception {
         product.cli("project-add", "oauthproj", "OAP", "OAuth E2E Project");
         String mcpResource = product.mcpAddress().toString();
         String mcpBase = mcpResource.substring(0, mcpResource.lastIndexOf('/'));
         String callbackUri = "http://127.0.0.1:58901/oauth/callback";
-        HttpClient rawHttp = HttpClient.newBuilder()
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(Duration.ofSeconds(10))
-                .build();
 
         // 1. Unauthenticated /mcp returns 401 + WWW-Authenticate advertising RFC 9728 resource_metadata
         HttpResponse<String> unauthMcp = rawHttp.send(HttpRequest.newBuilder(URI.create(mcpResource))
@@ -118,13 +127,6 @@ class OAuthSystemTest {
         assertThat(product.cli("oauth-client-list")).contains(client1Id, client2Id);
 
         // 4. Owner browser session: cross-site entry -> sign in at /login -> consent approval -> single-use handoff -> code
-        CookieManager cookieJar = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
-        HttpClient ownerBrowser = HttpClient.newBuilder()
-                .cookieHandler(cookieJar)
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(Duration.ofSeconds(10))
-                .build();
-
         String verifier1 = "verifier-one-" + UUID.randomUUID() + "-0123456789abcdef";
         String code1 = authorizeInOwnerBrowser(ownerBrowser, asm.path("authorization_endpoint").asString(),
                 client1Id, callbackUri, "state-dev", pkceS256(verifier1), mcpResource,

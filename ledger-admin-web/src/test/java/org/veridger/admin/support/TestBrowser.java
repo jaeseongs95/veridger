@@ -52,10 +52,13 @@ public final class TestBrowser implements BeforeAllCallback, AfterAllCallback {
 
     @Override
     public void afterAll(ExtensionContext context) throws Exception {
-        if (browser != null) {
-            browser.close();
+        try {
+            if (browser != null) {
+                browser.close();
+            }
+        } finally {
+            FileSystemUtils.deleteRecursively(folder);
         }
-        FileSystemUtils.deleteRecursively(folder);
     }
 
     public DevToolsBrowser get() {

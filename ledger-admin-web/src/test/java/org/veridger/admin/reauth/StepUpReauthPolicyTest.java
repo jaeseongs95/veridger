@@ -119,7 +119,7 @@ class StepUpReauthPolicyTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7332")
     @Test
-    @DisplayName("a step-up action (the OAuth and CI argument) spends the re-authentication: toggling all-projects right after it is refused with REAUTH_REQUIRED and never reaches the rule screens")
+    @DisplayName("a step-up action (the OAuth and CI argument) spends the re-authentication: toggling all-projects right after it is refused with REAUTH_REQUIRED")
     void stepUpActionSpendsTheProofForTheRuleSetActions() {
         OwnerIdentity owner = OwnerIdentity.of("passkey:cred-1");
         MockHttpServletRequest request = signedIn(owner);
@@ -130,10 +130,10 @@ class StepUpReauthPolicyTest {
         StepUpState ciArgument = stepUps.resolve(request);
         assertThat(ciArgument.verified()).isTrue();
         ciArgument.requireAndConsume();
+        theChangeSpendsTheProof();
 
         assertRefused(() -> rules.toggleAllProjects(SET, true, "Promote the rules to every project", null, owner,
                 request, NO_RECOVERY));
-        verify(screens, never()).toggleAllProjects(anyString(), anyBoolean(), any(), any(), any());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7333")
@@ -214,12 +214,13 @@ class StepUpReauthPolicyTest {
                 .isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code())
                 .isEqualTo(AdminCode.UNAUTHORIZED);
-        verify(screens, never()).toggleAllProjects(anyString(), anyBoolean(), any(), any(), any());
+        verify(screens, never()).toggleAllProjects(anyString(), anyBoolean(), any(), any(), any(), any());
 
+        theChangeSpendsTheProof();
         rules.toggleAllProjects(SET, true, "Promote the rules to every project", OWNER_TOKEN, owner, request,
                 NO_RECOVERY);
         verify(screens).toggleAllProjects(eq(SET), eq(true), eq("Promote the rules to every project"), eq(owner),
-                any());
+                any(), any());
         assertThat(stepUps.resolve(request).verified()).as("the typed token left no proof behind").isFalse();
         assertRefused(stepUps.resolve(request)::requireAndConsume);
 
@@ -245,6 +246,14 @@ class StepUpReauthPolicyTest {
 
         assertThat(state.verified()).isFalse();
         assertRefused(state::requireAndConsume);
+    }
+
+    /** As the service does: the change of the set runs the check it is given. */
+    private void theChangeSpendsTheProof() {
+        doAnswer(change -> {
+            change.getArgument(5, Runnable.class).run();
+            return List.of();
+        }).when(screens).toggleAllProjects(eq(SET), eq(true), eq("Promote the rules to every project"), any(), any(), any());
     }
 
     private MockHttpServletRequest signedIn(OwnerIdentity owner) {

@@ -41,8 +41,9 @@ These requests need a re-authentication, as the same actions of the console do:
 
 A request with the admin token as its bearer, where that token may write, proves itself and needs nothing more. A session
 re-authenticates in the console, for example on the `/oauth` page: with the passkey, the OpenID Connect provider or, where the owner
-signs in with the token, by entering the token again. The re-authentication counts for five minutes and for one action. Without it the
-answer is `403` with the code `REAUTH_REQUIRED`.
+signs in with the token, by entering the token again. The re-authentication counts for five minutes and for one action. A
+request that is refused for what it says (`400`) or for the state of the record (`409`) does not use it up. Without it the answer is
+`403` with the code `REAUTH_REQUIRED`.
 
 ## Common rules
 

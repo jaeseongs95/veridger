@@ -70,7 +70,7 @@ Read tools (authenticated caller identity via signed `_hostAttestation` or OAuth
 | `ledger_stats` | counts per state and severity of one project (optional `milestone` filter) or of all, plus a milestone `readiness` summary when `milestone` is given; `bucket` = `day` adds new items per UTC day; without `project`, `projects_by_kind` counts the projects by their main kind (each once, `unspecified` for none) |
 | `ledger_projects` | projects by stable `project` ID or case-insensitive `display_name` substring. Returns the stable `id`, record ID prefix `code`, current `display_name`, and description `title` (omitted when identical to `display_name`). Use `include_milestones=true` for milestone readiness summaries (`include_inactive=true` includes `CLOSED` and `ARCHIVED` milestones). Each project carries its `attributes` (values by attribute name; for `kind` the first code is the main kind), `tests_enabled` and `test_gate`; `include_attribute_defs=true` adds the definitions (`attribute_defs`). No MCP tool writes attributes |
 | `ledger_codes` | full bilingual common-code definitions (tool schemas list compact code labels and relation directions); retired codes included with `include_inactive`; a code carries the attribute columns that are set (`attributes`) and the names its group gives them (`attribute_labels`) |
-| `ledger_adr` | one architecture decision record with its text, status, `decided_at`, `supersedes`/`superseded_by`, the supersede `chain` (with `current`, the decision in force), links, milestones (`milestone_id` and `name`) and the last 5 changes |
+| `ledger_adr` | one architecture decision record with its text, status, `decided_at`, `supersedes`/`superseded_by`, the supersede `chain` (at most 50 records on each side, `chain_truncated` when there are more; with `current`, the decision in force), links, milestones (`milestone_id` and `name`) and the last 5 changes |
 | `ledger_adrs` | the architecture decision records of a project, newest number first; `status` is `valid` (default: `PROPOSED` and `ACCEPTED`), `all` or one status, `query` matches the ID or title |
 | `ledger_verifications` | verification records and completions with a waiver reason of one project (or of all), newest first, with the count of each kind; filtered by target, target kind, `show` (`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), actor and recorded time; `latest_only` keeps the record of each target that decides a completion |
 | `ledger_verification` | one verification record with its targets, numbered check items, evidence and retraction |
@@ -82,7 +82,8 @@ The tools `execute_sql_reader` and `search_objects_reader` of 1.x were removed: 
 
 All MCP tools accept `fields` to return up to 16 selected paths inside `data`. For example, use
 `["items.id","items.state","items.version","not_found"]` with `ledger_get` before a bulk write.
-Paths apply to each array element. `truncated`, `next_cursor` and `not_found` are always returned when the answer has them.
+Paths apply to each array element. `truncated`, `next_cursor`, `at_from`, `at_to` and `not_found` are always returned when the
+answer has them, and `chain_truncated` is returned with `chain`.
 The pages of `artifact_download_chunk` retain their byte-range information (`offsetBytes`, `size`, `totalBytes`).
 Use `structured_only=true` when the client consumes MCP `structuredContent`. The default also includes the JSON text copy.
 For author writes sharing a reason, provide `default_reason` once in `ledger_batch`. Items can override it with

@@ -2683,7 +2683,7 @@ class ResponsiveViewportMatrixScriptTest {
                 "https://oidc.ci.example.test", "veridger:test-server", "org/app:ref:refs/heads/main",
                 List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1),
                         new OidcClaimRule("environment", OidcClaimMatch.GLOB, "prod-*", 0)),
-                true, false, "ref_name", "commit_sha", OidcTrustState.ACTIVE), TestOwners.OWNER);
+                true, false, "ref_name", "commit_sha", OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
 
         // Seed OAuth client, live token family, Ed25519 signing key, and rotation request (populates all /oauth tabs)
         DcrOutcome registered = oauthAdmin.registerDynamicClient(new DcrRequest("Viewport Test Client",

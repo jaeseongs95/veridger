@@ -340,6 +340,16 @@ public class WorkRuleSetService {
      */
     public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
             OwnerIdentity actor) {
+        return setAllProjects(rawSetCode, allProjects, rawReason, actor, () -> { });
+    }
+
+    /**
+     * {@link #setAllProjects(String, boolean, String, OwnerIdentity)} for an owner who is not at the shell of the server.
+     * {@code reauthentication} runs as the last check before the change: it spends the owner's proof, or throws when there is none,
+     * and a request that is refused for what it says or for the state of the set keeps the proof.
+     */
+    public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
+            OwnerIdentity actor, Runnable reauthentication) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
         String reason = Reason.validated(rawReason);
         mut.lockSentinel();
@@ -348,6 +358,7 @@ public class WorkRuleSetService {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
         if (set.allProjects() == allProjects) {
+            reauthentication.run();
             return List.of();
         }
         boolean published = read.latestSetRev(code.value()).isPresent();
@@ -369,6 +380,7 @@ public class WorkRuleSetService {
             mut.deleteAllLinksOfSet(code.value());
         }
 
+        reauthentication.run();
         mut.updateSetAllProjects(code.value(), allProjects);
 
         List<AffectedProjectRev> bumped = new ArrayList<>();
@@ -399,9 +411,7 @@ public class WorkRuleSetService {
             throw ValidationException.invalid("allProjects", ValidationReason.REQUIRED);
         }
         requireConfirmed(WorkRuleSetCode.of(rawSetCode), confirm);
-        String reason = Reason.validated(rawReason);
-        stepUp.requireAndConsume();
-        return setAllProjects(rawSetCode, allProjects, reason, actor);
+        return setAllProjects(rawSetCode, allProjects, rawReason, actor, stepUp::requireAndConsume);
     }
 
     /** Refuses a change for every project whose caller did not repeat the code of the set. */

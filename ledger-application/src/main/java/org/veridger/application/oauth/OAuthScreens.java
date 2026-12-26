@@ -479,11 +479,7 @@ public class OAuthScreens {
         List<String> redirectHosts = splitLines(preserved.dcrRedirectHostsText());
         UpdateSettingCommand cmd = new UpdateSettingCommand(opState, dcrEnabled, dcrMax, preserved.pruneRetention(),
                 redirectHosts);
-        OAuthSetting before = settingService.readStored();
-        if (OAuthSettingService.changesDcrSettings(before, cmd)) {
-            stepUp.requireAndConsume();
-        }
-        settingService.update(cmd, preserved.shown(), ceiling, actor);
+        settingService.update(cmd, preserved.shown(), ceiling, actor, stepUp::requireAndConsume);
     }
 
     /** Immediately prunes never-used DCR clients; requires step-up re-authentication. */
@@ -514,8 +510,7 @@ public class OAuthScreens {
     public void revokeAllFamilies(@Nullable String reason, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
             OwnerIdentity actor, StepUpState stepUp, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        stepUp.requireAndConsume();
-        adminService.revokeAllFamilies(reason, actor);
+        adminService.revokeAllFamilies(reason, actor, stepUp::requireAndConsume);
     }
 
     /** Retires a {@code VERIFY_ONLY} signing key after exact typed-key-ID confirmation. */
@@ -550,12 +545,11 @@ public class OAuthScreens {
             YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, StepUpState stepUp,
             FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        stepUp.requireAndConsume();
         OidcTrustPolicy existing = oidcTrustService.findById(policyId)
                 .orElseThrow(() -> ValidationException.invalid("policyId", ValidationReason.REQUIRED));
         OidcTrustState next = parseTrustState(stateText);
         long version = parseVersion(versionText);
-        oidcTrustService.setState(existing.id(), next, version, actor);
+        oidcTrustService.setState(existing.id(), next, version, actor, stepUp::requireAndConsume);
     }
 
     private Map<String, Object> consentModel(ValidatedAuthorizeRequest checked, ConsentFormState form) {

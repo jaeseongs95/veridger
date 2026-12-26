@@ -9,6 +9,7 @@ import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -508,8 +509,11 @@ class WorkRuleDraftAndSetBoundaryTest {
             TogglePreview overPreview = sets.previewAllProjectsToggle(big2, true);
             assertThat(overPreview.limitExceeded()).isTrue();
             assertThat(overPreview.exceededProjects()).contains("ALL_PROJECTS");
-            assertThatThrownBy(() -> sets.setAllProjects(big2, true, "exceed global canonical limit", TestOwners.OWNER))
+            AtomicInteger spent = new AtomicInteger();
+            assertThatThrownBy(() -> sets.setAllProjects(big2, true, "exceed global canonical limit", TestOwners.OWNER,
+                    spent::incrementAndGet))
                     .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_LIMIT));
+            assertThat(spent).as("a refused change keeps the re-authentication").hasValue(0);
 
             // Linking big2 directly to project (while big1 is already global) exceeds 64 KiB composition limit -> RULES_LIMIT
             assertThatThrownBy(() -> sets.linkSharedSet(s.projectId(), big2, 50, TestOwners.OWNER))

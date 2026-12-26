@@ -129,14 +129,14 @@ class OAuthSettingsBoundsTest {
         YamlCeiling ceiling = new YamlCeiling(true, true, 100, Duration.ofDays(36_500));
 
         try {
-            assertThat(settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, "366d", null), OAuthSettingService.shown(settings.readStored()), ceiling, OWNER)
+            assertThat(settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, "366d", null), OAuthSettingService.shown(settings.readStored()), ceiling, OWNER, () -> { })
                     .pruneRetentionSec()).isEqualTo(31_622_400);
             ValidationIssue tooLong = refusal(() -> settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null,
-                    "30000d", null), OAuthSettingService.shown(settings.readStored()), ceiling, OWNER));
+                    "30000d", null), OAuthSettingService.shown(settings.readStored()), ceiling, OWNER, () -> { }));
             assertThat(tooLong.path()).isEqualTo("prune_retention");
             assertThat(tooLong.reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
         } finally {
-            settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, null), OAuthSettingService.shown(settings.readStored()), ceiling, OWNER);
+            settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, null), OAuthSettingService.shown(settings.readStored()), ceiling, OWNER, () -> { });
         }
     }
 

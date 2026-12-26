@@ -106,7 +106,6 @@ public class ProjectCiScreens {
         TrustPolicyInput preserved = form == null ? defaultPolicyForm(serverPublicUrl) : form;
         failure.show(() -> buildModel(projectId, serverPublicUrl,
                 new IssueTokenInput("", "", Integer.toString(CiTokenService.DEFAULT_TTL_DAYS)), preserved));
-        stepUp.requireAndConsume();
         ProjectId pid = ProjectId.of(projectId);
         List<OidcClaimRule> rules = parseClaimRules(preserved.claimRulesText());
         OidcTrustState parsedState = parseOptionalState(preserved.state());
@@ -128,9 +127,9 @@ public class ProjectCiScreens {
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
                             List.of("oidc_trust", preserved.policyId())));
             long version = parseVersion(preserved.version());
-            return trustService.update(existing.id(), cmd, version, actor);
+            return trustService.update(existing.id(), cmd, version, actor, stepUp::requireAndConsume);
         }
-        return trustService.create(cmd, actor);
+        return trustService.create(cmd, actor, stepUp::requireAndConsume);
     }
 
     /**
@@ -146,7 +145,6 @@ public class ProjectCiScreens {
             model.put("refusedVersion", versionText);
             return PageModel.of(model);
         });
-        stepUp.requireAndConsume();
         ProjectId pid = ProjectId.of(projectId);
         OidcTrustPolicy existing = trustService.findById(policyId)
                 .filter(p -> Objects.equals(pid.value(), p.projectId()))
@@ -154,7 +152,7 @@ public class ProjectCiScreens {
                         List.of("oidc_trust", policyId == null ? "" : policyId)));
         OidcTrustState next = parseRequiredState(stateText);
         long version = parseVersion(versionText);
-        trustService.setState(existing.id(), next, version, actor);
+        trustService.setState(existing.id(), next, version, actor, stepUp::requireAndConsume);
     }
 
     private PageModel buildModel(String projectId, String serverPublicUrl, IssueTokenInput tokenForm,

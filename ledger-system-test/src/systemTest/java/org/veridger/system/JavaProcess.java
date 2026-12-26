@@ -53,12 +53,18 @@ final class JavaProcess {
     private static final List<String> HOOK_OPTIONS = List.of("-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData",
             "-Xlog:disable");
 
-    /** What a finished process wrote and how it ended. */
-    record Result(int exit, String out, String err) {
+    /**
+     * What a finished process wrote and how it ended.
+     *
+     * @param inputNotTaken why its input could not be written to the end, or {@code null}: a command that is refused ends before it
+     *                      reads its input
+     */
+    record Result(int exit, String out, String err, @Nullable IOException inputNotTaken) {
 
         /** The streams as one text for the message of a failed check (a product message never holds a secret). */
         String streams() {
-            return "exit " + exit + "\nstdout:\n" + tail(out) + "\nstderr:\n" + tail(err);
+            return "exit " + exit + "\nstdout:\n" + tail(out) + "\nstderr:\n" + tail(err)
+                    + (inputNotTaken == null ? "" : "\nits input was not taken: " + inputNotTaken);
         }
     }
 
@@ -74,6 +80,8 @@ final class JavaProcess {
      * @param work        a directory for the two stream files of this run
      * @param environment variables added to the environment of this process (never inherited secrets: see {@link #builder})
      * @param stdin       the text written to the standard input and then closed, or {@code null} for none
+     * @throws IOException if the process could not be started, or if it ended well without taking the input it was given: only a
+     *                     process that fails may leave its input unread, and its {@link Result} then says so
      */
     static Result run(Path work, Map<String, String> environment, @Nullable String stdin, int seconds, Path jar,
             String... arguments) throws IOException {
@@ -93,24 +101,34 @@ final class JavaProcess {
         ProcessBuilder builder = builder(command, environment, work).redirectOutput(out.toFile())
                 .redirectError(err.toFile());
         Process process = builder.start();
-        try (OutputStream input = process.getOutputStream()) {
-            if (stdin != null) {
-                input.write(stdin.getBytes(StandardCharsets.UTF_8));
-            }
-        } catch (IOException closed) {
-            // a process that ended without reading its input (a refused command line) is judged by its exit code
-        }
+        IOException inputNotTaken = writeInput(process, stdin);
         try {
             if (!process.waitFor(seconds, TimeUnit.SECONDS)) {
                 process.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
-                throw new AssertionError("the process of " + jar.getFileName() + " did not end in " + seconds + " seconds");
+                throw new AssertionError("the process of " + jar.getFileName() + " did not end in " + seconds + " seconds",
+                        inputNotTaken);
             }
         } catch (InterruptedException interrupted) {
             process.destroyForcibly();
             Thread.currentThread().interrupt();
             throw new AssertionError("interrupted while waiting for " + jar.getFileName(), interrupted);
         }
-        return new Result(process.exitValue(), text(out), text(err));
+        if (inputNotTaken != null && process.exitValue() == 0) {
+            throw new IOException("the process of " + jar.getFileName() + " ended well without taking its input", inputNotTaken);
+        }
+        return new Result(process.exitValue(), text(out), text(err), inputNotTaken);
+    }
+
+    /** Writes the input and closes it; answers what kept the process from taking it, which only its end can judge. */
+    private static @Nullable IOException writeInput(Process process, @Nullable String stdin) {
+        try (OutputStream input = process.getOutputStream()) {
+            if (stdin != null) {
+                input.write(stdin.getBytes(StandardCharsets.UTF_8));
+            }
+            return null;
+        } catch (IOException notTaken) {
+            return notTaken;
+        }
     }
 
     /**

@@ -275,12 +275,12 @@ class SqlRulesTest {
 
     /**
      * What the code of the tests of a module may do besides: the classes that speak JDBC themselves, as the driver boundary of the
-     * product does, and the process whose closed input is no failure, because its exit code is what the test judges.
+     * product does.
      */
     private static final Map<String, Set<String>> ACCEPTED_IN_TESTS = Map.of(
             "ledger-database", Set.of("TestDatabase.java: catches SQLException"),
             "ledger-server-tool", Set.of("TestLedgerDatabase.java: catches SQLException"),
-            "ledger-system-test", Set.of("OwnerDatabase.java: catches SQLException", "JavaProcess.java: empty catch block"),
+            "ledger-system-test", Set.of("OwnerDatabase.java: catches SQLException"),
             "ledger-test-platform", Set.of("TestDatabases.java: catches SQLException"));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1704")

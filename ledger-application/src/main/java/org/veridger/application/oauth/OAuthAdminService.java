@@ -422,9 +422,18 @@ public class OAuthAdminService {
 
     /**
      * Revokes every currently live (unrevoked, unexpired) OAuth token family in canonical lock order with a mandatory
-     * reason, recording {@link OwnerAction#OAUTH_GRANT_REV_ALL} in {@code owner_audit}.
+     * reason, recording {@link OwnerAction#OAUTH_GRANT_REV_ALL} in {@code owner_audit}. For the owner at the shell of the server.
      */
     public int revokeAllFamilies(@Nullable String reason, OwnerIdentity actor) {
+        return revokeAllFamilies(reason, actor, () -> { });
+    }
+
+    /**
+     * {@link #revokeAllFamilies(String, OwnerIdentity)} for an owner who is not at the shell of the server. {@code reauthentication}
+     * runs as the last check before the change: it spends the owner's proof, or throws when there is none, and a request that is
+     * refused for its reason keeps the proof.
+     */
+    public int revokeAllFamilies(@Nullable String reason, OwnerIdentity actor, Runnable reauthentication) {
         if (reason == null || reason.isBlank()) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
@@ -433,6 +442,7 @@ public class OAuthAdminService {
             throw ValidationException.invalid("reason", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(REASON_MAX));
         }
+        reauthentication.run();
         int revoked = audit.recordFirst(actor, OwnerAction.OAUTH_GRANT_REV_ALL, "all-oauth-grants",
                 () -> tokens.revokeAllLiveFamilies(clock.instant(), actor.value(), OAuthRevocationReason.OWNER_REVOKED),
                 count -> "revoked=" + count + " reason=" + trimmedReason);
