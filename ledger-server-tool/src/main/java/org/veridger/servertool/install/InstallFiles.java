@@ -2,6 +2,7 @@
 
 package org.veridger.servertool.install;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
@@ -173,7 +174,7 @@ final class InstallFiles {
      */
     static void wipeAndDelete(Path file) throws IOException {
         PathGuards.requireNoLinkAncestors(file);
-        try {
+        try (Closeable _ = () -> PinnedDirectory.discard(file)) {
             Optional<BasicFileAttributes> attrs = PathGuards.readPlainIfPresent(file);
             if (attrs.isPresent() && attrs.orElseThrow().isRegularFile()) {
                 long size = attrs.orElseThrow().size();
@@ -186,8 +187,6 @@ final class InstallFiles {
                     }
                 }
             }
-        } finally {
-            PinnedDirectory.discard(file);
         }
     }
 }

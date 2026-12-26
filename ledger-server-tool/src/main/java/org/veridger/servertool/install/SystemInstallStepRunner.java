@@ -2,6 +2,7 @@
 
 package org.veridger.servertool.install;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.BindException;
 import java.net.InetAddress;
@@ -37,7 +38,7 @@ import org.veridger.servertool.secret.SecretInput;
 /**
  * Concrete {@link InstallStepRunner} executing the subcommands of the verified release jar
  * ({@link InstallPlan#installedServerCommands}) through {@link HostCommands} with sanitized environments, secret-free command lines, and temporary owner-only stdin files
- * wiped and deleted in {@code finally}.
+ * wiped and deleted whether the command succeeds or not.
  */
 final class SystemInstallStepRunner implements InstallStepRunner {
 
@@ -260,27 +261,24 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         if (secret == null || secret.length == 0) {
             throw new FailureException(ServerErrorCode.EMPTY_SECRET);
         }
-        Path tempDir = null;
-        Path secretFile = null;
         try {
             for (char ch : secret) {
                 if (ch == '\r' || ch == '\n') {
                     throw new IOException("secret must not contain line breaks");
                 }
             }
-            tempDir = InstallFiles.createPrivateDirectory(
+            Path tempDir = InstallFiles.createPrivateDirectory(
                     plan.lib().resolve(".install-stdin-" + UUID.randomUUID()));
-            secretFile = PrivateTemp.file(tempDir, "secret-", ".tmp");
-            InstallFiles.writeSecretLine(secretFile, secret);
-            action.run(secretFile);
+            // resources, so that each of the two is always tried and a failure of it is added to the one of the action
+            try (Closeable _ = () -> FolderRemoval.remove(tempDir)) {
+                Path secretFile = PrivateTemp.file(tempDir, "secret-", ".tmp");
+                try (Closeable _ = () -> InstallFiles.wipeAndDelete(secretFile)) {
+                    InstallFiles.writeSecretLine(secretFile, secret);
+                    action.run(secretFile);
+                }
+            }
         } finally {
             Arrays.fill(secret, '\0');
-            if (secretFile != null) {
-                InstallFiles.wipeAndDelete(secretFile);
-            }
-            if (tempDir != null) {
-                FolderRemoval.remove(tempDir);
-            }
         }
     }
 

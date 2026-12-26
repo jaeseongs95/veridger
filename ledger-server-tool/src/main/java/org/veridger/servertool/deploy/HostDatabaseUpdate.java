@@ -154,6 +154,10 @@ public final class HostDatabaseUpdate {
             throw new IOException("Installer JDBC URL and application account differ from the effective database settings");
         }
         requirePgDump(pgDump);
+        Path driverFile = driver.toAbsolutePath();
+        if (driverFile.getParent() == null || driverFile.getFileName() == null) {
+            throw new FileSystemException(driver.toString(), null, "the JDBC driver is not a file");
+        }
         if (!GrantApplier.isAccountName(owner) || owner.equalsIgnoreCase(database.appAccount())) {
             throw new IllegalArgumentException("Use a separate PostgreSQL database owner account for schema updates");
         }
@@ -170,7 +174,7 @@ public final class HostDatabaseUpdate {
             Path directory = protect(lib.resolve(PRIVATE_DIR));
             Files.deleteIfExists(lib.resolve(MARKER));
             Path pinnedDriver = directory.resolve(DRIVER_JAR);
-            String driverHash = copyDriver(driver, pinnedDriver);
+            String driverHash = copyDriver(driverFile, pinnedDriver);
             var properties = new Properties();
             properties.setProperty("url", database.url());
             properties.setProperty("appAccount", database.appAccount());
@@ -191,15 +195,14 @@ public final class HostDatabaseUpdate {
 
     /**
      * Copies the driver, which is neither a link nor below one, and gives the digest of the bytes that were written, not of a file that
-     * is read again.
+     * is read again. {@code driver} is an absolute path that names a file.
      */
     private static String copyDriver(Path driver, Path target) throws IOException {
-        Path given = driver.toAbsolutePath();
         var digest = new AtomicReference<@Nullable String>();
-        try (PinnedDirectory folder = PinnedDirectory.open(given.getParent())) {
+        try (PinnedDirectory folder = PinnedDirectory.open(driver.getParent())) {
             replacePrivateFile(target, out -> {
                 var copy = new DigestedCopy(out);
-                copy.copy(folder, given.getFileName().toString());
+                copy.copy(folder, driver.getFileName().toString());
                 digest.set(copy.digest());
             });
         }
