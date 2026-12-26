@@ -11,6 +11,7 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.testing.Test;
+import org.gradle.jvm.tasks.Jar;
 
 /**
  * PIT (Pitest) mutation testing of a core pure-Java module, in addition to JaCoCo line and branch coverage. The PIT plugin is applied
@@ -39,6 +40,13 @@ public class MutationTestsPlugin implements Plugin<Project> {
             // dependencies that lacks the exclusions of JavaModulePlugin, and would resolve a library that this build does not take.
             pitest.getAddJUnitPlatformLauncher().set(false);
             pitest.getTargetClasses().set(Set.of(project.getProviders().gradleProperty("pitestClasses").getOrElse("org.veridger.*").split(",")));
+            // A module is also kept by the tests of the modules that use it: -PpitestModule names the module whose classes are
+            // changed while the tests of this one run.
+            String module = project.getProviders().gradleProperty("pitestModule").getOrElse(project.getName());
+            if (!module.equals(project.getName())) {
+                pitest.getAdditionalMutableCodePaths().add(project.provider(() -> project.project(":" + module).getTasks()
+                        .named("jar", Jar.class).get().getArchiveFile().get().getAsFile()));
+            }
             pitest.getTargetTests().set(Set.of("org.veridger.*Test"));
             pitest.getThreads().set(project.getProviders().gradleProperty("pitestThreads").map(Integer::valueOf).getOrElse(2));
             pitest.getOutputFormats().set(Set.of("XML", "HTML"));

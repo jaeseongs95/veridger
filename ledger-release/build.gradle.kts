@@ -3,6 +3,7 @@
 // and the command line tool.
 
 plugins {
+    id("veridger.mutation-tests")
     id("veridger.java-module")
     `java-test-fixtures`
 }

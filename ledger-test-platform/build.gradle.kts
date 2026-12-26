@@ -9,6 +9,7 @@
 //    ledger-database and the PostgreSQL driver, and is asked for by its capability org.veridger:ledger-test-platform-database
 //    (the group, the project name and the feature name) by the integration tests only.
 plugins {
+    id("veridger.mutation-tests")
     // the integration tests of the platform itself use the test PostgreSQL instance
     id("veridger.database-tests")
 }

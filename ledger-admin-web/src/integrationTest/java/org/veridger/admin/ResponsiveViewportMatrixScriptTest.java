@@ -2540,6 +2540,11 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(projResult.path("hasKoreanLeak").asBoolean()).as("English /projects modal has zero Korean attribute leak")
                 .isFalse();
 
+        // projects of other tests in the same database use the code too
+        long softwareProjects = jdbc.sql("""
+                SELECT COUNT(DISTINCT project_id) FROM project_attr WHERE val_group = 'PROJECT_KIND' AND val_code = 'software'""")
+                .query(Long.class).single();
+        assertThat(softwareProjects).as("projects that use the code").isPositive();
         browser.open(base + "/codes");
         JsonNode codesResult = browser.evaluate("""
                 (() => {
@@ -2553,7 +2558,7 @@ class ResponsiveViewportMatrixScriptTest {
                   const initial = {
                     noticeVisible: !notice.hidden,
                     noticeText: notice.textContent.trim(),
-                    noticeExpected: notice.dataset.noticePattern.replace("{0}", "1"),
+                    noticeExpected: notice.dataset.noticePattern.replace("{0}", "%1$d"),
                     impactHidden: impactField.hidden,
                     confirmRequired: confirmBox.required
                   };
@@ -2563,7 +2568,7 @@ class ResponsiveViewportMatrixScriptTest {
                     impactHidden: impactField.hidden,
                     confirmRequired: confirmBox.required,
                     summaryText: impactSummary.textContent.trim(),
-                    summaryExpected: impactSummary.dataset.summaryPattern.replace("{0}", "1")
+                    summaryExpected: impactSummary.dataset.summaryPattern.replace("{0}", "%1$d")
                   };
                   atrb1.value = "Y";
                   atrb1.dispatchEvent(new Event("input", { bubbles: true }));
@@ -2573,10 +2578,10 @@ class ResponsiveViewportMatrixScriptTest {
                   };
                   document.querySelector('#modal-code-editor [data-modal-close]').click();
                   return { initial, changed, reverted };
-                })()""");
+                })()""".formatted(softwareProjects));
         assertThat(codesResult.path("initial").path("noticeVisible").asBoolean())
                 .as("affected projects notice shown on operational code edit").isTrue();
-        assertThat(codesResult.path("initial").path("noticeText").asString()).as("the one affected project, counted")
+        assertThat(codesResult.path("initial").path("noticeText").asString()).as("the affected projects, counted")
                 .isEqualTo(codesResult.path("initial").path("noticeExpected").asString());
         assertThat(codesResult.path("initial").path("impactHidden").asBoolean())
                 .as("impact confirm hidden when operational slot unchanged").isTrue();
@@ -2584,7 +2589,7 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(codesResult.path("changed").path("impactHidden").asBoolean())
                 .as("impact confirm shown when atrb01 changed").isFalse();
         assertThat(codesResult.path("changed").path("confirmRequired").asBoolean()).isTrue();
-        assertThat(codesResult.path("changed").path("summaryText").asString()).as("the one affected project, counted")
+        assertThat(codesResult.path("changed").path("summaryText").asString()).as("the affected projects, counted")
                 .isEqualTo(codesResult.path("changed").path("summaryExpected").asString());
         assertThat(codesResult.path("reverted").path("impactHidden").asBoolean())
                 .as("impact confirm hidden again when atrb01 reverted").isTrue();
