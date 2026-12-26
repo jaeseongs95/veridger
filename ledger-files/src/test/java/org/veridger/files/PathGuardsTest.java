@@ -243,6 +243,7 @@ class PathGuardsTest {
                 .isInstanceOf(FileSystemException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8075")
     @Test
     @DisplayName("readPlainFile never gives the bytes of another file: one that takes the path, or whose folder does, between the "
             + "check and the opening is refused")

@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentSettingsException;
@@ -37,6 +38,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * and the chunk size that is a contract constant and no setting.
  */
 @VeridgerKind("UNIT")
+@ResourceLock("the log of org.veridger.application.attachment.AttachmentProperties")
 class AttachmentPropertiesTest {
 
     private static final Path BASE = Path.of("build", "attachment-properties-test").toAbsolutePath().normalize();

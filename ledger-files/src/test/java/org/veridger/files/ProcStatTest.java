@@ -70,6 +70,7 @@ class ProcStatTest {
         assertThat(ProcStat.isZombieOrDead(procRoot, -5, true)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8079")
     @Test
     @DisplayName("a root that is not absolute, as /proc on a file system with drives, is no procfs, whatever files are below it")
     void aRootThatIsNotAbsoluteIsNoProcfs() {

@@ -92,8 +92,8 @@ class CiWorkflowTest {
         assertThat(libraries.get("path")).as("what the script packs and opens").isEqualTo(SEALED_LIBRARIES);
         assertThat(text(build.get(collect), "run")).contains("bash .github/scripts/hand-over-libraries.sh seal");
         int opened = only(build, "run", OPEN_LIBRARIES);
-        assertThat(opened).isLessThan(compile).isGreaterThan(positionOf(build, "actions/cache/restore@"));
-        assertThat(String.valueOf(build.get(positionOf(build, "actions/cache/restore@")).get("if")))
+        assertThat(opened).isLessThan(compile).isGreaterThan(positionOfTheRestoring(build));
+        assertThat(String.valueOf(build.get(positionOfTheRestoring(build)).get("if")))
                 .as("a run without the secrets takes no entry that it cannot open").contains("env.NEXUS_MIRROR_URL != ''");
         assertThat("libraries-${{ github.run_id }}").startsWith(String.valueOf(earlier.get("restore-keys")));
 
@@ -118,7 +118,7 @@ class CiWorkflowTest {
             Map<?, ?> taken = handedOver(before, "actions/cache/restore@", "libraries-${{ github.run_id }}", setUp);
             assertThat(taken.get("path")).as(name).isEqualTo(libraries.get("path"));
             assertThat(taken.get("enableCrossOsArchive")).as(name).isEqualTo(libraries.get("enableCrossOsArchive")).isEqualTo(true);
-            assertThat(only(before, "run", OPEN_LIBRARIES)).as(name).isGreaterThan(positionOf(before, "actions/cache/restore@"));
+            assertThat(only(before, "run", OPEN_LIBRARIES)).as(name).isGreaterThan(positionOfTheRestoring(before));
             assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("GRADLE_RO_DEP_CACHE")).as(name)
                     .isEqualTo("${{ github.workspace }}/.gradle/libraries");
         }
@@ -131,6 +131,7 @@ class CiWorkflowTest {
     private static final Pattern PLAIN_LIBRARIES = Pattern.compile(
             "modules-2|\\.gradle/?\\s*$|\\.gradle/caches/?\\s*$|\\.gradle/libraries/?\\s*$", Pattern.MULTILINE);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8054")
     @Test
     @DisplayName("no step of a workflow puts the downloaded libraries, which name the package mirror, into a cache or an artifact as they are, and whoever takes the packed ones opens them")
     void thePlainLibrariesLeaveNoJob() {
@@ -156,9 +157,9 @@ class CiWorkflowTest {
         assertThat(handOvers).as("the jobs that take libraries were found").contains("repository-checks.yml:ubuntu-group");
     }
 
-    /** The position of the first step that uses this action. */
-    private static int positionOf(List<Map<?, ?>> steps, String action) {
-        return IntStream.range(0, steps.size()).filter(i -> text(steps.get(i), "uses").startsWith(action)).findFirst().orElseThrow();
+    /** The position of the first step that takes files out of the cache. */
+    private static int positionOfTheRestoring(List<Map<?, ?>> steps) {
+        return IntStream.range(0, steps.size()).filter(i -> text(steps.get(i), "uses").startsWith("actions/cache/restore@")).findFirst().orElseThrow();
     }
 
     /** The inputs of the only step after the position {@code after} that hands over the files of this name or key with this action. */

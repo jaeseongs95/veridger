@@ -86,6 +86,7 @@ class AttachmentStoreEdgeUnitTest {
         assertThat(AttachmentStore.encryptedBytesUpperBound(4097L, 1)).isEqualTo(4097L + 3 * SegmentCipher.OVERHEAD);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8037")
     @Test
     @DisplayName("a write has room only when the margin stays free after it, for every size of the disk and of the write")
     void roomIsLeftForEverySize() {
@@ -247,7 +248,7 @@ class AttachmentStoreEdgeUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7968")
     @ParameterizedTest
-    @ValueSource(ints = {1, SegmentCipher.LENGTH_BYTES, SegmentCipher.OVERHEAD - 1})
+    @ValueSource(ints = {1, 4, 31, 32})
     @DisplayName("a finish that was stopped while it wrote the end of the file is finished by the next one, whether the bytes had arrived or the file had only grown")
     void aFinishThatWasStoppedIsFinishedByTheNextOne(int written) throws IOException {
         byte[] chunk = "payload-123".getBytes(StandardCharsets.UTF_8);
@@ -265,6 +266,7 @@ class AttachmentStoreEdgeUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8038")
     @Test
     @DisplayName("a closed file whose end is changed between the first look at it and the lock is damaged, and the finish does not answer for it")
     void aFinishLooksAtTheEndAgainInsideTheLock() throws IOException {

@@ -111,6 +111,7 @@ class PrivateFolderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8076")
     @Test
     @DisplayName("an existing folder of another account is refused and nothing of it is changed, however closed it is and whatever it "
             + "allows this account; no ACL is asked for")
@@ -138,6 +139,7 @@ class PrivateFolderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8077")
     @Test
     @DisplayName("ACL: an existing folder of the system or of the administrators gets the ACL of the caller, as one of the account does")
     void aFolderOfAnAdministrativeAccountIsUsed() throws IOException {
@@ -285,6 +287,7 @@ class PrivateFolderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8078")
     @Test
     @DisplayName("a folder that stays open is not deleted through a link that has taken the place of the folder above it")
     void aNewFolderIsNotDeletedThroughALink() {

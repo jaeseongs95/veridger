@@ -17,7 +17,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.LedgerIdConfiguration;
-import org.veridger.application.admin.AuditDetail;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.database.repository.CiTokenRepository;
 import org.veridger.database.repository.MilestoneRepository;
@@ -95,7 +94,7 @@ public class CiTokenService {
         audit.recordFirst(actor, OwnerAction.CI_TOKEN_ISSUE, tokenId + "|" + projectId.value(), () -> {
             tokens.insert(stored);
             return stored;
-        }, _ -> "label=" + AuditDetail.quoted(label) + " prefix=" + displayPrefix + " ttl_days=" + ttlDays
+        }, _ -> "label=" + label + " prefix=" + displayPrefix + " ttl_days=" + ttlDays
                 + (milestoneId == null ? "" : " milestone=" + milestoneId));
         return new IssuedToken(stored, rawToken);
     }
@@ -114,7 +113,7 @@ public class CiTokenService {
                 throw new LookupException(LookupCode.NOT_FOUND, List.of("ci_token", id));
             }
             return existing.id();
-        }, ignored -> "label=" + AuditDetail.quoted(existing.label()) + " prefix=" + existing.tokenPrefix());
+        }, ignored -> "label=" + existing.label() + " prefix=" + existing.tokenPrefix());
     }
 
     @Transactional(readOnly = true)
