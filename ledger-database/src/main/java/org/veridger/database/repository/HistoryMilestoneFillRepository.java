@@ -42,7 +42,6 @@ import tools.jackson.databind.json.JsonMapper;
 public class HistoryMilestoneFillRepository {
 
     private static final String AFTER_FILE = "V62__history_milestones.sql";
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String MILESTONE = "milestone";
     private static final String MILESTONE_ID = "milestone_id";
 
@@ -94,10 +93,12 @@ public class HistoryMilestoneFillRepository {
 
     private final JdbcClient jdbc;
     private final HistoryMilestoneRepository milestones;
+    private final JsonMapper json;
 
-    public HistoryMilestoneFillRepository(JdbcClient jdbc, HistoryMilestoneRepository milestones) {
+    public HistoryMilestoneFillRepository(JdbcClient jdbc, HistoryMilestoneRepository milestones, JsonMapper json) {
         this.jdbc = StateParameters.binding(jdbc);
         this.milestones = milestones;
+        this.json = json;
     }
 
     /** Writes the milestones of the rows when {@code fileName} is the schema file that made their table; nothing for any other. */
@@ -475,11 +476,11 @@ public class HistoryMilestoneFillRepository {
     }
 
     /** The changes of one text field each; a field that holds anything else is left out. */
-    private static Map<String, Change> changes(@Nullable String stored) {
+    private Map<String, Change> changes(@Nullable String stored) {
         if (stored == null) {
             return Map.of();
         }
-        Map<String, Object> fields = JSON.readerForMapOf(Object.class).readValue(stored);
+        Map<String, Object> fields = json.readerForMapOf(Object.class).readValue(stored);
         Map<String, Change> out = new HashMap<>();
         for (String field : List.of(MILESTONE, MILESTONE_ID, "name", "kind")) {
             if (fields.get(field) instanceof List<?> pair && pair.size() == 2) {

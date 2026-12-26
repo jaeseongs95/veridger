@@ -6,6 +6,8 @@ import java.time.Clock;
 import java.util.Objects;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -19,11 +21,12 @@ import org.veridger.testplatform.database.SchemaDataSource;
 
 /**
  * The slice of the repository tests of the database module ({@link LedgerDataJdbcTest}, principle 7.2): the ledger's Spring Data
- * JDBC configuration with its repositories, the schema services, a clock and a JDBC client, and the database of the context (a copy
- * of the migrated template, {@link ClonedDatabaseConfiguration}) behind a {@link RecordingDataSource}, which a test can ask which
- * statements a call sent. When the context starts, the migrator of the product checks the copy and finds nothing to apply.
+ * JDBC configuration with its repositories, the schema services, a clock, a JDBC client and the JSON mapper of Spring Boot, and the
+ * database of the context (a copy of the migrated template, {@link ClonedDatabaseConfiguration}) behind a
+ * {@link RecordingDataSource}, which a test can ask which statements a call sent. When the context starts, the migrator of the product checks the copy and finds nothing to apply.
  */
 @Configuration(proxyBeanMethods = false)
+@ImportAutoConfiguration(JacksonAutoConfiguration.class)
 @Import({LedgerJdbcConfiguration.class, LedgerSchemaConfiguration.class, ClonedDatabaseConfiguration.class})
 public class LedgerRepositorySlice {
 
