@@ -4,6 +4,7 @@ package org.veridger.hookclient;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -26,7 +28,7 @@ import org.jspecify.annotations.Nullable;
  * more when the first one fails, and {@code java.net.http.HttpClient} does not tell when it has made one. What the resident program
  * answers with is little of HTTP: a status, a few headers, and a body that has a length, comes in chunks or lasts until the end.
  */
-final class ResidentConnection implements AutoCloseable {
+final class ResidentConnection implements Closeable {
 
     private static final byte[] LOOPBACK = {127, 0, 0, 1};
     private static final String POST = "POST";
@@ -34,6 +36,8 @@ final class ResidentConnection implements AutoCloseable {
     private static final int STATUS_BEGIN = "HTTP/1.1 ".length();
     private static final int STATUS_END = STATUS_BEGIN + 3;
     private static final int NO_CONTENT = 204;
+    /** The most that the head of an answer may take, and what stands between two chunks: the program sends a few short headers. */
+    static final int MAX_HEAD_BYTES = 64 * 1024;
     /** The length of a body whose sender declared none. */
     private static final long UNDECLARED = -1;
 
@@ -41,6 +45,8 @@ final class ResidentConnection implements AutoCloseable {
     private final InputStream in;
     private final Map<String, String> headers = new LinkedHashMap<>();
     private int status;
+    /** What the head that is being read, or what stands between two chunks, may still take. */
+    private int headBytesLeft = MAX_HEAD_BYTES;
 
     private ResidentConnection(Socket socket) throws IOException {
         this.socket = socket;
@@ -55,18 +61,14 @@ final class ResidentConnection implements AutoCloseable {
      */
     static ResidentConnection to(int port, int connectTimeoutMillis, int readTimeoutMillis) throws IOException {
         Socket socket = new Socket(Proxy.NO_PROXY);
-        boolean made = false;
         try {
             socket.setTcpNoDelay(true);
             socket.setSoTimeout(readTimeoutMillis);
             socket.connect(new InetSocketAddress(InetAddress.getByAddress(LOOPBACK), port), connectTimeoutMillis);
-            ResidentConnection connection = new ResidentConnection(socket);
-            made = true;
-            return connection;
-        } finally {
-            if (!made) {
-                socket.close();
-            }
+            return new ResidentConnection(socket);
+        } catch (IOException | RuntimeException failure) {
+            OwnerOnlyFiles.closeQuietly(socket, failure);
+            throw failure;
         }
     }
 
@@ -111,12 +113,20 @@ final class ResidentConnection implements AutoCloseable {
         }
     }
 
-    /** A line of the head, or of what stands between two chunks, without its end. */
+    /**
+     * A line of the head, or of what stands between two chunks, without its end.
+     *
+     * @throws IOException when the lines since the head or the last chunk began take more than {@link #MAX_HEAD_BYTES}
+     */
     private String line() throws IOException {
         ByteArrayOutputStream line = new ByteArrayOutputStream();
         for (int next = in.read(); next != '\n'; next = in.read()) {
             if (next < 0) {
                 throw new EOFException("the connection ended before the answer did");
+            }
+            headBytesLeft--;
+            if (headBytesLeft < 0) {
+                throw new IOException("the head of the answer is larger than " + MAX_HEAD_BYTES + " bytes");
             }
             if (next != '\r') {
                 line.write(next);
@@ -189,6 +199,7 @@ final class ResidentConnection implements AutoCloseable {
 
         @Override
         public int read(byte[] bytes, int from, int length) throws IOException {
+            Objects.checkFromIndexSize(from, length, bytes.length);
             if (length == 0) {
                 return 0;
             }
@@ -209,6 +220,7 @@ final class ResidentConnection implements AutoCloseable {
         }
 
         private void nextChunk() throws IOException {
+            headBytesLeft = MAX_HEAD_BYTES;
             if (!first && !line().isEmpty()) {
                 throw new IOException("the answer has a chunk that is longer than its length");
             }
