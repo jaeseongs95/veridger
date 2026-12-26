@@ -54,8 +54,9 @@ public class TestCaseSpecRepository {
      */
     public List<Link> unlinkSpec(String specId) {
         List<Link> links = casesOfSpec(specId);
-        for (Link link : links) {
-            unlink(link.projectId(), link.caseId(), link.specId());
+        for (List<String> chunk : InLists.chunks(links.stream().map(Link::caseId).toList())) {
+            jdbc.sql("DELETE FROM test_case_spec WHERE spec_id = :spec AND case_id IN (:ids)")
+                    .param("spec", specId).param("ids", chunk).update();
         }
         return links;
     }

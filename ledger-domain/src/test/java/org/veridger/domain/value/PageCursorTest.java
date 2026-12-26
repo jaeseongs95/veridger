@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /** DOM-031: the cursor of a page of a list. */
@@ -43,7 +44,8 @@ class PageCursorTest {
                 new Position(PageCursor.Kind.ISSUES, "k", "a\nb"),
                 new Position(PageCursor.Kind.ISSUES, "k\n2", "id"))) {
             assertThatThrownBy(() -> new PageCursor(refused.kind(), refused.sortKey(), refused.id())).as("%s", refused)
-                    .isInstanceOf(ValidationException.class);
+                    .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                            new ValidationIssue("cursor", ValidationReason.NOT_A_VALID_POSITION, List.of())));
         }
 
         // Decode failures
@@ -67,5 +69,25 @@ class PageCursorTest {
                     .isInstanceOf(ValidationException.class)
                     .extracting(e -> ((ValidationException) e).issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED);
         }
+    }
+
+    @Test
+    @DisplayName("a cursor whose bytes are not UTF-8 is damaged, also when its checksum is that of the text with replacement characters")
+    void aCursorThatIsNotUtf8IsDamaged() {
+        byte[] payload = "ISSUES\nkey\nid?".getBytes(StandardCharsets.UTF_8);
+        payload[payload.length - 1] = (byte) 0xFF;
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(payload)
+                + "." + Sha256.ofText("ISSUES\nkey\nid\uFFFD").hex().substring(0, 8);
+
+        assertThatThrownBy(() -> PageCursor.decode(token, PageCursor.Kind.ISSUES))
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("cursor", ValidationReason.CURSOR_DAMAGED, List.of())));
+    }
+
+    @Test
+    @DisplayName("the position of a stored row of an older version is kept as it is: a control character in it is no damage")
+    void thePositionOfAnOldRowIsKept() {
+        PageCursor old = new PageCursor(PageCursor.Kind.SEARCH, "a\rb\u202Ec", "id\u202E");
+        assertThat(PageCursor.decode(old.encode(), PageCursor.Kind.SEARCH)).isEqualTo(old);
     }
 }

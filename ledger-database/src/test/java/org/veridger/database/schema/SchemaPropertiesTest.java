@@ -9,8 +9,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.validation.FieldError;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -50,7 +52,10 @@ class SchemaPropertiesTest {
     @ValueSource(strings = {"", "   ", "public", "pg_", "pg_catalog", "pg_ledger", "Ledger", "1ledger", "a-b",
             "a123456789012345678901234567890"})
     void rejectsBlankPublicSystemAndMalformedSchemaNames(String name) {
-        runner.withPropertyValues("ledger.schema.name=" + name).run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues("ledger.schema.name=" + name).run(context -> assertThat(context).getFailure().rootCause()
+                .isInstanceOfSatisfying(BindValidationException.class, refused -> assertThat(refused.getValidationErrors())
+                        .isNotEmpty().allSatisfy(error -> assertThat(error).isInstanceOfSatisfying(FieldError.class,
+                                field -> assertThat(field.getField()).isEqualTo("name")))));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7757")

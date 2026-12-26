@@ -10,6 +10,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -17,6 +18,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,6 +45,7 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.database.LockWaits;
 import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
@@ -401,19 +404,28 @@ class SchemaPlacementTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9803")
     @Test
-    @DisplayName("a migration that starts while another one places the tables waits for it and then places its own")
-    void aMigrationWaitsForThePlacementOfAnother() throws Exception {
+    @DisplayName("two migrations that start while another one places the tables wait for it and then both end: the tables are placed once")
+    void migrationsWaitForThePlacementOfAnother() throws Exception {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
             DataSource owner = db.owner();
             JdbcClient ownerJdbc = TestSql.client(owner);
             TransactionTemplate placing = new TransactionTemplate(new DataSourceTransactionManager(owner));
 
-            Future<List<Integer>> migration = placing.execute(_ -> {
+            List<Future<List<Integer>>> migrations = placing.execute(_ -> {
                 new SchemaPlacementRepository(ownerJdbc).lock();
-                return Parallel.startBehind(ownerJdbc, () -> migrator(owner, SchemaProperties.DEFAULT_NAME).migrate());
+                List<Future<List<Integer>>> started = Stream.generate(() -> Parallel.start(
+                        () -> migrator(owner, SchemaProperties.DEFAULT_NAME).migrate())).limit(2).toList();
+                LockWaits.awaitWaitingFor(ownerJdbc, LockWaits.backendPid(ownerJdbc), started.size());
+                return started;
             });
 
-            assertThat(migration.get(60, TimeUnit.SECONDS)).isNotEmpty();
+            List<Integer> applied = new ArrayList<>();
+            for (Future<List<Integer>> migration : migrations) {
+                applied.addAll(migration.get(60, TimeUnit.SECONDS));
+            }
+            assertThat(applied).as("each version is applied by one of the two").containsExactlyInAnyOrderElementsOf(
+                    MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION).stream()
+                            .map(MigrationFile::version).toList());
             assertThat(tablesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME)).containsExactlyInAnyOrderElementsOf(
                     SchemaCatalogTest.TABLES);
             assertThat(databaseDefaultSearchPath(ownerJdbc)).containsExactly("search_path=ledger");

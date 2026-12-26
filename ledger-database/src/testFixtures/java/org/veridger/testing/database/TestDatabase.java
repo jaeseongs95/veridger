@@ -359,8 +359,7 @@ public final class TestDatabase {
 
     private static Instant createdAt(String digits) {
         try {
-            return java.time.LocalDateTime.parse(digits, DateTimeFormatter.ofPattern("yyyyMMddHHmmss")).toInstant(
-                    ZoneOffset.UTC);
+            return STAMP.parse(digits, Instant::from);
         } catch (DateTimeParseException e) {
             throw new IllegalStateException("not a test schema time: " + digits, e);
         }

@@ -4,6 +4,8 @@ package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +26,15 @@ class Sha256Test {
                 .isEqualTo("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         byte[] bytes = {0, 1, 2, (byte) 0xff};
         assertThat(Sha256.ofBytes(bytes).hex()).isEqualTo(org.veridger.attestation.Sha256Hex.of(bytes));
+    }
+
+    @Test
+    @DisplayName("the digest of a stream is that of all its bytes, whatever its length")
+    void aStreamHasTheDigestOfItsBytes() throws IOException {
+        for (int length : new int[] {0, 1, 8192, 20_000}) {
+            byte[] bytes = "0123456789".repeat(length / 10 + 1).substring(0, length).getBytes(StandardCharsets.UTF_8);
+            assertThat(Sha256.ofStream(new ByteArrayInputStream(bytes))).as("%d bytes", length).isEqualTo(Sha256.ofBytes(bytes));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7821")
