@@ -170,7 +170,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 위의 모든 런타임 어노테이션(값의 직렬화·역직렬화 방식을 바꾸는 Jackson 어노테이션 포함)을 함께 해시합니다.
 
 클라이언트가 받는 스키마는 모든 도구에 똑같이 적용되는 처리도 거칩니다. `ToolCatalog`와 `SchemaDocument`가 입력 스키마의 모든 객체를
-닫고, 선택값과 공통 코드를 열거형으로 바꾸고, 응답 옵션을 더하고, 출력을 결과 봉투로 감쌉니다. 이 중앙 처리에는 같은 파일의
+닫고, 선택값과 공통 코드를 열거형으로 바꾸고(도구가 다른 표기도 받는 선택값은 예시로 넣고), 응답 옵션을 더하고, 출력을 결과 봉투로 감쌉니다. 이 중앙 처리에는 같은 파일의
 `catalog.schemaProcessing` 지문 하나가 따로 있습니다. 이 지문은 `org.veridger.mcp.catalog`와 `org.veridger.mcp.reflection`
 패키지의 소스(공통 코드 변경을 알아채는 폴러 제외)와, 기본 스키마를 만드는 `gradle/libs.versions.toml`의 Spring AI·MCP SDK·Jackson 판을
 해시합니다. 이것이 바뀌면 모든 도구의 설명을 제공되는 스키마와 대조해 읽을 때까지 그 시험이 실패합니다.
@@ -421,7 +421,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 - **저장.** 데이터베이스에는 번들·파일 메타데이터와 저장 사본 판본만 둡니다(`upload_staging`, `attachment`, `attachment_file`, `attachment_storage`. 본문 열도 외래 키도 없습니다). 파일 사본은 `ledger.attachments.directory` 아래에 128비트 무작위 이름으로, 확장자와 원본 이름 없이 두며, 청크마다 한 세그먼트로 AES-256-GCM 암호화하고(저장 키와 위치를 함께 인증합니다) 끝나면 읽기 전용으로 바꿉니다. 첨부는 바꾸거나 지우지 않습니다. 데이터베이스의 응용 계정은 첨부에 `SELECT`와 `INSERT`만 가집니다.
 - **키.** `setup`이 첫 256비트 키 파일을 `ledger.attachments.key-directory`에 만들고(서비스 계정만 읽습니다) `ledger.attachments.active-key-id`를 정합니다. 교체는 `ledger-server-tool attachments-key-create`, `active-key-id`를 새 id로 바꾸기, 재시작, 그다음 `ledger-server-tool attachments-rekey --from=<old id>`로 옛 키의 파일을 다시 쓰는 순서입니다. 옛 키 파일은 현재 파일이나 열린 업로드가 쓰는 동안 남깁니다. 필요한 키 파일이 없으면 시작 점검이 키가 아니라 키 id를 알립니다.
 - **오류.** `ARTIFACT_CHUNK_CONFLICT`, `CHUNK_HASH_MISMATCH`, `ARTIFACT_BUSY`(잠시 뒤 다시 보냅니다), `ARTIFACT_INCOMPLETE`, `ARTIFACT_HASH_MISMATCH`(바이트는 남습니다), `ARTIFACT_CORRUPTED`, `ARTIFACT_LIMIT`, `ARTIFACT_UNSUPPORTED_PURPOSE`, `ARTIFACT_EXPIRED`, `ARTIFACT_NOT_FOUND`, `ARTIFACT_OPERATION_CONFLICT`, `ARTIFACT_STORAGE_FULL`(디스크가 너무 찼으니 소유자가 비워야 합니다), `ARTIFACT_MCP_CHUNK_DISABLED`(소유자가 허용하지 않으면 `artifact_chunk`는 꺼져 있으니 CLI로 파일을 보냅니다), `ARTIFACT_STORAGE_IO_ERROR`, `ARTIFACT_STORAGE_UNSAFE`(저장 경로를 이 용도로 쓸 수 없습니다. 폴더 자리에 파일이 있거나, 파일 자리에 폴더가 있거나, 이 파일 시스템이나 이 계정에서는 소유자 전용으로 만들 수 없는 경우입니다), `ARTIFACT_KEY_MISSING`(쓸 수 있는 키가 없습니다. 키 파일이 없거나, 비었거나, 256비트가 아닙니다. 키 파일을 되살립니다). 이 도구들의 오류에는 모두 `details.retryable`이 실립니다. 같은 요청을 나중에 다시 보내 성공할 수 있을 때만 `true`입니다(`ARTIFACT_BUSY`, 그리고 `details.limit`이 `staging-budget`이나 `open-uploads`인 `ARTIFACT_LIMIT`). `ARTIFACT_INCOMPLETE`는 `false`입니다(빠진 청크를 보낸 뒤 finish를 다시 보냅니다).
-- **점검.** `ledger-server-tool attachments-check`는 없거나 손상된 첨부(지우지 않습니다)와 어떤 이력 행도 가리키지 않는 첨부(보존합니다)를 알리고, 행이 없는 파일이나 rekey가 대체한 파일을 `orphan-grace`가 지난 뒤 `orphans/`로 옮깁니다. `orphans/`를 비우는 길은 `--purge-orphans`뿐이며(행이 다시 생긴 파일은 지우지 않습니다) 감사 기록에 남습니다. 관리 웹은 점검을 실행하지 않으며, 이력 화면은 텍스트 첨부를 이스케이프해서 미리 보여 주고 모든 형식을 내려받을 수 있게 합니다.
+- **점검.** `ledger-server-tool attachments-check`는 없거나 손상된 첨부(지우지 않습니다)와 어떤 이력 행도 가리키지 않는 첨부(보존합니다)를 알리고, 행이 없는 파일이나 rekey가 대체한 파일을 `orphan-grace`가 지난 뒤 `orphans/`로 옮깁니다. `orphans/`를 비우는 길은 `--purge-orphans`뿐이며(행이 다시 생긴 파일은 지우지 않습니다) 감사 기록에 남습니다. 관리 웹은 점검을 실행하지 않으며, 이력과 항목의 산출물 목록에서 텍스트 첨부를 이스케이프해 보여 주고 모든 파일을 애플리케이션을 거쳐 내려받을 수 있게 합니다.
 - **백업.** 첨부 폴더는 데이터베이스와 함께 백업하고, 키 폴더는 별도의 접근 통제를 갖춘 다른 매체에 따로 백업하며 같은 백업에 넣지 않습니다. 두 백업 모두 암호화합니다. 복원에는 두 부분이 모두 필요합니다. 복원 뒤 `ledger-server-tool attachments-check`를 실행하면 없거나 손상된 첨부가 없어야 합니다. 절차는 [백업과 복구](operations.ko.md#백업과-복구)에 있습니다. 격리된 파일의 행이 다시 생기면 점검이 그 파일을 제자리로 돌려놓습니다.
 - **설치.** 설치 프로그램이 첨부 폴더(서비스 계정 소유, 다른 계정에는 닫힘), 비밀 디렉터리 안이 아니라 옆에 두는 키 폴더(`attachment-keys`), 설정을 만듭니다. 1.x의 근거는 기록된 URI와 해시 그대로 남으며 이전은 아무것도 가져오지 않습니다.
 
