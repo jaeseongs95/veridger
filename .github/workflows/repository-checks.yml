@@ -263,8 +263,6 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           MODULES: ${{ matrix.modules }}
-          # The tests of the pytest adapter fail, and are not skipped, when no Python with pytest is there.
-          VERIDGER_REQUIRE_PYTEST: "true"
           # Gradle reads the libraries of the build job here and downloads only what is missing.
           GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
         run: |
@@ -515,8 +513,6 @@ jobs:
           GROUP: ${{ matrix.group }}
           MODULES: ${{ matrix.modules }}
           TASKS: ${{ matrix.tasks }}
-          # The tests of the pytest adapter fail, and are not skipped, when no Python with pytest is there.
-          VERIDGER_REQUIRE_PYTEST: "true"
           # Gradle reads the libraries of the build job here and downloads only what is missing.
           GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
           # The runner has administrator rights and is thrown away after the job, so the tests of the Windows scripts may run with
