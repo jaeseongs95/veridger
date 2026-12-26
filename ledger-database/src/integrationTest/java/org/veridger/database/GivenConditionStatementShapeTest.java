@@ -70,7 +70,8 @@ class GivenConditionStatementShapeTest {
         DateQuery since = new DateQuery(DateQuery.Column.CREATED, NOW, null, null, false);
         criteria.page(PROJECT, CriterionQueryRepository.Filter.NONE, MaxRows.DEFAULT, since, null);
         assertThat(lastStatement()).doesNotContain(OPTIONAL).contains("created_at >= ?").doesNotContain("created_at < ?");
-        criteria.count(PROJECT, CriterionQueryRepository.Filter.NONE, DateQuery.NONE);
+        // Filter.NONE leaves out the criteria of archived milestones; no filter at all is one that says nothing about them either
+        criteria.count(PROJECT, new CriterionQueryRepository.Filter(null, null, null), DateQuery.NONE);
         assertThat(lastStatement()).doesNotContain(OPTIONAL).endsWith("WHERE c.project_id = ?");
     }
 

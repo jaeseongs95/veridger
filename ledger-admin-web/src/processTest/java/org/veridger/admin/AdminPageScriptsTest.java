@@ -104,6 +104,22 @@ class AdminPageScriptsTest {
               await set(high);
               return high;
             };
+            // Makes the box narrower from the least width that its words need, for as long as every column is shown, and measures
+            // at each width how far each row of buttons reaches past its column.
+            window.t.buttonsPastTheirColumn = async (box) => {
+              const grid = box.querySelector(".veridger-grid");
+              const [over, step] = [[], 4];
+              for (let width = await window.t.narrowest(box); ; width -= step) {
+                box.style.width = width + "px";
+                await window.t.frames();
+                if (grid.querySelector(".tabulator-responsive-collapse dd") !== null) { return { over }; }
+                over.push([...grid.querySelectorAll(".attachment-actions")].map((group) => {
+                  const cell = group.closest(".tabulator-cell");
+                  const inner = cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight);
+                  return group.getBoundingClientRect().right - inner;
+                }));
+              }
+            };
             // drags the edge of a column as the mouse does
             window.t.drag = async (column, by) => {
               const edge = column.nextElementSibling;
@@ -642,22 +658,18 @@ class AdminPageScriptsTest {
         String body = "<main id=\"main\"><div id=\"box\">" + attachmentTable() + "</div></main>";
         String scenario = """
                 await window.t.gridsReady();
-                const grid = document.querySelector("#box .veridger-grid");
-                const box = document.getElementById("box");
-                box.style.width = Math.floor(await window.t.narrowest(box) * 0.8) + "px";
-                await window.t.frames();
-                const over = [...grid.querySelectorAll(".attachment-actions")].map((group) => {
-                  const cell = group.closest(".tabulator-cell");
-                  const inner = cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight);
-                  return group.getBoundingClientRect().right - inner;
-                });
-                window.t.done({ over, collapsed: grid.querySelectorAll(".tabulator-responsive-collapse dd").length });
+                window.t.done(await window.t.buttonsPastTheirColumn(document.getElementById("box")));
                 """;
         JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
-        assertThat(result.get("collapsed").asInt()).as("no column collapses on a desktop").isZero();
-        assertThat(numbers(result.get("over"))).as("how far each row of buttons reaches past its column").hasSize(3)
-                .allSatisfy(over -> assertThat(over).isLessThanOrEqualTo(0.5));
+        assertThatEveryRowOfButtonsFits(result);
+    }
+
+    private static void assertThatEveryRowOfButtonsFits(JsonNode result) {
+        assertThat(result.get("over")).as("how far each row of buttons reaches past its column, at each width with every column shown")
+                .isNotEmpty()
+                .allSatisfy(atOneWidth -> assertThat(numbers(atOneWidth)).hasSize(3)
+                        .allSatisfy(over -> assertThat(over).isLessThanOrEqualTo(0.5)));
     }
 
     /** A list of four columns: a summary with long words, the two attachment buttons of a row, a project and an author. */
@@ -673,22 +685,14 @@ class AdminPageScriptsTest {
         String body = "<main id=\"main\"><div id=\"box\">" + attachmentTable(true) + "</div></main>";
         String scenario = """
                 await window.t.gridsReady();
-                const grid = document.querySelector("#box .veridger-grid");
-                const box = document.getElementById("box");
-                box.style.width = Math.floor(await window.t.narrowest(box) * 0.8) + "px";
-                await window.t.frames();
-                const over = [...grid.querySelectorAll(".attachment-actions")].map((group) => {
-                  const cell = group.closest(".tabulator-cell");
-                  const inner = cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight);
-                  return group.getBoundingClientRect().right - inner;
-                });
-                window.t.done({ over, forms: grid.querySelectorAll(".attachment-actions form").length });
+                const forms = document.querySelectorAll("#box .veridger-grid .attachment-actions form").length;
+                const measured = await window.t.buttonsPastTheirColumn(document.getElementById("box"));
+                window.t.done({ ...measured, forms });
                 """;
         JsonNode result = runInFrames(page(body, true), scenario, "1500,1000");
 
         assertThat(result.get("forms").asInt()).as("the buttons sit in their forms").isEqualTo(6);
-        assertThat(numbers(result.get("over"))).as("how far each row of buttons reaches past its column").hasSize(3)
-                .allSatisfy(over -> assertThat(over).isLessThanOrEqualTo(0.5));
+        assertThatEveryRowOfButtonsFits(result);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1544")

@@ -9,10 +9,10 @@
 // the space Tabulator puts around a header title and a cell. The grid sets the widths of its columns itself, so that they
 // fill it: the room left over is shared out, and a crowded grid on a desktop shrinks its columns in steps (an id may wrap,
 // then a row of buttons, and at last a word is broken onto two lines; a title, a badge and a button stay whole). The columns
-// that still do not fit are collapsed: their content moves, with its title, into a list under the cells of its row. A column the owner widens takes the room of
-// the others. The widths follow the grid's own size (ResizeObserver): a sidebar, a zoom level or a window size that changes
-// the width of the grid lays the columns out again. The rows and the headers stay the same elements then, so a focused
-// button keeps its focus.
+// that still do not fit are collapsed: their content moves, with its title, into a list under the cells of its row. A column
+// the owner widens takes the room of the others. The widths follow the grid's own size (ResizeObserver): a sidebar, a zoom
+// level or a window size that changes the width of the grid lays the columns out again. The rows and the headers stay the
+// same elements then, so a focused button keeps its focus.
 
 import { isSafeInternalHref, message } from "./dom.js";
 import { isDesktopLayout, isMobileShell, whenLayoutChanges } from "./shell.js";
@@ -336,8 +336,8 @@ function rowOf(el, styles) {
 /**
  * What the content of one column needs, from the holders of its nodes in the grid: the widest piece that must stay whole (a
  * word, a badge, a button; {@code whole}), the widest badge or button alone ({@code piece}), the widest row of buttons that a
- * flex row keeps on one line, which no step may cut ({@code fixed}), an id on one line ({@code token}), the buttons of a row side by side ({@code row}) and the widest
- * single button ({@code button}); and a width of "0" in the font of the cells.
+ * flex row keeps on one line, which no step may cut ({@code fixed}), an id on one line ({@code token}), the buttons of a row
+ * side by side ({@code row}) and the widest single button ({@code button}); and a width of "0" in the font of the cells.
  */
 function measureContent(cells, { isAction, isToken }, styles) {
   const content = { whole: 0, piece: 0, fixed: 0, token: 0, row: 0, button: 0, zero: 0 };

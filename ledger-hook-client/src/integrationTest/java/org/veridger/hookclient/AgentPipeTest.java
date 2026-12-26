@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.io.SequenceInputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -127,6 +128,17 @@ class AgentPipeTest {
         return new ByteArrayInputStream((String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8));
     }
 
+    /** The input of an agent that sends these lines and waits for {@code seen} before it closes it. */
+    private static InputStream inputUntil(CountDownLatch seen, String... lines) {
+        return new SequenceInputStream(input(lines), new InputStream() {
+            @Override
+            public int read() throws IOException {
+                await(seen);
+                return -1;
+            }
+        });
+    }
+
     /** What the agent reads; {@code seen} is counted down when it has read a line with this text. */
     private static ByteArrayOutputStream reading(String text, CountDownLatch seen) {
         return new ByteArrayOutputStream() {
@@ -229,7 +241,7 @@ class AgentPipeTest {
         };
         ByteArrayOutputStream out = reading("list_changed", arrived);
 
-        pipe(out).run(input(INITIALIZE, INITIALIZED, CALL));
+        pipe(out).run(inputUntil(arrived, INITIALIZE, INITIALIZED, CALL));
 
         assertThat(out.toString(StandardCharsets.UTF_8).lines()).containsExactly(BEGUN, changed, RESULT);
     }
@@ -309,8 +321,11 @@ class AgentPipeTest {
             send(exchange, 200, "application/json", RESULT);
         };
 
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
         try {
-            assertThat(answersTo(INITIALIZE, INITIALIZED, INITIALIZED, CALL)).containsExactly(BEGUN, RESULT);
+            // the agent stays until then: when it leaves, the stream ends in any case
+            pipe(out).run(inputUntil(ended, INITIALIZE, INITIALIZED, INITIALIZED, CALL));
+            assertThat(out.toString(StandardCharsets.UTF_8).lines()).containsExactly(BEGUN, RESULT);
         } finally {
             left.countDown();
         }
