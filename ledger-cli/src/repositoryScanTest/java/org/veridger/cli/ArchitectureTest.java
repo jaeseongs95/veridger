@@ -8,8 +8,18 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.GeneralCodingRules.ACCESS_STANDARD_STREAMS;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.core.domain.JavaMethodReference;
+import java.io.File;
 import java.io.FileDescriptor;
+import java.net.URL;
+import java.net.URLConnection;
+import java.net.http.HttpClient;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -17,7 +27,9 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.stereotype.Component;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
@@ -27,6 +39,7 @@ import org.veridger.commandline.StandardInput;
 import org.veridger.commandline.StreamCliOutput;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.files.PathGuards;
+import org.veridger.servertool.database.CliLedger;
 import org.veridger.testing.ArchitectureRules;
 
 @VeridgerKind("UNIT")
@@ -34,6 +47,23 @@ class ArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger").that(resideInAnyPackage(
             "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool.."));
+
+    /** The class of the file transfers and the one of the sign-in: the two that send a request of a client command. */
+    private static final String TRANSFERS = "org.veridger.client.attachment.TransferHttp";
+    private static final String SIGN_IN = "org.veridger.client.mcp.OAuthAccessTokenProvider";
+    private static final DescribedPredicate<JavaMethodCall> SENDS_A_REQUEST = callOf(HttpClient.class, "send", "sendAsync");
+
+    private static final DescribedPredicate<JavaMethodCall> OPENS_A_FILE = callOf(Files.class, "newInputStream", "newByteChannel",
+            "newBufferedReader", "readAllBytes", "readString", "readAllLines", "lines").or(callOf(FileChannel.class, "open"));
+    private static final DescribedPredicate<JavaClass> READS_THE_COMMAND_LINE = DescribedPredicate.describe(
+            "read the words of a command line", type -> type.getDirectDependenciesFromSelf().stream()
+                    .anyMatch(dependency -> dependency.getTargetClass().isEquivalentTo(ApplicationArguments.class)));
+
+    /** A call of one of the methods of the type, whatever its parameters are. */
+    private static DescribedPredicate<JavaMethodCall> callOf(Class<?> type, String... methods) {
+        return DescribedPredicate.describe(type.getSimpleName() + "." + String.join("|", methods),
+                call -> call.getTargetOwner().isAssignableTo(type) && Set.of(methods).contains(call.getName()));
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7877")
     @Test
@@ -152,5 +182,62 @@ class ArchitectureTest {
                 .check(MAIN);
         classes().that().haveFullyQualifiedName("org.veridger.servertool.setup.SetupCommand").should()
                 .callMethod(CommonCodeService.class, "seed", List.class, OwnerIdentity.class).check(MAIN);
+    }
+
+    @Test
+    @DisplayName("a command of the server side works on the ledger only behind the one door that checks the schema and turns a "
+            + "refusal of the ledger into one of the command line")
+    void theLedgerIsReachedThroughItsDoor() {
+        List<JavaCodeUnitAccess<?>> uses = MAIN.that(resideInAnyPackage("org.veridger.servertool..")).stream()
+                // the schema commands make the schema ready that the door asks for, and a driver is registered before there is one
+                .filter(type -> !type.getPackageName().matches("org\\.veridger\\.servertool\\.(schema|driver)(\\..*)?"))
+                .flatMap(type -> type.getCodeUnitAccessesFromSelf().stream())
+                .filter(use -> isServiceOfTheLedger(use.getTargetOwner())).toList();
+
+        assertThat(uses).as("the rule is not vacuous").isNotEmpty();
+        assertThat(uses).allSatisfy(use -> assertThat(isBehindTheDoor(use)).as(use.getDescription()).isTrue());
+    }
+
+    private static boolean isServiceOfTheLedger(JavaClass type) {
+        return type.getPackageName().startsWith("org.veridger.application")
+                && (type.isAnnotatedWith(Component.class) || type.isMetaAnnotatedWith(Component.class));
+    }
+
+    /** The work is a lambda or a method reference of a method that hands work to the door. */
+    private static boolean isBehindTheDoor(JavaCodeUnitAccess<?> use) {
+        return (use.isDeclaredInLambda() || use instanceof JavaMethodReference) && use.getOrigin().getMethodCallsFromSelf().stream()
+                .anyMatch(call -> call.getTargetOwner().isEquivalentTo(CliLedger.class) && "call".equals(call.getName()));
+    }
+
+    @Test
+    @DisplayName("a request of a client command is sent by the class of the transfers or by the one of the sign-in, which hold the "
+            + "time limits, the redirects and the words of a failure")
+    void aClientCommandSendsNoRequestOfItsOwn() {
+        classes().that().haveFullyQualifiedName(TRANSFERS).or().haveFullyQualifiedName(SIGN_IN)
+                .should().callMethodWhere(SENDS_A_REQUEST).check(MAIN);
+        noClasses().that().resideInAPackage("org.veridger.client..")
+                .and().doNotHaveFullyQualifiedName(TRANSFERS).and().doNotHaveFullyQualifiedName(SIGN_IN)
+                .should().callMethodWhere(SENDS_A_REQUEST)
+                .orShould().callMethod(URL.class, "openStream")
+                .orShould().dependOnClassesThat().areAssignableTo(URLConnection.class).check(MAIN);
+    }
+
+    @Test
+    @DisplayName("a command makes a path of a word of its command line only through the checks of the call, and a client command "
+            + "opens the file of such a path only through the reader that follows no link")
+    void aPathOfTheCommandLineIsChecked() {
+        noClasses().that(READS_THE_COMMAND_LINE)
+                // the folder of the call itself, the folder that the installation starts in, and a file that was checked before
+                .and().doNotHaveFullyQualifiedName("org.veridger.client.ClientCommands")
+                .and().doNotHaveFullyQualifiedName("org.veridger.servertool.install.InstallCommand")
+                .and().doNotHaveFullyQualifiedName("org.veridger.client.tests.TestsUploadCommand")
+                .should().callMethod(Path.class, "of", String.class, String[].class)
+                .orShould().callMethod(java.nio.file.Paths.class, "get", String.class, String[].class)
+                .orShould().callConstructor(File.class, String.class).check(MAIN);
+        noClasses().that().resideInAnyPackage("org.veridger.client.attachment..", "org.veridger.client.tests..")
+                // the private files of a scan that it wrote itself, and the first line of a ticket, which may come from a pipe
+                .and().doNotHaveFullyQualifiedName("org.veridger.client.tests.LanguageDiscovery")
+                .and().doNotHaveFullyQualifiedName("org.veridger.client.attachment.TicketSource")
+                .should().callMethodWhere(OPENS_A_FILE).check(MAIN);
     }
 }
