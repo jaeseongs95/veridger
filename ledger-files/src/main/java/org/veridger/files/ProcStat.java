@@ -34,10 +34,11 @@ public final class ProcStat {
 
     /**
      * Checks whether {@code procRoot} reports {@code pid} as zombie or dead, treating a vanished {@code stat} file as dead
-     * when {@code missingMeansDead} is true.
+     * when {@code missingMeansDead} is true. A root that is not absolute is no procfs: where the file system has drives,
+     * {@code /proc} is a folder of the current one and says nothing about processes.
      */
     public static boolean isZombieOrDead(Path procRoot, long pid, boolean missingMeansDead) {
-        if (pid <= 0 || !Files.isRegularFile(procRoot.resolve("self").resolve("stat"))) {
+        if (pid <= 0 || !procRoot.isAbsolute() || !Files.isRegularFile(procRoot.resolve("self").resolve("stat"))) {
             return false;
         }
         try {

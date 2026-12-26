@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The folder of a program of the host that only the accounts it names can reach, for the files with a secret in them. The kind of
@@ -28,7 +29,7 @@ import lombok.NoArgsConstructor;
  * folder is created {@code rwx------} and refused when group or other can still reach it ({@link FileProtection.Posix}); where there
  * are ACLs the folder is created with the caller's ACL and settled so only the named accounts can reach it ({@link AclAccess}); a
  * file system with neither is refused, as a private file cannot be made on it. Symbolic links, reparse points, and non-directories
- * are always refused.
+ * are always refused, and so is a folder that is there and belongs to another account: its owner can open it again at any time.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PrivateFolder {
@@ -41,20 +42,27 @@ public final class PrivateFolder {
     }
 
     /**
-     * Creates {@code directory} when it is not there and makes it private. Refuses symbolic links, reparse points, and existing
-     * non-directories. A folder that this call created and that could not be made private is deleted again, so that no later run
-     * finds it and takes it for a prepared one; a folder that was there stays.
+     * Creates {@code directory} when it is not there and makes it private. Refuses symbolic links, reparse points, existing
+     * non-directories, and an existing folder that belongs neither to the account of this process nor, where there are ACLs, to
+     * the system or the administrators; nothing of a refused folder is changed. A folder that this call created and that
+     * could not be made private is deleted again, so that no later run finds it and takes it for a prepared one; a folder that was there
+     * stays.
      *
      * @return what still shows the folder to another account, or empty when the folder is private
-     * @throws IOException when the file system has neither POSIX permissions nor ACLs, the path is a link/non-directory, or a
-     *         change fails
+     * @throws IOException when the file system has neither POSIX permissions nor ACLs, the path is a link, a non-directory or a
+     *         folder of another account, or a change fails
      */
     public static Optional<FileProtection.Exposure> ensure(Path directory, AclEntries acl) throws IOException {
-        return ensure(directory, FileKind.of(directory), acl);
+        return ensure(directory, FileKind.of(directory), acl, ProcessAccount.name().orElse(null), null);
     }
 
-    /** As {@link #ensure(Path, AclEntries)} for a file system of the given kind (a test makes each kind of the one it runs on). */
-    static Optional<FileProtection.Exposure> ensure(Path directory, FileKind kind, AclEntries acl) throws IOException {
+    /**
+     * As {@link #ensure(Path, AclEntries)} for a file system of the given kind (a test makes each kind of the one it runs on) and
+     * the process of {@code account} ({@code null}: not known) on a host with these well-known accounts ({@code null}: the ones of
+     * this host, which are asked for only when the folder does not belong to the account).
+     */
+    static Optional<FileProtection.Exposure> ensure(Path directory, FileKind kind, AclEntries acl, @Nullable String account,
+            @Nullable WellKnownAccounts accounts) throws IOException {
         if (kind == FileKind.OTHER) {
             throw new IOException("the file system has neither POSIX permissions nor ACLs");
         }
@@ -63,6 +71,7 @@ public final class PrivateFolder {
             if (!existing.orElseThrow().isDirectory()) {
                 throw new FileSystemException(directory.toString(), null, "not a directory");
             }
+            OwnedPath.requireOwner(directory, account, accounts);
             return settle(directory, kind, acl);
         }
         List<AclEntry> desired = kind == FileKind.ACL ? acl.on(directory.getFileSystem()) : List.of();
@@ -74,14 +83,14 @@ public final class PrivateFolder {
             open = settle(directory, kind, _ -> desired);
         } catch (IOException failure) {
             try {
-                Files.deleteIfExists(directory);
+                PinnedDirectory.discard(directory);
             } catch (IOException cleanup) {
                 failure.addSuppressed(cleanup);
             }
             throw failure;
         }
         if (open.isPresent()) {
-            Files.deleteIfExists(directory);
+            PinnedDirectory.discard(directory);
         }
         return open;
     }

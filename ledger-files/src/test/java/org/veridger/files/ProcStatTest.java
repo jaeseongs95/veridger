@@ -17,10 +17,16 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The procfs stat reader that tells a zombie or dead child from a living one where ProcessHandle#isAlive still says true. */
 @VeridgerKind("UNIT")
 class ProcStatTest {
+
+    private static boolean hasProcfs() {
+        Path stat = Path.of("/proc", "self", "stat");
+        return stat.isAbsolute() && Files.isRegularFile(stat);
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"42 (java) Z 1 2 3", "42 (java) X 1 2 3", "42 (java) x 1 2 3", "42 (worker (sub) #1) Z 1 2",
@@ -64,11 +70,22 @@ class ProcStatTest {
         assertThat(ProcStat.isZombieOrDead(procRoot, -5, true)).isFalse();
     }
 
+    @Test
+    @DisplayName("a root that is not absolute, as /proc on a file system with drives, is no procfs, whatever files are below it")
+    void aRootThatIsNotAbsoluteIsNoProcfs() {
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.DOS_ONLY)) {
+            Path procRoot = files.path("proc");
+            files.add(procRoot.resolve("self").resolve("stat"), false);
+
+            assertThat(ProcStat.isZombieOrDead(procRoot, 999, true)).isFalse();
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5939")
     @Test
     @DisplayName("on the host a process that is not there is dead when missingMeansDead and the host has procfs, and this process is not")
     void readsTheProcfsOfTheHost() {
-        boolean procfs = Files.isRegularFile(Path.of("/proc", "self", "stat"));
+        boolean procfs = hasProcfs();
 
         assertThat(ProcStat.isZombieOrDead(Long.MAX_VALUE, true)).isEqualTo(procfs);
         assertThat(ProcStat.isZombieOrDead(Long.MAX_VALUE, false)).isFalse();
@@ -81,7 +98,7 @@ class ProcStatTest {
     @DisplayName("the account of a process is the owner of its entry in the procfs, by the name that the file system gives the owner of a "
             + "file; no entry tells none")
     void theAccountOfAProcessIsTheOwnerOfItsEntry(@TempDir Path folder) throws IOException {
-        Assumptions.assumeTrue(Files.isRegularFile(Path.of("/proc", "self", "stat")), "needs a procfs");
+        Assumptions.assumeTrue(hasProcfs(), "needs a procfs");
 
         assertThat(ProcStat.ownerOf(ProcessHandle.current().pid())).contains(Files.getOwner(folder).getName());
         assertThat(ProcStat.ownerOf(Long.MAX_VALUE)).isEmpty();

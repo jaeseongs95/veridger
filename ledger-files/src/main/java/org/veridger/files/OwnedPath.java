@@ -60,6 +60,20 @@ public final class OwnedPath {
         }
     }
 
+    /**
+     * Refuses {@code path}, which is no link, when it belongs to another account than {@code account} ({@link FileSystemException}):
+     * the part of {@link #require(Path)} for a path whose modes or ACL the caller judges or replaces itself. An owner can always
+     * take back what is replaced.
+     */
+    static void requireOwner(Path path, @Nullable String account, @Nullable WellKnownAccounts accounts) throws IOException {
+        PosixFileAttributeView posix = posixView(path);
+        AclFileAttributeView acl = posix == null ? aclView(path) : null;
+        if (posix != null && !Objects.equals(account, posix.readAttributes().owner().getName())
+                || acl != null && !new Changers(account, accounts).include(acl.getOwner())) {
+            throw new FileSystemException(path.toString(), null, FOREIGN);
+        }
+    }
+
     private static @Nullable String refusal(Path path, @Nullable String account, @Nullable WellKnownAccounts accounts)
             throws IOException {
         PosixFileAttributeView posix = posixView(path);
