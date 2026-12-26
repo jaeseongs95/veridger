@@ -39,7 +39,11 @@ public final class ClassTemplateTests implements PostDiscoveryFilter {
      * The tests of each class template of the last discovery that has it. A node is equal to the one of the same unique id in an
      * earlier discovery and takes its place. Nothing here keeps a node: the plan of its discovery does, as long as it can run.
      */
-    private static final Map<TestDescriptor, List<WeakReference<TestDescriptor>>> SEEN = new WeakHashMap<>();
+    private static final Map<TestDescriptor, Seen> SEEN = new WeakHashMap<>();
+
+    /** The tests of this very node, and not of an equal one of another discovery. */
+    private record Seen(WeakReference<TestDescriptor> template, List<WeakReference<TestDescriptor>> tests) {
+    }
 
     /**
      * One test of a class template.
@@ -57,16 +61,18 @@ public final class ClassTemplateTests implements PostDiscoveryFilter {
 
     @Override
     public FilterResult apply(TestDescriptor descriptor) {
-        // the nodes come from the root on, so a template comes before its tests
+        // the template itself may never come here: a filter before this one that leaves it out ends the question, and its tests stay
         TestDescriptor template = outermostTemplate(descriptor);
-        if (template != null) {
+        if (template != null && template != descriptor && descriptor.getSource().orElse(null) instanceof MethodSource) {
             synchronized (SEEN) {
-                if (template == descriptor) {
+                Seen seen = SEEN.get(template);
+                if (seen == null || seen.template().get() != template) {
+                    seen = new Seen(new WeakReference<>(template), new ArrayList<>());
+                    // a map keeps the key that it has when an equal one is put
                     SEEN.remove(template);
-                    SEEN.put(template, new ArrayList<>());
-                } else if (descriptor.getSource().orElse(null) instanceof MethodSource) {
-                    SEEN.computeIfAbsent(template, _ -> new ArrayList<>()).add(new WeakReference<>(descriptor));
+                    SEEN.put(template, seen);
                 }
+                seen.tests().add(new WeakReference<>(descriptor));
             }
         }
         return FilterResult.included(null);
@@ -81,7 +87,7 @@ public final class ClassTemplateTests implements PostDiscoveryFilter {
             SEEN.forEach((template, seen) -> {
                 if (templates.contains(template.getUniqueId())) {
                     // a node that a filter took out has no way to the template any more
-                    seen.stream().map(Reference::get).filter(Objects::nonNull).filter(test -> outermostTemplate(test) == template)
+                    seen.tests().stream().map(Reference::get).filter(Objects::nonNull).filter(test -> outermostTemplate(test) == template)
                             .forEach(test -> tests.add(new TemplateTest(test.getUniqueId(), (MethodSource) test.getSource().orElseThrow(),
                                     ancestors(test).flatMap(around -> around.getSource().stream()).toList())));
                 }

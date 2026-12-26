@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.abort;
 
 import java.io.IOException;
+import java.lang.ref.Reference;
 import java.io.Serial;
 import java.io.UncheckedIOException;
 import java.lang.annotation.ElementType;
@@ -59,6 +60,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.launcher.Launcher;
+import org.junit.platform.launcher.LauncherDiscoveryRequest;
 import org.junit.platform.launcher.TagFilter;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
@@ -622,6 +624,22 @@ class VeridgerTestExecutionListenerTest {
                 RowlessTestCase.class.getName() + "$Inside.rowsNeverCome(int)",
                 UnreachedRowsTestCase.class.getName() + "$Rows.neverRuns()", SkippedRowsTestCase.class.getName() + ".isSkipped()",
                 RowsTestCase.class.getName() + ".ofEveryRow()");
+    }
+
+    @Test
+    @DisplayName("A chosen test of a parameterized class that is not chosen itself has a result also when an earlier discovery of the same class is still in use")
+    void aChosenTestOfAClassThatWasFoundBefore() throws IOException {
+        Path results = tmp.resolve("results.ndjson");
+        LauncherDiscoveryRequest onlySlow = ListenerRuns.request(ListenerRuns.settings(tmp, results), TagFilter.includeTags("slow"),
+                RowlessTestCase.class);
+        TestPlan earlier = LauncherFactory.create().discover(onlySlow);
+
+        LauncherFactory.create().execute(onlySlow);
+
+        Map<String, TestCaseResult> byCase = ManifestFiles.results(results);
+        assertThat(byCase).containsOnlyKeys("SHOP-TC-UNIT-0152");
+        assertThat(byCase.get("SHOP-TC-UNIT-0152").outcome()).isEqualTo(TestOutcome.ERROR);
+        Reference.reachabilityFence(earlier);
     }
 
     @Tag("veridger-fixture")
