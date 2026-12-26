@@ -255,7 +255,7 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ## JavaScript and TypeScript
 
-The files are in `adapters/js/` and have no dependencies. Copy the whole folder, because they load each other. Its `package.json` states that they are CommonJS, so they also load in a project whose own `package.json` has `"type": "module"`.
+The files are in `adapters/js/` and have no dependencies. Copy them together, because they load each other, but leave out `test_adapters.js`, `test_jsx_samples.txt`, and `sdk-calls.js`: they test the adapters themselves, and a discovery from the root of your project would list those tests as yours. The `package.json` in the folder states that they are CommonJS, so they also load in a project whose own `package.json` has `"type": "module"`.
 
 ```js
 const { veridgerCase, veridgerKind } = require('./adapters/js/veridger-sdk.js');
@@ -276,13 +276,15 @@ The reporters, the discovery, and `tests-scan` read these calls in the source of
 - `veridgerKind` is a statement of its own at the top level of the file, before the first test, and stands there once.
 - `veridgerCase` takes two arguments: a number or an array of numbers, written as text, and the callback. It must be the whole callback argument of a test; parentheses around it are fine.
 - Import both by these names. A renamed import is refused; the name of the module may stand before them, as in `sdk.veridgerCase`.
+- Take the module with an `import` or a declaration such as `const sdk = require('./adapters/js/veridger-sdk.js')`, and use it by the names of its functions. A computed key (`sdk[name]`) and any other use of the module as a whole, such as giving it to a function or to another variable, are refused outside the body of a test, because a number could get lost there. So is a number in a call among the arguments of a test that is not `veridgerCase`.
 - A test with a number needs a title written as text. Two tests with the same title in the same `describe` cannot have a number, because a run could not tell them apart.
 - The title of a numbered `.each` test needs some text besides its placeholders, such as `adds %d items`. When a title of the run fits several tests, the run is refused.
 - A test and its subtests (`t.test`) cannot both have numbers. The subtests of a numbered test are parts of its result.
 - A test is named by the path of its file, the titles of the `describe` blocks around it, and its own title: `src/cart.test.js > Cart > adds an item`.
-- `skip`, `todo`, `xit`, `xtest`, and `xdescribe` turn a test off. In the options of `node:test`, any value written for `skip` or `todo` other than `false`, `undefined`, and an empty text does so too.
+- `skip`, `todo`, `xit`, `xtest`, and `xdescribe` turn a test off. In the options of `node:test`, any value written for `skip` or `todo` other than `false`, `undefined`, and an empty text does so too. When an option is written twice, the last one counts.
 - Any other use of the two names outside the body of a test is refused with its file and line. Write the options as names with values: a spread (`...`), a method, `skip` or `todo` without a value, and a computed key that is not one plain text such as `['skip']` are refused. After the options or the call only a plain type assertion such as `as Fn` may stand.
-- When a run was interrupted, or failed by itself although no test failed, the reporters record `ERROR` for its tests that did not fail; a pass that a failing attempt follows is a failure.
+- When a run was interrupted, ended early because of `bail`, or failed by itself although no test failed, the reporters record `ERROR` for its tests that did not fail; a pass that a failing attempt follows is a failure.
+- A test that the run left without a result is an `ERROR` and not a `SKIP`. When the process of one `node:test` file ends before its tests do, the tests of that file are `ERROR`, and the other files keep their results. A run whose own process is killed writes no files.
 
 ### Settings
 
@@ -319,7 +321,7 @@ module.exports = {
 
 ### Vitest
 
-Name the reporter by its path in `vitest.config.js` or `vitest.config.ts`. Do not import it: Vitest 3 bundles what the configuration imports, and the bundled reporter does not load.
+Name the reporter by its path in `vitest.config.js` or `vitest.config.ts`. Do not import it: Vitest 2 and 3 bundle what the configuration imports, and the bundled reporter does not load.
 
 ```js
 export default {

@@ -10,6 +10,11 @@ const OUTSIDE_PART = '(outside the test)';
 /** What a runner says of a run as a whole that did not pass (see RunRecorder.endRun). */
 const RunFailure = Object.freeze({ STOPPED: 'stopped', OWN: 'own', OF_TESTS: 'ofTests' });
 
+/** What the reporters say of a run that something stopped. */
+const INTERRUPTED = 'the run was interrupted';
+/** What the reporters say of a test that the run left before it had a result: it is an ERROR, and no test that was skipped. */
+const NOT_FINISHED = 'the test did not finish';
+
 function hasNumber(entry) {
   return entry.caseIds.length > 0;
 }
@@ -70,6 +75,12 @@ class RunRecorder {
     this._runCount = 0;
     /** the message of the first failure outside the tests that no test could take, or null */
     this._lostFailure = null;
+    try {
+      // also for a run without a test file, whose manifest would be written as if all were well
+      manifest.validateProjectRoot(projectRoot);
+    } catch (refused) {
+      this.addProblem(refused.message);
+    }
   }
 
   /** Adds something that keeps the files from being written; the run goes on. */
@@ -281,4 +292,4 @@ function writeRun(recorder, settings) {
   }
 }
 
-module.exports = { RunFailure, RunRecorder, reporterSettings, durationOf, writeRun };
+module.exports = { INTERRUPTED, NOT_FINISHED, RunFailure, RunRecorder, reporterSettings, durationOf, writeRun };

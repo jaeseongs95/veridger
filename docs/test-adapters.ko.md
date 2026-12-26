@@ -255,7 +255,7 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ## JavaScript와 TypeScript
 
-파일은 `adapters/js/`에 있고 의존성이 없습니다. 서로를 불러오므로 폴더를 통째로 복사합니다. 폴더 안의 `package.json`이 이 파일들을 CommonJS로 정하므로, 프로젝트의 `package.json`에 `"type": "module"`이 있어도 불러올 수 있습니다.
+파일은 `adapters/js/`에 있고 의존성이 없습니다. 서로를 불러오므로 함께 복사하되 `test_adapters.js`, `test_jsx_samples.txt`, `sdk-calls.js`는 빼세요. 어댑터 자체를 시험하는 파일이라, 프로젝트 루트에서 목록을 수집하면 그 시험들이 프로젝트의 시험으로 들어갑니다. 폴더 안의 `package.json`이 이 파일들을 CommonJS로 정하므로, 프로젝트의 `package.json`에 `"type": "module"`이 있어도 불러올 수 있습니다.
 
 ```js
 const { veridgerCase, veridgerKind } = require('./adapters/js/veridger-sdk.js');
@@ -276,13 +276,15 @@ test('refuses a guest', veridgerCase(['SHOP-TC-UNIT-0002', 'SHOP-TC-UNIT-0007'],
 - `veridgerKind`는 파일의 최상위에, 첫 시험보다 앞에, 독립된 문장으로 한 번만 적습니다.
 - `veridgerCase`는 인자 두 개를 받습니다. 글자 그대로 적은 번호 하나나 번호의 배열, 그리고 콜백입니다. 시험의 콜백 인자 전체여야 하며, 괄호로 감싸는 것은 괜찮습니다.
 - 둘 다 이 이름 그대로 가져옵니다. 이름을 바꿔 가져오면 거부합니다. `sdk.veridgerCase`처럼 앞에 모듈 이름을 붙이는 것은 됩니다.
+- 모듈은 `import`나 `const sdk = require('./adapters/js/veridger-sdk.js')` 같은 선언으로 가져와 함수 이름으로 씁니다. 시험 본문 밖에서 계산된 키(`sdk[name]`)를 쓰거나, 함수나 다른 변수에 넘기는 것처럼 모듈을 통째로 쓰면 거부합니다. 번호를 놓칠 수 있기 때문입니다. 시험의 인자 안에서 `veridgerCase`가 아닌 호출에 적은 번호도 거부합니다.
 - 번호가 있는 시험의 제목은 글자 그대로 적어야 합니다. 같은 `describe` 안에서 제목이 같은 두 시험에는 번호를 붙일 수 없습니다. 실행할 때 구분할 수 없기 때문입니다.
 - 번호가 있는 `.each` 시험의 제목에는 `adds %d items`처럼 자리 표시 말고도 글자가 있어야 합니다. 실행 중에 나온 제목이 여러 시험에 들어맞으면 거부합니다.
 - 시험과 그 하위 시험(`t.test`) 양쪽에 번호를 붙일 수 없습니다. 번호가 있는 시험의 하위 시험은 그 결과의 부분입니다.
 - 시험의 이름은 파일 경로, 감싸는 `describe` 블록의 제목, 자기 제목입니다. 예: `src/cart.test.js > Cart > adds an item`.
-- `skip`, `todo`, `xit`, `xtest`, `xdescribe`는 시험을 끕니다. `node:test`의 옵션에서는 `skip`이나 `todo`에 적은 값이 `false`, `undefined`, 빈 글이 아니면 마찬가지로 끕니다.
+- `skip`, `todo`, `xit`, `xtest`, `xdescribe`는 시험을 끕니다. `node:test`의 옵션에서는 `skip`이나 `todo`에 적은 값이 `false`, `undefined`, 빈 글이 아니면 마찬가지로 끕니다. 같은 옵션을 두 번 적으면 마지막 것을 따릅니다.
 - 시험 본문 밖에서 두 이름을 다른 방식으로 쓰면 파일과 줄을 알리며 거부합니다. 옵션은 이름과 값으로 적습니다. 펼침(`...`), 메서드, 값 없는 `skip`·`todo`, `['skip']`처럼 문자열 하나가 아닌 계산된 키는 거부합니다. 옵션이나 호출 뒤에는 `as Fn` 같은 단순한 타입 단언만 올 수 있습니다.
-- 실행이 중단되었거나, 실패한 시험이 없는데도 실행 자체가 실패하면 리포터가 실패하지 않은 시험들을 `ERROR`로 기록합니다. 통과한 뒤의 시도가 실패하면 실패입니다.
+- 실행이 중단되었거나, `bail` 때문에 일찍 끝났거나, 실패한 시험이 없는데도 실행 자체가 실패하면 리포터가 실패하지 않은 시험들을 `ERROR`로 기록합니다. 통과한 뒤의 시도가 실패하면 실패입니다.
+- 실행이 결과 없이 남긴 시험은 `SKIP`이 아니라 `ERROR`입니다. `node:test`에서 한 파일의 프로세스가 시험보다 먼저 끝나면 그 파일의 시험들이 `ERROR`이고, 다른 파일의 결과는 그대로입니다. 실행 프로세스 자체가 강제로 끝나면 파일을 쓰지 않습니다.
 
 ### 설정
 
@@ -319,7 +321,7 @@ module.exports = {
 
 ### Vitest
 
-`vitest.config.js`나 `vitest.config.ts`에 리포터를 경로로 지정합니다. import하지 않습니다. Vitest 3은 설정이 import한 것을 함께 묶는데, 그렇게 묶인 리포터는 불러와지지 않습니다.
+`vitest.config.js`나 `vitest.config.ts`에 리포터를 경로로 지정합니다. import하지 않습니다. Vitest 2와 3은 설정이 import한 것을 함께 묶는데, 그렇게 묶인 리포터는 불러와지지 않습니다.
 
 ```js
 export default {
