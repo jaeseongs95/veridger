@@ -52,7 +52,7 @@
       <h1 th:text="#{rules.project.title(${project.displayName()})}">Work rules</h1>
       <div class="form-actions">
         <span class="badge" th:text="#{rules.summary.rev(${snapshot.rulesRev()})}">Rev 0</span>
-        <span class="badge" th:text="${@labels.ruleEnforce(snapshot.rulesEnforce().name())}">NONE</span>
+        <span class="badge" th:text="${@labels.ruleEnforce(snapshot.rulesEnforce().name())}">Enforcement: None</span>
         <span class="badge" th:text="#{rules.summary.activeCount(${snapshot.rules().size()})}">0 rules</span>
       </div>
     </div>

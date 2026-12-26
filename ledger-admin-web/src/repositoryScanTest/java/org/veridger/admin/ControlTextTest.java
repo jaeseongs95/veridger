@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,6 +31,10 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templateresolver.StringTemplateResolver;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.OAuthKeyState;
+import org.veridger.domain.rule.OAuthOperationalState;
+import org.veridger.domain.workrule.RulesEnforce;
 
 /**
  * What the templates tell about their controls, with the sentences of both message bundles: the accessible name of a control
@@ -51,6 +57,9 @@ class ControlTextTest {
             + ATTRIBUTES + ">.*?</span>", Pattern.DOTALL);
     private static final Pattern TEXT = Pattern.compile("th:text=\"([^\"]*)\"");
     private static final Pattern MESSAGE = Pattern.compile("#\\{([\\w.]+)");
+    /** A message that takes the stored word of a state as its argument. */
+    private static final Pattern STATE_IN_A_SENTENCE =
+            Pattern.compile("#\\{[\\w.]+\\(\\$\\{[^{}]*(?:[sS]tate|[eE]nforce)\\(\\)\\.name\\(\\)}");
     private static final Pattern LEAST_LENGTH = Pattern.compile("<(?:input|textarea)\\b(" + ATTRIBUTES
             + "\\bminlength=\"(\\d+)\"" + ATTRIBUTES + ")>");
 
@@ -118,6 +127,29 @@ class ControlTextTest {
         }
         assertThat(wrongToggles(toggle.formatted("", state))).as("the name changes with the state").containsExactly("bad: " + state);
         assertThat(wrongToggles(toggle.formatted(hidden, state))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"admin.properties", "admin_ko.properties"})
+    @DisplayName("no sentence of the pages names a state by the word it is stored as, and no page puts such a word into a sentence: "
+            + "the reader sees the state by the name that the page gives it everywhere else")
+    void noSentenceHoldsAStoredState(String bundle) throws IOException {
+        String states = Stream.of(CodeState.values(), OAuthKeyState.values(), OAuthOperationalState.values(), RulesEnforce.values())
+                .flatMap(Arrays::stream).map(Enum::name).distinct().collect(Collectors.joining("|"));
+        Pattern stored = Pattern.compile("(?<![A-Za-z_])(?:" + states + ")(?![A-Za-z_])");
+        List<String> held = new ArrayList<>();
+        messages(bundle).forEach((key, sentence) -> {
+            if (stored.matcher((String) sentence).find()) {
+                held.add(key + "=" + sentence);
+            }
+        });
+        for (Path template : templates()) {
+            STATE_IN_A_SENTENCE.matcher(Files.readString(template, StandardCharsets.UTF_8)).results()
+                    .forEach(found -> held.add(template.getFileName() + ": " + found.group()));
+        }
+        assertThat(held).isEmpty();
+        assertThat("#{key.on(${setting.opState().name()})}").containsPattern(STATE_IN_A_SENTENCE);
+        assertThat("#{key.on(${milestone.name()})}").doesNotContainPattern(STATE_IN_A_SENTENCE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7046")
