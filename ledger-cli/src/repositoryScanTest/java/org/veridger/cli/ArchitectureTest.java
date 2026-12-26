@@ -236,7 +236,7 @@ class ArchitectureTest {
                 .orShould().callMethod(java.nio.file.Paths.class, "get", String.class, String[].class)
                 .orShould().callConstructor(File.class, String.class).check(MAIN);
         noClasses().that().resideInAnyPackage("org.veridger.client.attachment..", "org.veridger.client.tests..")
-                // the private files of a scan that it wrote itself, and the first line of a ticket, which may come from a pipe
+                // the private files of a scan that it wrote itself, and the first line of a ticket, whose file may be named by a link
                 .and().doNotHaveFullyQualifiedName("org.veridger.client.tests.LanguageDiscovery")
                 .and().doNotHaveFullyQualifiedName("org.veridger.client.attachment.TicketSource")
                 .should().callMethodWhere(OPENS_A_FILE).check(MAIN);

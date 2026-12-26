@@ -143,4 +143,19 @@ class IdleInputTest {
             assertThatThrownBy(() -> input.read(new byte[4])).isInstanceOf(IOException.class);
         }
     }
+
+    @Test
+    @DisplayName("an error of the JVM in the read reaches the caller as it is, never as a failure of the stream")
+    void anErrorOfTheJvmIsNoFailureOfTheStream() throws Exception {
+        Error fatal = new InternalError("out of something");
+        InputStream broken = new InputStream() {
+            @Override
+            public int read() {
+                throw fatal;
+            }
+        };
+        try (IdleInput input = new IdleInput(broken, Duration.ofSeconds(5))) {
+            assertThatThrownBy(() -> input.read(new byte[4])).isSameAs(fatal);
+        }
+    }
 }
