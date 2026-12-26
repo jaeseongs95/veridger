@@ -162,7 +162,7 @@
               <span class="cell-label" th:text="#{milestones.column}">Milestones</span>
               <span th:if="${#lists.isEmpty(c.milestones())}" class="muted" th:text="#{common.noneValue}">—</span>
               <span th:unless="${#lists.isEmpty(c.milestones())}" class="version-tags">
-                <a th:each="m : ${c.milestones()}" class="version-tag"
+                <a th:each="m : ${c.milestones()}" class="version-tag link-target"
                    th:href="@{/tests(project=${choice.selected()}, milestoneId=${m.milestoneId()})}"
                    th:text="${m.milestoneName()}">1.0.0</a>
               </span>

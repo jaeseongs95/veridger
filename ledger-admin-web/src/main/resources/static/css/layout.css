@@ -2,6 +2,7 @@
 
 @layer layout {
   .skip-link {
+    align-content: center;
     position: fixed;
     left: var(--space-3);
     top: -64px;
@@ -279,6 +280,9 @@
   }
 
   .topbar-location a {
+    align-content: center;
+    min-width: 24px;
+    min-height: 24px;
     color: var(--text-muted);
     white-space: nowrap;
   }
@@ -389,8 +393,8 @@
   }
 
   html:has(.milestone-selection:not([hidden])) {
-    /* the measured height of the sticky bar of the chosen milestones (modal.js); a guess of two rows until it is measured */
-    --sticky-bar-room: calc(2 * var(--control-h-sm) + var(--space-10));
+    /* the measured height of the sticky bar of the chosen milestones (modal.js); a guess of three rows until it is measured */
+    --sticky-bar-room: calc(3 * var(--control-h-sm) + var(--space-10));
     scroll-padding-top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px) + var(--sticky-bar-room) + var(--space-3));
   }
 
@@ -797,6 +801,10 @@
   }
 
   @media (pointer: coarse) {
+    .skip-link {
+      min-height: var(--touch-min);
+    }
+
     .nav-list a {
       min-height: var(--touch-min);
       padding: var(--space-2) var(--space-3);
@@ -816,7 +824,7 @@
       color: HighlightText;
     }
 
-    .nav-list a[aria-current]:focus-visible {
+    :is(.nav-list a, .bottom-nav-item)[aria-current]:focus-visible {
       outline-color: HighlightText;
       outline-offset: -6px;
     }

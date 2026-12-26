@@ -145,7 +145,7 @@ class FourPagesUiScriptTest {
                     window.uip.done({
                       gridMounted: Boolean(grid),
                       colCount: grid ? grid.querySelectorAll(".tabulator-col").length : 0,
-                      overflow: document.documentElement.scrollWidth - window.innerWidth,
+                      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                       tableScroll,
                       compactMode,
                       recordTimeCounts: recordRows.map((row) => row.querySelectorAll(".cell-time time").length),
@@ -228,7 +228,7 @@ class FourPagesUiScriptTest {
                     if (linksModal && linksModal.open) { linksModal.querySelector("[data-modal-close]")?.click(); }
                     window.uip.done({
                       gridMounted: Boolean(grid),
-                      overflow: document.documentElement.scrollWidth - window.innerWidth,
+                      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                       headerCount: headers.length,
                       hasSeparateVerifyCells: statusButtons.length > 0 && statusButtons.length === verifyButtons.length,
                       maxToggleHeight,
@@ -285,7 +285,7 @@ class FourPagesUiScriptTest {
                 const sTriggerStyle = getComputedStyle(scopeTrigger);
                 const detailTitle = document.getElementById("session-detail-title");
                 window.uip.done({
-                  overflow: document.documentElement.scrollWidth - window.innerWidth,
+                  overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                   summaryBorderStyle: sStyle.borderTopStyle,
                   summaryHeight: Math.round(sRectClosed.height),
                   labelFontSame: pLabelStyle.fontSize === sLabelStyle.fontSize && pLabelStyle.color === sLabelStyle.color,
@@ -308,7 +308,7 @@ class FourPagesUiScriptTest {
         JsonNode selectedRes = run(selectedHtml, 1440, 900, """
                 const identity = document.querySelector(".session-detail-head .session-identity");
                 window.uip.done({
-                  overflow: document.documentElement.scrollWidth - window.innerWidth,
+                  overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                   identityDirection: getComputedStyle(identity).flexDirection
                 });
                 """);
@@ -318,7 +318,7 @@ class FourPagesUiScriptTest {
         JsonNode mobileList = run(html, 390, 844, """
                 const summary = document.querySelector(".grants-filter-fold > summary.button");
                 window.uip.done({
-                  overflow: document.documentElement.scrollWidth - window.innerWidth,
+                  overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                   summaryBorderStyle: getComputedStyle(summary).borderTopStyle
                 });
                 """);
@@ -328,7 +328,7 @@ class FourPagesUiScriptTest {
         JsonNode mobileSelected = run(selectedHtml, 390, 844, """
                 const back = document.querySelector(".detail-back");
                 window.uip.done({
-                  overflow: document.documentElement.scrollWidth - window.innerWidth,
+                  overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                   hasBackLink: Boolean(back && back.getBoundingClientRect().height > 0)
                 });
                 """);
@@ -356,7 +356,7 @@ class FourPagesUiScriptTest {
                 enableFold.open = true;
                 const stepsCount = enableFold.querySelectorAll("ol li").length;
                 window.uip.done({
-                  overflow: document.documentElement.scrollWidth - window.innerWidth,
+                  overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                   closedAtStart: !closedOpen,
                   headingBottom,
                   stepsCount,
@@ -380,7 +380,7 @@ class FourPagesUiScriptTest {
                 const enableFold = document.querySelector(".oauth-enable-fold");
                 const sections = [...document.querySelectorAll(".oauth-section-pill")];
                 window.uip.done({
-                  overflow: document.documentElement.scrollWidth - window.innerWidth,
+                  overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                   closedAtStart: !enableFold.open,
                   sectionPillCount: sections.length
                 });
@@ -520,7 +520,7 @@ class FourPagesUiScriptTest {
         String html = render(owner, "/criteria?project=" + project.project());
         JsonNode res = run(html, 1440, 900, """
                 const grid = document.querySelector(".criteria-table.veridger-grid.tabulator");
-                const link = grid ? grid.querySelector(".tabulator-row a.criterion-milestone-link") : null;
+                const link = grid ? grid.querySelector(".tabulator-row a[href*='milestone=']") : null;
                 link.focus();
                 let clickedHref = null;
                 link.addEventListener("click", (event) => {

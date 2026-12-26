@@ -9,7 +9,8 @@ import { onSettledInput } from "./dom.js";
 export function connectTagPicker(picker, signal) {
   const search = picker.querySelector("[data-tag-search]");
   const count = picker.querySelector("[data-tag-count]");
-  if (!search || !count) { return; }
+  const searchBar = picker.querySelector("[data-tag-search-bar]");
+  if (!search || !count || !searchBar) { return; }
   const options = [...picker.querySelectorAll("[data-tag-option]")].map((label) => ({
     label,
     box: label.querySelector('input[type="checkbox"]'),
@@ -35,9 +36,9 @@ export function connectTagPicker(picker, signal) {
   }, { signal });
   picker.addEventListener("change", refresh, { signal });
   // the fields have their first values again only after the event
-  picker.closest("form").addEventListener("reset", () => { queueMicrotask(refresh); }, { signal });
+  picker.closest("form")?.addEventListener("reset", () => { queueMicrotask(refresh); }, { signal });
 
-  picker.querySelector("[data-tag-search-bar]").hidden = false;
+  searchBar.hidden = false;
   count.hidden = false;
   refresh();
 }

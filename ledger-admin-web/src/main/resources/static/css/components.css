@@ -104,6 +104,7 @@
     font-weight: var(--weight-semibold);
     line-height: 1.25;
     padding: var(--space-2) var(--space-4);
+    min-width: 24px;
     min-height: var(--control-h);
     border-radius: var(--radius-sm);
     border: 1px solid var(--accent);
@@ -573,6 +574,9 @@
     height: 1px;
     opacity: 0;
     margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    pointer-events: none;
   }
 
   .toggle-track {
@@ -845,6 +849,9 @@
   }
 
   .filter-check-row label {
+    align-content: center;
+    min-width: 24px;
+    min-height: 24px;
     font-size: var(--text-md);
     font-weight: var(--weight-semibold);
     color: var(--text-primary);
@@ -901,11 +908,11 @@
 
   .toolbar-meta {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     font-size: var(--text-sm);
     color: var(--text-muted);
-    white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
 
@@ -931,6 +938,7 @@
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
     line-height: 1.3;
+    font-variant-numeric: tabular-nums;
     text-decoration: none;
     cursor: pointer;
     transition: background-color var(--dur-fast) var(--ease-standard),
@@ -1124,7 +1132,6 @@
   .tab-row {
     --scroll-ground: var(--bg-surface);
     overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
     background:
       linear-gradient(to right, var(--scroll-ground) 30%, transparent) left center / 24px 100% no-repeat local,
       linear-gradient(to left, var(--scroll-ground) 30%, transparent) right center / 24px 100% no-repeat local,
@@ -1197,13 +1204,9 @@
   }
 
   .results-table .badge {
-    max-width: 100%;
+    flex-shrink: 1;
+    width: auto;
     overflow-wrap: break-word;
-    white-space: normal;
-  }
-
-  .results-table :is(.cell-nowrap, .state-transition) .badge {
-    white-space: nowrap;
   }
 
   .muted-row .cell-title {
@@ -1307,7 +1310,12 @@
     font-size: var(--text-xs);
     font-weight: var(--weight-semibold);
     line-height: 1.4;
-    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    /* one line, but no wider than what it is in: enlarged text on a phone leaves less room than a long state needs */
+    flex-shrink: 0;
+    width: max-content;
+    max-width: 100%;
+    white-space: normal;
   }
 
   .badge::before {
@@ -1505,6 +1513,7 @@
     /* a long name wraps: enlarged text on a phone would leave no room for the value */
     grid-template-columns: fit-content(40%) minmax(0, 1fr);
     gap: var(--space-2) var(--space-4);
+    align-items: baseline;
     margin: 0;
     font-size: var(--text-md);
   }
@@ -1598,8 +1607,11 @@
   .link-list li > *,
   .facts a,
   .deliverable-facts a {
-    min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .link-list li > :not(a) {
+    min-width: 0;
   }
 
   .cases-list {
@@ -1679,6 +1691,7 @@
     justify-content: center;
     font-size: var(--text-xs);
     font-weight: var(--weight-bold);
+    font-variant-numeric: tabular-nums;
     background: var(--bg-surface-subtle);
     flex-shrink: 0;
   }
@@ -1700,6 +1713,11 @@
     padding: var(--space-3) var(--space-4);
     min-width: 0;
     max-width: 100%;
+  }
+
+  /* what an open disclosure holds stands apart from its summary and from each other */
+  .disclosure > :not(summary) {
+    margin-top: var(--space-3);
   }
 
   .form-actions > .disclosure[open] {
@@ -1738,16 +1756,32 @@
     transform: translateY(20%) rotate(225deg);
   }
 
-  /* A link that is only an id is a target of at least 24px in both directions, however short the id is */
-  a.code {
+  /* A link that stands alone (an id, or what a cell, a fact, a list entry, an alert or the way back holds) and the label around
+     a box without a text are a target of at least 24px in both directions, however short the text is; a link in a sentence has
+     the height of its line */
+  :where(td, dd, main li, .alert, .breadcrumb, [data-vg-cell]) > a,
+  a.code,
+  .link-target,
+  .check-target {
     display: inline-block;
     align-content: center;
     min-width: 24px;
     min-height: 24px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  :where(details > summary) {
+    min-height: 24px;
+  }
+
+  .check-target {
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
   }
 
   .disclosure-body {
-    margin-top: var(--space-3);
     padding-top: var(--space-3);
     border-top: 1px solid var(--border-subtle);
   }
@@ -2081,7 +2115,7 @@
   .modal-footer {
     position: sticky;
     bottom: 0;
-    z-index: 3;
+    z-index: var(--z-base);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -2187,7 +2221,8 @@
     }
 
     /* a button that is disabled or busy does not answer the pointer: it keeps its look under it */
-    :where(button:not(.bottom-nav-item, :disabled, [aria-busy="true"]):hover, a.button:hover, summary.button:hover) {
+    :where(button:not(.bottom-nav-item, :disabled, [aria-busy="true"]):hover, a.button:not([aria-disabled="true"]):hover,
+      summary.button:hover) {
       background: var(--accent-hover);
       border-color: var(--accent-hover);
       color: var(--accent-text);
@@ -2196,7 +2231,7 @@
 
     /* the link of the current page keeps its look under the pointer */
     button.secondary:not(:disabled, [aria-busy="true"]):hover,
-    a.button.secondary:not([aria-current="page"]):hover,
+    a.button.secondary:not([aria-current="page"], [aria-disabled="true"]):hover,
     summary.button.secondary:hover {
       background: var(--bg-surface-subtle);
       border-color: var(--border-strong);
@@ -2210,12 +2245,14 @@
       color: var(--warning-text);
     }
 
-    button.ghost:not(:disabled, [aria-busy="true"]):hover, a.button.ghost:hover, summary.button.ghost:hover {
+    button.ghost:not(:disabled, [aria-busy="true"]):hover, a.button.ghost:not([aria-disabled="true"]):hover,
+    summary.button.ghost:hover {
       background: var(--bg-surface-subtle);
       color: var(--text-primary);
     }
 
-    button.danger:not(:disabled, [aria-busy="true"]):hover, a.button.danger:hover, summary.button.danger:hover {
+    button.danger:not(:disabled, [aria-busy="true"]):hover, a.button.danger:not([aria-disabled="true"]):hover,
+    summary.button.danger:hover {
       background: var(--danger-solid-hover);
       border-color: var(--danger-solid-hover);
       color: var(--danger-solid-text);
@@ -2285,6 +2322,7 @@
     .scope-filter-option,
     .disclosure summary,
     details > summary,
+    .veridger-grid .tabulator-col.tabulator-sortable,
     .checkbox-label,
     label.check,
     .toggle-switch {
@@ -2299,12 +2337,16 @@
     button,
     a.button,
     a.code,
+    .link-target,
+    :where(td, dd, main li, .alert, .breadcrumb, [data-vg-cell]) > a,
+    .check-target,
+    .filter-check-row label,
     summary.button,
     .pager a[rel="prev"],
     .pager a[rel="next"],
+    .tab-btn,
     [data-filter-chip-remove],
-    .scope-chip-help summary,
-    .verification-targets-more {
+    .scope-chip-help summary {
       min-width: var(--touch-min);
       min-height: var(--touch-min);
     }
@@ -2447,7 +2489,7 @@
     .modal-footer {
       position: sticky;
       bottom: 0;
-      z-index: 3;
+      z-index: var(--z-base);
       padding: var(--space-3) var(--space-5);
       margin: var(--space-2) calc(-1 * var(--space-5)) 0;
       background: var(--bg-surface);
@@ -2540,7 +2582,7 @@
 
   /* Tabulator sets the height of the headers before the widths of their columns: a title that then takes another line would
      be cut off, so the highest title sets the height and the others are stretched to it */
-  .veridger-grid :is(.tabulator-headers, .tabulator-col) {
+  .veridger-grid :is(.tabulator-headers, .tabulator-col, .tabulator-col-resize-handle) {
     height: auto !important;
   }
 
@@ -2605,7 +2647,7 @@
     overflow: hidden;
     white-space: normal;
     word-break: keep-all;
-    overflow-wrap: normal;
+    overflow-wrap: break-word;
     line-height: 1.25;
     min-width: 0;
   }
@@ -2649,7 +2691,7 @@
     margin-inline-start: -6px;
     flex-shrink: 0;
     cursor: col-resize;
-    z-index: 2;
+    z-index: var(--z-base);
   }
 
   .veridger-grid .tabulator-tableholder {
@@ -2658,7 +2700,6 @@
     height: auto !important;
     max-height: none !important;
     min-height: 0 !important;
-    overflow: visible !important;
     background: var(--bg-surface);
   }
 
@@ -2666,6 +2707,8 @@
     position: relative;
     display: block;
     width: 100%;
+    /* Tabulator sets the sum of the widths at its last drawing, which a grid that got narrower since then would scroll to */
+    min-width: 0 !important;
     background: var(--bg-surface);
     color: var(--text-primary);
   }
@@ -2756,16 +2799,6 @@
     max-width: 100%;
   }
 
-  .veridger-grid .badge {
-    max-width: 100%;
-    box-sizing: border-box;
-  }
-
-  .veridger-grid .cell-target .badge {
-    white-space: normal;
-    word-break: keep-all;
-  }
-
   [data-vg-cell] .disclosure {
     max-width: 100%;
   }
@@ -2854,7 +2887,7 @@
     gap: var(--space-2);
     padding: var(--space-1) var(--space-2);
     border-bottom: 1px solid var(--border-subtle);
-    align-items: start;
+    align-items: baseline;
   }
 
   .veridger-grid [data-vg-collapse-item]:last-child {
@@ -3139,7 +3172,7 @@
       background: HighlightText;
     }
 
-    /* every link has the color of a link here, so the chosen one is filled */
+    /* every link has the color of a link here, so the chosen one is filled; the focus ring and the dot are drawn on that fill */
     .filter-pill[aria-pressed="true"],
     .count-pill[aria-current="true"],
     :is(.tab-btn, .view-switch .button, .version-kinds .button)[aria-current="page"] {
@@ -3147,6 +3180,21 @@
       border-color: Highlight;
       background: Highlight;
       color: HighlightText;
+    }
+
+    .filter-pill[aria-pressed="true"]:focus-visible,
+    .count-pill[aria-current="true"]:focus-visible,
+    :is(.tab-btn, .view-switch .button, .version-kinds .button)[aria-current="page"]:focus-visible {
+      outline-color: HighlightText;
+      outline-offset: -5px;
+    }
+
+    .count-pill[aria-current="true"]::before {
+      background: HighlightText;
+    }
+
+    .toggle-input:focus-visible + .toggle-track {
+      outline-color: CanvasText;
     }
 
     .veridger-grid .tabulator-row[data-vg-selected] {

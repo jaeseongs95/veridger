@@ -124,13 +124,13 @@ class GrantsOAuthScriptTest {
               };
               const wide = [...document.querySelectorAll("body *")].filter((element) => !element.closest("dialog")
                 && window.awm.shown(element) && !scrolled(element)
-                && element.getBoundingClientRect().right > window.innerWidth + 0.5).map(window.awm.describe)
+                && element.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).map(window.awm.describe)
                 .concat([...document.querySelectorAll("body, body *")].filter((element) => !element.closest("dialog")
                   && getComputedStyle(element).overflowX === "visible" && element.clientWidth > 0
                   && element.scrollWidth > element.clientWidth + 1)
                   .map((element) => "spills " + window.awm.describe(element) + " " + element.scrollWidth + ">"
                     + element.clientWidth));
-              return { width: window.innerWidth, overflow: document.documentElement.scrollWidth - window.innerWidth,
+              return { width: window.innerWidth, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                 wide: wide.slice(0, 8),
                 rowsOnFirstScreen: rows.filter((row) => window.awm.shown(row)
                   && row.getBoundingClientRect().bottom <= window.innerHeight).length,

@@ -148,7 +148,8 @@ function startDrawer() {
     if (isComposingKey(event)) { return; }
     if (sidebar.dataset.open !== "true") { return; }
     if (event.key === "Tab") {
-      const controls = sidebar.querySelectorAll("a[href], button:not([disabled])");
+      const controls = Array.from(sidebar.querySelectorAll("a[href], button:not([disabled])"))
+        .filter((control) => control.checkVisibility({ visibilityProperty: true }));
       if (controls.length === 0) { return; }
       const first = controls[0];
       const last = controls[controls.length - 1];
@@ -171,7 +172,7 @@ function startDrawer() {
 
 function isTextControl(el) {
   if (!(el instanceof Element)) { return false; }
-  if (el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.getAttribute("contenteditable") === "true") {
+  if (el.tagName === "TEXTAREA" || el.tagName === "SELECT" || (el instanceof HTMLElement && el.isContentEditable)) {
     return true;
   }
   if (el.tagName === "INPUT") {

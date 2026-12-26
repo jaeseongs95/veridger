@@ -11,11 +11,15 @@ import { menuButtonOf } from "./menu.js";
 const dialogTriggers = new WeakMap();
 // What a feature fills into its dialog from the trigger's data before the dialog opens, by dialog id.
 const openers = new Map();
-let imeComposing = false;
+// The element a Korean (or other) IME composition was started in, until it ends or loses the focus.
+let composingIn = null;
 
-/** Whether a Korean (or other) IME composition is open on the page. */
+/**
+ * Whether an IME composition is open on the page. An input that is removed during its composition sends no event of the end, so
+ * the composition counts only while its input still has the focus.
+ */
 export function isImeComposing() {
-  return imeComposing;
+  return composingIn !== null && composingIn === document.activeElement;
 }
 
 /**
@@ -57,11 +61,10 @@ function clearModalStatus(dialog) {
 
 /**
  * Marks {@code dialog} as holding stored values that cannot be read, or no longer: while it does, its status line says so
- * (one sentence for every dialog) and its submit button is disabled, since saving would replace what was stored.
+ * (one sentence for every dialog) and its submit buttons are disabled, since saving would replace what was stored.
  */
 export function setUnreadable(dialog, unreadable) {
-  const submitBtn = dialog.querySelector('button[type="submit"]');
-  if (submitBtn) { submitBtn.disabled = unreadable; }
+  dialog.querySelectorAll('button[type="submit"]').forEach((button) => { button.disabled = unreadable; });
   const status = dialog.querySelector("[data-modal-status]");
   if (!status) { return; }
   if (unreadable) {
@@ -158,26 +161,24 @@ function isModalLocked(dialog) {
 }
 
 /**
- * Sends {@code form} once: a second submit is dropped while it is sent, its submit button is disabled (showing its
+ * Sends {@code form} once: a second submit is dropped while it is sent, its submit buttons are disabled (showing their
  * data-busy-text), and the dialog that holds it is locked with its close buttons disabled, until the write fails or the
  * dialog closes. "veridger:write-failed" on the form says that nothing was written: the request failed, or the navigation
  * refused it because another write was still being sent. {@code onLock(locked)} shows more of the state (a status line).
  */
 export function sendOnce(form, signal, onLock = () => {}) {
   const dialog = form.closest("dialog");
-  let idleText = null;
+  const idleTexts = new Map();
   const setLocked = (locked) => {
-    const submitBtn = form.querySelector('button[type="submit"]');
-    if (submitBtn) {
-      submitBtn.disabled = locked;
+    form.querySelectorAll('button[type="submit"]').forEach((button) => {
+      button.disabled = locked;
       if (locked) {
-        idleText = submitBtn.textContent;
-        if (submitBtn.dataset.busyText) { submitBtn.textContent = submitBtn.dataset.busyText; }
-      } else if (idleText !== null) {
-        submitBtn.textContent = idleText;
-        idleText = null;
+        idleTexts.set(button, button.textContent);
+        if (button.dataset.busyText) { button.textContent = button.dataset.busyText; }
+      } else if (idleTexts.has(button)) {
+        button.textContent = idleTexts.get(button);
       }
-    }
+    });
     if (dialog) {
       if (locked) { dialog.dataset.modalLocked = "true"; }
       else { delete dialog.dataset.modalLocked; }
@@ -300,7 +301,7 @@ export function bindDialogBehavior(dialog) {
   });
   // Protect Korean IME composition, submitting dialogs, and unsaved form edits from closing dialog on Escape
   dialog.addEventListener("cancel", (event) => {
-    if (imeComposing || isModalLocked(dialog)) {
+    if (isImeComposing() || isModalLocked(dialog)) {
       event.preventDefault();
       return;
     }
@@ -421,14 +422,15 @@ export function openWith(dialogId, data, returnFocus) {
 
 /** Connects the IME guard, the triggers and the close buttons of the page's dialogs. */
 export function connectModals(signal) {
-  imeComposing = false;
+  composingIn = null;
   connectStickyBarRoom(signal);
   const listen = (name, handler) => document.addEventListener(name, handler, { signal });
-  listen("compositionstart", () => { imeComposing = true; });
-  listen("compositionend", () => { imeComposing = false; });
+  listen("compositionstart", (event) => { composingIn = event.target; });
+  listen("compositionend", () => { composingIn = null; });
+  listen("focusout", () => { composingIn = null; });
   // Prevent accidental form submission while composing Korean/CJK IME input
   listen("keydown", (event) => {
-    if (event.key === "Enter" && (imeComposing || isComposingKey(event))) {
+    if (event.key === "Enter" && (isImeComposing() || isComposingKey(event))) {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
         event.preventDefault();
       }
