@@ -15,6 +15,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.SchemaGuard;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.support.RecordingDataSource;
 import org.veridger.database.support.SchemaCopy;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -57,16 +58,18 @@ class StartCheckAccessTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0314")
     @Test
-    @DisplayName("FUP-30: on a schema of every file, the start check of the application account stops with SCHEMA_TABLE_NOT_GRANTED naming each table of the grant template whose read is refused to it, one table at a time, the tables 15.0.0 added included; with every grant it passes")
+    @DisplayName("FUP-30: on a schema of every file, the start check of the application account stops with SCHEMA_TABLE_NOT_GRANTED naming the table whose read is refused to it; the check reads every table of the grant template, and with every grant it passes")
     void everyTableOfTheTemplateIsChecked() {
         try (SchemaCopy schema = migratedAndGranted()) {
             schema.allowUsage(ACCOUNT);
-            DataSource app = schema.app();
+            RecordingDataSource app = new RecordingDataSource(schema.app());
             guard(app, schema.name()).afterPropertiesSet();
 
             List<String> tables = GrantTemplate.packaged().tables();
-            assertThat(tables).contains("adr", "adr_link", "verification", "verification_waiver");
-            for (String table : tables) {
+            assertThat(tables).allSatisfy(table -> assertThat(app.statements())
+                    .anyMatch(sql -> sql.contains("FROM " + table + " WHERE 1 = 0")));
+            // the history is read alone, every other table together with the rest
+            for (String table : List.of("schema_history", "project")) {
                 schema.revokeSelect(ACCOUNT, table);
                 try {
                     InfrastructureException refused = refusal(guard(app, schema.name())::afterPropertiesSet);
@@ -109,7 +112,7 @@ class StartCheckAccessTest {
         try (SchemaCopy schema = migratedAndGranted()) {
             schema.allowUsage(ACCOUNT);
             String missing = "ledger_absent";
-            DataSource app = new SchemaDataSource(schema.app(), missing);
+            DataSource app = SchemaDataSource.of(schema.app(), missing);
 
             InfrastructureException refused = refusal(TestSchemaServices.verifier(app, properties(missing))::verify);
             assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_HISTORY_MISSING);

@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.LinkKind;
 import org.veridger.mcp.tool.CommonCode;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.mcp.tool.WriteOutputs;
@@ -28,9 +29,7 @@ public class LedgerLinkTool implements ToolAdapter {
     @McpTool(name = "ledger_link", description = "tool.ledger_link", generateOutputSchema = true)
     public WriteOutputs.Linked link(
             @McpToolParam(description = "param.kind")
-            @CommonCode(group = CodeGroup.RELATION_KIND,
-                    fixed = {"issue_task", "issue_spec", "spec_task", "criterion_task", "criterion_issue",
-                        "criterion_spec", "issue_rule", "test_case_milestone", "test_case_spec"}) String kind,
+            @CommonCode(group = CodeGroup.RELATION_KIND, from = LinkKind.class, except = "RELATION") String kind,
             @McpToolParam(description = "param.link_a") String a,
             @McpToolParam(description = "param.link_b") String b,
             @McpToolParam(description = "param.reason") String reason,

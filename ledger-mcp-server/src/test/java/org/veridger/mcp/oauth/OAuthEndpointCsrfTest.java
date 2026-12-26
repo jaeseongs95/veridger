@@ -19,6 +19,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.mcp.security.NoStoredCsrfTokens;
 import org.veridger.mcp.security.TransportOriginAuthorization;
 import org.veridger.mcp.support.TestMcpProperties;
 
@@ -39,7 +40,7 @@ class OAuthEndpointCsrfTest {
         TransportOriginAuthorization origin = new TransportOriginAuthorization(TestMcpProperties.of(
                 "secret-bearer-token-0123456789", List.of("127.0.0.1"), List.of(ALLOWED), DataSize.ofMegabytes(1),
                 Duration.ofSeconds(5)));
-        CsrfFilter filter = new CsrfFilter(OAuthEndpointCsrf.repository());
+        CsrfFilter filter = new CsrfFilter(new NoStoredCsrfTokens());
         filter.setRequestHandler(OAuthEndpointCsrf.handler(origin::allows));
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();

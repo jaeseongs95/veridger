@@ -47,7 +47,7 @@ class WorkRulePurposeTest {
     @DisplayName("an agent reads the rules, confirms them and does the work")
     void theRulesAreReadAndConfirmed() {
         String project = projectWithRule("read", "ACK");
-        Session agent = agent(project);
+        Session agent = ledger.hooked(project, Ledger.WORK);
 
         JsonNode rules = rules(agent);
         assertThat(rules.path("rules").get(0).path("body").asString()).isEqualTo("Open the cart before you report");
@@ -67,7 +67,7 @@ class WorkRulePurposeTest {
         String finished = colleague.creates(Unit.TASK);
         colleague.finishes(Unit.TASK, finished);
         // the same number in another program is another session: the confirmation of the colleague is not its own
-        for (Session session : List.of(agent(project), ledger.session("codex", colleague.id(), project, Ledger.WORK_AND_REVIEW))) {
+        for (Session session : List.of(agent(project), ledger.hooked("codex", colleague.id(), project, Ledger.WORK_AND_REVIEW))) {
             String evidence = session.evidence("The total of the cart is 90");
             Map<String, Object> newTask = with(Unit.TASK.fields(), Map.of("project_id", project, "reason", Session.REASON));
 
@@ -243,13 +243,19 @@ class WorkRulePurposeTest {
     private void publish(String project, List<Input> action, Map<String, String> rule) {
         String page = "/projects/" + project + "/rules";
         List<Input> draft = Stream.of(action.stream(), Stream.of(new Input("phases", "BEFORE_COMPLETE"),
-                        new Input("kindCode", "PROCESS"), new Input("operationKey", UUID.randomUUID().toString())),
+                        new Input("kindCode", "PROCESS"), new Input("operationKey", UUID.randomUUID().toString()),
+                        shownDrafts(page)),
                 rule.entrySet().stream().map(field -> new Input(field.getKey(), field.getValue()))).flatMap(inputs -> inputs).toList();
         ledger.owner().send(page, page + "/drafts", draft);
-        Matcher revision = DRAFT_REVISION.matcher(ledger.owner().page(page + "?tab=publish"));
-        assertThat(revision.find()).as("the form that publishes the drafts").isTrue();
-        ledger.owner().send(page, page + "/publish", List.of(new Input("expectedDraftRev", revision.group(1)),
+        ledger.owner().send(page, page + "/publish", List.of(shownDrafts(page + "?tab=publish"),
                 new Input("reason", "The rule of the shop")));
+    }
+
+    /** The revision of the drafts that the forms of a page send. */
+    private Input shownDrafts(String page) {
+        Matcher revision = DRAFT_REVISION.matcher(ledger.owner().page(page));
+        assertThat(revision.find()).as("a form on the drafts in %s", page).isTrue();
+        return new Input("expectedDraftRev", revision.group(1));
     }
 
     private Session agent(String project) {

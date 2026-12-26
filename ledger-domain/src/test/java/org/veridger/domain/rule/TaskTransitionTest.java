@@ -85,18 +85,6 @@ class TaskTransitionTest {
         assertThat(history.latestReporter()).contains(second.sessionKey());
     }
 
-    @DisplayName("DOM-050: reports answer whether a session reported the task")
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2167")
-    void dom018_reportsAnswerWhetherASessionReportedTheTask() {
-        TaskReports history = new TaskReports(List.of(
-                new TaskTransition(TaskState.ACTIVE, TaskState.COMPLETED, ME),
-                new TaskTransition(TaskState.COMPLETED, TaskState.VERIFIED, OTHER)));
-        assertThat(history.reportedBy(ME.sessionKey())).isTrue();
-        assertThat(history.reportedBy(OTHER.sessionKey())).isFalse();
-        assertThat(new TaskReports(List.of()).reportedBy(ME.sessionKey())).isFalse();
-    }
-
     @DisplayName("DOM-017: task policy")
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2162")

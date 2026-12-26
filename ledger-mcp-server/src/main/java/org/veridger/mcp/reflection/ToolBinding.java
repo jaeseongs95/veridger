@@ -143,7 +143,9 @@ public final class ToolBinding {
             }
         }
         for (ChoiceSlot slot : choiceSlots) {
-            checkChoice(slot, values, issues);
+            if (!slot.readByTheTool()) {
+                checkChoice(slot, values, issues);
+            }
         }
         if (!issues.isEmpty()) {
             throw new ValidationException(ValidationCode.VALIDATION_FAILED, List.of(issues.getFirst().path()),

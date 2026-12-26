@@ -2,20 +2,23 @@
 
 package org.veridger.admin;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.veridger.admin.support.PasskeyCeremonies.post;
 
+import lombok.RequiredArgsConstructor;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.reauth.ReauthSession;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
@@ -30,10 +33,10 @@ import org.veridger.testing.SoftwarePasskey;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class StepUpReauthMethodsWebTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7884")
     @Test
@@ -91,6 +94,22 @@ class StepUpReauthMethodsWebTest {
                         "returnTo", "/oauth?tab=connections"), csrf)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10267")
+    @Test
+    @DisplayName("a refused form says that its attempt used up the re-authentication, so that the owner verifies again first; "
+            + "one that spent none does not say so")
+    void aRefusalSaysThatTheReauthenticationIsUsedUp() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        String csrf = owner.csrfOf("/oauth");
+        MultiValueMap<String, String> outdated = Form.of("shown", "read before");
+        String usedUp = "This attempt used up your re-authentication.";
+
+        assertThat(owner.perform(owner.form("/oauth/token-policy/reset", outdated, csrf).requestAttr(ReauthSession.SPENT_ATTR, true))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString()).containsOnlyOnce(usedUp);
+        assertThat(owner.perform(owner.form("/oauth/token-policy/reset", outdated, csrf))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString()).doesNotContain(usedUp);
     }
 
     private static String assertionJson(SoftwarePasskey.Assertion assertion) {

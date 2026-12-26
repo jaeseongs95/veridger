@@ -78,6 +78,18 @@ class ErrorCodeTest {
                 "ARTIFACT_CORRUPTED", "ARTIFACT_STORAGE_UNSAFE", "ARTIFACT_KEY_MISSING", "ARTIFACT_STORAGE_IO_ERROR",
                 "ARTIFACT_MCP_CHUNK_DISABLED", "OAUTH_SIGNING_KEY_UNUSABLE", "OAUTH_KEY_STORAGE_UNSAFE",
                 "OAUTH_KEY_STORAGE_IO_ERROR");
+        assertThat(InfrastructureCode.values()).extracting(InfrastructureCode::token).contains(
+                "SCHEMA_FILE_NAME_INVALID", "SCHEMA_VERSION_DUPLICATE", "SCHEMA_VERSION_GAP",
+                "SCHEMA_FILES_UNREADABLE", "SCHEMA_DATABASE_UNREACHABLE", "SCHEMA_HISTORY_MISSING",
+                "SCHEMA_HISTORY_NOT_CREATED", "SCHEMA_APPLIED_FILE_MISSING", "SCHEMA_DIGEST_MISMATCH",
+                "SCHEMA_RECORDED_FAILED", "SCHEMA_OUT_OF_ORDER", "SCHEMA_PENDING", "SCHEMA_MIGRATION_FAILED",
+                "SCHEMA_ENCODING_NOT_UTF8", "SCHEMA_GRANT_FAILED", "SCHEMA_TABLE_NOT_GRANTED", "SCHEMA_NOT_USABLE",
+                "SCHEMA_DATABASE_NOT_OWNED", "SCHEMA_UPGRADE_PATH", "SCHEMA_UPGRADE_UNFINISHED", "JVM_ZONE_NOT_UTC",
+                "SESSION_ZONE_NOT_UTC", "SESSION_CLOCK_UNREADABLE", "DATABASE_PRODUCT_UNREADABLE",
+                "DATABASE_PRODUCT_UNSUPPORTED", "DATABASE_PRODUCT_MISMATCH", "DATABASE_VERSION_TOO_OLD");
+        assertThat(AdminCode.values()).extracting(AdminCode::token).contains("PASSKEY_APPROVAL_REQUIRED",
+                "PASSKEY_APPROVAL_INVALID", "PASSKEY_NONE_REGISTERED", "PASSKEY_CODE_INVALID", "PASSKEY_HOST_MISMATCH",
+                "PASSKEY_HTTPS_REQUIRED", "PASSKEY_ASSERTION_INVALID", "PASSKEY_LAST_KEY", "PASSKEY_ALREADY_REGISTERED");
         for (ErrorCode code : codes) {
             LedgerException e = exceptionFor(code);
             assertThat(e.code()).isEqualTo(code);
@@ -127,35 +139,12 @@ class ErrorCodeTest {
         }
     }
 
-    @DisplayName("DOM-049: the 23 schema codes are infrastructure codes with an English and a Korean message that take the arguments in the same positions")
+    @DisplayName("DOM-049 / SQB-001: the messages of the schema and of the database product show the arguments that the throwing code gives")
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2096")
-    void dom026_theSchemaFailuresAreInfrastructureCodesWithAMessageEach() {
-        List<String> schema = List.of("SCHEMA_FILE_NAME_INVALID", "SCHEMA_VERSION_DUPLICATE", "SCHEMA_VERSION_GAP",
-                "SCHEMA_FILES_UNREADABLE", "SCHEMA_DATABASE_UNREACHABLE", "SCHEMA_HISTORY_MISSING",
-                "SCHEMA_HISTORY_NOT_CREATED", "SCHEMA_APPLIED_FILE_MISSING", "SCHEMA_DIGEST_MISMATCH",
-                "SCHEMA_RECORDED_FAILED", "SCHEMA_OUT_OF_ORDER", "SCHEMA_PENDING", "SCHEMA_MIGRATION_FAILED",
-                "SCHEMA_ENCODING_NOT_UTF8", "SCHEMA_GRANT_FAILED", "SCHEMA_TABLE_NOT_GRANTED", "SCHEMA_NOT_USABLE",
-                "SCHEMA_DATABASE_NOT_OWNED", "SCHEMA_UPGRADE_PATH", "SCHEMA_UPGRADE_UNFINISHED", "JVM_ZONE_NOT_UTC",
-                "SESSION_ZONE_NOT_UTC", "SESSION_CLOCK_UNREADABLE");
+    void dom026_theSchemaAndProductMessagesShowTheirArguments() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
         ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.of("ko"));
-        assertThat(schema).hasSize(23);
-        Object[] marked = {"<0>", "<1>", "<2>", "<3>"};
-        for (String token : schema) {
-            InfrastructureCode code = InfrastructureCode.valueOf(token);
-            assertThat(code.category()).isEqualTo(ErrorCategory.INFRASTRUCTURE);
-            assertThat(code.token()).isEqualTo(token);
-            assertThat(en.getString(code.messageKey())).as(token).isNotBlank();
-            assertThat(ko.getString(code.messageKey())).as(token + " in Korean").isNotBlank().containsPattern("[가-힣]");
-            // the same arguments stand in the English and in the Korean message: each argument keeps its meaning
-            String english = new MessageFormat(en.getString(code.messageKey())).format(marked);
-            String korean = new MessageFormat(ko.getString(code.messageKey())).format(marked);
-            for (String argument : List.of("<0>", "<1>", "<2>", "<3>")) {
-                assertThat(korean.contains(argument)).as("%s uses %s in Korean as in English", token, argument)
-                        .isEqualTo(english.contains(argument));
-            }
-        }
         assertThat(new MessageFormat(ko.getString("error.SCHEMA_DIGEST_MISMATCH"))
                 .format(new Object[] {"3", "V3__x.sql", "aaa", "bbb"})).contains("V3", "V3__x.sql", "aaa", "bbb");
         assertThat(new MessageFormat(ko.getString("error.SCHEMA_VERSION_GAP")).format(new Object[] {"2", "4"}))
@@ -166,23 +155,6 @@ class ErrorCodeTest {
                 .contains("V3", "V3__x.sql", "aaa", "bbb");
         assertThat(new MessageFormat(en.getString("error.SCHEMA_VERSION_GAP")).format(new Object[] {"2", "4"}))
                 .contains("2", "V4");
-    }
-
-    /** SQB-001: the failures about the database product and its version are INFRASTRUCTURE codes with a message in both bundles. */
-    @DisplayName("SQB-001: the database product failures are infrastructure codes with a message each")
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6537")
-    void sqb001_theDatabaseProductFailuresAreInfrastructureCodesWithAMessageEach() {
-        ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
-        ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.KOREAN);
-        for (String token : List.of("DATABASE_PRODUCT_UNREADABLE", "DATABASE_PRODUCT_UNSUPPORTED",
-                "DATABASE_PRODUCT_MISMATCH", "DATABASE_VERSION_TOO_OLD")) {
-            InfrastructureCode code = InfrastructureCode.valueOf(token);
-            assertThat(code.category()).isEqualTo(ErrorCategory.INFRASTRUCTURE);
-            assertThat(code.token()).isEqualTo(token);
-            assertThat(en.getString(code.messageKey())).as(token).isNotBlank();
-            assertThat(ko.getString(code.messageKey())).as(token).isNotBlank();
-        }
         // the arguments are filled in the order the throwing code gives them: configured product, then connected product
         assertThat(new MessageFormat(en.getString("error.DATABASE_PRODUCT_MISMATCH"))
                 .format(new Object[] {"MYSQL", "POSTGRESQL"})).contains("MYSQL", "POSTGRESQL");

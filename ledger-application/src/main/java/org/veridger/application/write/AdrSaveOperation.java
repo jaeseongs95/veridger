@@ -90,10 +90,12 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     private final HistoryWriter history;
     private final MilestoneRepository milestones;
     private final Validator validator;
+    private final ViolationTranslator translator;
     private final Clock clock;
 
     public AdrSaveOperation(WriteGate gate, ReceiptService receipts, Rows rows, AdrRepository adrs, IdAllocator ids,
-            HistoryWriter history, MilestoneRepository milestones, Validator validator, Clock clock) {
+            HistoryWriter history, MilestoneRepository milestones, Validator validator,
+            ViolationTranslator translator, Clock clock) {
         super(gate, receipts, ReceiptOperation.ADR_SAVE, AdrResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -102,6 +104,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         this.history = history;
         this.milestones = milestones;
         this.validator = validator;
+        this.translator = translator;
         this.clock = clock;
     }
 
@@ -187,7 +190,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         Input input = parse(c);
         Set<ConstraintViolation<Input>> violations = validator.validate(input);
         if (!violations.isEmpty()) {
-            throw new ViolationTranslator().translate(violations);
+            throw translator.translate(violations);
         }
         CanonicalPayload.Fields fields = CanonicalPayload.Fields.empty()
                 .text("title", input.title())
@@ -548,8 +551,10 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 : entry.linking(project, HistoryEntity.ADR, row.id().value(), milestone.id()));
     }
 
+    /** The text of a link may also be an id, which can be longer than a name: a text that is too long for one names no milestone. */
     private Optional<MilestoneRepository.Stored> findMilestoneByName(String project, String raw) {
-        return Optional.ofNullable(TextRule.MILESTONE_NAME.normalized(raw)).flatMap(name -> milestones.find(project, name));
+        return Optional.ofNullable(TextRule.MILESTONE_NAME.fitting("links.id", raw))
+                .flatMap(name -> milestones.find(project, name));
     }
 
     private void authorize(WriteContext ctx, ProjectId project, Input in) {

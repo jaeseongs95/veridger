@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.SimpleFileServer;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -17,7 +18,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -335,15 +338,15 @@ class AdminPageScriptsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1537")
     @ParameterizedTest
     @ValueSource(strings = {"", "  "})
-    @DisplayName("a dangerous form whose confirmation title is blank asks under the dialog's own title, also after another form "
-            + "asked on a page before")
-    void aBlankConfirmationTitleStillAsks(String title) throws Exception {
+    @DisplayName("a dangerous form whose confirmation texts are blank asks under the dialog's own title and button, also after "
+            + "another form asked on a page before")
+    void aBlankConfirmationTextStillAsks(String text) throws Exception {
         String body = """
                 <main id="main">
                 <form id="revoke" method="post" action="revoke" data-confirm-title="Revoke?" data-confirm-submit="Revoke now">
                   <button type="submit" id="revoke-send">Revoke</button>
                 </form>
-                <form id="retire" method="post" action="retire" data-confirm-title="%s">
+                <form id="retire" method="post" action="retire" data-confirm-title="%s" data-confirm-submit="%s">
                   <button type="submit" id="retire-send">Retire</button>
                 </form>
                 </main>
@@ -353,7 +356,7 @@ class AdminPageScriptsTest {
                   <button type="button" id="cancel" data-modal-close data-confirm-cancel>Cancel</button>
                   <button type="button" id="accept" data-confirm-accept>Confirm</button>
                 </dialog>
-                """.formatted(title);
+                """.formatted(text, text);
         String scenario = """
                 const dialog = document.getElementById("modal-confirm-action");
                 document.getElementById("revoke-send").click();
@@ -640,7 +643,7 @@ class AdminPageScriptsTest {
     void theProjectChoiceOfTheCompactBarWaitsForItsButton() throws Exception {
         String body = """
                 <main id="main">
-                <form class="list-filters" id="filters" method="get" action="tests/runs">
+                <form class="list-filters" id="filters" method="get" action="tests">
                   <div class="filter-field"><label for="project">Project</label>
                     <select id="project" name="project"><option value="p1" selected>P1</option><option value="p2">P2</option></select></div>
                   <button type="submit">Search</button>
@@ -787,6 +790,89 @@ class AdminPageScriptsTest {
 
         assertThat(result.get("footer").asDouble()).as("the buttons wrap onto more than one row").isGreaterThan(80);
         assertThat(result.get("padding").asDouble()).isGreaterThanOrEqualTo(result.get("footer").asDouble());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1656")
+    @Test
+    @DisplayName("the bar of the chosen milestones, which stays at the top of the window, hides no part of a control that takes the "
+            + "focus, forwards or backwards, on a laptop, on a phone and at a zoom of 200%")
+    void theBarOfTheChosenMilestonesHidesNoFocus() throws Exception {
+        String body = """
+                <main id="main"><div class="milestone-page" data-milestone-list data-max-bulk="20" data-selected-pattern="{0} selected"
+                    data-limit-pattern="Only the first {0} milestones of this list were selected.">
+                <div class="card milestone-selection" data-milestone-selection hidden>
+                  <strong role="status" data-milestone-selected-count></strong>
+                  <button type="button" class="secondary btn-sm" data-milestone-bulk-action="CLOSED">Close</button>
+                  <button type="button" class="secondary btn-sm" data-milestone-bulk-action="ARCHIVED">Archive</button>
+                  <button type="button" class="secondary btn-sm" data-milestone-bulk-action="ACTIVE">Activate again</button>
+                  <button type="button" class="secondary btn-sm milestone-selection-clear" data-milestone-select="CLEAR">Clear
+                    selection</button>
+                  <p class="hint" role="status" data-milestone-limit></p>
+                </div>
+                <section class="card">
+                  <button type="button" id="all" data-milestone-select="ALL">All in this list</button>
+                  <table class="milestone-table milestone-table-choice"><tbody>%s</tbody></table>
+                </section></div></main>
+                """.formatted("""
+                <tr data-milestone='{"id":"M1","name":"1.0.0","status":"ACTIVE","state":"READY_TO_CLOSE"}'>
+                  <td class="cell-choice"><input type="checkbox" class="milestone-select-box" aria-label="Select 1.0.0"></td>
+                  <td class="cell-main"><a class="milestone-name" href="#">1.0.0</a></td>
+                  <td class="cell-menu"><button type="button" class="ghost btn-sm" aria-label="Actions">⋯</button></td></tr>
+                """.repeat(30));
+        String scenario = """
+                document.getElementById("all").click();
+                await window.t.frames();
+                const bar = document.querySelector(".milestone-selection");
+                const controls = [...document.querySelectorAll("#main table :is(a, button, input)")];
+                const hidden = [];
+                let stuck = 0;
+                for (const el of [...controls, ...controls.toReversed()]) {
+                  el.focus();
+                  const box = el.getBoundingClientRect();
+                  if (bar.getBoundingClientRect().top < 100) { stuck++; }
+                  if (!el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + 2))) {
+                    hidden.push(el.outerHTML.slice(0, 60) + " at " + Math.round(box.top)); }
+                }
+                window.t.done({ focused: controls.length, stuck, hidden });
+                """;
+        for (String windowSize : List.of("1280,800", "390,844", "640,400")) {
+            JsonNode result = runInFrames(page(body, false), scenario, windowSize);
+
+            assertThat(result.get("focused").asInt()).as("controls of the list").isEqualTo(3 * 30);
+            assertThat(result.get("stuck").asInt()).as("focused while the bar was at the top at %s", windowSize).isGreaterThan(60);
+            assertThat(texts(result.get("hidden"))).as("focused controls under the bar at %s", windowSize).isEmpty();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1657")
+    @Test
+    @DisplayName("a row of tabs that is wider than a phone has a shadow at each edge that hides a tab, and none at its ends")
+    void aRowOfTabsShowsThatItGoesOn() throws Exception {
+        String body = """
+                <main id="main"><nav class="tab-row">%s</nav></main>
+                """.formatted("<a href=\"#\" style=\"width: 100px\" aria-label=\"Tab\"></a>".repeat(6));
+        try (DevToolsBrowser page = browser.page(390, 844)) {
+            page.open(write(page(body, false), "window.t.done({});").toUri().toString());
+            List<List<Boolean>> shadows = new ArrayList<>();
+            for (String place : List.of("0", "row.scrollWidth / 4", "row.scrollWidth")) {
+                JsonNode points = page.evaluate("""
+                        (() => {
+                          const row = document.querySelector(".tab-row");
+                          row.scrollLeft = %s;
+                          const box = row.getBoundingClientRect();
+                          return [box.left - 4, box.left + 1, box.right - 2, box.top + row.clientHeight / 2].map(Math.floor);
+                        })()""".formatted(place));
+                Path picture = work.resolve("tabs.png");
+                page.captureViewport(picture);
+                BufferedImage drawn = ImageIO.read(picture.toFile());
+                int middle = points.get(3).asInt();
+                int ground = drawn.getRGB(points.get(0).asInt(), middle);
+                shadows.add(List.of(drawn.getRGB(points.get(1).asInt(), middle) != ground,
+                        drawn.getRGB(points.get(2).asInt(), middle) != ground));
+            }
+            assertThat(shadows).as("a shadow at the left and at the right edge: at the start, on the way and at the end")
+                    .containsExactly(List.of(false, true), List.of(true, true), List.of(true, false));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1549")
@@ -997,7 +1083,8 @@ class AdminPageScriptsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1554")
     @Test
     @DisplayName("a code editor that the page opens by itself keeps the alert of stored attributes that cannot be read, and "
-            + "one opened from its button does not show the attributes of the code before")
+            + "one opened from its button does not show the attributes of the code before; the same holds when the list of the "
+            + "operational attributes cannot be read")
     void unreadableCodeAttributesAreToldHoweverTheEditorOpens() throws Exception {
         String editor = """
                 <main id="main">
@@ -1008,7 +1095,7 @@ class AdminPageScriptsTest {
                 <dialog id="modal-code-editor" class="modal-dialog" data-open-on-load="%s">
                   <h2 id="modal-code-editor-title">Edit code</h2>
                   <p class="alert alert-danger" role="alert" data-modal-status hidden></p>
-                  <form id="code-editor-form" method="post" action="codes" data-operational-slots="{}" data-code-action="edit"
+                  <form id="code-editor-form" method="post" action="codes" data-operational-slots='%s' data-code-action="edit"
                         data-original-attrs='%s'>
                     <select id="group" name="group"><option value="ISSUE_CATEGORY">Issue category</option></select>
                     <input id="code" name="code">
@@ -1024,15 +1111,18 @@ class AdminPageScriptsTest {
                 const shown = () => ({ open: dialog.open, alert: status.hidden ? "" : status.textContent,
                   disabled: document.getElementById("save").disabled, slot: document.getElementById("slot").value });
                 """;
-        JsonNode alone = run(page(editor.formatted("true", "{\"slot1\": \"x\""), false), shown + """
-                await window.t.task();
-                window.t.done(shown());
-                """, "1280,900");
-        assertThat(alone.get("open").asBoolean()).isTrue();
-        assertThat(alone.get("alert").asString()).isEqualTo(UNREADABLE);
-        assertThat(alone.get("disabled").asBoolean()).isTrue();
+        for (String body : List.of(editor.formatted("true", "{}", "{\"slot1\": \"x\""),
+                editor.formatted("true", "{\"ISSUE_CATEGORY\": [\"slot1\"", "{}"))) {
+            JsonNode alone = run(page(body, false), shown + """
+                    await window.t.task();
+                    window.t.done(shown());
+                    """, "1280,900");
+            assertThat(alone.get("open").asBoolean()).isTrue();
+            assertThat(alone.get("alert").asString()).isEqualTo(UNREADABLE);
+            assertThat(alone.get("disabled").asBoolean()).isTrue();
+        }
 
-        JsonNode clicked = run(page(editor.formatted("false", "{}"), false), shown + """
+        JsonNode clicked = run(page(editor.formatted("false", "{}", "{}"), false), shown + """
                 document.getElementById("good").click();
                 const good = shown();
                 dialog.close();
@@ -1130,7 +1220,7 @@ class AdminPageScriptsTest {
     @DisplayName("a search or a project changed in the filter sheet shows in the compact filter bar too")
     void theCompactBarFollowsTheFilterSheet() throws Exception {
         String filters = """
-                <main id="main"><form class="list-filters" method="get" action="tests/runs">
+                <main id="main"><form class="list-filters" method="get" action="tests">
                 <div class="filter-field"><label for="field">Field</label>%s</div>
                 <button type="submit">Search</button></form></main>
                 """;
@@ -1346,7 +1436,8 @@ class AdminPageScriptsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1565")
     @Test
-    @DisplayName("the current item of a row of links and the selected row of a grid keep their look under the pointer")
+    @DisplayName("the current item of a row of links or of a menu, the selected row of a grid and a button that is busy or "
+            + "disabled keep their look under the pointer")
     void theCurrentItemKeepsItsLookUnderThePointer() throws Exception {
         String body = """
                 <style>* { transition: none !important; }</style>
@@ -1356,9 +1447,19 @@ class AdminPageScriptsTest {
                 <nav class="version-kinds"><a class="button secondary" id="kind" aria-current="page" href="#">Kind</a></nav>
                 <a class="count-pill" id="pill" aria-current="true" href="#">Granted 3</a>
                 <a class="button secondary" id="other" href="#">Other</a>
+                <button type="button" id="primary" aria-busy="true">Save</button>
+                <button type="button" class="secondary" id="secondary" aria-busy="true">Show</button>
+                <button type="button" class="danger" id="danger" aria-busy="true">Delete</button>
+                <button type="button" class="ghost attachment-action" id="ghost" aria-busy="true">Details</button>
+                <button type="button" class="secondary danger-outline" id="outline" disabled>Revoke</button>
+                <button type="button" class="ghost attachment-action" id="other-button">Details</button>
                 <div class="veridger-grid tabulator"><div class="tabulator-table">
                   <div class="tabulator-row" id="row" data-vg-selected>Selected row</div>
                   <div class="tabulator-row" id="other-row">Other row</div></div></div>
+                <aside class="sidebar"><ul class="nav-list"><li><a id="menu" aria-current="page" href="#">Issues</a></li>
+                  <li><a id="other-menu" href="#">Tasks</a></li></ul></aside>
+                <nav class="bottom-nav"><a class="bottom-nav-item" id="bottom" aria-current="page" href="#">Issues</a>
+                  <a class="bottom-nav-item" id="other-bottom" href="#">Tasks</a></nav>
                 </main>
                 """;
         String scenario = """
@@ -1373,7 +1474,7 @@ class AdminPageScriptsTest {
                 const look = (id) => { const s = getComputedStyle(document.getElementById(id));
                   return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow].join(" | "); };
                 const results = {};
-                for (const id of ["tab", "view", "kind", "pill", "row", "other", "other-row"]) {
+                for (const { id } of document.querySelectorAll("#main [id]")) {
                   const before = look(id);
                   document.getElementById(id).classList.add("is-hovered");
                   results[id] = { before, hovered: look(id) };
@@ -1382,11 +1483,12 @@ class AdminPageScriptsTest {
                 """;
         JsonNode result = run(page(body, false), scenario, "1280,900");
 
-        for (String id : List.of("tab", "view", "kind", "pill", "row")) {
+        for (String id : List.of("tab", "view", "kind", "pill", "row", "menu", "bottom", "primary", "secondary", "danger", "ghost",
+                "outline")) {
             assertThat(result.at("/" + id + "/hovered").asString()).as(id)
                     .isEqualTo(result.at("/" + id + "/before").asString());
         }
-        for (String id : List.of("other", "other-row")) {
+        for (String id : List.of("other", "other-row", "other-menu", "other-bottom", "other-button")) {
             assertThat(result.at("/" + id + "/hovered").asString()).as("%s answers to the pointer", id)
                     .isNotEqualTo(result.at("/" + id + "/before").asString());
         }
@@ -1408,6 +1510,14 @@ class AdminPageScriptsTest {
                   <a class="button secondary btn-sm" id="view-marked" aria-current="page" href="#">View</a></div>
                 <nav class="version-kinds"><a class="button secondary" id="kind" href="#">Kind</a>
                   <a class="button secondary" id="kind-marked" aria-current="page" href="#">Kind</a></nav>
+                <nav class="tab-row"><a id="milestone-tab" href="#">Tasks</a>
+                  <a id="milestone-tab-marked" aria-current="page" href="#">Tasks</a></nav>
+                <aside class="sidebar"><ul class="nav-list"><li><a id="menu" href="#">Issues</a></li>
+                  <li><a id="menu-marked" aria-current="page" href="#">Issues</a></li></ul></aside>
+                <nav class="bottom-nav"><a class="bottom-nav-item" id="bottom" href="#">Issues</a>
+                  <a class="bottom-nav-item" id="bottom-marked" aria-current="page" href="#">Issues</a>
+                  <button type="button" class="bottom-nav-item" id="bottom-menu">Menu</button>
+                  <button type="button" class="bottom-nav-item" id="bottom-menu-marked" aria-current="true">Menu</button></nav>
                 <div class="rollup-card" id="rollup"><a class="rollup-card-link" href="#">1.0</a></div>
                 <div class="rollup-card" id="rollup-marked"><a class="rollup-card-link" aria-current="page" href="#">1.0</a></div>
                 <span class="toggle-track" id="track"><span class="toggle-thumb" id="thumb"></span></span>
@@ -1430,8 +1540,12 @@ class AdminPageScriptsTest {
                 </main>
                 """;
         String scenario = """
+                // what lies under an element without a background of its own, which looks like one with the same background
+                const ground = (el) => { const color = getComputedStyle(el).backgroundColor;
+                  return /^rgba.*, 0\\)$/.test(color) && el.parentElement ? ground(el.parentElement) : color; };
                 const look = (el) => { const s = getComputedStyle(el);
-                  return [s.outlineStyle, s.outlineWidth, s.borderTopStyle, s.borderTopWidth, s.borderTopColor, s.backgroundColor].join(" "); };
+                  const edge = s.borderTopStyle === "none" ? "" : s.borderTopColor; // the color of no edge is not seen
+                  return [s.outlineStyle, s.outlineWidth, s.borderTopStyle, s.borderTopWidth, edge, ground(el)].join(" "); };
                 const progress = getComputedStyle(document.getElementById("progress"));
                 window.t.done({ forced: matchMedia("(forced-colors: active)").matches,
                   cards: getComputedStyle(document.getElementById("project")).display !== "table-row",
@@ -1439,8 +1553,7 @@ class AdminPageScriptsTest {
                   looks: [...document.querySelectorAll("#main [id]")].map((el) => [el.id, look(el)]) });
                 """;
         for (String windowSize : List.of("1280,900", "390,844")) {
-            JsonNode result = runWithSwitches(page(body, false), scenario, windowSize,
-                    List.of("--force-high-contrast"));
+            JsonNode result = runInFrames(page(body, false), scenario, windowSize, DevToolsBrowser::forceColors);
 
             assertThat(result.get("forced").asBoolean()).as("the browser draws in forced colors").isTrue();
             assertThat(result.get("cards").asBoolean()).as("the rows are cards at %s", windowSize)
@@ -1494,7 +1607,8 @@ class AdminPageScriptsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1568")
     @Test
-    @DisplayName("the navigation of the pages fits a window of 930px without a scroll bar, with its groups 12px apart")
+    @DisplayName("the navigation of the pages fits a window of 930px without a scroll bar, with links of 36px that are 2px apart "
+            + "and groups that are 14px apart, and draws the focus of a link inside it, in the color made for the dark menu")
     void theNavigationFitsAWindowOf930Pixels() throws Exception {
         // the attributes of the template for the server mean nothing to a browser
         String fragments = new ClassPathResource("templates/fragments.html").getContentAsString(StandardCharsets.UTF_8);
@@ -1503,14 +1617,29 @@ class AdminPageScriptsTest {
         String scenario = """
                 const sidebar = document.getElementById("sidebar");
                 sidebar.style.height = "930px";
-                window.t.done({ links: sidebar.querySelectorAll(".nav-list a").length,
+                const links = [...sidebar.querySelectorAll(".nav-list a")];
+                const boxes = links.map((link) => link.getBoundingClientRect());
+                links[1].href = "#";
+                links[1].focus();
+                const ring = getComputedStyle(links[1]);
+                const token = document.createElement("span");
+                token.style.color = "var(--sidebar-focus-ring)";
+                sidebar.append(token);
+                window.t.done({ links: links.length,
+                  lowest: Math.min(...boxes.map((box) => box.height)), linkGap: boxes[1].top - boxes[0].bottom,
+                  ringColor: ring.outlineColor, ringToken: getComputedStyle(token).color,
+                  ringOutside: parseFloat(ring.outlineOffset) + parseFloat(ring.outlineWidth),
                   groupGap: parseFloat(getComputedStyle(sidebar.querySelector(".sidebar-nav")).rowGap),
                   shown: sidebar.clientHeight, needed: sidebar.scrollHeight });
                 """;
         JsonNode result = run(page(sidebar + "<main id=\"main\"></main>", false), scenario, "1920,1100");
 
         assertThat(result.get("links").asInt()).as("links of the navigation").isGreaterThan(15);
-        assertThat(result.get("groupGap").asDouble()).as("the room between two groups").isGreaterThanOrEqualTo(12.0);
+        assertThat(result.get("lowest").asDouble()).as("the height of the lowest link").isGreaterThanOrEqualTo(36.0);
+        assertThat(result.get("linkGap").asDouble()).as("the room between two links").isGreaterThanOrEqualTo(2.0);
+        assertThat(result.get("groupGap").asDouble()).as("the room between two groups").isGreaterThanOrEqualTo(14.0);
+        assertThat(result.get("ringColor").asString()).as("the color of the focus").isEqualTo(result.get("ringToken").asString());
+        assertThat(result.get("ringOutside").asDouble()).as("the focus that lies outside its link").isLessThanOrEqualTo(0.0);
         assertThat(result.get("shown").asInt()).as("the height of the navigation").isBetween(900, 930);
         assertThat(result.get("needed").asInt()).as("the height the links need").isLessThanOrEqualTo(result.get("shown").asInt());
     }
@@ -1606,32 +1735,36 @@ class AdminPageScriptsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1571")
     @Test
-    @DisplayName("the links that look like buttons, the ids that are links and the page links are at least 24px in both "
-            + "directions, and 44px on a touch screen, however short their text is")
+    @DisplayName("the links that look like buttons, the ids that are links, the page links and the buttons, also those in the rows "
+            + "of a list, are at least 24px in both directions, and 44px on a touch screen, however short their text is")
     void shortLinksAreLargeEnoughToTouch() throws Exception {
         String body = """
                 <main id="main">
                 <p><a class="button" href="#">A</a> <a class="button secondary btn-sm" href="#">B</a> <a class="code" href="#">T1</a></p>
                 <details><summary class="button secondary">C</summary><p>More</p></details>
                 <table class="history-table"><tbody><tr><td class="cell-target"><a class="code" href="#">I1</a></td></tr></tbody></table>
-                <table class="criteria-table"><tbody><tr><td class="cell-id"><a class="code criterion-id-link" href="#">1</a></td></tr></tbody></table>
+                <div class="table-wrap"><table class="criteria-table adaptive-table"><tbody><tr>
+                  <td class="cell-id"><a class="code criterion-id-link" href="#">1</a></td>
+                  <td><button type="button" class="ghost btn-sm">.</button></td>
+                  <td><a class="button ghost btn-sm" href="#">,</a></td></tr></tbody></table></div>
                 <span class="oauth-id-row"><input type="checkbox" aria-label="Select"><a class="code" href="#"><code>a</code></a></span>
                 <nav class="pager"><a rel="prev" href="#">‹</a><a rel="next" href="#">›</a></nav>
                 </main>
                 """;
         String scenario = """
                 window.t.done({ coarse: matchMedia("(pointer: coarse)").matches,
-                  sizes: [...document.querySelectorAll("#main a, #main summary")].map((el) => { const box = el.getBoundingClientRect();
-                    return [el.textContent, Math.min(box.width, box.height)]; }) });
+                  sizes: [...document.querySelectorAll("#main :is(a, summary, button)")].map((el) => {
+                    const box = el.getBoundingClientRect(); return [el.textContent, Math.min(box.width, box.height)]; }) });
                 """;
-        JsonNode touch = runWithSwitches(page(body, false), scenario, "1280,900",
-                List.of("--touch-events=enabled", "--blink-settings=primaryPointerType=2,availablePointerTypes=2"));
+        JsonNode touch = runInFrames(page(body, false), scenario, "1280,900", page -> page.setViewport(1280, 900, true));
+        JsonNode phone = runInFrames(page(body, false), scenario, "390,844", page -> page.setViewport(390, 844, true));
         JsonNode desktop = run(page(body, false), scenario, "1280,900");
 
         assertThat(touch.get("coarse").asBoolean()).as("the pointer is a finger").isTrue();
         assertThat(desktop.get("coarse").asBoolean()).as("the pointer of a desktop").isFalse();
-        for (JsonNode result : List.of(touch, desktop)) {
-            assertThat(result.get("sizes").size()).isEqualTo(9);
+        assertThat(phone.get("coarse").asBoolean()).as("the pointer of a phone").isTrue();
+        for (JsonNode result : List.of(touch, phone, desktop)) {
+            assertThat(result.get("sizes").size()).isEqualTo(11);
             double least = result.get("coarse").asBoolean() ? 43.9 : 23.9;
             result.get("sizes").forEach(size -> assertThat(size.get(1).asDouble()).as(size.get(0).asString())
                     .isGreaterThanOrEqualTo(least));
@@ -1804,7 +1937,7 @@ class AdminPageScriptsTest {
         }
         return """
                 <!DOCTYPE html>
-                <html lang="en"><head><meta charset="utf-8"><title>Test</title>
+                <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test</title>
                 <script src="before.js"></script>
                 %s
                 </head><body>
@@ -1824,13 +1957,6 @@ class AdminPageScriptsTest {
                 Integer.parseInt(size[1]), 5000));
     }
 
-    /** The same in a browser of its own, for what only the switches of a browser that starts can set. */
-    private JsonNode runWithSwitches(String html, String scenario, String windowSize, List<String> switches)
-            throws Exception {
-        return results(HeadlessBrowser.dumpDom(Files.createTempDirectory(work, "own"), write(html, scenario).toUri().toString(),
-                windowSize, 5000, switches));
-    }
-
     private static JsonNode results(HeadlessBrowser.Dump dump) {
         String raw = dump.results(RESULTS, "the scenario");
         assertThat(raw).as("the scenario wrote no results; log: %s", dump.log()).isNotBlank();
@@ -1843,8 +1969,15 @@ class AdminPageScriptsTest {
      * machine its time can be up before the frames that the scenario waits for are drawn.
      */
     private JsonNode runInFrames(String html, String scenario, String windowSize) throws Exception {
+        return runInFrames(html, scenario, windowSize, _ -> { });
+    }
+
+    /** The same with {@code device} applied to the page before it opens: the forced colors or the touch screen of a device. */
+    private JsonNode runInFrames(String html, String scenario, String windowSize, Consumer<DevToolsBrowser> device)
+            throws Exception {
         String[] size = windowSize.split(",");
         try (DevToolsBrowser page = browser.page(Integer.parseInt(size[0]), Integer.parseInt(size[1]))) {
+            device.accept(page);
             page.open(write(html, scenario).toUri().toString());
             return read(page.evaluate("window.t.finished.then(() => document.getElementById(\"results\").textContent)")
                     .asString());

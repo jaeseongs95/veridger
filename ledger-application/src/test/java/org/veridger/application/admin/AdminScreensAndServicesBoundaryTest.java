@@ -42,6 +42,8 @@ import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.write.ConsoleRetractionService;
 import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.application.write.TestGate;
+import org.veridger.application.write.WriteResult.TransitionResult;
+import org.veridger.application.write.WriteStatus;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -107,7 +109,6 @@ class AdminScreensAndServicesBoundaryTest {
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
         TestScopeRepository testScopes = mock(TestScopeRepository.class);
         TestCaseRepository testCases = mock(TestCaseRepository.class);
-        TestStandings testStandings = mock(TestStandings.class);
         TestCompletionWaiverRepository testCompletionWaivers = mock(TestCompletionWaiverRepository.class);
         TestGate testGate = mock(TestGate.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
@@ -141,7 +142,7 @@ class AdminScreensAndServicesBoundaryTest {
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_GATE, "N")));
 
         DetailScreens screens = new DetailScreens(details, milestones, transitions, pageSessions, attachmentPanels,
-                verifications, attributes, testScopes, mock(TestScopeDropRepository.class), testCases, testStandings, testCompletionWaivers, testGate,
+                verifications, attributes, testScopes, mock(TestScopeDropRepository.class), testCases, testCompletionWaivers, testGate,
                 milestoneRepo);
 
         // 1. Empty selectors -> hasScope = false, completion still blocked by the gate, and task ruleCheckCompletion == COMPLETED
@@ -159,7 +160,7 @@ class AdminScreensAndServicesBoundaryTest {
                 "P1", "TASK", "P1-T-1", 1, "m-1", TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", "claude:s1", T0);
         when(testScopes.selectors(any())).thenReturn(List.of(sel));
         when(milestoneRepo.findById("P1", "m-1")).thenReturn(Optional.empty());
-        when(testScopes.members(any())).thenReturn(Set.of());
+        when(testGate.standingsOf(any(), any(), any())).thenReturn(Map.of());
         DetailScreens.TestsCardView noMembersCard = (DetailScreens.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(noMembersCard.milestoneId()).isEqualTo("m-1");
@@ -167,17 +168,16 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(noMembersCard.members()).isZero();
         assertThat(noMembersCard.blocks()).isTrue();
 
-        // 3. >5 unmet cases + 1 satisfied case + returnedAt present + missing case fallback -> hasMoreUnmet = true
+        // 3. >5 unmet cases + 1 satisfied case + missing case fallback -> hasMoreUnmet = true
         when(milestoneRepo.findById("P1", "m-1")).thenReturn(Optional.of(
-                new MilestoneRepository.Stored("m-1", "v1.0", null, MilestoneStatus.ACTIVE, 1L)));
+                new MilestoneRepository.Stored("m-1", "v1.0", null, MilestoneStatus.ACTIVE, 1L, 0L)));
         Map<String, TestStanding> overflow = new LinkedHashMap<>();
         overflow.put("P1-TC-UNIT-0000", TestStanding.MET);
         for (int i = 1; i <= 7; i++) {
             overflow.put("P1-TC-UNIT-000" + i, TestStanding.FAIL);
         }
-        when(testScopes.members(any())).thenReturn(overflow.keySet());
-        when(testGate.returnedAt(HistoryEntity.TASK, "P1-T-1")).thenReturn(Optional.of(T0));
-        when(testStandings.ofScope(eq("P1"), eq("m-1"), any(), eq(T0))).thenReturn(overflow);
+        TestScopeRepository.Owner task = new TestScopeRepository.Owner("TASK", "P1-T-1");
+        when(testGate.standingsOf(task, "P1", "m-1")).thenReturn(overflow);
         when(testCases.cases(any())).thenReturn(TestCases.byId(TestCases.active("P1-TC-UNIT-0001", "P1")));
         DetailScreens.TestsCardView overflowCard = (DetailScreens.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
@@ -190,8 +190,7 @@ class AdminScreensAndServicesBoundaryTest {
 
         // 4. All satisfied cases with gate off -> unmetPreview empty, blocks false
         when(attributes.of("P1")).thenReturn(enabledGateOff);
-        when(testGate.returnedAt(HistoryEntity.TASK, "P1-T-1")).thenReturn(Optional.empty());
-        when(testStandings.ofScope(eq("P1"), eq("m-1"), any(), eq(null))).thenReturn(Map.of("c0", TestStanding.MET));
+        when(testGate.standingsOf(task, "P1", "m-1")).thenReturn(Map.of("c0", TestStanding.MET));
         DetailScreens.TestsCardView metCard = (DetailScreens.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(metCard.unmetPreview()).isEmpty();
@@ -339,14 +338,17 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(blocked.testsMilestoneId()).isEqualTo("m-1");
 
         ConsoleTransitionService consoleTransitions = mock(ConsoleTransitionService.class);
-        when(consoleTransitions.rulesCheckStatus("issue", "P1-I-1"))
-                .thenReturn(new RuleCheckStatus(false, 0L, List.of()));
         ItemStatusService itemStatus = new ItemStatusService(consoleTransitions);
         OwnerIdentity owner = OwnerIdentity.of("token:owner");
         itemStatus.change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v");
         verify(consoleTransitions).change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v", null, null);
-        assertThat(itemStatus.changeWithRuleWarning(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null, null, null))
-                .isEmpty();
+        MissingRule passed = new MissingRule("P1-R-0001", 1L, "Check tests");
+        TransitionResult moved = new TransitionResult(WriteStatus.COMMITTED, "issue", "P1-I-1", "OPEN", "RESOLVED", 2L, 9L,
+                "user:owner", "owner", null);
+        when(consoleTransitions.change(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null, null, "accepted"))
+                .thenReturn(new ConsoleTransitionService.Moved(moved, List.of(passed)));
+        assertThat(itemStatus.changeWithRuleWarning(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null, null, "accepted"))
+                .containsExactly(passed);
 
         // ProjectService: values-only edit (fields == false, values == true), fields+values, fields-only, and no-op
         ProjectRepository projectRepo = mock(ProjectRepository.class);

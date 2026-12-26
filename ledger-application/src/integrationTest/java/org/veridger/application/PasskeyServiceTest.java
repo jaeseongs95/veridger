@@ -318,7 +318,7 @@ class PasskeyServiceTest {
 
         assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
                 .isEqualTo(second.credentialId()));
-        ctx.bean(PasskeyRepository.class).revoke(second.credentialId(), WEB.value(), ctx.clock().instant());
+        ctx.txVoid(() -> ctx.bean(PasskeyRepository.class).revoke(second.credentialId(), WEB.value(), ctx.clock().instant()));
         assertThat(service.live()).isEmpty();
         NewPasskey third = passkey("third");
         service.save(third, WEB);

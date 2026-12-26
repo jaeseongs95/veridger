@@ -19,8 +19,6 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -150,6 +148,8 @@ import org.veridger.domain.workrule.WorkRuleProposalTarget;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
+import org.veridger.testplatform.database.TestSql;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * REPO-029, REPO-030, SVC-TZ-01, SVC-TZ-02, SCH-019: every time value is UTC whatever the zone of the database session says, and
@@ -168,7 +168,7 @@ class TimeZoneTest {
     }
 
     private LocalDateTime rawWall(LedgerTestContext ctx, String sql, Object... values) {
-        return JdbcClient.create(ctx.pool()).sql(sql).params(values)
+        return TestSql.client(ctx.pool()).sql(sql).params(values)
                 .query((rs, _) -> rs.getObject(1, LocalDateTime.class)).single();
     }
 
@@ -176,13 +176,12 @@ class TimeZoneTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9825")
-    @DisplayName("REPO-029: the stored value is utc and reads back equal in other session zones")
-    @ParameterizedTest
-    @ValueSource(strings = {"Asia/Seoul", "America/New_York"})
-    void repo029_svcTz02_theStoredValueIsUtcAndReadsBackEqualInOtherSessionZones(String zone) {
+    @DisplayName("REPO-029: the stored value is utc and reads back equal in another session zone, also at the two changes of its summer time")
+    @Test
+    void repo029_svcTz02_theStoredValueIsUtcAndReadsBackEqualInAnotherSessionZone() {
         List<Instant> instants = List.of(I, Instant.parse("2026-03-08T07:30:00Z"),
                 Instant.parse("2026-11-01T06:30:00Z"));
-        try (LedgerTestContext ctx = LedgerTestContext.createOnCopy(zone)) {
+        try (LedgerTestContext ctx = LedgerTestContext.createOnCopy("America/New_York")) {
             Seed seed = new Seed(ctx);
             Project project = seed.project();
             List<Stored> stored = IntStream.range(0, instants.size()).mapToObj(i -> {
@@ -199,7 +198,7 @@ class TimeZoneTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9826")
     @DisplayName("SVC-TZ-01 / REPO-030: a session that is not utc stops the application with SESSION_ZONE_NOT_UTC and no connection string, and utc starts it")
     @Test
-    void svcTz01_aSessionThatIsNotUtcStopsTheApplicationAndUtcStartsIt() {
+    void svcTz01_aSessionThatIsNotUtcStopsTheApplicationAndUtcStartsIt(LedgerTestContext utc) {
         try (LedgerTestContext seoul = LedgerTestContext.createOnCopy("Asia/Seoul")) {
             UtcSessionCheck check = org.veridger.testing.database.TestSchemaServices.utcCheck(seoul.pool(),
                     Clock.systemUTC());
@@ -211,10 +210,8 @@ class TimeZoneTest {
             assertThatThrownBy(() -> startWithGuard(seoul)).isInstanceOf(BeanCreationException.class)
                     .hasStackTraceContaining("SESSION_ZONE_NOT_UTC");
         }
-        try (LedgerTestContext utc = LedgerTestContext.create("UTC")) {
-            org.veridger.testing.database.TestSchemaServices.utcCheck(utc.pool(), Clock.systemUTC()).verify();
-            startWithGuard(utc).close();
-        }
+        org.veridger.testing.database.TestSchemaServices.utcCheck(utc.pool(), Clock.systemUTC()).verify();
+        startWithGuard(utc).close();
         UtcSessionCheck.verifyJvmZone();
     }
 
@@ -225,6 +222,7 @@ class TimeZoneTest {
                 org.springframework.jdbc.core.simple.JdbcClient.create(ctx.pool()));
         context.getBeanFactory().registerSingleton("jdbcTemplate", new JdbcTemplate(ctx.pool()));
         context.getBeanFactory().registerSingleton("clock", Clock.systemUTC());
+        context.getBeanFactory().registerSingleton("jsonMapper", JsonMapper.builder().build());
         context.register(LedgerSchemaGuardConfiguration.class);
         context.refresh();
         return context;
@@ -414,7 +412,7 @@ class TimeZoneTest {
                     I.plusSeconds(35), null, 0);
             runs.insertRun(ci);
             runs.applyResults(p, milestone, ci, results, 2, I.plusSeconds(61));
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, "
                     + "pattern_kind, pattern, created_by, created_at) VALUES (:p, 'TASK', 'T', 1, :m, 'INCLUDE', 'TAG', 'K', "
                     + "'claude:a', :at)").param("p", p).param("m", milestone)
@@ -582,7 +580,7 @@ class TimeZoneTest {
                     List.of(org.veridger.domain.model.ProjectAttrValue.ofText("release_note", "yes")),
                     org.veridger.domain.value.AuthorId.OWNER, I.plusSeconds(31));
         });
-        assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM issue").query(Integer.class).single())
+        assertThat(TestSql.client(ctx.pool()).sql("SELECT COUNT(*) FROM issue").query(Integer.class).single())
                 .isEqualTo(1);
     }
 

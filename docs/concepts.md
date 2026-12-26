@@ -14,7 +14,7 @@
   connection in the admin web and names its author `oauth:<name>`, the access token proves that author on every request, and the
   client sends no `_hostAttestation`. Its reads and writes are bound to that author and its grants like any other session; a host attestation
   cannot name an `oauth:` author. See [remote MCP clients](remote-mcp-clients.md).
-- **Reads and writes need a live grant.** The owner grants an author a scope on a project with `ledger-cli grant` (or on the grants page of
+- **Reads and writes need a live grant.** The owner grants an author a scope on a project with `ledger-server-tool grant` (or on the grants page of
   the admin web). Reading a project and its records requires the `read` scope on that project; only `ledger_whoami` is callable without a project grant, and write or review scopes do not grant read access on their own. Broad read queries omit unauthorized projects, direct lookups hide unauthorized IDs as `NOT_FOUND` or `not_found`, and cross-project links to unauthorized projects are omitted. Creation and editing are separate scopes, for example `issue_create` and `issue_update`. Specifications, tasks,
   release criteria, deliverables and milestones have corresponding scopes. Author-side state changes and relationships require
   the owning record's update scope. Independent review requires `verify`. Moves, links and issue merges across projects require
@@ -56,6 +56,11 @@
   `adr_update`, and the owner may also decide in the admin console. A record is not a verification record: one says what was decided,
   the other how work was checked. See [architecture decision records](mcp.md#architecture-decision-records).
 - **Project work rules are immutable revisions.** Project-local, shared, and all-project rule sets share the code namespace with project codes. Publishing creates an immutable numbered revision (`rules_rev`) with canonical SHA-256 digests (`rules_sha256`), delivered through `ledger_rules`. Each project sets `rules_enforce` to `NONE`, `ACK`, or `CHECK`. Under `ACK`, author writes require `ledger_rules_ack` on the current revision, else `RULES_NOT_ACKNOWLEDGED`. Under `CHECK` (coupled to `verification_required`), completion also requires passing verification check items for applicable `BEFORE_COMPLETE` rules, else `RULES_UNCHECKED`; only the owner can complete without them, in the admin web and with a reason. Enforcement reads the project rule head without row locks under MVCC `READ COMMITTED`. Concurrent writes racing a publication on the same project can therefore commit against the prior revision, while publications on disjoint projects do not block each other. Agents with `rule_propose` submit proposals only. A session granted `rule_publish` can review proposals and publish only the project's own rule set through `ledger_reviewer`. Self-approval checks (`SAME_SESSION`) apply per session: two separate sessions of one person are not blocked. Owner-authored or owner-edited drafts can be published by a delegated session, while owner-only overrides remain owner-only. Revoking `rule_publish` keeps prior immutable revisions intact. See [work rules](mcp.md#work-rules).
+- **Of two changes at the same time, the one that locks first succeeds.** The database decides which one that is, not the order in
+  which the requests were sent. The other request waits for the first to end and is then decided by what the first one left: it
+  succeeds when it is still possible, and otherwise it is refused with an error code that names the reason and leaves nothing of
+  itself behind. Whether to try again is up to the caller. The same request sent again with the same `operationKey` is not a second
+  change: it gets the first answer.
 - **History is append-only.** Every write adds a history row: when, author, channel, operation, state change and reason. The
   application has no path that updates or deletes a history row, and the grant template of the database module (`migrate` applies it to
   the application account) gives that account no `UPDATE` or `DELETE` on it. A mistake is marked with a `CORRECT` row. An operation
@@ -72,7 +77,12 @@
   removed, changed or moved) or under another tool is `OPERATION_CONFLICT`. `artifact_chunk` and
   `artifact_finish` take no `operationKey`: an upload starts with the `operationKey` of `artifact_begin`, a chunk is idempotent by its
   `uploadId`, `sequence` and `chunkSha256`, and finish by its `attachmentId`.
-- **Optimistic locking.** Edits and transitions carry `expected_version`; a stale version is `VERSION_CONFLICT`.
+- **Optimistic locking.** Edits and transitions carry `expected_version`; a stale version is `VERSION_CONFLICT`. The same holds for a
+  deliverable that amends a recorded one or completes its target (`mark_done=true`), which carries the version of the target, and for a
+  milestone whose name, description, order or status changes. A deliverable that is only added, and links, need no version.
+  The forms of the admin web send what their page showed: the version of the row, or a fingerprint of the shown values where the page
+  has no version. When the values changed after the page was read, the form is refused (`VERSION_CONFLICT` or `CHANGED_SINCE_READ`)
+  and nothing is saved.
 - **Projects and ids.** An issue belongs to a project and gets the id `<CODE>-I-0001`, `<CODE>-I-0002`, and so on (imported 1.x rows
   keep `<CODE>-D-0001`). A specification without an id gets `<CODE>-S-0001`, and a task without an id gets `<CODE>-T-0001`. An id that
   a caller chooses for a specification, task or milestone criterion is 1 to 120 characters without whitespace, in any case and with any

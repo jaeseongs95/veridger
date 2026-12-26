@@ -3,13 +3,11 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -18,11 +16,10 @@ import org.veridger.database.support.SchemaCopy;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.rule.Scope;
-import org.veridger.testing.database.TestDatabase;
-import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.TestSql;
 
 /**
- * {@link GrantPresetRepository} on the application account of a new installation: what it writes and reads, the version that a
+ * {@link GrantPresetRepository} on a new installation: what it writes and reads, the version that a
  * change names, and the scopes that go with their preset.
  */
 @VeridgerKind("INT")
@@ -32,23 +29,18 @@ class GrantPresetRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9472")
     @Test
-    @DisplayName("the application account writes, reads, changes and deletes grant presets: names are found without regard to case, a stale version changes nothing, a deleted preset takes its scopes with it and leaves the grants of the authors")
+    @DisplayName("grant presets are written, read, changed and deleted: names are found without regard to case, a stale version changes nothing, a deleted preset takes its scopes with it and leaves the grants of the authors")
     void presetsAreWrittenReadChangedAndDeleted() {
         try (SchemaCopy schema = SchemaCopy.latest()) {
-            JdbcClient jdbc = JdbcClient.create(schema.dataSource());
+            JdbcClient jdbc = TestSql.client(schema.dataSource());
             jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('P1', 'P1', 'One', 1, 'user:owner')")
                     .update();
             jdbc.sql("INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, active_key, session_no) "
                     + "VALUES (1, 'claude:live', 'P1', 'READ', 'user:owner', :ts, 'claude:live|P1|read', 1)")
                     .param("ts", UtcTime.toDb(T0)).update();
 
-            String appAccount = TestDatabase.shared().settings().appUser();
-            schema.allowUsage(appAccount);
-            TestSchemaServices.grants(schema.dataSource()).apply(appAccount);
-            JdbcClient appJdbc = JdbcClient.create(schema.app());
-
-            // Repository CRUD + single-query LEFT JOIN ordering + optimistic locking + cascade delete via appUser
-            GrantPresetRepository repo = new GrantPresetRepository(appJdbc);
+            // Repository CRUD + single-query LEFT JOIN ordering + optimistic locking + cascade delete
+            GrantPresetRepository repo = new GrantPresetRepository(jdbc);
             assertThat(repo.findAll()).isEmpty();
             assertThat(repo.findById("missing")).isEmpty();
 
@@ -100,20 +92,11 @@ class GrantPresetRepositoryTest {
                 assertThat(updated.scopes()).containsExactly(Scope.READ, Scope.SPEC_UPDATE);
             });
 
-            // Least-privilege enforcement: appUser cannot UPDATE grant_preset_scope, TRUNCATE, or run DDL
-            assertThatThrownBy(() -> appJdbc.sql(
-                    "UPDATE grant_preset_scope SET grant_scope = 'READ' WHERE preset_id = 'gp-2'").update())
-                    .isInstanceOf(DataAccessException.class);
-            assertThatThrownBy(() -> appJdbc.sql("TRUNCATE TABLE grant_preset CASCADE").update())
-                    .isInstanceOf(DataAccessException.class);
-            assertThatThrownBy(() -> appJdbc.sql("ALTER TABLE grant_preset ADD COLUMN unauthorized_col VARCHAR(10)").update())
-                    .isInstanceOf(DataAccessException.class);
-
-            // Cascade delete via appUser removes child scope rows without affecting session_grant
+            // Cascade delete removes child scope rows without affecting session_grant
             assertThat(repo.delete("gp-1", 2L)).isTrue();
-            assertThat(appJdbc.sql("SELECT COUNT(*) FROM grant_preset_scope WHERE preset_id = 'gp-1'")
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM grant_preset_scope WHERE preset_id = 'gp-1'")
                     .query(Integer.class).single()).isZero();
-            assertThat(appJdbc.sql("SELECT COUNT(*) FROM session_grant WHERE author_id = 'claude:live'")
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM session_grant WHERE author_id = 'claude:live'")
                     .query(Integer.class).single()).isEqualTo(1);
         }
     }

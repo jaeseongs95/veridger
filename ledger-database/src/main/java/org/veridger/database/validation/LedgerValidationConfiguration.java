@@ -39,6 +39,12 @@ import org.springframework.validation.beanvalidation.MethodValidationPostProcess
 @ImportAutoConfiguration(ValidationAutoConfiguration.class)
 public class LedgerValidationConfiguration {
 
+    /** The one translator of the violations; the prefix of an element of a request is the business of the code that has the element. */
+    @Bean
+    static ViolationTranslator violationTranslator() {
+        return new ViolationTranslator("");
+    }
+
     /**
      * A bean method and not a component: Boot's own post processor makes the advice that raises Spring's
      * {@code ConstraintViolationException}, and the only way to raise the domain's failure instead is to replace that
@@ -47,11 +53,11 @@ public class LedgerValidationConfiguration {
      */
     @Bean
     static MethodValidationPostProcessor methodValidationPostProcessor(ObjectProvider<Validator> validator,
-            ObjectProvider<MethodValidationExcludeFilter> excludeFilters) {
+            ObjectProvider<MethodValidationExcludeFilter> excludeFilters, ObjectProvider<ViolationTranslator> translator) {
         List<MethodValidationExcludeFilter> filters = new ArrayList<>(excludeFilters.orderedStream().toList());
         // a @Validated settings record is validated when Boot binds it; it must not become a method-validation proxy
         filters.add(MethodValidationExcludeFilter.byAnnotation(ConfigurationProperties.class));
-        MethodValidationPostProcessor processor = new TranslatingPostProcessor(filters);
+        MethodValidationPostProcessor processor = new TranslatingPostProcessor(filters, translator);
         processor.setValidatorProvider(validator);
         processor.setProxyTargetClass(true);
         processor.setBeforeExistingAdvisors(true);
@@ -67,11 +73,12 @@ public class LedgerValidationConfiguration {
 
         private final transient List<MethodValidationExcludeFilter> excludeFilters;
 
-        /** Made with {@code new} here: see {@link ViolationTranslator} for why it is no bean. */
-        private final transient ViolationTranslator translator = new ViolationTranslator();
+        /** Asked for at the first violation: the processor is made before the ordinary beans are. */
+        private final transient ObjectProvider<ViolationTranslator> translator;
 
-        TranslatingPostProcessor(List<MethodValidationExcludeFilter> excludeFilters) {
+        TranslatingPostProcessor(List<MethodValidationExcludeFilter> excludeFilters, ObjectProvider<ViolationTranslator> translator) {
             this.excludeFilters = List.copyOf(excludeFilters);
+            this.translator = translator;
         }
 
         @Override
@@ -88,7 +95,7 @@ public class LedgerValidationConfiguration {
                 try {
                     return validation.invoke(invocation);
                 } catch (ConstraintViolationException violations) {
-                    throw translator.translate(violations.getConstraintViolations(), violations);
+                    throw translator.getObject().translate(violations.getConstraintViolations(), violations);
                 }
             };
         }

@@ -95,7 +95,7 @@ class HistoryMilestonesTest {
 
     private static BatchOpInput.Milestone renameTwo(Scenario s, String milestoneId) {
         return new BatchOpInput.Milestone(s.projectId(), "two", Scenario.REASON, false, milestoneId, null, null, null, null, null,
-                null);
+                null, s.readMilestone(milestoneId).version());
     }
 
     private static void batch(Scenario s, BatchOpInput... operations) {
@@ -201,7 +201,7 @@ class HistoryMilestonesTest {
                 .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'HISTORY'").update());
         int pid = writer.awaitHeld();
         Future<?> rename = Parallel.start(() -> {
-            s.bean(MilestoneService.class).update(s.projectId(), one, "one", null);
+            s.bean(MilestoneService.class).update(s.projectId(), s.readMilestone(one), "one", null);
             return Boolean.TRUE;
         });
         await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10))
@@ -287,12 +287,13 @@ class HistoryMilestonesTest {
         long deliverables = counter(s, Counter.DELIVERABLE);
         MilestoneService console = s.bean(MilestoneService.class);
 
-        console.update(s.projectId(), one, "one", null);
-        console.update(s.projectId(), one, "one", "described");
+        console.update(s.projectId(), s.readMilestone(one), "one", null);
+        console.update(s.projectId(), s.readMilestone(one), "one", "described");
         batch(s, renameTwo(s, milestoneId(s, TWO)));
         batch(s, new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, false, one, "described again", null, null, null,
-                null, null));
-        batch(s, new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, false, one, null, null, null, null, null, "last"));
+                null, null, s.readMilestone(one).version()));
+        batch(s, new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, false, one, null, null, null, null, null, "last",
+                s.readMilestone(one).version()));
 
         assertThat(s.ctx().jdbc().sql("SELECT id FROM history WHERE id > :after ORDER BY id").param("after", rows)
                 .query(Long.class).list()).containsExactly(rows + 1, rows + 2, rows + 3, rows + 4, rows + 5);

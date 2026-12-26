@@ -4,7 +4,7 @@
 # verifies the Ed25519 SSH signature on SHA256SUMS with the pinned release key, verifies line 1
 # ("# veridger-release vX.Y.Z"), stages files into a private mode-0700 directory without following
 # symbolic links, re-verifies SHA-256 inside the protected directory, and hands off execution to
-# ledger-cli.jar install (which manages the secret folders (common, admin, mcp)).
+# ledger-server-tool.jar install (which manages the secret folders (common, admin, mcp)).
 set -eu
 umask 077
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -180,6 +180,12 @@ verify_staged_release() {
   for asset in ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar; do
     verify_sha256_entry "$TMP_STAGE/SHA256SUMS" "$TMP_STAGE/$asset" "$asset"
   done
+  # a release before 18.1.0 has no ledger-server-tool.jar and its SHA256SUMS does not name it
+  server_tool_digest=$(sums_entry "$TMP_STAGE/SHA256SUMS" ledger-server-tool.jar) || exit 1
+  if [ -n "$server_tool_digest" ] || [ -f "$TMP_STAGE/ledger-server-tool.jar" ]; then
+    [ -f "$TMP_STAGE/ledger-server-tool.jar" ] || die "ledger-server-tool.jar is missing in staged release"
+    verify_sha256_entry "$TMP_STAGE/SHA256SUMS" "$TMP_STAGE/ledger-server-tool.jar" ledger-server-tool.jar
+  fi
   if [ -f "$TMP_STAGE/veridger-updater.sh" ]; then
     verify_sha256_entry "$TMP_STAGE/SHA256SUMS" "$TMP_STAGE/veridger-updater.sh" "veridger-updater.sh"
   fi
@@ -205,12 +211,14 @@ download_release_jars() {
       || die "failed to download $asset from $base_url"
     verify_sha256_entry "$TMP_STAGE/SHA256SUMS" "$TMP_STAGE/$asset" "$asset"
   done
-  updater_digest=$(sums_entry "$TMP_STAGE/SHA256SUMS" veridger-updater.sh) || exit 1
-  if [ -n "$updater_digest" ]; then
-    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 "$base_url/veridger-updater.sh" -o "$TMP_STAGE/veridger-updater.sh" \
-      || die "failed to download veridger-updater.sh from $base_url"
-    verify_sha256_entry "$TMP_STAGE/SHA256SUMS" "$TMP_STAGE/veridger-updater.sh" "veridger-updater.sh"
-  fi
+  # the files that only some releases have
+  for asset in ledger-server-tool.jar veridger-updater.sh; do
+    digest=$(sums_entry "$TMP_STAGE/SHA256SUMS" "$asset") || exit 1
+    [ -n "$digest" ] || continue
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 "$base_url/$asset" -o "$TMP_STAGE/$asset" \
+      || die "failed to download $asset from $base_url"
+    verify_sha256_entry "$TMP_STAGE/SHA256SUMS" "$TMP_STAGE/$asset" "$asset"
+  done
   verify_staged_release "$RESOLVED_TAG"
 }
 
@@ -224,7 +232,7 @@ stage_local_release() {
   for asset in ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar; do
     copy_regular_no_link "$JARS/$asset" "$TMP_STAGE/$asset" "$asset"
   done
-  for opt in SHA256SUMS SHA256SUMS.sig; do
+  for opt in ledger-server-tool.jar SHA256SUMS SHA256SUMS.sig; do
     if [ -e "$JARS/$opt" ] || [ -L "$JARS/$opt" ]; then
       copy_regular_no_link "$JARS/$opt" "$TMP_STAGE/$opt" "$opt"
     fi
@@ -327,4 +335,6 @@ set -- --jars="$TMP_STAGE" --java="$JAVA" "$@"
 [ ! -f "$TMP_STAGE/veridger-updater.sh" ] || set -- --updater="$TMP_STAGE/veridger-updater.sh" "$@"
 [ -z "$RESOLVED_TAG" ] || set -- --version="$RESOLVED_TAG" "$@"
 
-"$JAVA" $JVM_OPTS -jar "$TMP_STAGE/ledger-cli.jar" install "$@"
+program=$TMP_STAGE/ledger-server-tool.jar
+[ -f "$program" ] || program=$TMP_STAGE/ledger-cli.jar
+"$JAVA" $JVM_OPTS -jar "$program" install "$@"

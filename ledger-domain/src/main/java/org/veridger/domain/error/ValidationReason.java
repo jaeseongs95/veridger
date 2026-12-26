@@ -110,6 +110,8 @@ public enum ValidationReason {
     MUST_BE_HOST_KEY_BLOCK("reason.MUST_BE_HOST_KEY_BLOCK"),
     /** The fingerprint line of the pasted block is not the fingerprint of its public key. */
     KEY_BLOCK_FINGERPRINT_DIFFERS("reason.KEY_BLOCK_FINGERPRINT_DIFFERS"),
+    /** {0} = the fingerprint of the key: the one the owner read on the PC is another. */
+    KEY_FINGERPRINT_DIFFERS("reason.KEY_FINGERPRINT_DIFFERS"),
     /** {0} = the author the pasted block is for. */
     KEY_BLOCK_AUTHOR_DIFFERS("reason.KEY_BLOCK_AUTHOR_DIFFERS"),
     /** The defect is merged, through the chain of its merge targets, into itself (an import cannot order the rows). */
@@ -138,9 +140,11 @@ public enum ValidationReason {
     MUST_NOT_BE_IN_FUTURE("reason.MUST_NOT_BE_IN_FUTURE"),
     /** {0} = the time that this time may equal but not precede. */
     MUST_NOT_BE_BEFORE("reason.MUST_NOT_BE_BEFORE"),
+    /** {0} = the time that this time must be later than. */
+    MUST_BE_AFTER("reason.MUST_BE_AFTER"),
     /** A duration string that is not a positive integer with unit s, m, h, or d (e.g. 15m, 6h, 30d). */
     MUST_BE_DURATION("reason.MUST_BE_DURATION"),
-    /** {0} = the field or value this value must strictly exceed. */
+    /** {0} = the duration that this duration must be longer than. */
     MUST_EXCEED("reason.MUST_EXCEED"),
     /** Not a calendar date {@code YYYY-MM-DD}. */
     NOT_A_DATE("reason.NOT_A_DATE"),
@@ -237,10 +241,16 @@ public enum ValidationReason {
     WORK_RULE_ADR_INVALID("reason.WORK_RULE_ADR_INVALID"),
     /** Markdown format cannot be combined with phase, role, since_rev, or fields. */
     WORK_RULES_MARKDOWN_CONFLICT("reason.WORK_RULES_MARKDOWN_CONFLICT"),
+    /** An exported rule document has a line that an export does not have there; args: the number of the line. */
+    WORK_RULES_EXPORT_DAMAGED("reason.WORK_RULES_EXPORT_DAMAGED"),
+    /** A rule document is larger than an import takes; args: the limit in bytes. */
+    WORK_RULES_IMPORT_TOO_LARGE("reason.WORK_RULES_IMPORT_TOO_LARGE"),
     /** {0} = rule id: an NA verification item that names a rule requires a non-blank actual reason. */
     WORK_RULE_NA_REASON_REQUIRED("reason.WORK_RULE_NA_REASON_REQUIRED"),
     /** An inactive project cannot be selected as the default project. */
     PROJECT_INACTIVE("reason.PROJECT_INACTIVE"),
+    /** The session holds live grants on the project: they are changed with the editor of its permissions, not granted anew. */
+    PROJECT_HAS_GRANTS("reason.PROJECT_HAS_GRANTS"),
     /**
      * {0} = the code point ({@code U+XXXX}) of a control, format (bidirectional, zero-width), surrogate, unassigned or private-use
      * character, or of a line break or tab in a field of one line: the one reason of every human-entered text field.

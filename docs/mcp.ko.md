@@ -17,7 +17,7 @@
 | `ledger_task_save` | author | 작업을 만들거나 수정합니다(`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`); 작업을 만들 때는 `project_id`, `title`, `purpose`, `success_condition`이 필요하며 뒤의 둘은 빈 문자열도 됩니다 |
 | `ledger_criterion_save` | author | 마일스톤 기준을 만들거나 수정합니다(`project_id`, `id`, `milestone`, `milestone_id`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`); `milestone`(이름)이나 `milestone_id`는 기존 `ACTIVE` 마일스톤을 가리켜야 하며, 둘 다 주면 같은 마일스톤이어야 합니다 |
 | `ledger_transition` | author | 작성자 채널 상태를 바꿉니다(`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
-| `ledger_record_deliverable` | author | `issue`, `spec`, `task`에 새 산출물을 등록하며 선택으로 해결·완료를 보고하거나(`mark_done`), 기존 산출물의 점검 정보를 바꿉니다 |
+| `ledger_record_deliverable` | author | `issue`, `spec`, `task`에 새 산출물을 등록하며 선택으로 해결·완료를 보고하거나(`mark_done`), 기존 산출물의 점검 정보를 바꿉니다. 점검 정보를 바꾸거나 `mark_done=true`를 줄 때는 대상의 `expected_version`이 필요하고, 산출물을 더하기만 할 때는 필요 없습니다 |
 | `ledger_record_case` | author | 이슈 아래에 관찰된 사례를 추가합니다(`MERGED` 이슈는 거절되며 병합 대상을 알려 줍니다) |
 | `ledger_record_verification` | author | 이슈·명세·작업을 어떻게 점검했는지 기록합니다: 방법, 번호 매긴 점검 항목, 결과, 환경, 증빙 첨부([검증 기록](#검증-기록) 참고) |
 | `ledger_link` | author | 이슈, 명세, 작업, 기준, 테스트 케이스와 그 마일스톤·명세를 연결(`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec`, `test_case_milestone`, `test_case_spec`, `issue_rule` 또는 이슈 `RELATION_KIND` 코드)하거나 연결을 제거합니다 |
@@ -32,8 +32,8 @@
 | `ledger_rule_propose` | author | 프로젝트에 새 작업 규칙 추가·기존 규칙 수정·폐기를 제안합니다(`project_id`, `set_code`, `action` `ADD`/`CHANGE`/`RETIRE`, `target_rule_id`, `title`, `body`, `level`, `phases`, `role`, `kind`, `adr_ref`, `source_quote`, `overrides_rule_id`, `reason`). `rule_propose` 권한이 필요하며 직접 게시하지 않습니다 |
 | `ledger_rules_ack` | author | 프로젝트의 현재 게시된 작업 규칙을 이 세션이 확인했음을 기록합니다(`project_id`, `rules_rev`, `rules_sha256`). 프로젝트의 유효한 권한 아무거나 있으면 됩니다(별도 권한 없음) |
 | `ledger_rule_drafts` | reviewer | 프로젝트 자체 규칙 세트의 초안, 열린 제안, 차이 미리보기, 현재 `draft_rev`를 서명 조회합니다(`project_id`, `operationKey` 없음). `rule_publish` 권한이 필요하며 규칙 본문과 제안에 `untrusted_content=true`를 표시합니다 |
-| `ledger_rule_decide` | reviewer | 프로젝트 자체 규칙 세트의 작업 규칙 제안을 수락(초안 반영)하거나 반려합니다(`project_id`, `proposal_id`, `decision` `ACCEPT`/`REJECT`, `expected_version`, `reason`). `rule_publish` 권한이 필요하며 자기 제안 결정(`SAME_SESSION`)과 소유자 전용 재정의 제안은 거부합니다 |
-| `ledger_rules_publish` | reviewer | 프로젝트 자체 규칙 세트의 초안을 게시합니다(`project_id`, `expected_draft_rev`, `reason`). `rule_publish` 권한이 필요하며 같은 세션이 제안한 초안이 포함된 게시(`SAME_SESSION`)를 거부하고 공유·전체 프로젝트 세트는 다루지 않습니다 |
+| `ledger_rule_decide` | reviewer | 프로젝트 자체 규칙 세트의 작업 규칙 제안을 수락(초안 반영)하거나 반려합니다(`project_id`, `proposal_id`, `decision` `ACCEPT`/`REJECT`, `expected_version`, `reason`). `rule_publish` 권한이 필요하며 자기 제안 결정(`SAME_SESSION`), 소유자 전용 재정의 제안, 게시 대기 초안이 이미 있는 규칙의 제안 수락(`DRAFT_EXISTS`, 소유자가 쓴 초안이면 `SESSION_NOT_GRANTED`)은 거부합니다 |
+| `ledger_rules_publish` | reviewer | 프로젝트 자체 규칙 세트의 초안을 게시합니다(`project_id`, `expected_draft_rev`, `reason`). `rule_publish` 권한이 필요하며 `expected_draft_rev`를 읽은 뒤 초안이 바뀌었거나 게시된 경우(`VERSION_CONFLICT`)와 같은 세션이 제안한 초안이 포함된 게시(`SAME_SESSION`)를 거부하고 공유·전체 프로젝트 세트는 다루지 않습니다 |
 
 첨부 도구. 업로드(`artifact_begin`, `artifact_chunk`, `artifact_finish`)에는 활성 쓰기 또는 검수 권한이 필요합니다(읽기 전용 세션은 거부됨). 연결된 첨부를 조회하거나 내려받으려면(`artifact_status`, `artifact_read`) 원래 업로더를 포함해 연결된 프로젝트에 활성 `read` 권한이 필요하며, 아직 어느 프로젝트에도 연결되지 않은 봉인 번들은 업로더가 읽을 수 있습니다. 파일 바이트는 MCP를 거치지 않습니다. `artifact_begin`과 `artifact_read`가 서명된 티켓을 주고, `attachments-upload`와 `attachments-download` CLI 명령이 그 티켓으로 파일을 HTTP로 전송하며 파일별 `uploadId`로 이어서 보냅니다.
 
@@ -45,6 +45,8 @@
 | `artifact_status` | `uploadId`나 `attachmentId`의 상태, 크기, SHA-256, 만료, 진행률을 조회합니다(경로나 저장 키는 노출하지 않음) |
 | `artifact_read` | 확정 첨부의 파일 `seq`를 로컬로 내려받을 수 있게 준비하고, `attachments-download`용 5분짜리 `downloadTicket`과 서버의 `transferUrl`(`artifact_begin`과 같음)을 돌려줍니다 |
 | `artifact_download_chunk` | MCP 전용 클라이언트를 위해 `artifact_read`가 준 `downloadTicket`으로 파일의 한 페이지(최대 262144바이트, base64 `data`)를 읽습니다. 티켓으로 인가하므로 클라이언트 훅이 서명하지 않습니다(`operationKey` 없음) |
+
+PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그램을-거쳐-연결)한 에이전트에는 `artifact_upload`와 `artifact_download`도 보입니다. 서버가 아니라 그 프로그램의 도구이며, 각각 전송의 모든 단계를 호출 한 번으로 처리합니다.
 
 읽기 도구(서명된 `_hostAttestation` 또는 OAuth 세션으로 확인한 호출자 신원과 접근 대상 프로젝트의 활성 `read` 권한이 필요합니다. 1.x의 원시 SQL 도구를 대체하는 정형 조회이며, 광범위 조회는 권한 없는 프로젝트를 제외하고, 단건·일괄 ID 조회는 권한 없는 ID를 `NOT_FOUND` 또는 `not_found`로 숨기며, 권한 없는 프로젝트로의 교차 링크도 생략합니다).
 
@@ -65,7 +67,7 @@
 | `ledger_stats` | 한 프로젝트(선택 `milestone` 필터) 또는 전체의 상태별·심각도별 건수이며, `milestone`을 주면 마일스톤 `readiness` 요약을 함께 반환합니다. `bucket`을 `day`로 주면 UTC 일별 신규 건수를 더합니다. `project`가 없으면 `projects_by_kind`에 주 구분별 프로젝트 수를 한 번씩 세고, 구분이 없으면 `unspecified`로 셉니다 |
 | `ledger_projects` | 고정 `project` ID 또는 `display_name`에 포함된 문구로 프로젝트를 찾습니다. 응답의 `id`는 고정 ID, `code`는 항목 ID 접두사, `display_name`은 현재 표시명, `title`은 설명(`display_name`과 같으면 생략)입니다. `include_milestones=true`로 마일스톤 준비 현황 요약을 조회합니다(`include_inactive=true`로 `CLOSED`·`ARCHIVED` 포함). 프로젝트마다 `attributes`(속성 이름별 값, `kind`는 첫 코드가 주 구분), `tests_enabled`, `test_gate`가 있고, `include_attribute_defs=true`이면 정의 목록(`attribute_defs`)을 더합니다. 속성을 쓰는 MCP 도구는 없습니다 |
 | `ledger_codes` | 공통코드 전체 한·영 정의를 조회합니다(도구 스키마에는 간결한 코드 라벨과 관계 방향만 표시). 폐기한 코드는 `include_inactive`를 주면 포함됩니다. 코드에는 값이 있는 속성 열(`attributes`)과 그룹이 정한 열 이름(`attribute_labels`)이 있습니다 |
-| `ledger_adr` | 아키텍처 결정 기록 1건의 본문, 상태, `decided_at`, `supersedes`/`superseded_by`, 대체 `chain`(현재 유효한 결정 `current` 포함), 연결, 마일스톤(`milestone_id`와 `name`), 최근 5건 변경을 조회합니다 |
+| `ledger_adr` | 아키텍처 결정 기록 1건의 본문, 상태, `decided_at`, `supersedes`/`superseded_by`, 대체 `chain`(앞뒤로 각각 최대 50건이며 더 있으면 `chain_truncated`. 현재 유효한 결정 `current` 포함), 연결, 마일스톤(`milestone_id`와 `name`), 최근 5건 변경을 조회합니다 |
 | `ledger_adrs` | 프로젝트의 아키텍처 결정 기록을 번호 내림차순으로 조회합니다. `status`는 `valid`(기본: `PROPOSED`와 `ACCEPTED`), `all` 또는 상태 하나이며, `query`는 ID·제목과 일치합니다 |
 | `ledger_verifications` | 한 프로젝트(또는 전체 프로젝트)의 검증 기록과 생략 사유가 있는 완료를 최신 순으로 나열하고 종류별 건수를 셉니다. 대상, 대상 종류, `show`(`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), 기록자, 기록 시각으로 거르며, `latest_only`는 대상마다 완료를 정하는 기록만 남깁니다 |
 | `ledger_verification` | 검증 기록 하나의 대상, 번호 매긴 점검 항목, 증빙, 철회를 조회합니다 |
@@ -77,7 +79,8 @@
 
 모든 MCP 도구에서 `fields`로 `data` 안의 필요한 경로를 최대 16개 지정할 수 있습니다. 일괄 변경 전에
 `ledger_get`에 `["items.id","items.state","items.version","not_found"]`를 지정하는 식입니다.
-경로는 배열의 각 항목에 적용됩니다. `truncated`, `next_cursor`, `not_found`가 응답에 있으면 언제나 함께 반환됩니다.
+경로는 배열의 각 항목에 적용됩니다. `truncated`, `next_cursor`, `at_from`, `at_to`, `not_found`가 응답에 있으면 언제나 함께
+반환되고, `chain_truncated`는 `chain`과 함께 반환됩니다.
 `artifact_download_chunk`의 페이지에는 읽은 바이트 구간(`offsetBytes`, `size`, `totalBytes`)이 함께 반환됩니다.
 클라이언트가 MCP `structuredContent`를 읽을 때는 `structured_only=true`로 중복 텍스트를 생략할 수 있습니다.
 같은 사유로 여러 건을 변경할 때는 `ledger_batch`의 `default_reason`을 한 번만 지정하세요. 각 항목에서
@@ -100,19 +103,28 @@
 `ledger_criterion_save`의 `milestone`이나 `milestone_id`로 하나의 마일스톤에 속합니다(둘 다 주면 같은 마일스톤이어야
 하며, 아니면 현재 이름을 담아 `milestone_id`에 `VALIDATION_FAILED`를 돌려줍니다).
 
+새 이름, 새 설명, 이동에는 `expected_version`도 필요합니다. `ledger_projects(include_milestones=true)`가 마일스톤과 함께
+보여 주는 `version`을 넣습니다. 읽은 뒤에 다른 사람이 마일스톤을 바꾸었으면 `VERSION_CONFLICT`로 거절되므로 다시 읽고 새로
+판단하세요. 응답에는 새 `version`이 담깁니다. 연결과 해제만 할 때는 판이 필요 없고 판이 바뀌지도 않으며, 다른 마일스톤을 옮기느라
+자리가 밀린 마일스톤의 판도 그대로입니다.
+
+```json
+{"op":"milestone","project_id":"studio","milestone_id":"<id>","name":"Review 3","expected_version":4}
+```
+
 프로젝트의 마일스톤에는 순서(`sort_order`, 첫 마일스톤이 1)가 있습니다. 마일스톤을 옮기려면 `milestone_id`와 함께
 `move_before_id`나 `move_after_id`(같은 프로젝트의 다른 마일스톤 id), `move_to`(`first` 또는 `last`) 중 정확히 하나를
 지정합니다. 프로젝트 전체를 1..n으로 다시 매기며 응답에 새 `sort_order`가 담깁니다. 옮기기에는 `milestone_update`
 권한이 필요하며 `CLOSED`·`ARCHIVED` 마일스톤도 옮길 수 있습니다.
 
 ```json
-{"op":"milestone","project_id":"studio","milestone_id":"<id>","move_after_id":"<other id>"}
+{"op":"milestone","project_id":"studio","milestone_id":"<id>","move_after_id":"<other id>","expected_version":5}
 ```
 
 마일스톤 등록·이름 변경·설명 변경·이동은 각각 그 마일스톤의 이력 행 하나를 남깁니다(`ledger_history`의
 `entity=milestone`). 이동으로 자리가 밀린 마일스톤에는 이력을 남기지 않습니다.
 
-프로젝트 순서대로 나열한 활성 마일스톤 목록(각각 `milestone_id`, `sort_order`)과 미완료·전체 항목 건수(`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`) 및
+프로젝트 순서대로 나열한 활성 마일스톤 목록(각각 `milestone_id`, `version`, `sort_order`)과 미완료·전체 항목 건수(`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`) 및
 기준 준비 현황 요약은 `ledger_projects(project=..., include_milestones=true)`에서 조회합니다
 (`include_inactive=true`로 `CLOSED`·`ARCHIVED` 마일스톤도 함께 조회). `closed_without_verification`은 `NOT_AN_ISSUE`나 `MERGED`로 닫은 연결된 이슈와
 `CANCELLED`가 된 연결된 명세·작업의 수이며, `ledger_stats`도 마일스톤 하나를 지정하면 알려 줍니다. 준비 상태는 이 항목들을 끝난 것으로 셉니다. 아무도 검증하지는 않았습니다. 준비 현황과 차단 요인(`CRITERION_NOT_MET`,
@@ -128,7 +140,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 `ledger_whoami(project=...)`는 해당 프로젝트의 권한만 보여 줍니다. `can_verify_login`은 세션 전체 기준이며,
 `ledger_review`에서 대상 프로젝트의 권한과 검수 독립성을 검사합니다.
 
-공통코드가 바뀌면 서버가 `notifications/tools/list_changed`를 보내므로, 연결된 클라이언트는 재시작 없이 도구 정의를 다시 읽습니다. 다른 프로세스(관리 웹, `ledger-cli`)가
+공통코드가 바뀌면 서버가 `notifications/tools/list_changed`를 보내므로, 연결된 클라이언트는 재시작 없이 도구 정의를 다시 읽습니다. 다른 프로세스(관리 웹, `ledger-server-tool`)가
 바꾼 내용은 `ledger.mcp.code-poll-interval` 안에 감지합니다. 새 도구는 서버가 시작될 때 등록됩니다. 알림은 세션의 수신용 스트림(`GET /mcp`)으로
 보내며, 도구가 바뀔 때 수신용 스트림이 없던 세션은 스트림을 여는 즉시 알림을 받습니다.
 
@@ -215,7 +227,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 충족되지 않은 활성 연결 케이스가 있는 마일스톤은 `BLOCKED`로 남고
 종료되지 않습니다. 확인하던 기능을 없앤 경우처럼 케이스가 더 필요하지 않으면, 충족 여부와 관계없이 사용을 중지하거나(`ledger_test_case_save`의 `state=RETIRED`) 마일스톤에서 뺍니다(`ledger_link`의 `test_case_milestone`, `remove=true`). 그러면 집계와 테스트 범위에서 빠지고, 작성자와 사유가 이력에 남습니다. 범위의 선택자(`op=test_scope`)나 케이스의 태그를 바꾸거나, 테스트를 소스에서 끄고 동기화해도 똑같이 빠집니다. 충족되지 않은 채 열린 일이나 마일스톤에서 빠진 케이스는 다시 들어올 때까지 계속 보입니다. `ledger_issue`와 `ledger_task`는 `dropped_cases`에, 관리 웹은 마일스톤 화면에 누가 언제 왜 뺐는지와 함께 보여 줍니다. 검수자는 빠진 것이 타당한지 판단하고, 케이스가 다시 필요하면 일을 반려합니다. 케이스가 마일스톤 집계에 다시 들어오면(재활성화, 다시 켬, 다시 연결) 그 뒤에 게시된 결과만 세므로, 새 결과가 올 때까지 미실행입니다. 결과는 케이스의 번호에 속하므로, 번호를 적은 테스트의 이름이나 위치가 바뀌어도, 다른 테스트가 그 번호를 넘겨받아도 유지됩니다. `ledger_test_sync`는 케이스의 본문을 바꾸지 않습니다. `ledger_test_case_save`는 뺀 필드를 그대로 두고, `""`(태그는 `[]`)로 선택 필드를 비웁니다.
 
-테스트 케이스의 태그는 프로젝트에 속합니다. `ledger_batch`의 `op=test_tag`로 `code`(`^[A-Z][A-Z0-9_]{0,31}$`)와 `name`(쉼표 없이 200자 이하)을 주어 만들고, 이름을 바꾸고, 사용을 중지하고, 다시 사용합니다. 뒤의 세 가지에는 `ledger_tests(view=tags)`가 주는 `expected_version`이 필요합니다. 코드는 바뀌지 않으며, 같은 프로젝트에 이름이 같은 태그는 둘 수 없습니다. 케이스의 `tags`와 `TAG` 선택자의 `pattern`에는 코드를 씁니다. 프로젝트에 없는 코드나 사용 중지된 태그의 코드는 `CODE_INVALID`로 거절하고 쓸 수 있는 코드를 알려 줍니다. 사용 중지된 태그는 이미 붙어 있는 케이스와 선택자에 그대로 남습니다.
+테스트 케이스의 태그는 프로젝트에 속합니다. `ledger_batch`의 `op=test_tag`로 `code`(`^[A-Z][A-Z0-9_]{0,31}$`)와 `name`(200자 이하)을 주어 만들고, 이름을 바꾸고, 사용을 중지하고, 다시 사용합니다. 뒤의 세 가지에는 `ledger_tests(view=tags)`가 주는 `expected_version`이 필요합니다. 코드는 바뀌지 않으며, 같은 프로젝트에 이름이 같은 태그는 둘 수 없습니다. 케이스의 이력에는 태그의 이름을 쉼표로 이어 적으며, 쉼표나 큰따옴표가 든 이름은 큰따옴표로 묶습니다. 케이스의 `tags`와 `TAG` 선택자의 `pattern`에는 코드를 씁니다. 프로젝트에 없는 코드나 사용 중지된 태그의 코드는 `CODE_INVALID`로 거절하고 쓸 수 있는 코드를 알려 줍니다. 사용 중지된 태그는 이미 붙어 있는 케이스와 선택자에 그대로 남습니다.
 
 ## 프로젝트 권한
 
@@ -330,7 +342,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `ATTESTATION_TIME_WINDOW` | 발급 시각이 서버 시각에서 `ledger.attestation.window`보다 벌어져 있습니다. 클라이언트 PC의 시계를 확인합니다. |
 | `SESSION_NOT_GRANTED` | 대상 프로젝트에서 해당 세션의 유효 권한을 확인합니다. |
 | `NOT_FOUND` | ID를 확인합니다. 세션에 활성 권한이 하나도 없는 프로젝트의 항목도 똑같이 응답하므로, `ledger_whoami`에서 권한이 있는 프로젝트도 확인합니다. |
-| `VERSION_CONFLICT` | 최신 행 버전과 달라진 내용을 확인하고 다시 시도합니다. |
+| `VERSION_CONFLICT` | 항목이나 마일스톤의 최신 버전과 달라진 내용을 확인하고 다시 시도합니다. |
 | `OPERATION_CONFLICT` | 기존 키는 원래 요청을 재시도할 때만 사용합니다. 다른 쓰기에는 새 키를 씁니다. |
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | 해당 프로젝트의 활성 `verify` 권한이 있는 세션에서 `ledger_review` 또는 `ledger_review_correct`로 검증을 지정·철회·정정합니다. `ledger_transition`, `ledger_correct`, `ledger_batch`로는 할 수 없습니다. |
 | `SAME_SESSION` | 해당 기록의 독립성 요건을 충족하는 검토자에게 맡깁니다. |
@@ -340,6 +352,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `RULES_NOT_ACKNOWLEDGED` | `ledger_rules`로 프로젝트의 게시된 작업 규칙을 읽고 현재 `rules_rev`와 `rules_sha256`으로 `ledger_rules_ack`를 호출한 뒤 쓰기를 진행합니다. |
 | `RULES_REV_MISMATCH` | 새 작업 규칙 개정이 게시되었습니다. `ledger_rules`로 최신 개정을 다시 읽고 새 `rules_rev`와 `rules_sha256`을 확인합니다. |
 | `RULES_UNCHECKED` | 누락된 `MUST` / `BEFORE_COMPLETE` 규칙(`rule_id`와 `rule_ver_no`)을 점검 항목에 포함한 통과 검증 기록(`ledger_record_verification`)을 남깁니다. 해당하지 않는 규칙은 결과를 `NA`로 하고 이유를 적습니다. 점검 없이 완료하는 것은 소유자가 관리 웹에서 사유를 적을 때만 됩니다. |
+| `DRAFT_EXISTS` | 제안한 규칙에 게시 대기 초안이 이미 있어 수락하면 그 초안이 사라집니다. 초안과 제안은 그대로 남습니다. 초안을 게시하거나(`ledger_rules_publish`) 소유자가 관리 웹에서 버린 뒤 다시 결정합니다. 초안을 게시하기 전에 만든 제안은 규칙의 옛 판을 바탕으로 하므로 새 제안을 요청합니다. |
 | `RULES_LIMIT` | 게시하거나 세트를 연결하기 전에 세트당 활성 규칙 수(200건) 또는 프로젝트당 정규 적용 크기(65,536바이트) 이하로 줄입니다. |
 | `NO_CHANGE` | 초안이 최신 개정과 동일한 정규 규칙 세트 해시를 만듭니다. 초안을 수정한 뒤 다시 게시합니다. |
 
@@ -384,6 +397,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   메타데이터 문서는 리디렉션을 최대 세 번까지, 각 주소를 규칙에 대조하며 따라가고 최대 256 KiB만 읽습니다. 클라이언트 등록 응답도 최대 256 KiB입니다.
   규칙을 어기는 주소는 아무것도 보내거나 열기 전에 `MCP_OAUTH_METADATA_FAILED`로 로그인을 끝냅니다.
   브라우저의 리디렉션을 받는 루프백 주소는 이번 로그인의 `state`가 든 `GET`만 처리합니다(다른 메서드는 `405`, `state`가 없거나 다르면 `400`). 그런 요청은 무시하고 로그인은 계속 기다립니다.
+  이 주소는 명령을 실행하는 상주 프로그램의 것입니다([클라이언트 훅](client-hooks.ko.md#이-프로그램이-실행하는-ledger-cli-명령) 참조). Windows에서는 프로그램이 브라우저를 열고, 다른 곳에서는 출력된 주소를 직접 엽니다.
   같은 MCP 주소의 유효한 인증은 다음 실행에서도 재사용하고 만료되면 갱신 토큰으로 갱신합니다. 최초 로그인, 인증 폐기,
   갱신할 수 없는 인증에는 브라우저 승인이 필요합니다. 인증 파일을 장부 첨부나 작업 저장소에 넣지 마세요.
   `oauth` 폴더는 현재 계정 전용이어야 합니다. 그 위의 홈과 `.veridger`는 소유자가 시스템이나 관리자여도 되고 상속된 항목이 있어도 됩니다(Windows의
@@ -405,10 +419,10 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   `artifact_read`는 계획과 티켓만 돌려주고 파일 내용은 돌려주지 않습니다(`data`·`text`·바이트 구간 없음). 내용은 `attachments-download`로 받거나,
   HTTP 경로가 없는 클라이언트는 `artifact_download_chunk`로 받습니다(MCP 도구로 전송 참조).
 - **저장.** 데이터베이스에는 번들·파일 메타데이터와 저장 사본 판본만 둡니다(`upload_staging`, `attachment`, `attachment_file`, `attachment_storage`. 본문 열도 외래 키도 없습니다). 파일 사본은 `ledger.attachments.directory` 아래에 128비트 무작위 이름으로, 확장자와 원본 이름 없이 두며, 청크마다 한 세그먼트로 AES-256-GCM 암호화하고(저장 키와 위치를 함께 인증합니다) 끝나면 읽기 전용으로 바꿉니다. 첨부는 바꾸거나 지우지 않습니다. 데이터베이스의 응용 계정은 첨부에 `SELECT`와 `INSERT`만 가집니다.
-- **키.** `setup`이 첫 256비트 키 파일을 `ledger.attachments.key-directory`에 만들고(서비스 계정만 읽습니다) `ledger.attachments.active-key-id`를 정합니다. 교체는 `ledger-cli attachments-key-create`, `active-key-id`를 새 id로 바꾸기, 재시작, 그다음 `ledger-cli attachments-rekey --from=<old id>`로 옛 키의 파일을 다시 쓰는 순서입니다. 옛 키 파일은 현재 파일이나 열린 업로드가 쓰는 동안 남깁니다. 필요한 키 파일이 없으면 시작 점검이 키가 아니라 키 id를 알립니다.
+- **키.** `setup`이 첫 256비트 키 파일을 `ledger.attachments.key-directory`에 만들고(서비스 계정만 읽습니다) `ledger.attachments.active-key-id`를 정합니다. 교체는 `ledger-server-tool attachments-key-create`, `active-key-id`를 새 id로 바꾸기, 재시작, 그다음 `ledger-server-tool attachments-rekey --from=<old id>`로 옛 키의 파일을 다시 쓰는 순서입니다. 옛 키 파일은 현재 파일이나 열린 업로드가 쓰는 동안 남깁니다. 필요한 키 파일이 없으면 시작 점검이 키가 아니라 키 id를 알립니다.
 - **오류.** `ARTIFACT_CHUNK_CONFLICT`, `CHUNK_HASH_MISMATCH`, `ARTIFACT_BUSY`(잠시 뒤 다시 보냅니다), `ARTIFACT_INCOMPLETE`, `ARTIFACT_HASH_MISMATCH`(바이트는 남습니다), `ARTIFACT_CORRUPTED`, `ARTIFACT_LIMIT`, `ARTIFACT_UNSUPPORTED_PURPOSE`, `ARTIFACT_EXPIRED`, `ARTIFACT_NOT_FOUND`, `ARTIFACT_OPERATION_CONFLICT`, `ARTIFACT_STORAGE_FULL`(디스크가 너무 찼으니 소유자가 비워야 합니다), `ARTIFACT_MCP_CHUNK_DISABLED`(소유자가 허용하지 않으면 `artifact_chunk`는 꺼져 있으니 CLI로 파일을 보냅니다), `ARTIFACT_STORAGE_IO_ERROR`, `ARTIFACT_STORAGE_UNSAFE`(저장 경로를 이 용도로 쓸 수 없습니다. 폴더 자리에 파일이 있거나, 파일 자리에 폴더가 있거나, 이 파일 시스템이나 이 계정에서는 소유자 전용으로 만들 수 없는 경우입니다), `ARTIFACT_KEY_MISSING`(쓸 수 있는 키가 없습니다. 키 파일이 없거나, 비었거나, 256비트가 아닙니다. 키 파일을 되살립니다). 이 도구들의 오류에는 모두 `details.retryable`이 실립니다. 같은 요청을 나중에 다시 보내 성공할 수 있을 때만 `true`입니다(`ARTIFACT_BUSY`, 그리고 `details.limit`이 `staging-budget`이나 `open-uploads`인 `ARTIFACT_LIMIT`). `ARTIFACT_INCOMPLETE`는 `false`입니다(빠진 청크를 보낸 뒤 finish를 다시 보냅니다).
-- **점검.** `ledger-cli attachments-check`는 없거나 손상된 첨부(지우지 않습니다)와 어떤 이력 행도 가리키지 않는 첨부(보존합니다)를 알리고, 행이 없는 파일이나 rekey가 대체한 파일을 `orphan-grace`가 지난 뒤 `orphans/`로 옮깁니다. `orphans/`를 비우는 길은 `--purge-orphans`뿐이며(행이 다시 생긴 파일은 지우지 않습니다) 감사 기록에 남습니다. 관리 웹은 점검을 실행하지 않으며, 이력 화면은 텍스트 첨부를 이스케이프해서 미리 보여 주고 모든 형식을 내려받을 수 있게 합니다.
-- **백업.** 첨부 폴더는 데이터베이스와 함께 백업하고, 키 폴더는 별도의 접근 통제를 갖춘 다른 매체에 따로 백업하며 같은 백업에 넣지 않습니다. 두 백업 모두 암호화합니다. 복원에는 두 부분이 모두 필요합니다. 복원 뒤 `ledger-cli attachments-check`를 실행하면 없거나 손상된 첨부가 없어야 합니다. 절차는 [백업과 복구](operations.ko.md#백업과-복구)에 있습니다. 격리된 파일의 행이 다시 생기면 점검이 그 파일을 제자리로 돌려놓습니다.
+- **점검.** `ledger-server-tool attachments-check`는 없거나 손상된 첨부(지우지 않습니다)와 어떤 이력 행도 가리키지 않는 첨부(보존합니다)를 알리고, 행이 없는 파일이나 rekey가 대체한 파일을 `orphan-grace`가 지난 뒤 `orphans/`로 옮깁니다. `orphans/`를 비우는 길은 `--purge-orphans`뿐이며(행이 다시 생긴 파일은 지우지 않습니다) 감사 기록에 남습니다. 관리 웹은 점검을 실행하지 않으며, 이력 화면은 텍스트 첨부를 이스케이프해서 미리 보여 주고 모든 형식을 내려받을 수 있게 합니다.
+- **백업.** 첨부 폴더는 데이터베이스와 함께 백업하고, 키 폴더는 별도의 접근 통제를 갖춘 다른 매체에 따로 백업하며 같은 백업에 넣지 않습니다. 두 백업 모두 암호화합니다. 복원에는 두 부분이 모두 필요합니다. 복원 뒤 `ledger-server-tool attachments-check`를 실행하면 없거나 손상된 첨부가 없어야 합니다. 절차는 [백업과 복구](operations.ko.md#백업과-복구)에 있습니다. 격리된 파일의 행이 다시 생기면 점검이 그 파일을 제자리로 돌려놓습니다.
 - **설치.** 설치 프로그램이 첨부 폴더(서비스 계정 소유, 다른 계정에는 닫힘), 비밀 디렉터리 안이 아니라 옆에 두는 키 폴더(`attachment-keys`), 설정을 만듭니다. 1.x의 근거는 기록된 URI와 해시 그대로 남으며 이전은 아무것도 가져오지 않습니다.
 
 ## 표준 MCP OAuth 2.1
@@ -418,9 +432,9 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 - **OAuth 2.1 활성화.** OAuth는 MCP 서버의 `ledger.mcp.oauth.enabled`와 관리 웹의 `ledger.admin.oauth.enabled`를 `true`로 설정하기 전까지 꺼져 있습니다. 모든 `ledger.mcp.oauth.*`와 `ledger.admin.oauth.*` 설정의 기본값과 범위는 [설정 레퍼런스](installation.ko.md#설정)에, 절차와 프록시 규칙과 문제 해결은 [원격 MCP 클라이언트](remote-mcp-clients.ko.md)에 있습니다. 인가 코드는 120초 동안 유효하며, 이 수명은 설정할 수 없습니다.
 - **관리 웹 OAuth 화면.** 인가 진입(`/oauth/authorize`)과 동의·완료 화면은 관리 웹에서 `ledger.admin.oauth.enabled`를 `true`로 설정했을 때만 있습니다(기본값 `false`). `false`인 동안 이 경로는 `404`로 응답하고, 로그인하지 않은 브라우저에 열리는 OAuth 화면도 없습니다. 따라서 `ledger.mcp.oauth.enabled`와 함께 켭니다. 소유자의 `/oauth` 콘솔은 메뉴에 늘 있으며 OAuth가 켜져 있는지와 켜는 방법을 알려 주고, 켜기 전에도 클라이언트를 등록할 수 있습니다.
 - **서명 키 오류.** 서명 키의 오류는 별도 코드로 알립니다. `OAUTH_SIGNING_KEY_UNUSABLE`(`ledger.mcp.oauth.key-directory`의 키 파일에 줄이 빠졌거나, Ed25519 키 쌍이 아니거나, 다른 키의 이름으로 되어 있음), `OAUTH_KEY_STORAGE_UNSAFE`(디렉터리나 키 파일이 링크이거나, 디렉터리나 일반 파일이 아니거나, 소유자 전용으로 만들 수 없음), `OAUTH_KEY_STORAGE_IO_ERROR`(디스크를 읽거나 쓸 수 없음)입니다. 키 디렉터리는 데이터베이스를 담은 어떤 백업에도 넣지 않습니다. 쓸 수 없는 키 파일은 디렉터리 밖으로 옮기며, 남은 키가 없으면 다음 시작에서 새 키를 만듭니다.
-- **메타데이터 탐색과 클라이언트 등록.** 미인증 `/mcp` 요청은 `/.well-known/oauth-protected-resource`(RFC 9728)를 가리키는 `WWW-Authenticate` 헤더와 함께 `401`을 반환합니다. 이 문서는 발급자를 인가 서버로 알려 주며, 발급자는 메타데이터를 `/.well-known/oauth-authorization-server`(RFC 8414)에, 서명 키를 `/.well-known/jwks.json`(`EdDSA` / `Ed25519`)에 게시합니다. 소유자는 관리 웹(`/oauth`) 또는 `ledger-cli`(`oauth-client-add`, `oauth-client-list`, `oauth-grant-list`, `oauth-client-revoke`, `oauth-grant-revoke`, `oauth-key-retire`)로 클라이언트를 관리합니다.
+- **메타데이터 탐색과 클라이언트 등록.** 미인증 `/mcp` 요청은 `/.well-known/oauth-protected-resource`(RFC 9728)를 가리키는 `WWW-Authenticate` 헤더와 함께 `401`을 반환합니다. 이 문서는 발급자를 인가 서버로 알려 주며, 발급자는 메타데이터를 `/.well-known/oauth-authorization-server`(RFC 8414)에, 서명 키를 `/.well-known/jwks.json`(`EdDSA` / `Ed25519`)에 게시합니다. 소유자는 관리 웹(`/oauth`) 또는 `ledger-server-tool`(`oauth-client-add`, `oauth-client-list`, `oauth-grant-list`, `oauth-client-revoke`, `oauth-grant-revoke`, `oauth-key-retire`)로 클라이언트를 관리합니다.
 - **동적 클라이언트 등록.** `POST /oauth/register`(RFC 7591)는 MCP 서버에 닿는 누구나 클라이언트를 등록할 수 있게 하므로, `ledger.mcp.oauth.dcr-enabled`를 `true`로 설정하지 않으면 꺼져 있습니다. 꺼져 있으면 이 엔드포인트는 `404`를 반환하고 인가 서버 메타데이터에 `registration_endpoint`가 없습니다. 켜면 등록마다 소유자 감사 기록(`OAUTH_CLIENT_ADDED`, 행위자 `dcr:anonymous`)이 남고, 해지되지 않은 동적 등록 클라이언트는 최대 `ledger.mcp.oauth.dcr-max-clients`개까지 둘 수 있습니다. 한도를 넘는 등록은 `503`과 `temporarily_unavailable`로 거부됩니다. 정기 OAuth 정리(`ledger.mcp.oauth.prune-interval`)는 보존 기준 시각(`ledger.mcp.oauth.prune-retention`)보다 먼저 등록되었고 남은 인가 코드나 토큰 계열이 없는 동적 등록 클라이언트를 삭제합니다. 이런 클라이언트는 다시 등록합니다. 클라이언트를 해지해도 자리가 비워집니다. 소유자가 등록한 클라이언트는 삭제되지 않습니다. 등록한 클라이언트도 토큰을 받으려면 소유자 동의가 필요하므로, 동의 화면에서 클라이언트 이름과 리다이렉트 호스트를 확인하세요.
 - **브라우저 접근.** OAuth 엔드포인트는 `/mcp`의 `ledger.mcp.allowed-origins` 설정을 따릅니다. `Origin` 헤더가 있는 요청은 목록에 있는 출처에서 온 경우에만 처리하고, CORS 헤더도 그 출처에만 보냅니다. 목록이 비어 있으면 다른 출처의 브라우저 페이지는 엔드포인트를 호출할 수 없습니다. 브라우저가 아닌 MCP 클라이언트는 `Origin`을 보내지 않으므로 영향이 없습니다.
 - **소유자 동의, 세션 격리, 즉시 해지.** `GET /oauth/authorize`는 `client_id`, `redirect_uri`(정확히 일치해야 하며, 루프백 IP 리터럴은 포트가 달라도 되고 수동 등록 `https://` 클라이언트는 고정 경로 말단의 단일 세그먼트 `/*` 패턴을 사용할 수 있습니다), `code_challenge_method` = `S256`(RFC 7636), `resource`(RFC 8707)를 먼저 검증한 뒤 동일 출처 진입 화면을 거쳐 소유자 인증 동의 화면(`/oauth/authorize/consent`)과 일회용 핸드오프 완료(`/oauth/complete`)를 수행하며, 평문 시크릿·인가 코드·리프레시 토큰을 데이터베이스에 절대 저장하지 않습니다. 승인된 연결은 격리된 `oauth:<id>` 세션 작성자와 Streamable HTTP `mcp-session-id` 주체에 귀속되고, 프로젝트별 쓰기 및 `verify` 권한은 로컬 훅 세션과 똑같이 `session_grant` 규칙을 따릅니다. OAuth 세션은 `_hostAttestation`을 보내지 않으며, 그 쓰기는 액세스 토큰의 작성자와 그 작성자의 권한에 묶입니다. 리프레시 토큰은 `POST /oauth/token` 갱신마다 회전하며(이전 리프레시 토큰을 다시 쓰면, 같은 토큰으로 동시에 두 번 갱신하는 경우를 포함해 토큰 계열 전체 해지), 토큰(`POST /oauth/revoke`, RFC 7009)·토큰 계열·클라이언트 해지 시 읽기 도구와 쓰기 도구 호출이 모두 즉시 `401`로 차단됩니다.
 - **프로토콜 규칙.** `ledger.mcp.oauth.public-url`, `ledger.mcp.oauth.authorization-url`, `ledger.admin.oauth.mcp-resource-url`은 `https`를 씁니다. 평문 `http`는 루프백 호스트(`localhost`, `127.0.0.0/8`, `[::1]`)에만 허용하므로 발급자(issuer)와 모든 엔드포인트는 TLS로 제공됩니다(RFC 8414). 루프백 IP 리터럴(`http://127.0.0.1` 또는 `http://[::1]`)로 등록한 리다이렉트 URI는 포트가 다른 인가 요청과도 일치합니다(RFC 8252). 수동 등록 `https://` 클라이언트는 고정 경로 접두사 끝의 단일 세그먼트 `/*` 패턴도 등록할 수 있으며(쿼리나 프래그먼트 없는 단일 경로 세그먼트와 일치하며, 토큰 교환에서는 인가 시 전달된 구체 URI와의 정확 일치를 유지합니다), 활성 수동 등록 클라이언트는 `/oauth`에서 클라이언트 ID나 시크릿을 교체하지 않고 이름과 리다이렉트 URI를 수정할 수 있습니다(`OAUTH_CLIENT_EDITED`). 동적 등록 클라이언트와 `localhost`를 포함한 그 밖의 리다이렉트 URI는 정확히 일치해야 합니다. 액세스 토큰은 서버가 쓰는 헤더(`alg` `EdDSA`, `typ` `at+jwt`, `kid`)일 때만 받아들입니다. 토큰이 할 수 있는 일은 범위(scope)가 정합니다. `/mcp`는 `mcp:tools`를 요구하며, 그것이 없는 토큰에는 `403`과 `WWW-Authenticate: Bearer error="insufficient_scope"`로 답합니다. 리프레시 토큰은 `offline_access`가 허용된 경우에만 발급합니다. 클라이언트 `oauth`의 작성자는 OAuth 연결의 몫이므로, 이를 지칭하는 호스트 증명은 `AUTHOR_ID_FORMAT`으로 거부됩니다. 수신용 SSE 스트림(`GET /mcp`)은 그것을 연 토큰 계열이 해지되거나 만료되면, 서버가 다음에 그 스트림으로 보낼 때, 곧 다음 알림이나 keep-alive ping(`ledger.mcp.keep-alive-interval`, 기본 30초마다) 때 끝납니다. 리프레시 토큰이 없는 연결은 액세스 토큰과 함께 만료되므로 그 스트림도 그때 끝납니다.
-- **서명 키.** MCP 서버는 `ledger.mcp.oauth.key-directory`의 키 하나로 액세스 토큰에 서명합니다. 키 ID는 파일 이름에서 `.ed25519`를 뺀 것이며 `/.well-known/jwks.json`의 `kid`와 같습니다. 키를 바꾸려면 그 파일을 지우고 MCP 서버를 다시 시작합니다. 새 키가 서명하고, 이전 키는 자신이 발급한 토큰을 계속 검증합니다. 그다음 `ledger-cli oauth-key-retire <key-id>`로 이전 키를 사용 중지합니다. 사용 중지된 키는 자신이 발급한 토큰을 24h와 `ledger.mcp.oauth.access-token-ttl` 중 더 긴 시간 동안 더 검증한 뒤 검증과 JWKS에서 빠지며, 다시는 서명하지 않습니다. 시작할 때 더 이상 서명하지 않는 키의 파일은 모두 불러오지 않으며, 다른 키 파일이 없으면 새 키를 만듭니다. 현재 서명하는 키는 사용 중지할 수 없습니다.
+- **서명 키.** MCP 서버는 `ledger.mcp.oauth.key-directory`의 키 하나로 액세스 토큰에 서명합니다. 키 ID는 파일 이름에서 `.ed25519`를 뺀 것이며 `/.well-known/jwks.json`의 `kid`와 같습니다. 키를 바꾸려면 그 파일을 지우고 MCP 서버를 다시 시작합니다. 새 키가 서명하고, 이전 키는 자신이 발급한 토큰을 계속 검증합니다. 그다음 `ledger-server-tool oauth-key-retire <key-id>`로 이전 키를 사용 중지합니다. 사용 중지된 키는 자신이 발급한 토큰을 24h와 `ledger.mcp.oauth.access-token-ttl` 중 더 긴 시간 동안 더 검증한 뒤 검증과 JWKS에서 빠지며, 다시는 서명하지 않습니다. 시작할 때 더 이상 서명하지 않는 키의 파일은 모두 불러오지 않으며, 다른 키 파일이 없으면 새 키를 만듭니다. 현재 서명하는 키는 사용 중지할 수 없습니다.

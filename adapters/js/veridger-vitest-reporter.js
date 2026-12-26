@@ -2,9 +2,17 @@
 'use strict';
 
 const manifest = require('./veridger-manifest.js');
-const { RunFailure, RunRecorder, durationOf, reporterSettings, writeRun } = require('./veridger-run-recorder.js');
+const {
+  INTERRUPTED, NOT_FINISHED, RunFailure, RunRecorder, durationOf, reporterSettings, writeRun
+} = require('./veridger-run-recorder.js');
 
 const NO_ERROR_GIVEN = 'failed without an error (a hook, the setup or the module itself)';
+
+const FILE_NOT_FINISHED = 'the test file did not finish';
+/** The states of a test that was skipped, by its source, by a filter or by itself. */
+const SKIPPED_STATES = new Set(['skipped', 'skip', 'todo']);
+/** The states of a module that has not run to its end; a run that is over leaves them when it was stopped or a worker was lost. */
+const UNFINISHED_STATES = new Set(['pending', 'queued']);
 
 function isDisabledMode(mode) {
   return mode === 'skip' || mode === 'todo';
@@ -27,8 +35,11 @@ function classifyVitestError(errors) {
   return { outcome: 'FAIL', message: msg };
 }
 
-/** One run of a test as an attempt; Vitest has already folded its retries. */
-function attemptOf({ state, errors, retryCount, isFlaky, duration, skipMessage }) {
+/**
+ * One run of a test as an attempt; Vitest has already folded its retries. A test that was not skipped and has no result (Vitest 3/4
+ * calls it `pending`) was left by a run that stopped before or in it.
+ */
+function attemptOf({ state, disabled, errors, retryCount, isFlaky, duration, skipMessage }) {
   const retries = Number.isInteger(retryCount) && retryCount > 0 ? retryCount : 0;
   const durationMs = durationOf(duration);
   if (state === 'passed' || state === 'pass') {
@@ -44,7 +55,8 @@ function attemptOf({ state, errors, retryCount, isFlaky, duration, skipMessage }
   if (state === 'failed' || state === 'fail') {
     return { ...classifyVitestError(errors), attempts: retries + 1, durationMs };
   }
-  return { outcome: 'SKIP', durationMs, message: skipMessage };
+  return disabled || SKIPPED_STATES.has(state) ? { outcome: 'SKIP', durationMs, message: skipMessage }
+    : { outcome: 'ERROR', durationMs, message: NOT_FINISHED };
 }
 
 /**
@@ -153,7 +165,7 @@ function runFailure(files, errors, reason) {
     return { kind: RunFailure.STOPPED, message: classifyVitestError(list).message || NO_ERROR_GIVEN };
   }
   if (reason === 'interrupted') {
-    return { kind: RunFailure.STOPPED, message: 'the run was interrupted' };
+    return { kind: RunFailure.STOPPED, message: INTERRUPTED };
   }
   const hasFailed = (typeof reason === 'string' && reason !== 'passed')
     || files.some((file) => file && file.result && file.result.state === 'fail');
@@ -166,19 +178,25 @@ class VeridgerVitestReporter {
     this._settings = reporterSettings(options, { tool: 'veridger-vitest-reporter', framework: 'vitest' });
     this._projectRoot = this._settings.projectRoot;
     this._recorder = null;
+    this._vitest = null;
     this._flushed = !this._settings.manifestOut && !this._settings.resultsOut;
   }
 
   onInit(ctx) {
+    this._vitest = ctx || null;
     this._flushed = !this._settings.manifestOut && !this._settings.resultsOut;
     if (!this._projectRoot && ctx && ctx.config && ctx.config.root) {
       this._projectRoot = ctx.config.root;
     }
   }
 
-  /** Vitest v1/v2 completion hook; `errors` are the errors that belong to no file (an unhandled rejection). */
+  /**
+   * Vitest v1/v2 completion hook; `errors` are the errors that belong to no file (an unhandled rejection). It gets no reason, so
+   * Vitest itself says whether the run was cancelled, by a person or by `bail`.
+   */
   onFinished(files, errors) {
-    this._recordRun(Array.isArray(files) ? files : [], (file) => this._collectV2File(file), errors, null);
+    this._recordRun(Array.isArray(files) ? files : [], (file) => this._collectV2File(file), errors,
+      this._vitest !== null && this._vitest.isCancelling ? 'interrupted' : null);
   }
 
   /**
@@ -221,6 +239,9 @@ class VeridgerVitestReporter {
     for (const task of Array.isArray(file.tasks) ? file.tasks : []) {
       this._walkV2Task(task, [], rawFile, isDisabledMode(file.mode));
     }
+    if (!isDisabledMode(file.mode) && (!file.result || file.result.state === 'run')) {
+      this._recorder.addFailureAround(rawFile, [], { message: FILE_NOT_FINISHED });
+    }
     this._addV2Failure(file, rawFile, []);
   }
 
@@ -256,6 +277,7 @@ class VeridgerVitestReporter {
     const result = task.result || {};
     this._addTest(rawFile, titles, task.meta, disabled, attemptOf({
       state: result.state,
+      disabled,
       errors: result.errors,
       retryCount: result.retryCount,
       isFlaky: false,
@@ -275,6 +297,7 @@ class VeridgerVitestReporter {
       const meta = typeof testCase.meta === 'function' ? testCase.meta() : testCase.meta;
       this._addTest(rawFile, titlesOfV3(testCase), meta, disabled, attemptOf({
         state: result.state,
+        disabled,
         errors: result.errors,
         retryCount: diagnostic.retryCount,
         isFlaky: diagnostic.flaky === true,
@@ -283,6 +306,9 @@ class VeridgerVitestReporter {
       }));
     }
 
+    if (typeof mod.state === 'function' && UNFINISHED_STATES.has(mod.state())) {
+      this._recorder.addFailureAround(rawFile, [], { message: FILE_NOT_FINISHED });
+    }
     // a failure of the module or of a suite in a hook (`beforeAll`/`afterAll`) or outside any test is always recorded
     if (failedItself(mod)) {
       this._addFailure(rawFile, [], v3ErrorsOf(mod), null);

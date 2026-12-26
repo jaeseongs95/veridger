@@ -79,7 +79,7 @@ class MilestoneBatchOperation {
         var result = milestones.applyAuthorizedChange(new MilestoneService.Change(change.projectId(),
                 change.milestoneId(), change.name(), Boolean.TRUE.equals(change.create()), change.description(),
                 MilestoneService.Move.of(change.moveBeforeId(), change.moveAfterId(), change.moveTo()), links.linked(),
-                links.unlinked()));
+                links.unlinked(), change.expectedVersion()));
         if (!result.changes().isEmpty()) {
             // one row of the milestone itself: its creation, or the change of its name, description or place
             context.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.MILESTONE, result.id(),
@@ -89,7 +89,7 @@ class MilestoneBatchOperation {
         result.linked().forEach(item -> recordLink(context, change.projectId(), item, result, true));
         result.unlinked().forEach(item -> recordLink(context, change.projectId(), item, result, false));
         var response = new MilestoneResult(change.projectId(), result.id(), result.name(), result.created(),
-                result.sortOrder(), result.linked().size(), result.unlinked().size(), context.author().value(), context.reason().text());
+                result.sortOrder(), result.version(), result.linked().size(), result.unlinked().size(), context.author().value(), context.reason().text());
         batch.recordPendingReceipt(context.operationKey(), context.author(), response);
         return response;
     }

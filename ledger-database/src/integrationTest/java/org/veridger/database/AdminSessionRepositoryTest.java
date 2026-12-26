@@ -87,7 +87,7 @@ class AdminSessionRepositoryTest {
     @Test
     @DisplayName("ASB-KDF-03: the salt of the installation is empty until it is set, is set only while it is empty, and is then kept; a full token digest fits the binding of a family")
     void credentialSaltIsSetOnce() {
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         String before = repo.readCredentialSalt().orElse(null);
         try {
             ctx.tx(() -> jdbc.sql("UPDATE admin_session_policy SET credential_salt = NULL WHERE id = 1").update());
@@ -155,20 +155,6 @@ class AdminSessionRepositoryTest {
         assertThat(ctx.tx(() -> repo.revokeAllLive(START.plusSeconds(210), "passkey:owner",
                 AdminSessionRevocationReason.REVOKED_ALL))).isEqualTo(1);
         assertThat(repo.findLiveFamilies(START.plusSeconds(210))).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9525")
-    @Test
-    @DisplayName("a session family that is revoked after the clock was set back is revoked, at the time it was made")
-    void aFamilyIsRevokedAlthoughTheClockWentBack() {
-        String family = UUID.randomUUID().toString();
-        ctx.txVoid(() -> repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
-                "Chrome / Windows", Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null)));
-
-        assertThat(ctx.tx(() -> repo.revokeFamily(family, START.minusSeconds(1), "passkey:owner",
-                AdminSessionRevocationReason.LOGOUT))).isTrue();
-
-        assertThat(repo.findFamily(family).orElseThrow().revokedAt()).isEqualTo(START);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0446")

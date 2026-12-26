@@ -59,7 +59,7 @@ class VisibleTextTest {
         String hangulFiller = Character.toString(0x3164);
         String fillers = hangulFiller + Character.toString(0x115F) + Character.toString(0x1160)
                 + Character.toString(0xFFA0);
-        for (String raw : List.of("", " ", "\u00A0\u202F", "\u3000", fillers, Character.toString(0x2800), "\u034F",
+        for (String raw : List.of("", " ", "\u00A0\u202F", "\u2007", "\u3000", fillers, Character.toString(0x2800), "\u034F",
                 "\u0301", Character.toString(0xFE0F))) {
             assertThat(VisibleText.text("f", raw, false, true)).as(raw).isNull();
         }

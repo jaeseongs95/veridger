@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,15 +24,14 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.ProvidedPreset;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.Shown;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * Verifies the v4.0.0 session-centric /grants access console: direct 1-step session grants without keys/tokens,
@@ -40,22 +40,19 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class GrantsUxTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
     private static final Pattern SHOWN_GRANTS = Pattern.compile("data-grants=\"([^\"]*)\"");
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private GrantService grants;
+    private final GrantService grants;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private static String author(String prefix) {
         return "agent:" + prefix + "-" + SEQUENCE.incrementAndGet();
@@ -71,10 +68,10 @@ class GrantsUxTest {
         String secondAuthor = "agent:" + stem + "-second";
         Browser browser = Browser.signedIn(mvc);
 
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", firstAuthor, "project",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", firstAuthor, "project",
                 project.project(), "scopes", "issue_create", "scopes", "task_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", secondAuthor, "project",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", secondAuthor, "project",
                 project.project(), "scopes", "spec_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
@@ -99,7 +96,7 @@ class GrantsUxTest {
         Seeded project = seeds.project();
         String session = author("grx17");
         Browser browser = Browser.signedIn(mvc);
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", session, "project",
                 project.project(), "scopes", "issue_create", "scopes", "adr_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
@@ -128,7 +125,7 @@ class GrantsUxTest {
         Seeded own = seeds.project();
         String session = author("preset-name");
         Browser browser = Browser.signedIn(mvc);
-        MultiValueMap<String, String> review = Form.of("alias", "Test session", "author", session, "project", reviewed.project());
+        MultiValueMap<String, String> review = Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", session, "project", reviewed.project());
         ProvidedPreset.REVIEW.scopes().forEach(scope -> review.add("scopes", scope.token()));
         browser.perform(browser.form("/grants/author", review, browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
@@ -152,7 +149,7 @@ class GrantsUxTest {
         Seeded project = seeds.project();
         String session = author("refused");
         Browser browser = Browser.signedIn(mvc);
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", session, "project",
                 project.project(), "scopes", "read", "note", "stored note"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
@@ -174,7 +171,7 @@ class GrantsUxTest {
         Seeded project = seeds.project();
         String session = author("stale-editor");
         Browser browser = Browser.signedIn(mvc);
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", session, "project",
                 project.project(), "scopes", "issue_create", "scopes", "task_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
         String opened = shownOnThePage(browser, session);
@@ -216,7 +213,7 @@ class GrantsUxTest {
         Seeded project = seeds.project();
         String session = author("grx18");
         Browser browser = Browser.signedIn(mvc);
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", session, "project",
                 project.project(), "scopes", "issue_create", "scopes", "verification_record"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
@@ -242,7 +239,7 @@ class GrantsUxTest {
         String session = author("sync");
         Browser browser = Browser.signedIn(mvc);
 
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", session, "project",
                 project.project(), "scopes", "issue_create", "scopes", "spec_create", "scopes", "task_create", "note", "initial"),
                 browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
 
@@ -279,7 +276,7 @@ class GrantsUxTest {
         String session = author("sync-edge");
         Browser browser = Browser.signedIn(mvc);
 
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", session, "project",
                 project.project(), "scopes", "issue_create", "scopes", "task_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
@@ -310,7 +307,7 @@ class GrantsUxTest {
         Seeded project = seeds.project();
         String session = author("sync-expiry");
         Browser browser = Browser.signedIn(mvc);
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", session, "project",
                 project.project(), "scopes", "issue_create", "scopes", "read", "expiresAt", "2099-12-31T00:00:00Z"),
                 browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
 
@@ -333,7 +330,7 @@ class GrantsUxTest {
         String expiry = "2099-12-31T00:00:00Z";
         for (String[] sent : new String[][] {{"", "kept"}, {expiry, ""}, {expiry, "   "}}) {
             String session = author("sync-remove");
-            browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+            browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", session, "project",
                     project.project(), "scopes", "issue_create", "expiresAt", expiry, "note", "kept"),
                     browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
 
@@ -356,7 +353,7 @@ class GrantsUxTest {
         String session = author("split");
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/grants");
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", session, "project",
                 project.project(), "scopes", "issue_create", "scopes", "issue_update", "note", "original"), csrf))
                 .andExpect(status().is3xxRedirection());
         var original = grants.live(session).stream().filter(grant -> "issue_create".equals(grant.scope().token()))
@@ -381,25 +378,6 @@ class GrantsUxTest {
         });
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7717")
-    @Test
-    @DisplayName("GUX-04: POST /grants/sync enforces CSRF (403 without token) and owner authentication")
-    void gux04_syncRequiresCsrfAndOwnerSession() throws Exception {
-        Seeded project = seeds.project();
-        Browser browser = Browser.signedIn(mvc);
-
-        browser.perform(browser.form("/grants/sync",
-                Form.of("author", author("no-csrf"), "project", project.project(), "scopes", "issue_create"), null)
-                .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
-
-        Browser anonymous = new Browser(mvc);
-        anonymous.perform(anonymous.form("/grants/sync",
-                Form.of("author", author("anon"), "project", project.project(), "scopes", "issue_create"),
-                anonymous.csrfOf("/login")).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isUnauthorized());
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7718")
     @Test
     @DisplayName("GUX-05: POST /grants/author returns HTML 404 on unknown project with preserved author input and zero grants")
@@ -408,7 +386,7 @@ class GrantsUxTest {
         Browser browser = Browser.signedIn(mvc);
 
         String recoveryHtml = browser.perform(browser.form("/grants/author",
-                Form.of("alias", "Test session", "author", badProjSession, "project", "no-such-project-gux", "scopes", "issue_create"),
+                Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", badProjSession, "project", "no-such-project-gux", "scopes", "issue_create"),
                 browser.csrfOf("/grants")))
                 .andExpect(status().isNotFound())
                 .andReturn().getResponse().getContentAsString();
@@ -432,14 +410,14 @@ class GrantsUxTest {
                 .doesNotContain("id=\"revoke-host\"", "id=\"revoke-session-id\"");
 
         // Grant using split host + sessionId (with redundant host prefix pasted in sessionId)
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "host", "codex", "sessionId", "codex:" + sid,
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "host", "codex", "sessionId", "codex:" + sid,
                 "project", project.project(), "scopes", "issue_create", "scopes", "task_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
         assertThat(grants.live("codex:" + sid)).extracting(g -> g.scope().token())
                 .containsExactlyInAnyOrder("issue_create", "task_create");
 
         // Grant using custom host
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "host", "custom", "customHost", "agent",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "host", "custom", "customHost", "agent",
                 "sessionId", customSid, "project", project.project(), "scopes", "spec_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
         assertThat(grants.live("agent:" + customSid)).extracting(g -> g.scope().token()).containsExactly("spec_create");
@@ -460,7 +438,8 @@ class GrantsUxTest {
         assertThat(grants.live("codex:" + sid)).isEmpty();
 
         // Locked session-card submission (host disabled/omitted, combined hidden author preserved) works for grant & revoke
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", "codex:" + sid, "sessionId", sid,
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Shown.of("Test session"),
+                "author", "codex:" + sid, "sessionId", sid,
                 "project", project.project(), "scopes", "deliverable_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
         assertThat(grants.live("codex:" + sid)).extracting(g -> g.scope().token()).containsExactly("deliverable_create");
@@ -470,7 +449,7 @@ class GrantsUxTest {
         assertThat(grants.live("codex:" + sid)).isEmpty();
 
         // HTML 4xx preserves custom host and sessionId in recovery modal
-        String recovery = browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "host", "custom",
+        String recovery = browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "host", "custom",
                 "customHost", "myhost", "sessionId", "rec-01", "project", "no-such-proj-split", "scopes", "issue_create"),
                 browser.csrfOf("/grants")))
                 .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();

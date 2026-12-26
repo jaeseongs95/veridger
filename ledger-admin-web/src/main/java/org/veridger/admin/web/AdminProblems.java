@@ -75,8 +75,10 @@ public class AdminProblems {
     /** The label that an input has on its page, by its wire path: it names the input where the page cannot mark it. */
     private static final Map<String, String> LABEL_KEYS = Map.ofEntries(
             Map.entry("attributes", "projects.attributes"),
-            Map.entry("code_name", "tests.tags.name"),
-            Map.entry("code_description", "milestones.description"),
+            Map.entry("name_ko", "codes.nameKo"),
+            Map.entry("name_en", "codes.nameEn"),
+            Map.entry("description_ko", "codes.descriptionKo"),
+            Map.entry("description_en", "codes.descriptionEn"),
             Map.entry("milestone_name", "milestones.name"),
             Map.entry("milestone_description", "milestones.description"),
             Map.entry("title", "col.title"),
@@ -271,6 +273,11 @@ public class AdminProblems {
         String label = messages.getMessage(key, new Object[0], key, locale)
                 + (dot < 0 ? "" : " (" + issue.path().substring(dot + 1) + ")");
         return label + ": " + sentence;
+    }
+
+    /** What a page says when the content of its form changed after it was opened: nothing was saved, and what to do. */
+    public String outdatedForm(Locale locale) {
+        return messages.getMessage("form.outdated", new Object[0], locale);
     }
 
     /** The one sentence above a form whose inputs are marked: the details are next to the inputs. */

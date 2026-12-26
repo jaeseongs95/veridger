@@ -19,6 +19,7 @@
 | [README](../README.ko.md) | 제품 소개, 품질 배지, 관리자 화면, 빠른 시작 |
 | [사용자 가이드](user-guide.ko.md) | 프로젝트·마일스톤·명세·이슈·작업·출시 기준·이력 관리 |
 | [관리자 가이드](administration.ko.md) | 소유자 인증, 세션 권한, 첨부, 업데이트 설정 |
+| [관리 API](admin-api.ko.md) | 소유자 작업을 HTTP로 자동화: 코드, 프로젝트, 세션 권한, 호스트 키, OAuth, 작업 규칙 |
 | [테스트 클라이언트 어댑터](test-adapters.ko.md) | JUnit 5, Maven, Gradle, Jest, Vitest, pytest에서 Veridger 테스트 매니페스트 v3와 결과 파일 생성 |
 | [에이전트 연동 가이드](client-hooks.ko.md) | MCP 연결, 호스트별 훅 설치, PC 호스트 키 등록과 연결 확인 |
 | [OAuth 원격 MCP 클라이언트](remote-mcp-clients.ko.md) | OAuth 켜기, 원격 MCP 클라이언트 등록과 승인, 해지, 서명 키 교체, 연결 문제 해결 |
@@ -48,6 +49,7 @@
 - <a id="postgresql-스키마-자동-업데이트"></a>[PostgreSQL 스키마 자동 업데이트](installation.ko.md#postgresql-스키마-자동-업데이트)
 - <a id="첫-설정"></a>[첫 설정](installation.ko.md#첫-설정)
 - <a id="설치-뒤"></a>[설치 뒤](installation.ko.md#설치-뒤)
+- <a id="ledger-server-tool"></a>[ledger-server-tool](administration.ko.md#ledger-server-tool)
 - <a id="ledger-cli"></a>[ledger-cli](administration.ko.md#ledger-cli)
 - <a id="관리-웹"></a>[관리 웹](administration.ko.md#관리-웹)
 - <a id="클라이언트-훅"></a>[클라이언트 훅](client-hooks.ko.md#클라이언트-훅)

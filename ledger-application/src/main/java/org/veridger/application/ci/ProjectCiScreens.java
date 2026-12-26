@@ -106,7 +106,6 @@ public class ProjectCiScreens {
         TrustPolicyInput preserved = form == null ? defaultPolicyForm(serverPublicUrl) : form;
         failure.show(() -> buildModel(projectId, serverPublicUrl,
                 new IssueTokenInput("", "", Integer.toString(CiTokenService.DEFAULT_TTL_DAYS)), preserved));
-        stepUp.requireAndConsume();
         ProjectId pid = ProjectId.of(projectId);
         List<OidcClaimRule> rules = parseClaimRules(preserved.claimRulesText());
         OidcTrustState parsedState = parseOptionalState(preserved.state());
@@ -127,25 +126,33 @@ public class ProjectCiScreens {
                     .filter(p -> Objects.equals(pid.value(), p.projectId()))
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
                             List.of("oidc_trust", preserved.policyId())));
-            long version = parseVersion(preserved.version(), existing.version());
-            return trustService.update(existing.id(), cmd, version, actor);
+            long version = parseVersion(preserved.version());
+            return trustService.update(existing.id(), cmd, version, actor, stepUp::requireAndConsume);
         }
-        return trustService.create(cmd, actor);
+        return trustService.create(cmd, actor, stepUp::requireAndConsume);
     }
 
+    /**
+     * Pauses, activates or revokes a trust policy at the version that the page showed; the page of a refusal keeps that version in
+     * the forms of this policy.
+     */
     public void setTrustPolicyState(String projectId, @Nullable String policyId, @Nullable String stateText,
             @Nullable String versionText, String serverPublicUrl, OwnerIdentity actor, StepUpState stepUp,
             FailurePage<PageModel> failure) {
-        failure.show(() -> page(projectId, serverPublicUrl));
-        stepUp.requireAndConsume();
+        failure.show(() -> {
+            Map<String, @Nullable Object> model = new LinkedHashMap<>(page(projectId, serverPublicUrl).attributes());
+            model.put("refusedPolicyId", policyId);
+            model.put("refusedVersion", versionText);
+            return PageModel.of(model);
+        });
         ProjectId pid = ProjectId.of(projectId);
         OidcTrustPolicy existing = trustService.findById(policyId)
                 .filter(p -> Objects.equals(pid.value(), p.projectId()))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
                         List.of("oidc_trust", policyId == null ? "" : policyId)));
         OidcTrustState next = parseRequiredState(stateText);
-        long version = parseVersion(versionText, existing.version());
-        trustService.setState(existing.id(), next, version, actor);
+        long version = parseVersion(versionText);
+        trustService.setState(existing.id(), next, version, actor, stepUp::requireAndConsume);
     }
 
     private PageModel buildModel(String projectId, String serverPublicUrl, IssueTokenInput tokenForm,
@@ -254,9 +261,9 @@ public class ProjectCiScreens {
         }
     }
 
-    private static long parseVersion(@Nullable String raw, long fallback) {
+    private static long parseVersion(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
-            return fallback;
+            throw ValidationException.invalid("version", ValidationReason.REQUIRED);
         }
         try {
             return Long.parseLong(raw.strip());

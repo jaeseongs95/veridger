@@ -8,10 +8,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
@@ -73,21 +73,16 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@RequiredArgsConstructor
 class WorkRuleReadBoundaryTest {
 
     private static final String PUBLISH_REASON = "publish rules for read boundary verification";
 
-    @Autowired
-    private WorkRuleReadService read;
+    private final WorkRuleReadService read;
 
-    @Autowired
-    private WorkRuleSetService sets;
+    private final WorkRuleSetService sets;
 
-    @Autowired
-    private WorkRuleDraftService drafts;
-
-    @Autowired
-    private WorkRulePublishService publish;
+    private final WorkRulePublishService publish;
 
     private static DraftInput addRule(String level, List<String> phases, String role, String title, String body,
             @Nullable String overrides, int sortOrder) {
@@ -138,15 +133,12 @@ class WorkRuleReadBoundaryTest {
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.WORK_RULES_MARKDOWN_CONFLICT));
 
         // Publish rev 1 with AUTHOR, REVIEWER, ALL rules across different phases
-        DraftItemView rAuthor = drafts.saveDraftAsOwner(s.code(),
-                addRule("MUST", List.of("BEFORE_COMPLETE"), "AUTHOR", "Author rule", "Author body", null, 10),
-                TestOwners.OWNER);
-        DraftItemView rReviewer = drafts.saveDraftAsOwner(s.code(),
-                addRule("SHOULD", List.of("BEFORE_REVIEW"), "REVIEWER", "Reviewer rule", "Reviewer body", null, 20),
-                TestOwners.OWNER);
-        DraftItemView rAll = drafts.saveDraftAsOwner(s.code(),
-                addRule("MUST", List.of("GENERAL", "BEFORE_COMPLETE"), "ALL", "All rule", "All body", null, 30),
-                TestOwners.OWNER);
+        DraftItemView rAuthor = s.stageDraft(s.code(),
+                addRule("MUST", List.of("BEFORE_COMPLETE"), "AUTHOR", "Author rule", "Author body", null, 10));
+        DraftItemView rReviewer = s.stageDraft(s.code(),
+                addRule("SHOULD", List.of("BEFORE_REVIEW"), "REVIEWER", "Reviewer rule", "Reviewer body", null, 20));
+        DraftItemView rAll = s.stageDraft(s.code(),
+                addRule("MUST", List.of("GENERAL", "BEFORE_COMPLETE"), "ALL", "All rule", "All body", null, 30));
         publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
 
         // Role filtering: ALL matches only ALL; AUTHOR matches AUTHOR+ALL; REVIEWER matches REVIEWER+ALL
@@ -181,17 +173,14 @@ class WorkRuleReadBoundaryTest {
         assertThat(fromZero.changes().retired()).isEmpty();
 
         // Publish rev 2: change rAuthor, retire rReviewer, add rNew
-        drafts.saveDraftAsOwner(s.code(),
+        s.stageDraft(s.code(),
                 new DraftInput(rAuthor.ruleId(), WorkRuleDraftAction.CHANGE, "MUST", List.of("BEFORE_COMPLETE"),
-                        "AUTHOR", "PROCESS", null, null, null, 10, "Author rule v2", "Author body v2"),
-                TestOwners.OWNER);
-        drafts.saveDraftAsOwner(s.code(),
+                        "AUTHOR", "PROCESS", null, null, null, 10, "Author rule v2", "Author body v2"));
+        s.stageDraft(s.code(),
                 new DraftInput(rReviewer.ruleId(), WorkRuleDraftAction.RETIRE, "SHOULD", List.of("BEFORE_REVIEW"),
-                        "REVIEWER", "PROCESS", null, null, null, null, null, null),
-                TestOwners.OWNER);
-        DraftItemView rNew = drafts.saveDraftAsOwner(s.code(),
-                addRule("SHOULD", List.of("GENERAL"), "ALL", "New rule", "New body", null, 40),
-                TestOwners.OWNER);
+                        "REVIEWER", "PROCESS", null, null, null, null, null, null));
+        DraftItemView rNew = s.stageDraft(s.code(),
+                addRule("SHOULD", List.of("GENERAL"), "ALL", "New rule", "New body", null, 40));
         publish.publishAsOwner(s.code(), "update and retire rules for diff test", null, TestOwners.OWNER);
 
         RulesSnapshot diff12 = read.readRules(s.projectId(), null, null, true, 1L, "json", "en", null);
@@ -222,9 +211,9 @@ class WorkRuleReadBoundaryTest {
     }
 
     /** The owner makes a shared set of one rule and publishes it; answers the rule. */
-    private DraftItemView publishedSharedSet(String code, String name, DraftInput rule) {
+    private DraftItemView publishedSharedSet(Scenario s, String code, String name, DraftInput rule) {
         sets.addSharedSet(code, name, TestOwners.OWNER);
-        DraftItemView saved = drafts.saveDraftAsOwner(code, rule, TestOwners.OWNER);
+        DraftItemView saved = s.stageDraft(code, rule);
         publish.publishAsOwner(code, PUBLISH_REASON, null, TestOwners.OWNER);
         return saved;
     }
@@ -251,7 +240,7 @@ class WorkRuleReadBoundaryTest {
         String unpubShared = "UNP" + s.code();
         String pubShared = "PUB" + s.code();
         sets.addSharedSet(unpubShared, "Unpublished Shared", TestOwners.OWNER);
-        DraftItemView sharedRel = publishedSharedSet(pubShared, "Published Shared",
+        DraftItemView sharedRel = publishedSharedSet(s, pubShared, "Published Shared",
                 addRule("MUST", List.of("BEFORE_RELEASE"), "ALL", "Shared release check", "Shared release body", null, 10));
         sets.linkSharedSet(s.projectId(), unpubShared, 10, TestOwners.OWNER);
         sets.linkSharedSet(s.projectId(), pubShared, 20, TestOwners.OWNER);
@@ -262,13 +251,11 @@ class WorkRuleReadBoundaryTest {
         assertThat(linked.get(1).latestRevNo()).isEqualTo(1L);
 
         // Project rule overriding shared BEFORE_RELEASE rule + a GENERAL rule
-        DraftItemView projOverride = drafts.saveDraftAsOwner(s.code(),
+        DraftItemView projOverride = s.stageDraft(s.code(),
                 addRule("MUST", List.of("BEFORE_RELEASE"), "ALL", "Project release override", "Local release body",
-                        sharedRel.ruleId(), 10),
-                TestOwners.OWNER);
-        DraftItemView projGeneral = drafts.saveDraftAsOwner(s.code(),
-                addRule("SHOULD", List.of("GENERAL"), "ALL", "General rule", "General body", null, 20),
-                TestOwners.OWNER);
+                        sharedRel.ruleId(), 10));
+        DraftItemView projGeneral = s.stageDraft(s.code(),
+                addRule("SHOULD", List.of("GENERAL"), "ALL", "General rule", "General body", null, 20));
         publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
 
         // headSummaries includes project head at rev 2
@@ -288,10 +275,9 @@ class WorkRuleReadBoundaryTest {
                 snap2.rulesSha256()));
         assertThat(read.unackedAuthorCount(s.projectId())).isGreaterThan(0);
 
-        drafts.saveDraftAsOwner(s.code(),
+        s.stageDraft(s.code(),
                 new DraftInput(projGeneral.ruleId(), WorkRuleDraftAction.CHANGE, "SHOULD", List.of("GENERAL"),
-                        "ALL", "PROCESS", null, null, null, 20, "General rule v2", "General body v2"),
-                TestOwners.OWNER);
+                        "ALL", "PROCESS", null, null, null, 20, "General rule v2", "General body v2"));
         publish.publishAsOwner(s.code(), "advance project to rev 3", null, TestOwners.OWNER);
         RulesSnapshot snap3 = read.readRules(s.projectId(), null, null, false, null, "json", "en", null);
         writes.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap3.rulesRev(),
@@ -316,11 +302,11 @@ class WorkRuleReadBoundaryTest {
         String emptyAfterRetireProj = s.projectId() + "-empty";
         String emptyCode = s.code() + "EMP";
         projects.add(new ProjectCommand(emptyAfterRetireProj, emptyCode, "Empty After Retire"), TestOwners.OWNER);
-        DraftItemView tempRule = drafts.saveDraftAsOwner(emptyCode,
-                addRule("SHOULD", List.of("GENERAL"), "ALL", "Temp", "Temp body", null, 10), TestOwners.OWNER);
+        DraftItemView tempRule = s.stageDraft(emptyCode,
+                addRule("SHOULD", List.of("GENERAL"), "ALL", "Temp", "Temp body", null, 10));
         publish.publishAsOwner(emptyCode, PUBLISH_REASON, null, TestOwners.OWNER);
-        drafts.saveDraftAsOwner(emptyCode, new DraftInput(tempRule.ruleId(), WorkRuleDraftAction.RETIRE, "SHOULD",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, null, null, null), TestOwners.OWNER);
+        s.stageDraft(emptyCode, new DraftInput(tempRule.ruleId(), WorkRuleDraftAction.RETIRE, "SHOULD",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, null, null, null));
         publish.publishAsOwner(emptyCode, "retire sole rule", null, TestOwners.OWNER);
         assertThat(read.noticesFor(AuthorId.of(Scenario.AUTHOR), List.of(emptyAfterRetireProj))).isEmpty();
         assertThat(read.unackedAuthorCount(emptyAfterRetireProj)).isZero();
@@ -373,21 +359,18 @@ class WorkRuleReadBoundaryTest {
 
         // Publish only non-required rules (SHOULD, REVIEWER-only MUST, GENERAL MUST) + overridden MUST BEFORE_COMPLETE
         String sharedCode = "CHK" + s.code();
-        DraftItemView sharedMust = publishedSharedSet(sharedCode, "Shared Check Base",
+        DraftItemView sharedMust = publishedSharedSet(s, sharedCode, "Shared Check Base",
                 addRule("MUST", List.of("BEFORE_COMPLETE"), "ALL", "Shared MUST", "Shared body", null, 10));
         sets.linkSharedSet(s.projectId(), sharedCode, 10, TestOwners.OWNER);
 
         // Override sharedMust with a SHOULD rule so required MUST BEFORE_COMPLETE list is EMPTY
-        drafts.saveDraftAsOwner(s.code(),
+        s.stageDraft(s.code(),
                 addRule("SHOULD", List.of("BEFORE_COMPLETE"), "ALL", "Downgraded override", "Local should",
-                        sharedMust.ruleId(), 10),
-                TestOwners.OWNER);
-        drafts.saveDraftAsOwner(s.code(),
-                addRule("MUST", List.of("BEFORE_COMPLETE"), "REVIEWER", "Reviewer MUST", "Reviewer only", null, 20),
-                TestOwners.OWNER);
-        drafts.saveDraftAsOwner(s.code(),
-                addRule("MUST", List.of("GENERAL"), "AUTHOR", "General MUST", "General only", null, 30),
-                TestOwners.OWNER);
+                        sharedMust.ruleId(), 10));
+        s.stageDraft(s.code(),
+                addRule("MUST", List.of("BEFORE_COMPLETE"), "REVIEWER", "Reviewer MUST", "Reviewer only", null, 20));
+        s.stageDraft(s.code(),
+                addRule("MUST", List.of("GENERAL"), "AUTHOR", "General MUST", "General only", null, 30));
         publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
 
         // Both ruleCheckTable and checkGate treat empty required list as satisfied
@@ -397,18 +380,14 @@ class WorkRuleReadBoundaryTest {
         assertThat(noReqStatus.hasMissing()).isFalse();
 
         // Publish 4 required MUST BEFORE_COMPLETE rules (mix of AUTHOR and ALL)
-        DraftItemView rPass = drafts.saveDraftAsOwner(s.code(),
-                addRule("MUST", List.of("BEFORE_COMPLETE"), "AUTHOR", "Rule Pass", "Body 1", null, 40),
-                TestOwners.OWNER);
-        DraftItemView rNa = drafts.saveDraftAsOwner(s.code(),
-                addRule("MUST", List.of("BEFORE_COMPLETE"), "ALL", "Rule NA", "Body 2", null, 50),
-                TestOwners.OWNER);
-        DraftItemView rStale = drafts.saveDraftAsOwner(s.code(),
-                addRule("MUST", List.of("BEFORE_COMPLETE"), "AUTHOR", "Rule Stale", "Body 3", null, 60),
-                TestOwners.OWNER);
-        DraftItemView rWaived = drafts.saveDraftAsOwner(s.code(),
-                addRule("MUST", List.of("BEFORE_COMPLETE"), "ALL", "Rule Waived", "Body 4", null, 70),
-                TestOwners.OWNER);
+        DraftItemView rPass = s.stageDraft(s.code(),
+                addRule("MUST", List.of("BEFORE_COMPLETE"), "AUTHOR", "Rule Pass", "Body 1", null, 40));
+        DraftItemView rNa = s.stageDraft(s.code(),
+                addRule("MUST", List.of("BEFORE_COMPLETE"), "ALL", "Rule NA", "Body 2", null, 50));
+        DraftItemView rStale = s.stageDraft(s.code(),
+                addRule("MUST", List.of("BEFORE_COMPLETE"), "AUTHOR", "Rule Stale", "Body 3", null, 60));
+        DraftItemView rWaived = s.stageDraft(s.code(),
+                addRule("MUST", List.of("BEFORE_COMPLETE"), "ALL", "Rule Waived", "Body 4", null, 70));
         publish.publishAsOwner(s.code(), "publish four required rules", null, TestOwners.OWNER);
 
         // Ack rev 3 for AUTHOR and REVIEWER
@@ -452,13 +431,11 @@ class WorkRuleReadBoundaryTest {
                 org.assertj.core.groups.Tuple.tuple(rWaived.ruleId(), "WAIVED"));
 
         // Bump rStale to v2 and add rMissing -> rev 4; old rev-3 waiver is ignored, verOldRev shows STALE_VER + MISSING
-        drafts.saveDraftAsOwner(s.code(),
+        s.stageDraft(s.code(),
                 new DraftInput(rStale.ruleId(), WorkRuleDraftAction.CHANGE, "MUST", List.of("BEFORE_COMPLETE"),
-                        "AUTHOR", "PROCESS", null, null, null, 60, "Rule Stale v2", "Updated body"),
-                TestOwners.OWNER);
-        DraftItemView rMissing = drafts.saveDraftAsOwner(s.code(),
-                addRule("MUST", List.of("BEFORE_COMPLETE"), "ALL", "Rule Missing", "Body 5", null, 80),
-                TestOwners.OWNER);
+                        "AUTHOR", "PROCESS", null, null, null, 60, "Rule Stale v2", "Updated body"));
+        DraftItemView rMissing = s.stageDraft(s.code(),
+                addRule("MUST", List.of("BEFORE_COMPLETE"), "ALL", "Rule Missing", "Body 5", null, 80));
         publish.publishAsOwner(s.code(), "bump rStale and add rMissing", null, TestOwners.OWNER);
 
         List<RuleCheckRow> tableRev4 = read.ruleCheckTable(s.projectId(), DeliverableTarget.TASK, task1.id(),

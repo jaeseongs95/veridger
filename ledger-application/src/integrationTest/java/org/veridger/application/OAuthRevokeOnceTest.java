@@ -127,8 +127,8 @@ class OAuthRevokeOnceTest {
     private static String family(LedgerAppContext ctx, String clientId, String author) {
         String familyId = UUID.randomUUID().toString();
         Instant now = ctx.clock().instant();
-        ctx.bean(OAuthTokenRepository.class).insertFamily(new OAuthTokenFamily(familyId, clientId, AuthorId.of(author),
-                RESOURCE, "mcp:tools", OWNER.value(), now, now, now.plus(Duration.ofDays(7)), null, null, null));
+        ctx.txVoid(() -> ctx.bean(OAuthTokenRepository.class).insertFamily(new OAuthTokenFamily(familyId, clientId, AuthorId.of(author),
+                RESOURCE, "mcp:tools", OWNER.value(), now, now, now.plus(Duration.ofDays(7)), null, null, null)));
         return familyId;
     }
 

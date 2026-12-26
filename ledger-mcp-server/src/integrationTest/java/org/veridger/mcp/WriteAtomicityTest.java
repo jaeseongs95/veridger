@@ -15,7 +15,6 @@ import java.util.concurrent.Future;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.Calls.Fields;
@@ -27,6 +26,7 @@ import org.veridger.mcp.tool.WriteOutputs.Saved;
 import org.veridger.testing.database.LockWaits;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /** MCW cases about a call as a whole: it is atomic, and the caller of each call is the caller of that call. */
 @VeridgerKind("INT")
@@ -57,7 +57,7 @@ class WriteAtomicityTest {
     void everyResultCarriesItsOwnCaller(McpSession one, McpSession two, Scenario scenario) throws Exception {
         String first = scenario.actorWith("overlap-one", "issue");
         String second = scenario.actorWith("overlap-two", "issue");
-        JdbcClient jdbc = scenario.bean(JdbcClient.class);
+        TestSql jdbc = scenario.bean(TestSql.class);
         Future<Saved> firstSaved;
         Future<Saved> secondSaved;
         try (ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -66,11 +66,11 @@ class WriteAtomicityTest {
             // both saves have proven their caller when they come to the number of the issue, which is in the row of the project
             int holder = lockProject(held, scenario.projectId());
             firstSaved = pool.submit(() -> save(one, scenario, first));
-            LockWaits.awaitWaitingFor(jdbc, holder);
+            LockWaits.awaitWaitingFor(jdbc.client(), holder);
             int waiting = jdbc.sql("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
                     + "AND :holder = ANY (pg_blocking_pids(pid))").param("holder", holder).query(Integer.class).single();
             secondSaved = pool.submit(() -> save(two, scenario, second));
-            LockWaits.awaitWaitingFor(jdbc, waiting);
+            LockWaits.awaitWaitingFor(jdbc.client(), waiting);
             held.rollback();
         }
 

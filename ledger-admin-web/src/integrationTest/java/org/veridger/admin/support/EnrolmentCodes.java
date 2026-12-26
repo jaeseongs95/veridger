@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.database.repository.PasskeyCodeRepository;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * A one-time registration code for a test that is about the enrolment session (the sign-in with the code, its narrow reach, the
@@ -27,6 +28,7 @@ public final class EnrolmentCodes {
     private static final String ISSUER = "cli:test";
 
     private final PasskeyCodeRepository codes;
+    private final TestSql jdbc;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
 
@@ -42,9 +44,11 @@ public final class EnrolmentCodes {
             }
         }
         Instant now = clock.instant();
-        codes.expireOpen(now);
-        codes.insert(Sha256.ofText(code.toString().replace("-", "").toUpperCase(Locale.ROOT)).hex(), ISSUER, now,
-                now.plus(PasskeyService.CODE_TTL));
+        jdbc.inTransaction(() -> {
+            codes.expireOpen(now);
+            codes.insert(Sha256.ofText(code.toString().replace("-", "").toUpperCase(Locale.ROOT)).hex(), ISSUER, now,
+                    now.plus(PasskeyService.CODE_TTL));
+        });
         return code.toString();
     }
 }

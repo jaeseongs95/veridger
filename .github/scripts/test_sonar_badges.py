@@ -423,6 +423,7 @@ class HttpRequestTest(unittest.TestCase):
         for failure, message in (
             (urllib.error.HTTPError(self.BASE, 403, "sensitive response", Message(), None), "api request failed (HTTP 403)."),
             (urllib.error.URLError("sensitive URL"), "api request could not be completed."),
+            (http.client.IncompleteRead(b"private body"), "api request could not be completed."),
         ):
             with self.subTest(failure=type(failure)), patch.object(badges.HTTP, "open", side_effect=failure):
                 with self.assertRaises(badges.BadgeError) as error:

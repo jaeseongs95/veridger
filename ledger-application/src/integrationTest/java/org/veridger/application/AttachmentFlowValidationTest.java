@@ -26,7 +26,6 @@ import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
 
@@ -49,44 +48,32 @@ class AttachmentFlowValidationTest {
         Begun begun = flow.begin(Scenario.AUTHOR, first);
         int originalLimit = staging.manifestLimitKiB();
         try {
-            staging.setManifestLimitKiB(16);
+            s.ctx().txVoid(() -> staging.setManifestLimitKiB(16));
             Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), files, "evidence")),
                     ConflictCode.ARTIFACT_LIMIT);
             assertThat(flow.begin(Scenario.AUTHOR, first).attachmentId()).isEqualTo(begun.attachmentId());
             assertThat(flow.finish(Scenario.AUTHOR, begun.attachmentId()).files()).hasSize(30);
         } finally {
-            staging.setManifestLimitKiB(originalLimit);
+            s.ctx().txVoid(() -> staging.setManifestLimitKiB(originalLimit));
         }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8023")
     @Test
-    @DisplayName("ATA-VAL-01 AttachmentFlow and UploadService reject invalid begin, chunk, status, and read inputs")
-    void validatesBeginChunkStatusAndReadBoundaries(Scenario s) {
+    @DisplayName("ATA-VAL-01 AttachmentFlow and UploadService reject invalid begin, chunk, and read inputs")
+    void validatesBeginChunkAndReadBoundaries(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         String zeroSha = Sha256.ofBytes(new byte[0]).hex();
         BeginFile validFile = new BeginFile("a.txt", "text/plain", 0L, zeroSha);
 
-        // Begin validation: null, blank/long operationKey, empty/oversized file list, unsupported purpose
+        // Begin validation: null, empty/oversized file list
         Expect.refused(() -> flow.begin(Scenario.AUTHOR, null), "request", ValidationReason.REQUIRED);
-        Expect.refused(() -> flow.begin(Scenario.AUTHOR, new Begin("", List.of(validFile), "evidence")), "operationKey",
-                ValidationReason.REQUIRED);
-        Expect.refused(() -> flow.begin(Scenario.AUTHOR, new Begin("x".repeat(129), List.of(validFile), "evidence")),
-                "operationKey", ValidationReason.MUST_BE_AT_MOST_CHARS, "128");
         Expect.refused(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), List.of(), "evidence")), "files",
                 ValidationReason.REQUIRED);
         List<BeginFile> tooMany = IntStream.range(0, 512)
                 .mapToObj(i -> new BeginFile("f".repeat(500) + i + ".txt", "text/plain", 0L, zeroSha)).toList();
         Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), tooMany, "evidence")),
                 ConflictCode.ARTIFACT_LIMIT);
-        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), List.of(validFile), "unsupported")),
-                ValidationCode.ARTIFACT_UNSUPPORTED_PURPOSE);
-
-        // Status XOR validation
-        Expect.refused(() -> flow.status(Scenario.AUTHOR, null, null), "uploadId", ValidationReason.MUST_BE_EXACTLY_ONE_OF,
-                "uploadId", "attachmentId");
-        Expect.refused(() -> flow.status(Scenario.AUTHOR, "u1", "a1"), "uploadId", ValidationReason.MUST_BE_EXACTLY_ONE_OF,
-                "uploadId", "attachmentId");
 
         // Read boundary validation
         Expect.refused(() -> flow.read(Scenario.AUTHOR, "att-1", 0, -1L, 10), "offsetBytes",

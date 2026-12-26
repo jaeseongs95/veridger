@@ -76,8 +76,8 @@ class MilestoneReadsTest {
         s.ensureMilestone("r-1.0");
         String milestoneId = id(s, "r-1.0");
         String issue = s.newIssue("in the milestone").id();
-        s.bean(MilestoneRepository.class).linkItem(s.projectId(), HistoryEntity.ISSUE, issue, milestoneId);
-        s.bean(MilestoneService.class).update(s.projectId(), milestoneId, "r-1.0-renamed", null);
+        s.ctx().txVoid(() -> s.bean(MilestoneRepository.class).linkItem(s.projectId(), HistoryEntity.ISSUE, issue, milestoneId));
+        s.bean(MilestoneService.class).update(s.projectId(), s.readMilestone(milestoneId), "r-1.0-renamed", null);
 
         var byId = s.bean(ListService.class).issues(new IssuesQuery(s.projectId(), null, null, null, null, null, null,
                 null, null, null, null, null, null, milestoneId));
@@ -139,8 +139,8 @@ class MilestoneReadsTest {
         String first = id(s, "b-first");
         String second = id(s, "a-second");
         String issue = s.newIssue("in both").id();
-        s.bean(MilestoneRepository.class).linkItem(s.projectId(), HistoryEntity.ISSUE, issue, first);
-        s.bean(MilestoneRepository.class).linkItem(s.projectId(), HistoryEntity.ISSUE, issue, second);
+        s.ctx().txVoid(() -> s.bean(MilestoneRepository.class).linkItem(s.projectId(), HistoryEntity.ISSUE, issue, first));
+        s.ctx().txVoid(() -> s.bean(MilestoneRepository.class).linkItem(s.projectId(), HistoryEntity.ISSUE, issue, second));
 
         CatalogService catalog = s.bean(CatalogService.class);
         var project = catalog.projects(new CatalogService.ProjectsQuery(null, null, s.projectId(), null)).items();

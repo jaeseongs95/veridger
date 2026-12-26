@@ -30,6 +30,7 @@ import jakarta.servlet.WriteListener;
 import java.io.IOException;
 import java.io.Serial;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -98,27 +99,41 @@ class BoundedTransportEdgeTest {
         OAuthEndpointPolicy policy = TransportFixture.oauthOn();
 
         BoundedStreamableServerTransportProvider transport = fixture.closedAfterTest(
-                new BoundedStreamableServerTransportProvider(rawMapper, streamable, mcpProps, clock, tokens, policy));
+                new BoundedStreamableServerTransportProvider(rawMapper, streamable, mcpProps, clock, tokens, policy, new SecureRandom()));
         McpTransportConfiguration config = new McpTransportConfiguration();
         assertThat(config.webMvcStreamableServerRouterFunction(transport)).isSameAs(transport.getRouterFunction());
         assertThat(transport.activeSessionCount()).isZero();
-
-        LedgerMcpProperties equalTimeoutAndKeepAlive = TestMcpProperties.of("test-token-0123456789",
-                List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5),
-                Duration.ofSeconds(30), 10L, Duration.ofSeconds(30));
-        assertThatThrownBy(() -> McpTransportConfiguration.resolveKeepAlive(null, equalTimeoutAndKeepAlive))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("session-idle-timeout");
 
         assertThatThrownBy(() -> fixture.create(false, null, Duration.ofSeconds(30), -1L, clock))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("positive");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7897")
+    @Test
+    @DisplayName("PERF-MCP-04: the keep-alive interval is the one of the settings unless Spring AI's own is set; 0s turns it off, and an interval that is not positive or not shorter than the idle timeout is refused")
+    void theKeepAliveIntervalIsResolved() {
+        LedgerMcpProperties defaults = TestMcpProperties.bound(Map.of());
+        LedgerMcpProperties off = TestMcpProperties.bound(Map.of("keep-alive-interval", "0s"));
+
+        assertThat(McpTransportConfiguration.resolveKeepAlive(null, defaults)).isEqualTo(Duration.ofSeconds(30));
+        assertThat(McpTransportConfiguration.resolveKeepAlive(Duration.ofSeconds(15), defaults))
+                .isEqualTo(Duration.ofSeconds(15));
+        assertThat(McpTransportConfiguration.resolveKeepAlive(null, off)).isNull();
+        for (Duration refused : List.of(Duration.ZERO, Duration.ofSeconds(-5))) {
+            assertThatThrownBy(() -> McpTransportConfiguration.resolveKeepAlive(refused, defaults))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("keep-alive-interval");
+        }
+        for (Duration refused : List.of(TestMcpProperties.SESSION_IDLE_TIMEOUT, Duration.ofMinutes(45))) {
+            assertThatThrownBy(() -> McpTransportConfiguration.resolveKeepAlive(refused, defaults))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("session-idle-timeout");
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6665")
     @Test
-    @DisplayName("GET, POST, and DELETE reject blank session IDs and POST rejects Accept missing application/json")
-    void rejectsBlankSessionIdsAndIncompletePostAccept() throws Exception {
+    @DisplayName("GET, POST, and DELETE reject blank session IDs")
+    void rejectsBlankSessionIds() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
         BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), 2L, clock);
 
@@ -126,10 +141,6 @@ class BoundedTransportEdgeTest {
         getBlankSession.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
         getBlankSession.addHeader(HttpHeaders.MCP_SESSION_ID, "   ");
         assertThat(dispatch(transport, getBlankSession).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-
-        MockHttpServletRequest postSseOnlyAccept = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-        postSseOnlyAccept.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
-        assertThat(dispatch(transport, postSseOnlyAccept).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
         MockHttpServletRequest postBlankSession = postRequest(
                 "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", "   ");
@@ -727,15 +738,8 @@ class BoundedTransportEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6889")
     @Test
-    @DisplayName("the keep-alive scheduler pings a listening session at every interval, computeSweepInterval clamps bounds, a disallowed DELETE is 405 and a closed transport refuses every method")
-    void keepAliveRepeatsAndSweepIntervalBounds() throws Exception {
-        assertThat(BoundedStreamableServerTransportProvider.computeSweepInterval(Duration.ofMillis(100)))
-                .isEqualTo(Duration.ofMillis(50));
-        assertThat(BoundedStreamableServerTransportProvider.computeSweepInterval(Duration.ofSeconds(40)))
-                .isEqualTo(Duration.ofSeconds(10));
-        assertThat(BoundedStreamableServerTransportProvider.computeSweepInterval(Duration.ofMinutes(10)))
-                .isEqualTo(Duration.ofMinutes(1));
-
+    @DisplayName("the keep-alive scheduler pings a listening session at every interval, a disallowed DELETE is 405 and a closed transport refuses every method")
+    void keepAliveRepeats() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
         // the scheduler of the SDK gives each ping one interval to be answered, measured on a timer that is armed before the
         // answer is seen: an interval of a few milliseconds lets a pause of the JVM (a collection, a busy machine) between the

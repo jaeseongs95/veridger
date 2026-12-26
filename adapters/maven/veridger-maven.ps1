@@ -7,8 +7,9 @@
 # suites. -Variant names the environment of the run when the same tests run in several ones, such as ubuntu and windows.
 # The wrapper only passes the settings: the adapter must be on the Maven test class path, for example with the
 # veridger-tests profile (pass -Pveridger-tests as an extra argument). It deletes the named files before Maven runs and
-# fails when Maven ends without writing them, so a file of an earlier run never passes for this one. A path below a link,
-# a UNC or device path and a path with white space at an edge are refused before anything is deleted, as the adapter refuses them.
+# fails when Maven ends without writing them, so a file of an earlier run never passes for this one. A path that the adapter
+# refuses is refused here before anything is deleted: one below a link or a file, a UNC or device path, one with white space at
+# an edge, a character that changes the direction of text, the name of a device or a colon that names no drive.
 
 # Without positional binding, a goal among the extra arguments (exec:java@veridger-discover) goes to Maven and to no parameter.
 [CmdletBinding(PositionalBinding = $false)]
@@ -34,28 +35,46 @@ function Test-Link([System.IO.FileSystemInfo]$Item) {
     return [bool](($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and $Item.LinkType)
 }
 
-# The absolute path of an output, walked segment by segment: every folder above it must be no link (a symbolic link or a
-# junction), so that the file that is deleted is the one that the path names. A '..' steps back only over a folder that was checked.
-# The text of the path is judged first: resolving a UNC path may already call the host that it names.
-function Resolve-Output([string]$Path) {
+# Refuses the text of a path as the adapter does (givenPaths in adapters/contract/manifest-vectors.json).
+function Assert-OutputText([string]$Path) {
     $edge = '[\x00-\x20\x7F-\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]'
     if ($Path -match "\A$edge|$edge\z") {
         throw "veridger-maven: white space or a control character at an edge of the output path: '$Path'"
     }
+    if ($Path -match '[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]') {
+        throw "veridger-maven: a character that changes the direction of text in the output path: $Path"
+    }
     if ($Path -match '\A[\\/](?:[\\/]|\?\?(?:[\\/]|\z))') {
         throw "veridger-maven: the output is a UNC or device path: $Path"
     }
+    if (($Path -creplace '\A[A-Za-z]:(?=[\\/])', '').Contains(':')) {
+        throw "veridger-maven: a colon that names no drive, or a path relative to one, in the output path: $Path"
+    }
+    # Windows leaves out what follows a dot and the spaces before it
+    $device = '(?:\A|[\\/])(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|(?:COM|LPT)[0-9\u00B9\u00B2\u00B3]) *(?:[.\\/]|\z)'
+    if ([regex]::IsMatch($Path, $device, 'IgnoreCase, CultureInvariant')) {
+        throw "veridger-maven: the name of a device in the output path: $Path"
+    }
+}
+
+# The absolute path of an output, walked segment by segment: every folder above it must be a folder and no link (a symbolic link or
+# a junction), so that the file that is deleted is the one that the path names. A '..' steps back only over a folder that was
+# checked, and what a separator follows is a folder too. The text of the path is judged first: resolving a UNC path may already
+# call the host that it names.
+function Resolve-Output([string]$Path) {
+    Assert-OutputText $Path
     $full = $Path
     if (-not [System.IO.Path]::IsPathRooted($Path)) {
         $full = [System.IO.Path]::Combine((Get-Location).ProviderPath, $Path)
     }
     $root = [System.IO.Path]::GetPathRoot($full)
-    if ($root.EndsWith(':')) {
-        throw "veridger-maven: the output path is relative to the current directory of a drive: $Path"
-    }
     $current = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($root))
     $separators = [char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
     $segments = $full.Substring($root.Length).Split($separators, [System.StringSplitOptions]::RemoveEmptyEntries)
+    $folders = $segments.Length - 1
+    if ($full.EndsWith('/') -or $full.EndsWith([System.IO.Path]::DirectorySeparatorChar)) {
+        $folders = $segments.Length
+    }
     for ($i = 0; $i -lt $segments.Length; $i++) {
         if ($segments[$i] -eq '.') {
             continue
@@ -69,8 +88,13 @@ function Resolve-Output([string]$Path) {
         }
         $current = [System.IO.Path]::Combine($current, $segments[$i])
         $folder = Get-Item -LiteralPath $current -Force -ErrorAction Ignore
-        if ($i -lt $segments.Length - 1 -and $null -ne $folder -and (Test-Link $folder)) {
-            throw "veridger-maven: the output path goes through a link: $current"
+        if ($i -lt $folders -and $null -ne $folder) {
+            if (Test-Link $folder) {
+                throw "veridger-maven: the output path goes through a link: $current"
+            }
+            if (-not $folder.PSIsContainer) {
+                throw "veridger-maven: the output path goes through a file: $current"
+            }
         }
     }
     return $current

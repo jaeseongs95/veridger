@@ -35,19 +35,27 @@ public @interface HasVisibleText {
     /** Whether the field holds many lines: only then may the text hold line feeds and tabs. */
     boolean multiLine() default false;
 
+    /** Whether the field may be left out: then a missing text is right too, but never one that shows nothing. */
+    boolean optional() default false;
+
     /** Asks {@link VisibleText}. */
     final class Check implements ConstraintValidator<HasVisibleText, String> {
 
         private boolean multiLine;
+        private boolean optional;
 
         @Override
         public void initialize(HasVisibleText constraint) {
             multiLine = constraint.multiLine();
+            optional = constraint.optional();
         }
 
         @Override
         public boolean isValid(@Nullable String value, ConstraintValidatorContext context) {
-            if (value != null && VisibleText.firstDisallowed(value, multiLine) >= 0) {
+            if (value == null) {
+                return optional;
+            }
+            if (VisibleText.firstDisallowed(value, multiLine) >= 0) {
                 context.disableDefaultConstraintViolation();
                 context.buildConstraintViolationWithTemplate("{" + ValidationReason.CONTAINS_CONTROL_CHAR.messageKey() + "}")
                         .addConstraintViolation();

@@ -25,7 +25,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The use case "apply one schema file": one attempt is one transaction (principle 4.4). Its first statement inserts the row of
+ * What a migration writes, one transaction per method: the attempt to apply one schema file ({@link #apply}), the record of an
+ * attempt that failed, and the history table itself.
+ *
+ * <p>One attempt is one transaction (principle 4.4). Its first statement inserts the row of
  * its own {@code (version, attempt)} as FAILED, the claim of the attempt; then come the data checks of the file
  * ({@link MigrationDataCheckRepository}, most files have none), then the statements of the file; its last statement gives that one
  * row the outcome SUCCEEDED. The DDL of PostgreSQL is transactional, so a file that fails leaves neither a half-built schema nor a
@@ -44,8 +47,7 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code SCHEMA_DATA_CONFLICT} before any statement of the file has run; the transaction is rolled back with the claim, so a
  * refused file changes nothing and leaves no row.
  *
- * <p>The loop over the files, the judgment of the history and the recording of a failure belong to the caller
- * ({@link SchemaMigrator}), which calls this service once per file; the container makes the service a proxy of its class, so a
+ * <p>The loop over the files and the judgment of the history belong to the caller ({@link SchemaMigrator}); the container makes the service a proxy of its class, so a
  * call from outside goes through the transaction and a call from inside this class would not (there is none).
  */
 @Service
@@ -88,6 +90,24 @@ public class SchemaFileApplier {
         historyMilestones.fillAfter(file.fileName());
         testTags.writeAfter(tagNames, appliedAt);
         history.succeed(file.version(), attempt);
+    }
+
+    /** Makes the history table. */
+    @Transactional
+    public void createHistory() {
+        history.createTable();
+    }
+
+    /** Drops the check of the outcome that an earlier release made; its own transaction and never part of an attempt. */
+    @Transactional
+    public void dropOutcomeCheck() {
+        history.dropOutcomeCheck();
+    }
+
+    /** Records an attempt that failed, after its own transaction was rolled back. */
+    @Transactional
+    public void recordFailure(MigrationFile file, int attempt, Instant appliedAt) {
+        history.append(new Row(file.version(), attempt, file.fileName(), file.digest(), appliedAt, Outcome.FAILED));
     }
 
     /**

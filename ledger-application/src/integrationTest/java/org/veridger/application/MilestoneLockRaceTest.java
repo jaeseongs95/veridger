@@ -333,7 +333,7 @@ class MilestoneLockRaceTest {
         String milestoneId = milestoneId(s);
         MilestoneService milestones = s.bean(MilestoneService.class);
         HeldTransaction<Boolean> close = HeldTransaction.start(s.ctx(), () -> milestones.changeStatus(s.projectId(),
-                milestoneId, MilestoneStatus.CLOSED, true, TestOwners.OWNER));
+                s.readMilestone(milestoneId), MilestoneStatus.CLOSED, true, TestOwners.OWNER));
         Optional<ErrorCode> outcome = close.commitAgainst(write);
         assertThat(milestones.list(s.projectId(), true)).filteredOn(m -> MILESTONE.equals(m.name()))
                 .extracting(MilestoneService.Milestone::status).containsExactly(MilestoneStatus.CLOSED);

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -21,6 +22,7 @@ import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
+import org.veridger.application.read.TestReadService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
@@ -280,6 +282,31 @@ class TestGateTest {
         assertThat(complete(s, task).to()).isEqualTo("COMPLETED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10255")
+    @Test
+    @DisplayName("ledger_tests shows the scope of returned work as its completion is judged: a result published before the return is not counted, a new one is")
+    void theScopeViewCountsAsTheGateDoes(Scenario s) {
+        enable(s);
+        sync(s, "view::one");
+        String task = taskIn(s);
+        scope(s, task, "view");
+        publish(s, "PASS", "view::one");
+        assertThat(satisfied(s, task)).isTrue();
+        completeAndReturn(s, task);
+
+        assertThat(satisfied(s, task)).as("after the return").isFalse();
+
+        later(s);
+        publish(s, "PASS", "view::one");
+        assertThat(satisfied(s, task)).as("after a new result").isTrue();
+    }
+
+    /** Whether the scope view of {@code ledger_tests} shows every case of the task as met. */
+    private static boolean satisfied(Scenario s, String task) {
+        return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
+                "scope", task, null, null, null, null)).tally()).satisfied();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10001")
     @Test
     @DisplayName("after a return a case that passed before it is owed again: the work shows it as dropped when its test is turned off, with the gate on or off, and not when it was run again")
@@ -370,7 +397,7 @@ class TestGateTest {
     private static RecordDeliverableCommand deliverable(String task, @Nullable String testsWaiver) {
         return new RecordDeliverableCommand(Scenario.uuid(), "task", task, "code_change", Scenario.ref('g'),
                 Scenario.REASON, "repo/e2e", "Deliverable for " + task, null, null, null, true, null,
-                testsWaiver);
+                testsWaiver, 1L);
     }
 
     private static TransitionResult batchComplete(Scenario s, String task, @Nullable String testsWaiver) {
@@ -398,7 +425,7 @@ class TestGateTest {
         assertThat(blocked.testsUnmet()).isEqualTo(1);
         assertThat(blocked.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);
         MilestoneService milestones = s.bean(MilestoneService.class);
-        Expect.fails(() -> milestones.changeStatus(s.projectId(), blocked.id(), MilestoneStatus.CLOSED, false,
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), s.readMilestone(blocked.id()), MilestoneStatus.CLOSED, false,
                 TestOwners.OWNER), TransitionCode.MILESTONE_NOT_READY);
 
         TestRuns.attribute(s, "test_gate", "N");
@@ -410,7 +437,7 @@ class TestGateTest {
         publish(s, "PASS", "a::two");
         assertThat(readiness(s).testsUnmet()).isZero();
         assertThat(readiness(s).readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
-        assertThat(milestones.changeStatus(s.projectId(), blocked.id(), MilestoneStatus.CLOSED, false, TestOwners.OWNER))
+        assertThat(milestones.changeStatus(s.projectId(), s.readMilestone(blocked.id()), MilestoneStatus.CLOSED, false, TestOwners.OWNER))
                 .isTrue();
     }
 

@@ -15,6 +15,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
+import org.veridger.testing.files.FaultFileSystem;
+import org.veridger.testing.files.FaultFileSystem.Operation;
 
 /** Boundary tests for {@link Main#fallbackJava(String)} and {@link ResidentRuntime} backoff interruption. */
 @VeridgerKind("UNIT")
@@ -46,10 +48,7 @@ class HookClientFallbackAndRuntimeBoundaryTest {
         Path oldBuild = Files.createDirectory(runtimeRoot.resolve("old-build"));
         Files.writeString(oldBuild.resolve(ResidentJar.FILE_NAME), "locked", StandardCharsets.UTF_8);
 
-        OwnerOnlyFilesErrorTest.FaultConfig faults = new OwnerOnlyFilesErrorTest.FaultConfig();
-        faults.failDelete = true;
-        OwnerOnlyFilesErrorTest.FaultFileSystem fs = new OwnerOnlyFilesErrorTest.FaultFileSystem(
-                FileSystems.getDefault(), faults);
+        FaultFileSystem fs = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.DELETE, _ -> true);
 
         Ticker interruptingTicker = new Ticker() {
             @Override
@@ -68,7 +67,7 @@ class HookClientFallbackAndRuntimeBoundaryTest {
             }
         };
         ResidentRuntime runtime = new ResidentRuntime(
-                fs.wrap(home), new OwnerOnlyFiles(new FileProtection.Unprotected()), interruptingTicker, 500L);
+                fs.wrap(home), new OwnerOnlyFiles(new FileProtection.Unprotected()), interruptingTicker);
 
         int kept = runtime.pruneOtherBuilds("current-build");
         try {

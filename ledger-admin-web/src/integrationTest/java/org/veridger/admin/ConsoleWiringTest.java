@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.time.Instant;
 import javax.sql.DataSource;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.app.AdminBeansConfiguration;
@@ -18,7 +19,6 @@ import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -34,16 +34,14 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class ConsoleWiringTest {
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
-    @Autowired
-    private AdminMode mode;
+    private final AdminMode mode;
 
-    @Autowired
-    private Ui ui;
+    private final Ui ui;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7610")
     @Test

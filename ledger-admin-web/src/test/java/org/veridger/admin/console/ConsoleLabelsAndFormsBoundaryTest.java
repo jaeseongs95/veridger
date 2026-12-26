@@ -97,7 +97,7 @@ class ConsoleLabelsAndFormsBoundaryTest {
     void codeFormAndFlashKeysBoundaries() {
         CodesController.CodeForm form = new CodesController.CodeForm(
                 CodeGroup.PROJECT_KIND, "WEB", "웹", "Web", null, null, 10,
-                CodeState.ACTIVE, CodeDirection.CANONICAL, null, null, null);
+                CodeState.ACTIVE, CodeDirection.CANONICAL, null, null, null, null);
         assertThat(form.attribute(1)).isNull();
         assertThat(form.command().attributes()).isNull();
         assertThat(form.confirmsImpact()).isFalse();

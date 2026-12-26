@@ -2,10 +2,15 @@
 'use strict';
 
 const manifest = require('./veridger-manifest.js');
-const { RunFailure, RunRecorder, durationOf, reporterSettings, writeRun } = require('./veridger-run-recorder.js');
+const {
+  INTERRUPTED, NOT_FINISHED, RunFailure, RunRecorder, durationOf, reporterSettings, writeRun
+} = require('./veridger-run-recorder.js');
+
+/** The words of Jest for a test that was skipped, by its source, by a filter or by itself. */
+const SKIPPED_STATUSES = new Set(['pending', 'skipped', 'disabled', 'todo']);
 
 function isDisabledStatus(status) {
-  return status === 'pending' || status === 'disabled' || status === 'todo';
+  return SKIPPED_STATUSES.has(status);
 }
 
 function classifyFailureOutcome(assertionResult) {
@@ -68,7 +73,8 @@ function attemptOf(assertion) {
       message: firstOf(assertion.failureMessages)
     };
   }
-  return { outcome: 'SKIP', durationMs, message: isDisabledStatus(status) ? `skipped (${status})` : null };
+  return isDisabledStatus(status) ? { outcome: 'SKIP', durationMs, message: `skipped (${status})` }
+    : { outcome: 'ERROR', durationMs, message: NOT_FINISHED };
 }
 
 /**
@@ -86,6 +92,11 @@ function fileFailure(testResult, assertions) {
   return assertions.some((assertion) => assertion.status === 'failed') ? null : fileMessage;
 }
 
+/** Whether test files are left that Jest never ran: with `bail` it ends the run at a failed test, and does not call it interrupted. */
+function hasFilesLeft({ numTotalTestSuites, numPassedTestSuites, numFailedTestSuites, numPendingTestSuites }) {
+  return numTotalTestSuites > numPassedTestSuites + numFailedTestSuites + numPendingTestSuites;
+}
+
 /**
  * What the end of a run tells of a failure, or null: Jest counts the failed tests and files, and names the run that it broke off.
  * Its `success` says nothing here: it is false in every run until the reporters are done. A snapshot that does not match fails
@@ -96,10 +107,13 @@ function runFailure(results) {
     return null;
   }
   if (results.wasInterrupted) {
-    return { kind: RunFailure.STOPPED, message: 'the run was interrupted' };
+    return { kind: RunFailure.STOPPED, message: INTERRUPTED };
   }
   if (results.runExecError) {
     return { kind: RunFailure.OWN, message: manifest.errorText(results.runExecError, 'the run failed without an error message') };
+  }
+  if (hasFilesLeft(results)) {
+    return { kind: RunFailure.STOPPED, message: 'the run stopped before all test files had run' };
   }
   const message = 'the run failed, and no test says why';
   const { snapshot } = results;

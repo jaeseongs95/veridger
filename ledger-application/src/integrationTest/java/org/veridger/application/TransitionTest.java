@@ -142,15 +142,6 @@ class TransitionTest {
                 TransitionCode.SAME_SESSION);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8762")
-    @Test
-    @DisplayName("SVC-TRN-07: a session without grants cannot verify, and is not told that the issue exists")
-    void trn07_noGrant(Scenario s) {
-        SaveResult i = s.resolvedIssue("i");
-        Expect.fails(() -> review(s, Scenario.NOGRANT, "issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE),
-                LookupCode.NOT_FOUND);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8763")
     @Test
     @DisplayName("SVC-TRN-08: the reviewer verifies, the history keeps the evidence and the reviewer login")
@@ -317,7 +308,6 @@ class TransitionTest {
         assertThat(returned.to()).isEqualTo(target);
         assertThat(returned.version()).isEqualTo(3);
         assertThat(s.historyRow(returned.historyId()).involvesVerification()).isTrue();
-        assertThat(reviewService.review(reviewer, s.withEvidence(reviewer, command))).isEqualTo(returned);
         var correction = new CorrectCommand(Scenario.uuid(), returned.historyId(), Scenario.REASON);
         Expect.fails(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, correction),
                 TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);

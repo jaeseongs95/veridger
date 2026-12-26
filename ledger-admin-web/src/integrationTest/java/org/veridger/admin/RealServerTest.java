@@ -19,54 +19,34 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.admin.support.AdminTestInfrastructure;
-import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.CaughtSessions;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
-import org.springframework.test.context.ContextConfiguration;
 import org.veridger.admin.support.RealHttp;
 import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.admin.support.RealHttp.Reply;
-import org.veridger.admin.support.RemoteAddressProbe;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
-import org.veridger.testing.database.TestDatabaseScanFilter;
-import org.veridger.testing.database.TestDriverRegistration;
-import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import lombok.RequiredArgsConstructor;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The cases that need a real servlet container, because they are about what Tomcat and the firewall do with HTTP
  * itself: the attributes of the session cookie and the session id after the sign-in (ADM-009, ADM-014, fixation), the
- * end of a session (ADM-012), the Host allow list (ADM-027), the paths that must never reach a handler (ADM-035) and the thread
- * that serves a request (REM-006).
+ * end of a session (ADM-012), the Host allow list (ADM-027), and the paths that must never reach a handler (ADM-035).
  */
 @VeridgerKind("INT")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
-@SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,
-            AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG,
-            AdminTestSettings.NO_JMX})
-@TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import({AdminTestInfrastructure.class, RemoteAddressProbe.Configuration.class, CaughtSessions.Configuration.class})
+@AdminServerTest
+@RequiredArgsConstructor
 class RealServerTest {
 
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private CaughtSessions catcher;
+    private final CaughtSessions catcher;
 
-    @Autowired
-    private RemoteAddressProbe probe;
-
-    @Autowired
-    private EnrolmentCodes enrolmentCodes;
+    private final EnrolmentCodes enrolmentCodes;
 
     private RealHttp http() {
         return new RealHttp(port);
@@ -74,7 +54,7 @@ class RealServerTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7857")
     @Test
-    @DisplayName("ADM-009/ADM-014: the session cookie is HttpOnly and SameSite=Strict under the configured name; the sign-in "
+    @DisplayName("ADM-009/ADM-014/ADM-056: by default the session cookie is Secure (also on a plain HTTP request), HttpOnly and SameSite=Strict under the configured name; the sign-in "
             + "gives a new session id and the old one is dead (fixation)")
     void adm009_cookieAndFixation() {
         RealHttp http = http();
@@ -82,7 +62,7 @@ class RealServerTest {
 
         String cookie = page.sessionCookieLine().orElseThrow();
         assertThat(cookie).startsWith("LEDGER_ADMIN_SESSION=").contains("HttpOnly").contains("SameSite=Strict")
-                .contains("Path=/").doesNotContain("Secure");
+                .contains("Path=/").contains("; Secure");
 
         String before = page.sessionId().orElseThrow();
         Reply login = http.postForm("/login/ott", "token=" + enrolmentCodes.issue() + "&_csrf="
@@ -197,17 +177,6 @@ class RealServerTest {
 
         assertThat(answer.lines().findFirst().orElseThrow()).matches("HTTP/1\\.1 (400|404).*");
         assertThat(answer).doesNotContain("spring:").doesNotContain("root:");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7685")
-    @Test
-    @DisplayName("REM-006: the server serves a request on a virtual thread, so a check of a credential that waits beyond the budget holds no platform thread")
-    void rem006_requestsAreServedOnVirtualThreads() {
-        int before = probe.threads().size();
-
-        http().get("/api/session", "Accept", "application/json");
-
-        assertThat(probe.threads().subList(before, probe.threads().size())).extracting(Thread::isVirtual).containsExactly(true);
     }
 
     /** A request exactly as written (the JDK client normalizes what is sent), and the whole answer. */

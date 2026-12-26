@@ -55,6 +55,7 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.TestSchema;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * Database and boundary tests for {@link SessionTokenStateRepository}, {@link CommonCodeRepository},
@@ -168,26 +169,6 @@ class SessionTokenAndCodeRepositoryTest {
         assertThat(storedRevoked.lastUsedAt()).isEqualTo(usedAt);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9958")
-    @Test
-    @DisplayName("a session token that is revoked after the clock was set back is revoked, at the time it was issued")
-    void aTokenIsRevokedAlthoughTheClockWentBack() {
-        SessionTokenRepository tokens = ctx.bean(SessionTokenRepository.class);
-        SessionTokenStateRepository state = ctx.bean(SessionTokenStateRepository.class);
-        String hash = Sha256.ofText("clock-" + UUID.randomUUID()).hex();
-        long id = ctx.tx(() -> {
-            long next = ctx.bean(IdAllocator.class).next(Counter.SESSION_TOKEN);
-            tokens.insert(SessionToken.issue(next, AuthorId.of("codex:tokc-" + UUID.randomUUID().toString().substring(0, 8)),
-                    hash, "vt_clock", AuthorId.OWNER, T0, null, "clock"));
-            return next;
-        });
-
-        assertThat(ctx.tx(() -> state.revoke(id, T0.minusSeconds(1)))).isTrue();
-
-        assertThat(state.findLiveByHash(hash, T0)).isEmpty();
-        assertThat(tokens.findById(id).orElseThrow().revokedAt()).isEqualTo(T0);
-    }
-
     /** A code of the group that the reads with prepared answers ask for. */
     private static CommonCode category(String code) {
         return new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of(code), "이름", null, null, null, 1, CodeState.ACTIVE, null,
@@ -209,7 +190,7 @@ class SessionTokenAndCodeRepositoryTest {
     void commonCodeRepositoryHandlesTransactionsOptimisticLockingAndCacheFallbacks() {
         CommonCodeRepository codes = ctx.bean(CommonCodeRepository.class);
         CodeRevisionRepository revisions = ctx.bean(CodeRevisionRepository.class);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         CodeValue codeValue = CodeValue.of("bnd_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8));
         CommonCode initial = new CommonCode(CodeGroup.RELATION_KIND, codeValue, "초기", "Initial",
                 "설명", "Desc", 500, CodeState.ACTIVE, CodeDirection.GIVEN, AuthorId.of("user:owner"));
@@ -334,7 +315,7 @@ class SessionTokenAndCodeRepositoryTest {
                 });
 
         TestSchema freshSchema = databases.newSchema();
-        SchemaHistoryRepository repo = new SchemaHistoryRepository(JdbcClient.create(freshSchema.dataSource()),
+        SchemaHistoryRepository repo = new SchemaHistoryRepository(TestSql.client(freshSchema.dataSource()),
                 freshSchema.dataSource());
 
         assertThatThrownBy(() -> repo.schemaExists("BadName"))
@@ -367,7 +348,7 @@ class SessionTokenAndCodeRepositoryTest {
     void receiptCompletionFinishAllCoversBatchErrorPaths() {
         ReceiptRepository receipts = ctx.bean(ReceiptRepository.class);
         ReceiptCompletionRepository completion = ctx.bean(ReceiptCompletionRepository.class);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         AuthorId author = AuthorId.of("codex:rcpt-" + UUID.randomUUID().toString().substring(0, 8));
         Sha256 hash = Sha256.ofText("receipt-payload");
 

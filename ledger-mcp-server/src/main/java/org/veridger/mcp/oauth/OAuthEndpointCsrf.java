@@ -10,10 +10,8 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.web.csrf.CsrfToken;
-import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
-import org.veridger.mcp.security.NoStoredCsrfTokens;
 
 /**
  * The CSRF protection of the OAuth token, registration and revocation endpoints ({@code POST /oauth/token},
@@ -32,11 +30,6 @@ import org.veridger.mcp.security.NoStoredCsrfTokens;
 @NullMarked
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class OAuthEndpointCsrf {
-
-    /** The repository that keeps no token: each request gets a new random one. */
-    static CsrfTokenRepository repository() {
-        return new NoStoredCsrfTokens();
-    }
 
     /** The handler that lets a request present the token only when its origin is allowed. */
     static CsrfTokenRequestHandler handler(Predicate<HttpServletRequest> allowedOrigin) {

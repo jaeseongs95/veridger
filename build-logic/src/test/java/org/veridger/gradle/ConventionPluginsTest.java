@@ -7,9 +7,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
+import org.gradle.api.services.BuildServiceRegistration;
 import org.gradle.api.tasks.testing.Test;
 import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions;
 import org.gradle.testfixtures.ProjectBuilder;
@@ -63,6 +65,30 @@ class ConventionPluginsTest {
             assertThat(testTask(suite).getSystemProperties()).as(suite)
                     .doesNotContainKeys(DatabaseTestsPlugin.TEST_DATABASE.keySet().toArray(String[]::new));
         }
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("the suites with a thread for each processor share one limit of tasks at the same time, and the other suites do not take part")
+    void theSuitesThatFillTheProcessorsShareALimit() {
+        project.getPluginManager().apply(JavaModulePlugin.class);
+
+        for (String suite : List.of("test", TestSuites.REPOSITORY_SCAN)) {
+            assertThat(isLimited(suite)).as(suite).isTrue();
+        }
+        for (String suite : List.of(TestSuites.INTEGRATION, TestSuites.PROCESS, TestSuites.SYSTEM)) {
+            assertThat(isLimited(suite)).as(suite).isFalse();
+        }
+        assertThat(processors().getMaxParallelUsages().get()).isEqualTo(JavaModulePlugin.PROCESSOR_TASKS);
+    }
+
+    private boolean isLimited(String suite) {
+        return testTask(suite).getRequiredServices().isServiceRequired(processors().getService());
+    }
+
+    /** The shared limit, which the tasks that take part register. */
+    private BuildServiceRegistration<?, ?> processors() {
+        testTask("test");
+        return project.getGradle().getSharedServices().getRegistrations().getByName("ledgerTestProcessors");
     }
 
     @org.junit.jupiter.api.Test

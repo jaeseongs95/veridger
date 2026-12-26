@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 public final class HostShells {
 
     private static final Path POSIX_SH = Path.of("/bin/sh");
+    private static final Path BASH = Path.of("/bin/bash");
 
     /** Locates an executable Windows {@code cmd.exe} on this host, if present. */
     public static Optional<Path> findCmdExe() {
@@ -54,6 +55,11 @@ public final class HostShells {
     /** Locates {@code /bin/sh} on this host when it exists and is executable. */
     public static Optional<Path> findPosixShell() {
         return executableFile(POSIX_SH);
+    }
+
+    /** Locates {@code /bin/bash}, else the {@code sh} of {@code PATH}, which is a Bash where Git for Windows brings it. */
+    public static Optional<Path> findBash() {
+        return executableFile(BASH).or(() -> findOnPath("sh"));
     }
 
     /** True when an executable {@code cmd.exe} is available on this host. */

@@ -92,7 +92,7 @@ class OAuthOperationsLogTest {
                     List.of("https://studio.example.test/cb"), OAuthClientAuthMethod.CLIENT_SECRET_POST), OWNER);
             secrets.add(Objects.requireNonNull(confidential.clientSecret()));
             admin.updateManualClient(new UpdateManualClientCommand(confidential.client().clientId(), "Renamed Studio",
-                    List.of("https://studio.example.test/r/*")), OWNER);
+                    List.of("https://studio.example.test/r/*")), OAuthAdminService.shown(confidential.client()), OWNER);
 
             // issue, refresh, reuse of the first refresh token
             String code = code(ctx, clientId, "oauth:log-a", secrets);

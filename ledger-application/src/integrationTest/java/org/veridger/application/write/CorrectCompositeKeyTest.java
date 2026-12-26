@@ -159,7 +159,7 @@ class CorrectCompositeKeyTest {
     }
 
     private static long insertDeliverableRow(Scenario s, String entityId, String ownerKey) {
-        long id = s.bean(IdAllocator.class).next(Counter.HISTORY);
+        long id = s.ctx().tx(() -> s.bean(IdAllocator.class).next(Counter.HISTORY));
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, owner_key, op,
                                      changes, reason, operation_key)

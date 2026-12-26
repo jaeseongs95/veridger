@@ -13,7 +13,7 @@ import org.veridger.files.ProcessAccount;
  *
  * @param userHome      the home folder of the account ({@code user.home})
  * @param userName      the name of the account ({@link org.veridger.files.ProcessAccount}), for the owner-only entry on a file system with ACLs;
- *                      when {@code null}, resolved lazily on first {@link #userName()} call so warm hook invocations skip native account lookup
+ *                      when {@code null}, asked for on the first {@link #userName()} call
  * @param keyFolderText the value of {@code LEDGER_HOOK_KEY_DIR}, {@code null} if it is not set
  * @param java          the {@code java} executable of the JDK that runs the client: the resident program runs on the same JDK
  * @param temporary     the folder the resident program starts in: a folder of the system that is never removed, so that the

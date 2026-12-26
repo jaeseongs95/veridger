@@ -42,10 +42,10 @@ public record CommonCode(CodeGroup group, CodeValue code, String nameKo, String 
         this.group = group;
         this.code = code;
         this.attributes = attributes == null ? CodeAttributes.NONE : attributes;
-        this.nameKo = TextRule.CODE_NAME.required(nameKo);
-        this.nameEn = Objects.requireNonNullElse(TextRule.CODE_NAME.optional(nameEn), this.nameKo);
-        this.descriptionKo = TextRule.CODE_DESCRIPTION.optional(descriptionKo);
-        String givenDescriptionEn = TextRule.CODE_DESCRIPTION.optional(descriptionEn);
+        this.nameKo = TextRule.CODE_NAME.required("name_ko", nameKo);
+        this.nameEn = Objects.requireNonNullElse(TextRule.CODE_NAME.optional("name_en", nameEn), this.nameKo);
+        this.descriptionKo = TextRule.CODE_DESCRIPTION.optional("description_ko", descriptionKo);
+        String givenDescriptionEn = TextRule.CODE_DESCRIPTION.optional("description_en", descriptionEn);
         this.descriptionEn = givenDescriptionEn == null ? this.descriptionKo : givenDescriptionEn;
         this.sortOrder = sortOrder;
         this.state = state;

@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -20,6 +21,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -124,7 +126,7 @@ class OAuthServicesBoundaryTest {
 
         // Full constructor with settings that hold a list of hosts and settings that hold none
         OAuthConsentService service = new OAuthConsentService(clients, authCodes, projects, pinner, sessions,
-                sessionGrants, grantState, ids, JSON, audit, FIXED_CLOCK, pending, settings);
+                sessionGrants, grantState, ids, JSON, audit, FIXED_CLOCK, pending, settings, new SecureRandom());
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null,
                 JsonDocument.of("[\"app.example.com\"]"), null, null));
         assertThat(service.validateAuthorizeRequest(sampleQuery()).client()
@@ -242,21 +244,33 @@ class OAuthServicesBoundaryTest {
         assertThat(disabledEff.dcrEnabled()).isFalse();
 
         // update validation boundaries
-        assertThatThrownBy(() -> service.update(null, ceiling, ACTOR))
+        assertThatThrownBy(() -> service.update(null, "not compared", ceiling, ACTOR, () -> { }))
                 .satisfies(refusal("op_state", ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> service.update(new UpdateSettingCommand(null, null, null, null, List.of()), ceiling, ACTOR))
+        assertThatThrownBy(() -> service.update(new UpdateSettingCommand(null, null, null, null, List.of()), "not compared", ceiling, ACTOR, () -> { }))
                 .satisfies(refusal("op_state", ValidationReason.REQUIRED));
         YamlCeiling disabledCeiling = new YamlCeiling(false, true, 50, Duration.ofDays(3));
         assertThatThrownBy(() -> service.update(new UpdateSettingCommand(OAuthOperationalState.PAUSED, true, null, null, List.of()),
-                disabledCeiling, ACTOR)).satisfies(refusal("dcr_enabled", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG, "false"));
+                "not compared", disabledCeiling, ACTOR, () -> { })).satisfies(refusal("dcr_enabled", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG, "false"));
         assertThatThrownBy(() -> service.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, 0, null, List.of()),
-                ceiling, ACTOR)).satisfies(refusal("dcr_max_clients", ValidationReason.OUT_OF_RANGE, "1", "50"));
+                "not compared", ceiling, ACTOR, () -> { })).satisfies(refusal("dcr_max_clients", ValidationReason.OUT_OF_RANGE, "1", "50"));
 
         // Blank pruneRetentionText leaves pruneSec=null
         when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null, null, null, null));
         OAuthSetting saved = service.update(new UpdateSettingCommand(OAuthOperationalState.ON, false, 10, "   ", List.of()),
-                ceiling, ACTOR);
+                OAuthSettingService.shown(service.readStored()), ceiling, ACTOR, () -> { });
         assertThat(saved.pruneRetentionSec()).isNull();
+
+        // a change of the dynamic registration needs a re-authentication, which a refusal keeps
+        AtomicInteger spent = new AtomicInteger();
+        UpdateSettingCommand ofRegistration = new UpdateSettingCommand(OAuthOperationalState.ON, false, 10, null, List.of());
+        String shown = OAuthSettingService.shown(service.readStored());
+        assertThatThrownBy(() -> service.update(ofRegistration, "another", ceiling, ACTOR, spent::incrementAndGet))
+                .isInstanceOf(ConflictException.class);
+        service.update(new UpdateSettingCommand(OAuthOperationalState.PAUSED, null, null, "2d", List.of()), shown, ceiling, ACTOR,
+                spent::incrementAndGet);
+        assertThat(spent).hasValue(0);
+        service.update(ofRegistration, shown, ceiling, ACTOR, spent::incrementAndGet);
+        assertThat(spent).hasValue(1);
 
         // narrowOperationalState: null target rejected, ON rejected, PAUSED succeeds
         assertThatThrownBy(() -> service.narrowOperationalState(null, ACTOR))
@@ -292,7 +306,7 @@ class OAuthServicesBoundaryTest {
         when(clients.countLiveDynamic()).thenReturn(0L);
 
         // settings that hold no hosts and settings that hold a list of them
-        OAuthAdminService full = new OAuthAdminService(clients, tokens, JSON, audit, FIXED_CLOCK, settings, auditQuery);
+        OAuthAdminService full = new OAuthAdminService(clients, tokens, JSON, audit, FIXED_CLOCK, settings, auditQuery, new SecureRandom());
         for (JsonDocument hostsDoc : new @Nullable JsonDocument[] { null, JsonDocument.of("[\"app.example.com\"]") }) {
             when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 1, 10, null, hostsDoc, null, null));
             assertThat(full.registerDynamicClient(loopbackReq, 10)).isInstanceOf(OAuthAdminService.DcrOutcome.Registered.class);
@@ -326,6 +340,12 @@ class OAuthServicesBoundaryTest {
                 .satisfies(refusal("reason", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> full.revokeAllFamilies("r".repeat(401), ACTOR))
                 .satisfies(refusal("reason", ValidationReason.MUST_BE_AT_MOST_CHARS, "400"));
+        AtomicInteger spent = new AtomicInteger();
+        assertThatThrownBy(() -> full.revokeAllFamilies(" ", ACTOR, spent::incrementAndGet))
+                .satisfies(refusal("reason", ValidationReason.REQUIRED));
+        assertThat(spent).as("a refused reason keeps the re-authentication").hasValue(0);
+        full.revokeAllFamilies("Quarterly key rotation", ACTOR, spent::incrementAndGet);
+        assertThat(spent).hasValue(1);
 
         // familyPageFiltered pagination: more=true and more=false
         OAuthTokenFamily f1 = new OAuthTokenFamily("f1", "oc_1", AuthorId.of("oauth:a1"), ACTOR.value(), RESOURCE,
@@ -401,7 +421,7 @@ class OAuthServicesBoundaryTest {
 
         // requestRotation note bounds
         OwnerAuditWriter audit = auditWriter(ids);
-        OAuthKeyAdminService fullAdmin = new OAuthKeyAdminService(signingKeys, keyRequests, ids, audit, FIXED_CLOCK);
+        OAuthKeyAdminService fullAdmin = new OAuthKeyAdminService(signingKeys, keyRequests, ids, audit, FIXED_CLOCK, new SecureRandom());
         assertThatThrownBy(() -> fullAdmin.requestRotation("n".repeat(401), ACTOR))
                 .satisfies(refusal("note", ValidationReason.MUST_BE_AT_MOST_CHARS, "400"));
         when(keyRequests.findPending()).thenReturn(List.of());

@@ -7,31 +7,33 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.domain.rule.CodeGroup;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * ADM-078: the lists of the console that are not paged (the projects of the pages and of the filter forms, the
  * projects of the overview, the common codes) hold every row, not the first {@link ChoiceLists#ALL}. The test keeps more rows
- * than that, so it has a context (and so a schema) of its own: the default sign-in is named, which is what tells the test
- * context cache to build another one, and the rows do not reach the other test classes.
+ * than that, so it uses the context of {@link PasskeyRegistrationTest}, whose tests read no list: the rows do not reach the
+ * other test classes.
  */
 @VeridgerKind("INT")
 @AdminTest
-@TestPropertySource(properties = "ledger.admin.sign-in=passkey")
+@TestPropertySource(properties = AdminTestInfrastructure.OWNER_PASSKEY_PROPERTY + "=false")
+@RequiredArgsConstructor
 class ListsBeyondOnePageTest {
 
     /** More rows than one page of the lists ({@link ChoiceLists#ALL}). */
@@ -39,14 +41,11 @@ class ListsBeyondOnePageTest {
     /** The number of the last row, as the codes of the rows hold it. */
     private static final String LAST = "%04d".formatted(ROWS);
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final TestSql jdbc;
 
-    @Autowired
-    private ChoiceLists choices;
+    private final ChoiceLists choices;
 
     private static boolean filled;
 

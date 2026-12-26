@@ -9,10 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
-import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.SpecId;
@@ -24,18 +22,10 @@ class LinkTest {
 
     private static final IssueId I1 = IssueId.of("E2E-I-0001");
 
-    private static final IssueId I2 = IssueId.of("E2E-I-0002");
-
-    @DisplayName("DOM-023: relations are canonical and link ids are unambiguous")
+    @DisplayName("DOM-023: the key of a criterion link is unambiguous, and a link has exactly one target")
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2253")
-    void dom023_relationsAreCanonicalAndLinkIdsAreUnambiguous() {
-        CodeValue kind = CodeValue.of("same_site");
-        IssueRelation ab = IssueRelation.between(I1, I2, kind, CodeDirection.CANONICAL, AuthorId.OWNER);
-        IssueRelation ba = IssueRelation.between(I2, I1, kind, CodeDirection.CANONICAL, AuthorId.OWNER);
-        assertThat(ab).isEqualTo(ba);
-        Expect.assertNotStorable(new IssueRelation(I1, I1, kind, AuthorId.OWNER));
-
+    void dom023_linkKeysAreUnambiguousAndALinkHasOneTarget() {
         CriterionLink toTask = CriterionLink.toTask(CriterionId.of("C1"), TaskId.of("X"), AuthorId.OWNER);
         CriterionLink toIssue = CriterionLink.toIssue(CriterionId.of("C1"), IssueId.of("E2E-I-0001"), AuthorId.OWNER);
         CriterionLink toSpec = CriterionLink.toSpec(CriterionId.of("C1"), SpecId.of("E2E-I-0001"), AuthorId.OWNER);

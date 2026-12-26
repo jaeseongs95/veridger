@@ -10,7 +10,7 @@
 <!--/*@thymesVar id="milestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
 <!--/*@thymesVar id="statusTab" type="java.lang.String"*/-->
 <head th:replace="~{fragments :: head(#{milestones.title})}"><title>Ledger admin</title></head>
-<body>
+<body th:with="latestHref=@{/milestones(project=${choice.selected()},status=${statusTab})}">
 <th:block th:replace="~{fragments :: header('milestones')}"></th:block>
 <main id="main" class="milestone-page">
   <div class="page-header">
@@ -130,9 +130,9 @@
                     <button th:replace="~{milestone-parts :: menuButton(${menuId}, #{milestones.menu(${m.name()})})}"></button>
                     <div th:id="${menuId}" class="menu" role="menu" popover th:attr="aria-label=#{milestones.menu(${m.name()})}">
                       <button type="button" role="menuitem" data-modal-open="modal-milestone-edit" th:text="#{common.edit}">Edit</button>
-                      <th:block th:if="${m.status().name() == 'ACTIVE'}"><th:block th:replace="~{milestone-parts :: statusForm(@{/milestones/status}, ${own}, ${m.id()}, 'CLOSED', #{milestones.action.close}, null, 'menuitem')}"></th:block></th:block>
-                      <th:block th:if="${m.status().name() != 'ACTIVE'}"><th:block th:replace="~{milestone-parts :: statusForm(@{/milestones/status}, ${own}, ${m.id()}, 'ACTIVE', #{milestones.action.restore}, null, 'menuitem')}"></th:block></th:block>
-                      <th:block th:if="${m.status().name() != 'ARCHIVED'}"><th:block th:replace="~{milestone-parts :: statusForm(@{/milestones/status}, ${own}, ${m.id()}, 'ARCHIVED', #{milestones.action.archive}, null, 'menuitem')}"></th:block></th:block>
+                      <th:block th:if="${m.status().name() == 'ACTIVE'}"><th:block th:replace="~{milestone-parts :: statusForm(@{/milestones/status}, ${own}, ${m.id()}, ${m.version()}, 'CLOSED', #{milestones.action.close}, null, 'menuitem')}"></th:block></th:block>
+                      <th:block th:if="${m.status().name() != 'ACTIVE'}"><th:block th:replace="~{milestone-parts :: statusForm(@{/milestones/status}, ${own}, ${m.id()}, ${m.version()}, 'ACTIVE', #{milestones.action.restore}, null, 'menuitem')}"></th:block></th:block>
+                      <th:block th:if="${m.status().name() != 'ARCHIVED'}"><th:block th:replace="~{milestone-parts :: statusForm(@{/milestones/status}, ${own}, ${m.id()}, ${m.version()}, 'ARCHIVED', #{milestones.action.archive}, null, 'menuitem')}"></th:block></th:block>
                     </div>
                   </td>
                 </tr>
@@ -144,10 +144,11 @@
     </div>
 
     <th:block th:with="own=${@milestonePages.listParameters(choice.selected(), statusTab)}">
-      <th:block th:replace="~{milestone-parts :: milestoneForm('modal-milestone-add', #{milestones.add}, @{/milestones}, ${own}, null,
-                          ${addForm?.name()}, ${addForm?.description()}, ${addForm != null})}"></th:block>
+      <th:block th:replace="~{milestone-parts :: milestoneForm('modal-milestone-add', #{milestones.add}, @{/milestones}, ${own}, null, null,
+                          ${addForm?.name()}, ${addForm?.description()}, ${addForm != null}, null)}"></th:block>
       <th:block th:replace="~{milestone-parts :: milestoneForm('modal-milestone-edit', #{milestones.edit}, @{/milestones/edit}, ${own},
-                          ${editForm?.milestoneId() ?: ''}, ${editForm?.name()}, ${editForm?.description()}, ${editForm != null})}"></th:block>
+                          ${editForm?.milestoneId() ?: ''}, ${editForm?.version() ?: ''}, ${editForm?.name()}, ${editForm?.description()}, ${editForm != null},
+                          @{/milestones(project=${choice.selected()},status=${statusTab})})}"></th:block>
       <th:block th:replace="~{milestone-parts :: lifecycleDialog(@{/milestones/status/bulk}, @{/milestones/status}, ${own})}"></th:block>
     </th:block>
   </th:block>

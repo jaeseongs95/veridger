@@ -47,6 +47,7 @@ import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
 import org.veridger.testplatform.database.TestDatabases;
+import org.veridger.testplatform.database.TestSql;
 
 /** Integration tests for schema placement, ownership checks, moves from {@code public}, rollback and concurrency. */
 @VeridgerKind("INT")
@@ -63,7 +64,7 @@ class SchemaPlacementTest {
     }
 
     private static SchemaMigrator migrator(DataSource dataSource, String schema) {
-        return TestSchemaServices.migrator(new SchemaDataSource(dataSource, schema), properties(schema),
+        return TestSchemaServices.migrator(SchemaDataSource.of(dataSource, schema), properties(schema),
                 Clock.fixed(T0, java.time.ZoneOffset.UTC));
     }
 
@@ -102,7 +103,7 @@ class SchemaPlacementTest {
     private static ClonedDatabase installationInPublic(int last) {
         ClonedDatabase db = TestDatabases.shared().newDatabaseAt(last);
         try {
-            JdbcClient.create(db.owner()).sql("""
+            TestSql.client(db.owner()).sql("""
                     DO $$
                     DECLARE
                       tab RECORD;
@@ -146,7 +147,7 @@ class SchemaPlacementTest {
     }
 
     private static JdbcClient publicJdbc(ClonedDatabase db) {
-        return JdbcClient.create(new SchemaDataSource(db.owner(), "public"));
+        return TestSql.client(SchemaDataSource.of(db.owner(), "public"));
     }
 
     private static void seedLegacyProject(JdbcClient publicJdbc) {
@@ -159,8 +160,8 @@ class SchemaPlacementTest {
     @DisplayName("an account that is a member of the role that owns the database without inheriting its rights is refused before anything is changed: the database would refuse it the change of its default schema")
     void aMemberThatDoesNotInheritTheRightsOfTheOwnerIsRefused() {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
-            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
-            assertThat(JdbcClient.create(db.app()).sql("SELECT pg_has_role(datdba, 'MEMBER') AND NOT pg_has_role(datdba, 'USAGE') "
+            JdbcClient ownerJdbc = TestSql.client(db.owner());
+            assertThat(TestSql.client(db.app()).sql("SELECT pg_has_role(datdba, 'MEMBER') AND NOT pg_has_role(datdba, 'USAGE') "
                     + "FROM pg_database WHERE datname = current_database()").query(Boolean.class).single())
                     .as("the application account of the test database is a member of the owner account WITH INHERIT FALSE "
                             + "(the set-up of the test database grants it)").isTrue();
@@ -182,7 +183,7 @@ class SchemaPlacementTest {
         try (ClonedDatabase db = installationInPublic(RELEASE_17_0_2_VERSION - 1)) {
             JdbcClient publicJdbc = publicJdbc(db);
             seedLegacyProject(publicJdbc);
-            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            JdbcClient ownerJdbc = TestSql.client(db.owner());
             List<String> tablesBefore = tablesIn(ownerJdbc, "public");
 
             assertThatThrownBy(() -> migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate())
@@ -212,7 +213,7 @@ class SchemaPlacementTest {
                     + "prior_id, state, version, created_by, created_at, updated_by, updated_at) VALUES ('LEGP-TC-000001', "
                     + "'legacy-p1', 'UNIT', 1, 1, 'not numbered', 'a purpose', 'LEGP-TC-000001', 'LEGP-TC-000001', 'ACTIVE', 0, "
                     + "'claude:a', :at, 'claude:a', :at)").param("at", UtcTime.toDb(T0)).update();
-            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            JdbcClient ownerJdbc = TestSql.client(db.owner());
             List<String> tablesBefore = tablesIn(ownerJdbc, "public");
             List<String> checksBefore = checksInPublic(ownerJdbc);
 
@@ -244,7 +245,7 @@ class SchemaPlacementTest {
     @DisplayName("a ledger that stays in public is named in a warning, and its tables are left where they are")
     void aLedgerLeftInPublicIsAWarning(CapturedOutput output) {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
-            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            JdbcClient ownerJdbc = TestSql.client(db.owner());
             ownerJdbc.sql("CREATE TABLE public.schema_history (version INTEGER)").update();
 
             TestSchemaServices.placement(db.owner()).place("custom_ledger", Set.of("schema_history"), () -> { });
@@ -262,7 +263,7 @@ class SchemaPlacementTest {
     @DisplayName("a default search_path of the database that the placement replaces is named in a warning with the new one; the same one again is not")
     void aReplacedDefaultSearchPathIsAWarning(CapturedOutput output) {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
-            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            JdbcClient ownerJdbc = TestSql.client(db.owner());
             TestSchemaServices.placement(db.owner()).place("first_ledger", Set.of("schema_history"), () -> { });
             TestSchemaServices.placement(db.owner()).place("first_ledger", Set.of("schema_history"), () -> { });
             assertThat(output.getAll()).doesNotContain("the default search_path of the database was");
@@ -280,9 +281,9 @@ class SchemaPlacementTest {
     @DisplayName("a new database gets every shipped file in order, with its digest in the history, the tables and codes of the product in the schema ledger, no credential salt, for the server makes its own, and that schema as its default; a schema of another program keeps its table of the same name and its row")
     void freshDatabasePlacesAllProductTablesInLedgerSchemaAndSetsDefaultSearchPath() {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
-            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            JdbcClient ownerJdbc = TestSql.client(db.owner());
             ownerJdbc.sql("CREATE SCHEMA neighbour").update();
-            JdbcClient neighbour = JdbcClient.create(new SchemaDataSource(db.owner(), "neighbour"));
+            JdbcClient neighbour = TestSql.client(SchemaDataSource.of(db.owner(), "neighbour"));
             neighbour.sql("CREATE TABLE project (id VARCHAR(20) PRIMARY KEY, code VARCHAR(20), title VARCHAR(50), version INTEGER, "
                     + "created_by VARCHAR(20))").update();
             seedLegacyProject(neighbour);
@@ -292,7 +293,7 @@ class SchemaPlacementTest {
             List<Integer> applied = migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate();
 
             assertThat(applied).containsExactlyElementsOf(shipped.stream().map(MigrationFile::version).toList());
-            assertThat(TestSchemaServices.history(new SchemaDataSource(db.owner(), SchemaProperties.DEFAULT_NAME)).rows())
+            assertThat(TestSchemaServices.history(SchemaDataSource.of(db.owner(), SchemaProperties.DEFAULT_NAME)).rows())
                     .containsExactlyElementsOf(shipped.stream().map(file -> new Row(file.version(), 1, file.fileName(),
                             Sha256.ofText(file.text()), T0, Outcome.SUCCEEDED)).toList());
             assertThat(ownerJdbc.sql("SELECT COUNT(*) FROM ledger.common_code").query(Integer.class).single()).isEqualTo(43);
@@ -312,7 +313,7 @@ class SchemaPlacementTest {
     @Test
     void upgradingPublicV56InstallationMovesTablesDataAndGrantsToLedger() {
         try (ClonedDatabase db = installationInPublic(RELEASE_17_0_2_VERSION)) {
-            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            JdbcClient ownerJdbc = TestSql.client(db.owner());
             String appUser = TestDatabases.shared().settings().appUser();
             assertThat(publicJdbc(db).sql("SELECT COUNT(*) FROM schema_history").query(Integer.class).single())
                     .isEqualTo(RELEASE_17_0_2_VERSION);
@@ -336,7 +337,7 @@ class SchemaPlacementTest {
                     .query(String.class).single()).isEqualTo("Legacy project");
             assertThat(tablePrivilegesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME, appUser))
                     .containsAll(movedTableRights);
-            TestSchemaServices.grants(new SchemaDataSource(db.owner(), SchemaProperties.DEFAULT_NAME)).apply(appUser);
+            TestSchemaServices.grants(SchemaDataSource.of(db.owner(), SchemaProperties.DEFAULT_NAME)).apply(appUser);
             assertThat(tablePrivilegesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME, appUser))
                     .containsAll(publicRightsBefore);
             assertThat(databaseDefaultSearchPath(ownerJdbc)).containsExactly("search_path=ledger");
@@ -349,7 +350,7 @@ class SchemaPlacementTest {
     void upgradesTablesOfARoleThatTheAccountInherits() {
         try (ClonedDatabase db = installationInPublic(RELEASE_17_0_2_VERSION)) {
             seedLegacyProject(publicJdbc(db));
-            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            JdbcClient ownerJdbc = TestSql.client(db.owner());
             // as an installation has it whose owner is a role without login: pg_database_owner makes that role the owner of public
             ownerJdbc.sql("""
                     DO $$
@@ -378,7 +379,7 @@ class SchemaPlacementTest {
     @Test
     void failureWhileMovingTablesRollsEverythingBackToPublic() {
         try (ClonedDatabase db = installationInPublic(RELEASE_17_0_2_VERSION)) {
-            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            JdbcClient ownerJdbc = TestSql.client(db.owner());
             seedLegacyProject(publicJdbc(db));
             Set<String> publicTablesBefore = new TreeSet<>(tablesIn(ownerJdbc, "public"));
             assertThat(publicTablesBefore).contains("adr", "project", "schema_history");
@@ -404,7 +405,7 @@ class SchemaPlacementTest {
     void aMigrationWaitsForThePlacementOfAnother() throws Exception {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
             DataSource owner = db.owner();
-            JdbcClient ownerJdbc = JdbcClient.create(owner);
+            JdbcClient ownerJdbc = TestSql.client(owner);
             TransactionTemplate placing = new TransactionTemplate(new DataSourceTransactionManager(owner));
 
             Future<List<Integer>> migration = placing.execute(_ -> {
@@ -423,7 +424,7 @@ class SchemaPlacementTest {
     @Test
     void namedCustomSchemaDoesNotMovePublicInstallation() {
         try (ClonedDatabase db = installationInPublic(RELEASE_17_0_2_VERSION)) {
-            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            JdbcClient ownerJdbc = TestSql.client(db.owner());
             seedLegacyProject(publicJdbc(db));
             Set<String> publicTablesBefore = new TreeSet<>(tablesIn(ownerJdbc, "public"));
 

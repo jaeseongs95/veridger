@@ -60,6 +60,7 @@ import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.RouterFunctions;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
@@ -104,7 +105,6 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private static final int SESSION_MAC_TAG_BYTES = 16;
     private static final long DEFAULT_MAX_SESSIONS_PER_PRINCIPAL = 16L;
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
-    private static final SecureRandom SESSION_MAC_RANDOM = new SecureRandom();
     private static final Duration MIN_SWEEP_INTERVAL = Duration.ofMillis(50);
     private static final Duration MAX_SWEEP_INTERVAL = Duration.ofMinutes(1);
     private static final Duration CAPACITY_IDLE_GRACE = Duration.ofMinutes(1);
@@ -148,7 +148,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
      */
     public BoundedStreamableServerTransportProvider(@Qualifier("mcpServerJsonMapper") JsonMapper jsonMapper,
             McpServerStreamableHttpProperties streamableProperties, LedgerMcpProperties mcpProperties, Clock clock,
-            OAuthTokenService oauthTokens, OAuthEndpointPolicy endpointPolicy) {
+            OAuthTokenService oauthTokens, OAuthEndpointPolicy endpointPolicy,
+            @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
         this.jsonMapper = new JacksonMcpJsonMapper(jsonMapper);
         this.clock = clock;
         this.oauthTokens = oauthTokens;
@@ -163,7 +164,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         this.maxSessions = mcpProperties.maxSessions();
         this.maxSessionsPerPrincipal = computePerPrincipalCap(this.maxSessions);
-        this.sessionMacKey = deriveSessionMacKey(mcpProperties.token());
+        this.sessionMacKey = deriveSessionMacKey(mcpProperties.token(), random);
         this.routerFunction = RouterFunctions.route()
                 .GET(mcpEndpoint, this::handleGet)
                 .POST(mcpEndpoint, this::handlePost)
@@ -520,10 +521,10 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         return Math.clamp(maxSessions / 2L, 1L, DEFAULT_MAX_SESSIONS_PER_PRINCIPAL);
     }
 
-    private static SecretKeySpec deriveSessionMacKey(@Nullable String secret) {
+    private static SecretKeySpec deriveSessionMacKey(@Nullable String secret, SecureRandom random) {
         if (secret == null || secret.isBlank()) {
             byte[] ephemeralKey = new byte[32];
-            SESSION_MAC_RANDOM.nextBytes(ephemeralKey);
+            random.nextBytes(ephemeralKey);
             return new SecretKeySpec(ephemeralKey, SESSION_MAC_ALGORITHM);
         }
         byte[] keyBytes = HexFormat.of().parseHex(Sha256.ofText(SESSION_MAC_DOMAIN + secret).hex());

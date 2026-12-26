@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AutoClose;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -48,26 +47,29 @@ class TestCasePurposeTest {
             Stream.of("test_sync", "test_upload", "test_scope")).toList();
     @AutoClose
     private final Ledger ledger;
+    /** The session that does the work, and one that may do as much and reviews it. */
+    private final Session agent;
+    private final Session reviewer;
+    /** A session on the computer of the hook: it runs the tests, sends their results and reports the work that they show. */
+    private final Session hooked;
 
     TestCasePurposeTest(InstalledProduct product) {
         ledger = Ledger.of(product);
-    }
-
-    @BeforeAll
-    void addProject() {
         ledger.project(SHOP, Map.of("test_cases", "Y"));
         ledger.withoutChecks(SHOP);
-        tester().batch(List.of(operation("milestone", Map.of("project_id", SHOP, "name", MILESTONE, "create", true)))).data();
+        agent = ledger.session(SHOP, TESTER);
+        reviewer = ledger.session(SHOP, TESTER);
+        hooked = ledger.hooked(SHOP, TESTER);
+        agent.batch(List.of(operation("milestone", Map.of("project_id", SHOP, "name", MILESTONE, "create", true)))).data();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0096")
     @Test
     @DisplayName("the results of a real JUnit run reach the cases whose numbers the tests carry, and only work whose cases all passed is done")
     void aRealRunMeetsItsCases(@TempDir Path folder) throws Exception {
-        Session agent = tester();
         Map<String, String> cases = new LinkedHashMap<>();
         for (String name : List.of("passes", "fails", "skipped", "partly", "nobody")) {
-            cases.put(name, testCase(agent));
+            cases.put(name, testCase());
         }
         JUnitProject.Reports reports = new JUnitProject(ledger.product(), folder).run("""
                 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -89,44 +91,42 @@ class TestCasePurposeTest {
                 }
                 """.formatted(cases.get("passes"), cases.get("fails"), cases.get("skipped"), cases.get("partly")));
 
-        JsonNode synced = upload(agent, "ledger_test_sync", "tests-sync", reports.manifest(), Map.of("milestone", MILESTONE));
+        JsonNode synced = upload("ledger_test_sync", "tests-sync", reports.manifest(), Map.of("milestone", MILESTONE));
         assertThat(synced.path("linked_cases").asInt()).isEqualTo(4);
         assertThat(synced.path("unnumbered_tests").get(0).path("name").asString()).contains("withoutNumber");
-        JsonNode run = upload(agent, "ledger_test_results", "tests-upload", reports.results(),
+        JsonNode run = upload("ledger_test_results", "tests-upload", reports.results(),
                 Map.of("milestone", MILESTONE, "run_key", "run-1"));
         assertThat(List.of(run.path("pass").asInt(), run.path("fail").asInt() + run.path("error").asInt(), run.path("skip").asInt()))
                 .as("passed, failed and skipped cases of the run").isEqualTo(List.of(1, 2, 1));
 
         cases.forEach((name, number) -> {
-            String task = taskWithScope(agent, number);
-            if (name.equals("passes")) {
-                report(agent, Unit.TASK, task, Map.of()).data();
+            String task = taskWithScope(number);
+            if ("passes".equals(name)) {
+                hooked.delivers(Unit.TASK, task, Map.of("attachment_id", hooked.evidence())).data();
                 assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
             } else {
-                assertUnmet(agent, Unit.TASK, task);
+                assertUnmet(Unit.TASK, task);
             }
         });
-        assertUnmet(agent, Unit.TASK, taskWithScope(agent, cases.get("passes"), cases.get("fails")));
+        assertUnmet(Unit.TASK, taskWithScope(cases.get("passes"), cases.get("fails")));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0115")
     @Test
     @DisplayName("no waiver makes a case met that did not pass: asking for one and approving one are refused, and only a pass counts")
     void noWaiverMeetsACase() {
-        Session agent = tester();
-        Session reviewer = tester();
-        String number = testCase(agent);
-        String task = taskWithScope(agent, number);
-        results(agent, number, "FAIL");
+        String number = testCase();
+        String task = taskWithScope(number);
+        results(number, "FAIL");
 
         assertThat(agent.batch(List.of(operation("test_waiver", Map.of("project_id", SHOP, "action", "request", "milestone",
                 MILESTONE, "case_id", number, "kind", "FAIL")))).refusal()).isEqualTo("VALIDATION_FAILED");
         assertThat(reviewer.ask("ledger_review", Map.of("entity", "test_waiver", "id", UUID.randomUUID().toString(),
                 "expected_version", 0, "to", "APPROVED", "reason", Session.REASON)).refusal()).isEqualTo("VALIDATION_FAILED");
-        assertUnmet(agent, Unit.TASK, task);
+        assertUnmet(Unit.TASK, task);
 
-        results(agent, number, "PASS");
-        report(agent, Unit.TASK, task, Map.of()).data();
+        results(number, "PASS");
+        report(Unit.TASK, task, Map.of()).data();
         assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
     }
 
@@ -135,9 +135,7 @@ class TestCasePurposeTest {
     @EnumSource(names = {"ISSUE", "TASK"})
     @DisplayName("work that names no test case is not done")
     void workWithoutCasesIsNotDone(Unit unit) {
-        Session agent = tester();
-
-        assertUnmet(agent, unit, workOfMilestone(agent, unit));
+        assertUnmet(unit, workOfMilestone(unit));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0098")
@@ -145,16 +143,15 @@ class TestCasePurposeTest {
     @EnumSource(names = {"ISSUE", "TASK"})
     @DisplayName("a new failure takes back an older pass, and a new pass meets the case again")
     void theNewestResultCounts(Unit unit) {
-        Session agent = tester();
-        String number = testCase(agent);
-        String record = workOfMilestone(agent, unit);
-        include(agent, unit, record, number);
-        results(agent, number, "PASS");
-        results(agent, number, "FAIL");
-        assertUnmet(agent, unit, record);
+        String number = testCase();
+        String record = workOfMilestone(unit);
+        includes(unit, record, number);
+        results(number, "PASS");
+        results(number, "FAIL");
+        assertUnmet(unit, record);
 
-        results(agent, number, "PASS");
-        report(agent, unit, record, Map.of()).data();
+        results(number, "PASS");
+        report(unit, record, Map.of()).data();
         assertThat(agent.state(record)).isEqualTo(unit.reported());
     }
 
@@ -162,35 +159,32 @@ class TestCasePurposeTest {
     @Test
     @DisplayName("one failed value of a case that several values were tried for fails the case")
     void aFailedPartCannotHideInAPass() {
-        Session agent = tester();
-        String number = testCase(agent);
-        String task = taskWithScope(agent, number);
+        String number = testCase();
+        String task = taskWithScope(number);
 
         agent.ask("ledger_test_results", with(run(), Map.of("results", List.of(Map.of("case_id", number, "outcome", "PASS",
                 "parts", List.of(Map.of("name", "a", "outcome", "PASS"), Map.of("name", "b", "outcome", "FAIL"))))))).refusal();
 
-        assertUnmet(agent, Unit.TASK, task);
+        assertUnmet(Unit.TASK, task);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0100")
     @Test
     @DisplayName("results that a reviewer has already seen do not meet the case of work that was sent back")
     void oldResultsDoNotCountAfterAReturn() {
-        Session agent = tester();
-        Session reviewer = tester();
-        String number = testCase(agent);
-        String task = taskWithScope(agent, number);
+        String number = testCase();
+        String task = taskWithScope(number);
         Map<String, Object> run = with(run(), Map.of("results", List.of(Map.of("case_id", number, "outcome", "PASS"))));
         agent.does("ledger_test_results", run);
-        report(agent, Unit.TASK, task, Map.of()).data();
+        report(Unit.TASK, task, Map.of()).data();
         reviewer.reviews(Unit.TASK, task, Unit.TASK.working(), reviewer.evidence("The total is still 100")).data();
-        assertUnmet(agent, Unit.TASK, task);
+        assertUnmet(Unit.TASK, task);
 
         assertThat(agent.does("ledger_test_results", run).path("replayed").asBoolean()).as("the old run sent again").isTrue();
-        assertUnmet(agent, Unit.TASK, task);
+        assertUnmet(Unit.TASK, task);
 
-        results(agent, number, "PASS");
-        report(agent, Unit.TASK, task, Map.of()).data();
+        results(number, "PASS");
+        report(Unit.TASK, task, Map.of()).data();
         assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
     }
 
@@ -198,9 +192,8 @@ class TestCasePurposeTest {
     @Test
     @DisplayName("a number that the server did not give takes no result and no test")
     void anUnknownNumberIsRefused() {
-        Session agent = tester();
         String unknown = "SHOP-TC-UNIT-9999";
-        String otherKind = testCase(agent).replace("UNIT", "E2E");
+        String otherKind = testCase().replace("UNIT", "E2E");
 
         for (String number : List.of(unknown, otherKind)) {
             agent.ask("ledger_test_results", with(run(), Map.of("results", List.of(Map.of("case_id", number, "outcome", "PASS")))))
@@ -208,7 +201,7 @@ class TestCasePurposeTest {
             agent.ask("ledger_test_sync", Map.of("project_id", SHOP, "suite", "unknown", "tests",
                     List.of(Map.of("name", "CartTest.unknown", "case_kind", "UNIT", "case_ids", List.of(number))),
                     "reason", Session.REASON)).refusal();
-            agent.batch(List.of(include(Unit.TASK, workOfMilestone(agent, Unit.TASK), number))).refusal();
+            agent.batch(List.of(include(Unit.TASK, workOfMilestone(Unit.TASK), number))).refusal();
         }
     }
 
@@ -218,40 +211,38 @@ class TestCasePurposeTest {
     @DisplayName("an unmet case leaves open work at once when its author takes it out, and the reviewer sees in the work who did it and "
             + "why until the case is back")
     void aCaseThatIsTakenOutStaysInSight(Unit unit) {
-        Session agent = tester();
-        String met = testCase(agent);
-        String unmet = testCase(agent);
-        results(agent, met, "PASS");
-        results(agent, unmet, "FAIL");
-        String record = workOfMilestone(agent, unit);
-        include(agent, unit, record, met);
-        int selector = include(agent, unit, record, unmet);
+        String met = testCase();
+        String unmet = testCase();
+        results(met, "PASS");
+        results(unmet, "FAIL");
+        String record = workOfMilestone(unit);
+        includes(unit, record, met);
+        int selector = includes(unit, record, unmet);
 
-        assertUnmet(agent, unit, record);
+        assertUnmet(unit, record);
 
         String reason = "Discounts are checked by hand";
         agent.batch(List.of(operation("test_scope", Map.of("project_id", SHOP, "entity", unit.token(), "id", record, "action", "remove",
                 "selector_no", selector, "reason", reason)))).data();
-        assertDropped(agent, unit, record, unmet, reason);
-        include(agent, unit, record, unmet);
+        assertDropped(unit, record, unmet, reason);
+        includes(unit, record, unmet);
         assertThat(agent.reads(unit, record).has("dropped_cases")).isFalse();
-        assertUnmet(agent, unit, record);
+        assertUnmet(unit, record);
 
         reason = "Discounts are no longer subtracted from the total";
-        agent.does("ledger_test_case_save", Map.of("project_id", SHOP, "id", unmet, "expected_version", version(agent, unmet), "state",
+        agent.does("ledger_test_case_save", Map.of("project_id", SHOP, "id", unmet, "expected_version", version(unmet), "state",
                 "RETIRED", "reason", reason));
-        assertDropped(agent, unit, record, unmet, reason);
-        report(agent, unit, record, Map.of()).data();
+        assertDropped(unit, record, unmet, reason);
+        report(unit, record, Map.of()).data();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0103")
     @Test
     @DisplayName("work cannot leave its unmet cases behind by leaving their milestone")
     void leavingTheMilestoneIsNoWayAround() {
-        Session agent = tester();
-        String unmet = testCase(agent);
-        results(agent, unmet, "FAIL");
-        String task = taskWithScope(agent, unmet);
+        String unmet = testCase();
+        results(unmet, "FAIL");
+        String task = taskWithScope(unmet);
         String elsewhere = "Summer";
         agent.batch(List.of(operation("milestone", Map.of("project_id", SHOP, "name", elsewhere, "create", true)))).data();
         String met = agent.does("ledger_test_case_save", with(newCase(), Map.of("milestones", List.of(elsewhere)))).path("id").asString();
@@ -265,19 +256,18 @@ class TestCasePurposeTest {
                 Map.of("task", List.of(task))))));
         agent.batch(List.of(with(include(Unit.TASK, task, met), Map.of("milestone", elsewhere))));
 
-        assertUnmet(agent, Unit.TASK, task);
+        assertUnmet(Unit.TASK, task);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0106")
     @Test
     @DisplayName("only the owner completes work with unmet cases, and the work says so with the reason of the owner")
     void onlyTheOwnerGoesPastAnUnmetCase() {
-        Session agent = tester();
-        String task = taskWithScope(agent, testCase(agent));
+        String task = taskWithScope(testCase());
         String reason = "The test machine is away";
 
-        assertThat(report(agent, Unit.TASK, task, Map.of("tests_waived_reason", reason)).refusal()).isEqualTo(UNMET);
-        assertUnmet(agent, Unit.TASK, task);
+        assertThat(report(Unit.TASK, task, Map.of("tests_waived_reason", reason)).refusal()).isEqualTo(UNMET);
+        assertUnmet(Unit.TASK, task);
 
         ledger.owner().completes(task, agent.version(task), List.of(new Input("testsWaivedReason", reason)));
         assertThat(agent.completion(task).path("changes").path("tests_waived").get(1).asString()).isEqualTo(reason);
@@ -288,20 +278,19 @@ class TestCasePurposeTest {
     @Test
     @DisplayName("work that has no case is reported for a reason, which its reviewer reads")
     void workWithoutACaseSaysWhy() {
-        Session agent = tester();
         String task = agent.creates(Unit.TASK);
         String reason = "This is a study, there is nothing to run";
-        assertUnmet(agent, Unit.TASK, task);
+        assertUnmet(Unit.TASK, task);
 
-        report(agent, Unit.TASK, task, Map.of("tests_waived_reason", reason)).data();
+        report(Unit.TASK, task, Map.of("tests_waived_reason", reason)).data();
 
         assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
-        assertThat(ledger.session(SHOP, Ledger.REVIEW).completion(task).path("changes").path("tests_waived").get(1).asString())
+        assertThat(reviewer.completion(task).path("changes").path("tests_waived").get(1).asString())
                 .isEqualTo(reason);
     }
 
     /** The work names the case as the only one that it lost, with the session that took it out and the reason. */
-    private static void assertDropped(Session agent, Unit unit, String record, String testCase, String reason) {
+    private void assertDropped(Unit unit, String record, String testCase, String reason) {
         JsonNode dropped = agent.reads(unit, record).path("dropped_cases");
         assertThat(dropped.size()).isEqualTo(1);
         assertThat(dropped.get(0).path("case_id").asString()).isEqualTo(testCase);
@@ -309,13 +298,13 @@ class TestCasePurposeTest {
         assertThat(dropped.get(0).path("reason").asString()).isEqualTo(reason);
     }
 
-    private static long version(Session agent, String testCase) {
+    private long version(String testCase) {
         return agent.does("ledger_tests", Map.of("project", SHOP, "view", "case", "id", testCase)).path("test_case").path("version")
                 .asLong();
     }
 
     /** No way of reporting is open while a case of the work is not met: a deliverable, alone or in a batch, or a change of state. */
-    private static void assertUnmet(Session agent, Unit unit, String record) {
+    private void assertUnmet(Unit unit, String record) {
         Map<String, String> evidence = Map.of("attachment_id", agent.evidence("The change of the total"));
         assertThat(agent.delivers(unit, record, evidence).refusal()).isEqualTo(UNMET);
         assertThat(agent.batch(List.of(operation("record_deliverable", with(agent.deliverable(unit, record), evidence)))).refusal())
@@ -325,7 +314,7 @@ class TestCasePurposeTest {
         assertThat(agent.state(record)).isNotEqualTo(unit.reported());
     }
 
-    private static Session.Answer report(Session agent, Unit unit, String record, Map<String, String> more) {
+    private Session.Answer report(Unit unit, String record, Map<String, String> more) {
         return agent.delivers(unit, record, with(Map.of("attachment_id", agent.evidence("The change of the total")), more));
     }
 
@@ -334,7 +323,7 @@ class TestCasePurposeTest {
                 "A discounted cart costs less", "milestones", List.of(MILESTONE), "reason", Session.REASON);
     }
 
-    private static String testCase(Session agent) {
+    private String testCase() {
         return agent.does("ledger_test_case_save", newCase()).path("id").asString();
     }
 
@@ -342,25 +331,25 @@ class TestCasePurposeTest {
         return Map.of("project_id", SHOP, "milestone", MILESTONE, "run_key", "run-" + UUID.randomUUID(), "reason", Session.REASON);
     }
 
-    private static void results(Session agent, String number, String outcome) {
+    private void results(String number, String outcome) {
         agent.does("ledger_test_results", with(run(), Map.of("results", List.of(Map.of("case_id", number, "outcome", outcome)))));
     }
 
-    private static String workOfMilestone(Session agent, Unit unit) {
+    private String workOfMilestone(Unit unit) {
         return agent.does(unit.saveTool(), with(unit.fields(), Map.of("project_id", SHOP, "milestone", MILESTONE,
                 "reason", Session.REASON))).path("id").asString();
     }
 
-    private static String taskWithScope(Session agent, String... numbers) {
-        String task = workOfMilestone(agent, Unit.TASK);
+    private String taskWithScope(String... numbers) {
+        String task = workOfMilestone(Unit.TASK);
         for (String number : numbers) {
-            include(agent, Unit.TASK, task, number);
+            includes(Unit.TASK, task, number);
         }
         return task;
     }
 
     /** Puts the case into the test scope of the work and answers the number of the selector. */
-    private static int include(Session agent, Unit unit, String record, String number) {
+    private int includes(Unit unit, String record, String number) {
         return agent.batch(List.of(include(unit, record, number))).data().path("results").get(0).path("selector_no").asInt();
     }
 
@@ -370,7 +359,7 @@ class TestCasePurposeTest {
     }
 
     /** Sends a file in the steps of the guide: the plan of the command line, the ticket of the tool, the file, the call that reads it. */
-    private JsonNode upload(Session agent, String tool, String command, Path file, Map<String, Object> input) throws IOException {
+    private JsonNode upload(String tool, String command, Path file, Map<String, Object> input) throws IOException {
         JsonMapper mapper = JsonMapper.builder().build();
         JsonNode plan = mapper.readTree(ledger.product().cli(command, "plan", file.toString()));
         Map<String, Object> announced = new LinkedHashMap<>();
@@ -380,13 +369,9 @@ class TestCasePurposeTest {
             }
         });
         Map<String, Object> call = with(input, Map.of("project_id", SHOP, "reason", Session.REASON));
-        JsonNode staged = agent.does(tool, with(call, Map.of("upload", announced)));
+        JsonNode staged = hooked.does(tool, with(call, Map.of("upload", announced)));
         Path staging = Files.writeString(file.resolveSibling(tool + ".json"), mapper.writeValueAsString(staged), StandardCharsets.UTF_8);
         ledger.product().cli(command, "send", file.toString(), "--staging=" + staging, "--url=" + ledger.product().mcpAddress());
-        return agent.does(tool, with(call, Map.of("ingest_id", staged.path("upload").path("ingest_id").asString())));
-    }
-
-    private Session tester() {
-        return ledger.session(SHOP, TESTER);
+        return hooked.does(tool, with(call, Map.of("ingest_id", staged.path("upload").path("ingest_id").asString())));
     }
 }

@@ -11,8 +11,8 @@ plugins {
 // only for the tests: the round trip test signs with the real hook, started as a process, and calls this server with
 // what it printed. It is not part of the server, and only the systemTest suite needs it. The stageHookRuntime task of the hook
 // module puts the two jars into one folder; its path is known without resolving a configuration (the hook module is configured first).
-evaluationDependsOn(":ledger-client-hook")
-val hookRuntime = project(":ledger-client-hook").tasks.named<Copy>("stageHookRuntime")
+evaluationDependsOn(":ledger-client-resident")
+val hookRuntime = project(":ledger-client-resident").tasks.named<Copy>("stageHookRuntime")
 
 dependencies {
     // The services of the ledger (write gate, receipts, history, queries) with the database module and the domain.
@@ -56,6 +56,8 @@ dependencies {
             requireCapability("org.veridger:ledger-test-platform-database")
         }
     }
+    // The account of the services, which the maker of the attachment key of a test context is given.
+    integrationTestImplementation(project(":ledger-files"))
     // The tests play the client hook (they sign attestations with the shared token format) and start the built hook jar.
     integrationTestImplementation(testFixtures(project(":ledger-attestation")))
     integrationTestImplementation(testFixtures(project(":ledger-domain")))
@@ -114,8 +116,8 @@ tasks.named<Test>("integrationTest") {
 tasks.named<Test>("systemTest") {
     dependsOn(hookRuntime)
     // the path of the hook jar is passed in, never guessed (resolved lazily so parallel IDE sync does not realize
-    // :ledger-client-hook tasks without holding its project lock)
-    val hookJarFile = project(":ledger-client-hook").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
+    // :ledger-client-resident tasks without holding its project lock)
+    val hookJarFile = project(":ledger-client-resident").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-Dledger.hook.jar=${hookJarFile.get().asFile.absolutePath}")
     })

@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -30,7 +31,7 @@ import org.veridger.domain.value.VisibleText;
  * characters, and release criterion milestone names with leading or trailing white space or of white space only.
  *
  * <p>The repair is deterministic: per project (in the order of the locks, {@link LockOrder#PROJECT}), the names that already
- * hold stay as they are; each other milestone (in the order of its id) gets its name stripped and cut to the limit,
+ * hold stay as they are; each other milestone (in the order of its id) gets its name in Unicode NFC, stripped and cut to the limit,
  * {@value #BLANK_NAME} when nothing is left, and a suffix {@code " (n)"} with the lowest n from 2 that makes it unique in the
  * project. The criteria of a renamed milestone get the
  * new name too (as an owner rename does), and every rename is one {@link OwnerAction#MILESTONE_RENAMED} row of the owner's audit
@@ -104,20 +105,11 @@ public class MilestoneNameRepairService {
     }
 
     /**
-     * The name the rule addresses: without the characters the visible-text policy refuses in one line ({@link VisibleText}),
-     * stripped of invisible edges and cut to the limit of the rule (stripped again after the cut), or {@value #BLANK_NAME}
-     * when nothing visible is left.
+     * The name the rule addresses: the old one made to fit one line of the limit of the rule ({@link VisibleText#clipped}), or
+     * {@value #BLANK_NAME} when nothing visible is left. The rule keeps such a name as it is, so the next run finds nothing to do.
      */
     static String normalized(@Nullable String name) {
-        StringBuilder kept = new StringBuilder();
-        (name == null ? "" : name).codePoints()
-                .filter(cp -> VisibleText.firstDisallowed(Character.toString(cp), false) < 0)
-                .forEach(kept::appendCodePoint);
-        String stripped = VisibleText.stripEdges(kept.toString());
-        if (!VisibleText.hasVisibleGlyph(stripped)) {
-            return BLANK_NAME;
-        }
-        return cut(stripped, TextRule.MILESTONE_NAME.max());
+        return Objects.requireNonNullElse(VisibleText.clipped(name, false, TextRule.MILESTONE_NAME.max()), BLANK_NAME);
     }
 
     /** The base when no other milestone of the project has it, else the base with the lowest free suffix {@code " (n)"}. */

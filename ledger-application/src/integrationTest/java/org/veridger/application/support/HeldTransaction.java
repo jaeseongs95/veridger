@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -36,13 +37,16 @@ public final class HeldTransaction<T> {
     private final CountDownLatch release = new CountDownLatch(1);
     private final AtomicInteger backend = new AtomicInteger();
     private final AtomicBoolean rollBack = new AtomicBoolean();
+    private final AtomicLong written = new AtomicLong();
     private final Future<T> result;
 
     private HeldTransaction(LedgerAppContext ctx, Supplier<T> work) {
         this.ctx = ctx;
         this.result = Parallel.start(() -> ctx.bean(TransactionTemplate.class).execute(status -> {
             try {
+                long before = rowsWritten(ctx);
                 T value = work.get();
+                written.set(rowsWritten(ctx) - before);
                 backend.set(LockWaits.backendPid(ctx.jdbc()));
                 held.countDown();
                 if (!release.await(SECONDS, TimeUnit.SECONDS)) {
@@ -59,6 +63,12 @@ public final class HeldTransaction<T> {
                 held.countDown();
             }
         }));
+    }
+
+    /** The rows that the connection of the transaction has inserted, updated and deleted, as the database counts them. */
+    private static long rowsWritten(LedgerAppContext ctx) {
+        return ctx.jdbc().sql("SELECT COALESCE(SUM(n_tup_ins + n_tup_upd + n_tup_del), 0) FROM pg_stat_xact_user_tables")
+                .query(Long.class).single();
     }
 
     /** Runs the work in a transaction that stays open. */
@@ -139,10 +149,22 @@ public final class HeldTransaction<T> {
      * Queues two operations behind this transaction, each on its own connection: starts {@code first} once the work is done and
      * requires the database to show it waiting for this transaction, starts {@code second} and requires it to wait for the first
      * one, and lets this transaction commit.
+     *
+     * <p>The two run in this order only when this transaction locks the row without writing it ({@code SELECT ... FOR UPDATE}). The
+     * row then keeps its version: the first operation waits for this transaction while it holds the tuple lock of that version, and
+     * the second one waits for that tuple lock. A transaction that wrote the row would leave a new version at its commit: both would
+     * let the old version go and race for the new one, and either could win.
+     *
+     * @throws IllegalStateException when this transaction wrote a row
      */
     public <A, B> Met<A, B> commitBeforeBoth(Callable<A> first, Callable<B> second)
             throws InterruptedException, ExecutionException, TimeoutException {
         int holder = awaitHeld();
+        if (written.get() > 0) {
+            rollBack();
+            throw new IllegalStateException("the transaction that two operations queue behind wrote a row; lock it with SELECT ... "
+                    + "FOR UPDATE, or either of the two could go first");
+        }
         Future<A> one = Parallel.start(first);
         LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
         int waiter = ctx.jdbc().sql("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "

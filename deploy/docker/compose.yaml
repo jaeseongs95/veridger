@@ -68,7 +68,7 @@ services:
     restart: "no"
     environment:
       TZ: UTC
-      VERIDGER_COMPONENT: cli
+      VERIDGER_COMPONENT: server-tool
       VERIDGER_CLI_STDIN_FILE: /run/secrets/db_owner_password
       JAVA_OPTS: ${VERIDGER_JAVA_OPTS:-}
     command:
@@ -148,13 +148,14 @@ services:
       migrate:
         condition: service_completed_successfully
 
-  cli:
+  # The commands of the server: docker compose run --rm server-tool <command>
+  server-tool: &server-tool
     <<: *veridger-hardening
-    profiles: ["cli"]
+    profiles: ["server-tool"]
     restart: "no"
     environment:
       TZ: UTC
-      VERIDGER_COMPONENT: cli
+      VERIDGER_COMPONENT: server-tool
       JAVA_OPTS: ${VERIDGER_JAVA_OPTS:-}
     secrets:
       - source: ledger_jdbc_password
@@ -168,6 +169,15 @@ services:
       - veridger-driver-state:/etc/veridger/driver-state:rw
       - veridger-attachments:/var/lib/veridger/attachments:rw
       - veridger-keys:/var/lib/veridger/keys:rw
+
+  # The commands of the client, and until 19.0.0 the ones of the server too.
+  cli:
+    <<: *server-tool
+    profiles: ["cli"]
+    environment:
+      TZ: UTC
+      VERIDGER_COMPONENT: cli
+      JAVA_OPTS: ${VERIDGER_JAVA_OPTS:-}
 
 networks:
   veridger-internal:

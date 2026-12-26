@@ -2,12 +2,14 @@
 
 package org.veridger.application.admin;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.write.Rows;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
@@ -17,6 +19,8 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -90,8 +94,15 @@ public class CommonCodeService {
         }
     }
 
-    /** The code as stored and the revision after the call. */
-    public record CodeResult(CommonCode code, long revision) {
+    /** The version of the row of a code that was just added. */
+    private static final long FIRST_VERSION = 0L;
+
+    /** The code as stored, the version of its row (what the next change of it names) and the revision after the call. */
+    public record CodeResult(CommonCode code, long version, long revision) {
+    }
+
+    /** A code with the version of its row: what a caller that changes it later hands back. */
+    public record ListedCode(CommonCode code, long version) {
     }
 
     private final CommonCodeRepository codes;
@@ -99,6 +110,12 @@ public class CommonCodeService {
     private final OwnerAuditWriter audit;
     private final LinkRepository links;
     private final ProjectAttrRepository projectAttrs;
+
+    /** What the owner confirmed in the form: that a retired code becomes active, and that an operational attribute changes. */
+    public record Confirmations(boolean reactivation, boolean impact) {
+
+        static final Confirmations ALL = new Confirmations(true, true);
+    }
 
     /**
      * Sets the code and, when that changes anything, records who did it in the owner's audit trail. A code that does not exist
@@ -112,35 +129,60 @@ public class CommonCodeService {
      *         another action created the code at the same moment
      */
     public CodeResult set(CodeCommand command, OwnerIdentity actor) {
-        return set(command, true, true, actor);
-    }
-
-    /**
-     * Same as {@link #set(CodeCommand, OwnerIdentity)}, requiring explicit confirmation ({@code confirmReactivation})
-     * inside the transaction before reactivating an {@code INACTIVE} code to {@code ACTIVE}.
-     */
-    public CodeResult set(CodeCommand command, boolean confirmReactivation, OwnerIdentity actor) {
-        return set(command, confirmReactivation, true, actor);
-    }
-
-    /**
-     * Same as {@link #set(CodeCommand, boolean, OwnerIdentity)}, also requiring explicit confirmation ({@code confirmImpact})
-     * inside the transaction whenever a declared operational attribute slot of an existing code is changed.
-     */
-    public CodeResult set(CodeCommand command, boolean confirmReactivation, boolean confirmImpact,
-            OwnerIdentity actor) {
         CodeGroup group = Tokens.parse("group", command.group(), CodeGroup.values());
         CodeValue code = codeOf(group, command);
+        return write(codes.findVersioned(group, code).orElse(null), command, group, code, Confirmations.ALL, actor);
+    }
+
+    /**
+     * As {@link #set(CodeCommand, OwnerIdentity)} for a form that a page filled: {@code version} is the version of the code that
+     * the page showed, or null when the form adds a code. Reactivating an {@code INACTIVE} code and changing a declared
+     * operational attribute slot of an existing code need their confirmation.
+     *
+     * @throws ConflictException VERSION_CONFLICT when the code was changed after the page showed it; DUPLICATE_KEY when a form
+     *         that adds a code names one that exists
+     * @throws LookupException NOT_FOUND when {@code version} is given for a code that does not exist
+     */
+    public CodeResult set(CodeCommand command, @Nullable Long version, Confirmations confirmed, OwnerIdentity actor) {
+        CodeGroup group = Tokens.parse("group", command.group(), CodeGroup.values());
+        CodeValue code = codeOf(group, command);
+        String subject = group.name() + "/" + code.value();
+        VersionedCode existing = codes.findVersioned(group, code).orElse(null);
+        if (version == null && existing != null) {
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("common code " + subject));
+        }
+        if (version != null && existing == null) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("common_code", subject));
+        }
+        if (version != null && version != existing.version()) {
+            throw Rows.versionConflict("common_code", subject, version, existing.version());
+        }
+        return write(existing, command, group, code, confirmed, actor);
+    }
+
+    /**
+     * As {@link #set(CodeCommand, Long, Confirmations, OwnerIdentity)} for a caller that changes a code that exists: without the
+     * version that it read, the change is refused and never taken for an addition.
+     *
+     * @throws ValidationException VALIDATION_FAILED on {@code version} when it is missing
+     */
+    public CodeResult change(CodeCommand command, @Nullable Long version, Confirmations confirmed, OwnerIdentity actor) {
+        if (version == null) {
+            throw ValidationException.invalid("version", ValidationReason.REQUIRED);
+        }
+        return set(command, version, confirmed, actor);
+    }
+
+    private CodeResult write(@Nullable VersionedCode existing, CodeCommand command, CodeGroup group, CodeValue code,
+            Confirmations confirmed, OwnerIdentity actor) {
         CodeState state = stateOf(command);
-        return codes.findVersioned(group, code)
-                .map(existing -> {
-                    if (!confirmReactivation && existing.code().state() == CodeState.INACTIVE
-                            && state == CodeState.ACTIVE) {
-                        throw ValidationException.invalid("confirm_reactivation", ValidationReason.REQUIRED);
-                    }
-                    return change(existing, command, state, confirmImpact, actor);
-                })
-                .orElseGet(() -> create(command, group, code, state, actor));
+        if (existing == null) {
+            return create(command, group, code, state, actor);
+        }
+        if (!confirmed.reactivation() && existing.code().state() == CodeState.INACTIVE && state == CodeState.ACTIVE) {
+            throw ValidationException.invalid("confirm_reactivation", ValidationReason.REQUIRED);
+        }
+        return change(existing, command, state, confirmed.impact(), actor);
     }
 
     /**
@@ -214,7 +256,7 @@ public class CommonCodeService {
         revision.bump();
         audit.record(actor, OwnerAction.CODE_SET, group.name() + "/" + code.value(),
                 "added state=" + state.name() + attributeDetail(created.attributes().changedFrom(CodeAttributes.NONE)));
-        return new CodeResult(created, revision.current());
+        return new CodeResult(created, FIRST_VERSION, revision.current());
     }
 
     /** Changes the code that exists, if that changes anything, by an update that is conditional on the version read. */
@@ -231,7 +273,7 @@ public class CommonCodeService {
                 checkedAttributes(command, current));
         if (Objects.equals(wanted, current)) {
             // the code is what the owner asked for already: nothing to write, no revision, no audit row
-            return new CodeResult(wanted, revision.current());
+            return new CodeResult(wanted, row.version(), revision.current());
         }
         requireDirectionNotInUse(current, wanted);
         boolean operationalChanged = operationalAttributeChanged(current, wanted);
@@ -258,7 +300,7 @@ public class CommonCodeService {
         audit.record(actor, OwnerAction.CODE_SET, subject,
                 "changed state=" + state.name() + attributeDetail(wanted.attributes().changedFrom(current.attributes()))
                         + impactDetail);
-        return new CodeResult(wanted, revision.current());
+        return new CodeResult(wanted, row.version() + 1, revision.current());
     }
 
     private static boolean operationalAttributeChanged(CommonCode current, CommonCode wanted) {
@@ -340,6 +382,20 @@ public class CommonCodeService {
     @Transactional(readOnly = true)
     public List<CommonCode> list(CodeGroup group) {
         return codes.catalog(group).entries();
+    }
+
+    /**
+     * The codes of one group, or of every group when {@code group} is null, retired ones included: the groups in the order of
+     * {@link CodeGroup}, the codes of a group in their order of display.
+     *
+     * @throws ValidationException VALIDATION_FAILED on {@code group} when there is no such group
+     */
+    @Transactional(readOnly = true)
+    public List<ListedCode> listed(@Nullable String group) {
+        List<CodeGroup> groups = group == null ? List.of(CodeGroup.values())
+                : List.of(Tokens.parse("group", group, CodeGroup.values()));
+        return codes.versioned(groups).stream().sorted(Comparator.comparing(row -> row.code().group()))
+                .map(row -> new ListedCode(row.code(), row.version())).toList();
     }
 
     /** The code revision: it moves whenever a code is changed, so a reader of the codes can tell when to read them again. */

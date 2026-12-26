@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.servlet.http.Cookie;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -58,7 +59,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         ServerProperties server = new ServerProperties();
         server.getServlet().getSession().getCookie().setSecure(true);
         CorrelatedAuthorizationRequestRepository repo = new CorrelatedAuthorizationRequestRepository(
-                Clock.fixed(START, ZoneOffset.UTC), server, JsonMapper.builder().build());
+                Clock.fixed(START, ZoneOffset.UTC), server, JsonMapper.builder().build(), new SecureRandom());
         OAuth2AuthorizationRequest tab1 = request("state-tab-1");
         OAuth2AuthorizationRequest tab2 = request("state-tab-2");
 
@@ -307,7 +308,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         ServerProperties server = new ServerProperties();
         server.getServlet().getSession().getCookie().setSecure(false);
         CorrelatedAuthorizationRequestRepository repo = new CorrelatedAuthorizationRequestRepository(
-                ticking(now), server, JsonMapper.builder().build());
+                ticking(now), server, JsonMapper.builder().build(), new SecureRandom());
 
         MockHttpServletRequest noState = new MockHttpServletRequest("GET", "/login/oauth2/code/mock");
         assertThat(repo.loadAuthorizationRequest(noState)).isNull();
@@ -383,7 +384,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
 
     private static CorrelatedAuthorizationRequestRepository repository() {
         return new CorrelatedAuthorizationRequestRepository(Clock.fixed(START, ZoneOffset.UTC), new ServerProperties(),
-                JsonMapper.builder().build());
+                JsonMapper.builder().build(), new SecureRandom());
     }
 
     /** Starts the sign-in with {@code state} and answers the cookie it set. */

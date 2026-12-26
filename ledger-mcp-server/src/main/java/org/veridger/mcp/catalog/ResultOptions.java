@@ -88,7 +88,7 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             return selected;
         }
 
-        private static void keep(Map<String, Object> source, Map<String, @Nullable Object> target, String... keys) {
+        private static void keep(Map<?, ?> source, Map<String, @Nullable Object> target, String... keys) {
             for (String key : keys) {
                 if (source.containsKey(key)) {
                     target.putIfAbsent(key, source.get(key));
@@ -113,6 +113,10 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
                 if (properties.containsKey(key)) {
                     selected.put(key, field.getValue().take(properties.get(key)));
                 }
+            }
+            if (children.containsKey("chain")) {
+                // a chain that was cut looks like a whole one without the mark beside it
+                keep(properties, selected, "chain_truncated");
             }
             return selected;
         }

@@ -65,7 +65,8 @@ class AdminSessionPruneTest {
         jdbc.sql("DELETE FROM admin_session_token WHERE family_id IN (SELECT family_id FROM admin_session_family)").update();
         jdbc.sql("DELETE FROM admin_session_family WHERE family_id NOT IN (SELECT family_id FROM admin_session_token)")
                 .update();
-        ctx.bean(AdminSessionService.class).updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", OWNER);
+        AdminSessionService sessions = ctx.bean(AdminSessionService.class);
+        sessions.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", sessions.currentPolicy().shown(), OWNER);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7968")
@@ -214,12 +215,14 @@ class AdminSessionPruneTest {
             int tokens) {
         AdminSessionRepository repository = ctx.bean(AdminSessionRepository.class);
         String id = UUID.randomUUID().toString();
-        repository.insertFamily(new FamilyRow(id, OWNER.value(), name, AdminSignInMethod.PASSKEY, null, CLIENT,
+        ctx.txVoid(() -> repository.insertFamily(new FamilyRow(id, OWNER.value(), name, AdminSignInMethod.PASSKEY, null, CLIENT,
                 hash(CLIENT), created, created, expires, revoked, revoked == null ? null : OWNER.value(),
-                revoked == null ? null : AdminSessionRevocationReason.REVOKED));
-        for (int t = 0; t < tokens; t++) {
-            repository.insertToken(new TokenRow(hash(id + "#" + t), id, created, null));
-        }
+                revoked == null ? null : AdminSessionRevocationReason.REVOKED)));
+        ctx.txVoid(() -> {
+            for (int t = 0; t < tokens; t++) {
+                repository.insertToken(new TokenRow(hash(id + "#" + t), id, created, null));
+            }
+        });
         return id;
     }
 

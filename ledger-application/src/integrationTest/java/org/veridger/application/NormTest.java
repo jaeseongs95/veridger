@@ -19,9 +19,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
-import org.veridger.application.history.Change;
-import org.veridger.application.history.ChangeSet;
-import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -41,8 +38,6 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.HistoryOp;
 
 /** SVC-NORM-01 to SVC-NORM-05: an empty string is NULL or refused, never stored (SVC-NORM-04 is in the receipt test). */
 @VeridgerKind("INT")
@@ -214,22 +209,5 @@ class NormTest {
         Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, new TransitionCommand(
                 Scenario.uuid(), "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, "   ", null, null))),
                 TransitionCode.EVIDENCE_REQUIRED);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8385")
-    @Test
-    @DisplayName("SVC-NORM-05: setting an optional field to blank clears it and the history records [old, null]")
-    void norm05_clearing(Scenario s) {
-        var fields = s.taskFields("t");
-        fields.put("origin_ref", "https://origin.example/1");
-        SaveResult t = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, fields));
-        SaveResult edited = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", t.id(), 1,
-                Map.of("origin_ref", "")));
-        assertThat(s.task(t.id()).originRef()).isNull();
-        ChangeSet changes = s.bean(LedgerJson.class).read(s.historyRow(edited.historyId()).changes(),
-                ChangeSet.class);
-        assertThat(changes.entries()).containsExactly(Map.entry("origin_ref",
-                new Change("https://origin.example/1", null)));
-        assertThat(s.history(HistoryEntity.TASK, t.id()).get(1).op()).isEqualTo(HistoryOp.EDIT);
     }
 }

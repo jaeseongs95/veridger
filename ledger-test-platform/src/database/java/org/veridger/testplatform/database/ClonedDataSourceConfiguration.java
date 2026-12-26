@@ -29,8 +29,14 @@ public class ClonedDataSourceConfiguration {
         String zone = environment.getProperty(ZONE_PROPERTY, "UTC");
         String schema = Objects.requireNonNull(ledgerTestDatabase.schema(), "schema");
         if ("UTC".equals(zone)) {
-            return new SchemaDataSource(ledgerTestDatabase.owner(), schema);
+            return SchemaDataSource.of(ledgerTestDatabase.owner(), schema);
         }
-        return new SchemaDataSource(ledgerTestDatabase.newOwnerPool(zone), schema);
+        return SchemaDataSource.of(ledgerTestDatabase.newOwnerPool(zone), schema);
+    }
+
+    /** The statements of the tests themselves. */
+    @Bean
+    TestSql testSql(DataSource dataSource) {
+        return TestSql.on(dataSource);
     }
 }

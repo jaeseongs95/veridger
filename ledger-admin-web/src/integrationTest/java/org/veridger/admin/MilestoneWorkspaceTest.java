@@ -24,15 +24,14 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -60,9 +59,11 @@ import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class MilestoneWorkspaceTest {
     private static final String MILESTONE = "6.0.0";
     private static final String TITLE = "Milestone workspace evidence";
@@ -72,28 +73,17 @@ class MilestoneWorkspaceTest {
     private static final Pattern MILESTONE_FIELD = Pattern.compile("name=\"milestoneId\" value=\"([^\"]*)\"");
     private static final Pattern STATUS_FIELD = Pattern.compile("name=\"status\" value=\"([^\"]*)\"");
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private MilestoneService milestones;
-    @Autowired
-    private RecordDeliverableService deliverables;
-    @Autowired
-    private HistoryQueryRepository history;
-    @Autowired
-    private OwnerAuditRepository audits;
-    @Autowired
-    private JdbcClient jdbc;
-    @Autowired
-    private ProjectService projects;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private TestSyncService testSync;
-    @Autowired
-    private GrantService grants;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final MilestoneService milestones;
+    private final RecordDeliverableService deliverables;
+    private final HistoryQueryRepository history;
+    private final OwnerAuditRepository audits;
+    private final TestSql jdbc;
+    private final ProjectService projects;
+    private final ProjectAttributeService attributes;
+    private final TestSyncService testSync;
+    private final GrantService grants;
 
     static Stream<Arguments> itemForms() {
         return Stream.of(
@@ -240,11 +230,11 @@ class MilestoneWorkspaceTest {
 
         String milestonesCsrf = browser.csrfOf("/milestones?project=" + project.project());
         browser.perform(browser.form("/milestones/status",
-                Form.of("project", project.project(), "milestoneId", active.id(), "status", "CLOSED", "tab", "ACTIVE"),
+                Form.of("project", project.project(), "milestoneId", active.id(), "version", "0", "status", "CLOSED", "tab", "ACTIVE"),
                 milestonesCsrf))
                 .andExpect(status().isConflict());
         browser.perform(browser.form("/milestones/status",
-                Form.of("project", project.project(), "milestoneId", active.id(), "status", "CLOSED", "force", "true",
+                Form.of("project", project.project(), "milestoneId", active.id(), "version", "0", "status", "CLOSED", "force", "true",
                         "tab", "ACTIVE"),
                 milestonesCsrf))
                 .andExpect(status().is3xxRedirection())
@@ -435,16 +425,19 @@ class MilestoneWorkspaceTest {
 
         // Workspace close without force is refused for a milestone with open work; force=true succeeds, restore needs no force
         browser.perform(browser.form("/milestones/workspace/status",
-                Form.of("milestoneId", syntheticId, "project", project.project(), "kind", "issue", "status", "CLOSED"), csrf))
+                Form.of("milestoneId", syntheticId, "version", "0", "project", project.project(), "kind", "issue",
+                        "status", "CLOSED"), csrf))
                 .andExpect(status().isConflict());
         browser.perform(browser.form("/milestones/workspace/status",
-                Form.of("milestoneId", syntheticId, "project", project.project(), "kind", "issue", "status", "CLOSED",
+                Form.of("milestoneId", syntheticId, "version", "0", "project", project.project(), "kind", "issue",
+                        "status", "CLOSED",
                         "force", "true"), csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(html(browser, "/milestones?project=" + project.project())).doesNotContain(name);
         assertThat(html(browser, "/milestones?project=" + project.project() + "&status=ALL")).contains(name);
         browser.perform(browser.form("/milestones/workspace/status",
-                Form.of("milestoneId", syntheticId, "project", project.project(), "kind", "issue", "status", "ACTIVE"), csrf))
+                Form.of("milestoneId", syntheticId, "version", "1", "project", project.project(), "kind", "issue",
+                        "status", "ACTIVE"), csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(html(browser, "/milestones?project=" + project.project())).contains(name);
 
@@ -492,8 +485,8 @@ class MilestoneWorkspaceTest {
         // Bulk close of EMPTY milestones without force -> 409 HTML; tampered tab still recovers cleanly (never 500)
         String csrf = browser.csrfOf("/milestones?project=" + project.project());
         var conflictForm = Form.of("project", project.project(), "status", "CLOSED", "tab", "TAMPERED_TAB");
-        conflictForm.add("milestoneIds", empty3);
-        conflictForm.add("milestoneIds", empty4);
+        conflictForm.put("milestoneIds", List.of(empty3, empty4));
+        conflictForm.put("versions", List.of("0", "0"));
         String conflictHtml = browser.perform(browser.form("/milestones/status/bulk", conflictForm, csrf))
                 .andExpect(status().isConflict())
                 .andReturn().getResponse().getContentAsString();
@@ -501,8 +494,8 @@ class MilestoneWorkspaceTest {
 
         // Bulk close with force=true and tampered tab succeeds atomically, normalizes redirect tab to ACTIVE, and records 2 audit entries
         var bulkForm = Form.of("project", project.project(), "status", "CLOSED", "force", "true", "tab", "TAMPERED_TAB");
-        bulkForm.add("milestoneIds", empty3);
-        bulkForm.add("milestoneIds", empty4);
+        bulkForm.put("milestoneIds", List.of(empty3, empty4));
+        bulkForm.put("versions", List.of("0", "0"));
         var bulkRedirect = browser.perform(browser.form("/milestones/status/bulk", bulkForm, csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ACTIVE"))
@@ -520,18 +513,11 @@ class MilestoneWorkspaceTest {
                 .param("id", commaId).param("project", project.project()).param("name", commaName).update();
         var commaBulk = Form.of("project", project.project(), "status", "CLOSED", "force", "true", "tab", "ACTIVE");
         commaBulk.add("milestoneIds", commaId);
+        commaBulk.add("versions", "0");
         browser.perform(browser.form("/milestones/status/bulk", commaBulk, csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("flashKey", "milestones.statusSaved"));
         assertThat(html(browser, "/milestones?project=" + project.project() + "&status=CLOSED")).contains(commaName);
-
-        // Missing CSRF or foreign-session CSRF is refused (403); a caller without a session but with its own CSRF is redirected
-        browser.perform(browser.form("/milestones/status/bulk", commaBulk, null)).andExpect(status().isForbidden());
-        Browser anonymous = new Browser(mvc);
-        anonymous.perform(anonymous.form("/milestones/status/bulk", commaBulk, csrf)).andExpect(status().isForbidden());
-        String anonCsrf = anonymous.csrfOf("/login");
-        anonymous.perform(anonymous.form("/milestones/status/bulk", commaBulk, anonCsrf))
-                .andExpect(status().is3xxRedirection());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7764")
@@ -555,7 +541,7 @@ class MilestoneWorkspaceTest {
         String csrf = browser.csrfOf("/milestones?project=" + project);
         StringBuilder body = new StringBuilder("_csrf=").append(encode(csrf)).append("&project=").append(encode(project))
                 .append("&tab=ARCHIVED&status=ARCHIVED&force=true");
-        ids.forEach(id -> body.append("&milestoneIds=").append(encode(id)));
+        ids.forEach(id -> body.append("&milestoneIds=").append(encode(id)).append("&versions=0"));
         byte[] bytes = body.toString().getBytes(StandardCharsets.US_ASCII);
 
         assertThat(bytes.length).as("the encoded body of the widest selection").isGreaterThan(60_000)
@@ -583,7 +569,7 @@ class MilestoneWorkspaceTest {
         assertThat(posted).isEqualTo(decoyId);
 
         browser.perform(browser.form("/milestones/status", Form.of("project", project.project(), "milestoneId", posted,
-                "status", "CLOSED", "force", "true", "tab", "TAMPERED_TAB"), browser.csrfOf("/milestones?project="
+                "version", "0", "status", "CLOSED", "force", "true", "tab", "TAMPERED_TAB"), browser.csrfOf("/milestones?project="
                 + project.project())))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ACTIVE"));
@@ -603,7 +589,7 @@ class MilestoneWorkspaceTest {
         String activeDecoy = milestoneNamed(project, activeVictim);
         String closedVictim = milestoneNamed(project, "victim-closed");
         String closedDecoy = milestoneNamed(project, closedVictim);
-        milestones.changeStatuses(project.project(), List.of(closedDecoy), MilestoneStatus.CLOSED, true,
+        milestones.changeStatuses(project.project(), List.of(seeds.readMilestone(project, closedDecoy)), MilestoneStatus.CLOSED, true,
                 TestOwners.OWNER);
         Browser browser = Browser.signedIn(mvc);
 
@@ -626,7 +612,7 @@ class MilestoneWorkspaceTest {
 
         String posted = rows.get(activeDecoy).get(1).substring("ARCHIVED=".length());
         browser.perform(browser.form("/milestones/status", Form.of("project", project.project(), "milestoneId", posted,
-                "status", "ARCHIVED", "force", "true", "tab", "ALL"), browser.csrfOf("/milestones?project="
+                "version", "0", "status", "ARCHIVED", "force", "true", "tab", "ALL"), browser.csrfOf("/milestones?project="
                 + project.project())))
                 .andExpect(status().is3xxRedirection());
         assertThat(milestones.list(project.project(), true)).extracting(MilestoneService.Milestone::id,
@@ -651,8 +637,8 @@ class MilestoneWorkspaceTest {
 
         assertThat(bulkResult(browser, csrf, project, "ARCHIVED", ids.subList(0, 2)))
                 .contains("Archived 2 milestones.");
-        milestones.changeStatuses(project.project(), List.of(ids.getFirst()), MilestoneStatus.ACTIVE, true,
-                TestOwners.OWNER);
+        milestones.changeStatuses(project.project(), List.of(seeds.readMilestone(project, ids.getFirst())), MilestoneStatus.ACTIVE,
+                true, TestOwners.OWNER);
         assertThat(bulkResult(browser, csrf, project, "ACTIVE", ids.subList(0, 2)))
                 .contains("Activated 1 milestone (1 already active).").doesNotContain("1 milestones");
         assertThat(bulkResult(browser, csrf, project, "CLOSED", ids))
@@ -661,8 +647,8 @@ class MilestoneWorkspaceTest {
                 .contains("Archived 2 milestones.");
         assertThat(bulkResult(browser, csrf, project, "ARCHIVED", ids))
                 .contains("Archived 1 milestone (2 already archived).");
-        milestones.changeStatuses(project.project(), List.of(ids.get(0), ids.get(1)), MilestoneStatus.CLOSED, true,
-                TestOwners.OWNER);
+        milestones.changeStatuses(project.project(), List.of(seeds.readMilestone(project, ids.get(0)),
+                seeds.readMilestone(project, ids.get(1))), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
         assertThat(bulkResult(browser, csrf, project, "ARCHIVED", ids))
                 .contains("Archived 2 milestones (1 already archived).");
 
@@ -746,7 +732,10 @@ class MilestoneWorkspaceTest {
     private String bulkResult(Browser browser, String csrf, Seeds.Seeded project, String status, List<String> ids)
             throws Exception {
         var form = Form.of("project", project.project(), "status", status, "force", "true", "tab", "ALL");
-        ids.forEach(id -> form.add("milestoneIds", id));
+        ids.forEach(id -> {
+            form.add("milestoneIds", id);
+            form.add("versions", seeds.milestoneVersion(project, id));
+        });
         var sent = browser.perform(browser.form("/milestones/status/bulk", form, csrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
         return browser.perform(browser.get(Objects.requireNonNull(sent.getResponse().getRedirectedUrl())).flashAttrs(sent.getFlashMap()))

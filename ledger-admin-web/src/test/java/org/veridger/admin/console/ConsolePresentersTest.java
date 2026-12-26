@@ -34,6 +34,7 @@ import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.attachment.AttachmentLocations.Change;
+import org.veridger.database.validation.ViolationTranslator;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.LedgerSession.Flag;
@@ -49,13 +50,13 @@ class ConsolePresentersTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0346")
     @Test
-    @DisplayName("ATD-09: the page shows a refused name of a new place and a refused limit again, and neither once it was saved "
+    @DisplayName("ATD-09: the page shows a refused place (its name or its choice) and a refused limit again, and neither once it was saved "
             + "(also when the place was already in use); the two forms of the storage card have names of their own")
     void atd09_refusedInputsAreKept() {
-        assertThat(FlashKeys.rejectedName(Change.INVALID_NAME, "Bad Name")).isEqualTo("Bad Name");
-        assertThat(FlashKeys.rejectedName(Change.NOT_EMPTY, "taken")).isEqualTo("taken");
-        assertThat(FlashKeys.rejectedName(Change.SAVED, "fresh")).isNull();
-        assertThat(FlashKeys.rejectedName(Change.UNCHANGED, "same")).isNull();
+        assertThat(FlashKeys.rejectedPlace(Change.INVALID_NAME, "Bad Name")).isEqualTo("Bad Name");
+        assertThat(FlashKeys.rejectedPlace(Change.NOT_EMPTY, "taken")).isEqualTo("taken");
+        assertThat(FlashKeys.rejectedPlace(Change.SAVED, "fresh")).isNull();
+        assertThat(FlashKeys.rejectedPlace(Change.UNCHANGED, "same")).isNull();
         assertThat(FlashKeys.STORAGE_SELECT_FORM).isNotEqualTo(FlashKeys.STORAGE_CREATE_FORM);
     }
 
@@ -157,7 +158,7 @@ class ConsolePresentersTest {
     @Test
     @DisplayName("the pending failure of a form is raised only when the form did not bind")
     void pendingFailure() {
-        FormErrors forms = new FormErrors();
+        FormErrors forms = new FormErrors(new ViolationTranslator(""));
         MapBindingResult clean = new MapBindingResult(new HashMap<>(), "form");
         MapBindingResult failed = new MapBindingResult(new HashMap<>(), "form");
         failed.rejectValue("code", "invalid");

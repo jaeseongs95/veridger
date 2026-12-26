@@ -110,12 +110,12 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
                 },
                 batch == null ? null : batch::isAuthorized);
         anyGrantProject(command).ifPresent(project -> gate.requireAnyLiveOnProject(session.author(), project));
-        return execute(session, command, batch, preloadedReceipt.get());
+        return execute(session, command, batch, preloadedReceipt.get()).result();
     }
 
     /** For authenticated owner-console calls made within the corresponding service boundary. */
     final R runAsOwner(C command) {
-        return execute(new GateSession(AuthorId.OWNER, Channel.ADMIN), command, null, null);
+        return execute(new GateSession(AuthorId.OWNER, Channel.ADMIN), command, null, null).result();
     }
 
     /**
@@ -123,15 +123,27 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      * {@link GateSession#ownerConsole()}). Must be called inside a transaction of the console service.
      */
     final R runAsConsole(C command) {
+        return answerAsConsole(command).result();
+    }
+
+    /** As {@link #runAsConsole}, for a service that writes or tells something beside the write and must do so once. */
+    final Answer<R> answerAsConsole(C command) {
         return execute(GateSession.ownerConsole(), command, null, null);
     }
 
     /** For an authenticated CI credential calling test upload or test sync within its bound transaction. */
     final R runAsCi(CiCaller caller, C command) {
-        return execute(GateSession.ci(caller), command, null, null);
+        return execute(GateSession.ci(caller), command, null, null).result();
     }
 
-    private R execute(GateSession session, C command, @Nullable BatchBuffer batch,
+    /**
+     * The answer of a call. The same call sent again gets the same {@code result}, so what a caller does beside the write (an
+     * audit record, a warning) asks {@code replayed}: then this call wrote nothing.
+     */
+    record Answer<R>(R result, boolean replayed) {
+    }
+
+    private Answer<R> execute(GateSession session, C command, @Nullable BatchBuffer batch,
             ReceiptService.@Nullable LoadedReceipt loaded) {
         return session.bind(() -> {
             Reason reason = Reason.of(command.reason());
@@ -150,7 +162,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
                     if (batch != null) {
                         batch.recordReplayed(replayed.response());
                     }
-                    yield replayed.response();
+                    yield new Answer<>(replayed.response(), true);
                 }
                 case ReceiptService.Reservation.Reserved<R> _ -> {
                     R result = prepared.execute().apply(
@@ -160,7 +172,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
                     } else {
                         batch.recordPendingReceipt(operationKey, session.author(), result);
                     }
-                    yield result;
+                    yield new Answer<>(result, false);
                 }
             };
         });

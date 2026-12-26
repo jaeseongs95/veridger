@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Resolution;
@@ -104,7 +103,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     private final TestStandings testStandings;
     private final Clock clock;
 
-    @Autowired
     LinkOperation(WriteGate gate, ReceiptService receipts, Rows rows, CommonCodeRepository codes,
             LinkRepository links, MilestoneRepository milestones, WorkRuleReadRepository workRules,
             WorkRuleAckGate ackGate, HistoryRepository historyRows, HistoryWriter history,

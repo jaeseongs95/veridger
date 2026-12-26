@@ -84,9 +84,9 @@ class BatchLockPlannerBoundaryUnitTest {
         when(testCases.caseMilestones("p1", "DEMO-TC-UNIT-0001"))
                 .thenReturn(List.of(new TestCaseRepository.CaseMilestone("ms-2", false, 1L, "u", T0)));
 
-        MilestoneRepository.Stored m3 = new MilestoneRepository.Stored("ms-3", "3.0", null, MilestoneStatus.ACTIVE, 3);
-        MilestoneRepository.Stored m5 = new MilestoneRepository.Stored("ms-5", "5.0", null, MilestoneStatus.ACTIVE, 5);
-        MilestoneRepository.Stored m6 = new MilestoneRepository.Stored("ms-6", "6.0", null, MilestoneStatus.ACTIVE, 6);
+        MilestoneRepository.Stored m3 = new MilestoneRepository.Stored("ms-3", "3.0", null, MilestoneStatus.ACTIVE, 3, 0L);
+        MilestoneRepository.Stored m5 = new MilestoneRepository.Stored("ms-5", "5.0", null, MilestoneStatus.ACTIVE, 5, 0L);
+        MilestoneRepository.Stored m6 = new MilestoneRepository.Stored("ms-6", "6.0", null, MilestoneStatus.ACTIVE, 6, 0L);
         when(milestoneRows.find("p1", "3.0")).thenReturn(Optional.of(m3));
         when(milestoneRows.find("p1", "5.0")).thenReturn(Optional.of(m5));
         when(milestoneRows.find("p1", "6.0")).thenReturn(Optional.of(m6));
@@ -195,9 +195,9 @@ class BatchLockPlannerBoundaryUnitTest {
         when(codes.catalog(CodeGroup.RELATION_KIND)).thenReturn(new CodeCatalog(CodeGroup.RELATION_KIND, List.of()));
         when(projects.existsById(ProjectId.of("p1"))).thenReturn(true);
         when(milestoneRows.find("p1", "2.0")).thenReturn(Optional.of(
-                new MilestoneRepository.Stored("ms-b", "2.0", null, MilestoneStatus.ACTIVE, 2)));
+                new MilestoneRepository.Stored("ms-b", "2.0", null, MilestoneStatus.ACTIVE, 2, 0L)));
         when(milestoneRows.find("p1", "4.0")).thenReturn(Optional.of(
-                new MilestoneRepository.Stored("ms-d", "4.0", null, MilestoneStatus.ACTIVE, 4)));
+                new MilestoneRepository.Stored("ms-d", "4.0", null, MilestoneStatus.ACTIVE, 4, 0L)));
         WriteGate gate = mock(WriteGate.class);
         grantEverything(gate);
         BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mock(CorrectOperation.class), gate,
@@ -207,7 +207,7 @@ class BatchLockPlannerBoundaryUnitTest {
         BatchOpInput.MilestoneItems none = new BatchOpInput.MilestoneItems(List.of(), null, null);
 
         planner.acquireLocks(AuthorId.of("claude:a"), List.of(
-                new BatchOpInput.Milestone("p1", null, "r", null, "ms-c", null, null, oneTask, null, null, null),
+                new BatchOpInput.Milestone("p1", null, "r", null, "ms-c", null, null, oneTask, null, null, null, null),
                 new BatchOpInput.Milestone("p1", "2.0", "r", null, null, oneTask, null),
                 new BatchOpInput.Milestone("p1", "3.0", "r", Boolean.TRUE, null, oneTask, null),
                 new BatchOpInput.Milestone("p1", "4.0", "r", null, "renamed", none, null)));

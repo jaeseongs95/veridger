@@ -68,12 +68,17 @@ import org.springframework.stereotype.Component;
  * the order of {@code LockOrder}: a deliverable waits for a concurrent write to its target and goes on from what that write
  * left. Recording on a {@code VERIFIED} entity is refused ({@code VERIFIED_ENTITY}).
  *
+ * <p>A new deliverable takes nothing away from what that write left. An amendment replaces check facts, and a completion the
+ * state and the owner, so both are made only from the version of the target that the author read ({@code expected_version}).
+ *
  * <p>The deliverable itself is read only after the target entity is pinned: every write to a deliverable of a target is a
  * write to that target too, so a deliverable read at that point is the row the write goes on from. Read before, it would be
  * overwritten with the values it had before the other write ({@code deliverable} has no version column).
  */
 @Component
 public class RecordDeliverableOperation extends WriteOperation<RecordDeliverableCommand, RecordDeliverableResult> {
+
+    private static final String EXPECTED_VERSION = "expected_version";
 
     private final WriteGate gate;
     private final Rows rows;
@@ -183,17 +188,21 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
                 .text("checked_at", ChangeSet.text(checkedAt))
                 .text("mark", Boolean.toString(mark))
                 .text("attachment_id", c.attachmentId())
-                .text("tests_waived_reason", testsWaiver);
+                .text("tests_waived_reason", testsWaiver)
+                .text("v", ChangeSet.text(c.expectedVersion()));
         return new Prepared<>(payload, ctx -> execute(ctx, target, targetId, kind, deliverableRef, location, summary,
-                checkRef, checkResult, checkedAt, new Completion(mark, testsWaiver),
+                checkRef, checkResult, checkedAt, new Completion(mark, testsWaiver), c.expectedVersion(),
                 c.attachmentId()));
     }
 
     private RecordDeliverableResult execute(WriteContext ctx, DeliverableTarget target, String targetId,
             CodeValue kind, String deliverableRef, @Nullable String location, String summary, @Nullable String checkRef,
-            @Nullable CheckResult checkResult, @Nullable Instant checkedAt, Completion mark,
+            @Nullable CheckResult checkResult, @Nullable Instant checkedAt, Completion mark, @Nullable Long expected,
             @Nullable String attachment) {
         attachments.requireOwnedBy(attachment, ctx.author());
+        if (mark.done() && expected == null) {
+            throw ValidationException.invalid(EXPECTED_VERSION, ValidationReason.REQUIRED_WHEN_SET, "mark_done");
+        }
         Instant now = clock.instant();
         AuthorId author = ctx.author();
         Evidence evidence = Evidence.of(checkRef, null);
@@ -201,9 +210,9 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
                 checkResult, checkedAt);
 
         TargetUpdate targetUpdate = switch (target) {
-            case ISSUE -> updateIssue(ctx, IssueId.of(targetId), afterTheTarget, author, mark, now, attachment);
-            case SPEC -> updateSpec(ctx, SpecId.of(targetId), afterTheTarget, author, mark, now, attachment);
-            case TASK -> updateTask(ctx, TaskId.of(targetId), afterTheTarget, author, mark, now, attachment);
+            case ISSUE -> updateIssue(ctx, IssueId.of(targetId), afterTheTarget, author, mark, expected, now, attachment);
+            case SPEC -> updateSpec(ctx, SpecId.of(targetId), afterTheTarget, author, mark, expected, now, attachment);
+            case TASK -> updateTask(ctx, TaskId.of(targetId), afterTheTarget, author, mark, expected, now, attachment);
         };
 
         String delivHistoryId = HistoryKey.deliverableEntityId(target.token(), targetId, kind.value(), deliverableRef);
@@ -262,6 +271,13 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
             return this instanceof Recorded;
         }
 
+        /** An amendment replaces check facts, so the author names the version of the target that showed the present ones. */
+        default void requireRead(@Nullable Long expected) {
+            if (expected == null && this instanceof Recorded(_, _, TransitionCode unchanged) && unchanged == null) {
+                throw ValidationException.invalid(EXPECTED_VERSION, ValidationReason.REQUIRED_TO_EDIT);
+            }
+        }
+
         default void requireNews() {
             if (this instanceof Recorded(_, _, TransitionCode unchanged) && unchanged != null) {
                 throw new TransitionException(unchanged, List.of());
@@ -315,12 +331,14 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private TargetUpdate updateIssue(WriteContext ctx, IssueId id, Supplier<Known> afterTheTarget, AuthorId author,
-            Completion mark, Instant now, @Nullable String attachment) {
+            Completion mark, @Nullable Long expected, Instant now, @Nullable String attachment) {
         ProjectId project = ctx.pinIssue(rows, id);
         Issue row = rows.issueForWrite(id, null);
         Known known = afterTheTarget.get();
         ctx.authorize(gate, targets(project, DeliverableTarget.ISSUE, known.exists(), mark.done()));
+        Rows.requireVersion(DeliverableTarget.ISSUE.token(), id.value(), expected, row.version());
         row.requireNotVerified();
+        known.requireRead(expected);
         if (!known.exists()) {
             AttachmentLinks.requireId(attachment);
         }
@@ -344,12 +362,14 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private TargetUpdate updateSpec(WriteContext ctx, SpecId id, Supplier<Known> afterTheTarget, AuthorId author,
-            Completion mark, Instant now, @Nullable String attachment) {
+            Completion mark, @Nullable Long expected, Instant now, @Nullable String attachment) {
         ProjectId pinnedProject = ctx.pinSpec(rows, id);
         Spec row = rows.specForWrite(id, null);
         Known known = afterTheTarget.get();
         ctx.authorize(gate, targets(pinnedProject, DeliverableTarget.SPEC, known.exists(), mark.done()));
+        Rows.requireVersion(DeliverableTarget.SPEC.token(), id.value(), expected, row.version());
         row.requireNotVerified();
+        known.requireRead(expected);
         if (!known.exists()) {
             AttachmentLinks.requireId(attachment);
         }
@@ -369,12 +389,14 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private TargetUpdate updateTask(WriteContext ctx, TaskId id, Supplier<Known> afterTheTarget, AuthorId author,
-            Completion mark, Instant now, @Nullable String attachment) {
+            Completion mark, @Nullable Long expected, Instant now, @Nullable String attachment) {
         ProjectId pinnedProject = ctx.pinTask(rows, id);
         Task row = rows.taskForWrite(id, null);
         Known known = afterTheTarget.get();
         ctx.authorize(gate, targets(pinnedProject, DeliverableTarget.TASK, known.exists(), mark.done()));
+        Rows.requireVersion(DeliverableTarget.TASK.token(), id.value(), expected, row.version());
         row.requireNotVerified();
+        known.requireRead(expected);
         if (!known.exists()) {
             AttachmentLinks.requireId(attachment);
         }

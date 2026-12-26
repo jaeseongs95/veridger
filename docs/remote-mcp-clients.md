@@ -16,7 +16,7 @@ OAuth is off in every installation until you turn it on. Every setting named her
   and you installed them with `--mcp-host=<host>` and `--admin-host=<host>`. See
   [Reaching the servers from outside](installation.md#reaching-the-servers-from-outside). This guide uses `mcp.example.com` and
   `admin.example.com`.
-- You can sign in to the admin web as the owner, and you can run `ledger-cli` on the server.
+- You can sign in to the admin web as the owner, and you can run `ledger-server-tool` on the server.
 - You know the redirect URI of the client, unless it registers itself (dynamic client registration, step 4). A redirect URI is
   an `https` address, or a loopback address `http://127.0.0.1`, `http://[::1]` or `http://localhost`, without a fragment. A custom
   URI scheme such as `com.example.app:/callback` is not accepted.
@@ -115,7 +115,7 @@ Choose one of the two ways.
    the token endpoint authentication, and press **Register client**. Or run on the server:
 
    ```sh
-   ledger-cli oauth-client-add "Remote assistant" https://assistant.example.com/oauth/callback
+   ledger-server-tool oauth-client-add "Remote assistant" https://assistant.example.com/oauth/callback
    ```
 
 2. Copy the client ID (`oc_…`) into the client. A confidential client (`--auth-method=client_secret_post` or
@@ -137,7 +137,7 @@ Each registration is recorded in the owner audit trail as `OAUTH_CLIENT_ADDED` b
 token until you approve it. The cleanup deletes a dynamically registered client that has had no code and no token family for
 `ledger.mcp.oauth.prune-retention`.
 
-**Check:** `ledger-cli oauth-client-list` lists the client.
+**Check:** `ledger-server-tool oauth-client-list` lists the client.
 
 ## 5. Connect and approve
 
@@ -158,7 +158,7 @@ token until you approve it. The cleanup deletes a dynamically registered client 
 5. Press **Approve connection**, or **Deny**. The browser returns to the client.
 
 **Check:** the client calls `ledger_whoami`, and the answer names the session author you chose and its grants. The connection is
-listed under **Connections (token families)** on `/oauth` and by `ledger-cli oauth-grant-list`.
+listed under **Connections (token families)** on `/oauth` and by `ledger-server-tool oauth-grant-list`.
 
 ## 6. Change what a connection may do
 
@@ -173,9 +173,9 @@ that author and its grants. A `_hostAttestation` value sent by an OAuth client i
 ## 7. End a connection
 
 - Revoke one connection: press **Revoke…** in its row under **Connections (token families)** and confirm, or run
-  `ledger-cli oauth-grant-list` and `ledger-cli oauth-grant-revoke <family-id>`.
+  `ledger-server-tool oauth-grant-list` and `ledger-server-tool oauth-grant-revoke <family-id>`.
 - Revoke a client and every connection it has: press **Revoke…** in its row under **Registered clients** and type its name, or run
-  `ledger-cli oauth-client-revoke <client-id>`.
+  `ledger-server-tool oauth-client-revoke <client-id>`.
 
 Both take effect at once for calls: the next read or write call of the connection is answered `401`. An event stream the
 connection keeps open ends when the server next sends on it, at the next notification or keep-alive ping
@@ -208,7 +208,7 @@ Do this when the key file may have been exposed, or on your own schedule.
 3. Retire the old key:
 
    ```sh
-   ledger-cli oauth-key-retire <key-id>
+   ledger-server-tool oauth-key-retire <key-id>
    ```
 
    The old key verifies its tokens for 24h or `ledger.mcp.oauth.access-token-ttl`, whichever is longer, then leaves the key set and never signs
@@ -249,4 +249,4 @@ The attachment commands of `ledger-cli` run on a PC with the client hook. A remo
 | `/mcp` answers `401` after the connection worked | The access token expired and the client did not renew it, or the connection or the client was revoked, or the connection reached `ledger.mcp.oauth.refresh-token-ttl`. Connect again. |
 | A read or write returns `SESSION_NOT_GRANTED` | The session author has no live grant (`read` or the required write/review scope) for that project. Grant it on **Session grants**. |
 | A read or write of an OAuth client returns `HOST_ATTESTATION_REQUIRED` or an attestation error such as `ATTESTATION_MALFORMED` | The client connected with `ledger.mcp.token` instead of OAuth, or it sent `_hostAttestation`. Connect through OAuth and leave `_hostAttestation` out. |
-| `ledger-cli` answers `NO_LIVE_OAUTH_CLIENT`, `NO_LIVE_OAUTH_GRANT` or `OAUTH_KEY_ACTIVE` | The client or connection does not exist or is revoked already, or the key still signs. Check `oauth-client-list` and `oauth-grant-list`; replace the key before you retire it. |
+| `ledger-server-tool` answers `NO_LIVE_OAUTH_CLIENT`, `NO_LIVE_OAUTH_GRANT` or `OAUTH_KEY_ACTIVE` | The client or connection does not exist or is revoked already, or the key still signs. Check `oauth-client-list` and `oauth-grant-list`; replace the key before you retire it. |

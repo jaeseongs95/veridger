@@ -19,7 +19,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.ObjIntConsumer;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -268,7 +267,7 @@ class WriteConstraintsTest {
     }
 
     static Stream<Wrong> wrongWrites() {
-        return Stream.of(aggregates(), records(), administration(), endsBeforeTheBeginning().map(EndBefore::write).toList(), tests(), invisibleTexts(), workRules()).flatMap(List::stream);
+        return Stream.of(aggregates(), records(), administration(), tests(), invisibleTexts(), workRules()).flatMap(List::stream);
     }
 
     /** What Spring Data writes. */
@@ -346,6 +345,9 @@ class WriteConstraintsTest {
                 item("verification item: number", "no", 0, null, null),
                 item("verification item: the rule has its version", "rule_ver_no", 1, "P-R-0001", null),
                 item("verification item: version", "rule_ver_no", 1, "P-R-0001", 0L),
+                itemText("verification item: what was checked shows", "what", "\u200B", null),
+                itemText("verification item: no hidden character in what was checked", "what", "x\u0007y", null),
+                itemText("verification item: no hidden character in how it was checked", "how", "x", "x\u0007y"),
                 wrong("upload: position", "seq", UploadStagingRepository.class, r -> r.insert(upload(-1, 1, 0, 0, 0))),
                 wrong("upload: declared size", "declared_size", UploadStagingRepository.class, r -> r.insert(upload(0, -1, 0, 0, 0))),
                 wrong("upload: received size", "received_bytes", UploadStagingRepository.class, r -> r.insert(upload(0, 1, -1, 0, 0))),
@@ -364,6 +366,13 @@ class WriteConstraintsTest {
                 r -> r.insert(new VerificationRepository.Stored("v", "p", 1, VerificationVerdict.PASS, "x", null, T, T, "user:owner"),
                         List.of(), List.of(new VerificationRepository.Item(no, "x", null, null, null, CheckOutcome.PASS, ruleId,
                                 ruleVerNo)), List.of()));
+    }
+
+    private static Wrong itemText(String rule, String path, String what, @Nullable String how) {
+        return wrong(rule, path, VerificationRepository.class,
+                r -> r.insert(new VerificationRepository.Stored("v", "p", 1, VerificationVerdict.PASS, "x", null, T, T, "user:owner"),
+                        List.of(), List.of(new VerificationRepository.Item(1, what, how, null, null, CheckOutcome.PASS, null, null)),
+                        List.of()));
     }
 
     private static List<Wrong> administration() {
@@ -565,20 +574,15 @@ class WriteConstraintsTest {
                                 null, 0, -1, 0, 0, 0, 0, "x", "user:owner", T))));
     }
 
-    /** Texts of a test case that show nothing: spaces that do not break, blank fillers, joiners and format characters. */
+    /** A text of a test case that shows nothing (a Hangul filler; the characters of this kind are those of VisibleTextTest). */
     private static List<Wrong> invisibleTexts() {
-        return IntStream.of(0x00A0, 0x2007, 0x202F, 0x3164, 0x115F, 0x1160, 0xFFA0, 0x2800, 0x034F, 0xFE0F, 0x17B4, 0x200B, 0x202E)
-                .boxed().flatMap(cp -> {
-                    String text = Character.toString(cp);
-                    String shown = " of U+%04X".formatted(cp);
-                    return Stream.of(
-                            testCaseWrong("test case: kind" + shown, "kind_code", testCase(text, 1, 1, "x", "x", null, "k", 0)),
-                            testCaseWrong("test case: title" + shown, "title", testCase("FUN", 1, 1, text, "x", null, "k", 0)),
-                            testCaseWrong("test case: purpose" + shown, "purpose",
-                                    testCase("FUN", 1, 1, "x", text, null, "k", 0)),
-                            testCaseWrong("test case: reference key" + shown, "test_ref_key",
-                                    testCase("FUN", 1, 1, "x", "x", null, text, 0)));
-                }).toList();
+        String text = Character.toString(0x3164);
+        return List.of(
+                testCaseWrong("test case: kind that shows nothing", "kind_code", testCase(text, 1, 1, "x", "x", null, "k", 0)),
+                testCaseWrong("test case: title that shows nothing", "title", testCase("FUN", 1, 1, text, "x", null, "k", 0)),
+                testCaseWrong("test case: purpose that shows nothing", "purpose", testCase("FUN", 1, 1, "x", text, null, "k", 0)),
+                testCaseWrong("test case: reference key that shows nothing", "test_ref_key",
+                        testCase("FUN", 1, 1, "x", "x", null, text, 0)));
     }
 
     private static Wrong testCaseWrong(String rule, String path, TestCaseRepository.Case wrong) {
@@ -654,15 +658,18 @@ class WriteConstraintsTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9834")
-    @DisplayName("a row that ends before it begins is refused with the reason that it must not be before its beginning")
+    @DisplayName("a row that ends before it begins is refused, before a statement runs, with the reason that it must not be before its beginning")
     @ParameterizedTest
     @MethodSource("endsBeforeTheBeginning")
     void anEndBeforeTheBeginningSaysSo(EndBefore wrong) {
+        ctx.spy().clear();
+
         ValidationException refused = catchThrowableOfType(ValidationException.class,
                 () -> ctx.txVoid(() -> LedgerTestContext.asVoid(AuthorId.OWNER, () -> wrong.write().write().accept(ctx))));
 
         assertThat(refused.issues()).containsExactly(new ValidationIssue(wrong.write().path(), ValidationReason.MUST_NOT_BE_BEFORE,
                 List.of(wrong.beginning()), List.of()));
+        assertThat(ctx.spy().statements()).as("no statement ran").isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9835")

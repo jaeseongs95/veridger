@@ -67,7 +67,7 @@ class CriterionMilestoneIdTest {
         String first = milestoneId(s, "1.0");
         String second = milestoneId(s, "2.0");
         SaveResult gate = s.newCriterion("move", "1.0", "G-1");
-        s.bean(MilestoneService.class).update(s.projectId(), second, "2.0-renamed", null);
+        s.bean(MilestoneService.class).update(s.projectId(), s.readMilestone(second), "2.0-renamed", null);
         SaveService save = s.bean(SaveService.class);
 
         SaveResult byId = save.save(Scenario.AUTHOR, s.create("criterion", s.criterionId("after"), byId(s, second, "G-2")));

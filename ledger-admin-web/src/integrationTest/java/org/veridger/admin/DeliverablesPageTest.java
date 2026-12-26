@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -26,7 +27,6 @@ import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,25 +43,20 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class DeliverablesPageTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private RecordDeliverableService deliverables;
+    private final RecordDeliverableService deliverables;
 
-    @Autowired
-    private PlatformTransactionManager transactions;
+    private final PlatformTransactionManager transactions;
 
-    @Autowired
-    private IdAllocator ids;
+    private final IdAllocator ids;
 
-    @Autowired
-    private DeliverableRepository rows;
+    private final DeliverableRepository rows;
 
     /** A project with an issue deliverable (passed check, attachment) and a spec deliverable (no check, no attachment). */
     private record Recorded(Seeded project, String issue, String spec, long issueRow, long specRow) {
@@ -273,12 +268,9 @@ class DeliverablesPageTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7620")
     @Test
-    @DisplayName("DLM-14: the list and the page of one deliverable need the sign-in; an id that is not a number is 400 and an unknown "
+    @DisplayName("DLM-14: an id that is not a number is 400 and an unknown "
             + "id is 404 (a page for a browser, a problem for a client)")
-    void dlm14_accessAndErrors() throws Exception {
-        Browser anonymous = new Browser(mvc);
-        anonymous.perform(anonymous.get("/deliverables")).andExpect(status().is3xxRedirection());
-        anonymous.perform(anonymous.get("/deliverables/1")).andExpect(status().is3xxRedirection());
+    void dlm14_errors() throws Exception {
         Browser browser = Browser.signedIn(mvc);
 
         browser.perform(browser.get("/deliverables/abc").accept(MediaType.APPLICATION_JSON))

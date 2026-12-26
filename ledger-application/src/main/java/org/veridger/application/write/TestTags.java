@@ -92,9 +92,14 @@ class TestTags {
         return tags.stream().map(TestTagRepository.Tag::code).collect(Collectors.toCollection(TreeSet::new));
     }
 
-    /** The tags as the history of a case shows them: their names now, sorted and joined with commas; {@code null} for none. */
+    /**
+     * The tags as the history of a case shows them: their names now, sorted and joined with commas; {@code null} for none. A name
+     * that holds a comma or a quotation mark stands in quotation marks, with its own ones doubled, so the text tells one tag
+     * {@code a,b} from the two tags {@code a} and {@code b}.
+     */
     static @Nullable String names(Collection<TestTagRepository.Tag> tags) {
-        return tags.isEmpty() ? null
-                : tags.stream().map(TestTagRepository.Tag::name).sorted().collect(Collectors.joining(","));
+        return tags.isEmpty() ? null : tags.stream().map(TestTagRepository.Tag::name).sorted()
+                .map(name -> name.contains(",") || name.contains("\"") ? "\"" + name.replace("\"", "\"\"") + "\"" : name)
+                .collect(Collectors.joining(","));
     }
 }

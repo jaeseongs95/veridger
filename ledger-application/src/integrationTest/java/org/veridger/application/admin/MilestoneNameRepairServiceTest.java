@@ -85,6 +85,7 @@ class MilestoneNameRepairServiceTest {
         insertMilestone(s, "ms-blank", "   ", null, "ARCHIVED");
         insertMilestone(s, "ms-ideo", "2.0　", null, "ACTIVE");
         insertMilestone(s, "ms-long", LONG, "legacy version", "ACTIVE");
+        insertMilestone(s, "ms-nfd", "re\u0301sume\u0301", null, "ACTIVE");
         insertMilestone(s, "ms-trail", "1.0 ", null, "CLOSED");
         insertMilestone(s, "ms-ws-lead", " 1.0", null, "ACTIVE");
         String carried = s.criterionId("carried");
@@ -100,10 +101,11 @@ class MilestoneNameRepairServiceTest {
                 new Renamed(project, "ms-blank", "   ", "milestone"),
                 new Renamed(project, "ms-ideo", "2.0　", "2.0"),
                 new Renamed(project, "ms-long", LONG, cutLong),
+                new Renamed(project, "ms-nfd", "re\u0301sume\u0301", "résumé"),
                 new Renamed(project, "ms-trail", "1.0 ", "1.0 (2)"),
                 new Renamed(project, "ms-ws-lead", " 1.0", "1.0 (3)"));
         List<MilestoneRepository.Entry> all = milestones.list(List.of(project), true);
-        assertThat(all).hasSize(7).allSatisfy(row -> assertThat(TextRule.MILESTONE_NAME.isNormalized(row.name()))
+        assertThat(all).hasSize(8).allSatisfy(row -> assertThat(TextRule.MILESTONE_NAME.isNormalized(row.name()))
                 .as(row.id()).isTrue());
         Set<String> names = new HashSet<>();
         all.forEach(row -> assertThat(names.add(row.name())).as("unique " + row.name()).isTrue());
@@ -115,7 +117,7 @@ class MilestoneNameRepairServiceTest {
 
         List<OwnerAuditEntry> audit = s.bean(OwnerAuditRepository.class).findBySubjectOrderById(project).stream()
                 .filter(row -> row.operation() == OwnerAction.MILESTONE_RENAMED).toList();
-        assertThat(audit).hasSize(5).allSatisfy(row -> assertThat(row.actor()).isEqualTo(TestOwners.OWNER.value()));
+        assertThat(audit).hasSize(6).allSatisfy(row -> assertThat(row.actor()).isEqualTo(TestOwners.OWNER.value()));
         assertThat(audit).extracting(OwnerAuditEntry::detail).contains(
                 "milestone_id=ms-ws-lead old_name=\" 1.0\" new_name=\"1.0 (3)\"",
                 "milestone_id=ms-long old_name=\"" + LONG + "\" new_name=\"" + cutLong + "\"");
@@ -123,7 +125,7 @@ class MilestoneNameRepairServiceTest {
         // every carried milestone is now reached by its name: filtered, renamed, given a criterion
         assertThat(s.bean(ListService.class).criteria(new CriteriaQuery(project, null, "1.0 (3)", 50, null)).items())
                 .extracting(ListService.CriterionItem::id).containsExactly(carried);
-        service.update(project, "ms-ws-lead", "1.0-legacy", null);
+        service.update(project, s.readMilestone(project, "ms-ws-lead"), "1.0-legacy", null);
         assertThat(milestones.findById(project, "ms-ws-lead").orElseThrow().name()).isEqualTo("1.0-legacy");
         assertThat(s.criterionMilestone(carried)).isEqualTo("1.0-legacy");
         assertThat(s.criterionMilestone(s.newCriterion("long", cutLong, "GATE-L").id())).isEqualTo(cutLong);
@@ -132,12 +134,12 @@ class MilestoneNameRepairServiceTest {
         // a second run finds nothing to do and writes nothing
         assertThat(s.bean(MilestoneNameRepairService.class).repair(TestOwners.OWNER)).isEmpty();
         assertThat(s.bean(OwnerAuditRepository.class).findBySubjectOrderById(project).stream()
-                .filter(row -> row.operation() == OwnerAction.MILESTONE_RENAMED)).hasSize(5);
+                .filter(row -> row.operation() == OwnerAction.MILESTONE_RENAMED)).hasSize(6);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8857")
     @Test
-    @DisplayName("the name is stripped and cut by code points, blank becomes the fallback, and the lowest free suffix keeps it unique within the limit")
+    @DisplayName("the name is put in NFC, stripped and cut by code points, blank becomes the fallback, and the lowest free suffix keeps it unique within the limit")
     void namesAreNormalisedByTheRule() {
         assertThat(MilestoneNameRepairService.normalized(" \t ")).isEqualTo("milestone");
         assertThat(MilestoneNameRepairService.normalized(" 1.0\n")).isEqualTo("1.0");
@@ -146,6 +148,9 @@ class MilestoneNameRepairServiceTest {
         assertThat(cut.codePointCount(0, cut.length())).isEqualTo(100);
         assertThat(cut).isEqualTo("🚀".repeat(100));
         assertThat(MilestoneNameRepairService.normalized("A".repeat(99) + " B")).isEqualTo("A".repeat(99));
+        String decomposed = MilestoneNameRepairService.normalized("e\u0301".repeat(100));
+        assertThat(decomposed).as("counted as it is stored, in NFC").isEqualTo("é".repeat(100));
+        assertThat(TextRule.MILESTONE_NAME.isNormalized(decomposed)).isTrue();
         assertThat(MilestoneNameRepairService.uniqueName("v", Set.of())).isEqualTo("v");
         assertThat(MilestoneNameRepairService.uniqueName("v", Set.of("v", "v (2)"))).isEqualTo("v (3)");
         String hundred = "x".repeat(100);
@@ -186,7 +191,7 @@ class MilestoneNameRepairServiceTest {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(interrupted);
             }
-            return service.changeStatuses(second, List.of(closing), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+            return service.changeStatuses(second, List.of(s.readMilestone(second, closing)), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
         }));
         assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
 

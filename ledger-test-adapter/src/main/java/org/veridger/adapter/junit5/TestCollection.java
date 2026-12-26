@@ -78,11 +78,11 @@ public final class TestCollection {
             claimNumbers(found);
             return found;
         }
-        if (!known.caseIds().equals(found.caseIds())) {
+        if (!Objects.equals(known.caseIds(), found.caseIds())) {
             addProblem("two tests with different test case numbers have the name " + found.name()
                     + ": give them different names");
         }
-        if (known.caseKind() != null && found.caseKind() != null && !known.caseKind().equals(found.caseKind())) {
+        if (known.caseKind() != null && found.caseKind() != null && !Objects.equals(known.caseKind(), found.caseKind())) {
             addKindProblem(found.name() + " runs in classes of different kinds, " + known.caseKind() + " and " + found.caseKind()
                     + ": a test has one kind");
         }

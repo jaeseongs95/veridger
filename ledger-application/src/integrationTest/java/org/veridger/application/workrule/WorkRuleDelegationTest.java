@@ -177,9 +177,8 @@ class WorkRuleDelegationTest {
 
         // The owner edits the same rule in the drafts (origin_author=NULL): a delegate can no longer accept a proposal on it
         // (SESSION_NOT_GRANTED)
-        ownerDrafts.saveDraftAsOwner(s.code(), new DraftInput(ruleId, WorkRuleDraftAction.CHANGE, "MUST",
-                List.of("BEFORE_COMPLETE"), "ALL", "PROCESS", null, "Quote 1", null, 10, "Owner edit", "First body"),
-                TestOwners.OWNER);
+        s.stageDraft(s.code(), new DraftInput(ruleId, WorkRuleDraftAction.CHANGE, "MUST",
+                List.of("BEFORE_COMPLETE"), "ALL", "PROCESS", null, "Quote 1", null, 10, "Owner edit", "First body"));
         assertThatThrownBy(() -> writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
                 changeProp.proposalId(), "ACCEPT", "Try overwrite owner draft", 0L)))
                 .isInstanceOfSatisfying(TrustException.class,
@@ -196,13 +195,13 @@ class WorkRuleDelegationTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
 
         // External overrides protection: project rule overriding shared rule cannot be decided by delegated session
-        ownerDrafts.saveDraftAsOwner(unlinked, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Shared rule", "Body"), TestOwners.OWNER);
+        s.stageDraft(unlinked, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Shared rule", "Body"));
         ownerPublish.publishAsOwner(unlinked, "Publish shared rule", null, TestOwners.OWNER);
         String sharedRuleId = unlinked + "-R-0001";
-        ownerDrafts.saveDraftAsOwner(s.code(), new DraftInput(ruleId, WorkRuleDraftAction.CHANGE, "MUST",
+        s.stageDraft(s.code(), new DraftInput(ruleId, WorkRuleDraftAction.CHANGE, "MUST",
                 List.of("BEFORE_COMPLETE"), "ALL", "PROCESS", null, "Quote 1", sharedRuleId, 10, "Overriding rule",
-                "Body"), TestOwners.OWNER);
+                "Body"));
         ownerPublish.publishAsOwner(s.code(), "Publish overriding rule", null, TestOwners.OWNER);
         var snap3 = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
         writes.ack(PROPOSER, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap3.rulesRev(),
@@ -217,8 +216,8 @@ class WorkRuleDelegationTest {
                 .isInstanceOfSatisfying(TrustException.class,
                         e -> assertThat(e.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED));
         // Owner CAN decide it!
-        ownerDrafts.decideProposalAsOwner(overrideTargetProp.proposalId(), true, "Owner accepts retire", 0L,
-                TestOwners.OWNER);
+        ownerDrafts.decideProposalAsOwner(s.code(), overrideTargetProp.proposalId(), true, "Owner accepts retire", 0L,
+                s.shownDraftRev(s.code()), TestOwners.OWNER);
 
         // Revoking RULE_PUBLISH immediately blocks next delegated call while keeping published revision intact
         grants.syncProjectScopes(new SyncCommand(PUBLISHER, s.projectId(), List.of("rule_propose"), null, null,

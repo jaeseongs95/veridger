@@ -20,6 +20,7 @@ import java.nio.file.FileStore;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
@@ -100,6 +101,8 @@ public final class FaultFileSystem extends FileSystem {
     private @Nullable Throwable lockFailure;
     private final List<FileChannel> fileChannels = new CopyOnWriteArrayList<>();
     private boolean closeFails;
+    private boolean writeFails;
+    private Predicate<Path> vanished = _ -> false;
 
     public FaultFileSystem(FileSystem delegate) {
         this.delegate = delegate;
@@ -217,6 +220,18 @@ public final class FaultFileSystem extends FileSystem {
     /** Closing a file channel opened from now on closes the real one and then fails. */
     public FaultFileSystem failingCloses() {
         this.closeFails = true;
+        return this;
+    }
+
+    /** A file channel opened from now on opens the real file and then fails to write to it. */
+    public FaultFileSystem failingWrites() {
+        this.writeFails = true;
+        return this;
+    }
+
+    /** The paths the test accepts are gone when their basic attributes are read, though a listing still named them. */
+    public FaultFileSystem vanished(Predicate<Path> on) {
+        this.vanished = on;
         return this;
     }
 
@@ -354,6 +369,9 @@ public final class FaultFileSystem extends FileSystem {
             check(writes ? Operation.WRITE : Operation.READ, path);
             FileChannel channel = real.newFileChannel(real(path), options, attrs);
             fileChannels.add(channel);
+            if (writeFails) {
+                return new UnwritableChannel(channel);
+            }
             return closeFails ? new UnclosableChannel(channel) : channel;
         }
 
@@ -433,6 +451,9 @@ public final class FaultFileSystem extends FileSystem {
         public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options)
                 throws IOException {
             check(Operation.READ_ATTRIBUTES, path);
+            if (vanished.test(real(path))) {
+                throw new NoSuchFileException(real(path).toString());
+            }
             A attributes = real.readAttributes(real(path), type, options);
             if (attributes instanceof PosixFileAttributes posix && exposed.test(real(path))) {
                 return type.cast(new ExposedPosix(posix));
@@ -652,6 +673,19 @@ public final class FaultFileSystem extends FileSystem {
         protected void implCloseChannel() throws IOException {
             super.implCloseChannel();
             throw new IOException("simulated CLOSE failure");
+        }
+    }
+
+    /** A file channel that is open and cannot be written to. */
+    private static final class UnwritableChannel extends RealChannel {
+
+        UnwritableChannel(FileChannel real) {
+            super(real);
+        }
+
+        @Override
+        public int write(ByteBuffer from) throws IOException {
+            throw new IOException("simulated WRITE failure");
         }
     }
 

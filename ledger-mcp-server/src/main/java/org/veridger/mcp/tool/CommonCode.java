@@ -12,7 +12,7 @@ import org.veridger.domain.rule.CodeGroup;
 /**
  * The value of this argument (or record component) is a code of a common-code group. The catalog fills the
  * enumeration and the description of its schema with the active codes of the group, at start and whenever the
- * codes change. {@link #fixed()} lists values that are always allowed in front of the codes.
+ * codes change. The constants of {@link #from()} are always allowed in front of the codes.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
@@ -21,5 +21,9 @@ public @interface CommonCode {
 
     CodeGroup group();
 
-    String[] fixed() default {};
+    /** The enums whose constants are allowed besides the codes, in order; a constant with a wire token stands for it. */
+    Class<? extends Enum<?>>[] from() default {};
+
+    /** The names of the constants of {@link #from()} that are not a value of the argument. */
+    String[] except() default {};
 }

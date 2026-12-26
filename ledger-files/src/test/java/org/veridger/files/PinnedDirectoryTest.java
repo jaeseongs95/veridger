@@ -766,26 +766,6 @@ class PinnedDirectoryTest {
         assertThat(fake.entries.keySet()).noneMatch(path -> path.contains(".pinned-"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7229")
-    @Test
-    @DisplayName("a new file that gets a second name while it is written is refused and deleted, and nothing is renamed")
-    void refusesANewFileWithASecondName() throws IOException {
-        FakeKernel32 fake = new FakeKernel32();
-        fake.addFile("item.bin", 1);
-        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED)) {
-            assertThatThrownBy(() -> pinned.writeAtomic("item.bin", NewFileMode.PRIVATE, out -> {
-                out.write(7);
-                fake.entries.forEach((path, entry) -> {
-                    if (path.contains(".pinned-")) {
-                        entry.named(2);
-                    }
-                });
-            })).isInstanceOf(FileSystemException.class).hasMessageContaining("hard link");
-        }
-        assertThat(fake.renames).isEmpty();
-        assertThat(fake.entries.keySet()).noneMatch(path -> path.contains(".pinned-"));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7230")
     @Test
     @DisplayName("a file with any number of names but one is refused by its open handle, and no byte of it is read")
@@ -811,7 +791,7 @@ class PinnedDirectoryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7231")
     @Test
     @DisplayName("a new file that has a second name already gets no byte of the content, and one that gets it later is emptied "
-            + "before it is deleted")
+            + "before it is deleted; neither is renamed")
     void aNewFileWithASecondNameKeepsNoContent() throws IOException {
         FakeKernel32 early = new FakeKernel32();
         early.namesOfANewFile = 2;
@@ -835,6 +815,7 @@ class PinnedDirectoryTest {
             })).isInstanceOf(FileSystemException.class).hasMessageContaining("hard link");
         }
         assertThat(created).singleElement().satisfies(entry -> assertThat(entry.data).isEmpty());
+        assertThat(late.renames).isEmpty();
         assertThat(late.entries.keySet()).noneMatch(path -> path.contains(".pinned-"));
     }
 

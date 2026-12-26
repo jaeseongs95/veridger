@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -76,7 +77,7 @@ class GrantTemplateTest {
     }
 
     /** The rights the template gives, per table. */
-    private static Map<String, Set<String>> rights() {
+    static Map<String, Set<String>> rights() {
         Map<String, Set<String>> rights = new LinkedHashMap<>();
         for (String statement : statements()) {
             Matcher matcher = STATEMENT.matcher(statement);
@@ -99,23 +100,57 @@ class GrantTemplateTest {
                 "TRIGGER", "ALL PRIVILEGES");
     }
 
+    /** What the application account may do on each table, by its rights. A migration that adds a table adds it here too. */
+    private static final Map<Set<String>, Set<String>> TABLES_BY_RIGHTS = Map.ofEntries(
+            // written by the owner account only
+            Map.entry(Set.of("SELECT"),
+                    Set.of("criterion_version_link", "schema_history")),
+            // written once: a record is never changed nor removed
+            Map.entry(Set.of("SELECT", "INSERT"),
+                    Set.of("attachment", "attachment_file", "attachment_location", "attachment_storage", "code_namespace",
+                    "driver_audit_key", "history", "history_milestone", "issue_case", "owner_audit", "owner_passkey",
+                    "owner_passkey_revocation", "owner_passkey_user", "project_rules_rev", "project_rules_rev_set",
+                    "test_case_alias", "test_completion_waiver", "test_run_shard", "verification", "verification_evidence",
+                    "verification_item", "verification_retraction", "verification_target", "verification_waiver",
+                    "work_rule_ack", "work_rule_rev", "work_rule_rev_item", "work_rule_ver", "work_rule_ver_phase",
+                    "work_rule_waiver")),
+            // a fixed set of rows, made by the migration
+            Map.entry(Set.of("SELECT", "UPDATE"),
+                    Set.of("admin_session_policy", "code_revision", "default_project", "id_counter", "oauth_setting",
+                    "oauth_token_policy", "upload_quota_gate", "work_rule_lock")),
+            // changed, never removed
+            Map.entry(Set.of("SELECT", "INSERT", "UPDATE"),
+                    Set.of("adr", "common_code", "deliverable", "host_key", "issue", "ledger_session", "milestone",
+                    "milestone_criterion", "oauth_key_request", "oauth_signing_key", "owner_passkey_code",
+                    "owner_passkey_counter", "project", "project_attr_def", "project_rules_head", "request_receipt",
+                    "session_grant", "session_key", "session_token", "spec", "task", "test_case", "test_case_seq",
+                    "test_ci_token", "test_ingest", "test_ms_summary", "test_oidc_trust", "test_result", "test_run",
+                    "test_tag", "work_rule", "work_rule_proposal", "work_rule_set")),
+            // links and parts: replaced, never changed
+            Map.entry(Set.of("SELECT", "INSERT", "DELETE"),
+                    Set.of("adr_link", "criterion_link", "grant_preset_scope", "issue_relation", "issue_rule_link", "issue_spec",
+                    "issue_task", "milestone_item", "project_attr", "spec_task", "test_case_spec", "test_case_tag",
+                    "test_ingest_file", "test_oidc_jti", "test_result_part", "test_scope_drop", "test_scope_member",
+                    "test_selector")),
+            // working state and what the retention removes
+            Map.entry(Set.of("SELECT", "INSERT", "UPDATE", "DELETE"),
+                    Set.of("admin_session_family", "admin_session_token", "grant_preset", "oauth_auth_code", "oauth_client",
+                    "oauth_pending_consent", "oauth_refresh_token", "oauth_token_family", "test_case_milestone",
+                    "test_case_state", "test_case_test", "test_ci_exchange", "upload_staging", "work_rule_draft",
+                    "work_rule_set_project")));
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0289")
     @Test
-    @DisplayName("INS-008 every table in the current schema is granted by the template, it names no other table, nobody can update or delete the history, a decision record and a signing key cannot be deleted while their links and the pruned OAuth rows can, and MAINTAIN is given only on the tables whose statistics a large sync refreshes")
+    @DisplayName("INS-008 every table in the current schema is granted by the template with the rights that it is designed for, it names no other table, and MAINTAIN is given only on the tables whose statistics a large sync refreshes")
     void ins008_everyTableIsConsciouslyGranted() {
         Map<String, Set<String>> rights = rights();
-
         assertThat(rights.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TABLES);
-        assertThat(rights.get("history")).doesNotContain("UPDATE", "DELETE");
-        assertThat(rights.get("schema_history")).containsExactly("SELECT");
-        assertThat(rights.get("adr")).containsExactlyInAnyOrder("SELECT", "INSERT", "UPDATE");
-        assertThat(rights.get("adr_link")).containsExactlyInAnyOrder("SELECT", "INSERT", "DELETE");
-        assertThat(rights.get("oauth_signing_key")).containsExactlyInAnyOrder("SELECT", "INSERT", "UPDATE");
-        assertThat(List.of("oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token"))
-                .allSatisfy(table -> assertThat(rights.get(table)).as(table)
-                        .containsExactlyInAnyOrder("SELECT", "INSERT", "UPDATE", "DELETE"));
         assertThat(rights.entrySet().stream().filter(right -> right.getValue().contains("MAINTAIN")).map(Map.Entry::getKey))
                 .containsExactlyInAnyOrder("test_case", "test_case_milestone", "test_case_state");
+
+        rights.values().forEach(right -> right.remove("MAINTAIN"));
+        assertThat(rights.entrySet().stream().collect(Collectors.groupingBy(Map.Entry::getValue,
+                Collectors.mapping(Map.Entry::getKey, Collectors.toSet())))).isEqualTo(TABLES_BY_RIGHTS);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0288")

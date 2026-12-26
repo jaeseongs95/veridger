@@ -2,12 +2,15 @@
 
 package org.veridger.mcp.upload;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.LedgerIdConfiguration;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -25,8 +28,8 @@ public class TestIngestTickets {
 
     private final SignedTickets signed;
 
-    public TestIngestTickets(Clock clock, JsonMapper json) {
-        this.signed = new SignedTickets(clock, json);
+    public TestIngestTickets(Clock clock, JsonMapper json, @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
+        this.signed = new SignedTickets(clock, json, random);
     }
 
     /** A ticket for the staged file {@code ingestId} that holds until {@code until}, the time the file is given up. */

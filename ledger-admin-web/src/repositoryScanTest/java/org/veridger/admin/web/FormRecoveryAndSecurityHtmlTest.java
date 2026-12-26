@@ -276,6 +276,9 @@ class FormRecoveryAndSecurityHtmlTest {
             "<form action='/keys/retire'><input name='label' required minlength='10'><button>Go</button></form>",
             "<form action='/keys/retire'><input name='reason' minlength='10'><button>Go</button></form>",
             "<form action='/keys/retire' data-confirm-title='Sure?'><button>Go</button></form>",
+            "<form action='/keys/retire' data-confirm-title='' data-confirm-body='b' data-confirm-submit='c'><button>Go</button></form>",
+            "<form action='/keys/retire' data-confirm-title='a' data-confirm-body='b' data-confirm-submit=' '><button>Go</button></form>",
+            "<form action='/keys/retire' th:attr='data-confirm-title=,data-confirm-body=#{b},data-confirm-submit=#{c}'></form>",
             "<form action='/keys/retire'><!-- data-confirm-title= data-confirm-body= data-confirm-submit= --><button>Go</button></form>",
             "<dialog><form action='/keys/retire'><button type='button' data-modal-close>No</button><button>Go</button></form></dialog>"})
     @DisplayName("a form that destroys something without asking is found, wherever its address and its button stand")
@@ -322,6 +325,50 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(twice).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7966")
+    @Test
+    @DisplayName("every dialog that a refusal opens again tells it with the one alert that all pages share, which offers the latest "
+            + "content after a change of somebody else and makes the dialog ask before it is closed; no dialog has an alert of its own")
+    void everyDialogTellsItsRefusalWithTheSharedAlert() throws Exception {
+        List<String> ownWay = new ArrayList<>();
+        int dialogs = 0;
+        try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
+            for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
+                List<Element> all = elements(Files.readString(tpl, StandardCharsets.UTF_8));
+                dialogs += Math.toIntExact(all.stream().filter(FormRecoveryAndSecurityHtmlTest::opensOnLoad).count());
+                dialogsWithAnAlertOfTheirOwn(all).forEach(id -> ownWay.add(tpl.getFileName() + "#" + id));
+            }
+        }
+        assertThat(dialogs).as("dialogs that open with the page").isGreaterThanOrEqualTo(25);
+        assertThat(ownWay).isEmpty();
+
+        String shared = "<div th:replace='~{fragments :: refusal(${latestHref})}'></div>";
+        String own = "<p class='alert alert-danger' role='alert' th:text='${formErrorDetail}'></p>";
+        String status = "<p class='alert alert-danger' role='alert' data-modal-status hidden></p>";
+        String dialog = "<dialog id='d' th:attr='data-open-on-load=${form != null}'>%s</dialog>";
+        for (String body : List.of(own, shared + own, status, "<p>x</p>")) {
+            assertThat(dialogsWithAnAlertOfTheirOwn(elements(dialog.formatted(body)))).as(body).containsExactly("d");
+        }
+        assertThat(dialogsWithAnAlertOfTheirOwn(elements(dialog.formatted(shared + status)))).isEmpty();
+    }
+
+    private static boolean opensOnLoad(Element element) {
+        return named(element, "dialog") && (element.hasAttribute("data-open-on-load")
+                || Objects.requireNonNullElse(element.getAttributeValue("th:attr"), "").contains("data-open-on-load="));
+    }
+
+    /** The dialogs that open with the page and do not tell a refusal with the shared alert, or not only with it. */
+    private static List<String> dialogsWithAnAlertOfTheirOwn(List<Element> all) {
+        return all.stream().filter(FormRecoveryAndSecurityHtmlTest::opensOnLoad).filter(dialog -> {
+            List<Element> parts = all.stream().filter(element -> inside(element, dialog)).toList();
+            boolean shared = parts.stream().anyMatch(part -> Objects.requireNonNullElse(part.getAttributeValue("th:replace"), "")
+                    .contains("fragments :: refusal("));
+            boolean own = parts.stream().anyMatch(part -> Objects.requireNonNullElse(part.getAttributeValue("class"), "")
+                    .contains("alert-danger") && !part.hasAttribute("data-modal-status"));
+            return !shared || own;
+        }).map(dialog -> dialog.getAttributeValue("id")).toList();
+    }
+
     private static List<Element> destructiveForms(List<Element> all) {
         return all.stream().filter(element -> named(element, "form")).filter(form -> {
             List<Element> submits = all.stream().filter(element -> named(element, "button")
@@ -339,8 +386,7 @@ class FormRecoveryAndSecurityHtmlTest {
         List<Element> all = elements(html);
         List<String> unasked = new ArrayList<>();
         for (Element form : destructiveForms(all)) {
-            boolean confirmed = CONFIRMATION.stream().allMatch(name -> form.hasAttribute(name)
-                    || Objects.requireNonNullElse(form.getAttributeValue("th:attr"), "").contains(name + "="));
+            boolean confirmed = CONFIRMATION.stream().allMatch(name -> says(form, name));
             boolean typed = all.stream().anyMatch(field -> inside(field, form)
                     && "reason".equals(field.getAttributeValue("name")) && field.hasAttribute("required")
                     && field.hasAttribute("minlength") && Integer.parseInt(field.getAttributeValue("minlength")) >= 10);
@@ -352,6 +398,13 @@ class FormRecoveryAndSecurityHtmlTest {
             }
         }
         return unasked;
+    }
+
+    /** Whether {@code form} gives a text to {@code name}: the browser asks under a general title when the text is blank. */
+    private static boolean says(Element form, String name) {
+        String fixed = Objects.requireNonNullElse(form.getAttributeValue(name), "");
+        String computed = Objects.requireNonNullElse(form.getAttributeValue("th:attr"), "");
+        return !fixed.isBlank() || Pattern.compile("(?:^|,)\\s*" + name + "=\\s*[^\\s,]").matcher(computed).find();
     }
 
     private static boolean destroys(Element element, String attribute) {

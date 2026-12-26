@@ -28,18 +28,15 @@ import org.veridger.mcp.archfixture.LeakyTokenCheck;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.CodingScan;
-import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
-import org.veridger.testing.TestSources;
-import java.util.Map;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Component;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * The ARC rules that apply to the MCP server module (the shared rules come from the attestation test fixtures), and the
+ * The ARC rules that apply to the MCP server module (the rules that hold for every module are applied in
+ * ledger-arch-checks), and the
  * rules of the MCP server itself: reflection only in the binding package, tools call services only, the token is
  * compared in constant time.
  */
@@ -48,20 +45,6 @@ class ArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.mcp");
     private static final Path MAIN_JAVA = Path.of("src", "main", "java");
-
-    /** Principle rule allow list for this module (key to reason). */
-    private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of();
-
-    static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(MAIN, MAIN_JAVA, PRINCIPLE_ALLOWED).stream();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6538")
-    @ParameterizedTest
-    @MethodSource("principleRules")
-    void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
-        assertThat(rule.problems()).isEmpty();
-    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6539")
     @Test
@@ -104,13 +87,9 @@ class ArchitectureTest {
 
     static Stream<Rule> rules() {
         return Stream.of(
-                new Rule("ARC-001 no compiled class depends on Lombok (it is for compiling only)", ArchitectureRules.noLombok()),
                 new Rule("ARC-004 no process execution", ArchitectureRules.noProcessExecution()),
                 new Rule("ARC-006 no standard streams, SLF4J only", ArchitectureRules.noStandardStreamsAndOtherLoggers()),
-                new Rule("ARC-018 no ThreadLocal", ArchitectureRules.noThreadLocalAndNoMutableStatics()),
-                new Rule("ARC-018 static fields are final", ArchitectureRules.staticFieldsAreFinal()),
                 new Rule("ARC-019/024 no ambient time", ArchitectureRules.noAmbientTime()),
-                new Rule("ARC-033 no operating system detection", ArchitectureRules.noOperatingSystemDetection()),
                 new Rule("the entry point pins the JVM zone to UTC", ArchitectureRules.mainPinsTheJvmZone()),
                 new Rule("ARC-012 JDBC clients are not used by the MCP server", noClasses().should()
                         .dependOnClassesThat().haveFullyQualifiedName("org.springframework.jdbc.core.simple.JdbcClient")
@@ -118,16 +97,11 @@ class ArchitectureTest {
                                 "org.springframework.jdbc.core.JdbcTemplate")
                         .orShould().dependOnClassesThat().haveFullyQualifiedName(
                                 "org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate")),
-                new Rule("TXD-007 no JsonMapper of its own in the MCP server", ArchitectureRules.noOwnJsonMapper()),
                 new Rule("TXD-005 no TransactionTemplate in the MCP server", ArchitectureRules.noTransactionTemplate()),
                 new Rule("TXF-001 no TransactionAspectSupport and no hand-made savepoint in the MCP server",
                         ArchitectureRules.noHandMadeTransactionControl()),
                 new Rule("TXD-010 no JdbcClient.create, no new TransactionTemplate, no new DataSourceTransactionManager in the MCP server",
                         ArchitectureRules.noOwnJdbcPlumbing()),
-                new Rule("TXD-005 @Transactional on no class of the MCP server but a @Service",
-                        ArchitectureRules.transactionalOnlyOnServiceClasses()),
-                new Rule("TXD-005 @Transactional on no method of the MCP server but a method of a @Service",
-                        ArchitectureRules.transactionalOnlyOnServiceMethods()),
                 new Rule("the tools call services only: no class of the tool package depends on a repository",
                         noClasses().that().resideInAPackage("org.veridger.mcp.tool..").should().dependOnClassesThat()
                                 .haveSimpleNameEndingWith("Repository")),
@@ -265,30 +239,6 @@ class ArchitectureTest {
     void sourceRules() {
         assertThat(SourceRules.vendorNames(MAIN_JAVA)).isEmpty();
         assertThat(SourceRules.forbiddenBuildSwitches(java.util.List.of(Path.of("build.gradle.kts")))).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6546")
-    @Test
-    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside the MCP boundary ToolResults.run and the transport")
-    void arc036_catchRules() {
-        // BoundedStreamableServerTransportProvider: a session whose login cannot be looked up counts as ended, and what fails in the
-        // sweep or in the close of one session must not stop the others
-        assertThat(CodingScan.catchProblems(Set.of("BoundedStreamableServerTransportProvider.java", "ToolResults.java"), null,
-                TestSources.mainAndTestJavaRoots())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6547")
-    @Test
-    @DisplayName("ARC-037 string rules: literal first in equals, no == on strings")
-    void arc037_stringRules() {
-        assertThat(CodingScan.stringProblems(TestSources.mainAndTestJavaRoots())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6548")
-    @Test
-    @DisplayName("ARC-033: neither the sources nor the tests detect the operating system")
-    void noOperatingSystemDetectionInSources() {
-        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6549")

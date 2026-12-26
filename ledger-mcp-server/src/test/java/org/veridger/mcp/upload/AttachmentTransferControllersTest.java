@@ -12,6 +12,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -62,7 +63,7 @@ class AttachmentTransferControllersTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6774")
     @Test
     void anUploadWithoutTheTicketOfThatUploadIsForbiddenBeforeAnythingIsRead() throws Exception {
-        AttachmentUploadTickets tickets = new AttachmentUploadTickets(clock, json);
+        AttachmentUploadTickets tickets = new AttachmentUploadTickets(clock, json, new SecureRandom());
         AttachmentChunkController controller = new AttachmentChunkController(flow, tickets);
         MultipartFile file = mock(MultipartFile.class);
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, clock.instant().plusSeconds(60)).value();
@@ -85,7 +86,7 @@ class AttachmentTransferControllersTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6775")
     @Test
     void aValidTicketReachesTheApplicationAsItsAuthor() throws Exception {
-        AttachmentUploadTickets tickets = new AttachmentUploadTickets(clock, json);
+        AttachmentUploadTickets tickets = new AttachmentUploadTickets(clock, json, new SecureRandom());
         AttachmentChunkController controller = new AttachmentChunkController(flow, tickets);
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, clock.instant().plusSeconds(60)).value();
         MultipartFile file = mock(MultipartFile.class);
@@ -106,10 +107,10 @@ class AttachmentTransferControllersTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6917")
     @Test
     void aDownloadWithoutTheTicketOfThisKindIsForbiddenAndTheApplicationRefusalsGoToTheAdviceBeforeAnyByte() {
-        AttachmentDownloadTickets tickets = new AttachmentDownloadTickets(clock, json);
+        AttachmentDownloadTickets tickets = new AttachmentDownloadTickets(clock, json, new SecureRandom());
         AttachmentDownloadController controller = new AttachmentDownloadController(flow, tickets);
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, 0).value();
-        String foreign = new AttachmentUploadTickets(clock, json)
+        String foreign = new AttachmentUploadTickets(clock, json, new SecureRandom())
                 .issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, clock.instant().plusSeconds(60)).value();
 
         for (String refused : new @Nullable String[] {null, "garbage", foreign}) {

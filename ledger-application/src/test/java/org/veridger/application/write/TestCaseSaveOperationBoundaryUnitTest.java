@@ -281,7 +281,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
 
     private void milestone(String id, MilestoneStatus status) {
         when(milestoneRepo.findById("p1", id))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "of " + id, null, status, 0)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "of " + id, null, status, 0, 0L)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7732")

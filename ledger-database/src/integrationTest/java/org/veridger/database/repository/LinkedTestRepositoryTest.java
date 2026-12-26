@@ -40,7 +40,7 @@ class LinkedTestRepositoryTest {
     @BeforeEach
     void setUp(LedgerTestContext context) {
         ctx = context;
-        jdbc = context.bean(JdbcClient.class);
+        jdbc = context.jdbc();
         tests = context.bean(LinkedTestRepository.class);
         Project created = new Seed(context).project();
         project = created.id().value();

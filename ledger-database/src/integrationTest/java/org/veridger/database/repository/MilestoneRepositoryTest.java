@@ -88,7 +88,7 @@ class MilestoneRepositoryTest {
         ctx.txVoid(() -> milestones.update(pid, first, "1.0-final", null));
 
         assertThat(milestones.findById(pid, first)).contains(new MilestoneRepository.Stored(first, "1.0-final", null,
-                MilestoneStatus.ACTIVE, 1));
+                MilestoneStatus.ACTIVE, 1, 1));
         assertThat(milestones.findById(seed.project().id().value(), first)).isEmpty();
         assertThat(milestones.names(List.of(first, "no-such-milestone"))).containsExactly(Map.entry(first, "1.0-final"));
         assertThat(milestones.names(List.of())).isEmpty();
@@ -116,7 +116,7 @@ class MilestoneRepositoryTest {
     void unnumberedMilestonesAreFound() {
         milestone("1.0");
         String upgraded = pid + "|0.9";
-        ctx.bean(JdbcClient.class).sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, '0.9', "
+        ctx.jdbc().sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, '0.9', "
                 + "-1, 'ACTIVE')").param("id", upgraded).param("project", pid).update();
 
         assertThat(milestones.projectsToNumber()).contains(pid);
@@ -157,7 +157,7 @@ class MilestoneRepositoryTest {
         link(HistoryEntity.SPEC, spec, first);
         link(HistoryEntity.TASK, task, first);
 
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         String issue4 = seed.issue(project, 4, "third 50% issue", T0).id().value();
         link(HistoryEntity.ISSUE, issue4, first);
         jdbc.sql("UPDATE issue SET status = 'NOT_AN_ISSUE' WHERE id = :id").param("id", issue1).update();
@@ -190,7 +190,7 @@ class MilestoneRepositoryTest {
     }
 
     private String severityOf(String issue) {
-        return ctx.bean(JdbcClient.class).sql("SELECT severity FROM issue WHERE id = :id").param("id", issue).query(String.class)
+        return ctx.jdbc().sql("SELECT severity FROM issue WHERE id = :id").param("id", issue).query(String.class)
                 .single();
     }
 
@@ -199,7 +199,7 @@ class MilestoneRepositoryTest {
     @DisplayName("the criteria of a milestone are listed with their code and state, those that are not met first")
     void theCriteriaOfAMilestone() {
         String first = milestone("1.0");
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         for (String n : List.of("2", "1", "3")) {
             String id = pid + "-C-" + n;
             jdbc.sql("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_id, code, state, version, created_by) "

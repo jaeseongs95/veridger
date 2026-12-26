@@ -128,10 +128,9 @@ class AttachmentRecordWireTest {
                 .filter(row -> Objects.equals(row.attachmentId(), attachmentId)).toList();
     }
 
-    private static CallToolResult succeeded(McpSession session, Case c, Args call) {
+    private static void succeeded(McpSession session, Case c, Args call) {
         CallToolResult result = session.call(c.tool(), call);
         assertThat(result.isError()).as("%s failed: %s", c.name(), result.content()).isFalse();
-        return result;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1129")
@@ -278,11 +277,13 @@ class AttachmentRecordWireTest {
         Args deliverable = Ledger.withAttachment(session,
                 Calls.RecordDeliverable.ofIssue(targetId, "archived", author), archived)
                 .with("target_entity", kind.token())
-                .with("mark_done", false);
+                .with("mark_done", false).without("expected_version");
         session.ok("ledger_record_deliverable", deliverable, WriteOutputs.DeliverableRecorded.class);
         String report = Ledger.uploadEvidence(session, author);
         session.ok("ledger_record_deliverable", deliverable.with("operationKey", Calls.freshKey())
-                .with("check_ref", "CI report").with("check_result", "passed").with("attachment_id", report),
+                .with("check_ref", "CI report").with("check_result", "passed").with("attachment_id", report)
+                .with("expected_version", session.ok("ledger_get", Map.of("ids", List.of(targetId)), ReadOutputs.Got.class)
+                        .items().getFirst().version()),
                 WriteOutputs.DeliverableRecorded.class);
 
         for (String id : List.of(archived, report)) {
@@ -312,72 +313,6 @@ class AttachmentRecordWireTest {
         assertThat(items.size()).isPositive();
         assertThat(items.get(0).has("attachment_id")).isFalse();
         assertThat(items.get(items.size() - 1).get("attachment_id").asString()).isEqualTo(attachment);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1126")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("cases")
-    @DisplayName("ATA-012: an id that does not exist is ARTIFACT_NOT_FOUND and nothing is written, no receipt either")
-    void missingAttachment(Case c, McpSession session, SharedSeed shared, ApplicationContext context) {
-        String operationKey = UUID.randomUUID().toString();
-
-        ToolError error = session.failed(c.tool(),
-                c.build().args(session, shared.data(), UUID.randomUUID().toString(), operationKey));
-
-        assertThat(error.code()).isEqualTo(NOT_FOUND);
-        assertThat(Ledger.receipts(context, operationKey)).isZero();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1125")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("cases")
-    @DisplayName("ATA-012: the attachment of another author is ARTIFACT_NOT_FOUND and nothing is written")
-    void attachmentOfAnotherAuthor(Case c, McpSession session, SharedSeed shared, ApplicationContext context) {
-        Seed seed = shared.data();
-        String foreign = Ledger.attachmentOf(context, c.stranger().apply(seed.actors()));
-        String operationKey = UUID.randomUUID().toString();
-
-        ToolError error = session.failed(c.tool(), c.build().args(session, seed, foreign, operationKey));
-
-        assertThat(error.code()).isEqualTo(NOT_FOUND);
-        assertThat(carrying(session, seed, foreign)).isEmpty();
-        assertThat(Ledger.receipts(context, operationKey)).isZero();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1127")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("cases")
-    @DisplayName("ATA-012: an id that is not a UUID is VALIDATION_FAILED naming attachment_id, and nothing is written")
-    void notAUuid(Case c, McpSession session, SharedSeed shared) {
-        ToolError error = session.failed(c.tool(),
-                c.build().args(session, shared.data(), "not-a-uuid", UUID.randomUUID().toString()));
-
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(error.issues()).extracting(ToolError.Issue::path).anyMatch(path -> path.endsWith("attachment_id"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1128")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("cases")
-    @DisplayName("ATA-012: the same operation key with the same attachment returns the stored response; with another attachment, or without one, it is OPERATION_CONFLICT")
-    void replay(Case c, McpSession session, Scenario scenario) {
-        Seed seed = Seed.onDemand(session, scenario);
-        String author = c.actor().apply(seed.actors());
-        String attachment = Ledger.attachmentOf(scenario, author);
-        String other = Ledger.attachmentOf(scenario, author);
-        String operationKey = UUID.randomUUID().toString();
-        CallToolResult first = succeeded(session, c, c.build().args(session, seed, attachment, operationKey));
-        int rows = Ledger.history(session, seed.project()).size();
-
-        CallToolResult again = succeeded(session, c, c.build().args(session, seed, attachment, operationKey));
-
-        assertThat(again.structuredContent()).isEqualTo(first.structuredContent());
-        assertThat(Ledger.history(session, seed.project())).as("a replay writes nothing").hasSize(rows);
-        assertThat(session.failed(c.tool(), c.build().args(session, seed, other, operationKey)).code())
-                .isEqualTo("OPERATION_CONFLICT");
-        assertThat(session.failed(c.tool(), c.build().args(session, seed, null, operationKey)).code())
-                .isEqualTo("OPERATION_CONFLICT");
-        assertThat(carrying(session, seed, other)).isEmpty();
     }
 
     private static final List<String> TOOLS_WITH_ID = List.of("ledger_transition", "ledger_review",

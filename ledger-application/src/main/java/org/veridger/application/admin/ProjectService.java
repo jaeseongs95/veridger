@@ -48,10 +48,10 @@ public class ProjectService {
      * attribute that is not given has its default).
      */
     public record ProjectCommand(@NotNull(message = "{reason.REQUIRED}") @Nullable String id,
-            @NotNull(message = "{reason.REQUIRED}") @Nullable String code, String title, @Nullable String displayName,
+            @NotNull(message = "{reason.REQUIRED}") @Nullable String code, @Nullable String title, @Nullable String displayName,
             List<ProjectAttrInput> attributes) {
 
-        public ProjectCommand(@Nullable String id, @Nullable String code, String title, @Nullable String displayName,
+        public ProjectCommand(@Nullable String id, @Nullable String code, @Nullable String title, @Nullable String displayName,
                 @Nullable List<ProjectAttrInput> attributes) {
             this.id = id;
             this.code = code;
@@ -60,11 +60,11 @@ public class ProjectService {
             this.attributes = attributes == null ? List.of() : List.copyOf(attributes);
         }
 
-        public ProjectCommand(@Nullable String id, @Nullable String code, String title, @Nullable String displayName) {
+        public ProjectCommand(@Nullable String id, @Nullable String code, @Nullable String title, @Nullable String displayName) {
             this(id, code, title, displayName, null);
         }
 
-        public ProjectCommand(@Nullable String id, @Nullable String code, String title) {
+        public ProjectCommand(@Nullable String id, @Nullable String code, @Nullable String title) {
             this(id, code, title, null, null);
         }
     }
@@ -101,9 +101,15 @@ public class ProjectService {
             @NotNull(message = "{reason.REQUIRED}") @Nullable Long version) {
     }
 
+    /** Turns the rule that completions need a passing verification record on or off; {@code version} is the one the page showed. */
+    public record VerificationCommand(String id, @NotNull(message = "{reason.REQUIRED}") @Nullable Boolean required,
+            @NotNull(message = "{reason.REQUIRED}") @Nullable Long version) {
+    }
+
+    /** {@code shown} is the {@link Shown} of the id of the default project that the page showed (absent: there was none). */
     public record DefaultCommand(@NotNull(message = "{reason.REQUIRED}") @Nullable String id,
             @NotNull(message = "{reason.REQUIRED}") @Nullable Boolean primary,
-            @NotNull(message = "{reason.REQUIRED}") @Nullable Long version) {
+            @NotNull(message = "{reason.REQUIRED}") @Nullable Long version, @Nullable String shown) {
     }
 
     private final ProjectRepository projects;
@@ -118,17 +124,22 @@ public class ProjectService {
     /**
      * Turns on or off the rule that the completion of an issue ({@code RESOLVED}) or a task ({@code COMPLETED}) of the project
      * needs a passing verification record or a waiver reason (on for every project unless the owner turns it off). Only the
-     * owner changes it (no MCP tool does); a change is recorded in the audit trail of the owner, a call that changes nothing
-     * writes nothing.
+     * owner changes it (no MCP tool does). A change raises the version of the project and is recorded in the audit trail of the
+     * owner; it is refused when the project is no longer at the version of the command. A call that changes nothing writes
+     * nothing.
      */
-    public void setVerificationRequired(String projectId, boolean required, OwnerIdentity actor) {
-        ProjectId id = ProjectId.of(projectId);
+    public void setVerificationRequired(@Valid VerificationCommand command, OwnerIdentity actor) {
+        ProjectId id = ProjectId.of(command.id());
+        boolean required = validated(command.required());
         pinner.pin(id);
         if (!required) {
             rulesPolicy.requireVerificationDisableAllowedAfterProjectLock(id);
         }
         if (verifications.verifyRequired(id.value()) == required) {
             return;
+        }
+        if (!projects.touch(id, validated(command.version()))) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
         verifications.setVerifyRequired(id.value(), required);
         audit.record(actor, OwnerAction.PROJECT_EDITED, id.value(), "verification_required=" + required);
@@ -149,7 +160,7 @@ public class ProjectService {
     public Project add(@Valid ProjectCommand command, OwnerIdentity actor) {
         ProjectId id = ProjectId.of(command.id());
         ProjectCode code = ProjectCode.of(command.code());
-        Project project = Project.open(id, code, command.title(), command.displayName());
+        Project project = Project.open(id, code, TextRule.PROJECT_TITLE.required(command.title()), command.displayName());
         if (projects.existsById(id) || projects.findByCode(code).isPresent()) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project " + id.value()));
         }
@@ -209,8 +220,8 @@ public class ProjectService {
 
     /**
      * Marks an active project as the console's default project, or clears the default designation when {@code primary} is
-     * {@code false}. Locks the target project row via optimistic version check before updating the singleton pointer so
-     * concurrent updates never deadlock.
+     * {@code false}. Locks the target project row via optimistic version check and then the row of the singleton pointer, so
+     * concurrent updates never deadlock, and refuses when the default is no longer the one that the page showed.
      */
     public void setDefault(@Valid DefaultCommand command, OwnerIdentity actor) {
         ProjectId id = ProjectId.of(command.id());
@@ -224,26 +235,19 @@ public class ProjectService {
         if (current.version() != version) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
-        boolean isCurrentlyDefault = defaultProject.findDefaultProjectId().filter(id.value()::equals).isPresent();
-        if (nextPrimary == isCurrentlyDefault) {
+        if (!projects.pinVersion(id, version)) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
+        }
+        defaultProject.lock();
+        String currentDefault = defaultProject.findDefaultProjectId().orElse(null);
+        Shown.require(command.shown(), Shown.of(currentDefault), "default project", Objects.requireNonNullElse(currentDefault, "-"));
+        if (nextPrimary == Objects.equals(currentDefault, id.value())) {
             return;
         }
-        if (nextPrimary) {
-            if (!projects.touch(id, version)) {
-                throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
-            }
-            defaultProject.setDefaultProjectId(id.value());
-        } else {
-            if (!projects.pinVersion(id, version)) {
-                throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
-            }
-            if (!defaultProject.clearIfMatches(id.value())) {
-                return;
-            }
-            if (!projects.touch(id, version)) {
-                throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
-            }
+        if (!projects.touch(id, version)) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
+        defaultProject.setDefaultProjectId(nextPrimary ? id.value() : null);
         audit.record(actor, OwnerAction.PROJECT_EDITED, id.value(), "default=" + nextPrimary);
     }
 

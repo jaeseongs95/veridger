@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -61,7 +62,6 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.Sha256;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -72,52 +72,38 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class AggregateRepositoryTest {
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
-    @Autowired
-    private RecordingDataSource spy;
+    private final RecordingDataSource spy;
 
-    @Autowired
-    private ProjectRepository projects;
+    private final ProjectRepository projects;
 
-    @Autowired
-    private IssueRepository issues;
+    private final IssueRepository issues;
 
-    @Autowired
-    private SpecRepository specs;
+    private final SpecRepository specs;
 
-    @Autowired
-    private TaskRepository tasks;
+    private final TaskRepository tasks;
 
-    @Autowired
-    private CriterionRepository criteria;
+    private final CriterionRepository criteria;
 
-    @Autowired
-    private DeliverableRepository deliverables;
+    private final DeliverableRepository deliverables;
 
-    @Autowired
-    private IssueCaseRepository cases;
+    private final IssueCaseRepository cases;
 
-    @Autowired
-    private HistoryRepository history;
+    private final HistoryRepository history;
 
-    @Autowired
-    private ReceiptRepository receipts;
+    private final ReceiptRepository receipts;
 
-    @Autowired
-    private ReceiptReservationRepository reservations;
+    private final ReceiptReservationRepository reservations;
 
-    @Autowired
-    private SessionGrantRepository grants;
+    private final SessionGrantRepository grants;
 
-    @Autowired
-    private SessionTokenRepository tokens;
+    private final SessionTokenRepository tokens;
 
-    @Autowired
-    private IdAllocator ids;
+    private final IdAllocator ids;
 
     private Seed seed;
 

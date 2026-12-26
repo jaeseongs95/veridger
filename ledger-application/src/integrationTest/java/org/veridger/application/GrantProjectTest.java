@@ -101,6 +101,8 @@ class GrantProjectTest {
                 new Bad("an expiry in the past", new GrantCommand("claude:x", "P", issue, "2020-01-01T00:00:00Z",
                         null), refusal("expires_at", ValidationReason.MUST_BE_AFTER_GRANT_TIME)),
                 new Bad("an expiry without a zone", new GrantCommand("claude:x", "P", issue, "2030-01-01T00:00:00",
+                        null), refusal("expires_at", ValidationReason.MUST_BE_ISO_8601_INSTANT)),
+                new Bad("a blank expiry, which is not a grant without an end", new GrantCommand("claude:x", "P", issue, " ",
                         null), refusal("expires_at", ValidationReason.MUST_BE_ISO_8601_INSTANT)));
     }
 

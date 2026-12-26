@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.IntStream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -46,7 +47,6 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -57,45 +57,34 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class DetailBatchRepositoryTest {
 
     private static final Instant START = LedgerTestContext.START;
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
-    @Autowired
-    private RecordingDataSource spy;
+    private final RecordingDataSource spy;
 
-    @Autowired
-    private IssueRepository issues;
+    private final IssueRepository issues;
 
-    @Autowired
-    private SpecRepository specs;
+    private final SpecRepository specs;
 
-    @Autowired
-    private TaskRepository tasks;
+    private final TaskRepository tasks;
 
-    @Autowired
-    private CriterionRepository criteria;
+    private final CriterionRepository criteria;
 
-    @Autowired
-    private IssueCaseRepository cases;
+    private final IssueCaseRepository cases;
 
-    @Autowired
-    private DeliverableRepository deliverables;
+    private final DeliverableRepository deliverables;
 
-    @Autowired
-    private LinkRepository links;
+    private final LinkRepository links;
 
-    @Autowired
-    private MergeChainRepository mergeChains;
+    private final MergeChainRepository mergeChains;
 
-    @Autowired
-    private MilestoneRepository milestones;
+    private final MilestoneRepository milestones;
 
-    @Autowired
-    private IdAllocator ids;
+    private final IdAllocator ids;
 
     private Seed seed;
 

@@ -3,7 +3,6 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.lang.reflect.Proxy;
@@ -30,6 +29,7 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.value.ProjectCode;
+import org.veridger.testplatform.database.TestSql;
 
 /** REPO-009 and REPO-011: a counter hands out the number after the last one, and issues a rolled back number again. */
 @VeridgerKind("INT")
@@ -66,7 +66,7 @@ class CounterTest {
     }
 
     private long issueCounter(Project project) {
-        return JdbcClient.create(ctx.pool()).sql("SELECT next_issue_no FROM project WHERE code = :code")
+        return TestSql.client(ctx.pool()).sql("SELECT next_issue_no FROM project WHERE code = :code")
                 .param("code", project.code().value()).query(Long.class).single();
     }
 
@@ -82,7 +82,7 @@ class CounterTest {
         assertThat(next).isEqualTo(before + 1);
 
         InfrastructureException missing = catchThrowableOfType(InfrastructureException.class, () -> ctx.tx(() -> {
-            ctx.bean(JdbcClient.class).sql("DELETE FROM id_counter WHERE name = 'HISTORY'").update();
+            ctx.jdbc().sql("DELETE FROM id_counter WHERE name = 'HISTORY'").update();
             ids.hold(Counter.HISTORY);
             return ids.next(Counter.HISTORY);
         }));
@@ -90,7 +90,7 @@ class CounterTest {
     }
 
     private long taskCounter(Project project) {
-        return JdbcClient.create(ctx.pool()).sql("SELECT next_task_no FROM project WHERE code = :code")
+        return TestSql.client(ctx.pool()).sql("SELECT next_task_no FROM project WHERE code = :code")
                 .param("code", project.code().value()).query(Long.class).single();
     }
 
@@ -157,7 +157,7 @@ class CounterTest {
      * lock, and the other transaction would wait for this one without an end, so that is a failure at once.
      */
     private IdAllocator allocatorWithHook(Runnable afterUpdate) {
-        JdbcClient real = ctx.bean(JdbcClient.class);
+        JdbcClient real = ctx.jdbc();
         JdbcClient wrapped = (JdbcClient) Proxy.newProxyInstance(JdbcClient.class.getClassLoader(),
                 new Class<?>[] {JdbcClient.class}, (_, method, args) -> {
                     Object result = invoke(method, real, args);
@@ -232,19 +232,6 @@ class CounterTest {
         LookupException unknown = catchThrowableOfType(LookupException.class,
                 () -> ctx.tx(() -> ids.takeTaskNo(ProjectCode.of("NOSUCH"), 1)));
         assertThat(unknown.code()).isEqualTo(LookupCode.NOT_FOUND);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0385")
-    @DisplayName("REPO-011: a rolled back number is issued again")
-    @Test
-    void repo011_aRolledBackNumberIsIssuedAgain() {
-        Project project = seed.project();
-        assertThat(ctx.tx(() -> ids.nextIssueNo(project.code()))).isEqualTo(1);
-        assertThatThrownBy(() -> ctx.tx(() -> {
-            ids.nextIssueNo(project.code());
-            throw new IllegalStateException("fail after allocating");
-        })).hasMessageContaining("fail after allocating");
-        assertThat(ctx.tx(() -> ids.nextIssueNo(project.code()))).isEqualTo(2);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7413")

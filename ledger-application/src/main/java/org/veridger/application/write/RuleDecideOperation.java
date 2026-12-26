@@ -51,6 +51,7 @@ import org.veridger.domain.workrule.WorkRuleProposalState;
  *   <li>No decision on shared or global sets ({@code SESSION_NOT_GRANTED}).</li>
  *   <li>No self-approval ({@code SAME_SESSION}).</li>
  *   <li>Target rule set re-verification ({@code VALIDATION_FAILED}) and staleness check ({@code VERSION_CONFLICT}).</li>
+ *   <li>No replacement of the draft that another proposal left on the rule ({@code DRAFT_EXISTS}).</li>
  *   <li>Owner-only protection for rules overriding external sets and owner-authored drafts ({@code SESSION_NOT_GRANTED}).</li>
  *   <li>Lock order: {@code project pin -> work_rule_set -> proposal -> session_grant}, with lockless ACK evaluated
  *       after the set lock.</li>

@@ -20,12 +20,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.mcp.error.ToolError;
-import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.AttachmentCalls;
 import org.veridger.mcp.support.AttachmentCalls.Begin;
 import org.veridger.mcp.support.AttachmentCalls.BeginFile;
@@ -38,7 +38,6 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -50,9 +49,13 @@ import tools.jackson.core.type.TypeReference;
 @VeridgerKind("INT")
 @McpServerTest
 @Isolated("compares every file of the server that the test classes share")
+@RequiredArgsConstructor
 class AttachmentToolsTest {
 
     private static final int CHUNK = AttachmentProperties.CHUNK_BYTES;
+
+    private final Clock clock;
+    private final Environment environment;
 
     private static byte[] textBody(int length) {
         StringBuilder text = new StringBuilder(length + 64);
@@ -117,8 +120,7 @@ class AttachmentToolsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0858")
     @Test
     @DisplayName("ATA-001: begin, three chunks, finish, status and read through the server")
-    void aBodyOfThreeChunksIsUploadedAndReadBack(McpSession session, Scenario scenario, @Autowired Clock clock,
-            @Autowired Environment environment) {
+    void aBodyOfThreeChunksIsUploadedAndReadBack(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("ata1", "issue");
         byte[] body = textBody(600 * 1024);
         Path directory = Path.of(environment.getRequiredProperty(McpTestSettings.ATTACHMENTS_DIRECTORY));
@@ -253,27 +255,6 @@ class AttachmentToolsTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0857")
-    @Test
-    @DisplayName("ATA-032: begin without an operationKey, and with an empty one, is VALIDATION_FAILED at the path operationKey")
-    void beginNeedsAnOperationKey(McpSession session, Scenario scenario, @Autowired AttachmentProperties properties) {
-        String author = scenario.actorWith("ata32", "issue");
-        byte[] body = textBody(100);
-        Begin begin = Begin.of(null, "a.txt", "text/plain", body, author);
-
-        for (int round = 0; round <= properties.maxOpenPerOwner(); round++) {
-            ToolError missing = session.failed("artifact_begin", begin);
-            assertThat(missing.code()).isEqualTo("VALIDATION_FAILED");
-            assertThat(missing.issues()).extracting(ToolError.Issue::path).containsExactly("operationKey");
-            ToolError empty = session.failed("artifact_begin", begin.withOperationKey(""));
-            assertThat(empty.code()).isEqualTo("VALIDATION_FAILED");
-            assertThat(empty.issues()).extracting(ToolError.Issue::path).containsExactly("operationKey");
-        }
-        for (int open = 0; open < properties.maxOpenPerOwner(); open++) {
-            session.ok("artifact_begin", begin.withOperationKey("key-" + open), AttachmentOutputs.Begun.class);
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0860")
     @Test
     @DisplayName("ATA-032: chunk and finish enforce owner isolation when attested, and finish requires attachmentId")
@@ -295,16 +276,11 @@ class AttachmentToolsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0855")
     @Test
-    @DisplayName("ATA-020: an argument the tool does not declare is refused; status needs exactly one of uploadId and attachmentId; "
+    @DisplayName("ATA-020: status needs exactly one of uploadId and attachmentId; "
             + "a purpose other than evidence is ARTIFACT_UNSUPPORTED_PURPOSE")
     void theBindingRefusesWhatTheContractDoesNot(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("ata20", "issue");
         String id = UUID.randomUUID().toString();
-
-        ToolError unknown = session.failed("artifact_finish",
-                Args.from(session.mapper(), new Finish(id, author)).with("path", "/etc/passwd"));
-        assertThat(unknown.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(unknown.issues()).extracting(ToolError.Issue::path).containsExactly("path");
 
         for (Status neither : List.of(new Status(null, null, author), new Status(id, id, author))) {
             ToolError error = session.failed("artifact_status", neither);

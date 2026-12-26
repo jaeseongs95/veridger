@@ -16,6 +16,7 @@ import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.admin.Shown;
 import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.rule.OwnerAction;
@@ -67,6 +68,11 @@ public class AttachmentLocations {
         return Objects.requireNonNullElse(locations.active(), properties.directory().toString());
     }
 
+    /** The {@link Shown} of the place in use, for the forms that change it. */
+    public String shown() {
+        return Shown.of(activePath());
+    }
+
     public List<Path> availablePaths() {
         return Stream.concat(Stream.of(properties.directory()), properties.allowedDirectories().stream()).distinct().toList();
     }
@@ -87,8 +93,14 @@ public class AttachmentLocations {
         return Stream.concat(Stream.of(defaultStore), locations.registered().stream().map(defaultStore::at)).toList();
     }
 
+    /**
+     * Makes a directory of the list the place of new uploads, or refuses it and changes nothing.
+     *
+     * @throws org.veridger.domain.error.ConflictException CHANGED_SINCE_READ when the place in use is no longer the one that the
+     *         page showed ({@code shown}, see {@link #shown()})
+     */
     @Transactional
-    public Change select(@Nullable String input, OwnerIdentity owner) {
+    public Change select(@Nullable String input, @Nullable String shown, OwnerIdentity owner) {
         if (input == null || input.isBlank() || input.length() > 1000) {
             return Change.NOT_ALLOWED;
         }
@@ -100,7 +112,7 @@ public class AttachmentLocations {
         }
         if (path.isAbsolute() && Objects.equals(path.normalize().getParent(), properties.locationsDirectory())) {
             // a place that the screen made (offered again in the list): the same checks as for its name
-            return create(path.normalize().getFileName().toString(), owner);
+            return create(path.normalize().getFileName().toString(), shown, owner);
         }
         if (!path.isAbsolute() || !availablePaths().contains(path.normalize())) {
             return Change.NOT_ALLOWED;
@@ -120,6 +132,7 @@ public class AttachmentLocations {
         }
         String directory = useDefault ? null : path.toString();
         uploads.lockQuotaGate();
+        Shown.require(shown, shown(), "attachments", "storage");
         if (Objects.equals(directory, locations.active())) {
             return Change.UNCHANGED;
         }
@@ -143,9 +156,11 @@ public class AttachmentLocations {
      * the attachment directory (a link or a junction is refused). A folder that exists has to be empty or a place of the product
      * (the folders of the files and the quarantine). The folder itself is made by the MCP server when the next upload begins:
      * this process may not write there.
+     *
+     * @throws org.veridger.domain.error.ConflictException CHANGED_SINCE_READ as {@link #select} does
      */
     @Transactional
-    public Change create(@Nullable String name, OwnerIdentity owner) {
+    public Change create(@Nullable String name, @Nullable String shown, OwnerIdentity owner) {
         if (name == null || !NAME.matcher(name).matches() || RESERVED.contains(name)) {
             return Change.INVALID_NAME;
         }
@@ -178,6 +193,7 @@ public class AttachmentLocations {
         }
         String directory = target.toString();
         uploads.lockQuotaGate();
+        Shown.require(shown, shown(), "attachments", "storage");
         if (Objects.equals(directory, locations.active())) {
             return Change.UNCHANGED;
         }

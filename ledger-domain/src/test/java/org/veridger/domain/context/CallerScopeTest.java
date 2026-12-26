@@ -18,7 +18,7 @@ class CallerScopeTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2239")
-    @DisplayName("OAUTH-DOM-01: CallerScope ScopedValue propagation, <=20-char OwnerAction constants, and immutable OAuth domain records")
+    @DisplayName("OAUTH-DOM-01: the author of a call is bound inside callAs and runAs only, and not before or after")
     void callerScopeBindsAndUnbindsAuthorWithoutLeaking() throws Exception {
         AuthorId author = AuthorId.of("oauth:g-101");
         assertThat(CallerScope.currentAuthor()).isEmpty();

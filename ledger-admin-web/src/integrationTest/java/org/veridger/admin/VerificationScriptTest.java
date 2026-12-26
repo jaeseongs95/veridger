@@ -10,22 +10,21 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AutoClose;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
-import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -46,6 +45,7 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("INT")
 @AdminTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class VerificationScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
@@ -79,32 +79,17 @@ class VerificationScriptTest {
             };
             """;
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private RecordVerificationService records;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private MilestoneService milestones;
-    @Autowired
-    private BatchService batch;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final GrantService grants;
+    private final RecordVerificationService records;
+    private final ProjectAttributeService attributes;
+    private final MilestoneService milestones;
+    private final BatchService batch;
 
-    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    private final Path work;
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private final DevToolsBrowser browser;
-
-    VerificationScriptTest(@TempDir Path work) throws Exception {
-        this.work = work;
-        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
-        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
-    }
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     private Seeds.Seeded project() {
         Seeds.Seeded project = seeds.project();
@@ -339,8 +324,8 @@ class VerificationScriptTest {
     }
 
     private JsonNode runHtml(String html, String scenario) throws Exception {
-        Files.writeString(work.resolve("before.js"), BEFORE);
-        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
+        Files.writeString(browser.folder().resolve("before.js"), BEFORE);
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
                 } catch (failure) {
                   window.awm.done({ scenarioError: String((failure && failure.stack) || failure) });
                 }
@@ -349,9 +334,9 @@ class VerificationScriptTest {
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         assertThat(page).contains("type=\"module\" src=\"js/admin/main.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
-        Path file = work.resolve("page.html");
+        Path file = browser.folder().resolve("page.html");
         Files.writeString(file, page);
-        return ScenarioResults.of(browser, file, "awm-results", "the scenario", 1280, 800);
+        return ScenarioResults.of(browser.get(), file, "awm-results", "the scenario", 1280, 800);
     }
 
     private static List<String> texts(JsonNode array) {

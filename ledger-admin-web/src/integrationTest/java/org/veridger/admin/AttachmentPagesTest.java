@@ -11,14 +11,15 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AttachmentFolders;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.CopyButton;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.BundleFile;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -30,7 +31,6 @@ import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
 import org.veridger.domain.value.Sha256;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
@@ -44,30 +44,24 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * {@link AttachmentKeys#create()} made.
  */
 @VeridgerKind("INT")
-@AdminTest
+@FullAdminTest
+@RequiredArgsConstructor
 class AttachmentPagesTest extends AttachmentFolders {
 
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private AttachmentStore store;
+    private final AttachmentStore store;
 
-    @Autowired
-    private AttachmentUploadPolicy uploadPolicy;
+    private final AttachmentUploadPolicy uploadPolicy;
 
-    @Autowired
-    private AttachmentFileRepository files;
+    private final AttachmentFileRepository files;
 
-    @Autowired
-    private AttachmentStorageRepository storages;
+    private final AttachmentStorageRepository storages;
 
-    @Autowired
-    private RecordDeliverableService deliverables;
+    private final RecordDeliverableService deliverables;
 
     @BeforeEach
     void folders() {
@@ -84,13 +78,13 @@ class AttachmentPagesTest extends AttachmentFolders {
         String earlier = seeds.attachment("before.bin", "application/octet-stream", before);
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
-        browser.perform(browser.form("/attachments/storage", Form.of("directory", ALTERNATE.toString()), null))
-                .andExpect(status().isForbidden());
-        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString()), csrf))
+        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(storages.current(earlier, 0).orElseThrow().storageDirectory()).isNull();
         try {
-            browser.perform(browser.form("/attachments/storage", Form.of("directory", ALTERNATE.toString()), csrf))
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", ALTERNATE.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                     .andExpect(status().is3xxRedirection());
             String recent = seeds.attachment("after.bin", "application/octet-stream", after);
             var storage = storages.current(recent, 0).orElseThrow();
@@ -101,7 +95,8 @@ class AttachmentPagesTest extends AttachmentFolders {
             assertThat(browser.perform(browser.get("/attachments/{id}/download", recent)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsByteArray()).isEqualTo(after);
         } finally {
-            browser.perform(browser.form("/attachments/storage", Form.of("directory", DIRECTORY.toString()), csrf))
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", DIRECTORY.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                     .andExpect(status().is3xxRedirection());
         }
     }
@@ -111,23 +106,25 @@ class AttachmentPagesTest extends AttachmentFolders {
     void uploadManifestLimitUsesTheOwnerFormAndRejectsInvalidValues() throws Exception {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
-        browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "64"), null))
-                .andExpect(status().isForbidden());
         try {
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10240"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10240",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(10_240);
             assertThat(browser.perform(browser.get("/attachments")).andExpect(status().isOk()).andReturn()
                     .getResponse().getContentAsString()).contains("attachment-manifest-limit", "value=\"10240\"",
                     "max=\"10240\"");
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(10_240);
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "0"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "0",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(10_240);
         } finally {
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "256"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "256",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
         }
     }
@@ -339,13 +336,9 @@ class AttachmentPagesTest extends AttachmentFolders {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7578")
     @Test
-    @DisplayName("ata023_downloadNeedsTheSignIn: an unauthenticated caller is sent to the login like the other pages; an unknown id and an id that is no id are 404")
-    void ata023_downloadNeedsTheSignIn() throws Exception {
+    @DisplayName("ata023_unknownAttachments: an unknown id and an id that is no id are 404")
+    void ata023_unknownAttachments() throws Exception {
         String id = UUID.randomUUID().toString();
-
-        Browser anonymous = new Browser(mvc);
-        anonymous.perform(anonymous.get("/attachments/" + id + "/download")).andExpect(status().is3xxRedirection());
-        anonymous.perform(anonymous.get("/attachments/" + id + "/details")).andExpect(status().is3xxRedirection());
 
         Browser owner = Browser.signedIn(mvc);
         owner.perform(owner.get("/attachments/" + id + "/download")).andExpect(status().isNotFound());

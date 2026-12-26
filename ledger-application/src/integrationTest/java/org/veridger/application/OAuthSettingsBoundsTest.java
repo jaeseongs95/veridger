@@ -107,18 +107,18 @@ class OAuthSettingsBoundsTest {
     @DisplayName("a token policy outside its bounds, or whose refresh token does not outlive the access token, is refused with the form field and stores nothing")
     void tokenLifetimesHaveBounds(LedgerAppContext ctx) {
         OAuthTokenPolicyService policy = ctx.bean(OAuthTokenPolicyService.class);
-        StoredTokenPolicy before = policy.updatePolicy("2h", "14d", OWNER);
+        StoredTokenPolicy before = policy.updatePolicy("2h", "14d", policy.currentStoredPolicy().shown(), OWNER);
 
-        assertThat(refusal(() -> policy.updatePolicy("30s", "30d", OWNER)))
+        assertThat(refusal(() -> policy.updatePolicy("30s", "30d", policy.currentStoredPolicy().shown(), OWNER)))
                 .isEqualTo(new ValidationIssue("accessTokenTtl", ValidationReason.OUT_OF_RANGE, List.of("1m", "1d")));
-        assertThat(refusal(() -> policy.updatePolicy("25h", "30d", OWNER)).path()).isEqualTo("accessTokenTtl");
-        assertThat(refusal(() -> policy.updatePolicy("15m", "4m", OWNER)))
+        assertThat(refusal(() -> policy.updatePolicy("25h", "30d", policy.currentStoredPolicy().shown(), OWNER)).path()).isEqualTo("accessTokenTtl");
+        assertThat(refusal(() -> policy.updatePolicy("15m", "4m", policy.currentStoredPolicy().shown(), OWNER)))
                 .isEqualTo(new ValidationIssue("refreshTokenTtl", ValidationReason.OUT_OF_RANGE, List.of("5m", "365d")));
-        assertThat(refusal(() -> policy.updatePolicy("15m", "366d", OWNER)).reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
-        assertThat(refusal(() -> policy.updatePolicy("6h", "6h", OWNER)))
+        assertThat(refusal(() -> policy.updatePolicy("15m", "366d", policy.currentStoredPolicy().shown(), OWNER)).reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
+        assertThat(refusal(() -> policy.updatePolicy("6h", "6h", policy.currentStoredPolicy().shown(), OWNER)))
                 .isEqualTo(new ValidationIssue("refreshTokenTtl", ValidationReason.MUST_EXCEED, List.of("6h")));
         assertThat(policy.currentStoredPolicy().accessTokenTtl()).isEqualTo(before.accessTokenTtl());
-        assertThat(policy.resetPolicy(OWNER).overridden()).isFalse();
+        assertThat(policy.resetPolicy(policy.currentStoredPolicy().shown(), OWNER).overridden()).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9890")
@@ -129,14 +129,14 @@ class OAuthSettingsBoundsTest {
         YamlCeiling ceiling = new YamlCeiling(true, true, 100, Duration.ofDays(36_500));
 
         try {
-            assertThat(settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, "366d", null), ceiling, OWNER)
+            assertThat(settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, "366d", null), OAuthSettingService.shown(settings.readStored()), ceiling, OWNER, () -> { })
                     .pruneRetentionSec()).isEqualTo(31_622_400);
             ValidationIssue tooLong = refusal(() -> settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null,
-                    "30000d", null), ceiling, OWNER));
+                    "30000d", null), OAuthSettingService.shown(settings.readStored()), ceiling, OWNER, () -> { }));
             assertThat(tooLong.path()).isEqualTo("prune_retention");
             assertThat(tooLong.reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
         } finally {
-            settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, null), ceiling, OWNER);
+            settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, null), OAuthSettingService.shown(settings.readStored()), ceiling, OWNER, () -> { });
         }
     }
 

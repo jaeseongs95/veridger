@@ -33,12 +33,12 @@ import org.veridger.domain.value.Sha256;
 @ExtendWith(LedgerDatabaseExtension.class)
 class TestCaseBulkPlanTest {
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
-    /** The largest number of cases of one sync (the limit of a file of cases). */
-    private static final int CASES = 100_000;
+    /** The cases of a large first sync: a read of the project for each chunk of 500 would read them twenty times. */
+    private static final int CASES = 10_000;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9961")
     @Test
-    @DisplayName("TCM-BULK-01: after the first sync of 100,000 cases, each chunk of the read of the enabled cases of the milestone in the same transaction reads its own rows and not the project's")
+    @DisplayName("TCM-BULK-01: after the first sync of 10,000 cases, each chunk of the read of the enabled cases of the milestone in the same transaction reads its own rows and not the project's")
     void theReadAfterALargeFirstSyncReadsOnlyItsOwnRows() {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             readAfterALargeFirstSync(ctx);
@@ -51,7 +51,7 @@ class TestCaseBulkPlanTest {
         String code = project.code().value();
         String msId = "ms-" + UUID.randomUUID().toString().substring(0, 8);
         TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
 
         ctx.txVoid(() -> {
             ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first");
@@ -86,7 +86,7 @@ class TestCaseBulkPlanTest {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Project project = new Seed(ctx).project();
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             ctx.txVoid(() -> {
                 List<TestCaseRepository.Case> last = List.of();
                 for (int write = 0; write < writes; write++) {
@@ -110,7 +110,7 @@ class TestCaseBulkPlanTest {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Seed seed = new Seed(ctx);
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             for (int other = 0; other < 3; other++) {
                 Project known = seed.project();
                 ctx.txVoid(() -> addLinked(ctx, known, 1, 2 * PlannerStatistics.LARGE_WRITE));
@@ -138,7 +138,7 @@ class TestCaseBulkPlanTest {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Seed seed = new Seed(ctx);
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             for (int other = 0; other < 3; other++) {
                 Project known = seed.project();
                 ctx.txVoid(() -> {
@@ -171,7 +171,7 @@ class TestCaseBulkPlanTest {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Seed seed = new Seed(ctx);
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             Project known = seed.project();
             ctx.txVoid(() -> addLinked(ctx, known, 1, 2 * PlannerStatistics.LARGE_WRITE));
             Project added = seed.project();

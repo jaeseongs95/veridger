@@ -16,9 +16,12 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.admin.Shown;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
@@ -130,7 +133,8 @@ public class OAuthAdminService {
     private final Clock clock;
     private final OAuthSettingRepository settings;
     private final OwnerAuditQueryRepository auditQuery;
-    private final SecureRandom random = new SecureRandom();
+    @Qualifier(LedgerIdConfiguration.RANDOM)
+    private final SecureRandom random;
 
     /**
      * Registers a client through RFC 7591 Dynamic Client Registration, if fewer than {@code registrationLimit}
@@ -273,12 +277,15 @@ public class OAuthAdminService {
 
     /**
      * Updates the display name and redirect URIs of a live manually registered OAuth client and records
-     * {@code OAUTH_CLIENT_EDITED}. Dynamically registered clients, revoked clients, and unknown client IDs are refused.
+     * {@code OAUTH_CLIENT_EDITED}. Dynamically registered clients, revoked clients, and unknown client IDs are refused, and so is
+     * an edit of a client whose name or redirect URIs are no longer those that the page showed ({@code shown}, see
+     * {@link #shown(OAuthClient)}).
      *
      * @throws ValidationException VALIDATION_FAILED when input is invalid or the client is dynamically registered
      * @throws LookupException     NOT_FOUND when no live client has that ID
      */
-    public OAuthClient updateManualClient(@Nullable UpdateManualClientCommand command, OwnerIdentity actor) {
+    public OAuthClient updateManualClient(@Nullable UpdateManualClientCommand command, @Nullable String shown,
+            OwnerIdentity actor) {
         if (command == null || command.clientId() == null || command.clientId().isBlank()) {
             throw ValidationException.invalid("client_id", ValidationReason.REQUIRED);
         }
@@ -293,8 +300,12 @@ public class OAuthAdminService {
         }
         JsonDocument redirectsJson = json.write(redirects);
         OAuthClient updated = audit.recordFirst(actor, OwnerAction.OAUTH_CLIENT_EDITED, existing.clientId(), () -> {
-            if (!clients.lockLive(existing.clientId())
-                    || !clients.updateMetadata(existing.clientId(), trimmedName, redirectsJson)) {
+            if (!clients.lockLive(existing.clientId())) {
+                throw noLive("oauth_client", trimmedId);
+            }
+            OAuthClient locked = findClient(existing.clientId()).orElseThrow(() -> noLive("oauth_client", trimmedId));
+            Shown.require(shown, shown(locked), "oauth_client", trimmedId);
+            if (!clients.updateMetadata(existing.clientId(), trimmedName, redirectsJson)) {
                 throw noLive("oauth_client", trimmedId);
             }
             return new OAuthClient(
@@ -311,6 +322,11 @@ public class OAuthAdminService {
         }, saved -> "client_name=" + saved.clientName() + " redirects=" + saved.redirectUris().size());
         OAuthOperationsLog.clientUpdated(updated.clientId(), updated.redirectUris().size(), actor.value());
         return updated;
+    }
+
+    /** The {@link Shown} of the values of a client that {@link #updateManualClient} changes. */
+    public static String shown(OAuthClient client) {
+        return Shown.of(client.clientName(), client.redirectUris());
     }
 
     /**
@@ -406,9 +422,18 @@ public class OAuthAdminService {
 
     /**
      * Revokes every currently live (unrevoked, unexpired) OAuth token family in canonical lock order with a mandatory
-     * reason, recording {@link OwnerAction#OAUTH_GRANT_REV_ALL} in {@code owner_audit}.
+     * reason, recording {@link OwnerAction#OAUTH_GRANT_REV_ALL} in {@code owner_audit}. For the owner at the shell of the server.
      */
     public int revokeAllFamilies(@Nullable String reason, OwnerIdentity actor) {
+        return revokeAllFamilies(reason, actor, () -> { });
+    }
+
+    /**
+     * {@link #revokeAllFamilies(String, OwnerIdentity)} for an owner who is not at the shell of the server. {@code reauthentication}
+     * runs as the last check before the change: it spends the owner's proof, or throws when there is none, and a request that is
+     * refused for its reason keeps the proof.
+     */
+    public int revokeAllFamilies(@Nullable String reason, OwnerIdentity actor, Runnable reauthentication) {
         if (reason == null || reason.isBlank()) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
@@ -417,6 +442,7 @@ public class OAuthAdminService {
             throw ValidationException.invalid("reason", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(REASON_MAX));
         }
+        reauthentication.run();
         int revoked = audit.recordFirst(actor, OwnerAction.OAUTH_GRANT_REV_ALL, "all-oauth-grants",
                 () -> tokens.revokeAllLiveFamilies(clock.instant(), actor.value(), OAuthRevocationReason.OWNER_REVOKED),
                 count -> "revoked=" + count + " reason=" + trimmedReason);

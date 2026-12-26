@@ -14,9 +14,11 @@ import java.time.Duration;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.ServiceAccountProperties;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.PrivateFiles;
+import org.veridger.files.WindowsServiceAccount;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
@@ -30,11 +32,15 @@ import org.springframework.util.unit.DataSize;
  * {@code active-key-id} that name them. It also turns on {@code ledger.attachments.transfer.mcp-chunks} with the lowest priority of all
  * (the tests move bytes through {@code artifact_chunk}; a test class can still say otherwise). Without the directory setting the attachments (and their five tools) do not exist; with it
  * the server runs the start check of the attachments like a deployed one, which is why the key is made before the context starts.
+ * It names a folder for the signing keys of OAuth too ({@link #OAUTH_KEY_DIRECTORY}), which a context with OAuth on points its setting at.
  * The temporary folder is removed when the context closes. Used as {@code initializers} of the test annotations of the server, next to
  * the {@link org.veridger.testplatform.database.ClonedDatabaseInitializer}, so the contexts that share a configuration share the folders.
  */
 @Slf4j
 public final class AttachmentTestInitializer implements ApplicationContextInitializer<ConfigurableApplicationContext> {
+
+    /** The property with a folder of the context for the OAuth signing keys, which the server makes when it first needs one. */
+    static final String OAUTH_KEY_DIRECTORY = "ledger.test.oauth-key-directory";
 
     @Override
     public void initialize(ConfigurableApplicationContext context) {
@@ -45,11 +51,13 @@ public final class AttachmentTestInitializer implements ApplicationContextInitia
         AttachmentProperties folders = new AttachmentProperties(directory, keyDirectory, "to-be-created",
                 DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4, DataSize.ofMegabytes(64), Duration.ofMinutes(10),
                 Duration.ofHours(24), Duration.ofMinutes(1));
-        String keyId = new AttachmentKeys(folders, new PrivateFiles(), new SecureRandom()).create();
+        PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
+        String keyId = new AttachmentKeys(folders, files, new SecureRandom()).create();
         context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("ledger-test-attachments",
                 Map.of(McpTestSettings.ATTACHMENTS_DIRECTORY, directory.toString(),
                         McpTestSettings.ATTACHMENTS_KEY_DIRECTORY, keyDirectory.toString(),
-                        McpTestSettings.ATTACHMENTS_ACTIVE_KEY_ID, keyId)));
+                        McpTestSettings.ATTACHMENTS_ACTIVE_KEY_ID, keyId,
+                        OAUTH_KEY_DIRECTORY, root.resolve("oauth-keys").toString())));
         context.getEnvironment().getPropertySources().addLast(new MapPropertySource("ledger-test-attachments-transfer",
                 Map.of(McpTestSettings.ATTACHMENTS_MCP_CHUNKS, "true")));
         context.addApplicationListener(event -> {

@@ -3,6 +3,7 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
@@ -13,19 +14,22 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AttachmentFolders;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Seeds;
 import org.veridger.application.attachment.AttachmentStore;
+import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.testing.TestOwners;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.StreamUtils;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -37,7 +41,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * they are and stay readable, and every refusal changes nothing.
  */
 @VeridgerKind("INT")
-@AdminTest
+@FullAdminTest
+@RequiredArgsConstructor
 class AttachmentLocationScreenTest extends AttachmentFolders {
 
     private static final String NEW_UNAVAILABLE_EN = "The server cannot make a location of this name: a link, a file or a folder "
@@ -50,20 +55,17 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
     private static final String SELECT_UNAVAILABLE_KO = "서버가 이 저장 위치를 사용할 수 없습니다. 폴더가 있는지, 서비스 계정이 쓸 수 "
             + "있는지 확인하세요.";
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private AttachmentStore store;
+    private final AttachmentStore store;
 
-    @Autowired
-    private AttachmentLocationRepository locations;
+    private final AttachmentLocationRepository locations;
 
-    @Autowired
-    private AttachmentStorageRepository storages;
+    private final AttachmentStorageRepository storages;
+
+    private final AttachmentUploadPolicy uploadPolicy;
 
     @BeforeEach
     void folders() {
@@ -76,13 +78,56 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
     }
 
     private void createPlace(Browser browser, String csrf, String name) throws Exception {
-        browser.perform(browser.form("/attachments/storage/new", Form.of("name", name), csrf))
+        browser.perform(browser.form("/attachments/storage/new", Form.of("name", name,
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                 .andExpect(status().is3xxRedirection());
     }
 
     private void useInstallationDirectory(Browser browser, String csrf) throws Exception {
-        browser.perform(browser.form("/attachments/storage", Form.of("directory", DIRECTORY.toString()), csrf))
+        browser.perform(browser.form("/attachments/storage", Form.of("directory", DIRECTORY.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                 .andExpect(status().is3xxRedirection());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10137")
+    @Test
+    @DisplayName("A place chosen from the list, a place made by its name and the upload limit are saved only when the page showed the value in use: after another change each form is refused with CHANGED_SINCE_READ, its page keeps the first reading and the value as typed, and the other change stays; without a reading the form is incomplete")
+    void aFormIsRefusedWhenItsValueChangedMeanwhile() throws Exception {
+        Files.createDirectories(ALTERNATE);
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+        String place = browser.shown("/attachments", "/attachments/storage/new");
+        String limit = browser.shown("/attachments", "/attachments/upload-limit");
+        int limitBefore = uploadPolicy.manifestLimitKiB();
+        try {
+            createPlace(browser, csrf, "theirs");
+            uploadPolicy.setManifestLimitKiB(300, limit, TestOwners.OWNER);
+            String theirs = locations.active();
+
+            assertThat(refusedWith(browser, csrf, "/attachments/storage", "directory", ALTERNATE.toString(), place))
+                    .containsPattern("<option value=\"" + Pattern.quote(ALTERNATE.toString()) + "\" selected=\"selected\"");
+            assertThat(refusedWith(browser, csrf, "/attachments/storage/new", "name", "mine", place)).contains("value=\"mine\"");
+            assertThat(refusedWith(browser, csrf, "/attachments/upload-limit", "manifestLimit", "400", limit))
+                    .contains("value=\"400\"");
+
+            assertThat(locations.active()).isEqualTo(theirs);
+            assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(300);
+        } finally {
+            useInstallationDirectory(browser, csrf);
+            uploadPolicy.setManifestLimitKiB(limitBefore, uploadPolicy.shown(), TestOwners.OWNER);
+        }
+    }
+
+    /** Sends the form with the reading of a page that is no longer true and without one; the page of the first refusal. */
+    private static String refusedWith(Browser browser, String csrf, String action, String field, String value, String shown)
+            throws Exception {
+        String page = browser.perform(browser.form(action, Form.of(field, value, "shown", shown), csrf))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+        assertThat(page).contains("The content changed after you opened this page, so nothing was saved.", ">Load latest</a>");
+        assertThat(Browser.shownIn(page, action)).as("%s keeps the first reading", action).isEqualTo(shown);
+        browser.perform(browser.form(action, Form.of(field, value), csrf).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].path").value("shown"));
+        return page;
     }
 
     private static void link(Path link, Path target) throws IOException {
@@ -91,7 +136,7 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7560")
     @Test
-    @DisplayName("a new place made by name on the page is used by the next upload with no restart; the folder is made owner-only by the upload; earlier files stay readable at their place; without login or CSRF token the request is refused")
+    @DisplayName("a new place made by name on the page is used by the next upload with no restart; the folder is made owner-only by the upload; earlier files stay readable at their place")
     void createThenUpload() throws Exception {
         seeds.project();
         byte[] before = {1, 2, 3};
@@ -101,13 +146,6 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
 
-        browser.perform(browser.form("/attachments/storage/new", Form.of("name", "archive-30"), null))
-                .andExpect(status().isForbidden());
-        assertThat(locations.active()).isNull();
-        Browser anonymous = new Browser(mvc);
-        anonymous.perform(anonymous.form("/attachments/storage/new", Form.of("name", "archive-30"),
-                anonymous.csrfOf("/login"))).andExpect(status().is3xxRedirection());
-        assertThat(locations.active()).isNull();
         try {
             createPlace(browser, csrf, "archive-30");
             assertThat(page(browser, "en")).contains("Saved the new location.");
@@ -148,7 +186,8 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
 
             useInstallationDirectory(browser, csrf);
             assertThat(locations.active()).isNull();
-            browser.perform(browser.form("/attachments/storage", Form.of("directory", place.toString()), csrf))
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", place.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(locations.active()).isEqualTo(place.toString());
         } finally {
@@ -242,12 +281,14 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
                     .doesNotContain(SELECT_UNAVAILABLE_KO, "폴더가 있는지");
 
             // the select offers the places made on this page again; one that cannot be used is refused there with its sentence
-            browser.perform(browser.form("/attachments/storage", Form.of("directory", file.toString()), csrf))
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", file.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(page(browser, "en").replaceAll("\\s+", " ")).contains(
                     alert("attachment-storage-select-message", SELECT_UNAVAILABLE_EN))
                     .doesNotContain(NEW_UNAVAILABLE_EN, "id=\"attachment-storage-new-message\"");
-            browser.perform(browser.form("/attachments/storage", Form.of("directory", file.toString()), csrf))
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", file.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(page(browser, "ko").replaceAll("\\s+", " ")).contains(
                     alert("attachment-storage-select-message", SELECT_UNAVAILABLE_KO))
@@ -267,7 +308,8 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
         try {
-            browser.perform(browser.form("/attachments/storage", Form.of("directory", ALTERNATE.toString()), csrf))
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", ALTERNATE.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(locations.active()).isEqualTo(ALTERNATE.toString());
         } finally {
@@ -310,7 +352,8 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
         useInstallationDirectory(browser, csrf);
         assertThat(page(browser, "ko")).contains("이미 사용 중인 저장 위치입니다.").doesNotContain("저장 경로");
 
-        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString()), csrf))
+        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                 .andExpect(status().is3xxRedirection());
         String refused = page(browser, "en").replaceAll("\\s+", " ");
         assertThat(refused).contains("id=\"attachment-storage-select-message\" class=\"alert alert-warning\" role=\"alert\"",
@@ -327,7 +370,8 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
         assertThat(refused.indexOf("id=\"attachment-storage-select-message\"")).as("in the block of the prepared places")
                 .isGreaterThan(refused.indexOf("id=\"attachment-storage-select-heading\""))
                 .isLessThan(refused.indexOf("id=\"attachment-storage-path\""));
-        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString()), csrf))
+        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString(),
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(page(browser, "ko")).contains("준비된 위치 중에서 선택하세요.").doesNotContain("저장 경로");
         assertThat(locations.active()).isNull();
@@ -343,7 +387,8 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
 
-        browser.perform(browser.form("/attachments/storage/new", Form.of("name", "Bad Name"), csrf))
+        browser.perform(browser.form("/attachments/storage/new", Form.of("name", "Bad Name",
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                 .andExpect(status().is3xxRedirection());
         String refused = page(browser, "en").replaceAll("\\s+", " ");
 

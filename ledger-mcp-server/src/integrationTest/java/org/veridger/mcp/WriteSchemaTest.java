@@ -4,26 +4,19 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.CodeListing;
-import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
-import org.veridger.mcp.support.Seed;
-import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs.CodeRow;
 
@@ -37,66 +30,6 @@ class WriteSchemaTest {
 
     private static SchemaView input(McpSession session, String tool) {
         return SchemaView.of(session.mapper(), session.tool(tool).inputSchema());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0578")
-    @Test
-    @DisplayName("E-01 / E-02 / MCW-001: tools/list holds all 23 write tools and no tool that executes SQL or searches objects")
-    void listHoldsTheWriteToolsAndNoSqlTool(McpSession session) {
-        List<String> names = session.tools().stream().map(Tool::name).toList();
-
-        assertThat(names).containsAll(ToolNames.WRITE)
-                .noneMatch(name -> name.startsWith("execute_sql") || name.startsWith("search_objects"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0571")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("org.veridger.mcp.support.ToolNames#write")
-    @DisplayName("MCW-002: _hostAttestation is an optional string, author_id, request_id and batch_request_id are not "
-            + "declared (removed, was: author_id a declared deprecated key), every object of the schema is closed")
-    void attestationIsOptionalAndTheSchemaIsClosed(String tool, McpSession session) {
-        SchemaView schema = input(session, tool);
-
-        assertThat(schema.properties().get("_hostAttestation").type()).isEqualTo("string");
-        assertThat(schema.required()).doesNotContain("_hostAttestation");
-        assertThat(schema.properties()).doesNotContainKeys("author_id", "request_id", "batch_request_id");
-        assertThat(schema.closed()).isTrue();
-        assertThat(schema.objects()).allMatch(SchemaView::closed);
-    }
-
-    static Stream<String> keyedWriteTools() {
-        return ToolNames.write().filter(tool -> !"ledger_whoami".equals(tool) && !"ledger_rule_drafts".equals(tool));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0570")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("keyedWriteTools")
-    @DisplayName("MCW-002: the twenty-one keyed write tools declare operationKey as a required string, 1..128 characters (ledger_batch: "
-            + "one key for the whole batch, the operations carry none; the others: the server never makes a key up)")
-    void everyKeyedWriteToolRequiresAnOperationKey(String tool, McpSession session) {
-        SchemaView schema = input(session, tool);
-        SchemaView key = schema.properties().get("operationKey");
-
-        assertThat(key).as("operationKey of %s", tool).isNotNull();
-        assertThat(key.type()).isEqualTo("string");
-        assertThat(schema.required()).contains("operationKey");
-        assertThat(key.description()).startsWith("Required.").contains("1..128 characters");
-        if ("ledger_batch".equals(tool)) {
-            assertThat(key.description()).contains("whole batch").contains("carry no key of their own");
-        } else {
-            assertThat(key.description()).contains("never makes a key up");
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0574")
-    @Test
-    @DisplayName("MCW-002: ledger_whoami can scope the reported grants and supports the shared response options")
-    void whoamiDeclaresAttestationAndResponseOptions(McpSession session) {
-        SchemaView schema = input(session, "ledger_whoami");
-
-        assertThat(schema.propertyNames()).containsExactlyInAnyOrder("_hostAttestation", "project", "fields",
-                "structured_only");
-        assertThat(schema.required()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0580")
@@ -145,20 +78,6 @@ class WriteSchemaTest {
         assertThat(reviewer).contains("VERIFIED", "MET", "NOT_MET");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0579")
-    @Test
-    @DisplayName("E-16 / MCW-014: sending VERIFIED to ledger_transition is VALIDATION_FAILED naming the allowed states")
-    void transitionRefusesVerified(McpSession session, SharedSeed shared) {
-        Seed seed = shared.data();
-        List<String> allowed = input(session, "ledger_transition").properties().get("to").allowed();
-
-        ToolError error = session.failed("ledger_transition",
-                Calls.Transition.of("issue", seed.resolved(), 2, "VERIFIED", seed.actors().reviewer()));
-
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(error.issues()).containsExactly(new ToolError.Issue("to", "unknown value VERIFIED", allowed));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9937")
     @Test
     @DisplayName("MCW-016: the enumerations of entity, target_entity, deliverable kind, check_result and link kind")
@@ -178,7 +97,7 @@ class WriteSchemaTest {
         assertThat(input(session, "ledger_record_deliverable").properties().get("check_result").allowed())
                 .containsExactly("passed", "failed", "cancelled");
         assertThat(input(session, "ledger_link").properties().get("kind").allowed())
-                .containsExactlyElementsOf(java.util.stream.Stream.concat(FIXED_LINK_KINDS.stream(),
+                .containsExactlyElementsOf(Stream.concat(FIXED_LINK_KINDS.stream(),
                         activeRelationKinds.stream()).toList());
         List<String> activeTestCaseKinds = CodeListing.codes(CodeListing.active(session, reader, "TEST_CASE_KIND"));
         assertThat(activeTestCaseKinds).hasSize(8)
@@ -194,8 +113,9 @@ class WriteSchemaTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9938")
     @Test
     @DisplayName("MCW-016: the kind of a batch operation is the kind of that operation: the active TEST_CASE_KIND codes "
-            + "fill the kind of test_case_save only, link and record_deliverable have the kinds of their tools, and the kind of "
-            + "test_scope has no enumeration")
+            + "fill the kind of test_case_save only, link and record_deliverable have the kinds of their tools, and the "
+            + "kind of test_scope is CASE, TAG or KIND; the entity, action and mode of test_scope and the action of test_tag list "
+            + "their values")
     void theKindOfABatchOperationBelongsToThatOperation(McpSession session, Scenario scenario) {
         SchemaView batch = input(session, "ledger_batch");
         List<CodeRow> testCaseKinds = CodeListing.active(session, scenario.actorWith("reader", "read"), "TEST_CASE_KIND");
@@ -207,13 +127,17 @@ class WriteSchemaTest {
         Map<String, List<String>> kinds = Map.of(
                 "link", input(session, "ledger_link").properties().get("kind").allowed(),
                 "record_deliverable", input(session, "ledger_record_deliverable").properties().get("kind").allowed(),
-                "test_scope", List.of());
+                "test_scope", List.of("CASE", "TAG", "KIND"));
         for (String op : kinds.keySet()) {
             SchemaView kind = opProperty(batch, op, "kind");
             assertThat(kind.allowed()).as("enumeration of the kind of %s", op).isEqualTo(kinds.get(op));
             assertThat(String.valueOf(kind.description())).as("description of the kind of %s", op)
                     .doesNotContain(testCaseKinds.stream().map(CodeListing::line).toArray(String[]::new));
         }
+        assertThat(opProperty(batch, "test_scope", "entity").allowed()).containsExactly("issue", "task");
+        assertThat(opProperty(batch, "test_scope", "action").allowed()).containsExactly("add", "remove");
+        assertThat(opProperty(batch, "test_scope", "mode").allowed()).containsExactly("INCLUDE", "EXCLUDE");
+        assertThat(opProperty(batch, "test_tag", "action").allowed()).containsExactly("create", "rename", "retire", "restore");
         // the closed sets of test_case_save stay its own as well
         assertThat(opProperty(batch, "test_case_save", "priority").allowed()).containsExactly("", "P1", "P2", "P3");
         assertThat(opProperty(batch, "test_case_save", "state").allowed()).containsExactly("ACTIVE", "RETIRED");

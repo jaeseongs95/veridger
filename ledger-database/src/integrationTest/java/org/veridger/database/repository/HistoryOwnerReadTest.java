@@ -20,10 +20,9 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.HistoryQueryRepository.Filter;
 import org.veridger.database.repository.HistoryQueryRepository.PageMeta;
 import org.veridger.database.repository.HistoryQueryRepository.Position;
-import org.veridger.database.schema.HistoryOwnerKeyFill;
-import org.veridger.database.schema.HistoryProjectIdFill;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Project;
@@ -44,7 +43,7 @@ import org.veridger.domain.value.TaskId;
  * and of the link of {@code A|X} to {@code T}: such a row belongs to no project, in every read that is limited to projects (the
  * list by project or by the projects of a reader, the milestone filter, the projects and milestones of a page, the attachment
  * check), and is never given to the entity whose id is the longest prefix of the key. The rows written before the columns got
- * their owner and project from the migrations ({@link HistoryOwnerKeyFill}, {@link HistoryProjectIdFill}) wherever exactly one
+ * their owner and project from the migrations (V28 and V30) wherever exactly one
  * entity could own them.
  */
 @VeridgerKind("INT")
@@ -179,10 +178,12 @@ class HistoryOwnerReadTest {
 
             HistoryEntry ambiguous = insert(own, HistoryEntity.SPEC_TASK, decoySpec + "|" + code + "-T", null, null, null);
             HistoryEntry unique = insert(own, HistoryEntity.SPEC_TASK, spec + "|" + code + "-U", null, null, null);
-            JdbcClient jdbc = own.bean(JdbcClient.class);
+            JdbcClient jdbc = own.jdbc();
             own.txVoid(() -> {
-                HistoryOwnerKeyFill.statements().forEach(statement -> jdbc.sql(statement).update());
-                HistoryProjectIdFill.statements().forEach(statement -> jdbc.sql(statement).update());
+                SchemaFiles.statements("__history_owner_key.sql", "owner_key IS NULL")
+                        .forEach(statement -> jdbc.sql(statement).update());
+                SchemaFiles.statements("__query_tuning_indexes_and_history_project.sql", "project_id IS NULL")
+                        .forEach(statement -> jdbc.sql(statement).update());
             });
 
             HistoryRepository rows = own.bean(HistoryRepository.class);

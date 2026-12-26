@@ -15,8 +15,13 @@ import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestScopeAction;
+import org.veridger.domain.rule.TestSelectorMode;
+import org.veridger.domain.rule.TestTagAction;
 import org.veridger.domain.rule.VerificationVerdict;
 
 /**
@@ -94,13 +99,14 @@ public sealed interface BatchOp {
             @JsonProperty("check_result") @Choice(from = CheckResult.class) String checkResult,
             @JsonProperty("checked_at") String checkedAt, @JsonProperty("mark_done") Boolean markDone,
             @JsonProperty("attachment_id") String attachmentId,
-            @JsonProperty("tests_waived_reason") String testsWaivedReason) implements BatchOp {
+            @JsonProperty("tests_waived_reason") String testsWaivedReason,
+            @JsonProperty("expected_version") Long expectedVersion) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.RecordDeliverable(targetEntity, targetId, kind, deliverableRef,
                     reasonOr(defaultReason), location, summary, checkRef, checkResult, checkedAt, markDone, attachmentId,
-                    testsWaivedReason);
+                    testsWaivedReason, expectedVersion);
         }
     }
 
@@ -124,11 +130,12 @@ public sealed interface BatchOp {
 
     /** A selector added to or taken from the test scope of an issue or a task. */
     record TestScope(@JsonProperty("project_id") String projectId,
-            @JsonProperty("entity") String entity,
-            @JsonProperty("id") String id, @JsonProperty("action") String action,
+            @JsonProperty("entity") @Choice(from = HistoryEntity.class, only = {"ISSUE", "TASK"}, readByTheTool = true) String entity,
+            @JsonProperty("id") String id,
+            @JsonProperty("action") @Choice(from = TestScopeAction.class, readByTheTool = true) String action,
             @JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
-            @JsonProperty("mode") String mode,
-            @JsonProperty("kind") String kind,
+            @JsonProperty("mode") @Choice(from = TestSelectorMode.class, readByTheTool = true) String mode,
+            @JsonProperty("kind") @Choice(from = TestPatternKind.class, readByTheTool = true) String kind,
             @JsonProperty("pattern") String pattern, @JsonProperty("selector_no") Integer selectorNo,
             @JsonProperty("reason") String reason) implements BatchOp {
 
@@ -140,7 +147,8 @@ public sealed interface BatchOp {
     }
 
     /** A tag of the test cases of a project made, renamed, retired or brought back. */
-    record TestTag(@JsonProperty("project_id") String projectId, @JsonProperty("action") String action,
+    record TestTag(@JsonProperty("project_id") String projectId,
+            @JsonProperty("action") @Choice(from = TestTagAction.class, readByTheTool = true) String action,
             @JsonProperty("code") String code, @JsonProperty("name") @Nullable String name,
             @JsonProperty("expected_version") @Nullable Long expectedVersion,
             @JsonProperty("reason") @Nullable String reason) implements BatchOp {
@@ -188,9 +196,8 @@ public sealed interface BatchOp {
         }
     }
 
-    record Link(@JsonProperty("kind") @CommonCode(group = CodeGroup.RELATION_KIND,
-                    fixed = {"issue_task", "issue_spec", "spec_task", "criterion_task", "criterion_issue",
-                        "criterion_spec", "issue_rule", "test_case_milestone", "test_case_spec"}) String kind,
+    record Link(@JsonProperty("kind")
+            @CommonCode(group = CodeGroup.RELATION_KIND, from = LinkKind.class, except = "RELATION") String kind,
             @JsonProperty("a") String a, @JsonProperty("b") String b,
             @JsonProperty("reason") @Nullable String reason, @JsonProperty("remove") @Nullable Boolean remove)
             implements BatchOp {
@@ -218,12 +225,13 @@ public sealed interface BatchOp {
             @JsonProperty("unlink_items") MilestoneItems unlinkItems,
             @JsonProperty("move_before_id") String moveBeforeId,
             @JsonProperty("move_after_id") String moveAfterId,
-            @JsonProperty("move_to") String moveTo) implements BatchOp {
+            @JsonProperty("move_to") String moveTo,
+            @JsonProperty("expected_version") Long expectedVersion) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.Milestone(projectId, name, reasonOr(defaultReason), create, milestoneId,
-                    description, linkItems, unlinkItems, moveBeforeId, moveAfterId, moveTo);
+                    description, linkItems, unlinkItems, moveBeforeId, moveAfterId, moveTo, expectedVersion);
         }
     }
 }

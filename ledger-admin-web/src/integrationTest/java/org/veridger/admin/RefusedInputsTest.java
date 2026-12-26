@@ -8,11 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.util.MultiValueMap;
@@ -29,26 +28,23 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The forms that come back after a refusal: the input to change is marked and names the sentence that tells what is wrong with it.
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class RefusedInputsTest {
 
     private static final String REQUIRED = "Enter a value.";
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private JdbcClient jdbc;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final GrantService grants;
+    private final ProjectAttributeService attributes;
+    private final TestSql jdbc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9767")
     @Test
@@ -87,7 +83,7 @@ class RefusedInputsTest {
                         "must be an id of 1 to 120 characters without whitespace or control characters"));
         assertThat(refused(owner, page, page + "/specs", Form.of("specId", unknown, "operationKey",
                 UUID.randomUUID().toString()), status().isNotFound()))
-                .containsPattern("role=\"alert\">\\s*<div class=\"alert-title\">Could not save the form</div>\\s*<p>[^<]*" + unknown)
+                .containsPattern("role=\"alert\"[^>]*>\\s*<div class=\"alert-title\">Could not save the form</div>\\s*<p>[^<]*" + unknown)
                 .containsPattern("id=\"link-spec\"[^>]*value=\"" + unknown + "\"");
         assertThat(refused(owner, page, page + "/milestones", Form.of("milestoneId", "ms-unknown", "operationKey",
                 UUID.randomUUID().toString()), status().is4xxClientError()))
@@ -104,7 +100,7 @@ class RefusedInputsTest {
         seeds.milestone(project, "Second");
 
         assertThat(refused(owner, "/milestones?project=" + project.project(), "/milestones/edit", Form.of("project",
-                project.project(), "milestoneId", seeds.milestoneId(project, "Second"), "name", "First"),
+                project.project(), "milestoneId", seeds.milestoneId(project, "Second"), "version", "0", "name", "First"),
                 status().isConflict())).contains("<div class=\"alert-title\">Could not save the form</div>");
     }
 
@@ -119,7 +115,7 @@ class RefusedInputsTest {
                 "nameKo", "거절", "sortOrder", "1", "state", "NOPE"), status().isBadRequest())))
                 .extracting(RefusedInput::id).containsExactly("state");
         String lifetimes = refused(owner, "/oauth", "/oauth/token-policy", Form.of("accessTokenTtl", "6h",
-                "refreshTokenTtl", "6h"), status().isBadRequest());
+                "refreshTokenTtl", "6h", "shown", owner.shown("/oauth", "/oauth/token-policy")), status().isBadRequest());
         assertThat(RefusedInput.of(lifetimes)).isNotEmpty();
         assertThat(lifetimes).doesNotContainPattern("class=\"field-error\"[^>]*role=\"alert\"")
                 .containsOnlyOnce("<div class=\"alert-title\">Could not save the form</div>");
@@ -145,7 +141,7 @@ class RefusedInputsTest {
         assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/sync", Form.of("author", author, "project",
                 project.project(), "scopes", "issue_create", "expiresAt", "soon"), status().isBadRequest())))
                 .extracting(RefusedInput::id).containsExactly("edit-scopes-expires");
-        assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/author", Form.of("author", author, "alias", "Named",
+        assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/author", Form.of("author", author, "alias", "Named", "shownAlias", Form.UNNAMED,
                 "project", project.project(), "scopes", "task_create", "expiresAt", "soon"), status().isBadRequest())))
                 .extracting(RefusedInput::id).containsExactly("enrolled-expires");
         assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/presets", Form.of("name", " ", "scopes", "read"),

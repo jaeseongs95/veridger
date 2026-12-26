@@ -76,7 +76,8 @@ class ConfigBindingTest {
     @Test
     @DisplayName("ADM-052: an agent token that differs from the admin token and has 16 characters binds")
     void adm052_aUsableAgentTokenBinds() {
-        runner().withPropertyValues(AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY)
+        runner().withPropertyValues(AdminTestSettings.TOKEN_PROPERTY,
+                "ledger.admin.agent-token=" + AdminTestSettings.AGENT_TOKEN.substring(0, 16))
                 .run(context -> assertThat(context).hasNotFailed());
     }
 

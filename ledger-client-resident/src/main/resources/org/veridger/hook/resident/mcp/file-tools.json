@@ -1,0 +1,77 @@
+[
+  {
+    "name": "artifact_upload",
+    "description": "Use this tool to upload files of this computer as one attachment that a later ledger write refers to as evidence or as a deliverable. One call does all of it: the client hook of this computer reads the files, sends them and seals the attachment, so you need neither artifact_begin and artifact_finish nor ledger-cli, and no file content goes through the conversation. Give the attachmentId of the answer to the ledger write as attachment_id, in the same session, because another session cannot link your upload. When the call fails or you get no answer, make the same call again with the same operationKey and files: the upload goes on where the server stands. The same key with other files, or with a file that has changed since, is refused with ARTIFACT_OPERATION_CONFLICT. Files in the folders where the client hook keeps its keys and tokens are refused. The call needs any live grant other than read.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "operationKey": {
+          "type": "string",
+          "description": "Required. A key that you choose for the upload of this bundle, 1..128 characters. Keep it to repeat the call, also after the attachment is sealed: the same key with the same files answers the same attachment. Take a new key for the next bundle."
+        },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "Required. The files of the bundle in order, each as an absolute path on this computer. A link is refused."
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "evidence"
+          ],
+          "description": "What the bundle is for. The only value is evidence, which is also the default, so you can omit it."
+        },
+        "_hostAttestation": {
+          "type": "string",
+          "description": "The signed proof of who is calling. Set by the hook of the client; never manually."
+        }
+      },
+      "required": [
+        "operationKey",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "artifact_download",
+    "description": "Use this tool to bring all files of a sealed attachment into a folder of this computer, for example to inspect a deliverable before a review. One call does all of it: you need neither artifact_status and artifact_read nor ledger-cli, and no file content goes through the conversation. Give the attachmentId that a ledger record names as attachment_id. Afterwards read the parts that you need from the paths of the answer. The size and the SHA-256 of every file are checked before it appears in the folder. A file that is already there is never replaced: when it is the same file it counts as downloaded, so you can make a call again that broke off, and when it is another file the call is refused before anything is written. An attachment that a record refers to needs the scope read on a project that it is linked to; one that no record refers to is readable only by the session that uploaded it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "attachmentId": {
+          "type": "string",
+          "description": "Required. The attachmentId of the bundle. It is in the answers of artifact_upload and artifact_finish, and in the records of the ledger as attachment_id."
+        },
+        "folder": {
+          "type": "string",
+          "description": "Required. The absolute path of a folder on this computer that exists. The files get the names that they have in the bundle."
+        },
+        "_hostAttestation": {
+          "type": "string",
+          "description": "The signed proof of who is calling. Set by the hook of the client; never manually."
+        }
+      },
+      "required": [
+        "attachmentId",
+        "folder"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  }
+]

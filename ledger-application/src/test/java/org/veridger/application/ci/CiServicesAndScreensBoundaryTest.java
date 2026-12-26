@@ -6,13 +6,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -27,6 +31,7 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.invocation.InvocationOnMock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.FailurePage;
@@ -162,24 +167,35 @@ class CiServicesAndScreensBoundaryTest {
         screens.revokeToken("DEMO", "ct_1", "https://mcp.example", ACTOR, captureFailure);
         verify(tokenService).revoke("ct_1", ACTOR);
 
+        when(trustService.create(any(), eq(ACTOR), any())).thenAnswer(change -> spending(change, 2, pol));
+        when(trustService.update(eq("tp_1"), any(), eq(2L), eq(ACTOR), any())).thenAnswer(change -> spending(change, 4, pol));
+        when(trustService.setState(eq("tp_1"), eq(OidcTrustState.PAUSED), eq(2L), eq(ACTOR), any()))
+                .thenAnswer(change -> spending(change, 4, pol));
+
         // saveTrustPolicy: unverified step-up refused, null form triggers default recovery, create & update & wrong project & bad version
         assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", null, "https://mcp.example", ACTOR, UNVERIFIED, captureFailure))
                 .isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code()).isEqualTo(AdminCode.REAUTH_REQUIRED);
         assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("policyForm");
 
-        when(trustService.create(any(), eq(ACTOR))).thenReturn(pol);
         TrustPolicyInput createForm = new TrustPolicyInput("", "", "Main", "https://idp.example", "veridger:demo",
                 "repo:acme/*", "# comment\n\nprotected:ref=refs/heads/main\nenv~=prod=*", true, false, "ref", "sha", "");
         assertThat(screens.saveTrustPolicy("DEMO", createForm, "https://mcp.example", ACTOR, VERIFIED, captureFailure))
                 .isEqualTo(pol);
 
         when(trustService.findById("tp_1")).thenReturn(Optional.of(pol));
-        when(trustService.update(eq("tp_1"), any(), eq(2L), eq(ACTOR))).thenReturn(pol);
         TrustPolicyInput updateBlankVersion = new TrustPolicyInput("tp_1", " ", "Main", "https://idp.example",
                 "veridger:demo", "repo:acme/*", "k=v~=x", false, false, null, null, "active");
-        screens.saveTrustPolicy("DEMO", updateBlankVersion, "https://mcp.example", ACTOR, VERIFIED, captureFailure);
-        verify(trustService).update(eq("tp_1"), any(), eq(2L), eq(ACTOR));
+        assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", updateBlankVersion, "https://mcp.example", ACTOR, VERIFIED,
+                captureFailure)).satisfies(refusal("version", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "PAUSED", " ", "https://mcp.example", ACTOR, VERIFIED,
+                captureFailure)).satisfies(refusal("version", ValidationReason.REQUIRED));
+        verify(trustService, never()).update(any(), any(), anyLong(), any(), any());
+        verify(trustService, never()).setState(any(), any(), anyLong(), any(), any());
+        TrustPolicyInput update = new TrustPolicyInput("tp_1", "2", "Main", "https://idp.example",
+                "veridger:demo", "repo:acme/*", "k=v~=x", false, false, null, null, "active");
+        screens.saveTrustPolicy("DEMO", update, "https://mcp.example", ACTOR, VERIFIED, captureFailure);
+        verify(trustService).update(eq("tp_1"), any(), eq(2L), eq(ACTOR), any());
 
         TrustPolicyInput updateBadVersion = new TrustPolicyInput("tp_1", "bad", "Main", "https://idp.example",
                 "veridger:demo", "repo:acme/*", "", false, false, null, null, "ACTIVE");
@@ -217,19 +233,16 @@ class CiServicesAndScreensBoundaryTest {
                 .satisfies(refusal("version", ValidationReason.NOT_AN_INTEGER))
                 .hasCauseInstanceOf(NumberFormatException.class);
 
-        when(trustService.setState("tp_1", OidcTrustState.PAUSED, 2L, ACTOR)).thenReturn(pol);
         screens.setTrustPolicyState("DEMO", "tp_1", "paused", "2", "https://mcp.example", ACTOR, VERIFIED, captureFailure);
-        verify(trustService).setState("tp_1", OidcTrustState.PAUSED, 2L, ACTOR);
+        verify(trustService, times(2)).setState(eq("tp_1"), eq(OidcTrustState.PAUSED), eq(2L), eq(ACTOR), any());
 
-        // both trust-policy actions spend the proof of one re-authentication: after one, the other is refused before
-        // it reaches the trust service
+        // both trust-policy actions spend the proof of one re-authentication: after one, the other is refused
         AtomicBoolean live = new AtomicBoolean(true);
         StepUpState oneProof = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> live.getAndSet(false));
         screens.setTrustPolicyState("DEMO", "tp_1", "paused", "2", "https://mcp.example", ACTOR, oneProof, captureFailure);
         assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", createForm, "https://mcp.example", ACTOR, oneProof,
                 captureFailure)).isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code()).isEqualTo(AdminCode.REAUTH_REQUIRED);
-        verify(trustService).create(any(), eq(ACTOR));
 
         // parseClaimRules & formatClaimRules edge cases
         assertThat(ProjectCiScreens.parseClaimRules(null)).isEmpty();
@@ -240,6 +253,12 @@ class CiServicesAndScreensBoundaryTest {
             assertThatThrownBy(() -> ProjectCiScreens.parseClaimRules(badRules)).as(badRules)
                     .satisfies(refusal("claimRulesText", ValidationReason.CI_OIDC_CLAIM_RULE_INVALID));
         }
+    }
+
+    /** As the service does: the change runs the check it is given, the argument at {@code check}, and answers. */
+    private static <T> T spending(InvocationOnMock change, int check, T answer) {
+        change.getArgument(check, Runnable.class).run();
+        return answer;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6013")
@@ -362,7 +381,7 @@ class CiServicesAndScreensBoundaryTest {
         IdAllocator ids = mock(IdAllocator.class);
         when(ids.next(Counter.OWNER_AUDIT)).thenReturn(1L, 2L, 3L, 4L);
         OwnerAuditWriter audit = new OwnerAuditWriter(auditRepo, ids, FIXED_CLOCK);
-        CiTokenService service = new CiTokenService(tokens, projects, milestones, audit, FIXED_CLOCK);
+        CiTokenService service = new CiTokenService(tokens, projects, milestones, audit, FIXED_CLOCK, new SecureRandom());
 
         assertThatThrownBy(() -> service.issue(null, ACTOR)).satisfies(refusal("ci_token", ValidationReason.REQUIRED));
         when(projects.existsById(ProjectId.of("MISSING"))).thenReturn(false);
@@ -391,7 +410,7 @@ class CiServicesAndScreensBoundaryTest {
 
         // Default TTL when null + milestone lookup & null-milestone issuance + listByProject
         when(milestones.findById("DEMO", "ms_1"))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored("ms_1", "1.0", "", MilestoneStatus.ACTIVE, 1L)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("ms_1", "1.0", "", MilestoneStatus.ACTIVE, 1L, 0L)));
         IssuedToken issued = service.issue(new IssueCommand("DEMO", " ms_1 ", "nightly", null), ACTOR);
         assertThat(issued.token().milestoneId()).isEqualTo("ms_1");
         assertThat(issued.token().expiresAt()).isEqualTo(NOW.plus(Duration.ofDays(CiTokenService.DEFAULT_TTL_DAYS)));
@@ -458,7 +477,7 @@ class CiServicesAndScreensBoundaryTest {
         CiExchangeTokenRepository exchanges = mock(CiExchangeTokenRepository.class);
         TestClock clock = new TestClock(NOW);
         CiOidcExchangeSteps steps = new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges);
-        CiOidcExchangeService service = new CiOidcExchangeService(steps, verifier, clock);
+        CiOidcExchangeService service = new CiOidcExchangeService(steps, verifier, clock, new SecureRandom());
 
         // Blank projectId, bad JWT, blank issuer, empty candidates
         assertThatThrownBy(() -> service.exchange(null, "jwt", null))
@@ -493,6 +512,7 @@ class CiServicesAndScreensBoundaryTest {
                 "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, OidcTrustState.ACTIVE, 0L, ACTOR.value(), NOW,
                 ACTOR.value(), NOW);
         when(trustService.listActiveByProjectAndIssuer("DEMO", "https://idp.example")).thenReturn(List.of(uploadPol));
+        when(trusts.holdActive("tp_up")).thenReturn(true);
         when(trusts.findById("tp_up")).thenReturn(Optional.of(liveUploadRow));
         when(verifier.verifyAgainst(validParsed, uploadPol))
                 .thenReturn(Optional.of(new VerifiedToken("repo:acme/a", null, null, "jti-h", NOW.plusSeconds(600))));
@@ -508,25 +528,15 @@ class CiServicesAndScreensBoundaryTest {
         assertThat(service.exchange("DEMO", "good", null).expiresInSeconds()).as("no requested lifetime")
                 .isEqualTo(CiOidcExchangeService.DEFAULT_TTL_SECONDS);
 
-        // Mid-flight policy pause between HTTP verification and commitExchange rejects cleanly
-        PolicyRow pausedRow = new PolicyRow("tp_up", "DEMO", "Up", "https://idp.example", "aud",
-                "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, OidcTrustState.PAUSED, 1L, ACTOR.value(), NOW,
-                ACTOR.value(), NOW);
-        when(trusts.findById("tp_up")).thenReturn(Optional.of(pausedRow));
-        assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
-                .isInstanceOf(TrustException.class)
-                .extracting(e -> ((TrustException) e).code())
-                .isEqualTo(TrustCode.CI_OIDC_REJECTED);
-
-        // Mid-flight missing policy rejects cleanly
-        when(trusts.findById("tp_up")).thenReturn(Optional.empty());
+        // A policy that is paused, revoked or gone between HTTP verification and commitExchange cannot be held: rejected cleanly
+        when(trusts.holdActive("tp_up")).thenReturn(false);
         assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
                 .isInstanceOf(TrustException.class)
                 .extracting(e -> ((TrustException) e).code())
                 .isEqualTo(TrustCode.CI_OIDC_REJECTED);
 
         // JTI replay returns empty from commitExchange -> CI_OIDC_REJECTED
-        when(trusts.findById("tp_up")).thenReturn(Optional.of(liveUploadRow));
+        when(trusts.holdActive("tp_up")).thenReturn(true);
         when(jtis.consume(eq("tp_up"), eq("jti-h"), any(), any())).thenReturn(false);
         assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
                 .isInstanceOf(TrustException.class)

@@ -10,13 +10,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import jakarta.servlet.http.Cookie;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.session.ClientFingerprint;
 import org.veridger.admin.session.SessionSignIn;
-import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -26,14 +27,12 @@ import org.veridger.application.admin.AdminSessionService.SignInBinding;
 import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * PSK-TOK-01 to PSK-TOK-04: {@code ledger.admin.sign-in=token}, the personal edition: the fixed admin token signs a browser in
@@ -41,18 +40,15 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * surface is on only because {@link AnonymousSessionTest} needs it: with the same settings both classes use one application.
  */
 @VeridgerKind("INT")
-@AdminTest
-@TestPropertySource(properties = {"ledger.admin.sign-in=token", "ledger.admin.oauth.enabled=true"})
+@AdminServerTest
+@RequiredArgsConstructor
 class TokenSignInTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final TestSql jdbc;
 
-    @Autowired
-    private AdminSessionService sessions;
+    private final AdminSessionService sessions;
 
     private static final String UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";

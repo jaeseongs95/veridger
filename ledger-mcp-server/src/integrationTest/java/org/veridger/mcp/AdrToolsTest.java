@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.rule.ToolContract;
 import org.veridger.mcp.error.ToolError;
@@ -178,7 +179,7 @@ class AdrToolsTest {
 
         // ADR-50 / ADR-51 over MCP: link and unlink by milestone_id after rename, with positive history_id on link-only calls
         String milestoneId = issueMilestone.path("milestone_id").asString();
-        scenario.bean(MilestoneService.class).update(scenario.projectId(), milestoneId, "M-ADR-RENAMED", null);
+        scenario.bean(MilestoneService.class).update(scenario.projectId(), new ReadMilestone(milestoneId, 0L), "M-ADR-RENAMED", null);
         AdrOutputs.AdrSaved unlinked = session.ok("ledger_adr_save", call(Scenario.AUTHOR, "id", adr.id(),
                 "expected_version", 1, "links", List.of(Map.of("kind", "milestone", "id", milestoneId, "remove", true))),
                 AdrOutputs.AdrSaved.class);

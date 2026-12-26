@@ -5,10 +5,10 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -27,18 +27,16 @@ import org.veridger.domain.value.MaxRows;
  */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class SeekStatementShapeTest {
 
     private static final Instant AT = Instant.parse("2026-11-05T00:00:00Z");
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
-    @Autowired
-    private RecordingDataSource spy;
+    private final RecordingDataSource spy;
 
-    @Autowired
-    private IssueQueryRepository issues;
+    private final IssueQueryRepository issues;
 
     private Project project;
 

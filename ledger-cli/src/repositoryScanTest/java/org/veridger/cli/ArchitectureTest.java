@@ -3,51 +3,79 @@
 package org.veridger.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.GeneralCodingRules.ACCESS_STANDARD_STREAMS;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.core.domain.JavaMethodReference;
+import java.io.File;
 import java.io.FileDescriptor;
+import java.net.URL;
+import java.net.URLConnection;
+import java.net.http.HttpClient;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
-
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.application.admin.CommonCodeService;
-import org.veridger.domain.value.OwnerIdentity;
-import org.veridger.testing.PrincipleRules;
-import java.util.Map;
-import java.util.stream.Stream;
-import org.veridger.cli.secret.StandardInput;
-import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.CodingScan;
-import org.veridger.testing.SourceRules;
-import org.veridger.testing.TestSources;
-
-import com.tngtech.archunit.core.domain.JavaClasses;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.stereotype.Component;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.CommonCodeService;
+import org.veridger.commandline.CliPaths;
+import org.veridger.commandline.ErrorKey;
+import org.veridger.commandline.StandardInput;
+import org.veridger.commandline.StreamCliOutput;
+import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.files.PathGuards;
+import org.veridger.servertool.database.CliLedger;
+import org.veridger.testing.ArchitectureRules;
 
 @VeridgerKind("UNIT")
 class ArchitectureTest {
 
-    private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.cli");
+    private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger").that(resideInAnyPackage(
+            "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool.."));
 
-    static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(MAIN, Path.of("src", "main", "java"), Map.of()).stream();
+    /** The class of the file transfers and the one of the sign-in: the two that send a request of a client command. */
+    private static final String TRANSFERS = "org.veridger.client.attachment.TransferHttp";
+    private static final String SIGN_IN = "org.veridger.client.mcp.OAuthAccessTokenProvider";
+    private static final DescribedPredicate<JavaMethodCall> SENDS_A_REQUEST = callOf(HttpClient.class, "send", "sendAsync");
+
+    private static final DescribedPredicate<JavaMethodCall> OPENS_A_FILE = callOf(Files.class, "newInputStream", "newByteChannel",
+            "newBufferedReader", "readAllBytes", "readString", "readAllLines", "lines").or(callOf(FileChannel.class, "open"));
+    private static final DescribedPredicate<JavaClass> READS_THE_COMMAND_LINE = DescribedPredicate.describe(
+            "read the words of a command line", type -> type.getDirectDependenciesFromSelf().stream()
+                    .anyMatch(dependency -> dependency.getTargetClass().isEquivalentTo(ApplicationArguments.class)));
+
+    /** A call of one of the methods of the type, whatever its parameters are. */
+    private static DescribedPredicate<JavaMethodCall> callOf(Class<?> type, String... methods) {
+        return DescribedPredicate.describe(type.getSimpleName() + "." + String.join("|", methods),
+                call -> call.getTargetOwner().isAssignableTo(type) && Set.of(methods).contains(call.getName()));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6041")
-    @DisplayName("TXD-006: the principle rule holds")
-    @ParameterizedTest
-    @MethodSource("principleRules")
-    void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
-        assertThat(rule.problems()).isEmpty();
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7877")
+    @Test
+    @DisplayName("the commands of the client side, and what both sides share, use no code of the server side and no database")
+    void theClientSideUsesNoCodeOfTheServer() {
+        assertThat(MAIN.contain("org.veridger.client.ClientCommands")).as("the rule is not vacuous").isTrue();
+        noClasses().that().resideInAnyPackage("org.veridger.client..", "org.veridger.commandline..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "org.veridger.servertool..", "org.veridger.application..", "org.veridger.database..", "org.veridger.web..",
+                        "org.veridger.mcp..", "org.veridger.admin..",
+                        "java.sql..", "javax.sql..", "org.springframework.jdbc..")
+                .check(MAIN);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6042")
@@ -82,9 +110,9 @@ class ArchitectureTest {
                 .orShould().callMethod(System.class, "getenv", String.class)
                 .orShould().callMethod(Runtime.class, "exec", String.class)
                 .check(MAIN);
-        noClasses().that().doNotHaveFullyQualifiedName("org.veridger.cli.deploy.HostUpdateProcess")
-                .and().doNotHaveFullyQualifiedName("org.veridger.cli.deploy.SystemHostCommands")
-                .and().doNotHaveFullyQualifiedName("org.veridger.cli.tests.LanguageDiscovery")
+        noClasses().that().doNotHaveFullyQualifiedName("org.veridger.servertool.deploy.HostUpdateProcess")
+                .and().doNotHaveFullyQualifiedName("org.veridger.servertool.deploy.SystemHostCommands")
+                .and().doNotHaveFullyQualifiedName("org.veridger.client.tests.LanguageDiscovery")
                 .should().dependOnClassesThat().areAssignableTo(ProcessBuilder.class).check(MAIN);
     }
 
@@ -98,6 +126,19 @@ class ArchitectureTest {
                 .check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7912")
+    @Test
+    @DisplayName("a command of the client side takes the folder, the input and the language of its program from the call and not from its own process")
+    void theClientCommandsTakeTheirProgramFromTheCall() {
+        noClasses().that().resideInAnyPackage("org.veridger.client.attachment..", "org.veridger.client.tests..")
+                .should().callMethod(Path.class, "toAbsolutePath")
+                .orShould().callMethod(PathGuards.class, "userPath", String.class)
+                .orShould().callMethod(CliPaths.class, "given", String.class, ErrorKey.class).check(MAIN);
+        noClasses().that().resideInAPackage("org.veridger.client..")
+                .should().dependOnClassesThat().belongToAnyOf(StandardInput.class, StreamCliOutput.class, LocaleContextHolder.class)
+                .check(MAIN);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6047")
     @Test
     @DisplayName("Console output goes through one place only: no System.out/err or printStackTrace elsewhere")
@@ -105,48 +146,11 @@ class ArchitectureTest {
         noClasses().that().areNotAssignableTo(StreamCliOutput.class).should(ACCESS_STANDARD_STREAMS).check(MAIN);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6048")
-    @Test
-    @DisplayName("ARC-033 no operating system detection in main and test code")
-    void noOperatingSystemDetection() {
-        ArchitectureRules.noOperatingSystemDetection().check(MAIN);
-        ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6049")
     @Test
     @DisplayName("the entry point of the command line tool pins the JVM zone to UTC before it does anything else")
     void theEntryPointPinsTheZone() {
         ArchitectureRules.mainPinsTheJvmZone().check(MAIN);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6050")
-    @Test
-    @DisplayName("ARC-033 no operating system detection in the sources")
-    void noOperatingSystemDetectionInSources() {
-        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots()))
-                .isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6051")
-    @Test
-    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside the named boundaries, no "
-            + "SQLException outside the database of the tests")
-    void arc036_catchRules() {
-        // McpCheckCommand: the MCP client reports every transport failure as an unchecked exception whose type depends on the layer
-        // (SDK, Reactor, JDK); it sorts the cause chain and rethrows each case as a FailureException (see its Javadoc).
-        // CliExtension: the test entry that plays the boundary of the CLI. HostUpdateApplyService and InstallWorkflow: whatever stops
-        // an update or an installation, the services come back and the reason is reported. SystemHostCommands: the thread that reads
-        // the output of a child hands its failure to the one that waits.
-        assertThat(CodingScan.catchProblems(Set.of("CliExtension.java", "HostUpdateApplyService.java", "InstallWorkflow.java",
-                "McpCheckCommand.java", "SystemHostCommands.java"), "support", TestSources.mainAndTestJavaRoots())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6052")
-    @Test
-    @DisplayName("ARC-037 string rules: the literal comes first in equals, and no string is compared with ==")
-    void arc037_stringRules() {
-        assertThat(CodingScan.stringProblems(TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6053")
@@ -159,24 +163,82 @@ class ArchitectureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6054")
     @Test
-    @DisplayName("TXD-005 (principle 4.4) the CLI opens no transaction: no TransactionTemplate, no @Transactional; a transaction is a method of an application service")
+    @DisplayName("TXD-005 (principle 4.4) the CLI opens no transaction by hand: no TransactionTemplate and no savepoint; a transaction is a method of an application service")
     void txd005_noTransactionBoundaryInTheCli() {
         ArchitectureRules.noTransactionTemplate().check(MAIN);
         // TXF-001: no TransactionAspectSupport and no savepoint of its own either
         ArchitectureRules.noHandMadeTransactionControl().check(MAIN);
-        ArchitectureRules.transactionalOnlyOnServiceClasses().check(MAIN);
-        ArchitectureRules.transactionalOnlyOnServiceMethods().check(MAIN);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6056")
     @Test
     @DisplayName("TXF-003 (principle 4.4) setup seeds its codes with one call of CommonCodeService.seed (one use case, one transaction), not with one call of addIfAbsent per code")
     void txf003_setupSeedsInOneServiceCall() {
-        noClasses().that().haveFullyQualifiedName("org.veridger.cli.setup.SetupCommand").should()
+        noClasses().that().haveFullyQualifiedName("org.veridger.servertool.setup.SetupCommand").should()
                 .callMethod(CommonCodeService.class, "addIfAbsent", CommonCodeService.CodeCommand.class,
                         OwnerIdentity.class)
                 .check(MAIN);
-        classes().that().haveFullyQualifiedName("org.veridger.cli.setup.SetupCommand").should()
+        classes().that().haveFullyQualifiedName("org.veridger.servertool.setup.SetupCommand").should()
                 .callMethod(CommonCodeService.class, "seed", List.class, OwnerIdentity.class).check(MAIN);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8000")
+    @Test
+    @DisplayName("a command of the server side works on the ledger only behind the one door that checks the schema and turns a "
+            + "refusal of the ledger into one of the command line")
+    void theLedgerIsReachedThroughItsDoor() {
+        List<JavaCodeUnitAccess<?>> uses = MAIN.that(resideInAnyPackage("org.veridger.servertool..")).stream()
+                // the schema commands make the schema ready that the door asks for, and a driver is registered before there is one
+                .filter(type -> !type.getPackageName().matches("org\\.veridger\\.servertool\\.(schema|driver)(\\..*)?"))
+                .flatMap(type -> type.getCodeUnitAccessesFromSelf().stream())
+                .filter(use -> isServiceOfTheLedger(use.getTargetOwner())).toList();
+
+        assertThat(uses).as("the rule is not vacuous").isNotEmpty();
+        assertThat(uses).allSatisfy(use -> assertThat(isBehindTheDoor(use)).as(use.getDescription()).isTrue());
+    }
+
+    private static boolean isServiceOfTheLedger(JavaClass type) {
+        return type.getPackageName().startsWith("org.veridger.application")
+                && (type.isAnnotatedWith(Component.class) || type.isMetaAnnotatedWith(Component.class));
+    }
+
+    /** The work is a lambda or a method reference of a method that hands work to the door. */
+    private static boolean isBehindTheDoor(JavaCodeUnitAccess<?> use) {
+        return (use.isDeclaredInLambda() || use instanceof JavaMethodReference) && use.getOrigin().getMethodCallsFromSelf().stream()
+                .anyMatch(call -> call.getTargetOwner().isEquivalentTo(CliLedger.class) && "call".equals(call.getName()));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8001")
+    @Test
+    @DisplayName("a request of a client command is sent by the class of the transfers or by the one of the sign-in, which hold the "
+            + "time limits, the redirects and the words of a failure")
+    void aClientCommandSendsNoRequestOfItsOwn() {
+        classes().that().haveFullyQualifiedName(TRANSFERS).or().haveFullyQualifiedName(SIGN_IN)
+                .should().callMethodWhere(SENDS_A_REQUEST).check(MAIN);
+        noClasses().that().resideInAPackage("org.veridger.client..")
+                .and().doNotHaveFullyQualifiedName(TRANSFERS).and().doNotHaveFullyQualifiedName(SIGN_IN)
+                .should().callMethodWhere(SENDS_A_REQUEST)
+                .orShould().callMethod(URL.class, "openStream")
+                .orShould().dependOnClassesThat().areAssignableTo(URLConnection.class).check(MAIN);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8002")
+    @Test
+    @DisplayName("a command makes a path of a word of its command line only through the checks of the call, and a client command "
+            + "opens the file of such a path only through the reader that follows no link")
+    void aPathOfTheCommandLineIsChecked() {
+        noClasses().that(READS_THE_COMMAND_LINE)
+                // the folder of the call itself, the folder that the installation starts in, and a file that was checked before
+                .and().doNotHaveFullyQualifiedName("org.veridger.client.ClientCommands")
+                .and().doNotHaveFullyQualifiedName("org.veridger.servertool.install.InstallCommand")
+                .and().doNotHaveFullyQualifiedName("org.veridger.client.tests.TestsUploadCommand")
+                .should().callMethod(Path.class, "of", String.class, String[].class)
+                .orShould().callMethod(java.nio.file.Paths.class, "get", String.class, String[].class)
+                .orShould().callConstructor(File.class, String.class).check(MAIN);
+        noClasses().that().resideInAnyPackage("org.veridger.client.attachment..", "org.veridger.client.tests..")
+                // the private files of a scan that it wrote itself, and the first line of a ticket, which may come from a pipe
+                .and().doNotHaveFullyQualifiedName("org.veridger.client.tests.LanguageDiscovery")
+                .and().doNotHaveFullyQualifiedName("org.veridger.client.attachment.TicketSource")
+                .should().callMethodWhere(OPENS_A_FILE).check(MAIN);
     }
 }

@@ -13,14 +13,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.simple.JdbcClient;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -32,10 +31,12 @@ import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -54,6 +55,7 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("INT")
 @AdminTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class MilestoneDialogScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
@@ -117,26 +119,14 @@ class MilestoneDialogScriptTest {
             };
             """;
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private MilestoneService milestones;
-    @Autowired
-    private JdbcClient jdbc;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final MilestoneService milestones;
+    private final TestSql jdbc;
 
-    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    private final Path work;
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private final DevToolsBrowser browser;
-
-    MilestoneDialogScriptTest(@TempDir Path work) throws Exception {
-        this.work = work;
-        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
-        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
-    }
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7749")
     @Test
@@ -192,14 +182,44 @@ class MilestoneDialogScriptTest {
                 "e-empty-2 — nothing is linked", "e-empty-3 — nothing is linked");
         assertThat(texts(mixed.get("blocked"))).containsExactly("b-blocked — 1 stay open");
         assertThat(mixed.get("action").asString()).isEqualTo("/milestones/status/bulk");
+        // every milestone goes with the version that the page shows of it
         assertThat(texts(mixed.get("inputs"))).containsExactlyInAnyOrderElementsOf(
-                others.stream().map(id -> "milestoneIds=" + id).toList());
+                others.stream().flatMap(id -> Stream.of("milestoneIds=" + id, "versions=0")).toList());
         assertThat(result.get("postsBeforeConfirm").asInt()).isZero();
         JsonNode post = result.get("posts").get(0);
         assertThat(result.get("posts").size()).isEqualTo(1);
         assertThat(post.get("path").asString()).endsWith("/milestones/status/bulk");
         assertThat(texts(post.get("fields"))).contains("force=true", "status=CLOSED", "project=" + project.project())
                 .containsAll(others.stream().map(id -> "milestoneIds=" + id).toList());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10110")
+    @Test
+    @DisplayName("in the browser, the edit dialog of a milestone sends the version that the page shows of that milestone in the list")
+    void theEditDialogSendsTheVersionOfItsMilestone() throws Exception {
+        var project = seeds.project();
+        String other = milestone(project, "other");
+        String changed = milestone(project, "changed");
+        milestones.update(project.project(), seeds.readMilestone(project, changed), "changed", "a description");
+
+        // the rows fill the same dialog one after the other, and its form is sent for the last
+        JsonNode result = run(project, List.of(changed, other, changed), """
+                const awm = window.awm;
+                const dialog = awm.q("#modal-milestone-edit");
+                const filled = awm.input.map((id) => {
+                  const row = [...document.querySelectorAll("[data-milestone]")].find((part) => JSON.parse(part.dataset.milestone).id === id);
+                  row.querySelector("[data-modal-open='modal-milestone-edit']").click();
+                  const { milestoneId, version, name } = dialog.querySelector("form").elements;
+                  const values = [milestoneId.value, version.value, name.value].join(" ");
+                  dialog.close();
+                  return values;
+                });
+                dialog.querySelector("form").requestSubmit();
+                awm.done({ filled, posts: awm.posts });
+                """);
+
+        assertThat(texts(result.get("filled"))).containsExactly(changed + " 1 changed", other + " 0 other", changed + " 1 changed");
+        assertThat(texts(result.get("posts").get(0).get("fields"))).contains("milestoneId=" + changed, "version=1", "name=changed");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7750")
@@ -266,7 +286,7 @@ class MilestoneDialogScriptTest {
             JsonNode dialog = round.get("dialog");
             assertThat(dialog.get("open").asBoolean()).isTrue();
             assertThat(dialog.get("action").asString()).isEqualTo("/milestones/status");
-            assertThat(texts(dialog.get("inputs"))).containsExactly("milestoneId=" + blocked);
+            assertThat(texts(dialog.get("inputs"))).containsExactly("milestoneId=" + blocked, "version=0");
             assertThat(dialog.get("force").asString()).isEqualTo("true");
             assertThat(dialog.get("title").asString()).isEqualTo("Close milestone b-blocked?");
             assertThat(dialog.get("left").asString()).startsWith("1 are not done yet.");
@@ -275,7 +295,7 @@ class MilestoneDialogScriptTest {
         assertThat(result.get("posts").size()).isEqualTo(1);
         JsonNode post = result.get("posts").get(0);
         assertThat(post.get("path").asString()).endsWith("/milestones/status");
-        assertThat(texts(post.get("fields"))).contains("milestoneId=" + ready, "status=CLOSED", "force=false");
+        assertThat(texts(post.get("fields"))).contains("milestoneId=" + ready, "version=0", "status=CLOSED", "force=false");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9757")
@@ -288,7 +308,7 @@ class MilestoneDialogScriptTest {
         String second = milestoneWithClosedTask(project, "u-second", "CANCELLED");
         String ready = readyMilestone(project);
         String closed = milestoneWithClosedTask(project, "u-closed", "CANCELLED");
-        milestones.changeStatuses(project.project(), List.of(closed), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatuses(project.project(), List.of(seeds.readMilestone(project, closed)), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
 
         JsonNode result = run("/milestones?project=" + project.project() + "&status=ALL",
                 List.of(first, second, ready, closed), """
@@ -378,7 +398,7 @@ class MilestoneDialogScriptTest {
             assertThat(dialog.get("action").asString()).as(label).isEqualTo("/milestones/status");
             assertThat(dialog.get("force").asString()).as(label).isEqualTo("true");
             assertThat(dialog.get("left").asString()).as(label).isEqualTo("No issues, tasks, specs or release gates are linked.");
-            assertThat(texts(dialog.get("inputs"))).as(label).containsExactly("milestoneId=" + empty);
+            assertThat(texts(dialog.get("inputs"))).as(label).containsExactly("milestoneId=" + empty, "version=0");
             assertThat(dialog.get("hidden").isNull()).as(label).isTrue();
         }
         assertThat(result.get("emptyClose").get("status").asString()).isEqualTo("CLOSED");
@@ -393,7 +413,7 @@ class MilestoneDialogScriptTest {
         assertThat(result.get("posts").size()).isEqualTo(1);
         JsonNode post = result.get("posts").get(0);
         assertThat(post.get("path").asString()).endsWith("/milestones/status");
-        assertThat(texts(post.get("fields"))).contains("milestoneId=" + ready, "status=ARCHIVED", "force=false");
+        assertThat(texts(post.get("fields"))).contains("milestoneId=" + ready, "version=0", "status=ARCHIVED", "force=false");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7753")
@@ -408,7 +428,8 @@ class MilestoneDialogScriptTest {
         for (String name : List.of("z-archived-1", "z-archived-2", "z-archived-3")) {
             archived.add(milestone(project, name));
         }
-        milestones.changeStatuses(project.project(), archived, MilestoneStatus.ARCHIVED, true, TestOwners.OWNER);
+        milestones.changeStatuses(project.project(), archived.stream().map(id -> seeds.readMilestone(project, id)).toList(),
+                MilestoneStatus.ARCHIVED, true, TestOwners.OWNER);
         String page = "/milestones?project=" + project.project() + "&status=ALL";
         String scenario = """
                 (async () => {
@@ -466,10 +487,12 @@ class MilestoneDialogScriptTest {
 
         JsonNode one = run(page, List.of(archived.get(2)), single + scenario,
                 () -> answer(page, "/milestones/status", Form.of("project", project.project(), "milestoneId",
-                        archived.get(2), "status", "ACTIVE", "force", "false", "tab", "ALL")));
+                        archived.get(2), "version", "1", "status", "ACTIVE", "force", "false", "tab", "ALL")));
         var selection = Form.of("project", project.project(), "status", "ACTIVE", "force", "false", "tab", "ALL");
         selection.add("milestoneIds", archived.get(0));
+        selection.add("versions", "1");
         selection.add("milestoneIds", archived.get(1));
+        selection.add("versions", "1");
         JsonNode several = run(page, archived.subList(0, 2), bulk + scenario,
                 () -> answer(page, "/milestones/status/bulk", selection));
 
@@ -516,9 +539,9 @@ class MilestoneDialogScriptTest {
         String html = owner.perform(owner.get(path)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String answered = answer == null ? "" : "window.awm.answer = " + JSON.writeValueAsString(answer.call()) + ";\n";
-        Files.writeString(work.resolve("before.js"), BEFORE + "window.awm.input = " + JSON.writeValueAsString(input) + ";\n"
+        Files.writeString(browser.folder().resolve("before.js"), BEFORE + "window.awm.input = " + JSON.writeValueAsString(input) + ";\n"
                 + answered);
-        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
                 } catch (failure) {
                   window.awm.done({ scenarioError: String((failure && failure.stack) || failure) });
                 }
@@ -527,9 +550,9 @@ class MilestoneDialogScriptTest {
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         assertThat(page).contains("type=\"module\" src=\"js/admin/main.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
-        Path file = work.resolve("milestones.html");
+        Path file = browser.folder().resolve("milestones.html");
         Files.writeString(file, page);
-        return ScenarioResults.of(browser, file, "awm-results", "the scenario", 1280, 800);
+        return ScenarioResults.of(browser.get(), file, "awm-results", "the scenario", 1280, 800);
     }
 
     private static List<String> texts(JsonNode array) {

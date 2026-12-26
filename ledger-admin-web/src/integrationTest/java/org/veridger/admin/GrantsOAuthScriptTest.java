@@ -16,33 +16,35 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import org.junit.jupiter.api.AutoClose;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.SessionAliasService;
+import org.veridger.application.admin.Shown;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.domain.model.SessionGrant;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -57,9 +59,9 @@ import tools.jackson.databind.json.JsonMapper;
  * gave it, and a form the scripts let through is stopped and recorded.
  */
 @VeridgerKind("INT")
-@AdminTest
-@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
+@FullAdminTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class GrantsOAuthScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
@@ -173,28 +175,15 @@ class GrantsOAuthScriptTest {
             });
             """;
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private SessionAliasService aliases;
-    @Autowired
-    private OAuthAdminService oauthAdmin;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final GrantService grants;
+    private final SessionAliasService aliases;
+    private final OAuthAdminService oauthAdmin;
 
-    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    private final Path work;
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private final DevToolsBrowser browser;
-
-    GrantsOAuthScriptTest(@TempDir Path work) throws Exception {
-        this.work = work;
-        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
-        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
-    }
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7699")
     @Test
@@ -218,7 +207,9 @@ class GrantsOAuthScriptTest {
                   tops[selector] = found ? Math.round(found.getBoundingClientRect().top) + "+"
                     + Math.round(found.getBoundingClientRect().height) : null;
                 }
-                awm.done({ tops, layout: awm.layout(), sideBySide: list.width > 0 && detail.width > 0 && list.right <= detail.left,
+                const cut = [...document.querySelectorAll(".session-label")].filter((label) => label.scrollWidth > label.clientWidth)
+                  .map((label) => label.textContent + " " + label.scrollWidth + ">" + label.clientWidth);
+                awm.done({ tops, cut, layout: awm.layout(), sideBySide: list.width > 0 && detail.width > 0 && list.right <= detail.left,
                   focused: awm.focused(), tabsToSecondSession: stops.indexOf(links[1]) + 1,
                   stops: stops.slice(0, stops.indexOf(links[1]) + 1).map(awm.describe),
                   current: awm.q("tr[aria-current='true']").dataset.sessionId,
@@ -233,6 +224,7 @@ class GrantsOAuthScriptTest {
                 .isLessThanOrEqualTo(0);
         assertThat(result.get("layout").get("rowsOnFirstScreen").asInt()).as("the first rows at %s below %s",
                 result.get("layout").get("rowTops"), result.get("tops")).isGreaterThanOrEqualTo(10);
+        assertThat(result.get("cut")).as("names of sessions that are cut off").isEmpty();
         assertThat(result.get("sideBySide").asBoolean()).isTrue();
         assertThat(result.get("focused").asString()).isEqualTo("session-detail-title");
         assertThat(result.get("tabsToSecondSession").asInt()).as("%s", result.get("stops")).isBetween(1, 12);
@@ -520,7 +512,7 @@ class GrantsOAuthScriptTest {
 
                 const initial = {
                   open: dialog.open,
-                  alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error])").length,
+                  alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status])").length,
                   fieldErrors: dialog.querySelectorAll(".field-error").length,
                   spaErrors: dialog.querySelectorAll("[data-spa-write-error]").length,
                   ariaInvalid: dialog.querySelectorAll("[aria-invalid]").length,
@@ -545,7 +537,7 @@ class GrantsOAuthScriptTest {
 
                   reopened = {
                     open: dialog.open,
-                    alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error])").length,
+                    alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status])").length,
                     fieldErrors: dialog.querySelectorAll(".field-error").length,
                     spaErrors: dialog.querySelectorAll("[data-spa-write-error]").length,
                     ariaInvalid: dialog.querySelectorAll("[aria-invalid]").length,
@@ -763,6 +755,129 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("approvesFrom").asString()).isEqualTo("oauth-consent-form");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10139")
+    @Test
+    @DisplayName("a dialog of a list sends back what the page showed of the row whose button opened it: the name of a session in the rename and in the project dialog, the values of an OAuth client, and the version of a common code in its editor and in the change of its state, whose code cannot be changed to another; the dialog that adds one, opened after an edit, carries none")
+    void theDialogsSendWhatThePageShowedOfTheirRow() throws Exception {
+        Fixture fixture = sessions(2);
+        oauthAdmin.registerManualClient(new ManualClientCommand("Shown " + SEQUENCE.incrementAndGet(),
+                List.of("https://shown.example.test/cb"), OAuthClientAuthMethod.NONE), TestOwners.OWNER);
+        Browser owner = Browser.signedIn(mvc);
+        String openAndRead = """
+                const awm = window.awm;
+                const open = (selector, field) => {
+                  const trigger = awm.q(selector);
+                  trigger.click();
+                  const value = awm.q(field).value;
+                  document.querySelector("dialog[open]").close();
+                  return { row: trigger.dataset.shownAlias ?? trigger.dataset.shown ?? trigger.dataset.version, value };
+                };
+                """;
+
+        JsonNode sessions = run(render(owner, "/grants?host=" + fixture.host() + "&session=" + fixture.named()), 1280, 800,
+                Map.of(), openAndRead + """
+                awm.done({ rename: open("[data-modal-open='modal-session-alias']", "#session-alias-shown"),
+                  project: open("[data-modal-open='modal-add-project'][data-author]", "#enrolled-shown-alias"),
+                  session: open("[data-modal-open='modal-add-project']:not([data-author])", "#enrolled-shown-alias") });
+                """);
+        JsonNode clients = run(render(owner, "/oauth"), 1280, 800, Map.of(), openAndRead + """
+                awm.done({ edit: open("[data-modal-open='modal-edit-client']", "#edit-client-shown") });
+                """);
+        JsonNode codes = run(render(owner, "/codes"), 1280, 800, Map.of(), openAndRead + """
+                const edit = open("[data-modal-open='modal-code-editor'][data-code-action='edit']", "#code-version");
+                const locked = awm.q("#code").readOnly;
+                const add = open("[data-modal-open='modal-code-editor'][data-code-action='add']", "#code-version");
+                awm.done({ edit, locked, add, free: !awm.q("#code").readOnly,
+                  state: open("[data-modal-open='modal-code-state']", "#code-state-version") });
+                """);
+
+        String name = Shown.of(aliases.sessionsFor(List.of(fixture.named())).getLast().alias());
+        assertThat(sessions.at("/rename/value").asString()).isEqualTo(name);
+        assertThat(sessions.at("/project/value").asString()).isEqualTo(name);
+        assertThat(sessions.at("/session/value").asString()).as("a session that is not listed").isEqualTo(Form.UNNAMED);
+        assertThat(clients.at("/edit/value").asString()).isNotEmpty().isEqualTo(clients.at("/edit/row").asString());
+        assertThat(codes.at("/edit/value").asString()).isNotEmpty().isEqualTo(codes.at("/edit/row").asString());
+        assertThat(codes.at("/state/value").asString()).isNotEmpty().isEqualTo(codes.at("/state/row").asString());
+        assertThat(codes.at("/locked").asBoolean()).isTrue();
+        assertThat(codes.at("/add/value").asString()).isEmpty();
+        assertThat(codes.at("/free").asBoolean()).isTrue();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10246")
+    @Test
+    @DisplayName("the dialog that adds a project to a session, opened again by a refusal, is still the dialog of that session: its title names it so and the host and the session are locked; closing it asks first, because what it holds was not saved")
+    void aRefusedDialogIsTheOneThatWasSent() throws Exception {
+        Fixture fixture = sessions(2);
+        Browser owner = Browser.signedIn(mvc);
+        String refused = owner.perform(owner.form("/grants/author", Form.of("author", fixture.named(), "alias", "Named", "shownAlias",
+                        Shown.of(aliases.sessionsFor(List.of(fixture.named())).getLast().alias()), "project", fixture.project(),
+                        "scopes", "task_create"), owner.csrfOf("/grants")))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+
+        JsonNode result = run(refused, 1280, 800, Map.of(), """
+                const awm = window.awm;
+                const dialog = awm.q("#modal-add-project");
+                const title = awm.q("#modal-add-project-title");
+                const r = { open: dialog.open, titleOfSession: title.textContent === title.dataset.titleSession,
+                  author: awm.q("#enrolled-author").value,
+                  locked: awm.q("#enrolled-host").disabled && awm.q("#enrolled-session-id").readOnly };
+                dialog.querySelector(".modal-close").click();
+                r.openAfterClose = dialog.open;
+                r.asked = Boolean(dialog.querySelector("[data-dirty-confirm]"));
+                r.focusKeeps = document.activeElement === dialog.querySelector("[data-dirty-confirm] .secondary");
+                dialog.querySelector("[data-dirty-confirm] .danger").click();
+                r.openAfterDiscard = dialog.open;
+                awm.done(r);
+                """);
+
+        assertThat(result.get("open").asBoolean()).isTrue();
+        assertThat(result.get("titleOfSession").asBoolean()).isTrue();
+        assertThat(result.get("author").asString()).isEqualTo(fixture.named());
+        assertThat(result.get("locked").asBoolean()).isTrue();
+        assertThat(result.get("openAfterClose").asBoolean()).isTrue();
+        assertThat(result.get("asked").asBoolean()).isTrue();
+        assertThat(result.get("focusKeeps").asBoolean()).as("Enter pressed once more keeps what was typed").isTrue();
+        assertThat(result.get("openAfterDiscard").asBoolean()).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10247")
+    @Test
+    @DisplayName("a form that is sent while another one is being sent is refused with a notice, and the notice goes away when the first one has been answered")
+    void theNoticeOfAFormBeingSentEndsWithIt() throws Exception {
+        Fixture fixture = sessions(2);
+        String path = "/grants?host=" + fixture.host() + "&session=" + fixture.named();
+
+        JsonNode result = run(render(Browser.signedIn(mvc), path), 1280, 800, Map.of(), """
+                const awm = window.awm;
+                const page = "<!DOCTYPE html>" + document.documentElement.outerHTML;
+                let answer;
+                let requests = 0;
+                window.fetch = () => {
+                  requests += 1;
+                  return new Promise((resolve) => { answer = resolve; });
+                };
+                const toasts = () => document.querySelectorAll("#ui-toast .toast").length;
+                const form = awm.q("#modal-session-alias form");
+                form.noValidate = true;
+                form.requestSubmit();
+                const r = { before: toasts() };
+                form.requestSubmit();
+                r.during = toasts();
+                r.requests = requests;
+                const replaced = new Promise((resolve) => document.addEventListener("veridger:page",
+                  () => window.setTimeout(resolve, 0), { once: true }));
+                answer({ url: window.location.href, status: 200, redirected: true, text: () => Promise.resolve(page) });
+                await replaced;
+                r.after = toasts();
+                awm.done(r);
+                """);
+
+        assertThat(result.get("before").asInt()).isZero();
+        assertThat(result.get("during").asInt()).isEqualTo(1);
+        assertThat(result.get("requests").asInt()).isEqualTo(1);
+        assertThat(result.get("after").asInt()).isZero();
+    }
+
     /** The address of the consent page for a request of a new client. */
     private String consentPath(String clientName) {
         String callback = "http://127.0.0.1:54321/callback";
@@ -792,7 +907,7 @@ class GrantsOAuthScriptTest {
         }
         String named = host + ":zz-named";
         aliases.grant(new GrantCommand(named, project.project(), List.of("issue_create", "verify"), null, null), "Named " + host,
-                TestOwners.OWNER);
+                Shown.of((Object) null), TestOwners.OWNER);
         grants.grant(new GrantCommand(named, other.project(), List.of("task_create"), null, null), TestOwners.OWNER);
         return new Fixture(host, named, project.project());
     }
@@ -809,9 +924,9 @@ class GrantsOAuthScriptTest {
      * are the pages {@code fetch} answers, by path and query.
      */
     private JsonNode run(String html, int width, int height, Map<String, String> pages, String scenario) throws Exception {
-        Files.writeString(work.resolve("before.js"), BEFORE + "window.awm.pages = "
+        Files.writeString(browser.folder().resolve("before.js"), BEFORE + "window.awm.pages = "
                 + JSON.writeValueAsString(new LinkedHashMap<>(pages)) + ";\n");
-        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
                 })().catch((failure) => {
                   window.awm.done({ scenarioError: String((failure && failure.stack) || failure) });
                 });
@@ -820,11 +935,11 @@ class GrantsOAuthScriptTest {
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         assertThat(page).contains("type=\"module\" src=\"js/admin/main.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
-        Files.writeString(work.resolve("page.html"), page);
-        Files.writeString(work.resolve("outer.js"), OUTER_SCRIPT);
-        Path outer = work.resolve("outer.html");
+        Files.writeString(browser.folder().resolve("page.html"), page);
+        Files.writeString(browser.folder().resolve("outer.js"), OUTER_SCRIPT);
+        Path outer = browser.folder().resolve("outer.html");
         Files.writeString(outer, OUTER.formatted(width, height));
-        return ScenarioResults.of(browser, outer, "awm-results", "the scenario", 1400, 1000);
+        return ScenarioResults.of(browser.get(), outer, "awm-results", "the scenario", 1400, 1000);
     }
 
     private static List<String> texts(JsonNode array) {

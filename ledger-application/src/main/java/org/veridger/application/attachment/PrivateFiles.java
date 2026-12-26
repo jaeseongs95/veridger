@@ -33,8 +33,6 @@ import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
-import org.veridger.files.WindowsServiceAccount;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -65,19 +63,10 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class PrivateFiles {
 
-    private final WindowsServiceAccount serviceAccount;
-
-    @Autowired
-    public PrivateFiles(ServiceAccountProperties service) {
-        this.serviceAccount = service.account();
-    }
-
-    /** For services that run as the default account. */
-    public PrivateFiles() {
-        this.serviceAccount = WindowsServiceAccount.LOCAL_SERVICE;
-    }
+    private final ServiceAccountProperties service;
 
     /**
      * The attributes a new directory or file is created with, so that it is private from its first moment.
@@ -418,7 +407,7 @@ public class PrivateFiles {
     /** The service account as a principal of the file system. */
     private UserPrincipal serviceAccount(FileSystem fileSystem) {
         try {
-            return ServicePrincipalAcl.principal(fileSystem, serviceAccount);
+            return ServicePrincipalAcl.principal(fileSystem, service.account());
         } catch (UserPrincipalNotFoundException unknown) {
             throw unsafe("the service account is not known to the file system", unknown);
         } catch (IOException failure) {

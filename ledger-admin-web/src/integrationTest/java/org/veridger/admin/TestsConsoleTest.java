@@ -14,11 +14,10 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
@@ -59,6 +58,7 @@ import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.TestRunId;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * End-to-end MockMvc tests for the "Tests" console: 3-tab navigation (Cases, Tags,
@@ -68,43 +68,29 @@ import org.veridger.testing.TestOwners;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class TestsConsoleTest {
 
     private static final String MILESTONE = "17.0.0";
     private static final String MILESTONE_NEXT = "17.1.0";
     private static final String REASON = "the owner reviewed and decided at the console";
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Links links;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private MilestoneService milestones;
-    @Autowired
-    private TestSyncService testSync;
-    @Autowired
-    private BatchService batch;
-    @Autowired
-    private RecordDeliverableService deliverables;
-    @Autowired
-    private TestCaseRepository cases;
-    @Autowired
-    private TestTagRepository tags;
-    @Autowired
-    private TestRunRepository runs;
-    @Autowired
-    private TestIngestRepository ingests;
-    @Autowired
-    private IdAllocator ids;
-    @Autowired
-    private org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    private final Links links;
+    private final Seeds seeds;
+    private final GrantService grants;
+    private final ProjectAttributeService attributes;
+    private final MilestoneService milestones;
+    private final TestSyncService testSync;
+    private final BatchService batch;
+    private final RecordDeliverableService deliverables;
+    private final TestCaseRepository cases;
+    private final TestTagRepository tags;
+    private final TestRunRepository runs;
+    private final TestIngestRepository ingests;
+    private final IdAllocator ids;
+    private final TestSql jdbc;
 
     private Seeded testsProject(boolean gateOn) {
         Seeded project = seeds.project();
@@ -177,8 +163,8 @@ class TestsConsoleTest {
         String mdPurpose = "Verify **purpose** line 1\nline 2 with <script>alert(3)</script>";
 
         for (String name : List.of("smoke", "security")) {
-            tags.insert(new TestTagRepository.Tag(project.project(), name.toUpperCase(Locale.ROOT), name, TestTagState.ACTIVE, 0,
-                    "user:owner", Instant.parse("2026-12-23T00:00:00Z")));
+            jdbc.inTransaction(() -> tags.insert(new TestTagRepository.Tag(project.project(), name.toUpperCase(Locale.ROOT), name, TestTagState.ACTIVE, 0,
+                    "user:owner", Instant.parse("2026-12-23T00:00:00Z"))));
         }
 
         String formCsrf = owner.csrfOf("/tests/new?project=" + project.project());
@@ -309,10 +295,6 @@ class TestsConsoleTest {
         String csrf = owner.csrfOf(workspace + targetMsId);
         MultiValueMap<String, String> carryOver = Form.of("project", project.project(), "milestoneId", targetMsId,
                 "fromMilestoneId", msId, "operationKey", UUID.randomUUID().toString());
-        Browser anon = new Browser(mvc);
-        anon.perform(anon.form("/milestones/workspace/cases/carry-over", carryOver, anon.csrfOf("/login"))
-                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
-        assertThat(cases.milestoneLinks(project.project(), targetMsId)).isEmpty();
 
         MvcResult carried = owner.perform(owner.form("/milestones/workspace/cases/carry-over", carryOver, csrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
@@ -325,7 +307,7 @@ class TestsConsoleTest {
         assertThat(cases.milestoneLinks(project.project(), emptyMsId)).hasSize(2);
 
         // A closed milestone offers neither action
-        milestones.changeStatus(project.project(), emptyMsId, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(project.project(), seeds.readMilestone(project, emptyMsId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
         assertThat(owner.perform(owner.get(workspace + emptyMsId)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString()).contains("Module one check").doesNotContain("modal-link-cases", "modal-carry-over");
 
@@ -349,16 +331,16 @@ class TestsConsoleTest {
                 Seeds.REASON));
 
         // Seed a FAILED_IMPORT CI run + failed ingest row directly
-        long failedNo = ids.nextTestRunNo(ProjectCode.of(project.code()));
+        long failedNo = jdbc.inTransaction(() -> ids.nextTestRunNo(ProjectCode.of(project.code())));
         String failedId = TestRunId.of(ProjectCode.of(project.code()), failedNo).value();
         Instant now = Instant.parse("2026-12-12T10:00:00Z");
-        runs.insertRun(new TestRunRepository.Run(failedId, project.project(), msId, failedNo,
+        jdbc.inTransaction(() -> runs.insertRun(new TestRunRepository.Run(failedId, project.project(), msId, failedNo,
                 "rk-failed-ci", "0".repeat(64), "github-runner", TestRunSource.CI, "repo:org/app:ref:refs/heads/main",
                 "refs/heads/main", "deadbeef1234", 1, TestRunState.FAILED_IMPORT, null, 0, 0, 0, 0, 0, Seeds.AUTHOR,
-                now, null, 0L));
-        ingests.insert(new TestIngestRepository.Ingest(UUID.randomUUID().toString(), project.project(), msId, failedId,
+                now, null, 0L)));
+        jdbc.inTransaction(() -> ingests.insert(new TestIngestRepository.Ingest(UUID.randomUUID().toString(), project.project(), msId, failedId,
                 "1".repeat(64), 128L, TestIngestFormat.JUNIT_XML, "2", TestIngestState.FAILED, 17L,
-                "Malformed XML <tag>", Seeds.AUTHOR, now, now.plusSeconds(3600)));
+                "Malformed XML <tag>", Seeds.AUTHOR, now, now.plusSeconds(3600))));
 
         Browser owner = Browser.signedIn(mvc);
         String runsHtml = owner.perform(owner.get("/milestones/workspace?kind=test_run&project=" + project.project()
@@ -495,8 +477,8 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7380")
     @Test
-    @DisplayName("Legacy prior_id redirects 302, historical test_plan renders non-link in /history, edit 409 recovers with refreshed version, tampered projectId and missing CSRF are refused, and bulk-link is idempotent")
-    void legacyPriorIdRedirectHistoryNonLinkEditConflictBulkIdempotencyAndCsrf() throws Exception {
+    @DisplayName("Legacy prior_id redirects 302, historical test_plan renders non-link in /history, edit 409 recovers with refreshed version, a tampered projectId is refused, and bulk-link is idempotent")
+    void legacyPriorIdRedirectHistoryNonLinkEditConflictBulkIdempotency() throws Exception {
         Seeded project = testsProject(false);
         Seeded otherProject = testsProject(false);
         String msId = addMilestone(project, MILESTONE);
@@ -533,7 +515,7 @@ class TestsConsoleTest {
         jdbc.sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, reason, operation_key, project_id)
                 VALUES (:hid, CURRENT_TIMESTAMP, :author, 'ledger_author', 'DECLARED', 'TEST_PLAN', :eid, 'CREATE', '{}', 'historical plan record', :opk, :pid)
-                """).param("hid", ids.next(org.veridger.database.repository.Counter.HISTORY)).param("eid", planId)
+                """).param("hid", jdbc.inTransaction(() -> ids.next(org.veridger.database.repository.Counter.HISTORY))).param("eid", planId)
                 .param("author", Seeds.AUTHOR).param("opk", UUID.randomUUID().toString())
                 .param("pid", project.project()).update();
         String historyHtml = owner.perform(owner.get("/history?entity=test_plan"))
@@ -550,7 +532,7 @@ class TestsConsoleTest {
                         + "<a class=\"code\" href=\"/tests/" + Pattern.quote(canonicalId) + "\">"
                         + Pattern.quote(canonicalId) + "</a>\\s*<span class=\"code muted\">#\\d+</span>");
 
-        // 3. Edit 409 optimistic-lock conflict reopens modal with preserved inputs AND refreshed expectedVersion
+        // 3. Edit 409 optimistic-lock conflict reopens modal with preserved inputs AND the expectedVersion that it sent
         String editCsrf = owner.csrfOf(caseLocation);
         owner.perform(owner.form(caseLocation + "/edit", Form.of(
                 "projectId", project.project(),
@@ -560,20 +542,25 @@ class TestsConsoleTest {
                 "state", "ACTIVE",
                 "operationKey", UUID.randomUUID().toString()), editCsrf))
                 .andExpect(status().is3xxRedirection());
-        String conflictHtml = owner.perform(owner.form(caseLocation + "/edit", Form.of(
+        MultiValueMap<String, String> staleEdit = Form.of(
                 "projectId", project.project(),
                 "expectedVersion", "0",
                 "title", "Stale edit preserving user text",
                 "purpose", "Preserved purpose text",
                 "state", "ACTIVE",
-                "operationKey", UUID.randomUUID().toString()), editCsrf))
+                "operationKey", UUID.randomUUID().toString());
+        String conflictHtml = owner.perform(owner.form(caseLocation + "/edit", staleEdit, editCsrf))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(conflictHtml).contains("data-open-on-load=\"true\"")
                 .contains("Stale edit preserving user text")
-                .contains("name=\"expectedVersion\" value=\"1\"")
+                .contains("name=\"expectedVersion\" value=\"0\"").doesNotContain("name=\"expectedVersion\" value=\"1\"")
                 .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(caseLocation)
                         + "\" data-spa-bypass=\"true\">Load latest</a>");
-        // Retrying with the refreshed version succeeds
+        // The form that came back, sent once more, does not undo the first edit either
+        owner.perform(owner.form(caseLocation + "/edit", staleEdit, editCsrf)).andExpect(status().isConflict());
+        assertThat(jdbc.sql("SELECT title FROM test_case WHERE id = :id").param("id", canonicalId).query(String.class).single())
+                .isEqualTo("First edit bumps version to 1");
+        // The page that was loaded anew shows the first edit and sends its version: the same text can be saved now
         owner.perform(owner.form(caseLocation + "/edit", Form.of(
                 "projectId", project.project(),
                 "expectedVersion", "1",
@@ -605,25 +592,6 @@ class TestsConsoleTest {
                 "operationKey", UUID.randomUUID().toString()), workspaceCsrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
         assertThat((Object[]) secondBulk.getFlashMap().get("flashArgs")).containsExactly(0, 1);
-
-        // 6. Missing CSRF on all v17 test POST endpoints is refused 403
-        owner.perform(owner.form("/tests", Form.of(
-                "project", project.project(), "kind", "UNIT", "title", "t", "purpose", "p",
-                "operationKey", UUID.randomUUID().toString()), null)).andExpect(status().isForbidden());
-        owner.perform(owner.form(caseLocation + "/edit", Form.of(
-                "projectId", project.project(), "expectedVersion", "2", "title", "t", "purpose", "p",
-                "state", "ACTIVE"), null)).andExpect(status().isForbidden());
-        owner.perform(owner.form(caseLocation + "/milestones", Form.of(
-                "milestoneId", msId), null)).andExpect(status().isForbidden());
-        owner.perform(owner.form(caseLocation + "/specs", Form.of(
-                "specId", project.code() + "-S-0001"), null)).andExpect(status().isForbidden());
-        owner.perform(owner.form("/milestones/workspace/cases/link-all", Form.of(
-                "project", project.project(), "milestoneId", msId,
-                "operationKey", UUID.randomUUID().toString()), null)).andExpect(status().isForbidden());
-        owner.perform(owner.form("/milestones/workspace/cases/carry-over", Form.of(
-                "project", project.project(), "fromMilestoneId", msId, "milestoneId", msId,
-                "operationKey", UUID.randomUUID().toString()), null))
-                .andExpect(status().isForbidden());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9785")

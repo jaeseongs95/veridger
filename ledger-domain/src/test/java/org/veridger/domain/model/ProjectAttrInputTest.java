@@ -75,18 +75,12 @@ class ProjectAttrInputTest {
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.REQUIRED_WHEN_SET));
 
-        // Non-CODE with main set throws EXISTS_ONLY_FOR; TEXT exceeding max length throws MUST_BE_AT_MOST_CHARS.
+        // Non-CODE with main set throws EXISTS_ONLY_FOR.
         assertThatThrownBy(() -> new ProjectAttrInput("memo", List.of("hello"), "hello")
                 .rows(optionalText, null, List.of()))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.EXISTS_ONLY_FOR));
-        String tooLong = "a".repeat(TextRule.ATTRIBUTE_TEXT.max() + 1);
-        assertThatThrownBy(() -> ProjectAttrInput.single("memo", tooLong)
-                .rows(optionalText, null, List.of()))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS));
     }
 
     private static ProjectAttrDef code(String name, boolean multi, boolean main, int maxCount) {

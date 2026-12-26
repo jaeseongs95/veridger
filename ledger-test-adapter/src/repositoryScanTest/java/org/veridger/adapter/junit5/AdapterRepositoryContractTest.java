@@ -24,7 +24,6 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPath;
 import javax.xml.xpath.XPathFactory;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -86,7 +85,7 @@ class AdapterRepositoryContractTest {
                 "org.veridger.application..",
                 "org.veridger.mcp..",
                 "org.veridger.admin..",
-                "org.veridger.cli..")
+                "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..")
                 .check(adapterClasses);
     }
 
@@ -315,15 +314,9 @@ class AdapterRepositoryContractTest {
     void pytestAdapterRegressionSuitePasses() throws Exception {
         Path root = repoRoot();
         Optional<Path> python = findPythonWithPytest(root);
-        if (python.isEmpty()) {
-            String reason = "python3/python with pytest module not found on PATH";
-            if (Boolean.getBoolean("veridger.require.pytest")
-                    || "true".equalsIgnoreCase(System.getenv("VERIDGER_REQUIRE_PYTEST"))) {
-                throw new AssertionError(reason);
-            }
-            Assumptions.abort(reason);
-            return;
-        }
+        assertThat(python)
+                .as("python3 or python with pytest not found on PATH; required to execute adapters/pytest/tests")
+                .isPresent();
         Path suite = root.resolve("adapters/pytest/tests/test_veridger_pytest.py");
         Path manifest = ledgerFile("python-manifest.ndjson");
         Path results = ledgerFile("python-results.ndjson");

@@ -8,6 +8,8 @@
   html {
     font-size: 100%;
     -webkit-text-size-adjust: 100%;
+    /* the page keeps its width while a dialog locks its scroll: a grid that is drawn anew would lose the focused button */
+    scrollbar-gutter: stable;
     scroll-padding-top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px) + var(--space-3));
   }
 

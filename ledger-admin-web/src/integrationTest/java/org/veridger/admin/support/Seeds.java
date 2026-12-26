@@ -13,10 +13,16 @@ import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.application.admin.ProjectService.VerificationCommand;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.UploadCommands;
+import org.veridger.application.workrule.WorkRuleDraftService;
+import org.veridger.application.workrule.WorkRuleModels.DraftInput;
+import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.FieldsInput;
@@ -39,6 +45,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.ArchivedAttachment;
+import org.veridger.testplatform.database.TestSql;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -74,10 +81,23 @@ public class Seeds {
     private final ObjectProvider<AttachmentFlow> uploads;
     private final AttachmentRepository archived;
     private final VerificationRepository verifications;
+    private final TestSql jdbc;
+    private final WorkRuleDraftService drafts;
+    private final WorkRuleReadService rules;
 
     /** What the permission editor of the only project of a session sends as shown when the page is opened now. */
     public String shownGrants(String author) {
         return grants.live(author).stream().map(SessionGrant::id).sorted().map(String::valueOf).collect(Collectors.joining(","));
+    }
+
+    /** The revision of the drafts of a set that its page sends when it is opened now. */
+    public long shownDraftRev(String setCode) {
+        return rules.findSet(setCode).draftRev();
+    }
+
+    /** Saves a draft of a set as the owner whose page shows the drafts as they are now. */
+    public DraftItemView stageDraft(String setCode, DraftInput input) {
+        return drafts.saveDraftAsOwner(setCode, input, shownDraftRev(setCode), TestOwners.OWNER);
     }
 
     /** Moves the clock on by a second, so rows made one after the other have different times. */
@@ -96,7 +116,7 @@ public class Seeds {
         Seeded seeded = new Seeded("adm" + number, "ADM" + number);
         projects.add(new ProjectCommand(seeded.project(), seeded.code(), "Project " + number), TestOwners.OWNER);
         // the tests of other features complete items without verification records; the ones of the rule turn it on again
-        verifications.setVerifyRequired(seeded.project(), false);
+        jdbc.inTransaction(() -> verifications.setVerifyRequired(seeded.project(), false));
         grants.grant(new GrantCommand(AUTHOR, seeded.project(), GrantSets.tokens("issue", "spec", "task", "deliverable"),
                 null, null), TestOwners.OWNER);
         return seeded;
@@ -104,7 +124,14 @@ public class Seeds {
 
     /** Turns on the rule that completions of the project need a passing verification record (the default of a new project). */
     public void requireVerification(Seeded seeded) {
-        verifications.setVerifyRequired(seeded.project(), true);
+        jdbc.inTransaction(() -> verifications.setVerifyRequired(seeded.project(), true));
+    }
+
+    /** Turns that rule of the project on or off as the owner whose page shows the project as it is now. */
+    public void setVerificationRequired(Seeded seeded, boolean required) {
+        long version = projects.list().stream().filter(project -> seeded.project().equals(project.id().value())).findFirst()
+                .orElseThrow().version();
+        projects.setVerificationRequired(new VerificationCommand(seeded.project(), required, version), TestOwners.OWNER);
     }
 
     public String issue(Seeded seeded, String title) {
@@ -175,6 +202,17 @@ public class Seeds {
     public String milestoneId(Seeded seeded, String name) {
         return milestones.list(seeded.project(), true).stream().filter(m -> java.util.Objects.equals(name, m.name()))
                 .findFirst().orElseThrow().id();
+    }
+
+    /** A milestone of the project as a page that is opened now shows it, for a change by the service. */
+    public ReadMilestone readMilestone(Seeded seeded, String milestoneId) {
+        return new ReadMilestone(milestoneId, milestones.readiness(seeded.project(), true).stream()
+                .filter(row -> row.id().equals(milestoneId)).findFirst().orElseThrow().version());
+    }
+
+    /** The version of {@link #readMilestone} as a form sends it. */
+    public String milestoneVersion(Seeded seeded, String milestoneId) {
+        return String.valueOf(readMilestone(seeded, milestoneId).version());
     }
 
     public void milestone(Seeded seeded, String name) {
@@ -336,6 +374,6 @@ public class Seeds {
     }
 
     public String archivedAttachment(String actor) {
-        return ArchivedAttachment.seed(archived, actor);
+        return jdbc.inTransaction(() -> ArchivedAttachment.seed(archived, actor));
     }
 }

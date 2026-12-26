@@ -5,17 +5,11 @@ package org.veridger.domain.error;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.text.MessageFormat;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Properties;
 import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.regex.MatchResult;
@@ -49,16 +43,7 @@ class MessagesTest {
         return ResourceBundle.getBundle("messages/ledger-reasons", locale);
     }
 
-    private static Properties bundle(String resource) throws IOException {
-        Properties properties = new Properties();
-        try (InputStream in = AdminCode.class.getResourceAsStream(resource)) {
-            assertThat(in).as(resource).isNotNull();
-            properties.load(new InputStreamReader(in, StandardCharsets.UTF_8));
-        }
-        return properties;
-    }
-
-    @DisplayName("DOM-027: bundles have the same keys and cover every code")
+    @DisplayName("DOM-027: both bundles have a message of every code and no other key; the Korean message has Korean words and the arguments of the English one")
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2095")
     void dom027_bundlesHaveTheSameKeysAndCoverEveryCode() {
@@ -66,13 +51,20 @@ class MessagesTest {
         ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.of("ko"));
         assertThat(Set.copyOf(en.keySet())).isEqualTo(Set.copyOf(ko.keySet()));
         Set<String> expected = new HashSet<>();
+        List<String> arguments = List.of("<0>", "<1>", "<2>", "<3>");
         for (ErrorCode code : allCodes()) {
             expected.add(code.messageKey());
             assertThat(en.getString(code.messageKey())).as(code.messageKey()).isNotBlank();
             assertThat(ko.getString(code.messageKey())).as(code.messageKey()).isNotBlank();
             // the patterns must be valid MessageFormat patterns
-            new MessageFormat(en.getString(code.messageKey())).format(new Object[] {"a", "b", "c", "d"});
-            new MessageFormat(ko.getString(code.messageKey())).format(new Object[] {"a", "b", "c", "d"});
+            String english = new MessageFormat(en.getString(code.messageKey())).format(arguments.toArray());
+            String korean = new MessageFormat(ko.getString(code.messageKey())).format(arguments.toArray());
+            assertThat(arguments.stream().filter(korean::contains).toList()).as("arguments of %s", code)
+                    .isEqualTo(arguments.stream().filter(english::contains).toList());
+            // a message of arguments alone has no words to translate
+            if (english.chars().anyMatch(Character::isLetter)) {
+                assertThat(korean).as("Korean message of %s", code).containsPattern("[가-힣]");
+            }
         }
         assertThat(Set.copyOf(en.keySet())).as("no unused key").isEqualTo(expected);
         assertThat(ko.getString("error.SESSION_NOT_GRANTED")).contains("부여");
@@ -192,27 +184,6 @@ class MessagesTest {
             assertThat(TOOL.matcher(error + " " + reason).results().map(MatchResult::group).distinct().toList())
                     .as(locale.toString()).isNotEmpty().contains("ledger_review", "ledger_review_correct")
                     .isSubsetOf(ToolContract.WRITE);
-        }
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2218")
-    @DisplayName("PSK-DOM-01: AdminCode has nine PASSKEY_ codes, PASSKEY_ALREADY_REGISTERED among them, and each has an English and a Korean message that differ")
-    void nineCodesWithTheirMessagesInBothLanguages() throws IOException {
-        List<AdminCode> passkeyCodes = Arrays.stream(AdminCode.values()).filter(code -> code.name().startsWith("PASSKEY_"))
-                .toList();
-        Properties english = bundle("/messages/ledger-errors.properties");
-        Properties korean = bundle("/messages/ledger-errors_ko.properties");
-
-        assertThat(passkeyCodes).extracting(AdminCode::name).containsExactlyInAnyOrder("PASSKEY_APPROVAL_REQUIRED",
-                "PASSKEY_APPROVAL_INVALID", "PASSKEY_NONE_REGISTERED", "PASSKEY_CODE_INVALID", "PASSKEY_HOST_MISMATCH",
-                "PASSKEY_HTTPS_REQUIRED", "PASSKEY_ASSERTION_INVALID", "PASSKEY_LAST_KEY", "PASSKEY_ALREADY_REGISTERED");
-        for (AdminCode code : passkeyCodes) {
-            String inEnglish = english.getProperty(code.messageKey());
-            String inKorean = korean.getProperty(code.messageKey());
-            assertThat(inEnglish).as("English message of %s", code).isNotBlank();
-            assertThat(inKorean).as("Korean message of %s", code).isNotBlank().isNotEqualTo(inEnglish);
-            assertThat(inKorean.chars().anyMatch(c -> c >= 0xAC00 && c <= 0xD7A3)).as("Korean letters in %s", code).isTrue();
         }
     }
 

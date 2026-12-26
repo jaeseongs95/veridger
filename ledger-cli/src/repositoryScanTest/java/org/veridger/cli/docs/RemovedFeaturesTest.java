@@ -52,17 +52,8 @@ class RemovedFeaturesTest {
         }
         assertThat(Repository.read("gradle/libs.versions.toml").toLowerCase(Locale.ROOT)).doesNotContain("acme4j").doesNotContain("acme");
         assertThat(Repository.read("build.gradle.kts").toLowerCase(Locale.ROOT)).doesNotContain("acme");
-        assertThat(Repository.exists("ledger-cli/src/main/java/org/veridger/cli/tls")).isFalse();
-        assertThat(Repository.exists("ledger-cli/src/main/java/org/veridger/cli/deploy/NginxSite.java")).isFalse();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6203")
-    @Test
-    @DisplayName("PCS-013 the default URL of mcp-check is the loopback address with the MCP port of the install defaults (the text of McpCheckCommand); the server test McpCheckTest (CLI-040) runs it against a server")
-    void pcs013_theDefaultUrlIsLoopback() {
-        String source = Repository.read("ledger-cli/src/main/java/org/veridger/cli/mcp/McpCheckCommand.java");
-
-        assertThat(source).contains("\"http://127.0.0.1:\" + defaults.mcpPort() + DEFAULT_PATH");
+        assertThat(Repository.exists("ledger-server-tool/src/main/java/org/veridger/servertool/tls")).isFalse();
+        assertThat(Repository.exists("ledger-server-tool/src/main/java/org/veridger/servertool/deploy/NginxSite.java")).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7159")

@@ -4,14 +4,17 @@ package org.veridger.admin.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.veridger.admin.api.RequestFields;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -36,6 +39,7 @@ import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.DispatcherServlet;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
@@ -51,7 +55,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * status. When a POST form handler registered an HTML recovery target via {@link #recoverHtml} and the failure is a 4xx
  * client error, it gets that form page again, with the inline error banner and the preserved user input. Everything else
  * gets the problem detail. The page can only be rendered inside the dispatcher: a failure that a filter hands over
- * before the dispatcher runs is always a problem detail. A standard Spring exception that a navigation meets gets the
+ * before the dispatcher runs is always a problem detail. A refused input of the administration API is named as its request names
+ * it ({@link RequestFields}). A standard Spring exception that a navigation meets gets the
  * page before it reaches this class ({@link NavigationErrorPages}).
  */
 @RestControllerAdvice
@@ -70,6 +75,10 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     private static final List<String> PROBLEM_HEADERS =
             List.of(HttpHeaders.ALLOW, HttpHeaders.ACCEPT, HttpHeaders.ACCEPT_PATCH);
 
+    /** The refusals of a form whose content somebody else changed after its page was opened, or while it was sent. */
+    private static final Set<ConflictCode> OUTDATED = EnumSet.of(ConflictCode.VERSION_CONFLICT,
+            ConflictCode.CHANGED_SINCE_READ, ConflictCode.CONCURRENT_MODIFICATION);
+
     /** {@code inputs} maps the wire path of a failed input to the name of its input in the form; null when the form does not mark inputs. */
     private record HtmlRecovery(String view, Supplier<Map<String, @Nullable Object>> model, @Nullable Map<String, String> inputs) {
     }
@@ -80,7 +89,9 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
 
     /**
      * Registers a form page to re-render with an inline error banner and preserved inputs if this request fails with a
-     * 4xx {@link LedgerException} for a browser accepting {@code text/html}. JSON clients are completely unaffected.
+     * 4xx {@link LedgerException} for a browser accepting {@code text/html}. JSON clients are completely unaffected. When the
+     * content changed after the page was opened, the page says that in one sentence without the names of the store, and
+     * {@code formOutdated} lets its alert offer the present content ({@code fragments :: refusal}).
      */
     public static void recoverHtml(HttpServletRequest request, String view,
             Supplier<Map<String, @Nullable Object>> model) {
@@ -107,7 +118,9 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(LedgerException.class)
-    Object ledger(LedgerException failure, HttpServletRequest request) {
+    Object ledger(LedgerException refusal, HttpServletRequest request) {
+        LedgerException failure = refusal instanceof ValidationException invalid
+                ? RequestFields.named(invalid, request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE)) : refusal;
         ProblemDetail problem = problems.problem(failure, locales.resolveLocale(request));
         if (failure instanceof InfrastructureException infrastructure
                 && infrastructure.code() != InfrastructureCode.DRIVER_INVALID
@@ -180,6 +193,10 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
                 Map<String, @Nullable Object> page = new LinkedHashMap<>(model.get());
                 page.put("formErrorDetail", problem.getDetail());
                 page.put("formErrorCode", code);
+                if (failure.code() instanceof ConflictCode conflict && OUTDATED.contains(conflict)) {
+                    page.put("formErrorDetail", problems.outdatedForm(locales.resolveLocale(request)));
+                    page.put("formOutdated", true);
+                }
                 explain(page, failure, problem, inputs == null ? Map.of() : inputs, locales.resolveLocale(request));
                 return new ModelAndView(view, page, HttpStatus.valueOf(status));
             }

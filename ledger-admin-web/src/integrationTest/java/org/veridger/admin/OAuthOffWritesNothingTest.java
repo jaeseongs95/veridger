@@ -9,16 +9,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * OCV-09: with the OAuth surface of the admin web off (the default), neither the signed-in owner nor an anonymous
@@ -28,17 +28,16 @@ import org.veridger.admin.support.Browser.Form;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class OAuthOffWritesNothingTest {
 
     /** The tables of the authorization surface: a client may be registered beforehand, nothing else is written while off. */
     private static final List<String> OAUTH_TABLES = List.of("oauth_auth_code", "oauth_refresh_token", "oauth_signing_key",
             "oauth_token_family");
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private Map<String, Long> oauthState(String name) {
         Map<String, Long> state = new TreeMap<>();

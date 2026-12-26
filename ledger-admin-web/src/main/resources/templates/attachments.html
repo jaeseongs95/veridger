@@ -1,20 +1,25 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="configured" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="limitShown" type="java.lang.String"*/-->
 <!--/*@thymesVar id="locationsPrefix" type="java.lang.String"*/-->
 <!--/*@thymesVar id="manifestLimit" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="maxManifestLimit" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="minManifestLimit" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="rejectedLimitShown" type="java.lang.String"*/-->
 <!--/*@thymesVar id="rejectedManifestLimit" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="rejectedStorageShown" type="java.lang.String"*/-->
 <!--/*@thymesVar id="storageForm" type="java.lang.String"*/-->
 <!--/*@thymesVar id="storageMessage" type="java.lang.String"*/-->
 <!--/*@thymesVar id="storagePath" type="java.lang.String"*/-->
 <!--/*@thymesVar id="storagePaths" type="java.util.List<java.lang.String>"*/-->
 <!--/*@thymesVar id="storageRejectedName" type="java.lang.String"*/-->
+<!--/*@thymesVar id="storageRejectedPath" type="java.lang.String"*/-->
 <!--/*@thymesVar id="storageSaved" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="storageShown" type="java.lang.String"*/-->
 <!--/*@thymesVar id="uploadLimitSaved" type="java.lang.Boolean"*/-->
 <head th:replace="~{fragments :: head(#{attachments.title})}"><title>Ledger admin</title></head>
-<body>
+<body th:with="latestHref=@{/attachments}">
 <th:block th:replace="~{fragments :: header('attachments')}"></th:block>
 <main id="main" class="attachment-settings">
   <div class="page-header">
@@ -68,13 +73,15 @@
          th:attr="role=${storageFailed} ? 'alert' : 'status'"
          th:text="#{${storageMessage}}">Storage settings updated.</p>
       <form th:if="${hasOtherPaths}" method="post" th:action="@{/attachments/storage}" class="settings-form"
-            th:with="selectFailed=${storageFailed and storageForm == 'select'}">
+            th:with="selectFailed=${storageFailed and storageForm == 'select'},
+                     chosenPath=${storageRejectedPath != null ? storageRejectedPath : storagePath}">
+        <input type="hidden" name="shown" th:value="${rejectedStorageShown != null ? rejectedStorageShown : storageShown}">
         <label for="attachment-storage-path" th:text="#{attachments.storage.path}">Prepared location</label>
         <div class="settings-form-row">
-          <select id="attachment-storage-path" name="directory" required
+          <select id="attachment-storage-path" name="directory" required data-choice-title
                   th:attr="aria-invalid=${selectFailed} ? 'true',
                            aria-describedby=${selectFailed} ? 'attachment-storage-select-message attachment-storage-help' : 'attachment-storage-help'">
-            <option th:each="path : ${storagePaths}" th:value="${path}" th:selected="${path == storagePath}"
+            <option th:each="path : ${storagePaths}" th:value="${path}" th:selected="${path == chosenPath}"
                     th:text="${path == storagePath} ? #{attachments.storage.current(${path})} : ${path}">/srv/attachments</option>
           </select>
           <button type="submit" class="secondary" th:text="#{attachments.storage.save}">Use this location</button>
@@ -94,6 +101,7 @@
          th:text="#{${storageMessage}}">Storage settings updated.</p>
       <form method="post" th:action="@{/attachments/storage/new}" class="settings-form attachment-storage-new-form"
             th:with="nameFailed=${storageFailed and storageForm == 'create'}">
+        <input type="hidden" name="shown" th:value="${rejectedStorageShown != null ? rejectedStorageShown : storageShown}">
         <label for="attachment-storage-name" th:text="#{attachments.storage.new.label}">New location name</label>
         <div class="settings-form-row">
           <div class="input-group input-group-prefixed">
@@ -125,6 +133,7 @@
        th:attr="role=${limitFailed} ? 'alert' : 'status'"
        th:text="${limitFailed} ? #{attachments.limit.invalid} : #{attachments.limit.saved}">Upload limit saved.</p>
     <form method="post" th:action="@{/attachments/upload-limit}" class="settings-form attachment-limit-form">
+      <input type="hidden" name="shown" th:value="${rejectedLimitShown != null ? rejectedLimitShown : limitShown}">
       <label for="attachment-manifest-limit" th:text="#{attachments.limit.manifest}">File list size limit (KiB)</label>
       <div class="settings-form-row">
         <div class="input-group input-group-suffixed">

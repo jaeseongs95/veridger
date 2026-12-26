@@ -8,14 +8,18 @@ Follow the [installation and configuration reference](installation.md) for the h
 
 For containerized deployments using Docker Compose, see [Run Veridger with Docker and Compose](docker.md) for volume backup separation, health checks, upgrades, and rollbacks.
 
-On Linux, these read-only checks use the default instance name and ports. Substitute the names and ports configured for your installation.
+On Linux, these checks change nothing in the ledger and use the default instance name and ports. Substitute the names and ports configured for your installation.
 
 ```sh
 systemctl is-active veridger.service veridger-admin.service
 systemctl is-active veridger-updater.path
 curl -fsS --max-time 5 http://127.0.0.1:8765/healthz
 curl -fsS --max-time 5 http://127.0.0.1:8865/healthz
+sudo -u veridger java -Duser.home=/var/lib/veridger -jar /opt/veridger/ledger-cli.jar \
+  --ledger.secrets.instance=veridger mcp-check --url=http://127.0.0.1:8765/mcp
 ```
+
+The last command confirms that the MCP tools are reachable. It runs as the account of the service, which has no home folder, and keeps its files in the data folder of the installation, which no other account can enter.
 
 On Windows, check the two WinSW services with `Get-Service veridger,veridger-admin` and query the same health endpoints. Run `ledger-cli mcp-check` with the instance's settings to confirm the MCP tools are reachable. Sign in to the admin console and open a project to check the owner path too.
 
@@ -29,7 +33,7 @@ On Windows, check the two WinSW services with `Get-Service veridger,veridger-adm
 ### Update and migration procedure
 
 - For an update within a major version, open **Updates** and stage the verified release. Follow the [automatic PostgreSQL schema update procedure](installation.md#automatic-postgresql-schema-updates) to provision the updater's host configuration and migration credentials.
-- When the target release changes the schema, the thin host updater runs `ledger-cli.jar host-update apply`, which stops both services, creates a PostgreSQL dump, applies pending schema versions and application grants, then checks both services. Confirm the updater result, installed version, and both health checks.
+- When the target release changes the schema, the thin host updater runs `ledger-server-tool.jar host-update apply`, which stops both services, creates a PostgreSQL dump, applies pending schema versions and application grants, then checks both services. Confirm the updater result, installed version, and both health checks.
 - Follow the target release notes for major-version upgrades. A new major version upgrades only from the last release of the previous one (18.x from 17.0.2, schema version `V56`; back up before every upgrade); see the [upgrade path](compatibility.md#upgrade-path). A 1.x installation cannot be upgraded.
 - Before a schema version that moves rows into a new shape, `migrate` runs read-only data checks. When a check finds rows that the version would drop or leave pointing at another project, `migrate` stops with `SCHEMA_DATA_CONFLICT` before that version starts and changes nothing. Six schema versions have such checks. `V32` folds the former release versions into milestones (from a 12.x database). `V33` ties milestone links and release criteria to the milestones of their own project. `V36` gives milestones their order and keeps only the milestone ID on a release criterion. `V56` (applied by the `migrate` of 17.x) rebuilds the test plans of the milestones into test cases of the project with links to milestones. `V59` keys the aliases of a test case by their project and requires a kind, a title and a purpose that are more than blanks. `V64` makes the tags of the test cases records of the project, whose names hold 200 characters. An upgrade to this release starts at `V56`, so of these only `V59` and `V64` run on its data; the others run in the releases of the [upgrade path](compatibility.md#upgrade-path). Before it applies `V57`, the first version of this release, `migrate` also makes sure that the `migrate` of 17.x finished: when a test case has no number yet, it stops with `UPGRADE_UNFINISHED` and changes nothing.
   From the checks to the end of that version, `migrate` locks the tables they read against writes, so a service that still runs cannot add a row in between; it waits for the version.
@@ -43,7 +47,7 @@ On Windows, check the two WinSW services with `Get-Service veridger,veridger-adm
 
 ### Restore criterion links to other versions
 
-A 12.x ledger could link a release criterion to a version other than its own milestone. Milestones have no place for such a link, so the upgrade to milestones does not carry it: 13.0.0 through 14.0.0 dropped these links without a record, and 14.2.2 stops until the operator decides whether to discard or keep those links, recording each decision in ledger history. From 15.0.0, `ledger-cli criterion-version-links` keeps such links in a read-only archive. The criterion page of the admin web and `ledger_criterion` (`archived_version_links`) show them. An archived link is shown only: the criterion does not count toward the readiness of that milestone, and no rule of that milestone applies to it.
+A 12.x ledger could link a release criterion to a version other than its own milestone. Milestones have no place for such a link, so the upgrade to milestones does not carry it: 13.0.0 through 14.0.0 dropped these links without a record, and 14.2.2 stops until the operator decides whether to discard or keep those links, recording each decision in ledger history. From 15.0.0, `ledger-server-tool criterion-version-links` keeps such links in a read-only archive. The criterion page of the admin web and `ledger_criterion` (`archived_version_links`) show them. An archived link is shown only: the criterion does not count toward the readiness of that milestone, and no rule of that milestone applies to it.
 
 In `18.0.0`, `criterion-version-links` reads **ledger history only**: the history rows written when keeping links during the upgrade to milestones, and 12.x history rows that linked a criterion to a version and were not undone. Because the 12.x admin console changed such links without writing a history row, the second kind can miss links; the command prints a warning when it lists them. The earlier `--source`, `--backup-url`, `--backup-account`, and `--backup-schema` options are removed.
 
@@ -52,15 +56,15 @@ Each link is matched to the milestone its version became: the milestone with the
 1. List the links from ledger history and check the milestone of each one. Nothing is written.
 
    ```
-   ledger-cli criterion-version-links list
+   ledger-server-tool criterion-version-links list
    ```
 
    `--project=<id>` limits the run to one project.
 2. Run the restore as a dry run, then for real. Only the owner account writes the archive, so the restore needs `--owner-account`; its password is typed at a hidden prompt, or read from standard input with `--stdin`, and is never stored.
 
    ```
-   ledger-cli criterion-version-links restore --dry-run
-   ledger-cli criterion-version-links restore --owner-account=<ddl-account>
+   ledger-server-tool criterion-version-links restore --dry-run
+   ledger-server-tool criterion-version-links restore --owner-account=<ddl-account>
    ```
 
 3. To give up the remaining links instead, run `discard` (optionally with `--dry-run` or `--project=<id>`). It records each link as given up and changes nothing else.
@@ -76,7 +80,7 @@ A backup of an instance has two parts that are stored apart. The attachment file
 - **Data backup.** Keep a consistent backup of the database, the attachment directory (`ledger.attachments.directory`), and the settings and secrets needed to start the instance, but neither the attachment key directory nor the OAuth signing key folder (`ledger.mcp.oauth.key-directory`). The signing key needs no backup: a start that finds no key in the folder makes a new one, and the public keys in the database keep verifying the tokens already issued, so connections continue. Keep it out of every backup that holds the database. The installer puts the key directory in the settings folder (`<settings folder>/attachment-keys`), so do not copy the settings folder as a whole: from it, back up exactly `application.yaml`, `mcp.yaml`, `admin.yaml`, `local.yaml` and the folders `secrets`, `drivers` and `driver-state`. The folder `update` holds only staged updates and is not needed to start. Use a quiesced instance or a backup method that gives a consistent set. Record the installed release, the schema version and the value of `ledger.attachments.active-key-id` (in `local.yaml` of the settings folder) with the backup. The value is a key id, not a key.
 - **Key backup.** Copy the attachment key directory (one 32-byte file per key, named by its key id) to a separate medium with its own access control: a different storage location, different credentials, and only the people who restore keys may read it. Never put the key directory in the same backup set, archive or medium as the database or the attachment files.
 - **Encryption.** Encrypt both backups at rest, and keep the secret that decrypts the key backup away from the data backup. Encrypt the disks of the host as well: a copy of a host disk holds the key directory beside the data, and only disk encryption protects it.
-- **Key changes.** After `ledger-cli attachments-key-create`, copy the new key file to the key backup before you set `active-key-id` to it. Otherwise, a data backup can hold files that no backed-up key can read. Keep each key file in the key backup while any data backup you keep has files written with that key, also after `attachments-rekey` has written the current files with another key.
+- **Key changes.** After `ledger-server-tool attachments-key-create`, copy the new key file to the key backup before you set `active-key-id` to it. Otherwise, a data backup can hold files that no backed-up key can read. Keep each key file in the key backup while any data backup you keep has files written with that key, also after `attachments-rekey` has written the current files with another key.
 
 A dump that the schema update makes covers the database only; the attachment directory belongs in the data backup and the key directory in the key backup.
 
@@ -85,7 +89,7 @@ To restore, you need both parts:
 1. Restore the data backup to an isolated instance with matching binaries and settings, including `local.yaml` with `ledger.attachments.active-key-id`.
 2. Restore the key backup from its separate medium into `ledger.attachments.key-directory`, with the same permissions the installer gives that folder (see [installation](installation.md)). It has to hold the active key and every key that a restored attachment uses.
 3. Start both services. If a key file is missing, the start stops with `ARTIFACT_KEY_MISSING` and names the key id (never the key); restore that file from the key backup and start again.
-4. Run `ledger-cli attachments-check`.
+4. Run `ledger-server-tool attachments-check`.
 
 To verify, confirm that both services start and can read the restored records, and that `attachments-check` reports zero missing or damaged attachments. See [attachment storage and checks](mcp.md#attachments).
 
@@ -100,9 +104,9 @@ To verify, confirm that both services start and can read the restored records, a
 | The `migrate` of 17.0.2 or of an earlier release stops at `V52` with `SCHEMA_MIGRATION_FAILED` | Check whether `common_code` holds a custom `RELATION_KIND` code named `issue_rule`. `V52` reserves that name with the check `ck_cc_no_issue_rule`; it has no data check, so such a code makes the version fail and roll back instead of stopping with `SCHEMA_DATA_CONFLICT`. Rename the code inside one database transaction: insert a copy of the existing `issue_rule` row in `common_code` with all columns under a new code, update any matching `project_attr` rows in a single statement changing both `val_code` and `val_key`, update `issue_relation` changing `relation_kind` to the new code, delete the old `issue_rule` row from `common_code`, and commit (append-only `history` keeps the old code value). Run `migrate` again. |
 | `migrate` stops with `UPGRADE_PATH_REFUSED` | The database holds ledger data and is below the schema version of the last release of the previous major version (`17.0.2`, `V56`). The message names its schema version and the release. Nothing was changed. Back up the database, install that release and run its `migrate` once, then install this release and run `migrate` again. See the [upgrade path](compatibility.md#upgrade-path). |
 | `migrate` stops with `UPGRADE_UNFINISHED` (`SCHEMA_UPGRADE_UNFINISHED` in a log) | The database is at `V56` and has test cases without a number: the `migrate` of `17.0.2` stopped part way. The message names their count and that release. Nothing was changed. Back up the database, install `17.0.2` and run its `ledger-cli migrate` until it completes, then install this release and run `migrate` again. See the [upgrade path](compatibility.md#upgrade-path). |
-| A service or a `ledger-cli` command stops with `DATABASE_VERSION_TOO_OLD` | The PostgreSQL server is older than version 18. The message names its version; the database was not changed. The installer shows this message below the step that failed, `driver-register` or `setup`. Back up the database, upgrade the server to PostgreSQL 18 or later with `pg_upgrade` or with a dump and a restore, and run the command or start the service again. |
-| A service stops at start with `SCHEMA_TABLE_NOT_GRANTED` | The message names a table that a schema version added or created again, which the application account cannot read yet. Run `ledger-cli migrate --app-account=<account>` and start the service again. |
-| A service or an owner command stops with `SCHEMA_NOT_USABLE` | The message names the account and the schema. The schema and its history are there, but the account may not use the schema (for example after a restore that did not restore the rights, or after the right was revoked). Run `ledger-cli migrate --app-account=<account>` to grant usage on the schema and the table rights, run `ledger-cli setup` again if first setup had not finished, and start the service again. |
+| A service or a `ledger-server-tool` command stops with `DATABASE_VERSION_TOO_OLD` | The PostgreSQL server is older than version 18. The message names its version; the database was not changed. The installer shows this message below the step that failed, `driver-register` or `setup`. Back up the database, upgrade the server to PostgreSQL 18 or later with `pg_upgrade` or with a dump and a restore, and run the command or start the service again. |
+| A service stops at start with `SCHEMA_TABLE_NOT_GRANTED` | The message names a table that a schema version added or created again, which the application account cannot read yet. Run `ledger-server-tool migrate --app-account=<account>` and start the service again. |
+| A service or an owner command stops with `SCHEMA_NOT_USABLE` | The message names the account and the schema. The schema and its history are there, but the account may not use the schema (for example after a restore that did not restore the rights, or after the right was revoked). Run `ledger-server-tool migrate --app-account=<account>` to grant usage on the schema and the table rights, run `ledger-server-tool setup` again if first setup had not finished, and start the service again. |
 | Service reports `SCHEMA_PENDING` | Check the installed binaries and migration history. Run the documented migration for that release with the schema owner and application grants. Preserve the recorded migration files and checksums. |
 | A read, write, or `ledger_whoami` call returns `HOST_ATTESTATION_REQUIRED` | Check the host hook and the session identity using the [agent integration checklist](client-hooks.md#verify-the-connection). |
 | A read, write, or `ledger_whoami` call returns `ATTESTATION_SIGNATURE_INVALID` or `ATTESTATION_UNSIGNED` | The host key of the client PC is not registered on this server, was revoked, or was made for another server name, or an older hook sends the plain author. Compare `host-key-list` with the output of the hook command `host-key <server>`, and follow the [agent integration checklist](client-hooks.md#verify-the-connection). |

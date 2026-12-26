@@ -20,6 +20,7 @@ import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -110,8 +111,13 @@ class AnsiRulesTest {
         return new SqlText(file.getFileName().toString(), new JavaSource(read(file)).strings());
     }
 
+    /** Read once: nearly every rule goes over all of them. */
+    private static final List<SqlText> SCHEMA_FILES = files(SCHEMA, "V\\d+__.*\\.sql").stream().map(AnsiRulesTest::schemaFile).toList();
+    private static final List<SqlText> REPOSITORY_SOURCES = files(REPOSITORY, ".*\\.java").stream().map(AnsiRulesTest::javaLiterals)
+            .toList();
+
     static Stream<SqlText> schemaFiles() {
-        return files(SCHEMA, "V\\d+__.*\\.sql").stream().map(AnsiRulesTest::schemaFile);
+        return SCHEMA_FILES.stream();
     }
 
     /** The schema files that create tables (the seed file holds rows only, so it has no identifiers to check). */
@@ -124,7 +130,7 @@ class AnsiRulesTest {
     }
 
     static Stream<SqlText> repositorySources() {
-        return files(REPOSITORY, ".*\\.java").stream().map(AnsiRulesTest::javaLiterals);
+        return REPOSITORY_SOURCES.stream();
     }
 
     /** Everything that holds SQL except the one class that reads the session clock for the UTC guard. */
@@ -374,6 +380,20 @@ class AnsiRulesTest {
                 .toList()).as("the statements that update the schema history").hasSize(1).singleElement().asString()
                 .startsWith(" SET OUTCOME = :SUCCEEDED WHERE VERSION = :VERSION AND ATTEMPT = :ATTEMPT AND OUTCOME = :FAILED");
         assertThat(all.stream().map(s -> s.raw().toUpperCase(Locale.ROOT))).noneMatch(text -> text.contains("DELETE FROM SCHEMA_HISTORY"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7883")
+    @Test
+    @DisplayName("no statement writes the end of a row (revoked_at, retired_at) by itself: EndTime does, and never before the beginning of the row")
+    void theEndOfARowIsWrittenByEndTime() {
+        Pattern assignment = Pattern.compile("(?i)\\b(revoked|retired)_at\\s*=(?!\\s*NULL)");
+        assertThat(repositorySources().filter(s -> assignment.matcher(s.stripped()).find()).map(SqlText::name))
+                .containsExactly("EndTime.java");
+        String endTime = repositorySources().filter(s -> "EndTime.java".equals(s.name())).map(SqlText::stripped)
+                .collect(Collectors.joining());
+        Pattern neverBefore = Pattern.compile("(?:revoked|retired)_at = CASE WHEN (\\w+) > :at THEN \\1 ELSE :at END(?=;|$)");
+        assertThat(neverBefore.matcher(endTime).results().count()).as("the assignments that keep the beginning when it is later")
+                .isPositive().isEqualTo(assignment.matcher(endTime).results().count());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6465")

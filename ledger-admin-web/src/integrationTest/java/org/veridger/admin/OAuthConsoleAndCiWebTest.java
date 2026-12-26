@@ -19,25 +19,25 @@ import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.RefusedInput;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.ci.OidcTrustService;
+import org.veridger.application.ci.OidcTrustService.SavePolicyCommand;
 import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
@@ -47,8 +47,14 @@ import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
 import org.veridger.domain.model.OAuthTokenFamily;
+import org.veridger.domain.model.OidcClaimRule;
+import org.veridger.domain.model.OidcTrustPolicy;
 import org.veridger.domain.rule.OAuthOperationalState;
+import org.veridger.domain.rule.OidcClaimMatch;
+import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * End-to-end integration tests for the expanded 7-tab {@code /oauth} console, {@code consentId} CSRF/replay binding,
@@ -56,31 +62,27 @@ import org.veridger.domain.value.OwnerIdentity;
  * key retire & rotation request, connection filters & bulk revoke, and {@code /projects/{id}/ci}.
  */
 @VeridgerKind("INT")
-@AdminTest
-@TestPropertySource(properties = {"ledger.admin.oauth.enabled=true", "ledger.mcp.oauth.dcr-enabled=true"})
+@FullAdminTest
+@RequiredArgsConstructor
 class OAuthConsoleAndCiWebTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
     private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private OAuthAdminService oauthAdmin;
+    private final OAuthAdminService oauthAdmin;
 
-    @Autowired
-    private OAuthSettingService settingService;
+    private final OAuthSettingService settingService;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final TestSql jdbc;
 
-    @Autowired
-    private Clock clock;
+    private final Clock clock;
+
+    private final OidcTrustService trusts;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7789")
     @Test
@@ -245,6 +247,7 @@ class OAuthConsoleAndCiWebTest {
         try {
             // Switch to PAUSED via POST /oauth/settings (opState only does not change DCR settings)
             owner.perform(owner.form("/oauth/settings", Form.of(
+                            "shown", owner.shown("/oauth?tab=settings", "/oauth/settings"),
                             "opState", "PAUSED",
                             "returnTo", "/oauth?tab=settings"), csrf))
                     .andExpect(redirectedUrl("/oauth?tab=settings&limit=50"));
@@ -260,6 +263,7 @@ class OAuthConsoleAndCiWebTest {
 
             // Switch to OFF
             owner.perform(owner.form("/oauth/settings", Form.of(
+                            "shown", owner.shown("/oauth?tab=settings", "/oauth/settings"),
                             "opState", "OFF",
                             "returnTo", "/oauth?tab=settings"), csrf))
                     .andExpect(redirectedUrl("/oauth?tab=settings&limit=50"));
@@ -274,8 +278,9 @@ class OAuthConsoleAndCiWebTest {
                     .andExpect(status().isNotFound());
         } finally {
             settingService.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
+                    OAuthSettingService.shown(settingService.readStored()),
                     new YamlCeiling(true, true, 100, OAuthSettingService.DEFAULT_PRUNE_RETENTION),
-                    OwnerIdentity.of("token:owner"));
+                    OwnerIdentity.of("token:owner"), () -> { });
         }
     }
 
@@ -326,7 +331,8 @@ class OAuthConsoleAndCiWebTest {
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
         owner.perform(owner.form("/oauth/settings", Form.of(
-                        "opState", "ON",
+                        "shown", owner.shown("/oauth?tab=settings", "/oauth/settings"),
+                            "opState", "ON",
                         "dcrRedirectHostsText", "callbacks.example.test",
                         "returnTo", "/oauth?tab=settings"), csrf)
                         .accept(MediaType.APPLICATION_JSON))
@@ -345,6 +351,7 @@ class OAuthConsoleAndCiWebTest {
             reauthenticate(owner, csrf, "/oauth?tab=settings");
             // Attempting to exceed server YAML prune-retention ceiling (7d default) is refused
             owner.perform(owner.form("/oauth/settings", Form.of(
+                            "shown", owner.shown("/oauth?tab=settings", "/oauth/settings"),
                             "opState", "ON",
                             "pruneRetention", "14d",
                             "returnTo", "/oauth?tab=settings"), csrf)
@@ -354,6 +361,7 @@ class OAuthConsoleAndCiWebTest {
             // DCR settings within YAML ceiling now save
             reauthenticate(owner, csrf, "/oauth?tab=settings");
             owner.perform(owner.form("/oauth/settings", Form.of(
+                            "shown", owner.shown("/oauth?tab=settings", "/oauth/settings"),
                             "opState", "ON",
                             "dcrEnabled", "true",
                             "dcrMaxClients", "50",
@@ -382,8 +390,9 @@ class OAuthConsoleAndCiWebTest {
             assertThat(oauthAdmin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId).doesNotContain(famKeep);
         } finally {
             settingService.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
+                    OAuthSettingService.shown(settingService.readStored()),
                     new YamlCeiling(true, true, 100, OAuthSettingService.DEFAULT_PRUNE_RETENTION),
-                    OwnerIdentity.of("token:owner"));
+                    OwnerIdentity.of("token:owner"), () -> { });
         }
     }
 
@@ -551,7 +560,7 @@ class OAuthConsoleAndCiWebTest {
         reauthenticate(owner, csrf, ciPage);
         assertThat(marked(owner, csrf, ciPage + "/trust", "label", "Release", "issuer", "https://oidc.ci.example.test",
                 "audience", "veridger:test-server", "subjectPattern", "*")).containsExactly("ci-oidc-subject");
-        reauthenticate(owner, csrf, "/oauth?tab=settings");
+        // the refused policy did not use up the re-authentication
         assertThat(marked(owner, csrf, "/oauth/settings", "opState", "ON", "dcrMaxClients", "0", "returnTo",
                 "/oauth?tab=settings")).containsExactly("oauth-dcr-max");
         assertThat(marked(owner, csrf, "/oauth/keys/retire", "keyId", "ok_one", "confirmKeyId", "ok_other", "returnTo",
@@ -567,6 +576,40 @@ class OAuthConsoleAndCiWebTest {
     }
 
     /** Re-authenticates {@code owner} with the admin token: one proof for the next step-up action. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10138")
+    @Test
+    @DisplayName("The state of an OIDC trust policy is changed only from the version that the page showed, on the project page and on the OAuth page: an earlier version is refused with VERSION_CONFLICT and the page of the refusal keeps it, a form without a version is incomplete, and the policy keeps its state")
+    void aTrustPolicyIsChangedFromTheVersionShown() throws Exception {
+        String projectId = seeds.project().project();
+        OidcTrustPolicy policy = trusts.create(new SavePolicyCommand(projectId, "Seen", "https://oidc.seen.example.test",
+                "veridger:test-server", "org/app:ref:main", List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1)), true, false,
+                "ref_name", "commit_sha", OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
+        trusts.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER, () -> { });
+        trusts.setState(policy.id(), OidcTrustState.ACTIVE, policy.version() + 1, TestOwners.OWNER, () -> { });
+        Browser owner = Browser.signedIn(mvc);
+        String csrf = owner.csrfOf("/oauth");
+        String seen = Long.toString(policy.version());
+
+        // one re-authentication: a refusal does not use it up
+        reauthenticate(owner, csrf, "/oauth?tab=ci");
+        for (String action : List.of("/oauth/ci/trust/state", "/projects/" + projectId + "/ci/trust/state")) {
+            String refused = owner.perform(owner.form(action, Form.of("policyId", policy.id(), "state", "PAUSED", "version", seen,
+                            "returnTo", "/oauth?tab=ci"), csrf))
+                    .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+            assertThat(refused).as("%s keeps the first version", action)
+                    .containsPattern("name=\"policyId\" value=\"" + policy.id() + "\">\\s*<input type=\"hidden\" name=\"version\"\\s+value=\""
+                            + seen + "\"");
+            owner.perform(owner.form(action, Form.of("policyId", policy.id(), "state", "PAUSED"), csrf)
+                            .accept(MediaType.APPLICATION_JSON))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].path").value("version"));
+        }
+
+        assertThat(trusts.findById(policy.id()).orElseThrow().state()).isEqualTo(OidcTrustState.ACTIVE);
+        owner.perform(owner.form("/oauth/ci/trust/state", Form.of("policyId", policy.id(), "state", "PAUSED", "version",
+                Long.toString(policy.version() + 2), "returnTo", "/oauth?tab=ci"), csrf)).andExpect(status().is3xxRedirection());
+        assertThat(trusts.findById(policy.id()).orElseThrow().state()).isEqualTo(OidcTrustState.PAUSED);
+    }
+
     private static void reauthenticate(Browser owner, String csrf, String returnTo) throws Exception {
         owner.perform(owner.form("/reauth/token", Form.of(
                         "token", AdminTestSettings.TOKEN,

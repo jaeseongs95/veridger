@@ -4,6 +4,7 @@ package org.veridger.mcp.upload;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -32,8 +33,8 @@ class SignedTicketsEdgeTest {
     @Test
     @DisplayName("open accepts valid unexpired tickets and rejects exact-expiry, past-expiry, and foreign-key tickets")
     void expiryAndKeyBoundaries() {
-        SignedTickets issuer = new SignedTickets(clock, json);
-        SignedTickets otherIssuer = new SignedTickets(clock, json);
+        SignedTickets issuer = new SignedTickets(clock, json, new SecureRandom());
+        SignedTickets otherIssuer = new SignedTickets(clock, json, new SecureRandom());
 
         SampleClaims valid = new SampleClaims(NOW.getEpochSecond() + 1L);
         String validTicket = issuer.seal(valid);
@@ -51,7 +52,7 @@ class SignedTicketsEdgeTest {
     @Test
     @DisplayName("open rejects null, oversized, malformed, non-base64, tampered, and mismatched-JSON tickets")
     void malformedAndTamperedTickets() {
-        SignedTickets tickets = new SignedTickets(clock, json);
+        SignedTickets tickets = new SignedTickets(clock, json, new SecureRandom());
         String valid = tickets.seal(new SampleClaims(NOW.getEpochSecond() + 60L));
         int dot = valid.indexOf('.');
         String payloadPart = valid.substring(0, dot);
@@ -79,7 +80,7 @@ class SignedTicketsEdgeTest {
     @DisplayName("open takes a ticket only in the canonical base64url text that seal writes: a padded part or a last "
             + "character with other stray bits names the same bytes and is still refused")
     void onlyTheCanonicalTextOfATicketOpens() {
-        SignedTickets tickets = new SignedTickets(clock, json);
+        SignedTickets tickets = new SignedTickets(clock, json, new SecureRandom());
         SampleClaims claims = new SampleClaims(NOW.getEpochSecond() + 60L);
         String valid = tickets.seal(claims);
         int dot = valid.indexOf('.');

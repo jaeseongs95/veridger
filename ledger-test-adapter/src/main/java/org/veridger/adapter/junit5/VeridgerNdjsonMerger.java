@@ -2,7 +2,6 @@
 
 package org.veridger.adapter.junit5;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -41,7 +40,7 @@ import org.veridger.adapter.junit5.StrictNdjson.JsonObject;
  * {@code format_version}, a test or a number twice in one file and values that the server refuses are refused with the line
  * number; a value is never converted to another type, cleaned or clipped. Only the ledger IDs in a message, a path and a framework
  * are masked, as the server masks them when it reads the file. A joined result whose line is longer than the server reads is
- * refused.
+ * refused, and so is an input whose path an output could not have, such as one below a link.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class VeridgerNdjsonMerger {
@@ -83,7 +82,7 @@ public final class VeridgerNdjsonMerger {
             } else if (arg.startsWith("--")) {
                 throw new IllegalArgumentException("unknown option: " + arg);
             } else {
-                inputs.add(SafeFileWriter.normalized(Path.of(arg)));
+                inputs.add(SafeFileWriter.givenInput(arg));
             }
         }
         if (out == null || out.isBlank()) {
@@ -163,7 +162,7 @@ public final class VeridgerNdjsonMerger {
             throw new IOException("input is not a regular file: " + input);
         }
         FileState state = new FileState();
-        try (InputStream in = new BufferedInputStream(Files.newInputStream(input, LinkOption.NOFOLLOW_LINKS))) {
+        try (InputStream in = Files.newInputStream(input, LinkOption.NOFOLLOW_LINKS)) {
             StrictNdjson.Lines lines = new StrictNdjson.Lines(in);
             for (String line = lines.next(); line != null; line = lines.next()) {
                 if (!line.isBlank()) {
@@ -238,7 +237,7 @@ public final class VeridgerNdjsonMerger {
     /** The name of a suite or a variant, written exactly as the producers write it; null when the field is absent. */
     private static @Nullable String label(Map<String, @Nullable Object> obj, String field, long lineNo) {
         String raw = optionalString(obj, field, lineNo);
-        if (raw != null && !raw.equals(refusing(lineNo, () -> ManifestFormat.settingName(raw, field)))) {
+        if (raw != null && !Objects.equals(raw, refusing(lineNo, () -> ManifestFormat.settingName(raw, field)))) {
             throw new IllegalArgumentException("invalid field '" + field + "' at line " + lineNo);
         }
         return raw;
@@ -247,7 +246,7 @@ public final class VeridgerNdjsonMerger {
     /** The name of a test or a part, which must be clean already; null when the field is absent. */
     private static @Nullable String cleanName(Map<String, @Nullable Object> obj, long lineNo) {
         String raw = optionalString(obj, "name", lineNo);
-        if (raw != null && !raw.equals(ManifestFormat.displayName(raw))) {
+        if (raw != null && !Objects.equals(raw, ManifestFormat.displayName(raw))) {
             throw new IllegalArgumentException("field 'name' is not cleaned or is too long at line " + lineNo);
         }
         return raw;
@@ -367,7 +366,7 @@ public final class VeridgerNdjsonMerger {
 
     private static Outcome parseOutcome(String raw, long lineNo) {
         for (Outcome outcome : Outcome.values()) {
-            if (outcome.name().equals(raw)) {
+            if (Objects.equals(outcome.name(), raw)) {
                 return outcome;
             }
         }

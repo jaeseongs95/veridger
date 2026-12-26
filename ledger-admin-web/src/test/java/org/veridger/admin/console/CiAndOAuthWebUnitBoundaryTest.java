@@ -143,7 +143,7 @@ class CiAndOAuthWebUnitBoundaryTest {
                 new OAuthCeiling(new OAuthUiProperties(true, "https://mcp.example/mcp"),
                         new McpOAuthProperties(true, true, null, null)),
                 new OAuthPages(new OAuthUiProperties(true, "https://mcp.example/mcp")), pages, stepUps)
-                .updateSetting(new OAuthClientsController.SettingForm("RUNNING", null, null, null, null, null), ACTOR,
+                .updateSetting(new OAuthClientsController.SettingForm("RUNNING", null, null, null, null, null, null), ACTOR,
                         VERIFIED, request, new RedirectAttributesModelMap());
         assertThat(oauthPage.getValue().apply(screen).attributes()).containsEntry("stepUpVerified", false);
     }

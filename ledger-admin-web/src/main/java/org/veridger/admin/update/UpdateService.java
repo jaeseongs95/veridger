@@ -43,7 +43,7 @@ public final class UpdateService {
 
     /** Server JARs downloaded, verified against {@code SHA256SUMS}, and staged for host update. */
     public static final List<String> SERVER_JARS = List.of(
-            "ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar");
+            "ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar", "ledger-server-tool.jar");
     private static final String SHA256SUMS = "SHA256SUMS";
     /** The OpenSSH signature of {@code SHA256SUMS}, made with the release key by the release workflow. */
     private static final String SHA256SUMS_SIGNATURE = "SHA256SUMS.sig";
@@ -121,9 +121,8 @@ public final class UpdateService {
 
     /**
      * The service of the application, whose version is the one of the build (the configured version when the build
-     * information names none). The staging runs on the task executor of Spring ({@code applicationTaskExecutor}: with
-     * {@code spring.threads.virtual.enabled} a virtual thread per task), whose threads and shutdown Spring owns, as for the
-     * other background work of the application.
+     * information names none). The staging runs on the task executor of Spring ({@code applicationTaskExecutor}), whose
+     * threads and shutdown Spring owns, as for the other background work of the application.
      */
     public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
             ChecksumVerifier verifier, UpdateQueue queue, Clock clock, BuildProperties build,

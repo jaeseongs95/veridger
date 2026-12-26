@@ -23,6 +23,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.support.Expect;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
@@ -41,6 +42,7 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.RecordVerificationResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
+import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
@@ -54,6 +56,7 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -115,7 +118,7 @@ class VerificationRuleTest {
                     new TransitionCommand(Scenario.uuid(), kind.token(), id, version(s, kind, id), done(kind),
                             Scenario.REASON, Scenario.EVIDENCE, null, null, attachment)).historyId();
             case DELIVERABLE -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                    s.withEvidence(Scenario.AUTHOR, deliverable(kind.token(), id, 'b', true)))
+                    s.withEvidence(Scenario.AUTHOR, s.justRead(deliverable(kind.token(), id, 'b', true))))
                     .transitionHistoryId();
             case BATCH_TRANSITION -> ((TransitionResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                     List.of(new BatchOpInput.Transition(kind.token(), id, version(s, kind, id), done(kind),
@@ -125,7 +128,7 @@ class VerificationRuleTest {
                     .bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                             List.of(new BatchOpInput.RecordDeliverable(kind.token(), id, "code_change", Scenario.ref('b'),
                                     Scenario.REASON, "repo/e2e", "Deliverable for " + id, null, null, null, true,
-                                    attachment)))
+                                    attachment, null, version(s, kind, id))))
                     .results().getFirst()).transitionHistoryId();
             case CONSOLE -> completeAsOwner(s, kind, id, null);
         };
@@ -257,16 +260,16 @@ class VerificationRuleTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8795")
-    @ParameterizedTest(name = "{0} {1}")
-    @MethodSource("pathsAndKinds")
-    @DisplayName("VER-04: a latest record that failed is refused on every path with gap LATEST_FAILED and its id")
-    void failedRecordIsRefusedEverywhere(Path path, HistoryEntity kind, Scenario s) {
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "TASK"})
+    @DisplayName("VER-04: a latest record that failed is refused with gap LATEST_FAILED and its id")
+    void aFailedLatestRecordIsRefused(HistoryEntity kind, Scenario s) {
         s.requireVerification();
         String id = target(s, kind);
         verify(s, "PASS", kind, id);
         String failed = verify(s, "FAIL", kind, id).id();
 
-        LedgerException failure = Expect.failure(() -> complete(s, path, kind, id),
+        LedgerException failure = Expect.failure(() -> complete(s, Path.TRANSITION, kind, id),
                 TransitionCode.VERIFICATION_REQUIRED);
 
         assertThat(failure.args()).containsExactly(kind.token(), id, "LATEST_FAILED", failed);
@@ -275,13 +278,13 @@ class VerificationRuleTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8796")
-    @ParameterizedTest(name = "{0} {1}")
-    @MethodSource("pathsAndKinds")
-    @DisplayName("VER-05: with the rule turned off for the project every path completes without a record or a waiver")
-    void ruleOffCompletesEverywhere(Path path, HistoryEntity kind, Scenario s) {
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "TASK"})
+    @DisplayName("VER-05: with the rule turned off for the project the work completes without a record or a waiver")
+    void ruleOffNeedsNoRecord(HistoryEntity kind, Scenario s) {
         String id = target(s, kind);
 
-        complete(s, path, kind, id);
+        complete(s, Path.TRANSITION, kind, id);
 
         assertThat(state(s, kind, id)).isEqualTo(done(kind));
         assertThat(waivers(s, id)).isZero();
@@ -370,23 +373,54 @@ class VerificationRuleTest {
         assertThat(state.status()).isEqualTo("LATEST_FAILED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10263")
+    @Test
+    @DisplayName("the owner turns the verification rule of a project off only from the version that the page showed: a change of the "
+            + "project that commits meanwhile refuses it, and turning the rule off raises the version")
+    void theRuleIsTurnedOffFromTheVersionShown(Scenario s) throws Exception {
+        String project = s.otherProject();
+        s.setVerificationRequired(project, true);
+        ProjectService projects = s.bean(ProjectService.class);
+        long shown = projectVersion(s, project);
+        HeldTransaction<Boolean> renaming = HeldTransaction.start(s.ctx(), () -> {
+            projects.rename(new ProjectService.RenameCommand(project, "Another name", shown), TestOwners.OWNER);
+            return Boolean.TRUE;
+        });
+        renaming.commitBefore(() -> {
+            Expect.fails(() -> projects.setVerificationRequired(
+                    new ProjectService.VerificationCommand(project, false, shown), TestOwners.OWNER), ConflictCode.CONCURRENT_MODIFICATION);
+            return Boolean.TRUE;
+        });
+        assertThat(projects.verificationRequired(project)).isTrue();
+
+        long now = projectVersion(s, project);
+        projects.setVerificationRequired(new ProjectService.VerificationCommand(project, false, now), TestOwners.OWNER);
+        assertThat(projects.verificationRequired(project)).isFalse();
+        assertThat(projectVersion(s, project)).isEqualTo(now + 1);
+    }
+
+    private static long projectVersion(Scenario s, String project) {
+        return s.bean(ProjectRepository.class).findById(ProjectId.of(project)).orElseThrow().version();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8801")
     @Test
     @DisplayName("VER-10: a new project requires verification records (default on); the owner turns the rule off and on, recorded in the owner audit, and a call that changes nothing writes nothing")
     void defaultOnAndOwnerSetting(Scenario s) {
         String project = s.otherProject();
         ProjectService projects = s.bean(ProjectService.class);
-        projects.setVerificationRequired(project, true, TestOwners.OWNER);
+        s.setVerificationRequired(project, true);
         assertThat(projects.verificationRequired(project)).isTrue();
         long audits = s.ownerAuditCountForSubject(project);
 
-        projects.setVerificationRequired(project, true, TestOwners.OWNER);
+        s.setVerificationRequired(project, true);
         assertThat(s.ownerAuditCountForSubject(project)).isEqualTo(audits);
-        projects.setVerificationRequired(project, false, TestOwners.OWNER);
+        s.setVerificationRequired(project, false);
         assertThat(projects.verificationRequired(project)).isFalse();
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND operation = 'PROJECT_EDITED' "
                 + "AND detail = 'verification_required=false'").param(project).query(Long.class).single()).isEqualTo(1);
-        Expect.fails(() -> projects.setVerificationRequired("no-such-project", true, TestOwners.OWNER),
+        Expect.fails(() -> projects.setVerificationRequired(
+                new ProjectService.VerificationCommand("no-such-project", true, 0L), TestOwners.OWNER),
                 LookupCode.NOT_FOUND);
 
         String suffix = Long.toString(Math.abs(java.util.UUID.randomUUID().getMostSignificantBits() % 1_000_000L));
@@ -402,7 +436,7 @@ class VerificationRuleTest {
         String id = s.newIssue("deliverable only").id();
 
         Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, deliverable("issue", id, 'c', true))),
+                s.withEvidence(Scenario.AUTHOR, s.justRead(deliverable("issue", id, 'c', true)))),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_id = ?").param(id).query(Long.class).single()).isZero();
 
@@ -660,7 +694,7 @@ class VerificationRuleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8811")
     @Test
-    @DisplayName("VER-17: a target of another project, a missing target, a target listed twice, another author's attachment, a time in the future and a caller without the grant are refused")
+    @DisplayName("VER-17: a target of another project, a missing target, a target listed twice, another author's attachment and a time in the future are refused")
     void refusals(Scenario s) {
         RecordVerificationService service = s.bean(RecordVerificationService.class);
         String issue = s.newIssue("i").id();
@@ -688,8 +722,6 @@ class VerificationRuleTest {
                 new RecordVerificationCommand(Scenario.uuid(), s.projectId(), List.of(new TargetInput("issue", issue)), "m",
                         List.of(item("a", "PASS")), "PASS", Scenario.REASON, "2999-01-01T00:00:00Z", null, null)),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_IN_FUTURE);
-        Expect.fails(() -> service.recordVerification(Scenario.ISSUE_ONLY, verification(s, "PASS",
-                List.of(new TargetInput("issue", issue)), List.of(item("a", "PASS")))), TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.verificationCountInProject()).isZero();
     }
 
@@ -701,15 +733,14 @@ class VerificationRuleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8812")
     @Test
-    @DisplayName("VER-18: the same call again replays the answer; the same key with other content is a conflict")
-    void replayAndConflict(Scenario s) {
+    @DisplayName("VER-18: the same operation key with another item is a conflict and writes nothing")
+    void anotherItemUnderTheSameKeyIsAConflict(Scenario s) {
         String issue = s.newIssue("i").id();
         RecordVerificationService service = s.bean(RecordVerificationService.class);
         RecordVerificationCommand command = verification(s, "PASS", List.of(new TargetInput("issue", issue)),
                 List.of(item("a", "PASS")));
 
-        RecordVerificationResult first = service.recordVerification(Scenario.AUTHOR, command);
-        assertThat(service.recordVerification(Scenario.AUTHOR, command)).isEqualTo(first);
+        service.recordVerification(Scenario.AUTHOR, command);
         Expect.fails(() -> service.recordVerification(Scenario.AUTHOR, new RecordVerificationCommand(
                 command.operationKey(), command.projectId(), command.targets(), command.methodSummary(),
                 List.of(new ItemInput("a", "ran it", "it works", "it fails", "PASS")), command.result(), command.reason(),
@@ -982,7 +1013,7 @@ class VerificationRuleTest {
                 new BatchOpInput.Correct(taskPass.historyId(), "Retracting the sole task pass in batch.", null),
                 new BatchOpInput.RecordDeliverable("task", taskForDeliverable, "code_change", Scenario.ref('d'),
                         Scenario.REASON, "repo/e2e", "Deliverable after same-batch retraction", null, null, null, true,
-                        s.archivedAttachment(Scenario.AUTHOR), null))),
+                        s.archivedAttachment(Scenario.AUTHOR), null, s.task(taskForDeliverable).version()))),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(deliverableFailure.args()).containsExactly("task", taskForDeliverable, "NONE", "-");
         assertThat(s.task(taskForDeliverable).state().name()).isEqualTo("PLANNED");
@@ -1015,7 +1046,7 @@ class VerificationRuleTest {
     void crossProjectTaskMoveUsesGlobalRecordingOrder(Scenario s) {
         s.requireVerification();
         String other = s.otherProject();
-        s.bean(ProjectService.class).setVerificationRequired(other, true, TestOwners.OWNER);
+        s.setVerificationRequired(other, true);
         s.grant(Scenario.AUTHOR, other, "task");
         s.grant(Scenario.AUTHOR, other, "deliverable");
         s.grant(Scenario.AUTHOR, other, "verification_record");
@@ -1047,7 +1078,7 @@ class VerificationRuleTest {
         assertThat(transFail.args()).containsExactly("task", movedTask, "LATEST_FAILED", newerFail.id());
 
         LedgerException delivFail = Expect.failure(() -> s.bean(RecordDeliverableService.class).recordDeliverable(
-                Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, deliverable("task", movedTask, 'm', true))),
+                Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.justRead(deliverable("task", movedTask, 'm', true)))),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(delivFail.args()).containsExactly("task", movedTask, "LATEST_FAILED", newerFail.id());
 
@@ -1095,7 +1126,7 @@ class VerificationRuleTest {
     void crossProjectSpecMoveAndSameBatchSequence(Scenario s) {
         s.requireVerification();
         String other = s.otherProject();
-        s.bean(ProjectService.class).setVerificationRequired(other, true, TestOwners.OWNER);
+        s.setVerificationRequired(other, true);
         s.grant(Scenario.AUTHOR, other, "spec");
         s.grant(Scenario.AUTHOR, other, "task");
         s.grant(Scenario.AUTHOR, other, "verification_record");

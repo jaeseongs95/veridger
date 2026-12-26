@@ -35,12 +35,36 @@ class DriverFreeJarsTest {
             "(org/postgresql|org/h2|com/mysql|org/mariadb|oracle/jdbc|com/microsoft/sqlserver|org/sqlite|org/apache/derby|org/hsqldb|com/ibm/db2)/.*");
     private static final String SERVICE_FILE = "META-INF/services/java.sql.Driver";
     /** The two text files of the seed, below SeedBundle.RESOURCE_DIRECTORY of ledger-seed. */
-    private static final List<String> SEED_FILES = List.of("BOOT-INF/classes/org/veridger/seed/issue-categories.tsv",
-            "BOOT-INF/classes/org/veridger/seed/install-defaults.properties");
+    private static final List<String> SEED_FILES = List.of("org/veridger/seed/issue-categories.tsv",
+            "org/veridger/seed/install-defaults.properties");
 
     /** What the jars hold that a driver would be. */
     private record Findings(List<String> serviceFiles, List<String> driverClasses, List<String> driverPackages, List<String> seedFiles,
             List<String> otherSeedFiles) {
+
+        Findings() {
+            this(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        }
+
+        /** Notes a file of the jar, or of a jar inside it. */
+        void look(String shown, String name, byte[] bytes) {
+            String path = name.startsWith("BOOT-INF/classes/") ? name.substring("BOOT-INF/classes/".length()) : name;
+            if (SERVICE_FILE.equals(name)) {
+                serviceFiles.add(shown + " -> " + new String(bytes, StandardCharsets.UTF_8).strip());
+            }
+            if (DRIVER_PACKAGE.matcher(path).matches()) {
+                driverPackages.add(shown);
+            }
+            if (name.endsWith(".class") && implementsDriver(bytes)) {
+                driverClasses.add(shown);
+            }
+            if (SEED_FILES.contains(path)) {
+                seedFiles.add(path);
+            }
+            if (name.endsWith(".mv.db")) {
+                otherSeedFiles.add(shown);
+            }
+        }
     }
 
     private static Path jar(String property) {
@@ -52,44 +76,22 @@ class DriverFreeJarsTest {
     }
 
     private static Findings scan(Path outer) throws IOException {
-        List<String> services = new ArrayList<>();
-        List<String> classes = new ArrayList<>();
-        List<String> packages = new ArrayList<>();
-        List<String> seed = new ArrayList<>();
-        List<String> otherSeed = new ArrayList<>();
+        Findings found = new Findings();
         try (JarFile jar = new JarFile(outer.toFile())) {
             for (JarEntry entry : jar.stream().toList()) {
                 String name = entry.getName();
-                if (SEED_FILES.contains(name)) {
-                    seed.add(name);
-                } else if (name.endsWith(".mv.db")) {
-                    otherSeed.add(name);
-                }
                 if (name.endsWith(".jar")) {
                     try (JarInputStream nested = new JarInputStream(new ByteArrayInputStream(jar.getInputStream(entry).readAllBytes()))) {
                         for (JarEntry inner = nested.getNextJarEntry(); inner != null; inner = nested.getNextJarEntry()) {
-                            look(name + "!" + inner.getName(), inner.getName(), nested.readAllBytes(), services, classes, packages);
+                            found.look(name + "!" + inner.getName(), inner.getName(), nested.readAllBytes());
                         }
                     }
                 } else if (!entry.isDirectory()) {
-                    look(name, name, jar.getInputStream(entry).readAllBytes(), services, classes, packages);
+                    found.look(name, name, jar.getInputStream(entry).readAllBytes());
                 }
             }
         }
-        return new Findings(services, classes, packages, seed, otherSeed);
-    }
-
-    private static void look(String shown, String name, byte[] bytes, List<String> services, List<String> classes, List<String> packages) {
-        String path = name.startsWith("BOOT-INF/classes/") ? name.substring("BOOT-INF/classes/".length()) : name;
-        if (SERVICE_FILE.equals(name)) {
-            services.add(shown + " -> " + new String(bytes, StandardCharsets.UTF_8).strip());
-        }
-        if (DRIVER_PACKAGE.matcher(path).matches()) {
-            packages.add(shown);
-        }
-        if (name.endsWith(".class") && implementsDriver(bytes)) {
-            classes.add(shown);
-        }
+        return found;
     }
 
     private static boolean implementsDriver(byte[] classFile) {
@@ -111,14 +113,16 @@ class DriverFreeJarsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0043")
     @Test
-    @DisplayName("DRV-013 (changed by SET-041) the jar of the command line tool holds no JDBC driver, H2 included, and carries the seed as its two text files, no database file")
+    @DisplayName("DRV-013 (changed by SET-041) the jars of the command line tool and of the server tool hold no JDBC driver, H2 included, and carry the seed as its two text files, no database file")
     void theCommandLineToolCarriesNoDriverAndTheSeedAsText() throws IOException {
-        Findings found = scan(jar("ledger.cli.jar"));
+        for (String property : List.of("ledger.cli.jar", "ledger.server-tool.jar")) {
+            Findings found = scan(jar(property));
 
-        assertThat(found.seedFiles()).as("the seed files are packed").containsExactlyInAnyOrderElementsOf(SEED_FILES);
-        assertThat(found.otherSeedFiles()).as("no database file of a seed").isEmpty();
-        assertThat(found.serviceFiles()).as("service files").isEmpty();
-        assertThat(found.driverClasses()).as("driver classes").isEmpty();
-        assertThat(found.driverPackages()).as("driver packages").isEmpty();
+            assertThat(found.seedFiles()).as(property + " seed files are packed").containsExactlyInAnyOrderElementsOf(SEED_FILES);
+            assertThat(found.otherSeedFiles()).as(property + " no database file of a seed").isEmpty();
+            assertThat(found.serviceFiles()).as(property + " service files").isEmpty();
+            assertThat(found.driverClasses()).as(property + " driver classes").isEmpty();
+            assertThat(found.driverPackages()).as(property + " driver packages").isEmpty();
+        }
     }
 }

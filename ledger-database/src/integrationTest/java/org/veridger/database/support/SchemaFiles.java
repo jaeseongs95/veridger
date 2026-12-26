@@ -9,6 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
 import lombok.AccessLevel;
@@ -18,12 +20,13 @@ import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.TestSql;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Directories of schema files for the tests of the schema migration and of the schema guard, and the guard started on
@@ -61,6 +64,14 @@ public final class SchemaFiles {
         }
     }
 
+    /** The statements of the shipped schema file with the name ending {@code name} that hold {@code part}. */
+    public static List<String> statements(String name, String part) {
+        return MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION).stream()
+                .filter(file -> file.fileName().endsWith(name))
+                .flatMap(file -> Arrays.stream(file.text().replaceAll("--[^\\n]*", "").split(";")))
+                .filter(statement -> statement.contains(part)).toList();
+    }
+
     /** A migrator of {@code schema} over the schema files at {@code location}, on a clock fixed at {@code at}. */
     public static SchemaMigrator migrator(DataSource dataSource, String schema, String location, Instant at) {
         return TestSchemaServices.migrator(dataSource, new SchemaProperties(location, true, schema), new TestClock(at));
@@ -68,11 +79,11 @@ public final class SchemaFiles {
 
     /**
      * Starts the schema guard as the application starts it, on {@code pool} and {@code clock}, with the schema files of
-     * {@code dir} and without the UTC requirement of the server.
+     * {@code dir} and without the UTC requirement of the server, and stops it again.
      */
-    public static ConfigurableApplicationContext startGuard(DataSource pool, Clock clock, Path dir) {
-        String schema = JdbcClient.create(pool).sql("SELECT current_schema()").query(String.class).single();
-        return new SpringApplicationBuilder(LedgerSchemaGuardConfiguration.class).web(WebApplicationType.NONE)
+    public static void startGuard(DataSource pool, Clock clock, Path dir) {
+        String schema = TestSql.client(pool).sql("SELECT current_schema()").query(String.class).single();
+        new SpringApplicationBuilder(LedgerSchemaGuardConfiguration.class).web(WebApplicationType.NONE)
                 .properties("spring.main.banner-mode=off", "logging.level.root=WARN",
                         "ledger.schema.location=" + dir.toUri(),
                         "ledger.schema.name=" + schema,
@@ -82,6 +93,7 @@ public final class SchemaFiles {
                     context.getBeanFactory().registerSingleton("jdbcClient", JdbcClient.create(pool));
                     context.getBeanFactory().registerSingleton("jdbcTemplate", new JdbcTemplate(pool));
                     context.getBeanFactory().registerSingleton("clock", clock);
-                }).run();
+                    context.getBeanFactory().registerSingleton("jsonMapper", JsonMapper.builder().build());
+                }).run().close();
     }
 }

@@ -14,7 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -22,12 +21,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.junit.platform.engine.discovery.DiscoverySelectors;
-import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
-import org.junit.platform.launcher.core.LauncherFactory;
 import org.veridger.adapter.junit5.VeridgerTestExecutionListener.Config;
-import org.veridger.application.tests.ingest.TestRecord;
-import org.veridger.application.tests.ingest.TestRecord.TestLine;
+import org.veridger.testformat.TestRecord;
+import org.veridger.testformat.TestRecord.TestLine;
 import org.veridger.testing.DirectoryLinks;
 
 @VeridgerKind("UNIT")
@@ -131,11 +127,8 @@ class VeridgerJUnitDiscoveryTest {
         Path discovered = tmp.resolve("discovered.ndjson");
         discover(discovered, select(first), select(second));
         Path listened = tmp.resolve("listened.ndjson");
-        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
-                .configurationParameter("junit.jupiter.execution.parallel.enabled", "false")
-                .selectors(Stream.of(first, second).map(DiscoverySelectors::selectClass).toList()).build(),
-                new VeridgerTestExecutionListener(new Config(listened.toString(), null, tmp, null, null, null, null, null, null),
-                        () -> 0L));
+        ListenerRuns.run(Map.of(VeridgerTestExecutionListener.PROP_MANIFEST_OUT, listened.toString(),
+                VeridgerTestExecutionListener.PROP_PROJECT_ROOT, tmp.toString()), first, second);
         Path one = tmp.resolve("one.ndjson");
         Path two = tmp.resolve("two.ndjson");
         discover(one, select(first));
@@ -195,8 +188,9 @@ class VeridgerJUnitDiscoveryTest {
                     .isThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=" + out, option + behind }))
                     .withMessageContaining("step back out of a symlink");
         }
-        assertThatIllegalArgumentException().isThrownBy(() -> Config.from((property, _) ->
-                        VeridgerTestExecutionListener.PROP_PROJECT_ROOT.equals(property) ? behind : null))
+        assertThatIllegalArgumentException().isThrownBy(() -> Config.from(ListenerRuns.request(
+                        Map.of(VeridgerTestExecutionListener.PROP_PROJECT_ROOT, behind), ActiveTestCase.class)
+                        .getConfigurationParameters()))
                 .withMessageContaining(behind);
         assertThat(out).doesNotExist();
     }
@@ -226,12 +220,12 @@ class VeridgerJUnitDiscoveryTest {
     void theServerTakesTheFiles() throws IOException {
         Path manifest = tmp.resolve("manifest.ndjson");
         Path results = tmp.resolve("results.ndjson");
-        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
-                .configurationParameter("junit.jupiter.execution.parallel.enabled", "false")
-                .selectors(DiscoverySelectors.selectClass(DiscoverableTestCase.class),
-                        DiscoverySelectors.selectClass(ActiveTestCase.class)).build(),
-                new VeridgerTestExecutionListener(new Config(manifest.toString(), results.toString(), RepoRoot.path(), null, null,
-                        "ubuntu", null, null, List.of(RepoRoot.TEST_SOURCES)), () -> 0L));
+        ListenerRuns.run(Map.of(VeridgerTestExecutionListener.PROP_MANIFEST_OUT, manifest.toString(),
+                VeridgerTestExecutionListener.PROP_RESULTS_OUT, results.toString(),
+                VeridgerTestExecutionListener.PROP_PROJECT_ROOT, RepoRoot.path().toString(),
+                VeridgerTestExecutionListener.PROP_VARIANT, "ubuntu",
+                VeridgerTestExecutionListener.PROP_SOURCE_ROOTS, RepoRoot.TEST_SOURCES),
+                DiscoverableTestCase.class, ActiveTestCase.class);
         Path discovered = tmp.resolve("discovered.ndjson");
         discover(discovered, select(DiscoverableTestCase.class), select(ActiveTestCase.class));
         Path mergedManifest = tmp.resolve("merged-manifest.ndjson");

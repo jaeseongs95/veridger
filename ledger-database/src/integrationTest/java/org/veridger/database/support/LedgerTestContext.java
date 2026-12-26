@@ -15,6 +15,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.domain.context.ActorScope;
 import org.veridger.domain.value.ActorId;
@@ -22,6 +23,7 @@ import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
 import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testplatform.database.TestDatabases;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * A migrated database of its own with the repositories of the ledger in a Spring context. The database is a copy of the template
@@ -87,7 +89,7 @@ public final class LedgerTestContext implements AutoCloseable {
             ClonedDatabase copy = TestDatabases.shared().newDatabase();
             try {
                 String copySchema = Objects.requireNonNull(copy.schema(), "copy schema");
-                return new LedgerTestContext(new SchemaDataSource(copy.owner(), copySchema), null, copy, copySchema, false);
+                return new LedgerTestContext(SchemaDataSource.committing(copy.owner(), copySchema), null, copy, copySchema, false);
             } catch (RuntimeException e) {
                 copy.close();
                 throw e;
@@ -108,7 +110,7 @@ public final class LedgerTestContext implements AutoCloseable {
         HikariDataSource own = null;
         try {
             own = database.newOwnerPool(zone);
-            return new LedgerTestContext(new SchemaDataSource(own, SCHEMA), own, database, SCHEMA, migrate);
+            return new LedgerTestContext(SchemaDataSource.committing(own, SCHEMA), own, database, SCHEMA, migrate);
         } catch (RuntimeException e) {
             if (own != null) {
                 own.close();
@@ -126,13 +128,18 @@ public final class LedgerTestContext implements AutoCloseable {
         ClonedDatabase copy = TestDatabases.shared().newDatabase();
         try {
             String copySchema = Objects.requireNonNull(copy.schema(), "copy schema");
-            TestSchemaServices.grants(new SchemaDataSource(copy.owner(), copySchema))
+            TestSchemaServices.grants(SchemaDataSource.of(copy.owner(), copySchema))
                     .apply(TestDatabases.shared().settings().appUser());
-            return new LedgerTestContext(new SchemaDataSource(copy.app(), copySchema), null, copy, copySchema, false);
+            return new LedgerTestContext(SchemaDataSource.committing(copy.app(), copySchema), null, copy, copySchema, false);
         } catch (RuntimeException e) {
             copy.close();
             throw e;
         }
+    }
+
+    /** The statements of the test itself: in the transaction of {@link #tx} when one is open, else committed at once. */
+    public JdbcClient jdbc() {
+        return TestSql.client(spy);
     }
 
     /** Sets the clock back to {@link #START} and forgets the recorded statements: the shared context does so before every test. */

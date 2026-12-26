@@ -54,7 +54,7 @@ class SqlBuilderKeyedWriteTest {
     void setUp(LedgerTestContext context) {
         ctx = context;
         sqlBuilder = ctx.bean(SqlBuilder.class);
-        jdbc = ctx.bean(JdbcClient.class);
+        jdbc = ctx.jdbc();
         tx = ctx.bean(TransactionTemplate.class);
         project = new Seed(ctx).project().id().value();
     }

@@ -13,8 +13,10 @@ import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.database.repository.CiTokenRepository;
 import org.veridger.database.repository.MilestoneRepository;
@@ -61,7 +63,8 @@ public class CiTokenService {
     private final MilestoneRepository milestones;
     private final OwnerAuditWriter audit;
     private final Clock clock;
-    private final SecureRandom random = new SecureRandom();
+    @Qualifier(LedgerIdConfiguration.RANDOM)
+    private final SecureRandom random;
 
     public IssuedToken issue(@Nullable IssueCommand command, OwnerIdentity actor) {
         if (command == null) {

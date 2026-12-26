@@ -9,7 +9,7 @@ import { onModalOpen, openModal } from "./modal.js";
 
 /**
  * What the page says of the milestone that holds {@code element} (data-milestone), or null when it cannot be read.
- * @returns {{id: string, name: string, status: string, state: string, remaining: number, unverified: number, hidden: string,
+ * @returns {{id: string, version: number, name: string, status: string, state: string, remaining: number, unverified: number, hidden: string,
  *   work: string, criteria: string, tests: string}|null}
  */
 function milestoneOf(element) {
@@ -23,6 +23,14 @@ function listItem(text) {
   const item = document.createElement("li");
   item.textContent = text;
   return item;
+}
+
+function hiddenInput(name, value) {
+  const input = document.createElement("input");
+  input.type = "hidden";
+  input.name = name;
+  input.value = String(value);
+  return input;
 }
 
 /** Shows {@code text} in the part of the dialog that {@code selector} names, or hides the part when there is none. */
@@ -91,13 +99,11 @@ function askLifecycle(dialog, target, milestones, { single = false, skipped = 0,
   const field = single ? "milestoneId" : "milestoneIds";
   // the page of one milestone names it in the form already
   const named = form.querySelector(`input[name="${field}"]`) !== null;
-  inputs.replaceChildren(...(named ? [] : milestones).map((milestone) => {
-    const hidden = document.createElement("input");
-    hidden.type = "hidden";
-    hidden.name = field;
-    hidden.value = milestone.id;
-    return hidden;
-  }));
+  // each milestone goes with the version that the question was asked about
+  inputs.replaceChildren(...milestones.flatMap((milestone) => [
+    ...(named ? [] : [hiddenInput(field, milestone.id)]),
+    hiddenInput(single ? "version" : "versions", milestone.version),
+  ]));
   openModal(dialog, trigger);
 }
 
@@ -250,7 +256,7 @@ export function connectMilestoneLink(form, signal) {
   onModalOpen(dialog.id, () => {
     input.value = "";
     void search();
-  });
+  }, { signal });
   // the page came back because the server refused the record: it is found and chosen again
   if (dialog.dataset.openOnLoad === "true") { void search(input.value); }
 }
@@ -265,34 +271,37 @@ export function connectTabRow(row) {
 }
 
 /** The milestone choices of a filter follow its project (select[data-milestone-source]); a failed request says so there. */
-export function connectMilestoneFilter(source) {
+export function connectMilestoneFilter(source, signal) {
   const select = source.form?.querySelector("select[data-options-url]");
   if (!select) { return; }
-  const milestoneNames = async (project) => {
+  const milestoneNames = async (project, request) => {
     const url = new URL(select.dataset.optionsUrl, window.location.href);
     url.searchParams.set("project", project);
-    const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
+    const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" }, signal: request });
     if (!response.ok) { throw new Error("Milestone choices request failed"); }
     return response.json();
   };
-  let revision = 0;
+  let running = null;
+  signal.addEventListener("abort", () => running?.abort(), { once: true });
   source.addEventListener("change", async () => {
-    const request = ++revision;
+    running?.abort();
+    const request = running = new AbortController();
     const placeholder = new Option(source.value ? select.dataset.any : select.dataset.unscoped, "");
     select.replaceChildren(placeholder);
     select.disabled = true;
     if (!source.value) { return; }
     try {
-      const names = await milestoneNames(source.value);
-      if (revision !== request) { return; }
+      const names = await milestoneNames(source.value, request.signal);
+      if (request.signal.aborted) { return; }
       select.append(...names.map((name) => new Option(name, name)));
       select.disabled = false;
     } catch (err) {
+      if (request.signal.aborted) { return; }
       console.error("Failed to load milestone options", err);
       // the page states the sentence in its language (data-load-error); without it the failure is still said
-      if (revision === request) { placeholder.text = select.dataset.loadError || "Could not load the milestones."; }
+      placeholder.text = select.dataset.loadError || "Could not load the milestones.";
     }
-  });
+  }, { signal });
 }
 
 const DRAFT_SKIPPED = new Set(["project", "operationKey", "_csrf", "milestoneIds"]);

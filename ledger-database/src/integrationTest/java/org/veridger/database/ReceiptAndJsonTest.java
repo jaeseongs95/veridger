@@ -9,13 +9,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -38,9 +35,9 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.json.JsonMapper;
 
 /** REPO-017, REPO-041 (receipts) and REPO-019 (JSON text columns). */
@@ -64,15 +61,6 @@ class ReceiptAndJsonTest {
     private Receipt reserve(OperationKey id) {
         return Receipt.reserve(id, ReceiptOperation.SAVE, Sha256.of("a".repeat(64)), Seed.ALICE, Channel.AUTHOR,
                 LedgerTestContext.START);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0138")
-    @DisplayName("REPO-017: a second insert of the same operation key is a duplicate key")
-    @Test
-    void repo017_aSecondInsertOfTheSameOperationKeyIsADuplicateKey() {
-        OperationKey id = new OperationKey(UUID.randomUUID().toString());
-        ctx.tx(() -> receipts.insert(reserve(id)));
-        assertThatThrownBy(() -> ctx.tx(() -> receipts.insert(reserve(id)))).isInstanceOf(DuplicateKeyException.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0141")
@@ -187,27 +175,6 @@ class ReceiptAndJsonTest {
         }
     }
 
-    private static String json(Object value) {
-        return JSON.writeValueAsString(value);
-    }
-
-    /** A document body: text that is hard on the storage layer. */
-    private record Body(String name, String text, List<@Nullable String> pair) {
-        @Override
-        public String toString() {
-            return name;
-        }
-    }
-
-    static Stream<Body> bodies() {
-        return Stream.of(
-                new Body("korean and emoji", "한국어 텍스트 😀 and \"quotes\"", List.of("a", "b")),
-                new Body("newline and backslash", "line 1\nline 2 c:\\dir\\file", List.of("x", "y")),
-                new Body("null element", "plain", Arrays.asList(null, "x")),
-                new Body("instant with Z", "2026-11-05T10:00:00Z", Arrays.asList("2026-11-05T10:00:00Z", null)),
-                new Body("200 KB", "x".repeat(200_000), List.of("big")));
-    }
-
     private HistoryEntry entry(long id, Issue issue, JsonDocument changes, @Nullable JsonDocument before) {
         return new HistoryEntry(id, LedgerTestContext.START, Seed.ALICE, Channel.AUTHOR.login(),
                 ActorAssurance.DECLARED, HistoryEntity.ISSUE, issue.id().value(), HistoryOp.EDIT, null, null,
@@ -217,19 +184,18 @@ class ReceiptAndJsonTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1113")
     @DisplayName("REPO-019: json text round trips exactly")
-    @ParameterizedTest
-    @MethodSource("bodies")
-    void repo019_jsonTextRoundTripsExactly(Body body) {
+    @Test
+    void repo019_jsonTextRoundTripsExactly() {
         Seed seed = new Seed(ctx);
         Issue issue = seed.issue(seed.project(), 1, "json host", LedgerTestContext.START);
         long id = ctx.tx(() -> ctx.bean(IdAllocator.class).next(Counter.HISTORY));
-        JsonDocument document = JsonDocument.of(json(body));
+        // text that is hard on the storage layer: Korean and emoji, quotes, a line break, backslashes, a null element and 200 KB
+        JsonDocument document = JsonDocument.of(JSON.writeValueAsString(Arrays.asList(
+                "한국어 텍스트 😀 and \"quotes\"", "line 1\nline 2 c:\\dir\\file", null, "x".repeat(200_000))));
         ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(entry(id, issue, document, document)));
         HistoryEntry read = ctx.bean(HistoryRepository.class).findById(id).orElseThrow();
         assertThat(read.changes()).isEqualTo(document);
         assertThat(read.beforeData()).isEqualTo(document);
-        assertThat(JSON.readValue(Objects.requireNonNull(read.beforeData(), "read.beforeData").text(), Body.class))
-                .isEqualTo(body);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0142")
@@ -241,7 +207,7 @@ class ReceiptAndJsonTest {
         long id = ctx.tx(() -> ctx.bean(IdAllocator.class).next(Counter.HISTORY));
         ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(entry(id, issue, JsonDocument.EMPTY_OBJECT, null)));
         assertThat(ctx.bean(HistoryRepository.class).findById(id).orElseThrow().beforeData()).isNull();
-        assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM history WHERE id = :id AND before_data "
+        assertThat(TestSql.client(ctx.pool()).sql("SELECT COUNT(*) FROM history WHERE id = :id AND before_data "
                 + "IS NULL").param("id", id).query(Integer.class).single()).isEqualTo(1);
     }
 }

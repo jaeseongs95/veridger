@@ -68,7 +68,8 @@ class FormBindingTest {
                 new Sent("author=a&project=p&scope=s&returnTo=r", new GrantsController.RevokeForm("a", "p", "s", "r")),
                 new Sent("author=a&project=p&scopes=read&scopes=issue&expiresAt=e&note=n&shownGrants=1,2&returnTo=r",
                         new GrantsController.SyncForm("a", "p", List.of("read", "issue"), "e", "n", "1,2", "r")),
-                new Sent("author=a&alias=al&returnTo=r", new GrantsController.AliasForm("a", "al", "r")),
+                new Sent("author=a&alias=al&shownAlias=sa&returnTo=r",
+                        new GrantsController.AliasForm("a", "al", "sa", "r")),
                 new Sent("author=a&sessionNo=3&confirmName=cn&returnTo=r",
                         new GrantsController.DeleteSessionForm("a", 3L, "cn", "r")),
                 new Sent("presetId=pi&version=2&name=n&description=d&scopes=read&scopes=issue&defaultExpiryDays=30&returnTo=r",
@@ -81,14 +82,14 @@ class FormBindingTest {
         return Stream.of(
                 new Sent("clientName=cn&redirectUrisText=ru&authMethod=am&returnTo=r",
                         new OAuthClientsController.ClientForm("cn", "ru", "am", "r")),
-                new Sent("clientId=ci&clientName=cn&redirectUrisText=ru&returnTo=r",
-                        new OAuthClientsController.EditClientForm("ci", "cn", "ru", "r")),
+                new Sent("clientId=ci&clientName=cn&redirectUrisText=ru&shown=sh&returnTo=r",
+                        new OAuthClientsController.EditClientForm("ci", "cn", "ru", "sh", "r")),
                 new Sent("clientId=ci&confirmName=cn&returnTo=r",
                         new OAuthClientsController.RevokeClientForm("ci", "cn", "r")),
                 new Sent("familyId=f&returnTo=r", new OAuthClientsController.RevokeFamilyForm("f", "r")),
-                new Sent("accessTokenTtl=at&refreshTokenTtl=rt&returnTo=r",
-                        new OAuthClientsController.TokenPolicyForm("at", "rt", "r")),
-                new Sent("returnTo=r", new OAuthClientsController.ResetTokenPolicyForm("r")),
+                new Sent("accessTokenTtl=at&refreshTokenTtl=rt&shown=sh&returnTo=r",
+                        new OAuthClientsController.TokenPolicyForm("at", "rt", "sh", "r")),
+                new Sent("shown=sh&returnTo=r", new OAuthClientsController.ResetTokenPolicyForm("sh", "r")),
                 new Sent("returnTo=r", new OAuthClientsController.ReturnForm("r")),
                 new Sent("familyIds=f1&familyIds=f2&returnTo=r",
                         new OAuthClientsController.RevokeSelectedForm(List.of("f1", "f2"), "r")),
@@ -107,8 +108,8 @@ class FormBindingTest {
 
     static Stream<Sent> itemForms() {
         return Stream.of(
-                new Sent("project=p&milestoneId=m&name=n&description=d&tab=t",
-                        new MilestonesController.MilestoneForm("p", "m", "n", "d", "t")),
+                new Sent("project=p&milestoneId=m&version=2&name=n&description=d&tab=t",
+                        new MilestonesController.MilestoneForm("p", "m", 2L, "n", "d", "t")),
                 new Sent("name=n&nameKo=nk&nameEn=ne&type=t&codeGroup=cg&multi=true&main=false&required=true&maxCount=4"
                         + "&defaultValue=dv&showWhen=sw&sortOrder=7&state=s&version=2",
                         new ProjectAttributesController.DefinitionForm("n", "nk", "ne", "t", "cg", true, false, true, 4,

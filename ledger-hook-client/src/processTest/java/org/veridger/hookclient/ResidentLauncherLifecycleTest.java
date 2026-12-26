@@ -4,6 +4,7 @@ package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.BroadAccess;
 import org.veridger.testing.Waits;
 
 /** Lifecycle, retirement, startup-wait, timeout, and interruption tests for {@link ResidentLauncher}. */
@@ -44,8 +46,8 @@ class ResidentLauncherLifecycleTest {
     }
 
     /**
-     * Removes the runtime folder of the copies of the jar, retrying for up to 5 s, after a program that ended on its own: the
-     * test does not know its pid, so the release of its files cannot be waited for ({@link #terminatePid} waits for that).
+     * Removes the runtime folder of the copies of the jar, retrying for up to 5 s. On Windows a process has its exit code before its
+     * files are closed, and {@link ProcessHandle#onExit()} waits for the code alone, so only the files tell when they are free.
      */
     static void awaitRuntimeCleanup(Path home) throws InterruptedException {
         Path runtimeDir = home.resolve(".veridger").resolve("resident-runtime");
@@ -111,6 +113,21 @@ class ResidentLauncherLifecycleTest {
                 .isInstanceOf(ResidentException.class)
                 .hasMessageContaining("cannot be started")
                 .hasCauseInstanceOf(FileAlreadyExistsException.class);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1650")
+    @Test
+    @DisplayName("no program is started where another account can change a folder between the home and the state folder; the refusal "
+            + "names the folder")
+    void noProgramIsStartedInAFolderThatAnotherAccountCanChange(@TempDir Path dir) throws IOException {
+        assumeTrue(BroadAccess.supported(dir), "another account is kept out by permissions or ACLs");
+        ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
+        Path open = Files.createDirectories(setup.home().resolve(".veridger"));
+        BroadAccess.open(open);
+
+        assertThatThrownBy(() -> setup.launcher().ensureRunning(1000)).isInstanceOf(ResidentException.class)
+                .hasMessage("the resident hook program cannot be started: " + open + ": another account can change it");
+        assertThat(open).isEmptyDirectory();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1430")

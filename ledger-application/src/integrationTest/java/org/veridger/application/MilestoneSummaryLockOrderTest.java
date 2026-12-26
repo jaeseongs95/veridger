@@ -22,7 +22,6 @@ import org.veridger.application.write.BatchService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestScopeRepository;
 
 /**
@@ -84,11 +83,9 @@ class MilestoneSummaryLockOrderTest {
     /** Holds the first summary, queues a batch of the author and then one of {@code other} for it, and lets it go. */
     private static HeldTransaction.Met<BatchResult, BatchResult> meet(Scenario s, Milestones of,
             List<BatchOpInput> ofAuthor, String other, List<BatchOpInput> ofOther) throws Exception {
-        TestMilestonePin pin = s.bean(TestMilestonePin.class);
-        HeldTransaction<Boolean> held = HeldTransaction.start(s.ctx(), () -> {
-            pin.pin(s.projectId(), of.low().id());
-            return true;
-        });
+        HeldTransaction<String> held = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+                .sql("SELECT milestone_id FROM test_ms_summary WHERE project_id = :project AND milestone_id = :milestone FOR UPDATE")
+                .param("project", s.projectId()).param("milestone", of.low().id()).query(String.class).single());
         return held.commitBeforeBoth(() -> batch(s, Scenario.AUTHOR, ofAuthor), () -> batch(s, other, ofOther));
     }
 

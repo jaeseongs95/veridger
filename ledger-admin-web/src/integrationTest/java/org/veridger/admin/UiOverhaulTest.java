@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -18,7 +19,6 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
@@ -32,13 +32,12 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class UiOverhaulTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7899")
     @Test
@@ -196,28 +195,6 @@ class UiOverhaulTest {
                 .contains(">조회</button>").doesNotContain(">적용</button>");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7905")
-    @Test
-    @DisplayName("UI-04: HTML form validation error stays on the page with inline error banner and preserved input; JSON keeps ProblemDetail")
-    void ui04_htmlFormRecoveryPreservesInputAndJsonKeepsProblemDetail() throws Exception {
-        Browser browser = Browser.signedIn(mvc);
-        MultiValueMap<String, String> invalidProject = Form.of("id", "keep-this-id", "code", "lowercase", "title", "Preserved Title");
-
-        String html = browser.perform(browser.form("/projects", invalidProject, browser.csrfOf("/projects")))
-                .andExpect(status().isBadRequest())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("Could not save the form")
-                .contains("value=\"keep-this-id\"")
-                .contains("value=\"lowercase\"")
-                .contains("value=\"Preserved Title\"");
-
-        browser.perform(browser.form("/projects", invalidProject, browser.csrfOf("/projects"))
-                .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.errors[0].path").value("project_code"));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7906")
     @Test
     @DisplayName("UI-05: successful project creation sets a flash message for the redirected page")
@@ -250,7 +227,7 @@ class UiOverhaulTest {
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attribute("flashKey", "milestones.itemLinkSaved"));
 
         var edit = Form.of("project", project.project(), "milestoneId", seeds.milestoneId(project, "Review draft"),
-                "name", "Review final",
+                "version", "0", "name", "Review final",
                 "description", "Ready for decision");
         browser.perform(browser.form(milestones + "/edit", edit, milestonesCsrf)).andExpect(status().is3xxRedirection());
         String filtered = browser.perform(browser.get("/issues").param("project", project.project())

@@ -30,6 +30,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.CannotAcquireLockException;
 
 /**
  * Local PostgreSQL instance used as the database for tests. H2 is not a test database.
@@ -71,11 +72,7 @@ public final class TestDatabase {
                 + "current_setting('ledger.schema'), current_setting('ledger.table')); END $$"),
         GRANT_SCHEMA_USAGE("DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', "
                 + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$"),
-        REVOKE_SCHEMA_USAGE("DO $$ BEGIN EXECUTE format('REVOKE USAGE ON SCHEMA %I FROM %I', "
-                + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$"),
         GRANT_TABLE_SELECT("DO $$ BEGIN EXECUTE format('GRANT SELECT ON %I.%I TO %I', "
-                + "current_setting('ledger.schema'), current_setting('ledger.table'), current_setting('ledger.grantee')); END $$"),
-        REVOKE_TABLE_SELECT("DO $$ BEGIN EXECUTE format('REVOKE SELECT ON %I.%I FROM %I', "
                 + "current_setting('ledger.schema'), current_setting('ledger.table'), current_setting('ledger.grantee')); END $$");
 
         private final String sql;
@@ -307,19 +304,27 @@ public final class TestDatabase {
     /** Drops the leftover {@code name}; false when another session holds a lock in it. */
     private boolean dropUnlessLocked(String name) {
         try {
+            dropWithoutWaiting(name);
+        } catch (CannotAcquireLockException e) {
+            LOG.info("the old test schema {} is locked by another session and stays", name);
+            return false;
+        }
+        schemas.remove(name);
+        return true;
+    }
+
+    private void dropWithoutWaiting(String name) {
+        try {
             inTransaction(pool(), connection -> {
                 setLocalConfig(connection, "lock_timeout", SWEEP_LOCK_TIMEOUT);
                 execute(connection, SchemaDdl.DROP_SCHEMA_IF_EXISTS_CASCADE, name, null, null);
             });
         } catch (SQLException e) {
             if (LOCK_NOT_AVAILABLE.equals(e.getSQLState())) {
-                LOG.info("the old test schema {} is locked by another session and stays", name);
-                return false;
+                throw new CannotAcquireLockException("the leftover schema " + name + " is locked by another session", e);
             }
             throw new IllegalStateException("the test database refused to drop the leftover schema " + name, e);
         }
-        schemas.remove(name);
-        return true;
     }
 
     /** The test schemas that another session locks or names in a running query; a failure to read them is thrown. */
@@ -405,21 +410,9 @@ public final class TestDatabase {
                 requireIdentifier("schema", schema), null, requireAccountName(account));
     }
 
-    /** Revokes {@code USAGE} on {@code schema} from {@code account} with the owner account. */
-    public void revokeSchemaUsage(String schema, String account) {
-        runDdl(SchemaDdl.REVOKE_SCHEMA_USAGE, "revoke usage on schema " + schema + " from " + account,
-                requireIdentifier("schema", schema), null, requireAccountName(account));
-    }
-
     /** Grants {@code SELECT} on {@code schema.table} to {@code account} with the owner account. */
     public void grantTableSelect(String schema, String table, String account) {
         runDdl(SchemaDdl.GRANT_TABLE_SELECT, "grant select on " + schema + "." + table + " to " + account,
-                requireIdentifier("schema", schema), requireIdentifier("table", table), requireAccountName(account));
-    }
-
-    /** Revokes {@code SELECT} on {@code schema.table} from {@code account} with the owner account. */
-    public void revokeTableSelect(String schema, String table, String account) {
-        runDdl(SchemaDdl.REVOKE_TABLE_SELECT, "revoke select on " + schema + "." + table + " from " + account,
                 requireIdentifier("schema", schema), requireIdentifier("table", table), requireAccountName(account));
     }
 

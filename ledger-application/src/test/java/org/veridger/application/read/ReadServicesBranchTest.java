@@ -142,7 +142,7 @@ class ReadServicesBranchTest {
                 mock(TaskQueryRepository.class), criterionRepo, new Cursors(), milestoneRepo,
                 mock(EntityLookupRepository.class));
         when(milestoneRepo.find("p1", "old")).thenReturn(
-                Optional.of(new MilestoneRepository.Stored("ms-old", "old", null, MilestoneStatus.ARCHIVED, 1L)));
+                Optional.of(new MilestoneRepository.Stored("ms-old", "old", null, MilestoneStatus.ARCHIVED, 1L, 0L)));
 
         service.milestoneRollups("p1", false, "old");
         service.milestoneRollups("p1", true, "old");
@@ -215,7 +215,7 @@ class ReadServicesBranchTest {
 
         // Resolved milestone with countMatches = true and full filter fields
         when(milestoneRepo.find("p1", "1.0.0"))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L, 0L)));
         IssueSummary mergedIssue = new IssueSummary(IssueId.of("PRJ-I-0001"), "merged", CodeValue.of("ARC"),
                 CodeValue.of("P1"), IssueStatus.MERGED, IssueId.of("PRJ-I-0002"), "claude:a", 2L, T1, T2);
         when(issueRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(IssueQueryRepository.Order.OLDEST_FIRST),
@@ -414,7 +414,7 @@ class ReadServicesBranchTest {
 
         // Milestone-scoped search with known milestone and hit having null createdAt encodes EPOCH in cursor
         when(milestoneRepo.find("p1", "1.0.0"))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "d", MilestoneStatus.ACTIVE, 1L)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "d", MilestoneStatus.ACTIVE, 1L, 0L)));
         SearchQueryRepository.Hit nullDateHit = new SearchQueryRepository.Hit(SearchQueryRepository.Kind.CRITERION,
                 "PRJ-C-1", "p1", "title", "MET", null);
         when(searchRepo.page(any(), any(), isNull(), eq("ver-1")))

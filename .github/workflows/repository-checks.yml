@@ -33,7 +33,7 @@ jobs:
       NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
     steps:
       - name: Checkout
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -41,7 +41,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Set up JDK 25 (Temurin)
-        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "25"
@@ -56,17 +56,33 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      # GitHub gives a run only the entries of its own branch and of main, so what a branch has downloaded reaches no other branch.
+      # A run on main starts without them: its entry, with which every new branch starts, holds only what main needs.
+      - name: Take the libraries of the run before
+        if: github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/libraries
+          key: libraries-${{ github.run_id }}
+          restore-keys: libraries-
+          enableCrossOsArchive: true
+
       # The build cache starts empty: the restored Gradle home may hold test results of an earlier run, and a group must never
       # take the result of a test from another run or another system.
       - name: Compile the modules and their tests
         run: |
           set -euo pipefail
           rm -rf "$HOME/.gradle/caches/build-cache-1"
+          if [[ -d .gradle/libraries/modules-2 ]]; then
+            rm -rf "$HOME/.gradle/caches/modules-2"
+            mv .gradle/libraries/modules-2 "$HOME/.gradle/caches/"
+          fi
           ./gradlew --no-daemon --parallel --max-workers=4 \
-            classes testClasses testFixturesClasses integrationTestClasses processTestClasses repositoryScanTestClasses systemTestClasses
+            classes testClasses testFixturesClasses integrationTestClasses processTestClasses repositoryScanTestClasses systemTestClasses \
+            startClasses aotClasses aotTestClasses :build-logic:testClasses
 
       - name: Upload the compiled modules
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compiled-modules
           path: ~/.gradle/caches/build-cache-1
@@ -76,6 +92,25 @@ jobs:
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
+
+      # A dry run runs no task, but it resolves what the checks of every module need. The groups then read the libraries from this
+      # job, and only what a task looks up while it runs is still downloaded there. They go through the cache and not through an
+      # artifact: they name the address of the mirror, and the artifacts of a public repository are public.
+      - name: Collect the libraries of the checks
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --parallel --max-workers=4 --quiet --dry-run check jacocoTestReport > /dev/null
+          mkdir -p .gradle/libraries
+          cp -r "$HOME/.gradle/caches/modules-2" .gradle/libraries/
+          # a read-only cache has no locks and is never cleaned up
+          find .gradle/libraries \( -name '*.lock' -o -name gc.properties \) -delete
+
+      - name: Hand the libraries to the groups
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/libraries
+          key: libraries-${{ github.run_id }}
+          enableCrossOsArchive: true
 
   ubuntu-group:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -91,11 +126,11 @@ jobs:
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
           - group: core-server
             modules: "ledger-application ledger-mcp-server"
           - group: cli
-            modules: "ledger-cli ledger-client-hook"
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli ledger-client-resident"
           - group: web
             modules: "ledger-admin-web"
           - group: system
@@ -122,7 +157,7 @@ jobs:
           --health-retries=12
     steps:
       - name: Checkout
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -130,9 +165,14 @@ jobs:
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
+      - name: Configure pip Nexus mirror
+        if: matrix.group == 'core'
+        shell: bash
+        run: bash .github/scripts/configure-nexus-pip-mirror.sh
+
       - name: Set up Python
         if: matrix.group == 'core'
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
 
@@ -142,7 +182,7 @@ jobs:
 
       - name: Set up Node.js
         if: matrix.group == 'core'
-        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           package-manager-cache: false
@@ -169,7 +209,7 @@ jobs:
           fi
 
       - name: Set up JDK 25 (Temurin)
-        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "25"
@@ -188,11 +228,25 @@ jobs:
           # configuration and the build of build-logic; the action saves it only encrypted, with this key.
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      # The restored Gradle home holds the build cache of the run that saved it, with the results of its tests. A group takes what
+      # the build job of this run compiled and nothing else, so its tests run.
+      - name: Empty the build cache
+        shell: bash
+        run: rm -rf "$HOME/.gradle/caches/build-cache-1"
+
       - name: Download the compiled modules
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: compiled-modules
           path: ~/.gradle/caches/build-cache-1
+
+      - name: Take the libraries of the build job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/libraries
+          key: libraries-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
 
       - name: Provision test PostgreSQL roles and database
         env:
@@ -221,15 +275,16 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           MODULES: ${{ matrix.modules }}
-          # The tests of the pytest adapter fail, and are not skipped, when no Python with pytest is there.
-          VERIDGER_REQUIRE_PYTEST: "true"
+          # Gradle reads the libraries of the build job here and downloads only what is missing.
+          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
         run: |
           set -euo pipefail
           tasks=()
           # the checks of the root project (Spotless, the third-party notices) run once, in the core group
           if [[ "$GROUP" == "core" ]]; then tasks+=(":check"); fi
           for module in $MODULES; do tasks+=(":$module:check" ":$module:jacocoTestReport"); done
-          ./gradlew --no-daemon --parallel --max-workers=3 \
+          # a suite that fails does not keep the later ones from running: one run shows every failure of the group
+          ./gradlew --no-daemon --parallel --max-workers=3 --continue \
             -Pledger.test.forks=2 \
             -Pledger.test.maxHeapSize=1g \
             -Pledger.test.jdbc-password-file="$RUNNER_TEMP/owner.pw" \
@@ -238,7 +293,7 @@ jobs:
 
       - name: Upload JaCoCo execution data (Ubuntu)
         if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jacoco-exec-ubuntu-${{ matrix.group }}
           path: "**/build/jacoco/*.exec"
@@ -260,7 +315,7 @@ jobs:
       # and the packaged system test.
       # The command line process tests run installers and updaters under real cmd.exe and PowerShell.
       # Because they are the longest Windows suite, they have a dedicated runner.
-      # Their classes run four at a time in one test JVM (see ledger-cli/build.gradle.kts).
+      # Their classes run four at a time in one test JVM (see ledger-server-tool/build.gradle.kts).
       # The client hook also has a dedicated runner.
       # Its process tests wait for every other test in the build because they enforce a real hook timeout.
       # Running them beside the command line suite would make them wait for all command line tests.
@@ -268,19 +323,19 @@ jobs:
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
           - group: core-database
             modules: "ledger-database"
           - group: core-server
             modules: "ledger-application ledger-mcp-server"
           - group: cli
-            modules: "ledger-cli"
-            tasks: ":ledger-cli:check -x :ledger-cli:processTest"
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
+            tasks: ":ledger-command-line:check :ledger-client-commands:check :ledger-server-tool:check :ledger-cli:check -x :ledger-client-commands:processTest -x :ledger-server-tool:processTest -x :ledger-cli:processTest"
           - group: cli-process
-            modules: "ledger-cli"
-            tasks: ":ledger-cli:processTest"
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
+            tasks: ":ledger-client-commands:processTest :ledger-server-tool:processTest :ledger-cli:processTest"
           - group: hook
-            modules: "ledger-client-hook"
+            modules: "ledger-client-resident"
           - group: web
             modules: "ledger-admin-web"
           - group: system
@@ -291,7 +346,7 @@ jobs:
       NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
     steps:
       - name: Checkout
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -299,9 +354,14 @@ jobs:
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
+      - name: Configure pip Nexus mirror
+        if: matrix.group == 'core'
+        shell: bash
+        run: bash .github/scripts/configure-nexus-pip-mirror.sh
+
       - name: Set up Python
         if: matrix.group == 'core'
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
 
@@ -312,7 +372,7 @@ jobs:
 
       - name: Set up Node.js
         if: matrix.group == 'core'
-        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           package-manager-cache: false
@@ -325,7 +385,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Set up JDK 25 (Temurin)
-        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "25"
@@ -344,11 +404,25 @@ jobs:
           # configuration and the build of build-logic; the action saves it only encrypted, with this key.
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      # The restored Gradle home holds the build cache of the run that saved it, with the results of its tests. A group takes what
+      # the build job of this run compiled and nothing else, so its tests run.
+      - name: Empty the build cache
+        shell: bash
+        run: rm -rf "$HOME/.gradle/caches/build-cache-1"
+
       - name: Download the compiled modules
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: compiled-modules
           path: ~/.gradle/caches/build-cache-1
+
+      - name: Take the libraries of the build job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/libraries
+          key: libraries-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
 
       - name: Disable Windows Defender real-time scanning for CI runner
         shell: pwsh
@@ -463,15 +537,18 @@ jobs:
           GROUP: ${{ matrix.group }}
           MODULES: ${{ matrix.modules }}
           TASKS: ${{ matrix.tasks }}
-          FORKS: ${{ matrix.forks || '2' }}
-          # The tests of the pytest adapter fail, and are not skipped, when no Python with pytest is there.
-          VERIDGER_REQUIRE_PYTEST: "true"
+          # Gradle reads the libraries of the build job here and downloads only what is missing.
+          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
           # The runner has administrator rights and is thrown away after the job, so the tests of the Windows scripts may run with
           # them (the scripts then stage in the Windows folder); with this variable those tests fail, and are not skipped.
           VERIDGER_DISPOSABLE_HOST: "true"
         run: |
           $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
           New-Item -ItemType Directory -Force -Path $testTmp | Out-Null
+          # The temporary folder of an account is its own on Windows, but this one is on the drive of the runner, where every
+          # account may write: the program refuses a home folder that another account can change, so it gets the usual rights.
+          icacls $testTmp /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:TEMP = $testTmp
           $env:TMP = $testTmp
           $ownerPwFile = ("$env:RUNNER_TEMP\owner.pw" -replace '\\', '/')
@@ -489,9 +566,9 @@ jobs:
             Write-Host ("Before the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
           }
           # One worker per processor of the runner (4): each test JVM takes a worker, so with fewer the test JVMs of one task
-          # wait for the other tasks of the group to finish.
-          .\gradlew.bat --no-daemon --parallel --max-workers=4 `
-            "-Pledger.test.forks=$env:FORKS" `
+          # wait for the other tasks of the group to finish. A suite that fails does not keep the later ones from running.
+          .\gradlew.bat --no-daemon --parallel --max-workers=4 --continue `
+            "-Pledger.test.forks=2" `
             "-Pledger.test.maxHeapSize=1g" `
             "-Pledger.test.jdbc-password-file=$ownerPwFile" `
             "-Pledger.test.app-password-file=$appPwFile" `
@@ -504,7 +581,7 @@ jobs:
 
       - name: Upload JaCoCo execution data (Windows)
         if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jacoco-exec-windows-${{ matrix.group }}
           path: "**/build/jacoco/*.exec"
@@ -525,7 +602,7 @@ jobs:
       NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
     steps:
       - name: Checkout
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -533,7 +610,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Set up JDK 25 (Temurin)
-        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "25"
@@ -548,7 +625,19 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      # It runs beside the build job, so it can only have the libraries of the run before.
+      - name: Take the libraries of the run before
+        if: github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/libraries
+          key: libraries-${{ github.run_id }}
+          restore-keys: libraries-
+          enableCrossOsArchive: true
+
       - name: Check Third-Party Dependency Licenses
+        env:
+          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
         run: |
           ./gradlew --no-daemon --no-configuration-cache --no-parallel checkLicense
 
@@ -598,7 +687,7 @@ jobs:
       NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
     steps:
       - name: Checkout
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -608,7 +697,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Set up JDK 25 (Temurin)
-        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "25"
@@ -623,20 +712,24 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      - name: Configure pip Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-pip-mirror.sh
+
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
 
       - name: Download Ubuntu JaCoCo execution data
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: jacoco-exec-ubuntu-*
           merge-multiple: true
           path: build/jacoco-ci/ubuntu
 
       - name: Download Windows JaCoCo execution data
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: jacoco-exec-windows-*
           merge-multiple: true

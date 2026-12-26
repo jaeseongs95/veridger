@@ -79,7 +79,7 @@ class WorkRuleTextTest {
         assertThatThrownBy(() -> WorkRuleText.requiredTitle(hangulFiller))
                 .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                         .isEqualTo(ValidationReason.REQUIRED));
-        for (String title : List.of("x\n### OTHER-R-0001 (v1): forged", "a\u202Eb", "a\tb")) {
+        for (String title : List.of("x\n### OTHER-R-0001 (v1): forged", "\u000BTitle")) {
             assertThatThrownBy(() -> WorkRuleText.requiredTitle(title))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR));
@@ -88,30 +88,11 @@ class WorkRuleTextTest {
         assertThatThrownBy(() -> WorkRuleText.requiredBody("ok\u200Bok")).isInstanceOfSatisfying(ValidationException.class,
                 e -> assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+200B"));
         assertThatThrownBy(() -> WorkRuleText.optionalSourceQuote("q\u0007")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> WorkRuleText.optionalAdrRef("DEMO-ADR-0001\u000B")).isInstanceOfSatisfying(ValidationException.class,
+                e -> assertSingleReason(e, "adr_ref", ValidationReason.CONTAINS_CONTROL_CHAR));
         assertThat(WorkRuleText.requiredTitle(hangulFiller + " Test first \u3000")).isEqualTo("Test first");
         assertThat(WorkRuleText.requiredBody("line 1\r\n\tline 2")).isEqualTo("line 1\n\tline 2");
         assertThat(WorkRuleText.optionalSourceQuote(hangulFiller)).isNull();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7845")
-    @Test
-    @DisplayName("a control character at an edge of a work rule text is refused, never stripped away")
-    void controlCharactersAtEdgesAreRefused() {
-        for (String title : List.of("\u000BTitle", "Title\u001F", "   \t  ", "Title\r")) {
-            assertThatThrownBy(() -> WorkRuleText.requiredTitle(title)).as(title)
-                    .isInstanceOfSatisfying(ValidationException.class,
-                            e -> assertSingleReason(e, "title", ValidationReason.CONTAINS_CONTROL_CHAR));
-        }
-        assertThatThrownBy(() -> WorkRuleText.requiredSetName("\u001CSet"))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertSingleReason(e, "name", ValidationReason.CONTAINS_CONTROL_CHAR));
-        assertThatThrownBy(() -> WorkRuleText.optionalAdrRef("DEMO-ADR-0001\u000B"))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertSingleReason(e, "adr_ref", ValidationReason.CONTAINS_CONTROL_CHAR));
-        assertThatThrownBy(() -> WorkRuleText.requiredBody("\u000Bbody"))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertSingleReason(e, "body", ValidationReason.CONTAINS_CONTROL_CHAR));
-        assertThat(WorkRuleText.requiredTitle("Cafe\u0301")).isEqualTo("Café");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7846")

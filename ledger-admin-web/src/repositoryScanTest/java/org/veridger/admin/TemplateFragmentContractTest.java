@@ -8,7 +8,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.stream.Stream;
@@ -42,6 +44,23 @@ class TemplateFragmentContractTest {
             + "every call")
     void fragmentNamesMeanOnlyTheFragment() throws IOException {
         assertThat(TemplateFragmentCalls.elementsTakenForFragments(templates())).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7889")
+    @Test
+    @DisplayName("every page has the common frame: the language of the request, the common head (title, icon, styles), the header with the skip link and the menu, the main part the skip link leads to, and the footer with the link to the source code; only the page of a refusal before the application runs has none")
+    void everyPageHasTheCommonFrame() throws IOException {
+        List<String> frame = List.of("th:lang=\"${#locale.language}\"", "<head th:replace=\"~{fragments :: head(",
+                "~{fragments :: header(", "<main id=\"main\"", "<th:block th:replace=\"~{fragments :: footer}\"></th:block>");
+        List<String> without = new ArrayList<>();
+        templates().forEach((name, template) -> {
+            boolean page = template.contains("<main");
+            if (page && !frame.stream().allMatch(template::contains)) {
+                without.add(name);
+            }
+        });
+
+        assertThat(without).containsExactly("security-error");
     }
 
     private static Map<String, String> templates() throws IOException {

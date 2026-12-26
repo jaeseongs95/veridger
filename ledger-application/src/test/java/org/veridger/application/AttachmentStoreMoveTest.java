@@ -88,7 +88,7 @@ class AttachmentStoreMoveTest {
             }
             return false;
         });
-        AttachmentStore raced = new AttachmentStore(
+        AttachmentStore raced = AttachmentStore.create(
                 AttachmentSettings.properties(racing.wrap(fixture.properties().directory()), fixture.properties().keyDirectory(),
                         fixture.keyId()), fixture.files(), fixture.keys(), fixture.cipher());
 

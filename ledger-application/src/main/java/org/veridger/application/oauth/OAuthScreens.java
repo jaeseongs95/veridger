@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -141,18 +142,27 @@ public class OAuthScreens {
             @Nullable String authMethod) {
     }
 
-    /** Form payload for editing a live manual client on {@code /oauth}. */
+    /**
+     * Form payload for editing a live manual client on {@code /oauth}; {@code shown} is the fingerprint of the values that the page
+     * showed ({@link OAuthAdminService#shown}).
+     */
     public record EditManualClientInput(@Nullable String clientId, @Nullable String clientName,
-            @Nullable String redirectUrisText) {
+            @Nullable String redirectUrisText, @Nullable String shown) {
     }
 
-    /** Form payload for updating the OAuth access and refresh token lifetimes on {@code /oauth}. */
-    public record TokenPolicyInput(@Nullable String accessTokenTtl, @Nullable String refreshTokenTtl) {
+    /**
+     * Form payload for updating the OAuth access and refresh token lifetimes on {@code /oauth}; {@code shown} is the fingerprint of
+     * the stored policy that the page showed ({@link StoredTokenPolicy#shown}).
+     */
+    public record TokenPolicyInput(@Nullable String accessTokenTtl, @Nullable String refreshTokenTtl, @Nullable String shown) {
     }
 
-    /** Form payload for updating {@code oauth_setting} within the server YAML ceiling. */
+    /**
+     * Form payload for updating {@code oauth_setting} within the server YAML ceiling; {@code shown} is the fingerprint of the stored
+     * values that the page showed ({@link OAuthSettingService#shown}).
+     */
     public record SettingInput(@Nullable String opState, @Nullable String dcrEnabled, @Nullable String dcrMaxClients,
-            @Nullable String pruneRetention, @Nullable String dcrRedirectHostsText) {
+            @Nullable String pruneRetention, @Nullable String dcrRedirectHostsText, @Nullable String shown) {
     }
 
     /**
@@ -408,7 +418,7 @@ public class OAuthScreens {
         }
         requireValidLines(redirectUrisText);
         return adminService.updateManualClient(
-                new UpdateManualClientCommand(form.clientId(), form.clientName(), uris), actor);
+                new UpdateManualClientCommand(form.clientId(), form.clientName(), uris), form.shown(), actor);
     }
 
     /**
@@ -437,26 +447,30 @@ public class OAuthScreens {
     public StoredTokenPolicy updateTokenPolicy(@Nullable TokenPolicyInput form, YamlCeiling ceiling,
             String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         TokenPolicyInput preserved = form == null
-                ? new TokenPolicyInput("", "")
+                ? new TokenPolicyInput("", "", null)
                 : new TokenPolicyInput(
                         form.accessTokenTtl() == null ? "" : form.accessTokenTtl(),
-                        form.refreshTokenTtl() == null ? "" : form.refreshTokenTtl());
+                        form.refreshTokenTtl() == null ? "" : form.refreshTokenTtl(), form.shown());
         failure.show(() -> consoleModel(mcpResourceUrl, query, new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue()), preserved, null,
                 ceiling));
-        return tokenPolicyService.updatePolicy(preserved.accessTokenTtl(), preserved.refreshTokenTtl(), actor);
+        return tokenPolicyService.updatePolicy(preserved.accessTokenTtl(), preserved.refreshTokenTtl(), preserved.shown(),
+                actor);
     }
 
-    /** Clears the database token lifetime override so the MCP server uses {@code local.yaml} / defaults. */
-    public StoredTokenPolicy resetTokenPolicy(YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
+    /**
+     * Clears the database token lifetime override so the MCP server uses {@code local.yaml} / defaults, when the stored policy is
+     * still the one that the page showed ({@code shown}).
+     */
+    public StoredTokenPolicy resetTokenPolicy(@Nullable String shown, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
             OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        return tokenPolicyService.resetPolicy(actor);
+        return tokenPolicyService.resetPolicy(shown, actor);
     }
 
     /** Updates {@code oauth_setting} within {@code ceiling}; changing DCR settings requires step-up re-authentication. */
     public void updateSetting(@Nullable SettingInput form, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
             OwnerIdentity actor, StepUpState stepUp, FailurePage<PageModel> failure) {
-        SettingInput preserved = form == null ? new SettingInput("ON", "", "", "", "") : form;
+        SettingInput preserved = form == null ? new SettingInput(OAuthOperationalState.ON.name(), "", "", "", "", null) : form;
         failure.show(() -> consoleModel(mcpResourceUrl, query,
                 new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue()), null, preserved, ceiling));
         OAuthOperationalState opState = parseOpState(preserved.opState());
@@ -465,11 +479,7 @@ public class OAuthScreens {
         List<String> redirectHosts = splitLines(preserved.dcrRedirectHostsText());
         UpdateSettingCommand cmd = new UpdateSettingCommand(opState, dcrEnabled, dcrMax, preserved.pruneRetention(),
                 redirectHosts);
-        OAuthSetting before = settingService.readStored();
-        if (OAuthSettingService.changesDcrSettings(before, cmd)) {
-            stepUp.requireAndConsume();
-        }
-        settingService.update(cmd, ceiling, actor);
+        settingService.update(cmd, preserved.shown(), ceiling, actor, stepUp::requireAndConsume);
     }
 
     /** Immediately prunes never-used DCR clients; requires step-up re-authentication. */
@@ -500,8 +510,7 @@ public class OAuthScreens {
     public void revokeAllFamilies(@Nullable String reason, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
             OwnerIdentity actor, StepUpState stepUp, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        stepUp.requireAndConsume();
-        adminService.revokeAllFamilies(reason, actor);
+        adminService.revokeAllFamilies(reason, actor, stepUp::requireAndConsume);
     }
 
     /** Retires a {@code VERIFY_ONLY} signing key after exact typed-key-ID confirmation. */
@@ -536,12 +545,11 @@ public class OAuthScreens {
             YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, StepUpState stepUp,
             FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        stepUp.requireAndConsume();
         OidcTrustPolicy existing = oidcTrustService.findById(policyId)
                 .orElseThrow(() -> ValidationException.invalid("policyId", ValidationReason.REQUIRED));
         OidcTrustState next = parseTrustState(stateText);
-        long version = parseOptionalLong(versionText, existing.version());
-        oidcTrustService.setState(existing.id(), next, version, actor);
+        long version = parseVersion(versionText);
+        oidcTrustService.setState(existing.id(), next, version, actor, stepUp::requireAndConsume);
     }
 
     private Map<String, Object> consentModel(ValidatedAuthorizeRequest checked, ConsentFormState form) {
@@ -598,6 +606,8 @@ public class OAuthScreens {
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("now", now);
         model.put("clients", clients.rows());
+        model.put("clientShown", clients.rows().stream()
+                .collect(Collectors.toMap(OAuthClient::clientId, OAuthAdminService::shown)));
         model.put("clientTotal", clients.total());
         model.put("liveClientCount", clients.live());
         model.put("clientNextCursor", CreatedCursor.encode(clients.next()));
@@ -629,8 +639,8 @@ public class OAuthScreens {
         Duration refresh = stored.refreshTokenTtl();
         return access == null || refresh == null
                 ? new TokenPolicyInput(DurationText.format(OAuthTokenPolicyService.DEFAULT_ACCESS_TTL),
-                        DurationText.format(OAuthTokenPolicyService.DEFAULT_REFRESH_TTL))
-                : new TokenPolicyInput(DurationText.format(access), DurationText.format(refresh));
+                        DurationText.format(OAuthTokenPolicyService.DEFAULT_REFRESH_TTL), stored.shown())
+                : new TokenPolicyInput(DurationText.format(access), DurationText.format(refresh), stored.shown());
     }
 
     private ConsolePage<OAuthTokenFamily> loadFamilies(ConsoleQuery query, Instant now) {
@@ -673,7 +683,7 @@ public class OAuthScreens {
                         storedSetting.pruneRetentionSec() == null ? ""
                                 : DurationText.format(
                                         Duration.ofSeconds(storedSetting.pruneRetentionSec())),
-                        String.join("\n", storedSetting.dcrRedirectHosts()));
+                        String.join("\n", storedSetting.dcrRedirectHosts()), OAuthSettingService.shown(storedSetting));
         model.put("settingForm", settingForm);
         model.put("ceilingPruneRetentionText", DurationText.format(ceiling.pruneRetention()));
 
@@ -770,9 +780,9 @@ public class OAuthScreens {
         }
     }
 
-    private static long parseOptionalLong(@Nullable String raw, long fallback) {
+    private static long parseVersion(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
-            return fallback;
+            throw ValidationException.invalid("version", ValidationReason.REQUIRED);
         }
         try {
             return Long.parseLong(raw.strip());

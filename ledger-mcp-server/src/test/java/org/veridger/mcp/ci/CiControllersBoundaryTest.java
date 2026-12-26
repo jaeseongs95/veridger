@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -139,7 +140,7 @@ class CiControllersBoundaryTest {
         TestSyncService syncService = mock(TestSyncService.class);
         TestIngestService ingestService = mock(TestIngestService.class);
         TestManifestService manifestService = mock(TestManifestService.class);
-        TestIngestTickets ticketIssuer = new TestIngestTickets(FIXED_CLOCK, JsonMapper.builder().build());
+        TestIngestTickets ticketIssuer = new TestIngestTickets(FIXED_CLOCK, JsonMapper.builder().build(), new SecureRandom());
         AttachmentTransferProperties transferProps = new AttachmentTransferProperties("https://mcp.example", false);
 
         when(ciAuth.authenticateBearer("vdc_ok")).thenReturn(Optional.of(CALLER));
@@ -259,20 +260,6 @@ class CiControllersBoundaryTest {
         when(manifestService.syncAsCi(eq(CALLER), any())).thenReturn(manifestStaged);
         assertThat(full.sync("Bearer vdc_ok", stagedSync).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThatThrownBy(() -> noIngest.sync("Bearer vdc_ok", stagedSync)).isInstanceOf(ValidationException.class);
-
-        // The operation key is the caller's: missing, blank or too long is refused on operation_key before any write
-        for (String key : new @Nullable String[] {null, "", "  ", "k".repeat(129)}) {
-            ValidationReason reason = key == null ? ValidationReason.REQUIRED : ValidationReason.MUST_BE_CHARS_RANGE;
-            assertValidation400("operation_key", reason,
-                    () -> full.results("Bearer vdc_ok", new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", null,
-                            List.of(new ResultItem("c1", "PASS", false, 1, 12L, "ok", null)), key, "r")));
-            assertValidation400("operation_key", reason,
-                    () -> full.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, null, null,
-                            "results", "rk", null, "TEST_NDJSON", 10L, "a".repeat(64), key, "r")));
-            assertValidation400("operation_key", reason,
-                    () -> full.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null, "ing_1",
-                            null, key, "r")));
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6662")

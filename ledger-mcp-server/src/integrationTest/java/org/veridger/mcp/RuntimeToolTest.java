@@ -22,56 +22,30 @@ import org.veridger.application.admin.CommonCodeService;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.CodeChanges;
-import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpCatalogServerTest;
 import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.ProbeTools;
 import org.veridger.mcp.support.ProbeTools.Pong;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationContext;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.util.StringUtils;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * MCC cases for extra test-only {@link ToolAdapter} beans, tools that fail, and a database outage during a code-revision
- * poll. This test class runs in a context of its own so the extra probe tools stay isolated from the main catalogue tests.
+ * poll.
  */
 @VeridgerKind("INT")
-@McpServerTest
-@Import(RuntimeToolTest.TestProbes.class)
+@McpCatalogServerTest
 @ExtendWith(OutputCaptureExtension.class)
-@TestPropertySource(properties = "ledger.test.context=runtime-tools")
 @Isolated("captures the output of the JVM")
 class RuntimeToolTest {
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestProbes {
-
-        @Bean
-        ToolAdapter workingProbe() {
-            return new ProbeTools.Working();
-        }
-
-        @Bean
-        ToolAdapter defectiveProbe() {
-            return new ProbeTools.Defective();
-        }
-
-        @Bean
-        ToolAdapter violatingProbe() {
-            return new ProbeTools.Violating();
-        }
-    }
-
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0633")
     @Test
@@ -122,7 +96,7 @@ class RuntimeToolTest {
     @DisplayName("MCC-010: the database is gone for a poll, then back: the error is logged, the server keeps "
             + "serving, a later change is still announced")
     void aPollWithoutDatabaseIsSurvived(McpSession session, ApplicationContext context, CapturedOutput output) {
-        JdbcClient database = JdbcClient.create(context.getBean(DataSource.class));
+        JdbcClient database = TestSql.client(context.getBean(DataSource.class));
         long revision = database.sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single();
 
         database.sql("DROP TABLE code_revision").update();

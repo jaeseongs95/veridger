@@ -5,7 +5,7 @@
 ## Configuration
 
 Settings are Spring Boot properties: in a file, on the command line (`--name=value`) or from the secret store. Secrets are never
-put in a file or in an environment variable; `ledger-cli secret-set <name>` reads a secret with hidden input and stores it as one file
+put in a file or in an environment variable; `ledger-server-tool secret-set <name>` reads a secret with hidden input and stores it as one file
 of the secret directory, in the folder of the use of its name, which the processes read as a Spring configuration tree. A secret is
 stored under the name of its property, and a name that is no secret of the product is refused (`UNKNOWN_SECRET_NAME`). There is no
 command that prints a stored secret.
@@ -15,7 +15,7 @@ MCP server therefore never has the secrets of the admin web in its settings, and
 
 | Secret (the file name is the property) | Read by | Folder in the secret directory |
 |---|---|---|
-| `ledger.jdbc.password` | MCP server, admin web, `ledger-cli` | `common` |
+| `ledger.jdbc.password` | MCP server, admin web, `ledger-server-tool` | `common` |
 | `ledger.admin.token`, `ledger.admin.agent-token`, `spring.security.oauth2.client.registration.<id>.client-secret` (OpenID Connect) | admin web | `admin` |
 | `ledger.mcp.token` | MCP server, `ledger-cli mcp-check` | `mcp` |
 
@@ -47,13 +47,13 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.mcp.oauth.public-url` | MCP server | required when OAuth is on: the address of `/mcp` as the clients reach it, for example `https://mcp.example.com/mcp`. It is the protected resource that tokens are issued for, and its `scheme://host[:port]` is the issuer, under which `/.well-known/*` and `/oauth/*` are served. `https`, or plain `http` for a loopback host only (`localhost`, `127.0.0.0/8`, `[::1]`); no user information, query or fragment; an address without a path means `/mcp` |
 | `ledger.mcp.oauth.authorization-url` | MCP server | required when OAuth is on: the address of `/oauth/authorize` of the admin web as the owner's browser reaches it, for example `https://admin.example.com/oauth/authorize`; same `https` rule; an address without a path gets `/oauth/authorize` appended |
 | `ledger.mcp.oauth.key-directory` | MCP server | required when OAuth is on: the folder of the `Ed25519` signing key files (`<key-id>.ed25519`). It is made readable by the service account only when the server starts (a link or a folder that others can read is refused with `OAUTH_KEY_STORAGE_UNSAFE`), and a key is made in it when it holds none. Keep it outside `ledger.attachments.directory` and outside the secret directory, and out of every backup that holds the database: a lost key is replaced by a new one at the next start |
-| `ledger.mcp.oauth.dcr-enabled` | MCP server | whether anyone who reaches the MCP server may register a client through `POST /oauth/register` (dynamic client registration, RFC 7591), default false: off, the path answers `404` and the metadata names no `registration_endpoint`; the owner registers clients on the `/oauth` page or with `ledger-cli oauth-client-add` |
+| `ledger.mcp.oauth.dcr-enabled` | MCP server | whether anyone who reaches the MCP server may register a client through `POST /oauth/register` (dynamic client registration, RFC 7591), default false: off, the path answers `404` and the metadata names no `registration_endpoint`; the owner registers clients on the `/oauth` page or with `ledger-server-tool oauth-client-add` |
 | `ledger.mcp.oauth.dcr-max-clients` | MCP server | the most dynamically registered clients that may be live (not revoked) at once, from 1 to 10000, default 100; a registration over it is answered `503` with `temporarily_unavailable`. Clients the owner registered do not count |
 | `ledger.mcp.oauth.access-token-ttl` | MCP server | how long an access token is accepted, default 15m; positive. A retired signing key still verifies the tokens it signed for 24h or this property, whichever is longer, whether or not the owner sets a database policy override. When the owner sets token lifetimes on the admin web `/oauth` page (`oauth_token_policy`, 1m–24h), the MCP server refreshes that database override within 5 seconds without restarting; retired signing keys and existing refresh-less connections keep an upper-bound retention window (at least 24h or this property, whichever is longer) so lowering the TTL never invalidates already-issued tokens |
 | `ledger.mcp.oauth.refresh-token-ttl` | MCP server | how long an approved connection (a token family) lasts from the owner's approval, default 30d; longer than `ledger.mcp.oauth.access-token-ttl`. Refreshing does not extend it: after it the client asks for consent again. A connection without a refresh token (no `offline_access`) lasts only as long as its access token. When the owner sets token lifetimes on the admin web `/oauth` page (`oauth_token_policy`, 5m–365d), the MCP server refreshes that database override within 5 seconds for newly issued or refreshed tokens without restarting |
 | `ledger.mcp.oauth.prune-interval` | MCP server | how often expired and revoked authorization codes and token families (and unused dynamically registered clients) are cleaned up, default 15m; positive. Each run, the first at the start, also ends a connection that holds no unused refresh token when its last access token expires |
 | `ledger.mcp.oauth.prune-retention` | MCP server | how long expired or revoked codes and token families are kept before the cleanup deletes them, and how old an unused dynamically registered client must be before it is deleted, default 7d; at least 15m |
-| `ledger.admin.token` | admin web | the admin token, at least 16 characters (secret): the bearer of the read-only JSON endpoints under `/api`; with `ledger.admin.sign-in=token` it is also the password of the login page |
+| `ledger.admin.token` | admin web | the admin token, at least 16 characters (secret): the bearer of the [management API](admin-api.md) under `/api`, which it only reads; with `ledger.admin.sign-in=token` it also writes there and is the password of the login page |
 | `ledger.admin.agent-token` | admin web | required: the agents' bearer token, equal to `ledger.mcp.token`, and distinct from `ledger.admin.token`; the admin web refuses it with `AGENT_TOKEN_FORBIDDEN` (secret) |
 | `ledger.admin.allowed-hosts` | admin web | accepted `Host` values (DNS rebinding guard), default `127.0.0.1` and `localhost` |
 | `ledger.admin.driver-file` | admin web | the driver registration file the driver page writes, default `/etc/veridger/driver-state/jdbc-driver.yaml` |
@@ -89,17 +89,17 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.attachments.reaper-interval` | MCP server | how often expired uploads are removed, default 1m |
 | `ledger.attachments.transfer.url` | MCP server | the address of this server for the transfer of the files, `https://<host>` (or `http://localhost:<port>`), without user information, path, query or fragment; `artifact_begin` and `artifact_read` give it to the client as `transferUrl`, so `ledger-cli attachments-upload send` and `attachments-download` need no `--url`. The installer writes `https://<name>` into `mcp.yaml` when `--mcp-host=<name>` is given; an installation without it, or with another address, sets it in `local.yaml`. Not set: `transferUrl` is `null` |
 | `ledger.attachments.transfer.mcp-chunks` | MCP server | whether `artifact_chunk` takes file bytes, default `false`: off, the tool answers `ARTIFACT_MCP_CHUNK_DISABLED` and stores nothing, and the files go with `ledger-cli attachments-upload`. Only the owner sets it to `true`, in `local.yaml`, for a client that has no HTTP path to the server; restart the MCP server |
-| `ledger.secrets.home` | `ledger-cli` | the directory of the installation that holds the settings, the driver registration, the driver jars and the secret directory, default `/etc/veridger` on Linux and `C:/ProgramData/veridger/etc` on Windows, where the installer of the host puts it |
-| `ledger.secrets.directory` | `ledger-cli` | the secret directory (it holds the folders `common`, `admin` and `mcp` and is itself no configuration tree), default `secrets` below `ledger.secrets.home` (`/etc/veridger/secrets` on Linux) |
-| `ledger.secrets.instance` | `ledger-cli` | the instance name that the default paths follow, default `veridger` |
-| `ledger.cli.driver.directory` | `ledger-cli` | the directory `driver-register` takes a jar from, default `drivers` below `ledger.secrets.home` (`/etc/veridger/drivers` on Linux) |
-| `ledger.cli.driver.file` | `ledger-cli` | the registration file `driver-register` writes, default `driver-state/jdbc-driver.yaml` below `ledger.secrets.home` (`/etc/veridger/driver-state/jdbc-driver.yaml` on Linux) |
+| `ledger.secrets.home` | `ledger-server-tool`, `ledger-cli` | the directory of the installation that holds the settings, the driver registration, the driver jars and the secret directory, default `/etc/veridger` on Linux and `C:/ProgramData/veridger/etc` on Windows, where the installer of the host puts it |
+| `ledger.secrets.directory` | `ledger-server-tool`, `ledger-cli` | the secret directory (it holds the folders `common`, `admin` and `mcp` and is itself no configuration tree), default `secrets` below `ledger.secrets.home` (`/etc/veridger/secrets` on Linux) |
+| `ledger.secrets.instance` | `ledger-server-tool`, `ledger-cli` | the instance name that the default paths follow, default `veridger` |
+| `ledger.cli.driver.directory` | `ledger-server-tool` | the directory `driver-register` takes a jar from, default `drivers` below `ledger.secrets.home` (`/etc/veridger/drivers` on Linux) |
+| `ledger.cli.driver.file` | `ledger-server-tool` | the registration file `driver-register` writes, default `driver-state/jdbc-driver.yaml` below `ledger.secrets.home` (`/etc/veridger/driver-state/jdbc-driver.yaml` on Linux) |
 
 The servers listen on loopback only (MCP `127.0.0.1:8765`, admin web `127.0.0.1:8865`), fixed in the code of both: there is no setting
 for the address. To publish them, the operator puts a reverse proxy of their choice, which terminates HTTPS, on the same host and
 lists the one host name that it passes in the allowed hosts of the service (`--mcp-host`, `--admin-host`). The admin web trusts
 `X-Forwarded-For` and `X-Forwarded-Proto` from the loopback address only. The servers read the driver registration file and the secret directory
-through `spring.config.import`, which the installers put into the service definition (see Installation); `ledger-cli` reads them by default.
+through `spring.config.import`, which the installers put into the service definition (see Installation); `ledger-server-tool` reads them by default.
 
 ### Choosing an attachment directory
 
@@ -138,7 +138,7 @@ What every target has in common:
   directories (`/opt/<name>`, `/etc/<name>`, on Windows `C:\ProgramData\<name>`) and the WinSW ids follow the name. A second instance
   therefore needs only its own `--name=<name>` and its own ports.
 - **Two database accounts**, created beforehand with the PostgreSQL tools of your choice (creating an account is not part of the
-  product). The application account is used by both servers and by the owner commands of `ledger-cli`; `migrate` gives it the least
+  product). The application account is used by both servers and by the owner commands of `ledger-server-tool`; `migrate` gives it the least
   privilege of `ledger-database/src/main/resources/db-templates/dml-grants.sql` (no DDL, no `UPDATE` or `DELETE` on the history;
   `MAINTAIN` on `test_case`, `test_case_milestone` and `test_case_state` only, to refresh the planner statistics after a large sync). The
   DDL account is used only by `migrate` and `setup` (which owns the database so it can place the ledger schema and set the
@@ -146,21 +146,21 @@ What every target has in common:
   database must be UTC. `migrate --app-account=<account>` lets the application account use the schema together with its table
   rights, and `setup` checks that it can (see First setup).
 - **PostgreSQL version.** The CI of this repository verifies PostgreSQL 18, and the module tests need 18 or later. Both servers and
-  every `ledger-cli` command that uses the database refuse a server before 18 (`DATABASE_VERSION_TOO_OLD`) before they change
+  every command that uses the database refuse a server before 18 (`DATABASE_VERSION_TOO_OLD`) before they change
   anything in it.
-- **Jars and the driver.** Build the jars with `./gradlew assemble` (the jars only; `./gradlew build` also runs the tests, which need a PostgreSQL of their own, see Build and test) and collect the three jars of the host in one directory.
+- **Jars and the driver.** Build the jars with `./gradlew assemble` (the jars only; `./gradlew build` also runs the tests, which need a PostgreSQL of their own, see Build and test) and collect the four jars of the host in one directory.
   The PostgreSQL JDBC driver is obtained by you, and you name its class; it is not bundled.
 
 ```sh
 mkdir dist
-cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-server.jar ledger-admin-web/build/libs/ledger-admin-web.jar dist/
+cp ledger-server-tool/build/libs/ledger-server-tool.jar ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-server.jar ledger-admin-web/build/libs/ledger-admin-web.jar dist/
 ```
 
 - **What an installer does.** The installer scripts (`deploy/install.sh`, `deploy/install.cmd`) are thin pre-jar bootstraps that use
   native system tools only: they locate Java, optionally download release files over HTTPS, verify the Ed25519 signature of
   `SHA256SUMS` and its release line, copy the files into a private staging directory (`umask 077` on Linux, `icacls.exe` on Windows),
   re-verify every SHA-256 digest inside that directory (plus WinSW 2.12.0 via `certutil.exe` on Windows), and hand off directly to
-  `ledger-cli.jar install`. Java then executes the full install transaction: option checks (`render-deploy --check`), creating the
+  `ledger-server-tool.jar install`. Java then executes the full install transaction: option checks (`render-deploy --check`), creating the
   folders with their owners, modes and ACLs (`prepare-host`), copying the jars and driver jar, writing the service definitions and
   settings (`application.yaml` and one file per service in one directory; your own settings belong in `local.yaml` there, which is read
   last and never replaced), creating the Linux service user (`useradd`) and verifying Java access (`runuser`), storing the secrets
@@ -187,13 +187,13 @@ The options of `deploy/install.sh` are given as `--name=value`; the ones it does
 |---|---|
 | `--name=<name>` | the name of the instance, default `veridger`: lower-case letters, digits and hyphens, at most 23 characters, not ending with `-admin`; Java validates it before anything is created |
 | `--java=<path>` | the Java 25 runtime, default the `java` in the system folders (`/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin`, `/usr/bin`, `/sbin`, `/bin`: the installer and the host updater run every program from these folders, whatever `PATH` they were started with, and keep their temporary files below `/tmp`); the service user runs it too, so it is at a path every account can execute (not under `/home`), which the script checks right after it creates the service user and before it makes anything else |
-| `--jars=<dir>` | optional: the directory that holds the three jars; when omitted, the installer downloads the release jars and verifies the signature of `SHA256SUMS` and then every digest (see Verifying a release). A directory that carries `SHA256SUMS` or `SHA256SUMS.sig` is verified the same way; a directory of jars that you built yourself has neither and is used as it is |
+| `--jars=<dir>` | optional: the directory that holds the four jars; when omitted, the installer downloads the release jars and verifies the signature of `SHA256SUMS` and then every digest (see Verifying a release). A directory that carries `SHA256SUMS` or `SHA256SUMS.sig` is verified the same way; a directory of jars that you built yourself has neither and is used as it is |
 | `--version=<tag>` | optional: release tag to download when `--jars` is omitted (`vX.Y.Z` or `latest`), default the release that the script belongs to (the installer of a release pins that release; `latest` has to be asked for and is verified in the same way) |
 | `--repo=<owner/name>` | optional: GitHub repository to download releases from when `--jars` is omitted, default `jaeseongs95/veridger` |
 | `--pg-dump=<path>` | optional: enable automatic PostgreSQL schema updates using this absolute path to `pg_dump` |
 | `--updater=<file>` | optional: path to the host updater script to stage and install (defaults to the copy beside the installer or in `--jars`) |
 | `--service-account=<account>` | optional: the one account that both services run as and that their folders, secrets and keys are made for, default the system user named after the instance on Linux and `NT AUTHORITY\LocalService` on Windows. On Linux any system user name (letters, digits, `_` and `-`, at most 31 characters; the user and its group are created when the user does not exist). On Windows `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService` or `LocalSystem`; every other account is refused before anything changes, because the installer has no way to take its password (see [Known limits of the Windows installer](#known-limits-of-the-windows-installer)). Choose it at the first installation and give the same value at every later run: another account than the installed one is refused |
-| `--non-interactive` | optional: run `ledger-cli.jar install` without interactive prompts; fail instead of asking when required values are missing |
+| `--non-interactive` | optional: run `ledger-server-tool.jar install` without interactive prompts; fail instead of asking when required values are missing |
 | `--driver-jar=<file>` | the JDBC driver jar |
 | `--driver-class=<class>` | the driver class, which must accept the JDBC URL (for the PostgreSQL JDBC driver, `org.postgresql.Driver`) |
 | `--owner-account=<account>` | the DDL account (its password is asked for) |
@@ -265,16 +265,20 @@ The release files are run with the rights of the host (the installers as root or
   11.0.0 or later runs again on that host. Run it after upgrading, and do not rely on the Update button of an older
   installation. When the signed `SHA256SUMS` lists the updater, the installer downloads it and verifies that it matches. When
   using a verified release, the copy beside the installer is also checked against `SHA256SUMS`.
+- **`ledger-server-tool.jar`.** Releases from 18.1.0 have this jar with the commands of the server, and the installer and the host
+  updater of 18.1.0 or later put it beside the other jars. The updater of 18.0.0 installs only the three jars that it knows, so
+  an update from 18.0.0 on the update page leaves the jar out. `ledger-cli.jar` runs the same commands until the next update or a
+  run of the installer brings the jar. When you go back to 18.0.0 by hand, delete `ledger-server-tool.jar`.
 - **The version floor.** The host updater refuses a release that is not newer than the installed one. It reads the installed
   version from `.installed-version` in the folder of the jars, or else from the manifest of an installed jar. A version file that
   names no version `X.Y.Z`, or a jar whose manifest cannot be read, stops the update: an unknown floor is never taken as no floor.
-  `ledger-cli.jar install` records the version when it installs the updater and stops when the version cannot be read; neither
+  `ledger-server-tool.jar install` records the version when it installs the updater and stops when the version cannot be read; neither
   `install.sh` nor `veridger-updater.sh` requires a separate scripting runtime. During a schema update, the updater limits the
   database backup to 4 h 15 min and the migration to 2 h 15 min. Each limit is 15 minutes above the underlying database command
   limit. The systemd unit of the Linux updater allows 7 hours, so a long backup ends in updater rollback instead of unit
   termination.
 - **The folders of the service.** Both host updaters (`veridger-updater.sh`, `veridger-updater.cmd`) are thin launchers that validate
-  arguments and non-link paths and hand off directly to `ledger-cli.jar host-update apply`. The service account can modify the
+  arguments and non-link paths and hand off directly to `ledger-server-tool.jar host-update apply`. The service account can modify the
   update folder (`etc\update` on Windows, with `etc\update\staged` below it). For the whole run, `host-update apply` therefore
   holds `etc`, `lib`, and the update directories open with pinned directory handles. Windows omits `FILE_SHARE_DELETE`, and Linux
   uses descriptors that do not follow links, preventing rename, deletion, or replacement by a link or junction. It never trusts a
@@ -366,7 +370,7 @@ is not signed, so the installer takes only a file whose SHA-256 is one of these 
 |---|---|
 | `--java <java-exe>` | required (`--java <java-exe>` first for positional usage, or `--java=<java-exe>` with named flags such as `--jars=<dir>` and `--non-interactive`): the `java.exe` that runs the installer and with which the services are registered; the `PATH` is not searched for a Java. A path with a space is put in quotes (see Paths that are refused) |
 | `[--stdin]` | optional, and only right after `--java <java-exe>`: read the passwords from standard input instead of the terminal (first the application account, only while its password is not stored, then the DDL account), as `install.sh --stdin` does; the other arguments keep their order |
-| `<jars-dir>` | the directory that holds the three jars |
+| `<jars-dir>` | the directory that holds the four jars |
 | `<winsw-exe>` | an executable of WinSW 2.12.0 (see above) |
 | `<driver-jar>` | the JDBC driver jar |
 | `<driver-class>` | the driver class |
@@ -391,7 +395,7 @@ The installer runs the Java of `--java` for every step and registers the service
 
 The path has to be an existing `java.exe` file at an absolute drive path with no refused characters or reparse points on the file or any ancestor; `install.cmd` checks those before staging anything. Native batch tooling does not parse localized ACL principal names, so you are responsible for installing the JDK in a directory that only administrators can change (for example below `C:\Program Files`, not under a user profile or a world-writable folder).
 
-Before any jar runs, the installer creates a staging folder (in `%SystemRoot%` when elevated, in `%LOCALAPPDATA%` when non-elevated), protects it with `icacls.exe` (dropping inheritance and granting only SYSTEM and Administrators, plus the current user SID when non-elevated; between `mkdir` and `icacls.exe` this folder has the rights of its parent for a moment, so the files go into a second folder that is made inside it once it is protected), copies the release files (the jars, the host updater, `SHA256SUMS` and its signature), WinSW and the JDBC driver without following reparse points, checks the signature (`OpenSSH\ssh-keygen.exe`) and every digest (`certutil.exe`) including WinSW 2.12.0 inside that folder, and hands off only the verified copies to `ledger-cli.jar install`; it removes the folder when it ends, whether it succeeded or not. The services find the copies in `C:\ProgramData\<name>`, which `prepare-host` restricts to SYSTEM and Administrators.
+Before any jar runs, the installer creates a staging folder (in `%SystemRoot%` when elevated, in `%LOCALAPPDATA%` when non-elevated), protects it with `icacls.exe` (dropping inheritance and granting only SYSTEM and Administrators, plus the current user SID when non-elevated; between `mkdir` and `icacls.exe` this folder has the rights of its parent for a moment, so the files go into a second folder that is made inside it once it is protected), copies the release files (the jars, the host updater, `SHA256SUMS` and its signature), WinSW and the JDBC driver without following reparse points, checks the signature (`OpenSSH\ssh-keygen.exe`) and every digest (`certutil.exe`) including WinSW 2.12.0 inside that folder, and hands off only the verified copies to `ledger-server-tool.jar install`; it removes the folder when it ends, whether it succeeded or not. The services find the copies in `C:\ProgramData\<name>`, which `prepare-host` restricts to SYSTEM and Administrators.
 
 The JDBC driver is yours: no signature of Veridger covers it, and you are responsible for where it comes from. The installer refuses a driver that is a link or junction or whose file name has a character other than letters, digits and `. _ + -`, and prints the SHA-256 of the copy it installs (`The JDBC driver <name> that is installed has SHA-256 <digest>.`). Compare that value with the SHA-256 that the publisher of the driver gives, or with the digest that `Get-FileHash -Algorithm SHA256 <file>` shows on a computer you trust for a copy you downloaded there over HTTPS from the publisher; if they differ, uninstall and install again with the right file.
 
@@ -422,7 +426,7 @@ Administrators and gives LocalService its access in the same step (Java, with AC
 changes the settings, the logs and the data. The secrets are the installing user's: the folder of the secrets, its folders of the uses, the folder `attachment-keys` and each secret made in
 them are created with an ACL for the installing user (everything) and for LocalService (read only), and for nobody else, so the
 services read them and the accounts the agents run as cannot. Nothing is handed over to LocalService (the installing user stays the owner and
-no privilege to take ownership is used), so the owner commands of `ledger-cli` keep working for the installing user, and a re-run of the
+no privilege to take ownership is used), so the owner commands of `ledger-server-tool` keep working for the installing user, and a re-run of the
 installer finds everything as it was; run it again as the same user (the personal edition has one user). The admin web is where the
 owner works too (see Admin web: sign in with a passkey or OpenID Connect, and register the first passkey with `passkey-code`). On a
 personal PC open the admin web at `http://localhost:8865` (the port is `--admin-port=<n>`): the admin web sets a `Secure` session
@@ -432,13 +436,13 @@ without HTTPS.
 ### First setup
 
 The installers call `setup`, and you run it yourself after an upgrade or against a database that you prepared by hand. A new ledger
-has to start with some data, so `ledger-cli` carries a seed bundle: the text files `src/seed/issue-categories.tsv` and
-`src/seed/install-defaults.properties` of the module `ledger-cli`, which the build packs into `ledger-cli.jar` as they are.
-`ledger-cli` reads them from its class path when a command first needs them and checks every line; a missing file or a bad line stops
+has to start with some data, so `ledger-server-tool` carries a seed bundle: the text files `issue-categories.tsv` and
+`install-defaults.properties` in `ledger-seed/src/main/resources/org/veridger/seed`, which the build packs into `ledger-server-tool.jar` as they are.
+`ledger-server-tool` reads them from its class path when a command first needs them and checks every line; a missing file or a bad line stops
 the command with `SEED_UNAVAILABLE` before the database is touched. The seed holds the 14 default issue categories (code, Korean and
 English name and description) and the defaults of an installation (the instance name and the two ports); it holds no secret. Reading
 the seed needs no database driver and no temporary file: the ledger is always kept by the database system that you install, and
-`ledger-cli.jar` carries no JDBC driver. The registration of an H2 driver, or of a JDBC URL of H2, is refused by `driver-register`
+`ledger-server-tool.jar` carries no JDBC driver. The registration of an H2 driver, or of a JDBC URL of H2, is refused by `driver-register`
 and by the driver page of the admin web.
 
 `setup [--owner-account=<account>] [--app-account=<account>] [--stdin]` takes the options of `migrate` and does four things in this
@@ -455,18 +459,26 @@ order:
 4. It compares the seed with the database by the number of codes and by their SHA-256 digest, and prints the report. Running `setup`
    again changes nothing and prints the same report; a code of yours that differs from the seed is counted as changed and is kept.
 
-The defaults of an installation are written in one place, `src/seed/install-defaults.properties` of the seed bundle. `render-deploy` and `prepare-host` take the name
+The defaults of an installation are written in one place, `install-defaults.properties` of the seed bundle. `render-deploy` and `prepare-host` take the name
 and the ports from it when an option is not given, and the installers ask for them with `install-default <name>` (`instance-name`,
 `mcp-port` or `admin-port`), so no script holds a second copy.
 
 ### After the installation
 
-1. Check the MCP server with `ledger-cli mcp-check`; without a registered driver the MCP server stops and says why, and the admin web
-   starts in a setup mode that offers only the login page, which tells you to register the driver with `ledger-cli driver-register`
+1. Check the MCP server with `ledger-cli mcp-check`. On Linux run it as the account of the service, which has no home folder, with the
+   data folder of the installation in its place; no other account can enter that folder. The installer ends with this command for
+   the host:
+
+   ```sh
+   sudo -u veridger java -Duser.home=/var/lib/veridger -jar /opt/veridger/ledger-cli.jar \
+     --ledger.secrets.instance=veridger mcp-check --url=http://127.0.0.1:8765/mcp
+   ```
+
+   Without a registered driver the MCP server stops and says why, and the admin web starts in a setup mode that offers only the login page, which tells you to register the driver with `ledger-server-tool driver-register`
    (without a database there is no passkey to sign in with, so the driver page of the admin web is a console page).
 2. Set up the owner side: `project-add` and `code-set`. On Linux run
-   `ledger-cli` as the service user, for example `sudo -u <name> java -jar /opt/<name>/ledger-cli.jar --ledger.secrets.instance=<name> project-add ...`.
-3. Install the client hooks (see Client hooks). On each client PC run `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger` (the last word is the name the host uses for this MCP server); it creates the host key of the PC account and prints three lines. Register them on this server, the way you ran `project-add`: `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`, where `<fingerprint>` is the value the PC showed. Until the key is registered, the writes and `ledger_whoami` of that PC return `ATTESTATION_SIGNATURE_INVALID`.
+   `ledger-server-tool` as the service user, for example `sudo -u <name> java -jar /opt/<name>/ledger-server-tool.jar --ledger.secrets.instance=<name> project-add ...`.
+3. Install the client hooks (see Client hooks). On each client PC run `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger` (the last word is the name the host uses for this MCP server); it creates the host key of the PC account and prints three lines. Register them on this server, the way you ran `project-add`: `java -jar ledger-server-tool.jar host-key-register work-pc "<the three lines>" <fingerprint>`, where `<fingerprint>` is the value the PC showed. Until the key is registered, the writes and `ledger_whoami` of that PC return `ATTESTATION_SIGNATURE_INVALID`.
 4. Issue session grants directly with `grant` or on the grants page of the admin web. The host key proves the PC; the grants decide what each session may do.
 
 When you upgrade a server whose clients still send the plain `<vendor>:<session-id>` (hooks before the signed form), update the server first: `migrate` applies the schema that holds the host keys. Then update the hook JARs, and then register the host key of each PC as above. Until then the older hooks are refused with `ATTESTATION_UNSIGNED`. Existing history and grants are unchanged. The tolerance of the clock between a PC and the server is `ledger.attestation.window` (default 5 minutes).
@@ -482,4 +494,4 @@ applies anything, and every process at start; no row is added for it. The databa
 
 The ledger does not use Flyway: it records each attempt and its digest itself, as described above. And the ledger migrates by this explicit command and not when a server
 starts, because the servers never hold the password of the DDL account: a server only checks the schema at start and, when files are
-pending, refuses to start and names `ledger-cli migrate`, so a server that is taken over cannot change the schema.
+pending, refuses to start and names `ledger-server-tool migrate`, so a server that is taken over cannot change the schema.

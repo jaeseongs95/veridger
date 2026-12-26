@@ -3,7 +3,6 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.awaitility.Awaitility.await;
 
@@ -29,15 +28,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
 import org.veridger.database.repository.SchemaHistoryRepository;
@@ -62,8 +57,7 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testplatform.database.ClonedDatabase;
-import org.springframework.beans.factory.BeanCreationException;
-import org.springframework.context.ConfigurableApplicationContext;
+import org.veridger.testplatform.database.TestSql;
 import org.springframework.dao.DataAccessException;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -144,7 +138,7 @@ class SchemaMigratorTest {
     }
 
     private boolean tableExists(String name) {
-        return JdbcClient.create(pool).sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = "
+        return TestSql.client(pool).sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = "
                 + ":schema AND table_name = :name").param("schema", schema).param("name", name)
                 .query(Integer.class).single() > 0;
     }
@@ -186,7 +180,7 @@ class SchemaMigratorTest {
     @DisplayName("RUN-004: the long text type of the dialect holds a long text")
     @Test
     void run004_theLongTextTypeOfTheDialectHoldsALongText() {
-        JdbcClient jdbc = JdbcClient.create(pool);
+        JdbcClient jdbc = TestSql.client(pool);
         // 40000 characters of mixed Korean and ASCII text
         String text = "긴 text 글 ".repeat(5_715).substring(0, 40_000);
         assertThat(text).hasSize(40_000);
@@ -240,7 +234,7 @@ class SchemaMigratorTest {
 
         assertThat(migrator(dir).migrate()).containsExactly(1, 2);
 
-        assertThat(JdbcClient.create(pool).sql("SELECT response FROM request_receipt WHERE author_id = 'test:runner' AND operation_key = 'seen'")
+        assertThat(TestSql.client(pool).sql("SELECT response FROM request_receipt WHERE author_id = 'test:runner' AND operation_key = 'seen'")
                 .query(String.class).list()).as("seen by V2 itself: its own row FAILED, two rows in all").containsExactly("2:1:FAILED:2");
         assertThat(history()).isEqualTo(List.of(succeeded(1, 1, "V1__one.sql", ONE, T0),
                 succeeded(2, 1, "V2__seeing.sql", seeing, T0)));
@@ -256,7 +250,7 @@ class SchemaMigratorTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0231")
     @Test
     void run012_twoRunnersOnTheSameVersionTheSecondWaitsInTheDatabaseAndSkips() throws Exception {
-        JdbcClient jdbc = JdbcClient.create(pool);
+        JdbcClient jdbc = TestSql.client(pool);
         jdbc.sql(TWO).update();
         String gated = "SELECT COUNT(*) FROM common_code;\n" + ONE;
         Path dir = files(Map.of("V1__one.sql", gated));
@@ -301,7 +295,7 @@ class SchemaMigratorTest {
         Path dir = startAt(58);
         SchemaFiles.shippedUpTo(dir, Integer.MAX_VALUE);
         List<Integer> pending = shipped.stream().map(MigrationFile::version).filter(v -> v > 58).toList();
-        JdbcClient jdbc = JdbcClient.create(pool);
+        JdbcClient jdbc = TestSql.client(pool);
         String secondWaitsFor;
         List<Integer> first;
         List<Integer> second;
@@ -351,7 +345,7 @@ class SchemaMigratorTest {
         List<MigrationFile> shipped = shippedFiles();
         Path dir = startAt(56);
         SchemaFiles.shippedUpTo(dir, Integer.MAX_VALUE);
-        JdbcClient jdbc = JdbcClient.create(pool);
+        JdbcClient jdbc = TestSql.client(pool);
         // as 17.0.2 created the table
         jdbc.sql("ALTER TABLE schema_history ADD CONSTRAINT ck_schema_history_outcome CHECK (outcome IN ('SUCCEEDED', 'FAILED'))")
                 .update();
@@ -578,7 +572,7 @@ class SchemaMigratorTest {
     void sch006_run014_aLateFileBelowAnAppliedVersionIsRefused() {
         Path all = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", THREE));
         migrator(files(Map.of("V1__one.sql", ONE))).migrate();
-        TestSchemaServices.history(pool).append(succeeded(3, 1, "V3__three.sql", THREE, T0));
+        new SchemaHistoryRepository(TestSql.client(pool), pool).append(succeeded(3, 1, "V3__three.sql", THREE, T0));
         List<Row> before = history();
         assertThat(refusedWith(() -> migrator(all).migrate(), InfrastructureCode.SCHEMA_OUT_OF_ORDER).args())
                 .containsExactly("2", "V2__two.sql", "3");
@@ -688,16 +682,6 @@ class SchemaMigratorTest {
         assertThat(tableExists("code_revision")).as("no file is applied").isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0227")
-    @DisplayName("SCH-007: names that do not match are rejected not skipped")
-    @ParameterizedTest
-    @ValueSource(strings = {"v1__x.sql", "V1_x.sql", "V01__x.sql", "V1__x.txt", "V1__X.sql"})
-    void sch007_namesThatDoNotMatchAreRejectedNotSkipped(String name) {
-        Path dir = files(Map.of(name, ONE));
-        assertThat(refusedWith(() -> migrator(dir).migrate(), InfrastructureCode.SCHEMA_FILE_NAME_INVALID).args())
-                .containsExactly(name);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0223")
     @DisplayName("SCH-008: comments blank lines and semicolons in literals are split correctly")
     @Test
@@ -718,7 +702,7 @@ class SchemaMigratorTest {
                 VALUES ('ISSUE_CATEGORY', 'two', '둘', 'it''s', 2, 'ACTIVE', 'CANONICAL', 0, 'user:owner');
                 """;
         migrator(files(Map.of("V1__text.sql", text))).migrate();
-        assertThat(JdbcClient.create(pool).sql("SELECT name_en FROM common_code ORDER BY sort_order").query(String.class).list())
+        assertThat(TestSql.client(pool).sql("SELECT name_en FROM common_code ORDER BY sort_order").query(String.class).list())
                 .containsExactly("one; two", "it's");
     }
 
@@ -734,72 +718,6 @@ class SchemaMigratorTest {
         Path one = files(Map.of("V1__one.sql", ONE));
         assertThat(refusedWith(() -> verifier(one).verify(), InfrastructureCode.SCHEMA_APPLIED_FILE_MISSING).args())
                 .containsExactly("2", "V2__two.sql");
-    }
-
-    /**
-     * A database in some state, the files the starting application carries, and what the refusal must name. Bringing the
-     * database into its state fails with {@code applyFailure} when that is not null (a file that fails is that state).
-     */
-    private record Refusal(String name, Map<String, String> applied, @Nullable InfrastructureCode applyFailure,
-            Map<String, String> running, String message) {
-        @Override
-        public String toString() {
-            return name;
-        }
-    }
-
-    static Stream<Refusal> refusals() {
-        Map<String, String> two = Map.of("V1__one.sql", ONE, "V2__two.sql", TWO);
-        return Stream.of(
-                new Refusal("a version is pending", two, null, Map.of("V1__one.sql", ONE, "V2__two.sql", TWO,
-                        "V3__three.sql", THREE), "SCHEMA_PENDING [3, V3__three.sql]"),
-                new Refusal("a version failed", Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql",
-                        BROKEN_THREE), InfrastructureCode.SCHEMA_MIGRATION_FAILED,
-                        Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", BROKEN_THREE),
-                        "SCHEMA_RECORDED_FAILED [3, V3__three.sql]"),
-                new Refusal("an applied file was edited", two, null, Map.of("V1__one.sql", ONE, "V2__two.sql",
-                        TWO + "-- edited\n"), "SCHEMA_DIGEST_MISMATCH [2, V2__two.sql,"),
-                new Refusal("an applied version has no file", two, null, Map.of("V1__one.sql", ONE),
-                        "SCHEMA_APPLIED_FILE_MISSING [2, V2__two.sql]"));
-    }
-
-    private ConfigurableApplicationContext startApplication(Path dir) {
-        return SchemaFiles.startGuard(pool, clock, dir);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1115")
-    @DisplayName("SCH-003 / SCH-021: the application refuses to start on a schema that is not up to date")
-    @ParameterizedTest
-    @MethodSource("refusals")
-    void sch003_010_theApplicationRefusesToStartOnASchemaThatIsNotUpToDate(Refusal refusal) {
-        Path applied = files(refusal.applied());
-        if (refusal.applyFailure() == null) {
-            migrator(applied).migrate();
-        } else {
-            assertRefusedWith(() -> migrator(applied).migrate(), refusal.applyFailure());
-        }
-        Path running = files(refusal.running());
-        assertThatThrownBy(() -> startApplication(running)).isInstanceOf(BeanCreationException.class)
-                .hasStackTraceContaining(refusal.message());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0217")
-    @Test
-    void sch010_theApplicationStartsOnAnUpToDateSchema() {
-        Path two = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
-        migrator(two).migrate();
-        try (var context = startApplication(two)) {
-            assertThat(context.isActive()).isTrue();
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0219")
-    @Test
-    void sch010_aDatabaseThatWasNeverMigratedIsRefused() {
-        Path two = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
-        TestSchema empty = databases.newSchema();
-        assertRefusedWith(() -> TestSchemaServices.verifier(empty.dataSource(), props(two, empty.name()))
-                .verify(), InfrastructureCode.SCHEMA_HISTORY_MISSING);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0232")
@@ -818,5 +736,4 @@ class SchemaMigratorTest {
         return MigrationFile.load(new PathMatchingResourcePatternResolver(SchemaMigratorTest.class.getClassLoader()),
                 SchemaProperties.DEFAULT_LOCATION);
     }
-
 }

@@ -611,13 +611,17 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6626")
     @Test
-    @DisplayName("ATA-048: param result_fields states the limits of ResultOptions (16 paths of up to 4 names) and that structured_only turns the text into OK")
+    @DisplayName("ATA-048: param result_fields states the limits of ResultOptions (16 paths of up to 4 names) and the fields that always stay, and that structured_only turns the text into OK")
     void resultOptionTexts() throws ReflectiveOperationException {
         Class<?> options = Class.forName("org.veridger.mcp.catalog.ResultOptions");
         var maxFields = options.getDeclaredField("MAX_FIELDS");
         maxFields.setAccessible(true);
         assertThat(en("param.result_fields")).contains("1.." + maxFields.getInt(null), "up to 4 names");
         assertThat(ko("param.result_fields")).contains("1.." + maxFields.getInt(null), "4단계");
+        for (ResourceBundle bundle : List.of(EN, KO)) {
+            assertThat(bundle.getString("param.result_fields"))
+                    .contains("truncated", "next_cursor", "at_from", "at_to", "not_found", "chain_truncated");
+        }
         assertThat(en("param.structured_only")).contains("just OK", "only when the client reads structuredContent");
         assertThat(ko("param.structured_only")).contains("OK", "structuredContent");
     }
@@ -681,7 +685,7 @@ class ToolDescriptionsTest {
             assertThat(bundle.getString("param.tc_environment"))
                     .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_ENVIRONMENT));
             assertThat(bundle.getString("param.sync_tests"))
-                    .contains(Integer.toString(org.veridger.application.tests.ingest.TestNames.MAX_BYTES), "UTF-8");
+                    .contains(Integer.toString(org.veridger.testformat.TestNames.MAX_BYTES), "UTF-8");
             assertThat(bundle.getString("param.tc_milestone_ids"))
                     .contains(Integer.toString(org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES));
             assertThat(bundle.getString("param.sync_milestone_ids"))
@@ -699,10 +703,10 @@ class ToolDescriptionsTest {
         int framework = org.veridger.domain.value.TestCaseText.MAX_FRAMEWORK;
         int path = org.veridger.domain.value.TestCaseText.MAX_PATH;
         int tests = org.veridger.application.write.TestSyncOperation.MAX_TESTS;
-        int caseIds = org.veridger.application.tests.ingest.TestNdjsonReader.MAX_CASE_IDS;
+        int caseIds = org.veridger.testformat.TestNdjsonReader.MAX_CASE_IDS;
         int parts = org.veridger.domain.rule.TestCaseResult.MAX_PARTS;
-        int partMessage = org.veridger.application.tests.ingest.ResultMessage.MAX_PART_CHARS;
-        int suite = org.veridger.application.tests.ingest.TestNames.MAX_LABEL;
+        int partMessage = org.veridger.testformat.ResultMessage.MAX_PART_CHARS;
+        int suite = org.veridger.testformat.TestNames.MAX_LABEL;
         int milestones = org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES;
 
         assertThat(en("param.sync_tests")).contains("1.." + tests, "checks, 0.." + caseIds,
@@ -874,13 +878,42 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6633")
     @Test
-    @DisplayName("MCC-029: the descriptions use none of the words of earlier editions (role, REPORTED_DONE, report done, defect, reopen)")
+    @DisplayName("MCC-029: the descriptions use none of the words of earlier editions (REPORTED_DONE, report done, defect, reopen, and role except for the argument of that name)")
     void noWordOfAnEarlierEditionIsLeft() {
+        Set<String> aboutTheArgument = textsOfToolsThatTakeARole();
+        assertThat(aboutTheArgument).contains("tool.ledger_rules", "tool.ledger_rule_propose", "param.rules_format");
         for (String key : texts(EN)) {
             assertThat(en(key)).as(key).doesNotContainIgnoringCase("REPORTED_DONE").doesNotContainIgnoringCase("report done")
-                    .doesNotContainIgnoringCase("defect").doesNotContainIgnoringCase("reopen")
-                    .doesNotContainPattern("\\brole\\b");
+                    .doesNotContainIgnoringCase("defect").doesNotContainIgnoringCase("reopen");
+            if (!aboutTheArgument.contains(key)) {
+                assertThat(en(key)).as(key).doesNotContainPattern("\\brole\\b");
+            }
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7971")
+    @Test
+    @DisplayName("the texts of the work rules call the argument role by its name in both languages")
+    void theArgumentRoleIsCalledByItsName() {
+        for (ResourceBundle bundle : List.of(EN, KO)) {
+            for (String key : List.of("tool.ledger_rules", "tool.ledger_rule_propose", "param.rules_format")) {
+                assertThat(bundle.getString(key)).as("%s %s", bundle.getLocale(), key).containsPattern("(?<![a-z_])role(?![a-z_])");
+            }
+        }
+    }
+
+    /** The keys of the texts of the tools with an argument {@code role}: of each tool and of all its arguments. */
+    private static Set<String> textsOfToolsThatTakeARole() {
+        Set<String> keys = new TreeSet<>();
+        toolMethods().forEach((tool, method) -> {
+            List<Parameter> parameters = List.of(method.getParameters());
+            if (parameters.stream().anyMatch(parameter -> "role".equals(parameter.getName()))) {
+                keys.add("tool." + tool);
+                parameters.stream().map(parameter -> parameter.getAnnotation(McpToolParam.class)).filter(Objects::nonNull)
+                        .forEach(described -> keys.add(described.description()));
+            }
+        });
+        return keys;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6878")

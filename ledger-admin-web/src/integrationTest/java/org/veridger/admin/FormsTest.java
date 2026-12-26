@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -30,32 +31,31 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.repository.CommonCodeRepository;
+import org.veridger.domain.value.CodeValue;
 
 /** ADM-005, 019 to 024, 034, 043: the forms of the owner (projects, grants, common codes) and what they refuse. */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class FormsTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private ProjectRepository projects;
+    private final ProjectRepository projects;
 
-    @Autowired
-    private GrantService grants;
+    private final GrantService grants;
 
-    @Autowired
-    private CommonCodeService codes;
+    private final CommonCodeService codes;
+
+    private final CommonCodeRepository storedCodes;
 
     private org.springframework.test.web.servlet.ResultActions post(Browser browser, String page, String uri,
             MultiValueMap<String, String> fields) throws Exception {
@@ -114,7 +114,7 @@ class FormsTest {
         String author = "gemini:admin-ui-test";
         Browser browser = Browser.signedIn(mvc);
 
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", author, "project", project.project(), "scopes", "issue_create",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", author, "project", project.project(), "scopes", "issue_create",
                 "scopes", "task_create", "expiresAt", "2099-12-31T00:00:00Z", "note", "a note"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
         assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactlyInAnyOrder("issue_create", "task_create");
@@ -152,6 +152,7 @@ class FormsTest {
         input.fields().forEach((name, values) -> values.forEach(value -> fields.add(name,
                 "p".equals(value) ? project.project() : value)));
         fields.add("alias", "Test session");
+        fields.add("shownAlias", Form.UNNAMED);
         Browser browser = Browser.signedIn(mvc);
 
         post(browser, "/grants", "/grants/author", fields).andExpect(status().is4xxClientError())
@@ -253,7 +254,7 @@ class FormsTest {
         browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", "UI_UX", "nameKo", "화면",
                 "nameEn", "UI", "state", "ACTIVE"), browser.csrfOf("/codes"))).andExpect(status().is3xxRedirection());
         browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", "UI_UX", "nameKo", "화면",
-                "nameEn", "UI", "state", "INACTIVE"), browser.csrfOf("/codes"))).andExpect(status().is3xxRedirection());
+                "nameEn", "UI", "state", "INACTIVE", "version", version(CodeGroup.ISSUE_CATEGORY, "UI_UX")), browser.csrfOf("/codes"))).andExpect(status().is3xxRedirection());
 
         List<CommonCode> listed = codes.list(CodeGroup.ISSUE_CATEGORY);
         assertThat(listed).anyMatch(code -> "UI_UX".equals(code.code().value()) && code.state() == CodeState.INACTIVE);
@@ -275,7 +276,7 @@ class FormsTest {
         assertThat(codes.list(CodeGroup.RELATION_KIND)).anyMatch(code -> "dir_form".equals(code.code().value())
                 && code.direction() == CodeDirection.GIVEN);
         browser.perform(browser.form("/codes", Form.of("group", "RELATION_KIND", "code", "dir_form", "nameKo", "방향 2",
-                "nameEn", "Directed", "direction", ""), browser.csrfOf("/codes")))
+                "nameEn", "Directed", "direction", "", "version", version(CodeGroup.RELATION_KIND, "dir_form")), browser.csrfOf("/codes")))
                 .andExpect(status().is3xxRedirection());
         assertThat(codes.list(CodeGroup.RELATION_KIND)).anyMatch(code -> "dir_form".equals(code.code().value())
                 && code.direction() == CodeDirection.GIVEN && "방향 2".equals(code.nameKo()));
@@ -302,13 +303,13 @@ class FormsTest {
         browser.perform(browser.form("/codes", retire, browser.csrfOf("/codes"))).andExpect(status().is3xxRedirection());
 
         post(browser, "/codes", "/codes", Form.of("group", "ISSUE_CATEGORY", "code", "REACT", "nameKo", "r", "state",
-                "ACTIVE")).andExpect(status().isBadRequest())
+                "ACTIVE", "version", version(CodeGroup.ISSUE_CATEGORY, "REACT"))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].path").value("confirm_reactivation"));
         assertThat(codes.list(CodeGroup.ISSUE_CATEGORY)).anyMatch(code -> "REACT".equals(code.code().value())
                 && code.state() == CodeState.INACTIVE);
 
         browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", "REACT", "nameKo", "r", "state",
-                "ACTIVE", "confirmReactivation", "yes"), browser.csrfOf("/codes"))).andExpect(status().is3xxRedirection());
+                "ACTIVE", "confirmReactivation", "yes", "version", version(CodeGroup.ISSUE_CATEGORY, "REACT")), browser.csrfOf("/codes"))).andExpect(status().is3xxRedirection());
         assertThat(codes.list(CodeGroup.ISSUE_CATEGORY)).anyMatch(code -> "REACT".equals(code.code().value())
                 && code.state() == CodeState.ACTIVE);
     }
@@ -372,5 +373,10 @@ class FormsTest {
                 .accept("text/html;q=0", "application/json")).andExpect(status().isContentTooLarge())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"));
+    }
+
+    /** The version that the codes page carries for the code. */
+    private String version(CodeGroup group, String code) {
+        return Long.toString(storedCodes.findVersioned(group, CodeValue.of(code)).orElseThrow().version());
     }
 }

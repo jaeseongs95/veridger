@@ -14,8 +14,8 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.application.tests.ingest.IngestFormatException;
-import org.veridger.application.tests.ingest.TestNdjsonReader;
+import org.veridger.testformat.IngestFormatException;
+import org.veridger.testformat.TestNdjsonReader;
 
 /** A stale output of an earlier run never survives a clearing as a file the server would take. */
 @VeridgerKind("UNIT")

@@ -77,8 +77,6 @@ onModalOpen("modal-project-edit", (trigger, dialog) => {
   dialog.dataset.verifyRequired = trigger.dataset.verifyRequired || "true";
   dialog.dataset.unackedCount = trigger.dataset.unackedCount || "0";
   fillProjectAttributes(dialog, trigger.dataset.attrs);
-  const error = dialog.querySelector("[data-project-edit-error]");
-  if (error) { error.hidden = true; }
 });
 
 /** Keeps the dependent attributes of every attribute set of the page in step with the flags they depend on. */

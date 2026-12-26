@@ -26,7 +26,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.validation.annotation.Validated;
 
-/** Staging rows of file uploads in progress (and finished rows waiting for the reaper). */
+/** The rows of file uploads: those in progress, and the finished ones, which answer a call that is made again with the same operation key. */
 @Repository
 @Validated
 @RequiredArgsConstructor
@@ -254,21 +254,8 @@ public class UploadStagingRepository {
                 .param("row_count", limit).query(MAPPER).list();
     }
 
-    public List<UploadStaging> completed(int limit) {
-        String statement = sql.applyLimit(
-                "SELECT " + COLUMNS + " FROM upload_staging WHERE state = :completed ORDER BY updated_at, id",
-                ":row_count");
-        return jdbc.sql(statement).param("completed", UploadState.COMPLETED.name()).param("row_count", limit)
-                .query(MAPPER).list();
-    }
-
     public boolean deleteExpired(String id, Instant now) {
         return jdbc.sql("DELETE FROM upload_staging WHERE id = ? AND state = ? AND expires_at <= ?")
                 .param(id).param(UploadState.STAGING.name()).param(UtcTime.toDb(now)).update() == 1;
-    }
-
-    public boolean deleteCompleted(String id) {
-        return jdbc.sql("DELETE FROM upload_staging WHERE id = ? AND state = ?")
-                .param(id).param(UploadState.COMPLETED.name()).update() == 1;
     }
 }

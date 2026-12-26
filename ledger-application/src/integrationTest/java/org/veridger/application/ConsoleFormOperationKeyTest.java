@@ -73,6 +73,8 @@ class ConsoleFormOperationKeyTest {
 
     private static final String OWNER_REASON = "Decided by the owner at the admin console";
     private static final String MILESTONE = "16.0.0";
+    /** The rule of the key is one for all forms, so the decision on a record is sent with every missing key and the others with this. */
+    private static final String BLANK = "   ";
 
     /** The console's side of {@link FailurePage}: it keeps the page the service registered. */
     private static final class Registered<T> implements FailurePage<T> {
@@ -166,17 +168,15 @@ class ConsoleFormOperationKeyTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9576")
-    @ParameterizedTest(name = "key [{0}]")
-    @NullSource
-    @ValueSource(strings = {"", "   "})
+    @Test
     @DisplayName("a change of the state without a key is refused, writes nothing, and its page carries a fresh key")
-    void stateWithoutKey(String key, Scenario s) {
+    void stateWithoutKey(Scenario s) {
         SaveResult task = s.newTask("console key task");
         String state = s.bean(DetailService.class).task(task.id()).state();
         int rows = s.history(HistoryEntity.TASK, task.id()).size();
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(DetailScreens.class).changeTaskStatus(TestOwners.OWNER, taskMove(s, task, key),
+        assertKeyRequired(BLANK, () -> s.bean(DetailScreens.class).changeTaskStatus(TestOwners.OWNER, taskMove(s, task, BLANK),
                 failure));
 
         assertThat(s.bean(DetailService.class).task(task.id()).state()).isEqualTo(state);
@@ -218,21 +218,19 @@ class ConsoleFormOperationKeyTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9578")
-    @ParameterizedTest(name = "key [{0}]")
-    @NullSource
-    @ValueSource(strings = {"", "   "})
+    @Test
     @DisplayName("a retraction without a key is refused, retracts nothing, and its page carries a fresh key")
-    void retractionWithoutKey(String key, Scenario s) {
+    void retractionWithoutKey(Scenario s) {
         String id = verification(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(VerificationScreens.class).retract(TestOwners.OWNER,
-                new RetractForm(id, "Recorded against the wrong task by mistake.", key), failure));
+        assertKeyRequired(BLANK, () -> s.bean(VerificationScreens.class).retract(TestOwners.OWNER,
+                new RetractForm(id, "Recorded against the wrong task by mistake.", BLANK), failure));
 
         assertThat(retraction(s, id)).isNull();
         assertThat(failure.read().attributes()).containsEntry("retractFailed", true);
         assertFreshKey(failure.read().attributes().get("retractOperationKey"));
-        assertThat(failure.read().attributes().get("retractOperationKey")).isNotEqualTo(key);
+        assertThat(failure.read().attributes().get("retractOperationKey")).isNotEqualTo(BLANK);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9579")
@@ -305,15 +303,13 @@ class ConsoleFormOperationKeyTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9581")
-    @ParameterizedTest(name = "key [{0}]")
-    @NullSource
-    @ValueSource(strings = {"", "   "})
+    @Test
     @DisplayName("a new test case without a key is refused, creates nothing, and its form comes back with a fresh key")
-    void newCaseWithoutKey(String key, Scenario s) {
+    void newCaseWithoutKey(Scenario s) {
         enableTests(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(TestScreens.class).createCase(TestOwners.OWNER, newCase(s, key), failure));
+        assertKeyRequired(BLANK, () -> s.bean(TestScreens.class).createCase(TestOwners.OWNER, newCase(s, BLANK), failure));
 
         assertThat(cases(s)).isZero();
         NewCaseForm shown = (NewCaseForm) Objects.requireNonNull(failure.read().attributes().get("caseForm"));
@@ -337,16 +333,14 @@ class ConsoleFormOperationKeyTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9583")
-    @ParameterizedTest(name = "key [{0}]")
-    @NullSource
-    @ValueSource(strings = {"", "   "})
+    @Test
     @DisplayName("an edit of a test case without a key is refused, changes nothing, and its form comes back with a fresh key")
-    void caseEditWithoutKey(String key, Scenario s) {
+    void caseEditWithoutKey(Scenario s) {
         enableTests(s);
         TestCaseSaveResult stored = storedCase(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(TestScreens.class).editCase(TestOwners.OWNER, editCase(s, stored, key),
+        assertKeyRequired(BLANK, () -> s.bean(TestScreens.class).editCase(TestOwners.OWNER, editCase(s, stored, BLANK),
                 failure));
 
         TestCaseRepository.Case after = s.bean(TestCaseRepository.class).findCase(stored.id()).orElseThrow();
@@ -428,16 +422,14 @@ class ConsoleFormOperationKeyTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9585")
-    @ParameterizedTest(name = "key [{0}]")
-    @NullSource
-    @ValueSource(strings = {"", "   "})
+    @Test
     @DisplayName("a link of a test case to a milestone without a key is refused, links nothing, and its page carries fresh keys")
-    void caseLinkWithoutKey(String key, Scenario s) {
+    void caseLinkWithoutKey(Scenario s) {
         CaseToLink link = CaseToLink.create(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(TestScreens.class).changeCaseMilestone(TestOwners.OWNER, link.stored().id(),
-                link.milestone(), false, key, failure));
+        assertKeyRequired(BLANK, () -> s.bean(TestScreens.class).changeCaseMilestone(TestOwners.OWNER, link.stored().id(),
+                link.milestone(), false, BLANK, failure));
 
         link.assertNothingLinked(s);
         assertFreshKey(failure.read().attributes().get("milestoneLinkOperationKey"));
@@ -461,16 +453,14 @@ class ConsoleFormOperationKeyTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9587")
-    @ParameterizedTest(name = "key [{0}]")
-    @NullSource
-    @ValueSource(strings = {"", "   "})
+    @Test
     @DisplayName("a bulk link without a key is refused, links nothing, and its page carries a fresh key")
-    void bulkLinkWithoutKey(String key, Scenario s) {
+    void bulkLinkWithoutKey(Scenario s) {
         CaseToLink link = CaseToLink.create(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(MilestoneWorkspaceScreens.class).linkAllCases(TestOwners.OWNER,
-                shown(s, link.milestone(), "spec"), key, failure));
+        assertKeyRequired(BLANK, () -> s.bean(MilestoneWorkspaceScreens.class).linkAllCases(TestOwners.OWNER,
+                shown(s, link.milestone(), "spec"), BLANK, failure));
 
         link.assertNothingLinked(s);
         assertFreshKey(failure.read().attributes().get("linkCasesKey"));
@@ -498,16 +488,14 @@ class ConsoleFormOperationKeyTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9589")
-    @ParameterizedTest(name = "key [{0}]")
-    @NullSource
-    @ValueSource(strings = {"", "   "})
+    @Test
     @DisplayName("a carry-over without a key is refused, links nothing, and its page carries a fresh key")
-    void carryOverWithoutKey(String key, Scenario s) {
+    void carryOverWithoutKey(Scenario s) {
         CarryOver carried = CarryOver.create(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(MilestoneWorkspaceScreens.class).carryOverCases(TestOwners.OWNER,
-                shown(s, carried.target().milestone(), "spec"), carried.from(), key, failure));
+        assertKeyRequired(BLANK, () -> s.bean(MilestoneWorkspaceScreens.class).carryOverCases(TestOwners.OWNER,
+                shown(s, carried.target().milestone(), "spec"), carried.from(), BLANK, failure));
 
         carried.target().assertNothingLinked(s);
         assertFreshKey(failure.read().attributes().get("carryOverKey"));
@@ -551,17 +539,15 @@ class ConsoleFormOperationKeyTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9593")
-    @ParameterizedTest(name = "key [{0}]")
-    @NullSource
-    @ValueSource(strings = {"", "   "})
+    @Test
     @DisplayName("an item created in a milestone without a key is refused, creates nothing, and its form comes back with a fresh key")
-    void milestoneItemWithoutKey(String key, Scenario s) {
+    void milestoneItemWithoutKey(Scenario s) {
         String milestone = milestoneId(s);
         long before = issues(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(key, () -> s.bean(MilestoneWorkspaceScreens.class).createItem(TestOwners.OWNER,
-                shown(s, milestone, "issue"), newIssue(key), failure));
+        assertKeyRequired(BLANK, () -> s.bean(MilestoneWorkspaceScreens.class).createItem(TestOwners.OWNER,
+                shown(s, milestone, "issue"), newIssue(BLANK), failure));
 
         assertThat(issues(s)).isEqualTo(before);
         assertThat(failure.read().attributes()).containsKey("form");

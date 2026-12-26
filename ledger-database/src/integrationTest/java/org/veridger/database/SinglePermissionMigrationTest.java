@@ -28,6 +28,7 @@ import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The upgrade of the grants that hold one scope for several permissions ({@code V65__single_permissions.sql}): it is made as
@@ -56,7 +57,7 @@ class SinglePermissionMigrationTest {
 
     /** The tables before the file, with a project. */
     private static JdbcClient withProject(SchemaCopy schema) {
-        JdbcClient jdbc = JdbcClient.create(schema.dataSource());
+        JdbcClient jdbc = TestSql.client(schema.dataSource());
         jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('P1', 'P1', 'One', 1, 'user:owner')")
                 .update();
         return jdbc;

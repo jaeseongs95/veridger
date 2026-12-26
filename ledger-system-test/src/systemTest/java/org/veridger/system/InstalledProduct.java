@@ -5,11 +5,6 @@ package org.veridger.system;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 
-import io.modelcontextprotocol.client.McpClient;
-import io.modelcontextprotocol.client.McpSyncClient;
-import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
-import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.io.IOException;
 import java.net.URI;
@@ -39,10 +34,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * An installation of the packaged product for the tests of its purposes: the jars installed in the order of the guide on a schema
- * of its own, with the MCP server, the admin web and the resident hook running. A test reaches it as people and agents do: with a
- * command of the owner ({@link #cli}), a signed tool call of a session ({@link #call}) and the pages of the admin web, where the
- * owner may also let in a program that signs in with OAuth instead of a hook ({@link #connect}).
+ * An installation of the packaged product for the tests that need none of their own, those of its purposes first: the jars
+ * installed in the order of the guide on a schema of its own, with the MCP server, the admin web and the resident hook running. A
+ * test reaches it as people and agents do: with a command of the owner ({@link #cli}), a signed tool call of a session
+ * ({@link #call}) and the pages of the admin web, where the owner may also let in a program that signs in with OAuth instead of a
+ * hook ({@link #connect}).
  *
  * <p>Tests may use one installation at the same time: once it is installed, only the connections of the OAuth sessions change here.
  *
@@ -68,7 +64,7 @@ public final class InstalledProduct implements AutoCloseable {
     @Getter
     private final Map<String, Set<String>> tools = new TreeMap<>();
     /** The connections of the sessions that signed in with OAuth, by the name of the session. */
-    private final Map<String, McpSyncClient> connections = new ConcurrentHashMap<>();
+    private final Map<String, McpConnection> connections = new ConcurrentHashMap<>();
     /** The token that the owner signs in to the admin web with. */
     @Getter
     private String adminToken = "";
@@ -76,7 +72,7 @@ public final class InstalledProduct implements AutoCloseable {
     @Getter
     private String agentToken = "";
     private boolean hookStarted;
-    private final StepFact<McpSyncClient> client = new StepFact<>("the start of the MCP server");
+    private final StepFact<McpConnection> client = new StepFact<>("the start of the MCP server");
 
     private InstalledProduct(Path work) throws IOException {
         this.work = work;
@@ -112,23 +108,37 @@ public final class InstalledProduct implements AutoCloseable {
         render.addAll(instance.renderArguments(InstalledInstance.slash(JavaProcess.java()), database.url(), database.appUser(),
                 schema, mcpPort));
         cli(render.toArray(String[]::new));
-        cli("token-generate", "ledger.mcp.token", "--copy-to=ledger.admin.agent-token");
-        cli("token-generate", "ledger.admin.token");
+        Together.run(
+                () -> cli("token-generate", "ledger.mcp.token", "--copy-to=ledger.admin.agent-token")
+                        + cli("token-generate", "ledger.admin.token"),
+                this::registerDriver);
         agentToken = secret("mcp", "ledger.mcp.token");
         adminToken = secret("admin", "ledger.admin.token");
-        Path driver = Path.of(System.getProperty("ledger.test.postgres-jar"));
-        Path copy = Files.createDirectories(instance.etc().resolve("drivers")).resolve(driver.getFileName());
-        Files.write(copy, Files.readAllBytes(driver));
-        cli("driver-register", "--jar=" + copy, "--class=org.postgresql.Driver");
         String ownerPassword = database.ownerPassword().orElseThrow(() -> new IllegalStateException(
                 "the installation needs the password file of the owner (ledger.test.jdbc-password-file)"));
         succeeded(run(ownerPassword + "\n", "setup", "--owner-account=" + database.user(), "--stdin",
                 "--app-account=" + database.appUser()));
-        registerHostKey();
+        Together.run(this::registerHostKey, this::startServers);
+        client.set(McpConnection.open(mcpAddress(), agentToken));
+        for (Tool tool : client.get().tools()) {
+            JsonNode schema = mapper.valueToTree(tool.inputSchema());
+            tools.put(tool.name(), Set.copyOf(schema.path("properties").propertyNames()));
+        }
+    }
 
+    private String registerDriver() throws IOException {
+        Path driver = Path.of(System.getProperty("ledger.test.postgres-jar"));
+        Path copy = Files.createDirectories(instance.etc().resolve("drivers")).resolve(driver.getFileName());
+        Files.write(copy, Files.readAllBytes(driver));
+        return cli("driver-register", "--jar=" + copy, "--class=org.postgresql.Driver");
+    }
+
+    /** Starts the MCP server and the admin web and waits until both answer. */
+    private List<Process> startServers() throws Exception {
         List<String> mcp = serverArguments(false, "ledger.mcp.jar");
         mcp.addAll(instance.mcpChunkArguments());
-        mcp.addAll(List.of("--ledger.mcp.oauth.enabled=true", "--ledger.mcp.oauth.public-url=" + mcpAddress(),
+        mcp.addAll(List.of("--ledger.mcp.oauth.enabled=true", "--ledger.mcp.oauth.dcr-enabled=true",
+                "--ledger.mcp.oauth.public-url=" + mcpAddress(),
                 "--ledger.mcp.oauth.authorization-url=" + adminAddress() + "/oauth/authorize",
                 "--ledger.mcp.oauth.key-directory=" + InstalledInstance.slash(work.resolve("oauth-keys"))));
         List<String> admin = serverArguments(true, "ledger.admin.jar");
@@ -141,18 +151,14 @@ public final class InstalledProduct implements AutoCloseable {
         servers.add(JavaProcess.start(runs, appEnvironment(), adminLog, admin));
         awaitHealthy(servers.getFirst(), mcpPort, mcpLog);
         awaitHealthy(servers.getLast(), adminPort, adminLog);
-        client.set(openConnection(agentToken));
-        for (Tool tool : client.get().listTools().tools()) {
-            JsonNode schema = mapper.valueToTree(tool.inputSchema());
-            tools.put(tool.name(), Set.copyOf(schema.path("properties").propertyNames()));
-        }
+        return servers;
     }
 
-    private void registerHostKey() {
+    private String registerHostKey() {
         hookStarted = true;
-        succeeded(hook("", "start"));
-        String printed = succeeded(hook("", "host-key", "ledger"));
-        cli("host-key-register", "purpose-pc", printedLine(printed, "public-key: "), printedLine(printed, "fingerprint: "));
+        succeeded(hook("start"));
+        String printed = succeeded(hook("host-key", "ledger"));
+        return cli("host-key-register", "purpose-pc", printedLine(printed, "public-key: "), printedLine(printed, "fingerprint: "));
     }
 
     /** Runs a command of the owner to its end and answers what it printed; a refused command fails the test. */
@@ -161,19 +167,22 @@ public final class InstalledProduct implements AutoCloseable {
     }
 
     /**
-     * One tool call of the session {@code sessionId} of the program {@code vendor}, signed by the installed hook as the program
-     * runs it, or sent over the connection of a session that signed in with OAuth: the envelope of the answer, a refusal included.
+     * One tool call of the session {@code sessionId} of the program {@code vendor}, signed by the installed hook, or sent
+     * over the connection of a session that signed in with OAuth: the envelope of the answer, a refusal included.
      */
     public JsonNode call(String vendor, String sessionId, String tool, Map<String, Object> input) {
-        return vendor.equals(OAUTH) ? send(Objects.requireNonNull(connections.get(sessionId), sessionId), tool, input)
+        return vendor.equals(OAUTH) ? Objects.requireNonNull(connections.get(sessionId), sessionId).envelope(tool, input)
                 : send(tool, signed(vendor, sessionId, tool, input));
     }
 
-    /** The input of a tool call as the installed hook signs it for the session. */
+    /**
+     * The input of a tool call as the installed hook signs it for the session: the packaged jar of the hook runs as a process, as a
+     * host starts it for each call. A session of {@link #OAUTH} needs none of that, so tests in which the hook is not the subject use one.
+     */
     public JsonNode signed(String vendor, String sessionId, String tool, Map<String, Object> input) {
         String event = mapper.writeValueAsString(Map.of("tool_name", "mcp__ledger__" + tool, "tool_input", input,
                 "session_id", sessionId));
-        String signed = succeeded(hook(event, vendor));
+        String signed = succeeded(hookWithInput(event, vendor));
         JsonNode sent = mapper.readTree(signed).path("hookSpecificOutput").path("updatedInput");
         assertThat(sent.isObject()).as("the hook answered %s", signed).isTrue();
         return sent;
@@ -181,23 +190,27 @@ public final class InstalledProduct implements AutoCloseable {
 
     /** Sends a tool call with exactly this input, signed or not, as any program on this computer can that holds the agent token. */
     public JsonNode send(String tool, Object input) {
-        return send(client.get(), tool, input);
+        return client.get().envelope(tool, input);
     }
 
     /** Opens the connection of the session {@code sessionId} of the program {@link #OAUTH} with the token that it was given. */
     public void connect(String sessionId, String accessToken) {
-        McpSyncClient earlier = connections.put(sessionId, openConnection(accessToken));
+        McpConnection earlier = connections.put(sessionId, McpConnection.open(mcpAddress(), accessToken));
         if (earlier != null) {
             earlier.close();
         }
     }
 
-    private JsonNode send(McpSyncClient connection, String tool, Object input) {
-        var result = connection.callTool(CallToolRequest.builder(tool)
-                .arguments(new JacksonMcpJsonMapper(mapper), mapper.writeValueAsString(input)).build());
-        JsonNode envelope = mapper.valueToTree(result.structuredContent());
-        assertThat(envelope.path("ok").isBoolean()).as("%s answered %s", tool, result.content()).isTrue();
-        return envelope;
+    /**
+     * Connects this computer with the server through the resident program of the hook, as its owner does, and starts the command that is
+     * printed for the agents, as an agent starts it. The agent does not have the token of the server.
+     */
+    McpConnection connectThroughTheHook() {
+        String printed = succeeded(hookWithInput(agentToken + "\n", "connect", mcpAddress().toString()));
+        String command = printedLine(printed, "command: java -jar ");
+        assertThat(command).matches("\".+\" mcp");
+        return McpConnection.ofCommand(JavaProcess.java(), JavaProcess.hookOptions(work.resolve("hook-home")),
+                Path.of(command.substring(1, command.lastIndexOf('"'))), Map.of("LEDGER_HOOK_KEY_DIR", work.resolve("keys").toString()));
     }
 
     /**
@@ -205,7 +218,8 @@ public final class InstalledProduct implements AutoCloseable {
      * printed; how it ended is not judged (a run of tests that fail is a run).
      */
     public String java(List<String> arguments) throws IOException, InterruptedException {
-        Path log = Files.createTempFile(runs, "java", ".log");
+        // no .log: it is no program of the installation, whose logs are checked at the end
+        Path log = Files.createTempFile(runs, "java", ".txt");
         Process program = JavaProcess.start(runs, Map.of(), log, arguments);
         try {
             assertThat(program.waitFor(PROCESS_SECONDS, TimeUnit.SECONDS)).as("the program ended; its log:\n%s",
@@ -234,16 +248,26 @@ public final class InstalledProduct implements AutoCloseable {
     @Override
     public void close() {
         assertAll("the clean-up of the installation",
-                () -> connections.values().forEach(McpSyncClient::close),
-                () -> client.take().ifPresent(McpSyncClient::close),
+                () -> connections.values().forEach(McpConnection::close),
+                () -> client.take().ifPresent(McpConnection::close),
                 () -> servers.reversed().forEach(JavaProcess::stop),
                 () -> {
                     if (hookStarted) {
-                        succeeded(hook("", "stop"));
+                        succeeded(hook("stop"));
                     }
                 },
+                this::checkLogs,
                 () -> new OwnerDatabase(database).dropSchemaIfExists(schema),
                 () -> FolderTree.delete(work));
+    }
+
+    private void checkLogs() throws IOException {
+        List<String> secrets = new ArrayList<>(List.of(agentToken, adminToken));
+        database.ownerPassword().ifPresent(secrets::add);
+        database.appPassword().ifPresent(secrets::add);
+        // an installation that failed before it made the tokens has none
+        secrets.removeIf(String::isEmpty);
+        ProgramLogs.assertClean(work, secrets);
     }
 
     private String secret(String folder, String name) throws IOException {
@@ -256,13 +280,18 @@ public final class InstalledProduct implements AutoCloseable {
         all.add("--ledger.jdbc.pool-size=2");
         all.addAll(instance.attachmentArguments());
         try {
-            return JavaProcess.run(runs, appEnvironment(), stdin, PROCESS_SECONDS, jar("ledger.cli.jar"), all.toArray(String[]::new));
+            return JavaProcess.runCli(runs, work.resolve("hook-home"), work.resolve("keys"), appEnvironment(), stdin, PROCESS_SECONDS,
+                    jar("ledger.cli.jar"), all.toArray(String[]::new));
         } catch (IOException failure) {
             throw new IllegalStateException("the process of ledger-cli could not be run", failure);
         }
     }
 
-    private JavaProcess.Result hook(String stdin, String... arguments) {
+    private JavaProcess.Result hook(String... arguments) {
+        return hookWithInput("", arguments);
+    }
+
+    private JavaProcess.Result hookWithInput(String stdin, String... arguments) {
         try {
             return JavaProcess.runHook(runs, work.resolve("hook-home"), work.resolve("keys"), stdin, PROCESS_SECONDS,
                     jar("ledger.hook.jar"), arguments);
@@ -289,17 +318,6 @@ public final class InstalledProduct implements AutoCloseable {
         arguments.add("--ledger.jdbc.pool-size=2");
         arguments.addAll(instance.attachmentArguments());
         return arguments;
-    }
-
-    private McpSyncClient openConnection(String bearer) {
-        var transport = HttpClientStreamableHttpTransport.builder("http://127.0.0.1:" + mcpPort).endpoint("/mcp")
-                .jsonMapper(new JacksonMcpJsonMapper(mapper))
-                .addHttpRequestCustomizer((request, _, _, _, _) -> request.header("Authorization", "Bearer " + bearer))
-                .build();
-        McpSyncClient connected = McpClient.sync(transport).requestTimeout(Duration.ofSeconds(PROCESS_SECONDS))
-                .initializationTimeout(Duration.ofSeconds(PROCESS_SECONDS)).build();
-        connected.initialize();
-        return connected;
     }
 
     private static void awaitHealthy(Process process, int port, Path log) throws Exception {

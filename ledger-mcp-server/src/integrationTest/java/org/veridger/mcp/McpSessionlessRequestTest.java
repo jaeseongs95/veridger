@@ -8,10 +8,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -34,10 +34,10 @@ import org.veridger.mcp.support.ServletSessions;
 @VeridgerKind("INT")
 @McpServerTest
 @Isolated("counts every servlet session of the server that the test classes share")
+@RequiredArgsConstructor
 class McpSessionlessRequestTest {
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0730")
     @Test

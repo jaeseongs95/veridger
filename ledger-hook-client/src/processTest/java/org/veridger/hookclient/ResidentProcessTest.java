@@ -3,15 +3,18 @@
 package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.files.ProcessAccount;
 
 /** A process is the program that wrote the address file only if its pid and its start time are the ones in the file. */
 @VeridgerKind("CLI")
@@ -55,5 +58,19 @@ class ResidentProcessTest {
 
     private static String java() {
         return Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1649")
+    @Test
+    @DisplayName("a process of another account is not the program, although its pid and its start time are the ones of the address")
+    void aProcessOfAnotherAccountIsNotTheProgram() {
+        Optional<String> own = ProcessAccount.name();
+        Optional<ProcessHandle> foreign = ProcessHandle.allProcesses().filter(ProcessHandle::isAlive)
+                .filter(process -> process.info().user().isPresent() && !process.info().user().equals(own))
+                .filter(process -> process.info().startInstant().isPresent()).findFirst();
+        assumeTrue(foreign.isPresent(), "needs a process of another account that this account can look at");
+        ProcessHandle process = foreign.orElseThrow();
+
+        assertThat(processes.isLive(address(process.pid(), process.info().startInstant().orElseThrow().toEpochMilli()))).isFalse();
     }
 }

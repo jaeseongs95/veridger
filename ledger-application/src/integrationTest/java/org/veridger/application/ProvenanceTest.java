@@ -6,14 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.veridger.testing.TestOwners;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 import java.util.function.ToLongFunction;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
@@ -23,23 +19,18 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
-import org.veridger.application.write.SaveService;
 import org.veridger.application.write.WriteResult.SaveResult;
 
-/** SVC-PRV-01 to SVC-PRV-03: who created what. */
+/** SVC-PRV-01 and SVC-PRV-02: who created what. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class ProvenanceTest {
 
     /** A table and the SQL that counts the rows of the scenario that carry the expected creator. */
-    record Created(String name, ToLongFunction<Scenario> byAuthor, ToLongFunction<Scenario> byOther) {
-        @Override
-        public String toString() {
-            return name;
-        }
+    private record Created(String name, ToLongFunction<Scenario> byAuthor, ToLongFunction<Scenario> byOther) {
     }
 
-    static Stream<Created> createdRows() {
+    private static Stream<Created> createdRows() {
         return Stream.of(
                 new Created("task",
                         s -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE project_id = ? AND created_by = ?")
@@ -99,10 +90,9 @@ class ProvenanceTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8515")
-    @ParameterizedTest
-    @MethodSource("createdRows")
+    @Test
     @DisplayName("SVC-PRV-01: a batch of the first host author stamps every row it creates with that author")
-    void prv01_batchProvenance(Created created, Scenario s) {
+    void prv01_batchProvenance(Scenario s) {
         SaveResult i1 = s.newIssue("seed one");
         s.ensureMilestone("r");
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
@@ -116,8 +106,10 @@ class ProvenanceTest {
                 new BatchOpInput.Link("spec_task", s.specId(1), s.taskId(1), Scenario.REASON, null),
                 new BatchOpInput.Link("blocks", i1.id(), s.issueId(2), Scenario.REASON, null),
                 new BatchOpInput.Link("criterion_task", s.criterionId("1"), s.taskId(1), Scenario.REASON, null)));
-        assertThat(created.byAuthor().applyAsLong(s)).isPositive();
-        assertThat(created.byOther().applyAsLong(s)).isZero();
+        assertThat(createdRows()).allSatisfy(created -> {
+            assertThat(created.byAuthor().applyAsLong(s)).as(created.name()).isPositive();
+            assertThat(created.byOther().applyAsLong(s)).as(created.name()).isZero();
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8516")
@@ -130,14 +122,5 @@ class ProvenanceTest {
                 .param(s.projectId()).query(Long.class).single()).isEqualTo(1);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code = ? AND created_by = 'user:owner'")
                 .param("OWNED" + s.code()).query(Long.class).single()).isEqualTo(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8517")
-    @Test
-    @DisplayName("SVC-PRV-03: an edit by another author leaves created_by alone")
-    void prv03_editKeepsTheCreator(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        s.bean(SaveService.class).save(Scenario.ISSUE_ONLY, s.edit("issue", i.id(), 1, Map.of("title", "x")));
-        assertThat(Objects.requireNonNull(s.issue(i.id()).createdBy()).value()).isEqualTo(Scenario.AUTHOR);
     }
 }

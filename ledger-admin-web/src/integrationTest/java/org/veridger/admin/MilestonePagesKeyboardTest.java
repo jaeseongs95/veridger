@@ -4,35 +4,27 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.Path;
 import java.util.List;
-import org.junit.jupiter.api.AutoClose;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
-import org.springframework.test.context.ContextConfiguration;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTestInfrastructure;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.DevToolsBrowser.Key;
 import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testing.TestOwners;
-import org.veridger.testing.database.TestDatabaseScanFilter;
-import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -40,14 +32,9 @@ import tools.jackson.databind.JsonNode;
  * choice of a view as it is drawn.
  */
 @VeridgerKind("UI")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
-@SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
-            AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER,
-            AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX, "ledger.admin.sign-in=token"})
-@TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import({AdminTestInfrastructure.class, Seeds.class})
+@AdminServerTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class MilestonePagesKeyboardTest {
 
     /** The menu of the row, the dialog of its form and where the focus is. */
@@ -101,20 +88,13 @@ class MilestonePagesKeyboardTest {
 
     @LocalServerPort
     private int port;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private MilestoneService milestones;
-    @Autowired
-    private ProjectAttributeService attributes;
+    private final Seeds seeds;
+    private final MilestoneService milestones;
+    private final ProjectAttributeService attributes;
 
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private final DevToolsBrowser chrome;
-
-    MilestonePagesKeyboardTest(@TempDir Path work) throws Exception {
-        chrome = DevToolsBrowser.start(work, 1280, 800);
-    }
+    /** The browser of the tests. */
+    @RegisterExtension
+    private final TestBrowser chrome = TestBrowser.ofPages(1280, 800);
 
     private void open(DevToolsBrowser browser, String path) {
         open(browser, "en-US", path);
@@ -143,7 +123,7 @@ class MilestonePagesKeyboardTest {
     void theMenuOfARowIsUsedWithTheKeyboard() throws Exception {
         Seeded project = seeds.project();
         milestone(project);
-        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
             open(browser, "/milestones?project=" + project.project());
             assertThat(browser.evaluate(ROW).get("expanded").asString()).isEqualTo("false");
 
@@ -183,7 +163,7 @@ class MilestonePagesKeyboardTest {
         seeds.issue(project, "Another matter");
         seeds.issue(seeds.project(), "Slow in another project");
         milestones.changeItemLink(project.project(), milestone, HistoryEntity.ISSUE, linked, true);
-        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
             open(browser, "/milestones/workspace?kind=issue&milestoneId=" + milestone + "&project=" + project.project());
             browser.evaluate("document.querySelector('[data-modal-open=modal-milestone-link]').focus()");
             browser.press(Key.ENTER);
@@ -214,7 +194,7 @@ class MilestonePagesKeyboardTest {
         Seeded project = seeds.project();
         attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
         String milestone = milestone(project);
-        try (DevToolsBrowser browser = chrome.page(1280, 800)) {
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
             open(browser, "ko-KR", "/milestones/workspace?kind=test_case&view=dropped&milestoneId=" + milestone + "&project="
                     + project.project());
             JsonNode views = browser.evaluate(VIEWS);

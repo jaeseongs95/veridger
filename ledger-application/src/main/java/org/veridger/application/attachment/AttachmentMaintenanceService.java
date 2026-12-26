@@ -92,11 +92,6 @@ public class AttachmentMaintenanceService {
         return uploads.expired(now, limit);
     }
 
-    @Transactional(readOnly = true)
-    public List<UploadStaging> completedUploads(int limit) {
-        return uploads.completed(limit);
-    }
-
     /** Removes an expired open upload and releases the bytes that it held in the quota gate, in one transaction. */
     @Transactional
     public boolean removeExpired(String uploadId, Instant now) {
@@ -124,11 +119,6 @@ public class AttachmentMaintenanceService {
             uploads.setQuotaCounters(actual);
         }
         return drift;
-    }
-
-    @Transactional
-    public boolean removeCompleted(String uploadId) {
-        return uploads.deleteCompleted(uploadId);
     }
 
     @Transactional(readOnly = true)

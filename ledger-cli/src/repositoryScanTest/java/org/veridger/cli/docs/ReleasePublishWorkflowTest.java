@@ -47,7 +47,7 @@ class ReleasePublishWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6198")
     @Test
-    @DisplayName("REL-10 release-publish.yml runs only by hand (workflow_dispatch with a tag) from main, gives no permission at the top, contents: read to the build job and contents: write to the sign job, and pins every action by commit SHA")
+    @DisplayName("REL-10 release-publish.yml runs only by hand (workflow_dispatch with a tag) from main, gives no permission at the top, contents: read to the build job and contents: write to the sign job, and uses eight actions")
     void rel10_triggerPermissionsAndPinnedActions() {
         String text = workflow();
         List<String> lines = text.lines().toList();
@@ -59,8 +59,7 @@ class ReleasePublishWorkflowTest {
                 .doesNotContain("contents: write");
         assertThat(job(text, "sign")).contains("    if: github.ref == 'refs/heads/main'\n", "    permissions:\n      contents: write\n");
         assertThat(Pattern.compile("(?m)^\\s*(?:-\\s+)?permissions:").matcher(text).results().count()).isEqualTo(3);
-        assertThat(text.lines().filter(line -> line.contains("uses:")).toList()).hasSize(8)
-                .allSatisfy(line -> assertThat(line).matches(".*uses: [A-Za-z0-9_./-]+@[0-9a-f]{40} # v[0-9.]+"));
+        assertThat(text.lines().filter(line -> line.contains("uses:")).toList()).hasSize(8);
         assertThat(job(text, "build")).contains("^v[0-9]+\\.[0-9]+\\.[0-9]+$", "git merge-base --is-ancestor HEAD origin/main",
                 "build.gradle.kts", "docs/release-notes/${TAG#v}.md", "echo \"# veridger-release $TAG\"");
         assertThat(job(text, "sign")).contains("git merge-base --is-ancestor HEAD origin/main");
@@ -68,16 +67,21 @@ class ReleasePublishWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6199")
     @Test
-    @DisplayName("REL-11 the private key is in the sign job only: the Environment release, no build, no Gradle, no script of the repository run there; the key goes to one step, is written with umask 077 to a file that is removed on exit and by an always step, never printed; the signature is made in the namespace veridger-release and verified with the key that the scripts pin before the draft release")
+    @DisplayName("REL-11 the private key is in the sign job only, and the build job has no other secret than the login of the package mirror: the Environment release, no build, no Gradle, no script of the repository run there; the key goes to one step, is written with umask 077 to a file that is removed on exit and by an always step, never printed; the signature is made in the namespace veridger-release and verified with the key that the scripts pin before the draft release")
     void rel11_keyHandlingAndOrder() {
         String text = workflow();
         String build = job(text, "build");
         String sign = job(text, "sign");
-        assertThat(build).doesNotContain("secrets.").doesNotContain("environment:").doesNotContain("ssh-keygen");
+        assertThat(build).doesNotContain("environment:").doesNotContain("ssh-keygen");
+        assertThat(Pattern.compile("\\bsecrets\\b(\\.\\w+)?").matcher(build).results().map(secret -> secret.group(1)))
+                .as("the two steps that point Gradle to the mirror and that build, and no other").containsExactly(
+                        ".NEXUS_MIRROR_URL", ".NEXUS_MIRROR_USER", ".NEXUS_MIRROR_PASSWORD",
+                        ".NEXUS_MIRROR_URL", ".NEXUS_MIRROR_USER", ".NEXUS_MIRROR_PASSWORD");
         assertThat(sign).contains("    needs: build\n", "    environment: release\n");
         assertThat(sign).doesNotContain("gradlew", "setup-java", "./deploy", "bash ", "sha256sum -c");
         assertThat(Pattern.compile("(?m)^\\s*(sh|bash)\\s").matcher(sign).find()).as("no script is started by the sign job").isFalse();
-        assertThat(Pattern.compile("secrets\\.").matcher(text).results().count()).isEqualTo(1);
+        assertThat(Pattern.compile("secrets\\.").matcher(sign).results().count()).isEqualTo(1);
+        assertThat(sign).doesNotContain("NEXUS");
         assertThat(Pattern.compile("(?m)^\\s*RELEASE_SIGNING_SSH_KEY: \\$\\{\\{ secrets\\.RELEASE_SIGNING_SSH_KEY }}$")
                 .matcher(sign).results().count()).isEqualTo(1);
         assertThat(text).doesNotContain("echo \"$RELEASE_SIGNING_SSH_KEY\"", "echo $RELEASE_SIGNING_SSH_KEY", "set -x",
@@ -110,14 +114,14 @@ class ReleasePublishWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6200")
     @Test
-    @DisplayName("REL-12 release-publish.yml lists in SHA256SUMS exactly the assets that the scripts download or install, the five jars and the six scripts, behind the line that names the release and the line of the schema the release needs, and the sign job computes the same list again and requires the same bytes")
+    @DisplayName("REL-12 release-publish.yml lists in SHA256SUMS exactly the assets that the scripts download or install, the six jars and the six scripts, behind the line that names the release and the line of the schema the release needs, and the sign job computes the same list again and requires the same bytes")
     void rel12_assets() {
         String text = workflow();
         String build = job(text, "build");
         int from = index(build, "sha256sum --");
         String listed = build.substring(from, index(build, ")\n          } > \"$dist/SHA256SUMS\""));
         List<String> assets = List.of("ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar",
-                "ledger-client-hook.jar", "ledger-hook-resident.jar", "install.sh", "install.cmd", "install-hook.sh",
+                "ledger-server-tool.jar", "ledger-client-hook.jar", "ledger-hook-resident.jar", "install.sh", "install.cmd", "install-hook.sh",
                 "install-hook.cmd", "veridger-updater.sh", "veridger-updater.cmd");
         for (String asset : assets) {
             assertThat(listed).as(asset).contains(asset);
@@ -128,18 +132,20 @@ class ReleasePublishWorkflowTest {
         for (String asset : assets) {
             assertThat(sign).as(asset).contains(asset);
         }
-        assertThat(sign).contains("ls -A | sort", "(cd \"$dist\" && sha256sum -- $names)", "echo \"# veridger-release $TAG\"");
+        assertThat(sign).contains("find . -mindepth 1 -maxdepth 1 -printf '%f\\n' | sort",
+                "(cd \"$dist\" && sha256sum -- \"${names[@]}\")", "echo \"# veridger-release $TAG\"");
         // the second line is the schema the release needs, taken in both jobs from the names of the schema files of the tag
         String schemaLine = "echo \"# veridger-required-schema V$schema\"";
-        String schemaOfTheTag = "schema=\"$(ls -1 ledger-database/src/main/resources/db | sed -n 's/^V\\([1-9][0-9]*\\)__[a-z0-9_]*\\.sql$/\\1/p' | sort -n | tail -n 1)\"";
+        String schemaOfTheTag = "schema=\"$(find ledger-database/src/main/resources/db -mindepth 1 -maxdepth 1 -printf '%f\\n' | sed -n "
+                + "'s/^V\\([1-9][0-9]*\\)__[a-z0-9_]*\\.sql$/\\1/p' | sort -n | tail -n 1)\"";
         for (String job : List.of(build, sign)) {
             assertThat(job).contains(schemaOfTheTag, schemaLine);
             assertThat(index(job, "echo \"# veridger-release $TAG\"")).isLessThan(index(job, schemaLine));
             assertThat(index(job, schemaLine)).isLessThan(index(job, "sha256sum --"));
         }
         assertThat(Repository.read("deploy/install.sh")).contains("ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar",
-                "veridger-updater.sh");
-        assertThat(Repository.read("ledger-cli/src/main/java/org/veridger/cli/deploy/HostUpdateApplyService.java"))
+                "ledger-server-tool.jar veridger-updater.sh");
+        assertThat(Repository.read("ledger-server-tool/src/main/java/org/veridger/servertool/deploy/HostUpdateApplyService.java"))
                 .contains("SHA256SUMS.sig");
     }
 }

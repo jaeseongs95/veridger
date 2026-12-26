@@ -48,13 +48,18 @@ class MilestoneOrderTest {
 
     private static BatchOpInput.Milestone create(Scenario s, String name) {
         return new BatchOpInput.Milestone(s.projectId(), name, Scenario.REASON, true, null, null, null, null, null, null,
-                null);
+                null, null);
     }
 
     private static BatchOpInput.Milestone move(Scenario s, @Nullable String id, @Nullable String before,
             @Nullable String after, @Nullable String to) {
+        return move(s, id, before, after, to, id == null ? null : s.readMilestone(id).version());
+    }
+
+    private static BatchOpInput.Milestone move(Scenario s, @Nullable String id, @Nullable String before,
+            @Nullable String after, @Nullable String to, @Nullable Long version) {
         return new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, null, id, null, null, null, before, after,
-                to);
+                to, version);
     }
 
     private static MilestoneResult run(Scenario s, BatchOpInput.Milestone op) {
@@ -151,7 +156,7 @@ class MilestoneOrderTest {
         String other = s.otherProject();
         s.grant(Scenario.AUTHOR, other, "milestone_create");
         String foreign = run(s, new BatchOpInput.Milestone(other, "y", Scenario.REASON, true, null, null, null, null, null,
-                null, null)).milestoneId();
+                null, null, null)).milestoneId();
 
         assertThat(issue(s, move(s, first, second, second, null)).reason()).isEqualTo(ValidationReason.MUST_BE_EXACTLY_ONE_OF);
         assertThat(issue(s, move(s, first, null, second, "first")).reason()).isEqualTo(ValidationReason.MUST_BE_EXACTLY_ONE_OF);
@@ -162,15 +167,15 @@ class MilestoneOrderTest {
         var unknown = Expect.failure(() -> run(s, move(s, first, null, foreign, null)), LookupCode.NOT_FOUND);
         assertThat(unknown.args()).containsExactly("milestone", foreign);
         ValidationIssue withCreate = issue(s, new BatchOpInput.Milestone(s.projectId(), "x3", Scenario.REASON, true,
-                null, null, null, null, null, null, "first"));
+                null, null, null, null, null, null, "first", null));
         assertThat(withCreate.path()).isEqualTo("move_to");
         assertThat(withCreate.reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
         ValidationIssue anchorWithCreate = issue(s, new BatchOpInput.Milestone(s.projectId(), "x3", Scenario.REASON, true,
-                null, null, null, null, null, first, null));
+                null, null, null, null, null, first, null, null));
         assertThat(anchorWithCreate.path()).isEqualTo("move_after_id");
         assertThat(anchorWithCreate.reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
         ValidationIssue idWithCreate = issue(s, new BatchOpInput.Milestone(s.projectId(), "x3", Scenario.REASON, true,
-                first, null, null, null, null, null, null));
+                first, null, null, null, null, null, null, null));
         assertThat(idWithCreate.path()).isEqualTo("milestone_id");
         assertThat(idWithCreate.reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
         ValidationIssue selfAfter = issue(s, move(s, first, null, first, null));
@@ -182,7 +187,7 @@ class MilestoneOrderTest {
         assertThat(unnamed.reason()).isEqualTo(ValidationReason.REQUIRED);
         assertThat(order(s, s.projectId())).containsExactly(first, second);
 
-        s.bean(org.veridger.application.admin.MilestoneService.class).changeStatus(s.projectId(), second,
+        s.bean(org.veridger.application.admin.MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(second),
                 org.veridger.domain.rule.MilestoneStatus.CLOSED, true, org.veridger.testing.TestOwners.OWNER);
         run(s, move(s, second, null, null, "first"));
         assertThat(order(s, s.projectId())).containsExactly(second, first);
@@ -199,14 +204,14 @@ class MilestoneOrderTest {
         grant(s);
         List<String> ids = made(s, "r1", "r2", "r3");
         String key = Scenario.uuid();
-        MilestoneResult first = run(s, key, move(s, ids.get(2), null, null, "first"));
-        MilestoneResult replayed = run(s, key, move(s, ids.get(2), null, null, "first"));
+        MilestoneResult first = run(s, key, move(s, ids.get(2), null, null, "first", 0L));
+        MilestoneResult replayed = run(s, key, move(s, ids.get(2), null, null, "first", 0L));
         assertThat(replayed).isEqualTo(first);
         assertThat(order(s, s.projectId())).containsExactly(ids.get(2), ids.get(0), ids.get(1));
 
-        Expect.fails(() -> run(s, key, move(s, ids.get(2), null, null, "last")), ConflictCode.OPERATION_CONFLICT);
-        Expect.fails(() -> run(s, key, move(s, ids.get(1), null, null, "first")), ConflictCode.OPERATION_CONFLICT);
-        Expect.fails(() -> run(s, key, move(s, ids.get(2), ids.get(1), null, null)), ConflictCode.OPERATION_CONFLICT);
+        Expect.fails(() -> run(s, key, move(s, ids.get(2), null, null, "last", 0L)), ConflictCode.OPERATION_CONFLICT);
+        Expect.fails(() -> run(s, key, move(s, ids.get(1), null, null, "first", 0L)), ConflictCode.OPERATION_CONFLICT);
+        Expect.fails(() -> run(s, key, move(s, ids.get(2), ids.get(1), null, null, 0L)), ConflictCode.OPERATION_CONFLICT);
         assertThat(order(s, s.projectId())).containsExactly(ids.get(2), ids.get(0), ids.get(1));
     }
 
@@ -292,15 +297,15 @@ class MilestoneOrderTest {
         assertThat(s.changes(Objects.requireNonNull(rows.getFirst().id())).entries().get("description").after())
                 .isEqualTo("by the owner");
 
-        service.update(s.projectId(), added.id(), "o2-renamed", "by the owner");
+        service.update(s.projectId(), s.readMilestone(added.id()), "o2-renamed", "by the owner");
         rows = s.history(HistoryEntity.MILESTONE, added.id());
         assertThat(rows).hasSize(2);
         ChangeSet renamed = s.changes(Objects.requireNonNull(rows.getLast().id()));
         assertThat(renamed.entries()).containsOnlyKeys("name");
         assertThat(renamed.entries().get("name").before()).isEqualTo("o2");
-        service.update(s.projectId(), added.id(), "o2-renamed", "by the owner");
+        service.update(s.projectId(), s.readMilestone(added.id()), "o2-renamed", "by the owner");
         assertThat(s.history(HistoryEntity.MILESTONE, added.id())).hasSize(2);
-        var unknown = Expect.failure(() -> service.update(s.projectId(), "no-such-id", "x", null), LookupCode.NOT_FOUND);
+        var unknown = Expect.failure(() -> service.update(s.projectId(), s.readMilestone("no-such-id"), "x", null), LookupCode.NOT_FOUND);
         assertThat(unknown.args()).containsExactly("milestone", "no-such-id");
     }
 

@@ -34,18 +34,21 @@ public class SessionAliasService {
     }
 
     /**
-     * Issues the grants and names the session. A grant to a listed session that has a name already may leave {@code name}
-     * blank and keeps that name; a session that is new, deleted or without a name needs one.
+     * Issues the first grants of the session on a project ({@link GrantService#grantFirst}) and names the session. A grant to a
+     * listed session that has a name already may leave {@code name} blank and keeps that name; a session that is new, deleted or
+     * without a name needs one. {@code shown} is the {@link Shown} of the name that the form showed (none for a session that is
+     * not listed): a name that another request gave since then is not replaced.
      */
-    public void grant(GrantCommand command, @Nullable String name, OwnerIdentity owner) {
+    public void grant(GrantCommand command, @Nullable String name, @Nullable String shown, OwnerIdentity owner) {
         AuthorId author = Authors.of(command.author());
         if ((name == null || name.isBlank()) && named(author.value())) {
-            grants.grant(command, owner);
+            grants.grantFirst(command, owner);
             return;
         }
         String alias = TextRule.SESSION_ALIAS.required(name);
-        grants.grant(command, owner);
-        save(author, alias, owner);
+        LedgerSession before = grants.grantFirst(command, owner);
+        requireShown(shown, before == null || before.deleted() ? null : before.alias(), author);
+        save(author, sessions.lockLatest(author), alias, owner);
     }
 
     /** Whether the latest generation of the session is listed (not deleted) and has a name. */
@@ -54,16 +57,25 @@ public class SessionAliasService {
                 .filter(latest -> !latest.deleted() && latest.alias() != null).isPresent();
     }
 
-    public void rename(@Nullable String author, @Nullable String name, OwnerIdentity owner) {
-        save(Authors.of(author), TextRule.SESSION_ALIAS.required(name), owner);
+    /** Gives the session another name, when it still has the one that the page showed ({@code shown} is its {@link Shown}). */
+    public void rename(@Nullable String author, @Nullable String name, @Nullable String shown, OwnerIdentity owner) {
+        AuthorId key = Authors.of(author);
+        String alias = TextRule.SESSION_ALIAS.required(name);
+        LedgerSession latest = sessions.lockLatest(key);
+        if (latest != null && latest.deleted()) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("session", key.value()));
+        }
+        requireShown(shown, latest == null ? null : latest.alias(), key);
+        save(key, latest, alias, owner);
     }
 
-    private void save(AuthorId author, String alias, OwnerIdentity owner) {
-        LedgerSession latest = sessions.lockLatest(author);
+    private static void requireShown(@Nullable String shown, @Nullable String alias, AuthorId author) {
+        Shown.require(shown, Shown.of(alias), "session", author.value());
+    }
+
+    private void save(AuthorId author, @Nullable LedgerSession latest, String alias, OwnerIdentity owner) {
         if (latest == null) {
             sessions.insert(author, 1, alias, false, null);
-        } else if (latest.deleted()) {
-            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("session", author.value()));
         } else {
             sessions.rename(latest, alias);
         }

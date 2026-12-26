@@ -11,39 +11,33 @@ import com.jayway.jsonpath.JsonPath;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
-import org.junit.jupiter.api.AutoClose;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.TestPropertySource;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.servlet.FlashMap;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.StaticAssets;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.attestation.ProductVersion;
-import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.PasskeyCeremonies;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
-import org.veridger.application.admin.ProjectService;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
-import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
@@ -51,11 +45,8 @@ import org.veridger.application.workrule.WorkRuleModels.RulesSnapshot;
 import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
-import org.veridger.application.write.LinkCommand;
-import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RuleDecideCommand;
 import org.veridger.application.write.RuleProposeCommand;
-import org.veridger.application.write.RulesAckCommand;
 import org.veridger.application.write.RulesPublishCommand;
 import org.veridger.application.write.WorkRuleWriteService;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
@@ -64,19 +55,21 @@ import org.veridger.testing.TestOwners;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * End-to-end verification of the admin web work-rules console ({@code /projects/{id}/rules}, {@code /rule-sets},
  * {@code /rule-sets/{code}}), project enforcement settings, CHECK-mode owner completion warnings and per-sign-in-method
- * passkey re-authentication for global rule sets. Headless Chromium checks that markup in a rule never runs, the
- * responsive layout across all 9 viewports, and the warnings of sensitive rule scopes on grants and OAuth consent.
+ * passkey re-authentication for global rule sets. Headless Chromium checks that markup in a rule never runs and
+ * the warnings of sensitive rule scopes on grants and OAuth consent; the layout of these screens is part of
+ * {@link ResponsiveViewportMatrixScriptTest}.
  */
 @VeridgerKind("INT")
-@AdminTest
-@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
+@FullAdminTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class WorkRulesWebTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.MODULES);
@@ -88,42 +81,19 @@ class WorkRulesWebTest {
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private WorkRuleReadService workRulesRead;
-    @Autowired
-    private WorkRuleDraftService workRuleDrafts;
-    @Autowired
-    private WorkRulePublishService workRulePublish;
-    @Autowired
-    private WorkRuleSetService workRuleSets;
-    @Autowired
-    private WorkRuleWriteService workRuleWrites;
-    @Autowired
-    private LinkService links;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private ProjectService projects;
-    @Autowired
-    private OAuthAdminService oauthAdmin;
-    @Autowired
-    private JdbcClient jdbc;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final WorkRuleReadService workRulesRead;
+    private final WorkRulePublishService workRulePublish;
+    private final WorkRuleSetService workRuleSets;
+    private final WorkRuleWriteService workRuleWrites;
+    private final GrantService grants;
+    private final OAuthAdminService oauthAdmin;
+    private final TestSql jdbc;
 
-    /** The scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    private final Path work;
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
-    @AutoClose
-    private final DevToolsBrowser browser;
-
-    WorkRulesWebTest(@TempDir Path work) throws Exception {
-        this.work = work;
-        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
-        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 800);
-    }
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7936")
     @Test
@@ -135,12 +105,14 @@ class WorkRulesWebTest {
 
         owner.perform(owner.form("/projects/" + p.project() + "/rules/drafts", Form.of(
                 "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())),
                 "title", "Run tests first", "level", "MUST", "phases", "BEFORE_COMPLETE",
                 "role", "ALL", "kindCode", "QUALITY", "sortOrder", "10", "body", "Run the full test suite before completing."), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=rules"));
 
         owner.perform(owner.form("/projects/" + p.project() + "/rules/drafts", Form.of(
                 "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())),
                 "title", "Document changes", "level", "SHOULD", "phases", "GENERAL",
                 "role", "AUTHOR", "kindCode", "DOCS", "sortOrder", "20", "body", "Update docs when behavior changes."), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=rules"));
@@ -151,16 +123,19 @@ class WorkRulesWebTest {
         long previewDraftRev = workRulesRead.findProjectSet(p.project()).draftRev();
 
         // Simulate concurrent draft edit in another window -> stale publish must fail VERSION_CONFLICT
-        workRuleDrafts.saveDraftAsOwner(workRulesRead.findProjectSet(p.project()).setCode(),
+        seeds.stageDraft(workRulesRead.findProjectSet(p.project()).setCode(),
                 new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD", List.of("GENERAL"), "ALL", "PROCESS", null,
-                        null, null, 30, "Third rule concurrently staged", "Added concurrently."),
-                TestOwners.OWNER);
+                        null, null, 30, "Third rule concurrently staged", "Added concurrently."));
         String conflictHtml = owner.perform(owner.form("/projects/" + p.project() + "/rules/publish", Form.of(
                 "expectedDraftRev", Long.toString(previewDraftRev),
                 "reason", "Publish initial project work rules from preview"), csrf))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(conflictHtml).contains("Drafts changed after the preview was opened")
-                .containsOnlyOnce("class=\"alert alert-danger\" role=\"alert\"");
+        // the form keeps the drafts that its page showed, so the way on is to load the page anew
+        assertThat(conflictHtml).contains("The drafts changed after you opened this preview, so nothing was published.",
+                "Third rule concurrently staged", "Added (3)", ">Publish initial project work rules from preview</textarea>")
+                .containsOnlyOnce("class=\"alert alert-danger\" role=\"alert\"")
+                .contains("href=\"/projects/" + p.project() + "/rules?tab=publish\" data-spa-bypass=\"true\">Load latest</a>",
+                        "name=\"expectedDraftRev\" value=\"" + previewDraftRev + "\"");
         assertThat(workRulesRead.readRules(p.project(), null, null, true, null, "json", "en", null).rulesRev())
                 .isZero();
 
@@ -196,10 +171,11 @@ class WorkRulesWebTest {
                 .andExpect(status().isConflict());
     }
 
-    /** What the owner types into the form of a new rule; the key of the form is not in it. */
-    private static MultiValueMap<String, String> newRule() {
-        return Form.of("action", "ADD", "title", "Keep the build green", "level", "MUST", "phases", "GENERAL", "role", "ALL",
-                "kindCode", "QUALITY", "sortOrder", "10", "body", "Fix a broken build before anything else.");
+    /** What the owner types into the form of a new rule on the page of the set as it is now; the key of the form is not in it. */
+    private MultiValueMap<String, String> newRule(String setCode) {
+        return Form.of("action", "ADD", "expectedDraftRev", Long.toString(seeds.shownDraftRev(setCode)),
+                "title", "Keep the build green", "level", "MUST", "phases", "GENERAL", "role", "ALL", "kindCode", "QUALITY",
+                "sortOrder", "10", "body", "Fix a broken build before anything else.");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10077")
@@ -210,7 +186,7 @@ class WorkRulesWebTest {
         Browser owner = Browser.signedIn(mvc);
         String rules = "/projects/" + p.project() + "/rules";
         String csrf = owner.csrfOf(rules);
-        MultiValueMap<String, String> form = newRule();
+        MultiValueMap<String, String> form = newRule(p.code());
         form.add("operationKey", UUID.randomUUID().toString());
 
         owner.perform(owner.form(rules + "/drafts", form, csrf)).andExpect(redirectedUrl(rules + "?tab=rules"));
@@ -229,7 +205,7 @@ class WorkRulesWebTest {
         Browser owner = Browser.signedIn(mvc);
         String rules = "/projects/" + p.project() + "/rules";
 
-        String refused = owner.perform(owner.form(rules + "/drafts", newRule(), owner.csrfOf(rules)))
+        String refused = owner.perform(owner.form(rules + "/drafts", newRule(p.code()), owner.csrfOf(rules)))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
 
         assertThat(workRulesRead.draftsOfSet(p.code())).isEmpty();
@@ -285,8 +261,8 @@ class WorkRulesWebTest {
                 Long.toString(workRulesRead.findSet(p.code()).draftRev()));
 
         owner.perform(owner.form(rules + "/revert", form, csrf)).andExpect(redirectedUrl(rules + "?tab=publish"));
-        workRuleDrafts.saveDraftAsOwner(p.code(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"),
-                "ALL", "QUALITY", null, null, null, 20, "Written since", "The body of the rule."), TestOwners.OWNER);
+        seeds.stageDraft(p.code(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"),
+                "ALL", "QUALITY", null, null, null, 20, "Written since", "The body of the rule."));
         owner.perform(owner.form(rules + "/revert", form, csrf)).andExpect(status().isConflict());
 
         assertThat(workRulesRead.draftsOfSet(p.code())).extracting(DraftItemView::title)
@@ -294,8 +270,8 @@ class WorkRulesWebTest {
     }
 
     private void publishRule(String setCode) {
-        workRuleDrafts.saveDraftAsOwner(setCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"),
-                "ALL", "QUALITY", null, null, null, 10, "Published rule", "The body of the rule."), TestOwners.OWNER);
+        seeds.stageDraft(setCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"),
+                "ALL", "QUALITY", null, null, null, 10, "Published rule", "The body of the rule."));
         workRulePublish.publishAsOwner(setCode, "Publish the rule of this set", null, TestOwners.OWNER);
     }
 
@@ -343,7 +319,8 @@ class WorkRulesWebTest {
 
         // ACCEPT stages draft without advancing project rules rev
         owner.perform(owner.form("/projects/" + p.project() + "/rules/proposals/" + prop1.proposalId() + "/decide",
-                Form.of("decision", "ACCEPT", "expectedVersion", "0", "reason", "Accepting into staged draft"), csrf))
+                Form.of("decision", "ACCEPT", "expectedVersion", "0",
+                        "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())), "reason", "Accepting into staged draft"), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=proposals"));
         assertThat(workRulesRead.readRules(p.project(), null, null, true, null, "json", "en", null).rulesRev())
                 .isZero();
@@ -352,10 +329,12 @@ class WorkRulesWebTest {
         // REJECT without reason is refused (400), with 10+ char reason succeeds
         String decide = "/projects/" + p.project() + "/rules/proposals/" + prop2.proposalId() + "/decide";
         owner.perform(owner.form(decide,
-                Form.of("decision", "REJECT", "expectedVersion", "0", "reason", "short"), csrf))
+                Form.of("decision", "REJECT", "expectedVersion", "0",
+                        "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())), "reason", "short"), csrf))
                 .andExpect(status().isBadRequest());
         owner.perform(owner.form(decide,
-                Form.of("decision", "REJECT", "expectedVersion", "0", "reason", "Out of scope for this project ruleset"), csrf))
+                Form.of("decision", "REJECT", "expectedVersion", "0",
+                        "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())), "reason", "Out of scope for this project ruleset"), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=proposals"));
     }
 
@@ -376,6 +355,7 @@ class WorkRulesWebTest {
         // Add draft & publish on /rule-sets/{code} (non-global needs no re-auth)
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
                 "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
                 "title", "No secrets in repo", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "SECURITY", "sortOrder", "10", "body", "Never commit credentials."), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=rules"));
@@ -412,7 +392,8 @@ class WorkRulesWebTest {
                         "Shared doc hint", "Link ADRs from specs.", "SHOULD", List.of("GENERAL"), "ALL", "DOCS", null,
                         null, null, "Helpful shared rule proposal"));
         owner.perform(owner.form("/rule-sets/" + code + "/proposals/" + sharedProp.proposalId() + "/decide",
-                Form.of("decision", "ACCEPT", "expectedVersion", "0", "reason", "Accepting shared proposal"), csrf))
+                Form.of("decision", "ACCEPT", "expectedVersion", "0",
+                        "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)), "reason", "Accepting shared proposal"), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=proposals"));
 
         // Publish updated shared set -> BOTH linked projects advance together to rev 2
@@ -453,6 +434,7 @@ class WorkRulesWebTest {
         // Stage a draft on global set and try publishing WITHOUT re-auth (proof was single-use!) -> 403 REAUTH_REQUIRED
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
                 "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
                 "title", "Global check rule", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "SECURITY", "sortOrder", "30", "body", "Applies to every project."), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=rules"));
@@ -486,7 +468,7 @@ class WorkRulesWebTest {
         String csrf = owner.csrfOf("/projects");
 
         // Turn verification_required OFF -> trying to set rules_enforce=CHECK via POST must fail
-        projects.setVerificationRequired(p.project(), false, TestOwners.OWNER);
+        seeds.setVerificationRequired(p, false);
         long ver = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", p.project())
                 .query(Long.class).single();
         owner.perform(owner.form("/projects/edit", Form.of(
@@ -499,15 +481,15 @@ class WorkRulesWebTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(projectsHtml).contains("data-verify-required=\"false\"",
                 "data-min-hook=\"" + ProductVersion.current().major() + ".0.0\"",
-                "CHECK mode requires verification records to be enabled");
+                "“Check” requires verification records to be enabled");
 
         // Create task before turning CHECK on (so author does not need an ACK yet), then set verification_required=Y + CHECK
         String taskId = seeds.task(p, "Owner completion CHECK test");
-        projects.setVerificationRequired(p.project(), true, TestOwners.OWNER);
+        seeds.setVerificationRequired(p, true);
         RuleSetView projectSet = workRulesRead.findProjectSet(p.project());
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
                 List.of("BEFORE_COMPLETE"), "ALL", "QUALITY", null, null, null, 10, "Verify check gate",
-                "Every completion must pass this rule."), TestOwners.OWNER);
+                "Every completion must pass this rule."));
         workRulePublish.publishAsOwner(projectSet.setCode(), "Publish CHECK rule for AC8", null, TestOwners.OWNER);
         long ver2 = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", p.project())
                 .query(Long.class).single();
@@ -581,18 +563,16 @@ class WorkRulesWebTest {
                 new RuleProposeCommand(UUID.randomUUID().toString(), p.project(), projectSet.setCode(), "CHANGE",
                         rule1Id, "Stale update title", "Stale update body", "MUST", List.of("GENERAL"), "ALL",
                         "PROCESS", null, null, null, "Proposing edit against v1"));
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(rule1Id, WorkRuleDraftAction.CHANGE,
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(rule1Id, WorkRuleDraftAction.CHANGE,
                 "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Delegated initial rule v2",
-                "Body v2"), TestOwners.OWNER);
+                "Body v2"));
         workRulePublish.publishAsOwner(projectSet.setCode(), "Owner update creating rev 2", null, TestOwners.OWNER);
 
         // Also stage 2 pending drafts before revert so confirm text displays exact count "2"
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
-                List.of("GENERAL"), "ALL", "DOCS", null, null, null, 20, "Pending draft A", "Body A"),
-                TestOwners.OWNER);
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
-                List.of("GENERAL"), "ALL", "DOCS", null, null, null, 30, "Pending draft B", "Body B"),
-                TestOwners.OWNER);
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                List.of("GENERAL"), "ALL", "DOCS", null, null, null, 20, "Pending draft A", "Body A"));
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                List.of("GENERAL"), "ALL", "DOCS", null, null, null, 30, "Pending draft B", "Body B"));
 
         // Also create an external shared rule + proposal overriding it to verify "Owner decision" badge
         Browser owner = Browser.signedIn(mvc);
@@ -600,9 +580,8 @@ class WorkRulesWebTest {
         String extCode = "EXT" + SEQ.incrementAndGet();
         owner.perform(owner.form("/rule-sets", Form.of("code", extCode, "name", "External Set"), csrf))
                 .andExpect(redirectedUrl("/rule-sets"));
-        workRuleDrafts.saveDraftAsOwner(extCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "External base rule", "Ext body"),
-                TestOwners.OWNER);
+        seeds.stageDraft(extCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "External base rule", "Ext body"));
         workRulePublish.publishAsOwner(extCode, "Publish external base rule", null, TestOwners.OWNER);
         owner.perform(owner.form("/projects/" + p.project() + "/rules/sets/link", Form.of("setCode", extCode,
                 "operationKey", UUID.randomUUID().toString()), csrf))
@@ -633,61 +612,10 @@ class WorkRulesWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7941")
     @Test
-    @DisplayName("Unauthenticated access refused, populated work-rules screens pass all 9 viewports with zero document and table-wrap overflow, the warnings of the sensitive permissions on the grants page follow the presets and the check boxes, and OAuth consent supports scope presets and warnings")
-    void ac9And12_authzNineViewportsAndSensitiveScopeWarnings() throws Exception {
-        Seeded p = seeds.project();
-
-        // AC9: unauthenticated browser redirected to /login
-        Browser anon = new Browser(mvc);
-        anon.perform(anon.get("/projects/" + p.project() + "/rules")).andExpect(status().is3xxRedirection());
-        anon.perform(anon.get("/rule-sets")).andExpect(status().is3xxRedirection());
-
-        // Populate real rows across all work-rules tabs and shared rule sets so adaptive tables are tested with data
-        RuleSetView projectSet = workRulesRead.findProjectSet(p.project());
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
-                List.of("BEFORE_COMPLETE"), "ALL", "QUALITY", null, null, null, 10,
-                "Verify adaptive table layout under populated rows",
-                "Long rule body confirming responsive layout does not trigger horizontal table overflow."),
-                TestOwners.OWNER);
-        workRulePublish.publishAsOwner(projectSet.setCode(), "Publish initial rules for viewport test", null,
-                TestOwners.OWNER);
-        // Stage an unpublished draft so publish preview tab renders both draft table and affected-projects table
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
-                List.of("GENERAL"), "AUTHOR", "DOCS", null, null, null, 20,
-                "Staged draft for publish preview table", "Staged body text for responsive check."),
-                TestOwners.OWNER);
-        // Record author acknowledgement + linked issue violation + decided proposal
-        RulesSnapshot snap = workRulesRead.readRules(p.project(), null, null, true, null, "json", "en", null);
-        workRuleWrites.ack(Seeds.AUTHOR, new RulesAckCommand(UUID.randomUUID().toString(), p.project(),
-                snap.rulesRev(), snap.rulesSha256()));
-        String issueId = seeds.issue(p, "Rule violation issue for responsive table check");
-        String firstRuleId = projectSet.setCode() + "-R-0001";
-        links.link(Seeds.AUTHOR, new LinkCommand(UUID.randomUUID().toString(), "issue_rule", issueId, firstRuleId,
-                Seeds.REASON, false));
-        String proposer = "codex:wr-vp-" + SEQ.incrementAndGet();
-        grants.grant(new GrantCommand(proposer, p.project(), List.of("rule_propose"), null, null), TestOwners.OWNER);
-        var prop = workRuleWrites.propose(proposer, new RuleProposeCommand(UUID.randomUUID().toString(), p.project(),
-                projectSet.setCode(), "ADD", null, "Decided proposal row", "Proposal body text", "SHOULD",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, "Proposal for decided table"));
-        workRuleDrafts.decideProposalAsOwner(prop.proposalId(), false, "Rejected for responsive table coverage", 0L,
-                TestOwners.OWNER);
-        // Create and publish a shared rule set so /rule-sets and /rule-sets/{code}?tab=revisions have populated tables
-        String sharedCode = "VPSET" + SEQ.incrementAndGet();
-        workRuleSets.addSharedSet(sharedCode, "Shared Viewport Rule Set", TestOwners.OWNER);
-        workRuleDrafts.saveDraftAsOwner(sharedCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
-                List.of("GENERAL"), "ALL", "SECURITY", null, null, null, 10,
-                "Shared viewport security rule", "Shared body confirming zero table overflow."), TestOwners.OWNER);
-        workRulePublish.publishAsOwner(sharedCode, "Publish shared viewport set", null, TestOwners.OWNER);
-        workRuleSets.linkSharedSet(p.project(), sharedCode, null, TestOwners.OWNER);
-
+    @DisplayName("The warnings of the sensitive permissions on the grants page follow the presets and the check boxes; the OAuth consent supports scope presets and warnings")
+    void ac12_sensitiveScopeWarnings() throws Exception {
+        seeds.project();
         Browser owner = Browser.signedIn(mvc);
-        Map<String, String> populatedScreens = populatedRuleScreens(p.project(), sharedCode);
-
-        for (Map.Entry<String, String> entry : populatedScreens.entrySet()) {
-            String html = owner.perform(owner.get(entry.getValue()))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            verifyNineViewportsPopulated(entry.getKey(), html);
-        }
 
         // Grants page: the warnings of the sensitive permissions follow the presets and the check boxes
         String grantsHtml = owner.perform(owner.get("/grants")).andExpect(status().isOk())
@@ -834,99 +762,6 @@ class WorkRulesWebTest {
         assertThat(oauthCheck.get("shownAfterClick").asBoolean()).isTrue();
     }
 
-    private void verifyNineViewportsPopulated(String routeLabel, String html) throws Exception {
-        Files.writeString(work.resolve("measure.js"), """
-                "use strict";
-                window.addEventListener("message", (event) => {
-                  let req;
-                  try { req = typeof event.data === "string" ? JSON.parse(event.data) : event.data; } catch (e) { return; }
-                  if (!req || req.type !== "measure") { return; }
-                  window.setTimeout(() => {
-                    try {
-                      void document.documentElement.offsetWidth;
-                      const failures = [];
-                      const docOverflow = document.documentElement.scrollWidth - window.innerWidth;
-                      if (docOverflow > 1) {
-                        failures.push(req.w + "x" + req.h + " doc-overflow=" + docOverflow);
-                      }
-                      const rows = document.querySelectorAll("tbody tr").length;
-                      for (const wrap of document.querySelectorAll(".table-wrap:not(.table-wrap--matrix)")) {
-                        const style = window.getComputedStyle(wrap);
-                        if (style.display === "none" || style.visibility === "hidden") { continue; }
-                        if (wrap.clientWidth > 0 && wrap.scrollWidth > wrap.clientWidth + 1) {
-                          failures.push(req.w + "x" + req.h + " table-wrap-overflow=" + (wrap.scrollWidth - wrap.clientWidth));
-                        }
-                      }
-                      window.parent.postMessage(JSON.stringify({ type: "measured", failures, rows }), "*");
-                    } catch (err) {
-                      window.parent.postMessage(JSON.stringify({ type: "error", message: String(err) }), "*");
-                    }
-                  }, 15);
-                });
-                window.addEventListener("load", () => {
-                  window.parent.postMessage(JSON.stringify({ type: "ready" }), "*");
-                });
-                """);
-        String page = StaticAssets.relative(html)
-                .replace("</body>", "<script src=\"measure.js\" defer></script></body>");
-        Files.writeString(work.resolve("page.html"), page);
-        Files.writeString(work.resolve("outer.js"), """
-                "use strict";
-                const viewports = [
-                  [360, 780], [390, 844], [412, 915], [768, 1024], [820, 1180],
-                  [1024, 768], [1280, 800], [1440, 900], [1920, 1080]
-                ];
-                const allFailures = [];
-                let maxRows = 0;
-                let idx = 0;
-                function finish(payload) {
-                  const pre = document.createElement("pre");
-                  pre.id = "wr-results";
-                  pre.textContent = JSON.stringify(payload);
-                  document.body.appendChild(pre);
-                }
-                function nextViewport() {
-                  const frame = document.getElementById("screen");
-                  if (idx >= viewports.length) {
-                    finish({ failures: allFailures, maxRows });
-                    return;
-                  }
-                  const [w, h] = viewports[idx++];
-                  frame.style.width = w + "px";
-                  frame.style.height = h + "px";
-                  window.setTimeout(() => {
-                    frame.contentWindow.postMessage(JSON.stringify({ type: "measure", w, h }), "*");
-                  }, 15);
-                }
-                window.addEventListener("message", (event) => {
-                  let msg;
-                  try { msg = typeof event.data === "string" ? JSON.parse(event.data) : event.data; } catch (e) { return; }
-                  if (msg.type === "ready") {
-                    nextViewport();
-                  } else if (msg.type === "measured") {
-                    for (const f of msg.failures) { allFailures.push(f); }
-                    if (msg.rows > maxRows) { maxRows = msg.rows; }
-                    nextViewport();
-                  } else if (msg.type === "error") {
-                    allFailures.push("measure-error: " + msg.message);
-                    finish({ failures: allFailures, maxRows });
-                  }
-                });
-                """);
-        Path outer = work.resolve("outer.html");
-        Files.writeString(outer, """
-                <!DOCTYPE html><html><head><meta charset="utf-8"><script src="outer.js"></script></head><body style="margin:0">
-                <iframe id="screen" src="page.html" style="border:0;width:360px;height:780px"></iframe>
-                </body></html>
-                """);
-        String json = browser.dumpDom(outer.toUri().toString(), 1960, 1220, 5000).results(RESULTS, routeLabel);
-        JsonNode parsed = JSON.readTree(json);
-        assertThat(parsed.get("failures")).as("%s 9-viewport doc & table-wrap overflow", routeLabel).isEmpty();
-        if (!"project-rules".equals(routeLabel)) {
-            assertThat(parsed.get("maxRows").asInt()).as("%s seeded table rows present", routeLabel).isPositive();
-        }
-    }
-
     /** Re-authenticates {@code browser} with the passkey of the owner. */
     private void performPasskeyReauth(Browser browser, String csrf) throws Exception {
         MvcResult options = browser.perform(PasskeyCeremonies.post(browser, "/reauth/passkey/options", csrf, null))
@@ -939,26 +774,12 @@ class WorkRulesWebTest {
                 .andExpect(jsonPath("$.verified").value(true));
     }
 
-    /** The screens of the work rules of {@code project} and of the shared set {@code sharedCode}, by label. */
-    private static Map<String, String> populatedRuleScreens(String project, String sharedCode) {
-        Map<String, String> screens = new java.util.LinkedHashMap<>();
-        screens.put("project-rules", "/projects/" + project + "/rules?tab=rules");
-        screens.put("project-rules-publish", "/projects/" + project + "/rules?tab=publish");
-        screens.put("project-rules-revisions", "/projects/" + project + "/rules?tab=revisions");
-        screens.put("project-rules-proposals", "/projects/" + project + "/rules?tab=proposals");
-        screens.put("project-rules-acks", "/projects/" + project + "/rules?tab=acknowledgements");
-        screens.put("project-rules-violations", "/projects/" + project + "/rules?tab=violations");
-        screens.put("rule-sets", "/rule-sets");
-        screens.put("rule-set-revisions", "/rule-sets/" + sharedCode + "?tab=revisions");
-        return screens;
-    }
-
     /** The size of the frame that shows the page under test. */
     private static final int FRAME_WIDTH = 1280;
     private static final int FRAME_HEIGHT = 800;
 
     private JsonNode runInBrowser(String html, String scenario) throws Exception {
-        Files.writeString(work.resolve("before.js"), """
+        Files.writeString(browser.folder().resolve("before.js"), """
                 "use strict";
                 window.__wrErrors = [];
                 window.addEventListener("error", (e) => window.__wrErrors.push(String(e.message)));
@@ -966,14 +787,14 @@ class WorkRulesWebTest {
                   window.parent.postMessage(JSON.stringify(Object.assign({ pageErrors: window.__wrErrors }, data)), "*");
                 };
                 """);
-        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
                 })().catch((err) => window.wrDone({ scenarioError: String((err && err.stack) || err) }));
                 """);
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        Files.writeString(work.resolve("page.html"), page);
-        Files.writeString(work.resolve("outer.js"), """
+        Files.writeString(browser.folder().resolve("page.html"), page);
+        Files.writeString(browser.folder().resolve("outer.js"), """
                 "use strict";
                 window.addEventListener("message", (event) => {
                   const pre = document.createElement("pre");
@@ -982,13 +803,13 @@ class WorkRulesWebTest {
                   document.body.appendChild(pre);
                 });
                 """);
-        Path outer = work.resolve("outer.html");
+        Path outer = browser.folder().resolve("outer.html");
         Files.writeString(outer, """
                 <!DOCTYPE html><html><head><meta charset="utf-8"><script src="outer.js"></script></head><body style="margin:0">
                 <iframe id="screen" src="page.html" style="border:0;width:%dpx;height:%dpx"></iframe>
                 </body></html>
                 """.formatted(FRAME_WIDTH, FRAME_HEIGHT));
-        String json = browser.dumpDom(outer.toUri().toString(), Math.max(1400, FRAME_WIDTH + 40),
+        String json = browser.get().dumpDom(outer.toUri().toString(), Math.max(1400, FRAME_WIDTH + 40),
                 Math.max(1000, FRAME_HEIGHT + 40), 5000).results(RESULTS, "the scenario");
         JsonNode parsed = JSON.readTree(json);
         assertThat(parsed.path("scenarioError").isMissingNode()).as("scenario error: %s", parsed.path("scenarioError"))

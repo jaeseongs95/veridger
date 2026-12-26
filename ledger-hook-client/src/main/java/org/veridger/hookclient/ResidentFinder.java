@@ -32,9 +32,12 @@ public final class ResidentFinder {
     private final AddressFile addressFile;
     /** Tells whether the process of an address lives (a fake one in the unit tests). */
     private final ResidentLauncher.ProcessControl processes;
+    /** Whether a live program is usable whatever its build. */
+    private final boolean ofAnyBuild;
 
-    public ResidentFinder(AddressFile addressFile, ResidentProcess processes) {
-        this(addressFile, (ResidentLauncher.ProcessControl) processes);
+    /** A finder for {@code ledger-cli}, which has its commands run by the program that is there and replaces none. */
+    static ResidentFinder ofAnyBuild(AddressFile addressFile, ResidentProcess processes) {
+        return new ResidentFinder(addressFile, processes, true);
     }
 
     /** The live program of the state folder, whatever its build. */
@@ -55,7 +58,7 @@ public final class ResidentFinder {
             return new Lookup.Nothing();
         }
         ResidentAddress address = found.orElseThrow();
-        return Objects.equals(wantedBuild, address.build()) ? new Lookup.Usable(address)
+        return ofAnyBuild || Objects.equals(wantedBuild, address.build()) ? new Lookup.Usable(address)
                 : new Lookup.OtherBuild(address);
     }
 }

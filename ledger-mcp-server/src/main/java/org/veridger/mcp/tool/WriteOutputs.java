@@ -303,6 +303,7 @@ public final class WriteOutputs {
     public record MilestoneChanged(@JsonProperty("project_id") String projectId,
             @JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name,
             @JsonProperty("created") boolean created, @JsonProperty("sort_order") @Nullable Long sortOrder,
+            @JsonProperty("version") @Nullable Long version,
             @JsonProperty("linked") int linked, @JsonProperty("unlinked") int unlinked) implements Result {
     }
 
@@ -446,7 +447,7 @@ public final class WriteOutputs {
                     null);
             case WriteResult.CorrectResult r -> new Corrected(null, r.corrects(), r.historyId(), null, null, null);
             case WriteResult.MilestoneResult r -> new MilestoneChanged(r.projectId(), r.milestoneId(), r.name(),
-                    r.created(), r.sortOrder(), r.linked(), r.unlinked());
+                    r.created(), r.sortOrder(), r.version(), r.linked(), r.unlinked());
             case WriteResult.AdrResult r -> new Saved(null, r.entity(), r.id(), r.version(), r.historyId(), null, null,
                     null);
             case WriteResult.RecordVerificationResult r -> new VerificationRecorded(null, r.id(), r.projectId(), r.result(),

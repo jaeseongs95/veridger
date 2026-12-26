@@ -65,6 +65,7 @@ class HttpErrorAndExceptionAdviceTest {
         messages.addMessage("form.error.REQUIRED", Locale.ENGLISH, "Enter a value.");
         messages.addMessage("form.error.family_ids.REQUIRED", Locale.ENGLISH, "Select a connection.");
         messages.addMessage("form.error.sentValue", Locale.ENGLISH, "Load the page again ({0}).");
+        messages.addMessage("form.outdated", Locale.ENGLISH, "The content changed.");
         messages.addMessage("projects.attributes", Locale.ENGLISH, "Attributes");
         messages.addMessage("col.title", Locale.ENGLISH, "Title");
         messages.addMessage("error.DUPLICATE_KEY", Locale.ENGLISH, "{0} is taken.");
@@ -310,7 +311,8 @@ class HttpErrorAndExceptionAdviceTest {
                 .containsEntry("formErrorDetail", "Check the highlighted fields.");
         ModelAndView staleView = (ModelAndView) advice.ledger(
                 new ConflictException(ConflictCode.VERSION_CONFLICT, List.of("project", "demo", "1", "2")), takenReq);
-        assertThat(staleView.getModel()).doesNotContainKey("fieldErrors");
+        assertThat(staleView.getModel()).doesNotContainKey("fieldErrors")
+                .containsEntry("formErrorDetail", "The content changed.");
 
         // 5xx failure ignores registered 4xx HTML recovery and renders error view
         MockHttpServletRequest serverErrorWithRecovery = dispatcherRequest(MediaType.TEXT_HTML_VALUE);

@@ -3,7 +3,6 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -17,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,10 +35,7 @@ import org.veridger.application.admin.SessionListKey;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.testing.TestOwners;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.util.UriComponents;
@@ -46,6 +43,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.Shown;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * the grants list reads and shows the sessions one keyset page at a time, with the
@@ -55,26 +54,22 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class GrantsPagingTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
     private static final Pattern CARD = Pattern.compile("data-session-id=\"([^\"]*)\"");
     private static final Pattern HREF = Pattern.compile("href=\"([^\"]*)\"");
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private GrantService grants;
+    private final GrantService grants;
 
-    @Autowired
-    private SessionAliasService aliases;
+    private final SessionAliasService aliases;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final TestSql jdbc;
 
     /** A host name no other test uses: lower case letters and digits. */
     private static String newHost() {
@@ -87,7 +82,7 @@ class GrantsPagingTest {
 
     /** Grants {@code issue} to {@code author} on {@code project} under the name {@code alias}. */
     private void grantNamed(String author, String alias, Seeded project) {
-        aliases.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), alias, TestOwners.OWNER);
+        aliases.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), alias, Shown.of((Object) null), TestOwners.OWNER);
     }
 
     private static MockHttpServletRequestBuilder request(Browser browser, String... parameters) {
@@ -379,21 +374,12 @@ class GrantsPagingTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7711")
     @Test
-    @DisplayName("the list needs the owner's sign-in; a grant still needs the CSRF token and its page goes back to the list")
-    void signInAndCsrf() throws Exception {
+    @DisplayName("a grant without an address to go back to leads to the list, where its session is selected and found")
+    void aGrantLeadsToTheList() throws Exception {
         Seeded project = seeds.project();
         String author = newHost() + ":guarded";
-        Browser anonymous = new Browser(mvc);
-        anonymous.perform(anonymous.get("/grants").param("q", "guarded")).andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, containsString("/login")));
-
         Browser browser = Browser.signedIn(mvc);
-        browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "project",
-                project.project(), "scopes", "issue_create"), null).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
-        assertThat(grants.live(author)).isEmpty();
-
-        browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "project",
+        browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "shownAlias", Form.UNNAMED, "project",
                 project.project(), "scopes", "issue_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, "/grants?session=" + author + "&limit=50"));

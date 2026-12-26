@@ -8,11 +8,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -22,7 +22,6 @@ import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryQueryRepository.Filter;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
-import org.veridger.database.repository.IssueQueryRepository;
 import org.veridger.database.repository.KeywordMatch;
 import org.veridger.database.repository.SearchQueryRepository;
 import org.veridger.database.repository.SearchQueryRepository.Kind;
@@ -48,35 +47,26 @@ import org.veridger.domain.value.OperationKey;
  *       {@code project_id IS NULL} rows exist, and falls back only once unkeyed rows appear.</li>
  *   <li>{@link SearchQueryRepository} skips {@code milestone_criterion} when timestamped rows fill the page, skips
  *       timestamped tables when continuing at {@code Instant.EPOCH}, and prepends {@code created_at <= ?} on seek.</li>
- *   <li>{@link IssueQueryRepository} compares an owner filter with the stored owner and reads no deliverable for it.</li>
  * </ul>
  */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class HistoryProjectQueryJdbcTest {
 
     private static final Instant T0 = LedgerTestContext.START;
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
-    @Autowired
-    private RecordingDataSource spy;
+    private final RecordingDataSource spy;
 
-    @Autowired
-    private HistoryRepository historyRepo;
+    private final HistoryRepository historyRepo;
 
-    @Autowired
-    private HistoryQueryRepository historyQueries;
+    private final HistoryQueryRepository historyQueries;
 
-    @Autowired
-    private SearchQueryRepository searchQueries;
+    private final SearchQueryRepository searchQueries;
 
-    @Autowired
-    private IssueQueryRepository issueQueries;
-
-    @Autowired
-    private IdAllocator ids;
+    private final IdAllocator ids;
 
     private Seed seed;
 
@@ -162,18 +152,5 @@ class HistoryProjectQueryJdbcTest {
                 .doesNotContain("FROM issue")
                 .doesNotContain("FROM spec")
                 .doesNotContain("FROM task");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9542")
-    @Test
-    @DisplayName("IssueQueryRepository owner filter compares the stored owner and reads no deliverable")
-    void issueOwnerFilterComparesTheStoredOwner() {
-        Project p1 = seed.project();
-        spy.clear();
-        issueQueries.count(p1.id(),
-                new IssueQueryRepository.Filter(null, null, null, null, null, Seed.ALICE.value(), null),
-                DateQuery.NONE, null);
-        assertThat(spy.statements()).singleElement().asString()
-                .contains("owner_actor_id = ?").doesNotContain("deliverable");
     }
 }

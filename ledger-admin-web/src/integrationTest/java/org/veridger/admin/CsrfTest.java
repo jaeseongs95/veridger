@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,7 +16,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -24,10 +24,10 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** ADM-013, ADM-015: the CSRF token of Spring Security decides; the ledger workflow has no endpoint here. */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class CsrfTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7613")
     @Test

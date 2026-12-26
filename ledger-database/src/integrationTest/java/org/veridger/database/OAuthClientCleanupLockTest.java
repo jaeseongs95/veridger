@@ -53,7 +53,7 @@ class OAuthClientCleanupLockTest {
     void setUp(LedgerTestContext context) {
         ctx = context;
         clients = ctx.bean(OAuthClientRepository.class);
-        jdbc = ctx.bean(JdbcClient.class);
+        jdbc = ctx.jdbc();
         ctx.tx(() -> clients.deleteUnusedDynamic(CUTOFF, 1000));
     }
 

@@ -800,13 +800,15 @@ class UpdateClientServiceQueueAndChecksumTest {
     private static final byte[] CLI_440 = "cli-4.4.0".getBytes(StandardCharsets.UTF_8);
     private static final byte[] MCP_440 = "mcp-4.4.0".getBytes(StandardCharsets.UTF_8);
     private static final byte[] ADMIN_440 = "admin-4.4.0".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] TOOL_440 = "tool-4.4.0".getBytes(StandardCharsets.UTF_8);
 
     /** The SHA256SUMS of release 4.4.0 for the jars of the test, with {@code schemaLine} as its second line (none: no line). */
     private static String sums440(@Nullable String schemaLine) {
         return "# veridger-release v4.4.0\n" + (schemaLine == null ? "" : schemaLine + "\n")
                 + sha256Hex(CLI_440) + "  ledger-cli.jar\n"
                 + sha256Hex(MCP_440) + "  ledger-mcp-server.jar\n"
-                + sha256Hex(ADMIN_440) + "  ledger-admin-web.jar\n";
+                + sha256Hex(ADMIN_440) + "  ledger-admin-web.jar\n"
+                + sha256Hex(TOOL_440) + "  ledger-server-tool.jar\n";
     }
 
     /** The files of release 4.4.0 below {@code base}: the jars of the test, {@code sums} and its signature with the test key. */
@@ -817,7 +819,8 @@ class UpdateClientServiceQueueAndChecksumTest {
                 base.resolve("SHA256SUMS.sig"), TestSshSignatures.sign(TEST_KEY, sumsBytes),
                 base.resolve("ledger-cli.jar"), CLI_440,
                 base.resolve("ledger-mcp-server.jar"), MCP_440,
-                base.resolve("ledger-admin-web.jar"), ADMIN_440);
+                base.resolve("ledger-admin-web.jar"), ADMIN_440,
+                base.resolve("ledger-server-tool.jar"), TOOL_440);
     }
 
     /** A GitHub API that answers release 4.4.0 with {@code text} as the text of the release and serves its signed files. */
@@ -825,7 +828,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         Map<String, byte[]> files = new java.util.HashMap<>();
         signedDownloads(base, sums).forEach((uri, bytes) -> files.put(uri.getPath(), bytes));
         String assets = String.join(",", java.util.stream.Stream.of("SHA256SUMS", "SHA256SUMS.sig", "ledger-cli.jar",
-                        "ledger-mcp-server.jar", "ledger-admin-web.jar")
+                        "ledger-mcp-server.jar", "ledger-admin-web.jar", "ledger-server-tool.jar")
                 .map(name -> "{\"name\":\"" + name + "\",\"browser_download_url\":\"" + base.resolve(name) + "\",\"size\":10}")
                 .toList());
         String release = "{\"tag_name\":\"v4.4.0\",\"html_url\":\"\",\"body\":\"" + text
@@ -853,14 +856,15 @@ class UpdateClientServiceQueueAndChecksumTest {
         });
     }
 
-    /** Release 4.4.0 (schema 12) with SHA256SUMS, its signature and the three jars, all below {@code base}. */
+    /** Release 4.4.0 (schema 12) with SHA256SUMS, its signature and the four jars, all below {@code base}. */
     private static ReleaseInfo fullRelease440(URI base) {
         List<ReleaseAsset> allAssets = List.of(
                 new ReleaseAsset("SHA256SUMS", base.resolve("SHA256SUMS"), 100),
                 new ReleaseAsset("SHA256SUMS.sig", base.resolve("SHA256SUMS.sig"), 100),
                 new ReleaseAsset("ledger-cli.jar", base.resolve("ledger-cli.jar"), 10),
                 new ReleaseAsset("ledger-mcp-server.jar", base.resolve("ledger-mcp-server.jar"), 10),
-                new ReleaseAsset("ledger-admin-web.jar", base.resolve("ledger-admin-web.jar"), 10));
+                new ReleaseAsset("ledger-admin-web.jar", base.resolve("ledger-admin-web.jar"), 10),
+                new ReleaseAsset("ledger-server-tool.jar", base.resolve("ledger-server-tool.jar"), 10));
         return new ReleaseInfo("v4.4.0", new SemVer(4, 4, 0), "", allAssets);
     }
 

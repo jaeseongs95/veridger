@@ -20,6 +20,8 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.admin.Shown;
+import org.veridger.application.admin.StepUpState;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
@@ -114,7 +116,7 @@ public class WorkRuleSetService {
     }
 
     /** Creates a new {@code SHARED} rule set. Code shares the namespace with project codes. */
-    public RuleSetView addSharedSet(String rawCode, String rawName, OwnerIdentity actor) {
+    public RuleSetView addSharedSet(@Nullable String rawCode, @Nullable String rawName, OwnerIdentity actor) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawCode);
         String name = WorkRuleText.requiredSetName(rawName);
         try {
@@ -133,6 +135,32 @@ public class WorkRuleSetService {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawCode);
         String name = WorkRuleText.requiredSetName(rawName);
         lockShared(code);
+        return rename(code, name, actor);
+    }
+
+    /** Renames a {@code SHARED} rule set that still has the name the page showed ({@code shown} is its {@link Shown}). */
+    public void renameSharedSet(String rawCode, String rawName, @Nullable String shown, OwnerIdentity actor) {
+        WorkRuleSetCode code = WorkRuleSetCode.of(rawCode);
+        String name = WorkRuleText.requiredSetName(rawName);
+        Shown.require(shown, Shown.of(lockShared(code).name()), "work_rule_set", code.value());
+        rename(code, name, actor);
+    }
+
+    /** Renames a {@code SHARED} rule set that still has the name that the caller read ({@code expectedName}). */
+    public RuleSetView renameSharedSetFrom(String rawCode, @Nullable String expectedName, @Nullable String rawName,
+            OwnerIdentity actor) {
+        WorkRuleSetCode code = WorkRuleSetCode.of(rawCode);
+        String name = WorkRuleText.requiredSetName(rawName);
+        if (expectedName == null) {
+            throw ValidationException.invalid("expectedName", ValidationReason.REQUIRED);
+        }
+        if (!Objects.equals(expectedName, lockShared(code).name())) {
+            throw new ConflictException(ConflictCode.CHANGED_SINCE_READ, List.of("work_rule_set", code.value()));
+        }
+        return rename(code, name, actor);
+    }
+
+    private RuleSetView rename(WorkRuleSetCode code, String name, OwnerIdentity actor) {
         mut.updateSetName(code.value(), name);
         audit.record(actor, OwnerAction.RULE_SET_EDIT, code.value(), "action=rename, name=" + name);
         return currentView(code);
@@ -157,7 +185,7 @@ public class WorkRuleSetService {
      * Links an active, non-global {@code SHARED} set to {@code projectId}. Advances the project head by +1 only when
      * the shared set already has a published revision.
      */
-    public Optional<AffectedProjectRev> linkSharedSet(String rawProjectId, String rawSetCode,
+    public Optional<AffectedProjectRev> linkSharedSet(String rawProjectId, @Nullable String rawSetCode,
             @Nullable Integer sortOrder, OwnerIdentity actor) {
         ProjectId projectId = ProjectId.of(rawProjectId);
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
@@ -216,10 +244,11 @@ public class WorkRuleSetService {
 
     /**
      * Reorders the linked shared sets of {@code projectId}. Advances the project head by +1 whenever the effective
-     * published composition changes.
+     * published composition changes. The sets and their order have to be those that the page showed: {@code shown} is the
+     * {@link Shown} of the codes and of the order numbers.
      */
     public Optional<AffectedProjectRev> reorderLinkedSets(String rawProjectId, @Nullable List<String> orderedSetCodes,
-            OwnerIdentity actor) {
+            @Nullable String shown, OwnerIdentity actor) {
         ProjectId projectId = ProjectId.of(rawProjectId);
         requireProject(projectId);
         if (orderedSetCodes == null) {
@@ -240,6 +269,8 @@ public class WorkRuleSetService {
         }
         lockHead(projectId);
         List<LinkedSetRow> existing = read.linkedSetsOfProject(projectId.value());
+        Shown.require(shown, Shown.of(existing.stream().map(LinkedSetRow::setCode).toList(),
+                existing.stream().map(LinkedSetRow::sortOrder).toList()), "work_rule_set_order", projectId.value());
         Set<String> existingCodes = new LinkedHashSet<>();
         for (LinkedSetRow link : existing) {
             existingCodes.add(link.setCode());
@@ -309,6 +340,16 @@ public class WorkRuleSetService {
      */
     public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
             OwnerIdentity actor) {
+        return setAllProjects(rawSetCode, allProjects, rawReason, actor, () -> { });
+    }
+
+    /**
+     * {@link #setAllProjects(String, boolean, String, OwnerIdentity)} for an owner who is not at the shell of the server.
+     * {@code reauthentication} runs as the last check before the change: it spends the owner's proof, or throws when there is none,
+     * and a request that is refused for what it says or for the state of the set keeps the proof.
+     */
+    public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
+            OwnerIdentity actor, Runnable reauthentication) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
         String reason = Reason.validated(rawReason);
         mut.lockSentinel();
@@ -317,6 +358,7 @@ public class WorkRuleSetService {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
         if (set.allProjects() == allProjects) {
+            reauthentication.run();
             return List.of();
         }
         boolean published = read.latestSetRev(code.value()).isPresent();
@@ -338,6 +380,7 @@ public class WorkRuleSetService {
             mut.deleteAllLinksOfSet(code.value());
         }
 
+        reauthentication.run();
         mut.updateSetAllProjects(code.value(), allProjects);
 
         List<AffectedProjectRev> bumped = new ArrayList<>();
@@ -355,6 +398,27 @@ public class WorkRuleSetService {
         audit.record(actor, OwnerAction.RULE_SET_EDIT, code.value(),
                 "action=all_projects, value=" + allProjects + ", reason=" + reason);
         return List.copyOf(bumped);
+    }
+
+    /**
+     * {@link #setAllProjects} for an owner who is not at the shell of the server: it changes the rules of every project, so the
+     * caller repeats the code of the set in {@code confirm} and the session spends one re-authentication. The proof is spent
+     * last, so that a request that is refused for what it says keeps it.
+     */
+    public List<AffectedProjectRev> setAllProjectsConfirmed(String rawSetCode, @Nullable Boolean allProjects,
+            @Nullable String rawReason, @Nullable String confirm, StepUpState stepUp, OwnerIdentity actor) {
+        if (allProjects == null) {
+            throw ValidationException.invalid("allProjects", ValidationReason.REQUIRED);
+        }
+        requireConfirmed(WorkRuleSetCode.of(rawSetCode), confirm);
+        return setAllProjects(rawSetCode, allProjects, rawReason, actor, stepUp::requireAndConsume);
+    }
+
+    /** Refuses a change for every project whose caller did not repeat the code of the set. */
+    static void requireConfirmed(WorkRuleSetCode code, @Nullable String confirm) {
+        if (!Objects.equals(code.value(), confirm)) {
+            throw ValidationException.invalid("confirm", ValidationReason.MUST_MATCH, code.value());
+        }
     }
 
     AffectedProjectRev advanceHead(String projectId, ProjectComposition after, Instant now) {

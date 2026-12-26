@@ -36,29 +36,32 @@ class BoundariesAndExceptionsTest {
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework..", "org.veridger.domain..", "org.veridger.database..",
                         "org.veridger.application..", "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..",
-                        "org.veridger.cli..", "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..")
+                        "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..", "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.domain..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework.jdbc..", "org.springframework.transaction..", "org.springframework.web..",
                         "org.veridger.database..", "org.veridger.application..", "org.veridger.web..",
-                        "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.mcp..", "org.veridger.admin..",
+                        "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..",
                         "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.database..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.veridger.application..", "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..",
-                        "org.veridger.cli..", "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..")
+                        "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..", "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.application..")
                 .should().dependOnClassesThat().resideInAnyPackage(
-                        "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..",
+                        "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..",
                         "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.hookclient..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework..", "org.veridger.database..", "org.veridger.application..",
-                        "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..",
+                        "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..",
                         "org.veridger.seed..", "org.veridger.hook..")
                 .check(ALL_MAIN);
         // the request body limit of the two servers needs no module of the product: it sits beside the application, not on it
@@ -66,7 +69,8 @@ class BoundariesAndExceptionsTest {
         noClasses().that().resideInAPackage("org.veridger.web..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.veridger.domain..", "org.veridger.attestation..", "org.veridger.files..", "org.veridger.database..",
-                        "org.veridger.application..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.application..", "org.veridger.mcp..", "org.veridger.admin..",
+                        "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..",
                         "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..")
                 .check(ALL_MAIN);
     }
@@ -176,9 +180,9 @@ class BoundariesAndExceptionsTest {
             return List.of();
         }
         // the main code of the test platform is the rule library: it names the forbidden detections as data
-        boolean ruleLibrary = module.getFileName().toString().equals("ledger-test-platform");
+        boolean ruleLibrary = module.endsWith("ledger-test-platform");
         try (var folders = Files.list(sourceSets)) {
-            return folders.filter(folder -> !(ruleLibrary && folder.getFileName().toString().equals("main")))
+            return folders.filter(folder -> !(ruleLibrary && folder.endsWith("main")))
                     .map(folder -> folder.resolve("java")).filter(Files::isDirectory).sorted().toList();
         }
     }

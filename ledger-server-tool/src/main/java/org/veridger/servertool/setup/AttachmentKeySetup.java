@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.servertool.setup;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Component;
+import org.veridger.application.attachment.AttachmentKeys;
+import org.veridger.application.attachment.AttachmentProperties;
+import org.veridger.commandline.CliMessages;
+import org.veridger.commandline.CliOutput;
+import org.veridger.commandline.FailureException;
+import org.veridger.files.NewFile;
+import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
+import org.veridger.servertool.ServerErrorCode;
+import org.veridger.servertool.database.CliLedger;
+import org.veridger.servertool.secret.SecretsProperties;
+
+/**
+ * The first key of the attachments, made by {@code setup} (common design 4.3): when the attachments are configured
+ * ({@code ledger.attachments.directory}) and no key is active yet ({@code ledger.attachments.active-key-id} is not set anywhere),
+ * it creates a 256-bit key file ({@link AttachmentKeys#create()}) and writes its id as {@code ledger.attachments.active-key-id} into
+ * {@code local.yaml} of the installation (the settings file of the owner: every process of the product reads it, no run of the
+ * installer replaces it, and a rotation of the key changes the setting there, in the one place). The order of an installation
+ * follows from that: {@code prepare-host} makes the folders and renders {@code directory} and {@code key-directory} (it cannot
+ * know a key id, and a render that is repeated must not lose the setting), {@code setup} makes the key and the setting.
+ *
+ * <p>It is idempotent: when the setting exists, the key file of it is checked and nothing is made; the next run of {@code setup}
+ * therefore changes nothing. A run that stopped after the key file and before the setting leaves a key that no setting names; the
+ * next run makes another one (an unused key is harmless and is deleted by the owner). Without the settings of the attachments
+ * nothing is done. The id is printed, never the key.
+ */
+@Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+public class AttachmentKeySetup {
+
+    static final String LOCAL_FILE = "local.yaml";
+    static final String SETTING = "ledger.attachments.active-key-id";
+    static final int MAX_SETTINGS_BYTES = 1024 * 1024;
+
+    private final ObjectProvider<AttachmentKeys> keys;
+    private final ObjectProvider<AttachmentProperties> properties;
+    private final SecretsProperties secrets;
+    private final CliOutput output;
+    private final CliMessages messages;
+
+    /** Makes the first key and its setting when there is none; the schema is migrated (the door is {@code target}). */
+    void ensure(CliLedger target) {
+        AttachmentKeys attachmentKeys = keys.getIfAvailable();
+        AttachmentProperties settings = properties.getIfAvailable();
+        if (attachmentKeys == null || settings == null) {
+            return;
+        }
+        if (settings.activeKeyId() != null) {
+            // the key file of the setting has to be there (a restore without the key directory is found here, naming the id only)
+            target.call(attachmentKeys::active);
+            output.info(messages.get("setup.attachment-key.present", settings.activeKeyId()));
+            return;
+        }
+        String keyId = target.call(attachmentKeys::create);
+        Path file = secrets.home().resolve(LOCAL_FILE);
+        try {
+            write(file, keyId);
+        } catch (IOException failure) {
+            throw new FailureException(ServerErrorCode.ATTACHMENT_SETTING_FAILED, failure, file.toString(),
+                    failure.getClass().getSimpleName(), keyId);
+        }
+        output.info(messages.get("setup.attachment-key.created", keyId, file.toString()));
+    }
+
+    /**
+     * Formats {@code local.yaml} content with {@code ledger.attachments.active-key-id} appended as its own YAML
+     * document whenever {@code existingContent} is non-blank, so existing blank/null keys, flow mappings, or
+     * document-end markers ({@code ...}) remain valid for Spring Boot's {@code YamlPropertySourceLoader}.
+     */
+    public static String formatLocalYamlWithActiveKey(@Nullable String existingContent, String keyId) {
+        String line = SETTING + ": '" + keyId + "'\n";
+        if (existingContent == null) {
+            return "# The settings of the owner: setup and the installer never replace this file.\n"
+                    + "# Added by setup: the key new uploads of the attachments are written with.\n" + line;
+        }
+        String separator = existingContent.isEmpty() || existingContent.endsWith("\n") ? "" : "\n";
+        String docPrefix = existingContent.isBlank() ? "" : "---\n";
+        return existingContent + separator + docPrefix
+                + "# Added by setup: the key new uploads of the attachments are written with.\n" + line;
+    }
+
+    /**
+     * Adds the setting to {@code local.yaml} atomically via a private temporary file and rename, after checking that
+     * the settings directory, its ancestors, and any existing target file are plain paths within {@link #MAX_SETTINGS_BYTES}.
+     */
+    static void write(Path file, String keyId) throws IOException {
+        Path given = file.toAbsolutePath();
+        Path normalized = given.normalize();
+        Path parent = normalized.getParent();
+        if (parent == null || given.getParent() == null) {
+            throw new IOException("Refused local settings path without parent directory");
+        }
+        try {
+            // the folders as given, before a parent reference is dropped: a link followed by one is seen (PathGuards)
+            PathGuards.requirePlainDirectories(given.getParent(), true);
+        } catch (IOException refused) {
+            throw new IOException("Refused missing or unsafe local settings directory or ancestor: " + refused.getMessage(),
+                    refused);
+        }
+
+        String existingContent = null;
+        try {
+            if (PathGuards.readPlainIfPresent(normalized).isPresent()) {
+                existingContent = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(PathGuards.readPlainFile(normalized,
+                        MAX_SETTINGS_BYTES))).toString();
+            }
+        } catch (IOException refused) {
+            throw new IOException("Refused unsafe local settings file, oversized or not a plain file: " + refused.getMessage(),
+                    refused);
+        }
+        String content = formatLocalYamlWithActiveKey(existingContent, keyId);
+
+        // the service account reads this file: where the file system has ACLs it takes the rights that the folder gives
+        try (PinnedDirectory folder = PinnedDirectory.open(parent)) {
+            folder.writeAtomic(normalized.getFileName().toString(), NewFile.of(NewFileMode.PRIVATE),
+                    out -> out.write(content.getBytes(StandardCharsets.UTF_8)));
+        }
+    }
+}

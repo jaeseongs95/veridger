@@ -6,6 +6,7 @@ import java.security.SecureRandom;
 import java.util.HexFormat;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.veridger.admin.security.AdminTokenProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.User;
@@ -13,6 +14,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Component;
+import org.veridger.application.LedgerIdConfiguration;
 
 /**
  * The two accounts a WebAuthn or one-time-token sign-in can end in, for the {@link UserDetailsService} that Spring Security's
@@ -35,9 +37,9 @@ public final class OwnerAccounts implements UserDetailsService {
 
     private final String password;
 
-    public OwnerAccounts() {
+    public OwnerAccounts(@Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
         byte[] secret = new byte[SECRET_BYTES];
-        new SecureRandom().nextBytes(secret);
+        random.nextBytes(secret);
         this.password = "{noop}" + HexFormat.of().formatHex(secret);
     }
 

@@ -204,7 +204,8 @@ class GatesAndStoreBoundaryTest {
 
         HostKeyStateRepository keys = mock(HostKeyStateRepository.class);
         AttestationProperties props = new AttestationProperties(Duration.ofMinutes(5));
-        SignedAttestationVerifier verifier = new SignedAttestationVerifier(keys, props, FIXED_CLOCK);
+        SignedAttestationVerifier verifier = new SignedAttestationVerifier(keys, props, FIXED_CLOCK,
+                SignedAttestationVerifier.newDummyKey());
 
         McpCallerResolver.Proof proof = verifier.prove(signed, new ToolCall.Outside(), "op-1");
         assertThat(proof).isInstanceOfSatisfying(McpCallerResolver.Proof.MalformedAuthor.class,
@@ -217,7 +218,7 @@ class GatesAndStoreBoundaryTest {
     void attachmentStoreFolderValidatesNames() {
         AttachmentProperties props = mock(AttachmentProperties.class);
         when(props.directory()).thenReturn(Path.of("attachments"));
-        AttachmentStore store = new AttachmentStore(props, mock(PrivateFiles.class), mock(AttachmentKeys.class),
+        AttachmentStore store = AttachmentStore.create(props, mock(PrivateFiles.class), mock(AttachmentKeys.class),
                 mock(SegmentCipher.class));
 
         assertThatThrownBy(() -> store.folder(null)).isInstanceOf(IllegalArgumentException.class)

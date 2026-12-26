@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.IntStream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -69,8 +68,8 @@ class TestCaseMigrationTest {
                 "case", caseId, null, null, null, null)).testCase());
     }
 
-    private static TestReadService.View view(Scenario s, String view, @Nullable String id) {
-        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, view, id, null,
+    private static TestReadService.View scopeOf(Scenario s, String task) {
+        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, "scope", task, null,
                 null, null, null));
     }
 
@@ -112,8 +111,8 @@ class TestCaseMigrationTest {
         s.ensureMilestone(CLOSED);
         String testRef = "org.shop.CartTest.adds()";
         String old = earlierCase(s, testRef, MILESTONE, CLOSED);
-        s.bean(TestTagRepository.class).attach(List.of(
-                new TestTagRepository.CaseTag(s.projectId(), old, TestRuns.tag(s, "slow"))));
+        s.ctx().txVoid(() -> s.bean(TestTagRepository.class).attach(List.of(
+                new TestTagRepository.CaseTag(s.projectId(), old, TestRuns.tag(s, "slow")))));
         String other = TestRuns.newCase(s, "other", MILESTONE).id();
         String specId = s.newSpec("the cart adds").id();
         s.ctx().jdbc().sql("INSERT INTO test_case_spec (project_id, case_id, spec_id, linked_by, linked_at) "
@@ -143,9 +142,9 @@ class TestCaseMigrationTest {
         assertThat(s.bean(TestCaseRepository.class).aliasesOf(s.projectId(), List.of(old)))
                 .containsExactly(Map.entry(old, renumbered));
 
-        assertThat(Objects.requireNonNull(view(s, "scope", task).scope()).selectors())
+        assertThat(Objects.requireNonNull(scopeOf(s, task).scope()).selectors())
                 .extracting(TestReadService.SelectorRow::pattern).containsExactly(renumbered, other);
-        assertThat(view(s, "scope", task).gaps()).extracting(TestReadService.GapRow::caseId)
+        assertThat(scopeOf(s, task).gaps()).extracting(TestReadService.GapRow::caseId)
                 .containsExactlyInAnyOrder(renumbered, other);
         assertThat(history(s, HistoryEntity.TEST_CASE, old)).extracting(HistoryEntry::op)
                 .endsWith(HistoryOp.EDIT, HistoryOp.UNLINK, HistoryOp.UNLINK);

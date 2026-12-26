@@ -38,7 +38,7 @@ class ArtifactRetryTest {
                 .<org.veridger.domain.error.ErrorCode[]>of(ConflictCode.values(), InfrastructureCode.values(),
                         LookupCode.values(), ValidationCode.values())
                 .flatMap(java.util.Arrays::stream)
-                .filter(code -> code.name().startsWith("ARTIFACT_") || code.name().equals("CHUNK_HASH_MISMATCH"))
+                .filter(code -> code.name().startsWith("ARTIFACT_") || "CHUNK_HASH_MISMATCH".equals(code.name()))
                 .toList();
         assertThat(uploadCodes).hasSize(16)
                 .allSatisfy(code -> assertThat(ArtifactRetry.retryable(code, Map.of())).isPresent());
@@ -80,16 +80,6 @@ class ArtifactRetryTest {
         assertThat(ArtifactRetry.retryable(LookupCode.ARTIFACT_NOT_FOUND, Map.of())).contains(false);
         assertThat(ArtifactRetry.retryable(InfrastructureCode.ARTIFACT_CORRUPTED, Map.of())).contains(false);
         assertThat(ArtifactRetry.retryable(ValidationCode.ARTIFACT_UNSUPPORTED_PURPOSE, Map.of())).contains(false);
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2237")
-    @DisplayName("ATA-041: the storage codes are those of design 3.2 (IO_ERROR, UNSAFE, KEY_MISSING); the settings failure of the key directory is no code of a tool")
-    void theStorageCodesAreThoseOfTheCommonTable() {
-        List<String> infrastructure = java.util.Arrays.stream(InfrastructureCode.values()).map(Enum::name).toList();
-
-        assertThat(infrastructure).contains("ARTIFACT_STORAGE_IO_ERROR", "ARTIFACT_STORAGE_UNSAFE", "ARTIFACT_KEY_MISSING",
-                "ARTIFACT_CORRUPTED").doesNotContain("ARTIFACT_STORAGE_FAILED", "ARTIFACT_KEY_DIRECTORY_INSIDE_STORAGE");
     }
 
     @Test

@@ -11,14 +11,15 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.admin.ProjectService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.LinkedSetOrder;
 import org.veridger.application.support.LockRow;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.database.repository.VerificationRepository;
+import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
@@ -52,11 +53,11 @@ class WorkRuleConcurrencyTest {
         List<LockRow> rows = List.of(structure, setA, setB, new LockRow("project_rules_head", "project_id", s.projectId()));
 
         assertThat(lockedWhileWaitingFor(s, rows, rows.indexOf(setB),
-                () -> sets.reorderLinkedSets(s.projectId(), List.of(b, a), TestOwners.OWNER)))
+                () -> sets.reorderLinkedSets(s.projectId(), List.of(b, a), LinkedSetOrder.shown(s.bean(WorkRuleReadService.class), s.projectId()), TestOwners.OWNER)))
                 .as("a reorder that names the later set first").containsExactly(structure, setA, setB);
 
-        s.bean(WorkRuleDraftService.class).saveDraftAsOwner(a, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "A-1", "Body A-1"), TestOwners.OWNER);
+        s.stageDraft(a, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "A-1", "Body A-1"));
         assertThat(lockedWhileWaitingFor(s, rows, rows.indexOf(setA),
                 () -> publish.publishAsOwner(a, Scenario.REASON, null, TestOwners.OWNER)))
                 .as("a publish").containsExactly(structure, setA);
@@ -69,16 +70,15 @@ class WorkRuleConcurrencyTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8875")
     @Test
-    @DisplayName("Of rules_enforce=CHECK and verification_required=false at the same time, the one that comes second waits for the first and is refused with RULES_CHECK_NEEDS_VERIFICATION, so the two are never in effect together")
+    @DisplayName("Of rules_enforce=CHECK and verification_required=false at the same time, the one that comes second waits for the first and is refused: the end of the verification with RULES_CHECK_NEEDS_VERIFICATION, CHECK because the project changed and, sent again, with that reason too, so the two are never in effect together")
     void checkAndVerificationOffExcludeEachOther(Scenario s) throws Exception {
         s.requireVerification();
-        ProjectService projects = s.bean(ProjectService.class);
         WorkRuleEnforcementPolicy policy = s.bean(WorkRuleEnforcementPolicy.class);
         VerificationRepository verRepo = s.bean(VerificationRepository.class);
 
         HeldTransaction<Boolean> checking = HeldTransaction.start(s.ctx(), () -> enforce(s, RulesEnforce.CHECK));
         checking.commitBefore(() -> {
-            Expect.refused(() -> projects.setVerificationRequired(s.projectId(), false, TestOwners.OWNER),
+            Expect.refused(() -> s.setVerificationRequired(s.projectId(), false),
                     "verification_required", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION);
             return Boolean.TRUE;
         });
@@ -87,14 +87,15 @@ class WorkRuleConcurrencyTest {
 
         enforce(s, RulesEnforce.NONE);
         HeldTransaction<Boolean> disabling = HeldTransaction.start(s.ctx(), () -> {
-            projects.setVerificationRequired(s.projectId(), false, TestOwners.OWNER);
+            s.setVerificationRequired(s.projectId(), false);
             return Boolean.TRUE;
         });
         disabling.commitBefore(() -> {
-            Expect.refused(() -> enforce(s, RulesEnforce.CHECK), "attributes." + ProjectAttrDef.RULES_ENFORCE,
-                    ValidationReason.RULES_CHECK_NEEDS_VERIFICATION);
+            Expect.fails(() -> enforce(s, RulesEnforce.CHECK), ConflictCode.CONCURRENT_MODIFICATION);
             return Boolean.TRUE;
         });
+        Expect.refused(() -> enforce(s, RulesEnforce.CHECK), "attributes." + ProjectAttrDef.RULES_ENFORCE,
+                ValidationReason.RULES_CHECK_NEEDS_VERIFICATION);
         assertThat(policy.currentForGate(s.projectId())).isEqualTo(RulesEnforce.NONE);
         assertThat(verRepo.verifyRequired(s.projectId())).isFalse();
     }

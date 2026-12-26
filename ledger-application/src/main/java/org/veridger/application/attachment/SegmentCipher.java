@@ -10,6 +10,7 @@ import java.util.List;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import lombok.RequiredArgsConstructor;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.StorageKey;
@@ -46,7 +47,7 @@ public class SegmentCipher {
     private static final String ALGORITHM = "AES/GCM/NoPadding";
     private static final int TAG_BITS = TAG_BYTES * 8;
 
-    @Qualifier(AttachmentConfiguration.RANDOM)
+    @Qualifier(LedgerIdConfiguration.RANDOM)
     private final SecureRandom random;
 
     /** Precomputes the ASCII storage key prefix once for multi-segment operations on the same file. */

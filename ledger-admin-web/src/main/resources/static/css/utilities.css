@@ -109,8 +109,7 @@
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .danger-outline:hover,
-    .danger-text:hover {
+    :is(.danger-outline, .danger-text):not(:disabled, [aria-busy="true"]):hover {
       background: var(--danger-bg);
     }
   }

@@ -43,6 +43,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelector;
 import org.veridger.domain.rule.TestSelectorMode;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The upgrade over V64 on a database whose test cases have their tags in one text: each name becomes a tag with a code, the cases
@@ -63,7 +64,7 @@ class TestTagsMigrationTest {
     @BeforeEach
     void aLedgerOfTwoProjectsBeforeTheFile(Databases databases) {
         owner = Databases.tablesOf(databases.newDatabaseAt(BEFORE));
-        jdbc = JdbcClient.create(owner);
+        jdbc = TestSql.client(owner);
         migrator = SchemaFiles.migrator(owner, jdbc.sql("SELECT current_schema()").query(String.class).single(),
                 SchemaProperties.DEFAULT_LOCATION, T0);
         for (String project : List.of("a", "b")) {

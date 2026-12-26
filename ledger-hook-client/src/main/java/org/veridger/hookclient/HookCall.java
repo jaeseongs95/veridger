@@ -21,6 +21,12 @@ public record HookCall(List<String> arguments, byte[] stdin) {
      */
     public static final List<String> HOST_WORDS = List.of("claude", "codex", "antigravity");
 
+    /** The first word of the command that saves the server of this PC; it comes with the token of the server as its input. */
+    public static final String CONNECT = "connect";
+
+    /** The one word of the command that an agent runs as its MCP server ({@code AgentPipe}). */
+    public static final String MCP = "mcp";
+
     /**
      * Whether the answer of the hook to this call is known without the resident program: a call of a host whose input is empty
      * or holds nothing but spaces, tabs and line ends. The hook answers it with silence (exit 0, not one byte on either output

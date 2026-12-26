@@ -17,7 +17,7 @@ dependencies {
         suite("org.junit.platform:junit-platform-launcher")
         suite("org.junit.jupiter:junit-jupiter")
         suite(project(":ledger-domain"))
-        suite(project(":ledger-application"))
+        suite(project(":ledger-test-format"))
         suite(project(":ledger-attestation"))
         // The shared architecture and source rules (package org.veridger.testing) of the test platform.
         suite(project(":ledger-test-platform"))
@@ -32,6 +32,7 @@ dependencies {
     processTestImplementation(testFixtures(project(":ledger-attestation")))
     // The contract vectors that every producer of a manifest shares are read as JSON.
     testImplementation("tools.jackson.core:jackson-databind")
+    processTestImplementation("tools.jackson.core:jackson-databind")
 }
 
 // The shared contract vectors of the manifest (adapters/contract) are test resources: the JavaScript and pytest adapters read
@@ -131,6 +132,10 @@ tasks.named<Test>("processTest") {
     inputs.files(rootProject.layout.projectDirectory.dir("adapters/gradle")).withPropertyName("gradleScripts")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(rootProject.layout.projectDirectory.dir("adapters/maven")).withPropertyName("mavenWrappers")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(rootProject.layout.projectDirectory.dir("adapters/contract")).withPropertyName("contractVectors")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.layout.projectDirectory.file("gradle/veridger-send.gradle")).withPropertyName("sendScript")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(unpackMaven).withPropertyName("mavenDistribution").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(layOutMavenRepository).withPropertyName("mavenRepository").withPathSensitivity(PathSensitivity.RELATIVE)

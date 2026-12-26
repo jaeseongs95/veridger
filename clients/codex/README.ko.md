@@ -6,7 +6,7 @@
 
 ## 동작
 
-`plugin.json`의 `extensions.com.openai.hooks`가 `hooks/hooks.json`을 가리킵니다. 이 파일의 `PreToolUse` 훅은 서명이 필요한 장부 도구를 호출하기 전에 `java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "${PLUGIN_ROOT}/lib/ledger-client-hook.jar" codex`를 실행합니다(Windows에서는 `cmd.exe /d /c java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "%PLUGIN_ROOT%/lib/ledger-client-hook.jar" codex`). 훅은 쓰기 및 세션 도구 23종(`issue_save`, `spec_save`, `task_save`, `criterion_save`, `transition`, `record_deliverable`, `record_case`, `record_verification`, `link`, `correct`, `batch`, `review`, `review_correct`, `whoami`, `adr_save`, `test_case_save`, `test_sync`, `test_results`, `rule_propose`, `rules_ack`, `rule_drafts`, `rule_decide`, `rules_publish`), 읽기 도구 21종(`get`, `issue`, `spec`, `task`, `criterion`, `history`, `search`, `issues`, `specs`, `tasks`, `criteria`, `attention`, `stats`, `projects`, `codes`, `adr`, `adrs`, `verifications`, `verification`, `tests`, `rules`), 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)을 처리하며, 도구 이름이 다음 형식 중 하나일 때 서명합니다. `<tool>`은 `ledger_<op>` 또는 `artifact_<op>`입니다.
+`plugin.json`의 `extensions.com.openai.hooks`가 `hooks/hooks.json`을 가리킵니다. 이 파일의 `PreToolUse` 훅은 서명이 필요한 장부 도구를 호출하기 전에 `java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "${PLUGIN_ROOT}/lib/ledger-client-hook.jar" codex`를 실행합니다(Windows에서는 `cmd.exe /d /c java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "%PLUGIN_ROOT%/lib/ledger-client-hook.jar" codex`). 훅은 쓰기 및 세션 도구 23종(`issue_save`, `spec_save`, `task_save`, `criterion_save`, `transition`, `record_deliverable`, `record_case`, `record_verification`, `link`, `correct`, `batch`, `review`, `review_correct`, `whoami`, `adr_save`, `test_case_save`, `test_sync`, `test_results`, `rule_propose`, `rules_ack`, `rule_drafts`, `rule_decide`, `rules_publish`), 읽기 도구 21종(`get`, `issue`, `spec`, `task`, `criterion`, `history`, `search`, `issues`, `specs`, `tasks`, `criteria`, `attention`, `stats`, `projects`, `codes`, `adr`, `adrs`, `verifications`, `verification`, `tests`, `rules`), 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), 상주 프로그램의 파일 도구 2종(`artifact_upload`, `artifact_download`)을 처리하며, 도구 이름이 다음 형식 중 하나일 때 서명합니다. `<tool>`은 `ledger_<op>` 또는 `artifact_<op>`입니다.
 
 - `mcp__<server>__<tool>`
 - `mcp__<server>__<prefix>_<tool>`: 게이트웨이가 상위 서버 이름을 도구 앞에 붙이는 형식이며 `<prefix>`는 `<server>`, `ledger`, `veridger` 중 하나여야 합니다
@@ -24,16 +24,16 @@ Codex는 하위 에이전트의 훅에 부모 세션의 `session_id`를 제공�
 
 ## 설치
 
-jar는 저장소에 커밋하지 않습니다. `./gradlew :ledger-client-hook:assemble`을 실행하면 `ledger-client-hook/build/client-plugins/codex/`에 플러그인 디렉터리가 만들어지며, 가벼운 클라이언트는 `lib/ledger-client-hook.jar`에, 상주 프로그램은 `lib/ledger-hook-resident.jar`에 들어 있으며 두 jar는 나란히 있어야 합니다. 이 디렉터리를 Codex의 플러그인 위치에 복사합니다. Codex가 플러그인을 불러온 뒤에는 `/hooks`에서 훅의 정확한 정의를 검토하고 신뢰합니다.
+jar는 저장소에 커밋하지 않습니다. `./gradlew :ledger-client-resident:assemble`을 실행하면 `ledger-client-resident/build/client-plugins/codex/`에 플러그인 디렉터리가 만들어지며, 가벼운 클라이언트는 `lib/ledger-client-hook.jar`에, 상주 프로그램은 `lib/ledger-hook-resident.jar`에 들어 있으며 두 jar는 나란히 있어야 합니다. 이 디렉터리를 Codex의 플러그인 위치에 복사합니다. Codex가 플러그인을 불러온 뒤에는 `/hooks`에서 훅의 정확한 정의를 검토하고 신뢰합니다.
 
 프로젝트 훅으로 쓰려면 같은 항목을 `<repo>/.codex/hooks.json`에 병합하고 jar의 경로를 절대 경로로 바꿉니다. 기존 훅을 덮어쓰거나 훅을 두 번 설치하지 않습니다.
 
 ## 호스트 키와 세션 접근
 
-1. Codex의 MCP 클라이언트가 서버의 `ledger.mcp.token` Bearer 토큰으로 인증하도록 설정합니다.
+1. Codex의 MCP 클라이언트가 서버의 `ledger.mcp.token` Bearer 토큰으로 인증하도록 설정합니다. [상주 프로그램을 거쳐](../../docs/client-hooks.ko.md#상주-프로그램을-거쳐-연결) 연결하면 설정에 그 토큰을 두지 않습니다.
 2. 이 PC에서 `java -jar lib/ledger-client-hook.jar host-key ledger`를 실행합니다. 마지막 낱말은 Codex가 MCP 서버를 부르는 이름입니다(`mcp__ledger__...`의 `ledger`, Codex Apps 네임스페이스는 `codex_apps.<app>`). 훅이 이 PC 계정과 그 서버 이름에 대한 Ed25519 호스트 키를 하나 만들고 `server:`, `public-key:`, `fingerprint:` 줄을 출력합니다. 개인키는 소유자 전용으로 `~/.veridger/host-keys`에 남으며(`LEDGER_HOOK_KEY_DIR`로 다른 절대 경로를 지정), 이름이 다른 서버는 자기 키를 따로 가집니다.
-3. 소유자가 서버에 키를 등록합니다: `ledger-cli host-key-register work-pc "<the three lines>" <fingerprint>`. 그 전에는 이 PC의 모든 서명 대상 호출과 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID`를 반환하며, 평문 작성자를 보내는 옛 버전 훅은 `ATTESTATION_UNSIGNED`를 받습니다.
-4. 관리 콘솔(`/grants`) 또는 `ledger-cli grant`로 `codex:<session_id>`에 프로젝트 권한을 부여합니다. 키는 세션이 아니라 PC의 것입니다. 이 PC의 모든 세션이 그 키로 서명하고, 세션별 키 등록이나 세션별 Bearer 토큰 발급은 필요하지 않으며, 각 세션이 무엇을 할 수 있는지는 `grant`가 정합니다.
+3. 소유자가 서버에 키를 등록합니다: `ledger-server-tool host-key-register work-pc "<the three lines>" <fingerprint>`. 그 전에는 이 PC의 모든 서명 대상 호출과 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID`를 반환하며, 평문 작성자를 보내는 옛 버전 훅은 `ATTESTATION_UNSIGNED`를 받습니다.
+4. 관리 콘솔(`/grants`) 또는 `ledger-server-tool grant`로 `codex:<session_id>`에 프로젝트 권한을 부여합니다. 키는 세션이 아니라 PC의 것입니다. 이 PC의 모든 세션이 그 키로 서명하고, 세션별 키 등록이나 세션별 Bearer 토큰 발급은 필요하지 않으며, 각 세션이 무엇을 할 수 있는지는 `grant`가 정합니다.
 
 ## 상주 프로그램
 

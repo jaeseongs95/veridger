@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.client;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.util.PropertyPlaceholderHelper;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.commandline.HostDefaults;
+import org.veridger.hookclient.CommandRequest;
+
+/** The settings of a call on the client side. */
+@VeridgerKind("UNIT")
+class ClientSettingsTest {
+
+    /** The folder of the secret store that is read on a host with this layout, with the options of a command line. */
+    private static String folder(boolean windowsLayout, Map<String, String> options) {
+        Map<String, Object> values = new HashMap<>(HostDefaults.settingsPlaceholders(windowsLayout));
+        values.put(HostDefaults.INSTANCE, "veridger");
+        values.putAll(options);
+        return new PropertyPlaceholderHelper("${", "}", ":", null, false).replacePlaceholders(
+                CallSettings.SECRETS, name -> values.containsKey(name) ? values.get(name).toString() : null);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7878")
+    @Test
+    @DisplayName("the client side reads the folder mcp of the secret store and nothing else: not the folder of the database password or of the admin web, not the secret directory and no settings file of the installation")
+    void onlyTheFolderOfTheServerToken(@TempDir Path directory) throws IOException {
+        assertThat(folder(false, Map.of())).isEqualTo("/etc/veridger/secrets/mcp");
+        assertThat(folder(true, Map.of())).isEqualTo("C:/ProgramData/veridger/etc/secrets/mcp");
+        assertThat(folder(false, Map.of(HostDefaults.INSTANCE, "acme-test"))).isEqualTo("/etc/acme-test/secrets/mcp");
+        assertThat(folder(true, Map.of("ledger.secrets.home", "D:/given/etc"))).isEqualTo("D:/given/etc/secrets/mcp");
+        assertThat(folder(false, Map.of("ledger.secrets.directory", "/given/secrets", "ledger.secrets.home", "/other")))
+                .isEqualTo("/given/secrets/mcp");
+
+        for (String secret : List.of("common/ledger.jdbc.password", "admin/ledger.admin.token", "mcp/ledger.mcp.token")) {
+            Path file = directory.resolve("secrets").resolve(secret);
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "stored\n");
+        }
+        Files.writeString(directory.resolve("application.yaml"), "ledger.jdbc.url: \"jdbc:none\"\n");
+        ConfigurableEnvironment settings = CallSettings.of(new CommandRequest(List.of("mcp-check"), directory.toString(), "en",
+                Map.of("LEDGER_SECRETS_HOME", directory.toString()), Map.of(), ""));
+        assertThat(settings.getProperty("ledger.mcp.token")).isEqualTo("stored");
+        assertThat(Stream.of("ledger.jdbc.password", "ledger.admin.token", "ledger.jdbc.url")).noneMatch(settings::containsProperty);
+    }
+}

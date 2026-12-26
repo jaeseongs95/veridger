@@ -2,13 +2,16 @@
 
 package org.veridger.mcp.upload;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.LedgerIdConfiguration;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -32,8 +35,8 @@ public class AttachmentUploadTickets {
 
     private final SignedTickets signed;
 
-    public AttachmentUploadTickets(Clock clock, JsonMapper json) {
-        this.signed = new SignedTickets(clock, json);
+    public AttachmentUploadTickets(Clock clock, JsonMapper json, @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
+        this.signed = new SignedTickets(clock, json, random);
     }
 
     /** @param sessionExpiresAt when the staged upload expires if no chunk arrives (the ticket outlives it by the grace) */

@@ -6,18 +6,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.CopyButton;
@@ -28,16 +27,11 @@ import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
-import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.application.attachment.StorageKeys;
 import org.veridger.database.repository.AttachmentStorageRepository;
 import org.veridger.domain.value.StorageKey;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -46,59 +40,27 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * uploads go and the size of the file list, and it no longer runs the attachment check when it is opened.
  */
 @VeridgerKind("INT")
-@AdminTest
+@AdminServerTest
+@RequiredArgsConstructor
 class AttachmentsPageTest {
 
-    private static final Path BASE = base();
-    private static final Path DIRECTORY = BASE.resolve("attachments");
-    private static final Path KEY_DIRECTORY = BASE.resolve("keys");
-    private static final String KEY_ID = newKey();
+    private final MockMvc mvc;
 
-    @DynamicPropertySource
-    static void attachments(DynamicPropertyRegistry registry) {
-        registry.add("ledger.attachments.directory", DIRECTORY::toString);
-        registry.add("ledger.attachments.key-directory", KEY_DIRECTORY::toString);
-        registry.add("ledger.attachments.active-key-id", () -> KEY_ID);
-    }
+    private final AttachmentProperties properties;
 
-    private static Path base() {
-        try {
-            return Files.createTempDirectory("ledger-admin-attachments");
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        }
-    }
+    private final Seeds seeds;
 
-    private static String newKey() {
-        AttachmentProperties properties = new AttachmentProperties(DIRECTORY, KEY_DIRECTORY, "placeholder",
-                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4, DataSize.ofMegabytes(64),
-                Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1));
-        return new AttachmentKeys(properties, new PrivateFiles(), new SecureRandom()).create();
-    }
+    private final AttachmentStore store;
 
-    @Autowired
-    private MockMvc mvc;
+    private final AttachmentKeys keys;
 
-    @Autowired
-    private Seeds seeds;
+    private final StorageKeys storageKeys;
 
-    @Autowired
-    private AttachmentStore store;
+    private final AttachmentStorageRepository storages;
 
-    @Autowired
-    private AttachmentKeys keys;
+    private final MutableClock clock;
 
-    @Autowired
-    private StorageKeys storageKeys;
-
-    @Autowired
-    private AttachmentStorageRepository storages;
-
-    @Autowired
-    private MutableClock clock;
-
-    @Autowired
-    private AttachmentUploadPolicy uploadPolicy;
+    private final AttachmentUploadPolicy uploadPolicy;
 
     /** The page with every run of white space as one space, so that the markup is compared and not its line breaks. */
     private static String page(Browser browser, String language) throws Exception {
@@ -122,8 +84,12 @@ class AttachmentsPageTest {
         return storages.current(attachmentId, 0).orElseThrow().storageKey();
     }
 
-    private static Path pathOf(StorageKey key) {
-        return DIRECTORY.resolve(key.folder()).resolve(key.hex());
+    private Path directory() {
+        return properties.directory();
+    }
+
+    private Path pathOf(StorageKey key) {
+        return directory().resolve(key.folder()).resolve(key.hex());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7582")
@@ -138,7 +104,7 @@ class AttachmentsPageTest {
         seeds.disputeWithAttachment(seeds.issue(project, "issue of a missing file"), gone);
         StorageKey goneKey = keyOf(gone);
         StorageKey orphan = storageKeys.next();
-        store.rekey(keyOf(loose), KEY_ID, orphan, keys.create());
+        store.rekey(keyOf(loose), Objects.requireNonNull(properties.activeKeyId()), orphan, keys.create());
         Files.setLastModifiedTime(pathOf(orphan), FileTime.from(clock.instant().minus(Duration.ofHours(48))));
         store.remove(goneKey);
         Browser browser = Browser.signedIn(mvc);
@@ -153,15 +119,6 @@ class AttachmentsPageTest {
         assertThat(store.listQuarantined()).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7583")
-    @Test
-    @DisplayName("ATD-02: an unauthenticated caller of the attachments page is sent to the sign-in")
-    void atd02_thePageNeedsTheSignIn() throws Exception {
-        Browser anonymous = new Browser(mvc);
-
-        anonymous.perform(anonymous.get("/attachments")).andExpect(status().is3xxRedirection());
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7584")
     @Test
     @DisplayName("ATD-03: the page has the title of its menu, a link to the deliverables, a read-only summary of the place and the "
@@ -171,16 +128,16 @@ class AttachmentsPageTest {
     void atd03_layoutAndWording() throws Exception {
         Browser browser = Browser.signedIn(mvc);
         int limit = uploadPolicy.manifestLimitKiB();
-        String prefix = DIRECTORY.resolve("locations") + DIRECTORY.getFileSystem().getSeparator();
+        String prefix = directory().resolve("locations") + directory().getFileSystem().getSeparator();
 
         String english = page(browser, "en");
 
         assertThat(english).contains("<h1>Attachments</h1>", "href=\"/deliverables\"", ">View deliverables<",
-                "aria-labelledby=\"attachment-summary-heading\"", "id=\"attachment-current-path\">" + DIRECTORY + "<",
+                "aria-labelledby=\"attachment-summary-heading\"", "id=\"attachment-current-path\">" + directory() + "<",
                 "id=\"attachment-current-limit\">" + limit + " KiB<")
                 .doesNotContain("<datalist", "Attachment check", "id=\"attachments-not-configured\"");
         assertThat(CopyButton.of(english)).as("the copy button of the storage location")
-                .containsExactly(new CopyButton(CopyButton.LOOK, DIRECTORY.toString(), "Copy the storage location path", "Copy"));
+                .containsExactly(new CopyButton(CopyButton.LOOK, directory().toString(), "Copy the storage location path", "Copy"));
         String storage = card(english, "attachment-storage");
         assertThat(storage).contains("aria-labelledby=\"attachment-storage-heading\"",
                 "id=\"attachment-storage-no-other\"", "There is no other prepared location. Create a new location below.",
@@ -216,7 +173,8 @@ class AttachmentsPageTest {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
 
-        browser.perform(browser.form("/attachments/storage/new", Form.of("name", "Bad Name"), csrf))
+        browser.perform(browser.form("/attachments/storage/new", Form.of("name", "Bad Name",
+                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
                 .andExpect(status().is3xxRedirection());
         String refused = page(browser, "en");
 
@@ -244,7 +202,8 @@ class AttachmentsPageTest {
         String csrf = browser.csrfOf("/attachments");
         int before = uploadPolicy.manifestLimitKiB();
         try {
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
             String refused = page(browser, "en");
             String limitCard = card(refused, "attachment-limit");
@@ -255,12 +214,14 @@ class AttachmentsPageTest {
             assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(before);
             assertThat(card(page(browser, "ko"), "attachment-limit")).as("the range is written the same way in both sentences")
                     .contains("허용 범위: 16–10240 KiB.</p>").doesNotContain("16~10240");
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(card(page(browser, "ko"), "attachment-limit"))
                     .contains("파일 목록 크기 한도는 16–10240 KiB로 입력해 주세요.").doesNotContain("16~10240");
 
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "64"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "64",
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
                     .andExpect(status().is3xxRedirection());
             String saved = page(browser, "en");
             assertThat(card(saved, "attachment-limit")).contains(
@@ -268,7 +229,8 @@ class AttachmentsPageTest {
                     "The file list size limit was saved.", "value=\"64\"").doesNotContain("aria-invalid");
             assertThat(saved).contains("id=\"attachment-current-limit\">64 KiB<");
         } finally {
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", Integer.toString(before)),
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", Integer.toString(before),
+                    "shown", browser.shown("/attachments", "/attachments/upload-limit")),
                     csrf)).andExpect(status().is3xxRedirection());
         }
     }

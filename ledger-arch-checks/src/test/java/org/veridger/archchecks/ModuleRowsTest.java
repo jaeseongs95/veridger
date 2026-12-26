@@ -2,6 +2,9 @@
 
 package org.veridger.archchecks;
 
+import static com.tngtech.archunit.base.DescribedPredicate.not;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,19 +28,19 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.cli.CliException;
+import org.springframework.context.MessageSource;
+import org.springframework.context.annotation.Bean;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.commandline.CliException;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.Patch;
 import org.veridger.hook.Client;
 import org.veridger.mcp.tool.CommonCode;
 import org.veridger.mcp.tool.ToolAdapter;
-import org.veridger.testing.SourceRules;
-import org.springframework.context.MessageSource;
-import org.springframework.context.annotation.Bean;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
+import org.veridger.testing.SourceRules;
 
 /**
  * Rows of the architecture section that need the classes and the build scripts of every module together: the exceptions (ARC-014,
@@ -227,15 +230,15 @@ class ModuleRowsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6033")
     @Test
-    @DisplayName("ARC-030: only the database module and ledger-cli reference the migrator, the file applier and the grant applier; the two servers hold only the startup guard and apply no DDL")
+    @DisplayName("ARC-030: only the database module and the server commands of ledger-cli reference the migrator, the file applier and the grant applier; the two servers hold only the startup guard and apply no DDL")
     void arc030_onlyTheCliAppliesTheSchema() throws IOException {
         String schema = "org.veridger.database.schema.";
-        noClasses().that().resideOutsideOfPackages("org.veridger.database..", "org.veridger.cli..")
+        noClasses().that().resideOutsideOfPackages("org.veridger.database..", "org.veridger.servertool..")
                 .should().dependOnClassesThat().haveFullyQualifiedName(schema + "SchemaMigrator")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName(schema + "SchemaFileApplier")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName(schema + "GrantApplier").check(ALL_MAIN);
         assertThat(ALL_MAIN.contain(schema + "SchemaMigrator")).as("the rule is not vacuous").isTrue();
-        assertThat(ALL_MAIN.contain("org.veridger.cli.schema.SchemaMigration")).isTrue();
+        assertThat(ALL_MAIN.contain("org.veridger.servertool.schema.SchemaMigration")).isTrue();
 
         Pattern ddl = Pattern.compile("(?i)\\b(create|alter|drop)\\s+(table|index|sequence|schema|view)\\b");
         List<String> statements = new ArrayList<>();
@@ -261,8 +264,17 @@ class ModuleRowsTest {
     void arc034_theHookIsOneModuleForThreeClients() {
         noClasses().that().resideInAPackage("org.veridger.hook..").should().dependOnClassesThat().resideInAnyPackage(
                 "org.veridger.domain..", "org.veridger.application..", "org.veridger.database..", "org.veridger.mcp..",
-                "org.veridger.admin..", "org.veridger.cli..", "org.veridger.seed..",
+                "org.veridger.admin..",
+                "org.veridger.cli..", "org.veridger.servertool..", "org.veridger.seed..",
                 "java.sql..", "javax.sql..").check(ALL_MAIN);
+        // the commands of ledger-cli are in one package of it; the file tools use their transfers, which know no command line
+        noClasses().that().resideInAPackage("org.veridger.hook..").and()
+                .resideOutsideOfPackages("org.veridger.hook.resident.command..", "org.veridger.hook.resident.mcp..")
+                .should().dependOnClassesThat().resideInAnyPackage("org.veridger.client..", "org.veridger.commandline..").check(ALL_MAIN);
+        noClasses().that().resideInAPackage("org.veridger.hook.resident.mcp..").should().dependOnClassesThat(
+                resideInAnyPackage("org.veridger.client..", "org.veridger.commandline..")
+                        .and(not(resideInAPackage("org.veridger.client.attachment"))))
+                .check(ALL_MAIN);
         assertThat(Stream.of(Client.values()).map(Client::argument).toList())
                 .containsExactly("claude", "codex", "antigravity");
         Set<String> clientNames = Set.of("claude", "codex", "antigravity", "gemini");

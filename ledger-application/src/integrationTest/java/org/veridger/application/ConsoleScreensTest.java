@@ -29,6 +29,7 @@ import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
+import org.veridger.application.admin.CommonCodeService.Confirmations;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.FailurePage;
@@ -58,6 +59,7 @@ import org.veridger.application.admin.ProjectScreens;
 import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
+import org.veridger.application.admin.Shown;
 import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.DateRange;
@@ -154,13 +156,13 @@ class ConsoleScreensTest {
 
         assertThat(page.attributes()).containsKeys("codes", "groups", "states", "directions").doesNotContainKey("codeForm");
         assertThat(page.sessions()).isNull();
-        screens.set(new CodeCommand("ISSUE_CATEGORY", "SCREEN_X", "화면", "Screen", null, null, 46, null), false,
+        screens.set(new CodeCommand("ISSUE_CATEGORY", "SCREEN_X", "화면", "Screen", null, null, 46, null), null, new Confirmations(false, false),
                 TestOwners.OWNER, form, saved);
         assertThat(saved.shown()).isEqualTo(1);
         assertThat(saved.read().attributes()).containsEntry("codeForm", form);
         assertThat(codesOf(saved.read())).contains("SCREEN_X");
         assertThatThrownBy(() -> screens.set(new CodeCommand("NOT_A_GROUP", "SCREEN_Y", "화면", "Screen", null, null, 47,
-                null), false, TestOwners.OWNER, form, refused))
+                null), null, new Confirmations(false, false), TestOwners.OWNER, form, refused))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().path()).isEqualTo("group"));
         assertThat(refused.shown()).isEqualTo(1);
@@ -189,8 +191,8 @@ class ConsoleScreensTest {
 
         PageModel page = screens.page();
 
-        assertThat(page.attributes()).containsOnlyKeys("projects", "activeProjectCount", "inactiveProjectCount",
-                "verificationOff", "attributeFields", "attributeHeaders", "projectAttributes", "projectAttrJson",
+        assertThat(page.attributes()).containsOnlyKeys("projects", "defaultShown", "activeProjectCount",
+                "inactiveProjectCount", "verificationOff", "attributeFields", "attributeHeaders", "projectAttributes", "projectAttrJson",
                 "projectUnackedCounts", "minWorkRuleHookVersion");
         // the scenario project does not require verification records; the page names it among those whose rule is off
         assertThat(page.attributes().get("verificationOff")).asInstanceOf(
@@ -300,7 +302,7 @@ class ConsoleScreensTest {
         assertThat(refusedAdd.read().attributes()).containsEntry("addForm", form);
         String renamedId = s.bean(MilestoneService.class).list(s.projectId()).stream()
                 .filter(m -> "2.0.0".equals(m.name())).findFirst().orElseThrow().id();
-        screens.update(s.projectId(), renamedId, "2.0.1", "renamed", form, "ACTIVE", added);
+        screens.update(s.projectId(), s.readMilestone(renamedId), "2.0.1", "renamed", form, "ACTIVE", added);
         assertThat(added.read().attributes()).containsEntry("editForm", form);
         assertThat(Objects.requireNonNull(screens.page(s.projectId()).attributes().get("milestones")).toString())
                 .contains("2.0.1");
@@ -417,7 +419,7 @@ class ConsoleScreensTest {
         SaveResult criterion = s.newCriterion("old1", "OLD", "C-OLD");
         String oldId = milestones.list(s.projectId(), true).stream().filter(m -> "OLD".equals(m.name())).findFirst()
                 .orElseThrow().id();
-        milestones.changeStatus(s.projectId(), oldId, MilestoneStatus.ARCHIVED, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(oldId), MilestoneStatus.ARCHIVED, true, TestOwners.OWNER);
 
         var archived = screens.criteria(new CriterionRequest(s.projectId(), null, "OLD", 50, null, false), NO_DATES);
         var unnamed = screens.criteria(new CriterionRequest(s.projectId(), null, null, 50, null, false), NO_DATES);
@@ -531,7 +533,7 @@ class ConsoleScreensTest {
         Registered<Access> unconfirmed = new Registered<>();
 
         screens.grant(new GrantCommand(author, s.projectId(), List.of("issue_create"), null, "first"), "Console seven",
-                mine, TestOwners.OWNER, granted);
+                Shown.of((Object) null), mine, TestOwners.OWNER, granted);
         Access page = screens.page(mine);
 
         assertThat(granted.shown()).isEqualTo(1);
@@ -565,9 +567,9 @@ class ConsoleScreensTest {
                 .isEqualTo(1);
         assertThat(screens.page(new Narrowing(null, host, null, null, org.veridger.application.admin.SessionListStatus.NONE, null, 10, null, null))
                 .matchingCount()).isZero();
-        screens.rename(author, "Console seven again", mine, TestOwners.OWNER, renamed);
+        screens.rename(author, "Console seven again", Shown.of("Console seven"), mine, TestOwners.OWNER, renamed);
         assertThat(renamed.read().sessions()).extracting(LedgerSession::alias).contains("Console seven again");
-        Expect.refused(() -> screens.rename(author, "  ", mine, TestOwners.OWNER, refused), "session_alias",
+        Expect.refused(() -> screens.rename(author, "  ", Shown.of("Console seven again"), mine, TestOwners.OWNER, refused), "session_alias",
                 ValidationReason.REQUIRED);
         assertThat(refused.read().sessions()).extracting(LedgerSession::author).contains(author);
         SyncResult result = screens.sync(new SyncCommand(author, s.projectId(), List.of("issue_create", "task_create"), null, null,

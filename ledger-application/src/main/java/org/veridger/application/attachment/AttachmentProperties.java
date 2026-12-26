@@ -12,6 +12,7 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
+import org.veridger.domain.rule.TransferLimits;
 
 /**
  * Settings of the attachments ({@code ledger.attachments.*}, the keys of the common design, section 3.1). A value that does
@@ -46,7 +47,7 @@ public record AttachmentProperties(Path directory, Path keyDirectory,
         List<Path> allowedDirectories) {
 
     /** The largest chunk of {@code artifact-chunk} and the largest page of {@code artifact-read}: 256 KiB, a contract constant. */
-    public static final int CHUNK_BYTES = 262_144;
+    public static final int CHUNK_BYTES = TransferLimits.CHUNK_BYTES;
 
     /**
      * The folder of the attachment directory below which the owner's screen makes the places of new uploads

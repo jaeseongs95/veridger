@@ -160,8 +160,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <p th:if="${consentPreset != null and formErrorDetail != null}" class="alert alert-danger" role="alert"
-         th:text="${formErrorDetail}">Validation failed.</p>
+      <th:block th:if="${consentPreset != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(null)}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <form id="consent-preset-form" method="post" th:action="@{/oauth/authorize/consent}" class="form-wide">
         <input type="hidden" name="decision" value="preset">
