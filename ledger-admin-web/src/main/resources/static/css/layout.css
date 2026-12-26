@@ -48,6 +48,7 @@
 
   /* Sidebar: off-canvas drawer below 75rem (1200px), fixed rail at >= 75rem */
   .sidebar {
+    --focus-ring: var(--sidebar-focus-ring);
     position: fixed;
     inset: 0 auto 0 0;
     width: min(320px, 85%);
@@ -184,6 +185,11 @@
     font-size: var(--text-body-sm);
     text-decoration: none;
     transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+  }
+
+  /* inside the link: the links are too close to each other for a ring around one */
+  .nav-list a:focus-visible {
+    outline-offset: -3px;
   }
 
   .nav-list a[aria-current="page"] {
@@ -705,8 +711,8 @@
     }
 
     :root:not([data-view-mode="mobile"]) .sidebar-brand {
-      min-height: 56px;
-      padding: 10px var(--space-4);
+      min-height: 0;
+      padding: 4px var(--space-4);
     }
 
     :root:not([data-view-mode="mobile"]) .sidebar-backdrop {
@@ -763,22 +769,22 @@
     /* every link fits a window of 930px, the height a maximized browser leaves on a screen of 1080px, and stays on one line
        with the wide default font of a Linux desktop */
     .sidebar-nav {
-      padding: 3px var(--space-2);
+      padding: 3px var(--space-2) 1px;
       gap: 14px;
     }
 
     .nav-group-label {
-      margin-bottom: 4px;
-      line-height: 1.25;
+      margin-bottom: 2px;
+      line-height: 1;
     }
 
     .nav-list {
-      gap: 1px;
+      gap: 2px;
     }
 
     .nav-list a {
-      min-height: 34px;
-      padding: 5px var(--space-3);
+      min-height: 36px;
+      padding: 6px var(--space-3);
       font-size: var(--text-body-sm);
       line-height: 1.3;
       gap: 10px;

@@ -1577,7 +1577,8 @@ class AdminPageScriptsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1568")
     @Test
-    @DisplayName("the navigation of the pages fits a window of 930px without a scroll bar, with its groups 12px apart")
+    @DisplayName("the navigation of the pages fits a window of 930px without a scroll bar, with links of 36px that are 2px apart "
+            + "and groups that are 14px apart, and draws the focus of a link inside it, in the color made for the dark menu")
     void theNavigationFitsAWindowOf930Pixels() throws Exception {
         // the attributes of the template for the server mean nothing to a browser
         String fragments = new ClassPathResource("templates/fragments.html").getContentAsString(StandardCharsets.UTF_8);
@@ -1586,14 +1587,29 @@ class AdminPageScriptsTest {
         String scenario = """
                 const sidebar = document.getElementById("sidebar");
                 sidebar.style.height = "930px";
-                window.t.done({ links: sidebar.querySelectorAll(".nav-list a").length,
+                const links = [...sidebar.querySelectorAll(".nav-list a")];
+                const boxes = links.map((link) => link.getBoundingClientRect());
+                links[1].href = "#";
+                links[1].focus();
+                const ring = getComputedStyle(links[1]);
+                const token = document.createElement("span");
+                token.style.color = "var(--sidebar-focus-ring)";
+                sidebar.append(token);
+                window.t.done({ links: links.length,
+                  lowest: Math.min(...boxes.map((box) => box.height)), linkGap: boxes[1].top - boxes[0].bottom,
+                  ringColor: ring.outlineColor, ringToken: getComputedStyle(token).color,
+                  ringOutside: parseFloat(ring.outlineOffset) + parseFloat(ring.outlineWidth),
                   groupGap: parseFloat(getComputedStyle(sidebar.querySelector(".sidebar-nav")).rowGap),
                   shown: sidebar.clientHeight, needed: sidebar.scrollHeight });
                 """;
         JsonNode result = run(page(sidebar + "<main id=\"main\"></main>", false), scenario, "1920,1100");
 
         assertThat(result.get("links").asInt()).as("links of the navigation").isGreaterThan(15);
-        assertThat(result.get("groupGap").asDouble()).as("the room between two groups").isGreaterThanOrEqualTo(12.0);
+        assertThat(result.get("lowest").asDouble()).as("the height of the lowest link").isGreaterThanOrEqualTo(36.0);
+        assertThat(result.get("linkGap").asDouble()).as("the room between two links").isGreaterThanOrEqualTo(2.0);
+        assertThat(result.get("groupGap").asDouble()).as("the room between two groups").isGreaterThanOrEqualTo(14.0);
+        assertThat(result.get("ringColor").asString()).as("the color of the focus").isEqualTo(result.get("ringToken").asString());
+        assertThat(result.get("ringOutside").asDouble()).as("the focus that lies outside its link").isLessThanOrEqualTo(0.0);
         assertThat(result.get("shown").asInt()).as("the height of the navigation").isBetween(900, 930);
         assertThat(result.get("needed").asInt()).as("the height the links need").isLessThanOrEqualTo(result.get("shown").asInt());
     }

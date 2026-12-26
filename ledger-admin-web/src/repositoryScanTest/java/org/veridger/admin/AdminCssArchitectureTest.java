@@ -714,6 +714,9 @@ class AdminCssArchitectureTest {
         checkContrast(theme, "text", 4.5, textPairs, tokens, failures);
 
         List<String[]> uiPairs = List.of(
+                new String[]{"--sidebar-focus-ring", "--bg-sidebar"},
+                new String[]{"--sidebar-focus-ring", "--sidebar-hover"},
+                new String[]{"--sidebar-focus-ring", "--sidebar-active"},
                 new String[]{"--border-control", "--bg-surface"},
                 new String[]{"--border-control", "--bg-canvas"},
                 new String[]{"--focus-ring", "--bg-surface"},

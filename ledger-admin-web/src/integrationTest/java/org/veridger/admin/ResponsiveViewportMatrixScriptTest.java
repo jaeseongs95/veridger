@@ -343,7 +343,7 @@ class ResponsiveViewportMatrixScriptTest {
                     if (navFs < 14.9) {
                       problems.push("sidebar-font-small: fontSize=" + navFs);
                     }
-                    if (navH < 33.5) {
+                    if (navH < 35.5) {
                       problems.push("sidebar-item-short: height=" + Math.round(navH));
                     }
                   }
@@ -1610,7 +1610,7 @@ class ResponsiveViewportMatrixScriptTest {
     }
 
     private void verifyDesktop720pAndGrantPresets(DevToolsBrowser browser, String base, SeededData data) {
-        // 11a. Sidebar uses 15px/34px scrollable nav at 1280x720 and excludes /codes
+        // 11a. Sidebar uses 15px/36px scrollable nav at 1280x720 and excludes /codes
         browser.setViewport(1280, 720, false);
         browser.open(base + "/projects");
         JsonNode projectsCheck = browser.evaluate("""
@@ -1637,7 +1637,7 @@ class ResponsiveViewportMatrixScriptTest {
                 """);
         assertThat(projectsCheck.get("hasCodes").asBoolean()).as("sidebar excludes /codes").isFalse();
         assertThat(projectsCheck.get("navFontSize").asDouble()).as("sidebar font >= 15px").isGreaterThanOrEqualTo(14.9);
-        assertThat(projectsCheck.get("navHeight").asDouble()).as("sidebar item >= 34px").isGreaterThanOrEqualTo(33.5);
+        assertThat(projectsCheck.get("navHeight").asDouble()).as("sidebar item >= 36px").isGreaterThanOrEqualTo(35.5);
         assertThat(projectsCheck.get("sidebarOverflowY").asString()).as("sidebar scrollable").isEqualTo("auto");
         assertThat(projectsCheck.get("hasRulesBtn").asBoolean()).as("promoted Work rules button").isTrue();
         assertThat(projectsCheck.get("allSameRow").asBoolean()).as("project actions stay on one row").isTrue();
@@ -1881,8 +1881,8 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(at1200.path("sidebarVisible").asBoolean()).as("1200px fixed sidebar visible").isTrue();
         assertThat(at1200.path("sidebarWidth").asInt()).as("1200px fixed sidebar width").isEqualTo(248);
         assertThat(at1200.path("navGroupGap").asDouble()).as("sidebar nav group spacing").isGreaterThanOrEqualTo(14.0);
-        assertThat(at1200.path("groupLabelGap").asDouble()).as("sidebar group label bottom spacing").isGreaterThanOrEqualTo(4.0);
-        assertThat(at1200.path("navItemGap").asDouble()).as("sidebar sibling item spacing").isGreaterThanOrEqualTo(1.0);
+        assertThat(at1200.path("groupLabelGap").asDouble()).as("sidebar group label bottom spacing").isGreaterThanOrEqualTo(2.0);
+        assertThat(at1200.path("navItemGap").asDouble()).as("sidebar sibling item spacing").isGreaterThanOrEqualTo(2.0);
     }
 
     private void verifyRenderedContrastLightAndDark(DevToolsBrowser browser, String base, SeededData data) {
