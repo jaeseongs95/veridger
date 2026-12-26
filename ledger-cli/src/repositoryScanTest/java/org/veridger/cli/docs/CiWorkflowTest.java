@@ -363,6 +363,53 @@ class CiWorkflowTest {
                         """);
     }
 
+    private static final Pattern PIP = Pattern.compile("(?m)(?:^|[\\s\"&|;(])pip3?(?:\\.exe)?\\s+\\S");
+    private static final String PIP_MIRROR = "bash .github/scripts/configure-nexus-pip-mirror.sh";
+
+    @Test
+    @DisplayName("every job that sets up Python or calls pip has pip take its packages from the mirror first, under no other condition and with the three secrets, and no file of requirements goes around the index")
+    void everyJobWithPipTakesThePackagesFromTheMirror() {
+        List<String> withPip = new ArrayList<>();
+        for (String name : workflowNames()) {
+            String path = ".github/workflows/" + name;
+            stepsOfEveryJob(path).forEach((job, steps) -> {
+                String place = name + ":" + job;
+                // the action that sets up Python updates pip by itself when it installs a version
+                List<Integer> users = IntStream.range(0, steps.size()).filter(i -> PIP.matcher(text(steps.get(i), "run")).find()
+                        || text(steps.get(i), "uses").startsWith("actions/setup-python@")).boxed().toList();
+                if (users.isEmpty()) {
+                    return;
+                }
+                withPip.add(place);
+                int mirror = only(steps, "run", PIP_MIRROR);
+                assertThat(mirror).as("the mirror comes first in %s", place).isLessThan(users.getFirst());
+                Object condition = steps.get(mirror).get("if");
+                assertThat(users).as(place).allSatisfy(user -> assertThat(condition).isIn(null, steps.get(user).get("if")));
+                Map<String, Object> env = new TreeMap<>();
+                for (Map<?, ?> holder : List.of(job(path, job), steps.get(mirror))) {
+                    if (holder.get("env") instanceof Map<?, ?> values) {
+                        values.forEach((key, value) -> env.put(String.valueOf(key), value));
+                    }
+                }
+                assertThat(env).as(place).contains(Map.entry("NEXUS_MIRROR_URL", "${{ secrets.NEXUS_MIRROR_URL }}"),
+                        Map.entry("NEXUS_MIRROR_USER", "${{ secrets.NEXUS_MIRROR_USER }}"),
+                        Map.entry("NEXUS_MIRROR_PASSWORD", "${{ secrets.NEXUS_MIRROR_PASSWORD }}"));
+            });
+        }
+        assertThat(withPip).containsExactlyInAnyOrder("main-checks.yml:badges", "release-candidate-verification.yml:sonar",
+                "repository-checks.yml:sonar", "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
+        assertThat(Repository.files(".github/scripts", "-requirements.txt")).hasSize(2).allSatisfy(file -> assertThat(
+                Repository.read(".github/scripts/" + file.getFileName())).contains("--hash=sha256:").doesNotContain("://", "index-url"));
+    }
+
+    @Test
+    @DisplayName("a call of pip is found as a module, as a program and in a virtual environment, and the word in another name is none")
+    void theCallsOfPipAreFound() {
+        assertThat(List.of("python -m pip install x", "\"$python\" -m pip --version", "a && pip3 install x", "pip.exe download x"))
+                .allMatch(run -> PIP.matcher(run).find());
+        assertThat(List.of(PIP_MIRROR, "pipx-like run", "echo recipe", "./gradlew pipeline x")).noneMatch(run -> PIP.matcher(run).find());
+    }
+
     /** Whether a run saves the Gradle dependency cache: read-only except on main. */
     static final String CACHE_READ_ONLY = "${{ github.ref != 'refs/heads/main' }}";
 

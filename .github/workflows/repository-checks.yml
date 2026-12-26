@@ -165,6 +165,11 @@ jobs:
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
+      - name: Configure pip Nexus mirror
+        if: matrix.group == 'core'
+        shell: bash
+        run: bash .github/scripts/configure-nexus-pip-mirror.sh
+
       - name: Set up Python
         if: matrix.group == 'core'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -350,6 +355,11 @@ jobs:
 
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Configure pip Nexus mirror
+        if: matrix.group == 'core'
+        shell: bash
+        run: bash .github/scripts/configure-nexus-pip-mirror.sh
 
       - name: Set up Python
         if: matrix.group == 'core'
@@ -701,6 +711,10 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Configure pip Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-pip-mirror.sh
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
