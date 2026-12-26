@@ -2,6 +2,7 @@
 
 package org.veridger.testformat;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,7 +22,6 @@ import java.util.function.Consumer;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.testformat.TestRecord.Header;
 import org.veridger.testformat.TestRecord.ResultLine;
@@ -464,8 +464,10 @@ public final class TestNdjsonReader {
         throw new IngestFormatException(IngestProblem.BAD_JSON, line);
     }
 
-    /** Reads UTF-8 lines bounded to {@link IngestLimits#MAX_LINE_BYTES} bytes, refusing malformed UTF-8. */
-    @RequiredArgsConstructor
+    /**
+     * Reads UTF-8 lines bounded to {@link IngestLimits#MAX_LINE_BYTES} bytes, refusing malformed UTF-8. It looks at each byte, so
+     * it takes them from a buffer: the stream of a file would ask the system for each of them.
+     */
     private static final class Lines {
 
         private final InputStream in;
@@ -475,6 +477,10 @@ public final class TestNdjsonReader {
         @Getter(AccessLevel.PACKAGE)
         private long number;
         private boolean eof;
+
+        Lines(InputStream content) {
+            this.in = new BufferedInputStream(content);
+        }
 
         @Nullable String next() throws IOException {
             if (eof) {
