@@ -457,7 +457,7 @@ test('a problem that stops the results as well is never turned into one of the k
 test('the runs of one test become one result as the contract vectors say, and a row that passes hides no failure', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6817', () => {
   const runOf = ({ part, attempts }) => {
     const fold = manifest.createFold();
-    attempts.forEach(({ outcome, message, duration_ms: durationMs }) => manifest.addAttemptToFold(fold, { outcome, message, durationMs }));
+    attempts.forEach(({ duration_ms: durationMs, ...attempt }) => manifest.addAttemptToFold(fold, { ...attempt, durationMs }));
     return { part, ...manifest.finalizeFold(fold) };
   };
   const lineOf = (runs) => JSON.parse(manifest.formatResultLine(caseNo(1), manifest.resultOfRuns(runs.map(runOf))));
@@ -471,8 +471,20 @@ test('the runs of one test become one result as the contract vectors say, and a 
       assert.strictEqual(line.part_count, order.length > 1 ? order.length : undefined);
     }
   }
+  // a runner that folds the failure before a pass into it says the same as one that gives both
+  const folded = (attempts) => attempts.flatMap((attempt, index) => {
+    const before = attempts[index - 1];
+    const isFolded = (one, next) => one !== undefined && next !== undefined && one.outcome === 'FAIL' && next.outcome === 'PASS';
+    if (isFolded(attempt, attempts[index + 1])) {
+      return [];
+    }
+    return isFolded(before, attempt) ? [{ ...attempt, flaky: true, attempts: 2, message: before.message,
+      duration_ms: before.duration_ms === undefined ? attempt.duration_ms : before.duration_ms + attempt.duration_ms }] : [attempt];
+  });
   for (const { name, runs, expect } of tests) {
-    assert.deepStrictEqual(lineOf(runs), { format_version: 3, kind: 'result', case_id: caseNo(1), ...expect }, name);
+    const line = { format_version: 3, kind: 'result', case_id: caseNo(1), ...expect };
+    assert.deepStrictEqual(lineOf(runs), line, name);
+    assert.deepStrictEqual(lineOf(runs.map((run) => ({ ...run, attempts: folded(run.attempts) }))), line, `${name}, folded`);
   }
 
   // more parts than a line holds: the failed ones are all there, and the count tells that others are left out

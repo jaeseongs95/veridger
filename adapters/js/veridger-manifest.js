@@ -288,37 +288,22 @@ function createFold() {
   };
 }
 
+/**
+ * Adds a try of the run. `flaky`: the runner folded the failures before a pass into it, so it counts as such a failure and then
+ * the pass; `attempts` is the number of all of them.
+ */
 function addAttemptToFold(fold, attempt) {
-  const outcome = attempt.outcome;
+  const { outcome, flaky } = attempt;
   if (!(outcome in OUTCOME_RANK)) {
     throw new Error(`invalid outcome: ${outcome}`);
   }
   const count = Math.max(1, Math.min(Number.isInteger(attempt.attempts) ? attempt.attempts : 1, MAX_ATTEMPTS));
   fold.attempts = Math.min(MAX_ATTEMPTS, fold.attempts + count);
   const msg = sanitizeMessage(attempt.message);
-  if (attempt.flaky) {
-    fold.failed = true;
-    if (fold.failMessage === null && msg !== null) {
-      fold.failMessage = msg;
-    }
+  if (flaky) {
+    addOutcomeToFold(fold, 'FAIL', msg);
   }
-  fold.lastPassed = outcome === 'PASS';
-  if (fold.lastPassed) {
-    fold.passed = true;
-  } else {
-    if (outcome !== 'SKIP') {
-      fold.failed = true;
-      if (fold.failMessage === null && msg !== null) {
-        fold.failMessage = msg;
-      }
-    }
-    if (fold.worst === null || OUTCOME_RANK[outcome] > OUTCOME_RANK[fold.worst]) {
-      fold.worst = outcome;
-      fold.worstMessage = msg;
-    } else if (fold.worstMessage === null && msg !== null) {
-      fold.worstMessage = msg;
-    }
-  }
+  addOutcomeToFold(fold, outcome, msg);
   if (typeof attempt.durationMs === 'number' && Number.isFinite(attempt.durationMs) && attempt.durationMs >= 0) {
     const rounded = Math.round(attempt.durationMs);
     if (fold.durationMs === null) {
@@ -327,6 +312,25 @@ function addAttemptToFold(fold, attempt) {
       const sum = fold.durationMs + rounded;
       fold.durationMs = sum > Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : sum;
     }
+  }
+}
+
+/** The message of the worst outcome is the first one that a try with this outcome has, never the one of a lesser outcome. */
+function addOutcomeToFold(fold, outcome, msg) {
+  fold.lastPassed = outcome === 'PASS';
+  if (fold.lastPassed) {
+    fold.passed = true;
+    return;
+  }
+  if (outcome !== 'SKIP') {
+    fold.failed = true;
+    fold.failMessage = fold.failMessage === null ? msg : fold.failMessage;
+  }
+  if (fold.worst === null || OUTCOME_RANK[outcome] > OUTCOME_RANK[fold.worst]) {
+    fold.worst = outcome;
+    fold.worstMessage = msg;
+  } else if (outcome === fold.worst && fold.worstMessage === null) {
+    fold.worstMessage = msg;
   }
 }
 
