@@ -114,9 +114,12 @@ public class CriterionQueryRepository {
 
     public long count(ProjectId project, Filter filter, DateQuery dates) {
         boolean joinDates = dates.from() != null || dates.until() != null;
-        String sql = "SELECT COUNT(*) " + matching(filter, dates, joinDates);
-        return bindMatching(jdbc.sql(sql), project, filter, dates, joinDates)
+        return bindMatching(jdbc.sql(countSql(filter, dates, joinDates)), project, filter, dates, joinDates)
                 .query(Long.class).single();
+    }
+
+    private static String countSql(Filter filter, DateQuery dates, boolean dated) {
+        return "SELECT COUNT(*) " + matching(filter, dates, dated);
     }
 
     private static boolean isDated(DateQuery dates) {

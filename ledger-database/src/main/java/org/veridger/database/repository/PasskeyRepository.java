@@ -74,9 +74,9 @@ public class PasskeyRepository {
         if (signatureCount < 0L) {
             return false;
         }
-        String follows = signatureCount == 0L ? "signature_count = 0" : "signature_count < :count";
         return jdbc.sql("UPDATE owner_passkey_counter SET signature_count = :count, updated_at = :at "
-                + "WHERE credential_id = :id AND " + follows + " AND NOT EXISTS (SELECT 1 FROM owner_passkey_revocation r "
+                + "WHERE credential_id = :id AND (signature_count < :count OR (signature_count = 0 AND :count = 0)) "
+                + "AND NOT EXISTS (SELECT 1 FROM owner_passkey_revocation r "
                 + "WHERE r.credential_id = owner_passkey_counter.credential_id)")
                 .param("count", signatureCount)
                 .param("at", UtcTime.toDb(now))
