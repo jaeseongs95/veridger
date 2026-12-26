@@ -50,7 +50,7 @@ import tools.jackson.databind.json.JsonMapper;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AdminPageScriptsTest {
 
-    private static final Pattern RESULTS = Pattern.compile("<pre id=\"results\">(.*?)</pre>", Pattern.DOTALL);
+    private static final Pattern RESULTS = Pattern.compile("<pre id=\"results\"[^>]*>(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** The one sentence of the page for stored values that cannot be read, which every dialog shows. */
     private static final String UNREADABLE = "The stored values cannot be read.";
@@ -1624,7 +1624,7 @@ class AdminPageScriptsTest {
                   <a class="button secondary" id="kind-marked" aria-current="page" href="#">Kind</a></nav>
                 <nav class="tab-row"><a id="milestone-tab" href="#">Tasks</a>
                   <a id="milestone-tab-marked" aria-current="page" href="#">Tasks</a></nav>
-                <aside class="sidebar"><ul class="nav-list"><li><a id="menu" href="#">Issues</a></li>
+                <aside class="sidebar" data-open="true"><ul class="nav-list"><li><a id="menu" href="#">Issues</a></li>
                   <li><a id="menu-marked" aria-current="page" href="#">Issues</a></li></ul></aside>
                 <nav class="bottom-nav"><a class="bottom-nav-item" id="bottom" href="#">Issues</a>
                   <a class="bottom-nav-item" id="bottom-marked" aria-current="page" href="#">Issues</a>

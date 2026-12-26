@@ -135,8 +135,8 @@ public final class SessionAccessView {
             return projects.size();
         }
 
-        /** What the session holds on {@code project}, or null when it holds nothing there. */
-        public @Nullable ProjectGrantRow on(String project) {
+        /** What the session holds on {@code project}, or null when it holds nothing there or no project is named. */
+        public @Nullable ProjectGrantRow on(@Nullable String project) {
             for (ProjectGrantRow row : projects) {
                 if (Objects.equals(row.project(), project)) {
                     return row;

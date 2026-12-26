@@ -293,7 +293,9 @@ class ControlTextTest {
                 continue;
             }
             String named = plain(sentences(name.group(1), messages));
-            String shown = HIDDEN_TEXT.matcher(control.group(2) + control.group(3)).replaceAll("");
+            // a sign that is hidden from a screen reader (the arrow of a sort) is no text of the name; a hidden sentence is reported above
+            String shown = TAG.matcher(HIDDEN_TEXT.matcher(control.group(2) + control.group(3)).replaceAll(""))
+                    .replaceAll(tag -> tag.group(1).contains("aria-hidden=\"true\"") ? "" : Matcher.quoteReplacement(tag.group()));
             for (String text : TEXT.matcher(shown).results().map(found -> found.group(1)).toList()) {
                 String visible = plain(sentences(text, messages));
                 if (visible.isEmpty()) {

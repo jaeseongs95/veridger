@@ -1193,6 +1193,8 @@
   .date-sort {
     display: inline-flex;
     align-items: center;
+    min-width: 24px;
+    min-height: 24px;
     gap: 4px;
     color: inherit;
   }
@@ -2335,6 +2337,7 @@
     button,
     a.button,
     a.code,
+    .date-sort,
     .link-target,
     :where(td, dd, main li, .alert, .breadcrumb, [data-vg-cell]) > a,
     .check-target,

@@ -374,8 +374,7 @@
         </dl>
       </div>
 
-      <!--/*@thymesVar id="stored" type="org.veridger.admin.console.SessionAccessView.ProjectGrantRow"*/-->
-      <th:block th:with="stored=${syncForm != null and sessionDetail != null ? sessionDetail.card().on(syncForm.project()) : null}">
+      <th:block th:with="stored=${sessionDetail?.card()?.on(syncForm?.project())}">
       <form id="edit-scopes-form" method="post" th:action="@{/grants/sync}" class="form-wide scope-matrix-form"
             data-scope-matrix
             th:attr="data-initial-scopes=${stored != null ? stored.initialScopesCsv() : ''},data-initial-expires=${stored != null ? stored.expiresAtIso() : ''},data-initial-note=${stored != null ? stored.note() : ''},data-msg-unchanged=#{grants.matrix.unchanged},data-msg-changed=#{grants.matrix.changed},data-msg-added=#{grants.matrix.added},data-msg-removed=#{grants.matrix.removed},data-msg-terms=#{grants.matrix.terms}">

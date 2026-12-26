@@ -19,6 +19,11 @@ export function isDesktopLayout() {
   return !isMobileShell() && desktopSidebar.matches;
 }
 
+/** Calls {@code run} when the page changes between the layout of a desktop and the one of a narrow window, until {@code signal} ends it. */
+export function whenLayoutChanges(run, signal) {
+  desktopSidebar.addEventListener("change", run, { signal });
+}
+
 function storageRefused(err) {
   return err instanceof DOMException && (err.name === "SecurityError" || err.name === "QuotaExceededError");
 }

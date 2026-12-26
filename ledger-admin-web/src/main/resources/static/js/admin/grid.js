@@ -8,14 +8,14 @@
 // must not be cut, a badge or a button kept whole, an id kept on one line, the buttons of an action column side by side, and
 // the space Tabulator puts around a header title and a cell. The grid sets the widths of its columns itself, so that they
 // fill it: the room left over is shared out, and a crowded grid on a desktop shrinks its columns in steps (an id may wrap,
-// then a row of buttons, and a word is cut only when nothing else is left). The columns that still do not fit are collapsed:
-// their content moves, with its title, into a list under the cells of its row. A column the owner widens takes the room of
+// then a row of buttons, and at last a word is broken onto two lines; a title, a badge and a button stay whole). The columns
+// that still do not fit are collapsed: their content moves, with its title, into a list under the cells of its row. A column the owner widens takes the room of
 // the others. The widths follow the grid's own size (ResizeObserver): a sidebar, a zoom level or a window size that changes
 // the width of the grid lays the columns out again. The rows and the headers stay the same elements then, so a focused
 // button keeps its focus.
 
 import { isSafeInternalHref, message } from "./dom.js";
-import { isDesktopLayout, isMobileShell } from "./shell.js";
+import { isDesktopLayout, isMobileShell, whenLayoutChanges } from "./shell.js";
 import { formatLocalTimes } from "./local-time.js";
 
 // What the grids use of Tabulator (vendor/tabulator.min.js), which has no types of its own: its documented calls only.
@@ -67,6 +67,7 @@ import { formatLocalTimes } from "./local-time.js";
  * @property {function(function(Object): boolean): void} setFilter
  * @property {function(string): number} getDataCount
  * @property {function(Object[]): Promise<void>} replaceData
+ * @property {function(boolean): void} redraw
  * @property {function(string, function(...*): void): void} on
  * @property {function(): void} destroy
  */
@@ -334,16 +335,17 @@ function rowOf(el, styles) {
 
 /**
  * What the content of one column needs, from the holders of its nodes in the grid: the widest piece that must stay whole (a
- * word, a badge, a button; {@code whole}), the widest row of buttons that a flex row keeps on one line, which no step may
- * cut ({@code fixed}), an id on one line ({@code token}), the buttons of a row side by side ({@code row}) and the widest
+ * word, a badge, a button; {@code whole}), the widest badge or button alone ({@code piece}), the widest row of buttons that a
+ * flex row keeps on one line, which no step may cut ({@code fixed}), an id on one line ({@code token}), the buttons of a row side by side ({@code row}) and the widest
  * single button ({@code button}); and a width of "0" in the font of the cells.
  */
 function measureContent(cells, { isAction, isToken }, styles) {
-  const content = { whole: 0, fixed: 0, token: 0, row: 0, button: 0, zero: 0 };
+  const content = { whole: 0, piece: 0, fixed: 0, token: 0, row: 0, button: 0, zero: 0 };
   for (const cell of cells) {
     if (content.zero === 0) { content.zero = textWidth("0", styles.of(cell)); }
     const buttons = atomicElements(cell).map((el) => ({ el, width: oneLineWidth(el, styles) })).filter((b) => b.width > 0);
-    buttons.forEach(({ width }) => { content.whole = Math.max(content.whole, width); });
+    buttons.forEach(({ width }) => { content.piece = Math.max(content.piece, width); });
+    content.whole = Math.max(content.whole, content.piece);
     // buttons in a flex row that does not wrap (the attachment actions) never part: the row is one piece no width cuts
     new Set(buttons.map(({ el }) => rowOf(el, styles)).filter((p) => p !== cell && isUnbreakableRow(p, styles)))
       .forEach((row) => { content.fixed = Math.max(content.fixed, oneLineWidth(row, styles)); });
@@ -446,9 +448,9 @@ function limitsOf(wrap) {
 
 /**
  * The widths of one column on a desktop, from the widest to the narrowest step: {@code base} (an id on one line, the buttons
- * side by side), {@code wordSafe} (no word, badge or switch is cut), {@code buttonsWrap} (the buttons of a row may wrap),
- * {@code headerSafe} (a word of a cell may be broken onto two lines, one of the header, which would be cut off, not) and
- * {@code last} (the header may be cut too; a switch and a row of buttons that does not wrap never are).
+ * side by side), {@code wordSafe} (no word, badge or switch is cut), {@code buttonsWrap} (the buttons of a row may wrap) and
+ * {@code last} (a word of a cell may be broken onto two lines; what would be cut off instead, a word of the header, a badge, a
+ * button, a switch and a row of buttons that does not wrap, never is).
  */
 function columnWidths(spec, limits) {
   const { content, headerWord, chrome } = spec.measure;
@@ -456,7 +458,8 @@ function columnWidths(spec, limits) {
   const header = Math.ceil(headerWord + chrome.header);
   const cell = (value) => Math.max(NARROWEST, Math.ceil(value + chrome.cell));
   const fixed = content.fixed > 0 ? cell(content.fixed) : 0;
-  const wordSafe = Math.max(header, fixed, cell(cap(content.whole, limits.word)));
+  const uncut = Math.max(header, fixed, cell(content.piece));
+  const wordSafe = Math.max(uncut, cell(cap(content.whole, limits.word)));
   let base = wordSafe;
   let buttonsWrap = wordSafe;
   if (spec.isAction) {
@@ -466,13 +469,13 @@ function columnWidths(spec, limits) {
     base = Math.max(wordSafe, cell(cap(content.token, limits.token)));
   }
   if (spec.hasToggle) { return unshrinking(base); }
-  const last = Math.max(fixed, limits.column > 0 ? Math.min(buttonsWrap, cell(limits.column * content.zero)) : buttonsWrap);
-  return { base, wordSafe, buttonsWrap, headerSafe: Math.max(header, last), last };
+  const last = Math.max(uncut, limits.column > 0 ? Math.min(buttonsWrap, cell(limits.column * content.zero)) : buttonsWrap);
+  return { base, wordSafe, buttonsWrap, last };
 }
 
 /** The steps of a column that keeps {@code width}, down to {@code last} once the other columns have no more to give. */
 function unshrinking(width, last = width) {
-  return { base: width, wordSafe: width, buttonsWrap: width, headerSafe: width, last };
+  return { base: width, wordSafe: width, buttonsWrap: width, last };
 }
 
 function classify(th, sampleCells) {
@@ -641,7 +644,7 @@ function columnLayout(record, containerWidth) {
     add(wholeShares(readable, first));
     add(wholeShares(weights, -excess - first));
   } else {
-    for (const step of ["wordSafe", "buttonsWrap", "headerSafe", "last"]) {
+    for (const step of ["wordSafe", "buttonsWrap", "last"]) {
       excess = shrink(widths, columns.map(({ steps }) => steps[step]), excess);
     }
     // the first column alone in a grid that is narrower than it: it has the width of the grid
@@ -815,6 +818,18 @@ function layOutAnew(record) {
   });
 }
 
+/**
+ * Draws the rows of a grid that is shown again, and lays its columns out: Tabulator draws no row while the grid is hidden, so the
+ * rows that a filter or an answer has changed since then are not there yet.
+ * @param {GridRecord|undefined} record
+ */
+function drawAnew(record) {
+  if (record?.built && !record.destroyed && record.host.offsetWidth > 0) {
+    keepFocus(record, () => record.tabulator.redraw(true));
+  }
+  layOutAnew(record);
+}
+
 // The grid's own width changed (the window, the sidebar, the zoom level, a hidden list shown): lay the columns out again. The first
 // call tells the width at the first frame, which may already differ from the width that the grid was built for. The columns are laid
 // out in the next frame: that changes the height of the grid, which the browser reports as an error when an observer does it.
@@ -827,7 +842,9 @@ function onGridResize(entries) {
     const measured = !record.needsLayout && getComputedStyle(record.host).fontSize === record.fontSize;
     if (width === record.observedWidth && measured) { return; }
     record.observedWidth = width;
-    if (!measured) {
+    if (record.needsLayout) {
+      drawAnew(record);
+    } else if (!measured) {
       layOutAnew(record);
     } else {
       layOutColumns(record);
@@ -1110,6 +1127,10 @@ export function connectGrids(signal) {
     return;
   }
   resizeObserver ??= new ResizeObserver(onGridResize);
+  // the sidebar comes or goes with the layout, so the grid may be as wide after the change as it was before
+  whenLayoutChanges(() => instances.forEach((record) => {
+    if (record.built && !record.needsLayout) { layOutColumns(record); }
+  }), signal);
   document.querySelectorAll(".table-wrap:not(.table-wrap--matrix) > table").forEach(upgradeTable);
   resolveReadyIfIdle();
 }
@@ -1240,7 +1261,7 @@ export const hasWrap = (wrapEl) => byWrap.has(wrapEl);
 export const applyFilter = (targetId, predicate) => applyFilterRecord(byTargetId.get(targetId), predicate);
 /** {@link applyFilter} by the .table-wrap of the grid. */
 export const applyWrapFilter = (wrapEl, predicate) => applyFilterRecord(byWrap.get(wrapEl), predicate);
-/** Measures and lays out the grid of the tbody {@code targetId} again (after it was hidden, or its cells were changed). */
-export const redrawTarget = (targetId) => layOutAnew(byTargetId.get(targetId));
+/** Draws and lays out the grid of the tbody {@code targetId} again (after it was hidden, or its cells were changed). */
+export const redrawTarget = (targetId) => drawAnew(byTargetId.get(targetId));
 /** {@link redrawTarget} by the .table-wrap of the grid. */
-export const redrawWrap = (wrapEl) => layOutAnew(byWrap.get(wrapEl));
+export const redrawWrap = (wrapEl) => drawAnew(byWrap.get(wrapEl));

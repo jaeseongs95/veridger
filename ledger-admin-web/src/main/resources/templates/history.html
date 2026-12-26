@@ -149,7 +149,7 @@
             <td class="cell-project col-p2" role="cell">
               <span class="cell-label" th:text="#{common.project}">Project</span>
               <div>
-                <a th:if="${pid != null}" th:href="@{/history(project=${pid})}"
+                <a class="link-target" th:if="${pid != null}" th:href="@{/history(project=${pid})}"
                    th:text="${projectNames[pid] != null ? projectNames[pid] : pid}">Project</a>
                 <span th:unless="${pid != null}" class="muted" th:text="#{common.noneValue}">—</span>
                 <th:block th:if="${itemMilestones[h.id()] != null and !#lists.isEmpty(itemMilestones[h.id()])}">

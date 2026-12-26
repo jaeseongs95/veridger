@@ -115,7 +115,7 @@
         <ul th:unless="${#lists.isEmpty(testCase.milestones())}" class="version-links">
           <li th:each="m : ${testCase.milestones()}" class="version-summary">
             <div>
-              <a th:href="@{/tests(project=${testsNavProject}, milestoneId=${m.milestoneId()})}"
+              <a class="link-target" th:href="@{/tests(project=${testsNavProject}, milestoneId=${m.milestoneId()})}"
                  th:text="${m.milestoneName()}">1.0.0</a>
               <span th:if="${m.disabled()}" class="badge badge-PENDING" th:text="#{tests.cases.disabled}">Disabled</span>
             </div>

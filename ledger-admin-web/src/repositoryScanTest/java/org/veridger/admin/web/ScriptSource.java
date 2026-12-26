@@ -21,7 +21,7 @@ public final class ScriptSource {
     private static final Pattern CAUGHT_NAME = Pattern.compile("\\(?\\s*([\\w$]+)\\s*\\)?\\s*(?:=>)?");
     private static final Pattern WORD_BEFORE_REGEX = Pattern.compile(
             "(?:^|[^\\w$.])(?:return|typeof|case|in|of|delete|void|throw|new|else|do|await|yield)$");
-    private static final Pattern LOG = Pattern.compile("^console\\s*\\.\\s*(?:error|warn)\\s*\\(");
+    private static final Pattern LOG = Pattern.compile("^(?:console\\s*\\.\\s*(?:error|warn)|window\\.reportError)\\s*\\(");
     private static final Pattern KEYWORD = Pattern.compile("^(if|else|return|throw)(?![\\w$])");
 
     private final String source;

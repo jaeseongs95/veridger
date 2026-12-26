@@ -477,7 +477,6 @@
   }
 
   .version-summary > div:not(.form-actions),
-  .version-links a,
   .version-link-form .form-field {
     flex: 1 1 12rem;
     min-width: 0;
@@ -551,7 +550,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-    max-width: none;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .milestone-project > select {
@@ -1169,11 +1169,8 @@
   }
 
   .deliverable-target-title {
-    display: -webkit-box;
+    display: block;
     margin-top: 2px;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
     overflow-wrap: break-word;
     white-space: normal;
   }
@@ -1614,12 +1611,13 @@
     font-weight: var(--weight-semibold);
   }
 
+  /* enlarged text on a phone: the two short columns leave the session its room */
   .session-table thead th.num {
-    width: 5.5rem;
+    width: min(5.5rem, 28%);
   }
 
   .session-table thead th.col-expiry {
-    width: 6.25rem;
+    width: min(6.25rem, 32%);
   }
 
   .session-table .num {

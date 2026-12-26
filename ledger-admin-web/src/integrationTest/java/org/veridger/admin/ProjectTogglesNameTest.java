@@ -86,6 +86,8 @@ class ProjectTogglesNameTest {
             browser.setLanguage(language, language);
             signIn(browser);
             browser.open("http://127.0.0.1:" + port + "/projects");
+            // the list leaves out the projects that are not used until it is asked for them
+            browser.evaluate("document.getElementById('project-active-only').click()");
 
             for (Seeded project : List.of(on, off)) {
                 String pressed = Boolean.toString(project == on);

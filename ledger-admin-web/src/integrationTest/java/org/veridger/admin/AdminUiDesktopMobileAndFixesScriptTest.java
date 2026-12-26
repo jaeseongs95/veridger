@@ -163,7 +163,15 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                           const bottomNav = document.getElementById("bottom-nav");
                           const bottomNavVisible = Boolean(bottomNav && getComputedStyle(bottomNav).display !== "none");
                           const cells = [...document.querySelectorAll(".veridger-grid .tabulator-cell")];
-                          const staleHeightCells = cells.filter((c) => Boolean(c.style.height)).length;
+                          // a height that the grid library wrote on a cell must not hold it: without it the cell is as high
+                          const staleHeightCells = cells.filter((c) => {
+                            const written = c.style.height;
+                            const held = c.offsetHeight;
+                            c.style.height = "";
+                            const free = c.offsetHeight;
+                            c.style.height = written;
+                            return held !== free;
+                          }).length;
                           const firstCell = document.querySelector(".veridger-grid .tabulator-cell:first-child");
                           const firstCol = document.querySelector(".veridger-grid .tabulator-col:first-child");
                           const firstCellPadL = firstCell ? Math.round(parseFloat(getComputedStyle(firstCell).paddingLeft)) : -1;
@@ -190,7 +198,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                 assertThat(audit.get("headerCount").asInt()).as(entry.getKey() + " exactly one topbar").isEqualTo(1);
                 assertThat(audit.get("overflow").asInt()).as(entry.getKey() + " horizontal overflow").isLessThanOrEqualTo(0);
                 assertThat(audit.get("bottomNavVisible").asBoolean()).as(entry.getKey() + " bottom nav hidden on desktop").isFalse();
-                assertThat(audit.get("staleHeightCells").asInt()).as(entry.getKey() + " zero stale inline heights").isZero();
+                assertThat(audit.get("staleHeightCells").asInt()).as(entry.getKey() + " zero cells held by an inline height").isZero();
                 assertThat(audit.get("clippedCells").size()).as(entry.getKey() + " zero clipped/overlapping cells").isZero();
                 if (audit.get("firstCellPadL").asInt() >= 0) {
                     assertThat(audit.get("firstCellPadL").asInt()).as(entry.getKey() + " first cell left padding").isGreaterThanOrEqualTo(15);

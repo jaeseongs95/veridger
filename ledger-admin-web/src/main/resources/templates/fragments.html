@@ -474,7 +474,7 @@
            th:attr="data-min-hook=${minWorkRuleHookVersion},data-msg-pattern=#{projects.rulesEnforce.info('{0}', '{1}')}">
         <p data-rules-enforce-summary th:text="#{projects.rulesEnforce.info(${minWorkRuleHookVersion}, ${0})}">Minimum hook version.</p>
         <p class="hint" data-rules-check-guard hidden th:text="#{projects.rulesEnforce.checkRequiresVerify}">
-          CHECK mode requires verification records to be enabled on this project.
+          “Check” requires verification records to be enabled on this project.
         </p>
       </div>
     </th:block>
@@ -537,7 +537,7 @@
 
 <!-- a link for an evidence address: only http and https become links, anything else stays plain text -->
 <th:block th:fragment="evidence(address)">
-  <a th:if="${@links.isHttp(address)}" th:href="${address}" th:title="${address}"
+  <a class="link-target" th:if="${@links.isHttp(address)}" th:href="${address}" th:title="${address}"
      rel="noopener noreferrer" th:text="${address}">https://example.invalid</a>
   <span th:if="${address != null and !@links.isHttp(address)}" th:text="${address}">text</span>
 </th:block>

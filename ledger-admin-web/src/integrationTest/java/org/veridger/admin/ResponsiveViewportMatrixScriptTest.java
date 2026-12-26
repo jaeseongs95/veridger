@@ -2129,6 +2129,7 @@ class ResponsiveViewportMatrixScriptTest {
             browser.open(base + path);
             String look = """
                     (() => ({ width: document.documentElement.clientWidth, window: window.innerWidth,
+                      page: document.body.getBoundingClientRect().width,
                       dialogs: document.querySelectorAll("dialog[open]").length,
                       focused: document.activeElement === window.rowButton }))()""";
             for (String close : List.of("Escape", "Cancel")) {
@@ -2150,8 +2151,8 @@ class ResponsiveViewportMatrixScriptTest {
                 JsonNode closed = browser.evaluate(look);
                 assertThat(closed.path("window").asInt()).as("%s: the window shows a scroll bar", path)
                         .isGreaterThan(closed.path("width").asInt());
-                assertThat(open.path("width").asInt()).as("%s: the width of the page while the dialog is open", path)
-                        .isEqualTo(closed.path("width").asInt());
+                assertThat(open.path("page").asInt()).as("%s: the width of the page while the dialog is open", path)
+                        .isEqualTo(closed.path("page").asInt());
                 assertThat(closed.path("dialogs").asInt()).as("%s: %s closes the dialog", path, close).isZero();
                 assertThat(closed.path("focused").asBoolean()).as("%s: the focus after %s", path, close).isTrue();
             }
