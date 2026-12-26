@@ -54,7 +54,8 @@ public class VerificationRepository {
     /** One record as it is stored. */
     public record Stored(String id, String projectId, @Positive long verNo, VerificationVerdict verdict,
             @HasVisibleText(multiLine = true) String methodSummary,
-            @HasVisibleText(multiLine = true, optional = true) @Nullable String environment, Instant performedAt, Instant recordedAt, String createdBy) implements SelfConsistent {
+            @HasVisibleText(multiLine = true, optional = true) @Nullable String environment, Instant performedAt, Instant recordedAt,
+            String createdBy) implements SelfConsistent {
 
         @Override
         public List<ValidationIssue> inconsistencies() {
