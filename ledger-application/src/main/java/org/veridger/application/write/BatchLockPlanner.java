@@ -217,11 +217,12 @@ class BatchLockPlanner {
     }
 
     /**
-     * The id or the name that an operation gives, without its invisible edges. A blank one is none, and so is one with a character
-     * that it may not hold: the operation refuses it with its position in the batch, and nothing is looked up for it before.
+     * The id or the name that an operation gives, as the operation reads it: in Unicode NFC, without its invisible edges. A blank
+     * one is none, and so is one with a character that it may not hold: the operation refuses it with its position in the batch, and
+     * nothing is looked up for it before.
      */
     private static Optional<String> given(@Nullable String raw) {
-        return Optional.of(VisibleText.token(raw))
+        return Optional.of(raw == null ? "" : VisibleText.token(VisibleText.normalize(raw, false)))
                 .filter(text -> !text.isEmpty() && VisibleText.firstDisallowed(text, false) < 0);
     }
 

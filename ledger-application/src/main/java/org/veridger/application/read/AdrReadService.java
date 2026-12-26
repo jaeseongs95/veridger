@@ -31,7 +31,6 @@ import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
-import org.veridger.domain.value.VisibleText;
 
 /**
  * The reads of architecture decision records: the list of a project (newest number first; by default the records in force
