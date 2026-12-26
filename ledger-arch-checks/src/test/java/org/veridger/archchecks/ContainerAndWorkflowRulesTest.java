@@ -320,9 +320,10 @@ class ContainerAndWorkflowRulesTest {
             if (download.find()) {
                 downloads++;
                 before.append(run, 0, download.start());
-                assertThat(before).as("before %s", run).contains("bash .github/scripts/hide-nexus-mirror.sh\n");
                 assertThat(MIRROR_LOGIN).allSatisfy(login -> assertThat(env(step).get(login)).isEqualTo(secret(login)));
                 if (download.group().startsWith("docker")) {
+                    // the runner reads no commands in the output of an image build, so the step hides the address itself
+                    assertThat(before).as("before %s", run).contains("bash .github/scripts/hide-nexus-mirror.sh\n");
                     assertThat(run).contains(" --build-arg NEXUS_MIRROR_REQUIRED=true ");
                     assertThat(MIRROR_LOGIN).allMatch(id -> run.contains(" --secret id=" + id + ",env=" + id + " "));
                 } else {
