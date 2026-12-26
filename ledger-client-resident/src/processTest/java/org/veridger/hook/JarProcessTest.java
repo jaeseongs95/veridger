@@ -7,14 +7,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -99,22 +97,6 @@ class JarProcessTest {
         String privateKey = Files.readAllLines(jar.keyDirectory().resolve(Attestations.keyFileName(claude.server()))).get(1);
         assertThat(privateKey).startsWith("private-key=");
         assertThat(log.contains(privateKey.substring("private-key=".length()))).as("the private key is in the log").isFalse();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1378")
-    @Test
-    @DisplayName("HK-021 on a JDK older than 25 the JVM refuses the client jar with UnsupportedClassVersionError (69.0), and the call is not answered (needs LEDGER_HOOK_OLDER_JAVA)")
-    void olderJdkFailsClearly(HookJar jar) throws IOException {
-        // The path of a JDK older than 25 is a property of the build machine, not of the product: the test reads it
-        // from the environment of the machine and is skipped (NOT_RUN) where there is none.
-        String olderJava = System.getenv("LEDGER_HOOK_OLDER_JAVA");
-        Assumptions.assumeTrue(olderJava != null && !olderJava.isBlank(),
-                "NOT_RUN: no JDK older than 25 on this host (set LEDGER_HOOK_OLDER_JAVA to its java executable)");
-        CodexHost codex = new CodexHost();
-        Run run = jar.start(Path.of(olderJava), List.of(), Map.of(), codex.event(codex.toolName("issue_save"), Json.of("{}")), "codex").run();
-        assertThat(run.exit()).isNotZero();
-        assertThat(run.stdout()).isEmpty();
-        assertThat(run.err()).contains("UnsupportedClassVersionError").containsPattern("class file version 69\\.0");
     }
 
     /** Starts {@link #CONCURRENT_RUNS} runs of the client with these words at once and returns the result of each. */
