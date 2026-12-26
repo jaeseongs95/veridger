@@ -783,17 +783,29 @@ test('a folder that became a link while the output was written gets no file', ve
   const root = newProject('swap-output');
   const outside = newProject('swap-output-outside');
   const parent = path.join(root, 'out');
-  let swapped = false;
+  const aside = path.join(root, 'aside');
+  let temporary = null;
+  let thrown = null;
   withFs('closeSync', (close) => (fd) => {
     close(fd);
-    if (!swapped) {
-      swapped = true;
-      fs.renameSync(parent, path.join(root, 'aside'));
+    if (temporary === null) {
+      [temporary] = fs.readdirSync(parent);
+      fs.renameSync(parent, aside);
       linkFolder(outside, parent);
+      // a file of somebody else that has the name of the temporary file
+      writeFile(outside, temporary, 'theirs');
     }
-  }, () => assert.throws(() => manifest.writeNdjsonAtomically(path.join(parent, 'm.ndjson'), [HEADER]), /symlink or junction/));
-  assert.strictEqual(swapped, true);
-  assert.strictEqual(fs.existsSync(path.join(outside, 'm.ndjson')), false);
+  }, () => assert.throws(() => manifest.writeNdjsonAtomically(path.join(parent, 'm.ndjson'), [HEADER]), (refused) => {
+    thrown = refused;
+    return /symlink or junction/.test(refused.message);
+  }));
+  assert.deepStrictEqual(fs.readdirSync(outside), [temporary]);
+  assert.strictEqual(fs.readFileSync(path.join(outside, temporary), 'utf8'), 'theirs');
+  // the file that was left behind is told with the error
+  assert.deepStrictEqual(fs.readdirSync(aside), [temporary]);
+  assert.strictEqual(thrown.suppressed.length, 1);
+  assert.ok(thrown.suppressed[0].message.includes(path.join(parent, temporary)), thrown.suppressed[0].message);
+  assert.match(thrown.suppressed[0].message, /was not removed/);
 }));
 
 test('the migration script takes the paths that discovery takes, writes its answer whole, and tells a wrong argument in one line', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6826', () => {

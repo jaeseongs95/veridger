@@ -683,9 +683,22 @@ function withDescriptor(fd, action) {
 /** Creates a file that must not exist yet, readable by the owner only, with the text; it is closed whatever happens. */
 function writeNewFile(file, text, onOpen) {
   withDescriptor(fs.openSync(file, 'wx', 0o600), (fd) => {
-    onOpen();
+    onOpen(fd);
     fs.writeFileSync(fd, text, 'utf8');
   });
+}
+
+/**
+ * Removes the file that this program created at `file`, and no other one: a folder above may lead somewhere else by now, where a
+ * file of the same name belongs to somebody else. `created` is what the open file said of itself, or null when it did not. Throws
+ * when that file is not surely the one at this path, and then nothing is removed.
+ */
+function removeCreatedFile(file, created) {
+  const now = lstatOrNull(file);
+  if (created === null || now === null || !isSameFile(created, now)) {
+    throw new Error(`the temporary file ${file} is not surely the one at this path any more, so it was not removed`);
+  }
+  fs.unlinkSync(file);
 }
 
 /**
@@ -865,24 +878,24 @@ function writeTextAtomically(rawPath, text) {
 
   const unique = `${process.pid}-${crypto.randomUUID()}`;
   const tempPath = path.join(parent, `.veridger-adapter-${unique}.tmp`);
-  let tempCreated = false;
+  let isCreated = false;
+  let created = null;
   try {
-    writeNewFile(tempPath, text, () => {
-      tempCreated = true;
+    writeNewFile(tempPath, text, (fd) => {
+      isCreated = true;
+      created = fs.fstatSync(fd, { bigint: true });
     });
     rejectLinksAlongAncestors(parent);
     rejectSymlinkOrDirectory(target);
     fs.renameSync(tempPath, target);
     return target;
   } catch (err) {
-    // the temporary file is never left behind; a failure of the cleanup is attached to the error that caused it
-    if (tempCreated) {
+    // a temporary file that is left behind is told with the error that caused it
+    if (isCreated) {
       try {
-        fs.unlinkSync(tempPath);
+        removeCreatedFile(tempPath, created);
       } catch (cleanupErr) {
-        if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
-          attachSuppressed(err, cleanupErr);
-        }
+        attachSuppressed(err, cleanupErr);
       }
     }
     throw err;
