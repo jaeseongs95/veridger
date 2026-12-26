@@ -130,3 +130,7 @@ tasks.bootJar {
         attributes("Enable-Native-Access" to "ALL-UNNAMED")
     }
 }
+
+// The jar for the system test, which runs the program.
+val programJar = configurations.consumable("programJar")
+artifacts.add(programJar.name, tasks.bootJar)

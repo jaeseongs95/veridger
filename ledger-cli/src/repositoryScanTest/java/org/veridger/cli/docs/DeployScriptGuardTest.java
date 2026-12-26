@@ -57,7 +57,7 @@ class DeployScriptGuardTest {
 
     private static final Pattern SH_PINNED_KEY = Pattern.compile(
             "(?m)^RELEASE_SIGNING_KEY='(ssh-ed25519 [A-Za-z0-9+/=]+ veridger-release-signing)'$");
-    private static final Pattern PRODUCT_VERSION = Pattern.compile("(?m)^version = \"([^\"]+)\"$");
+    private static final Pattern PRODUCT_VERSION = Pattern.compile("(?m)^version=(\\S+)$");
     private static final Pattern SH_VERSION = Pattern.compile("(?m)^VERSION=(v[0-9]+\\.[0-9]+\\.[0-9]+)$");
     private static final Pattern INSTALL_CMD_VERSION = Pattern.compile(
             "(?m)^if \"%VI_VER%\"==\"\" set \"VI_VER=(v[0-9]+\\.[0-9]+\\.[0-9]+)\"$");
@@ -174,8 +174,8 @@ class DeployScriptGuardTest {
         assertThat(installCmdVer.find()).isTrue();
         assertThat(hookCmdVer.find()).isTrue();
         String tag = installShVer.group(1);
-        Matcher product = PRODUCT_VERSION.matcher(Repository.read("build.gradle.kts"));
-        assertThat(product.find()).as("version in build.gradle.kts").isTrue();
+        Matcher product = PRODUCT_VERSION.matcher(Repository.read("gradle.properties"));
+        assertThat(product.find()).as("version in gradle.properties").isTrue();
         assertThat(tag).isEqualTo("v" + product.group(1));
         assertThat(hookShVer.group(1)).isEqualTo(tag);
         assertThat(installCmdVer.group(1)).isEqualTo(tag);

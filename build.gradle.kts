@@ -24,12 +24,12 @@ plugins {
     alias(libs.plugins.sonarqube)
     alias(libs.plugins.pitest) apply false
     // The convention plugins of build-logic: every module names veridger.java-module (and veridger.database-tests or
-    // veridger.mutation-tests where they apply); this one adds the checks of the root project.
+    // veridger.mutation-tests where they apply); these add the checks of the root project and the task veridgerSend.
     id("veridger.root-checks")
+    id("veridger.send")
 }
 
 group = "org.veridger"
-version = "18.0.0"
 
 spotless {
     java {
@@ -43,10 +43,9 @@ spotless {
 }
 
 licenseReport {
-    outputDir = layout.buildDirectory.dir("reports/dependency-license").get().asFile.absolutePath
-    // The test platform contains only test code, which no release artifact holds, so its libraries are not those of the product.
-    projects = arrayOf(project) + subprojects.filter { it.path != ":ledger-test-platform" }.toTypedArray()
-    configurations = arrayOf("runtimeClasspath")
+    // the libraries of every module that the product ships (RootChecksPlugin)
+    projects = arrayOf(project)
+    configurations = arrayOf("productRuntime")
     renderers = arrayOf<ReportRenderer>(JsonReportRenderer("index.json", false), InventoryMarkdownReportRenderer())
     filters = arrayOf<DependencyFilter>(LicenseBundleNormalizer())
     allowedLicensesFile = layout.projectDirectory.file("docs/allowed-licenses.json").asFile
@@ -70,7 +69,7 @@ sonar {
         property("sonar.sources", "build.gradle.kts,settings.gradle.kts,.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py")
         property("sonar.tests", ".github/scripts/test_sonar_badges.py,.github/scripts/test_release_notes_links.py,.github/scripts/test_commit_hygiene.py,.github/scripts/test_sonar_quality_criteria.py")
         property("sonar.python.version", providers.fileContents(layout.projectDirectory.file(".python-version")).asText.get().trim())
-        property("sonar.python.coverage.reportPaths", layout.buildDirectory.file("reports/coverage/sonar-badges.xml").get().asFile.absolutePath)
+        property("sonar.python.coverage.reportPaths", "build/reports/coverage/sonar-badges.xml")
         providers.gradleProperty("sonar.token-file").orNull?.let { path ->
             val tokenFile = file(path)
             require(tokenFile.isFile) { "sonar.token-file does not exist: $path" }
@@ -81,19 +80,36 @@ sonar {
     }
 }
 
-// The test platform contains only test code: its classes are not product code that the coverage counts.
-val javaSourceSubprojects = subprojects.filter { it.file("src/main/java").isDirectory && it.path != ":ledger-test-platform" }
+// What the last run of the tests of each module left. A report reads these files as they are: it runs after the tests of the same
+// build and starts none, so the files are taken out of the configuration without the tasks that write them.
+val testResults = configurations.named("testResults")
+val productRuntime = configurations.named("productRuntime")
+val testResultFiles = files(provider { testResults.get().files }).asFileTree
 val jacocoAggregateReport = tasks.register<JacocoReport>("jacocoAggregateReport") {
     group = "verification"
     description = "Generates an aggregated JaCoCo XML coverage report across all subproject test suites (including cross-module integration tests)."
-    dependsOn(javaSourceSubprojects.map { it.tasks.matching { t -> t.name == "classes" } })
-    mustRunAfter(subprojects.map { it.tasks.withType<Test>() })
+    mustRunAfter(testResults)
     executionData.from(
-        subprojects.map { it.layout.buildDirectory.asFileTree.matching { include("jacoco/*.exec") } },
+        testResultFiles.matching { include("*.exec") },
         layout.buildDirectory.asFileTree.matching { include("jacoco-ci/**/*.exec") },
     )
-    sourceDirectories.from(javaSourceSubprojects.map { it.layout.projectDirectory.dir("src/main/java") })
-    classDirectories.from(javaSourceSubprojects.map { it.layout.buildDirectory.dir("classes/java/main") })
+    sourceDirectories.from(productRuntime.map { runtime ->
+        runtime.incoming.artifactView {
+            withVariantReselection()
+            componentFilter { it is ProjectComponentIdentifier }
+            attributes {
+                attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.VERIFICATION))
+                attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+                attribute(VerificationType.VERIFICATION_TYPE_ATTRIBUTE, objects.named(VerificationType.MAIN_SOURCES))
+            }
+        }.files
+    })
+    classDirectories.from(productRuntime.map { runtime ->
+        runtime.incoming.artifactView {
+            componentFilter { it is ProjectComponentIdentifier }
+            attributes { attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.CLASSES)) }
+        }.files
+    })
     reports {
         xml.required = true
         xml.outputLocation = aggregatedJacocoXml
@@ -101,51 +117,44 @@ val jacocoAggregateReport = tasks.register<JacocoReport>("jacocoAggregateReport"
     }
 }
 
-// The files of all test tasks for the ledger as one list and one file of results (gradle/veridger-tests.gradle). The list is read
-// from the compiled tests, so it is complete whichever tests ran; the results are those that the last run of each task left.
-val testAdapter = configurations.create("testAdapter") {
-    isCanBeConsumed = false
+// The files of all test tasks for the ledger as one list and one file of results. The list is read from the compiled tests, so it is
+// complete whichever tests ran; the results are those that the last run of each task left. The task veridgerSend takes them on.
+val testAdapter = configurations.dependencyScope("testAdapter")
+val testAdapterFiles = configurations.resolvable("testAdapterFiles") {
+    extendsFrom(testAdapter.get())
     isTransitive = false
 }
 dependencies { testAdapter(project(":ledger-test-adapter")) }
 fun JavaExec.joinVeridgerFiles(mode: String, parts: FileCollection) {
     group = "verification"
-    val out = layout.buildDirectory.file("veridger/java-$mode.ndjson").get().asFile
-    classpath = testAdapter
+    val out = layout.buildDirectory.file("veridger/java-$mode.ndjson")
+    classpath(testAdapterFiles)
     mainClass = "org.veridger.adapter.junit5.VeridgerNdjsonMerger"
     inputs.files(parts).withPropertyName("parts")
     outputs.file(out)
     argumentProviders.add(CommandLineArgumentProvider {
-        listOf("--mode=$mode", "--out=$out", "--tool=veridger-gradle-adapter") + parts.files.filter { it.isFile }.map { it.path }
+        listOf("--mode=$mode", "--out=${out.get()}", "--tool=veridger-gradle-adapter") + parts.files.filter { it.isFile }.map { it.path }
     })
 }
 tasks.register<JavaExec>("veridgerTestList") {
     description = "Writes the list of the Java tests of all modules and their test cases to build/veridger/java-manifest.ndjson."
     // what the discovery of each test task wrote: a run of the tests does not touch these files
-    joinVeridgerFiles("manifest", files(subprojects.map {
-        it.tasks.matching { task -> task.name.startsWith("veridgerDiscover") && task.name.endsWith("Cases") }
-    }))
+    joinVeridgerFiles("manifest", files(configurations.named("testLists")))
 }
 tasks.register<JavaExec>("veridgerTestResults") {
     description = "Joins the results of the Java tests that ran into build/veridger/java-results.ndjson."
-    mustRunAfter(subprojects.map { it.tasks.withType<Test>() })
-    mustRunAfter(subprojects.map { it.tasks.matching { task -> task.name.startsWith("veridgerJoin") } })
-    joinVeridgerFiles("results", files(subprojects.map {
-        fileTree(it.layout.buildDirectory.dir("veridger")) { include("results.ndjson", "*-results.ndjson") }
-    }))
+    mustRunAfter(testResults)
+    joinVeridgerFiles("results", testResultFiles.matching { include("results.ndjson", "*-results.ndjson") })
 }
-apply(from = "gradle/veridger-send.gradle")
 
 tasks.matching { it.name in setOf("generateLicenseReport", "checkLicense", "checkLicensePreparation") }.configureEach {
     notCompatibleWithConfigurationCache("dependency-license-report 3.1.5 tasks retain Project references")
 }
-allprojects {
-    tasks.matching { it.name in setOf("sonar", "sonarqube", "sonarResolver") }.configureEach {
-        notCompatibleWithConfigurationCache("SonarQube token and classpath resolver must not be serialized into the configuration cache")
-    }
+tasks.matching { it.name in setOf("sonar", "sonarqube", "sonarResolver") }.configureEach {
+    notCompatibleWithConfigurationCache("SonarQube token and classpath resolver must not be serialized into the configuration cache")
 }
 tasks.matching { it.name in setOf("sonar", "sonarqube") }.configureEach {
-    dependsOn(subprojects.map { it.tasks.matching { t -> t.name in setOf("classes", "testClasses") } })
+    dependsOn(childProjects.keys.flatMap { listOf(":$it:classes", ":$it:testClasses") })
 }
 
 tasks.named("check") {

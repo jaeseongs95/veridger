@@ -104,6 +104,23 @@ def _rewrite_reference_definition(line: str, folder: str, tag: str, repository: 
     return head + _fix_target(rest[:end], folder, tag, repository) + rest[end:]
 
 
+def _plain_target_end(text: str, start: int) -> int:
+    """The end of a target without angle brackets: parentheses belong to it as long as each has its partner (CommonMark)."""
+    depth = 0
+    end = start
+    while end < len(text) and not text[end].isspace() and text[end] not in "<>":
+        if text[end] == "\\" and end + 1 < len(text) and text[end + 1] in "()":
+            end += 1
+        elif text[end] == "(":
+            depth += 1
+        elif text[end] == ")":
+            if depth == 0:
+                break
+            depth -= 1
+        end += 1
+    return end
+
+
 def _rewrite_inline_links(text: str, folder: str, tag: str, repository: str) -> str:
     out: list[str] = []
     pos = 0
@@ -127,9 +144,7 @@ def _rewrite_inline_links(text: str, folder: str, tag: str, repository: str) -> 
                 continue
             t_end = gt + 1
         else:
-            t_end = t_start
-            while t_end < length and not text[t_end].isspace() and text[t_end] not in ")<>":
-                t_end += 1
+            t_end = _plain_target_end(text, t_start)
             if t_end == t_start:
                 out.append(text[pos:idx + 2])
                 pos = idx + 2

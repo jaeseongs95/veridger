@@ -2,7 +2,6 @@
 
 package org.veridger.gradle;
 
-import java.util.List;
 import java.util.concurrent.Callable;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
@@ -38,9 +37,8 @@ public class TimedProcessTestsPlugin implements Plugin<Project> {
             test.setClasspath(project.files((Callable<Object>) suite::getRuntimeClasspath));
             test.useJUnitPlatform(tests -> tests.includeTags(TAG));
             test.usesService(machine);
-            test.mustRunAfter((Callable<List<Object>>) () -> project.getRootProject().getAllprojects().stream()
-                    .<Object>map(other -> other.getTasks().withType(Test.class).matching(task -> !task.getName().equals(TASK)))
-                    .toList());
+            test.mustRunAfter(project.getTasks().withType(Test.class).matching(task -> !task.getName().equals(TASK)),
+                    TestSuites.ofEveryModule(project));
         });
         project.getTasks().named("check", check -> check.dependsOn(timed));
     }

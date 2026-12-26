@@ -50,24 +50,30 @@ _END = r"(?![A-Za-z0-9])"
 # decision record, a test case.
 _LEDGER_NUMBER = r"(?:[ISTDC]-\d{4}|(?:VER|ADR|TC-[A-Z0-9_]+)-\d{4,})" + _END
 
+
+def _internal_ids() -> list[tuple[str, re.Pattern[str]]]:
+    """The rules of ``internal-ids.txt``, the list that the check of the public documents reads as well."""
+    rules: list[tuple[str, re.Pattern[str]]] = []
+    for line in Path(__file__).with_name("internal-ids.txt").read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            category, _, pattern = line.partition(": ")
+            rules.append((category, re.compile(f"{_START}(?:{pattern}){_END}")))
+    return rules
+
+
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("internal ledger item ID", re.compile(_START + r"[A-Z][A-Z0-9_]{1,31}-" + _LEDGER_NUMBER, re.IGNORECASE)),
     ("internal ledger trailer", re.compile(r"\bLedger-(?:Issue|Task|Spec|Criterion)\s*:", re.IGNORECASE)),
     ("internal tracking ID", re.compile(_START + _LEDGER_NUMBER, re.IGNORECASE)),
-    ("internal audit marker", re.compile(_START + r"(?:(?:SEC|AUD)-\d{2,}|Wave\s+\d+)" + _END, re.IGNORECASE)),
-    (
-        "test-catalogue ID",
-        re.compile(
-            _START + r"(?:(?:ARC|ADM|ATA|CLI|DOC|DRV|E2E|FUP|GUX|INS|LGN|M1X|OPK|PCS|PSK|REM|RET|SET|SYS|TXD|TXF|TXP|UPD)"
-            r"-(?:[A-Z0-9]+-)?\d{2,3}|W\d+-(?:[A-Z0-9]+-)?\d+)" + _END,
-            re.IGNORECASE,
-        ),
-    ),
+    *_internal_ids(),
     (
         "static-analysis marker",
         re.compile(
             r"\b(?:java|python|kotlin|javascript|typescript|xml|web|css|docker|yaml|githubactions|plsql|secrets|shell):S\d+\b"
-            r"|\b" + "NO" + r"SONAR\b|@SuppressWarnings"
+            r"|\b" + "NO" + r"SONAR\b|@Suppress\w*|\bno" + r"inspection\b"
+            r"|\b(?:eslint|stylelint|markdownlint|yamllint|shellcheck)[ -]" + r"disable\b|@ts-" + r"(?:ignore|expect-error|nocheck)\b"
+            r"|#\s*" + r"(?:noqa|nosec|type:\s*ignore|pyright:\s*ignore|pylint:\s*disable|pragma:\s*no cover)\b"
+            r"|\b(?:istanbul|c8|v8|hadolint|zizmor:) " + r"ignore\b|\b(?:CHECKSTYLE|spotless):" + r"off\b"
             + r"|\bsonar\.(?:(?:global|coverage|cpd|test)\.)?exclusions\b"
             + r"|\bsonar\.issue\.(?:ignore|enforce)\b"
             + r"|\bsonar\.skip\b",
@@ -109,6 +115,10 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
 # rewritten, so a range check accepts exactly these findings of exactly these commits and still reports any other finding.
 PUBLISHED_EXCEPTIONS: dict[str, frozenset[tuple[str, str]]] = {
     "7565c9ebb2ed9e4fa4eee6637974c1723b274f6f": frozenset({("expanded host path", "\\C:\\WINDOWS")}),
+    "0c4b326d14843fcdb38b7c92f5bdb238a03f5e07": frozenset({("internal audit marker", "wave1")}),
+    "6599028f88fa5b4da211d002c0b2553bb0bd686a": frozenset({("internal audit marker", "wave3")}),
+    "327f8625eb2d20ba42d162a293061e7b3a800611": frozenset({("internal audit marker", "wave3")}),
+    "01e41fe71c46334565f554bfd5acf2eb152cdfff": frozenset({("internal audit marker", "wave3")}),
 }
 
 

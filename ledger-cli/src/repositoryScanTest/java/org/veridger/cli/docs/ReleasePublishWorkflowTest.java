@@ -61,7 +61,7 @@ class ReleasePublishWorkflowTest {
         assertThat(Pattern.compile("(?m)^\\s*(?:-\\s+)?permissions:").matcher(text).results().count()).isEqualTo(3);
         assertThat(text.lines().filter(line -> line.contains("uses:")).toList()).hasSize(8);
         assertThat(job(text, "build")).contains("^v[0-9]+\\.[0-9]+\\.[0-9]+$", "git merge-base --is-ancestor HEAD origin/main",
-                "build.gradle.kts", "docs/release-notes/${TAG#v}.md", "echo \"# veridger-release $TAG\"");
+                "gradle.properties", "docs/release-notes/${TAG#v}.md", "echo \"# veridger-release $TAG\"");
         assertThat(job(text, "sign")).contains("git merge-base --is-ancestor HEAD origin/main");
     }
 

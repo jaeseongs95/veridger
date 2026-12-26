@@ -32,10 +32,10 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * {@code ADDITIONAL-TERMS*.md}, {@code THIRD_PARTY_NOTICES.md}, {@code AGENTS.md}), and every client README of the repository.
  * The record of the work behind each change stays in the ledger.
  *
- * <p>The forms of the ids are those of the public text rule of the repository (the commit check
- * {@code .github/scripts/commit_hygiene.py} applies the same ones to commit messages): an id of the ledger (a letter {@code I},
+ * <p>The ids of audits, reviews and test catalogues are read from {@code .github/scripts/internal-ids.txt}, as the check of commit
+ * messages ({@code .github/scripts/commit_hygiene.py}) does. The forms of the ids: an id of the ledger (a letter {@code I},
  * {@code D}, {@code S}, {@code T} or {@code C}, a hyphen and four digits), the code of the project of the ledger, an audit mark
- * ({@code SEC} or {@code AUD} with one to three digits, {@code Wave} with a number, wave/round findings such as
+ * ({@code SEC} or {@code AUD} with a number, {@code Wave} with a number, wave/round findings such as
  * {@code W<n>-<AREA>-<n>}, {@code R<n>-D<n>}, {@code R<n>-F<n>}, {@code R<n>-BLOCKING-<n>}, or {@code I<nnnn>-<nn>}), a deprecated
  * test-catalogue row id ({@code SYS-NNN}, {@code REL-NN}, {@code ARC-NNN}, etc.), a ledger trailer of a commit, and the ids of
  * the tracker that earlier plans used. An id that the product issues ({@code <CODE>-D-0001}, {@code STUDIO-T-0012}) has a
@@ -61,29 +61,25 @@ class PublicDocsLedgerIdsTest {
     /** The names that the repository has: read once, because every document is held to the same ones. */
     private static final Set<String> MARKDOWN_NAMES = Set.copyOf(markdownNames());
 
-    private static final List<Pattern> FORBIDDEN = List.of(
+    /** The forms that only a document is checked for; the ones it shares with a commit message are in {@link #INTERNAL_IDS}. */
+    private static final List<Pattern> OF_DOCUMENTS = List.of(
             Pattern.compile("(?<![A-Za-z0-9_<>-])[IDSTC]-\\d{4}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
             Pattern.compile("(?<![A-Za-z0-9_<>-])ADR-\\d{4}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
             Pattern.compile("(?<![A-Za-z0-9_<>-])TC-[A-Z][A-Z0-9_]*-\\d{4,}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\\bPG_LEDGER_MCP\\b", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("(?<![A-Za-z0-9_-])(?:SEC|AUD)-\\d{1,3}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("(?<![A-Za-z0-9_-])(?:ARC|ADM|ATA|BLD|CLI|CMP|DOC|DOM|DRV|E2E|FUP|GUX|INS|LGN|M1X|OPK|PCS|PSK|REL|REM|RET|SET|SFR|SPL|SYS|TDB|TXD|TXF|TXP|UPD|UPG|VRF)-(?:[A-Z0-9]+-)?\\d{2,3}(?![A-Za-z0-9])",
-                    Pattern.CASE_INSENSITIVE),
-            Pattern.compile("(?<![A-Za-z0-9_-])W\\d+-[A-Z][A-Z0-9]*-\\d+(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("(?<![A-Za-z0-9_-])R\\d+-(?:D\\d+(?:-[A-Z])?|F\\d+|BLOCKING-\\d+)(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("(?<![A-Za-z0-9_-])I\\d{4}-\\d+(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("\\bWave\\s+\\d+", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\\bLedger-(?:Issue|Task|Spec|Criterion)\\s*:", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("\\bAGS-\\d+\\b|\\bAGS\\d+-[IDST]-\\d{4}\\b", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("\\bBLOCKING-L\\d+\\b", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("\\b(?i:audit)\\d* [A-Z]{1,2}\\d+\\b"),
-            Pattern.compile("\\bR\\d+ F\\d+\\b"),
             Pattern.compile("\\bplan \\d+(?:\\.\\d+)*\\b", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\\bdecision D\\d+\\b"),
             Pattern.compile("\\bitems? \\d+\\b"),
             Pattern.compile("\\breview [mM]\\d+\\b|\\b\\d+(?:st|nd|rd|th) review\\b"),
             Pattern.compile("\\bprinciples? \\d+(?:\\.\\d+)?\\b|\\bchecklist \\d+\\b"),
             Pattern.compile("\\bfindings? (?:[A-Za-z]\\d+|\\d+)\\b"));
+
+    /** The ids of audits, reviews and test catalogues: the list that the check of commit messages reads as well. */
+    private static final List<Pattern> INTERNAL_IDS = Repository.read(".github/scripts/internal-ids.txt").lines()
+            .filter(line -> !line.isEmpty() && !line.startsWith("#"))
+            .map(line -> Pattern.compile("(?<![A-Za-z0-9_-])(?:" + line.substring(line.indexOf(": ") + 2) + ")(?![A-Za-z0-9])"))
+            .toList();
 
     /**
      * Finds Markdown file names as standalone words in {@code line}: not part of a path (a slash before it), of a pattern
@@ -126,6 +122,8 @@ class PublicDocsLedgerIdsTest {
     private static boolean isMarkdownExcludedPrefix(char c) {
         return isMarkdownNameChar(c) || c == '/' || c == '*' || c == '<' || c == '>';
     }
+
+    private static final List<Pattern> FORBIDDEN = Stream.concat(OF_DOCUMENTS.stream(), INTERNAL_IDS.stream()).toList();
 
     static Stream<String> documents() {
         List<String> documents = new ArrayList<>();
@@ -230,7 +228,8 @@ class PublicDocsLedgerIdsTest {
         Set<String> names = Set.of("README.md", "guide.md");
         List<String> found = List.of("I-0217", "D-0012", "S-0023", "T-0008", "C-0001", "ADR-0067", "TC-UNIT-0001",
                 "i-0217", "PG_LEDGER_MCP-I-0217", "PG_LEDGER_MCP",
-                "(I-0131)", "`D-0071`", "SEC-01", "SEC-7", "SEC-001", "SEC-016", "AUD-12", "Wave 6", "wave 12",
+                "(I-0131)", "`D-0071`", "SEC-01", "SEC-7", "SEC-001", "SEC-016", "SEC-0001", "AUD-12", "Wave 6", "wave 12", "Wave3",
+                "UNIT-6077", "E2E-0041", "CLI-1340",
                 "SYS-001", "SYS-012", "REL-01", "ARC-021", "DOC-012", "W7-SEC-01", "W7-SYS-02", "R9-D0065", "R9-D0095-A",
                 "R2-BLOCKING-1", "R5-F2", "I0130-01", "Ledger-Issue: x", "AGS-3446", "ags-3446-solid-plan.md", "AGS3-D-0268",
                 "BLOCKING-L3", "(BLOCKING-L1)", "audit F4", "audit D8", "audit2 N3", "Audit U7", "R3 F1", "R5 F1, NB3");

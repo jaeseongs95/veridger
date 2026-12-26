@@ -1,4 +1,5 @@
 import org.veridger.gradle.ConcurrentClasses
+import org.veridger.gradle.JarPathProperty
 
 plugins {
     // the tests use the test PostgreSQL instance
@@ -9,12 +10,13 @@ plugins {
 
 // The built client hook (ledger-client-hook.jar, the light client, with the resident program ledger-hook-resident.jar next to it),
 // only for the tests: the round trip test signs with the real hook, started as a process, and calls this server with
-// what it printed. It is not part of the server, and only the systemTest suite needs it. The stageHookRuntime task of the hook
-// module puts the two jars into one folder; its path is known without resolving a configuration (the hook module is configured first).
-evaluationDependsOn(":ledger-client-resident")
-val hookRuntime = project(":ledger-client-resident").tasks.named<Copy>("stageHookRuntime")
+// what it printed. It is not part of the server, and only the systemTest suite needs it. The hook module puts the two jars into one
+// folder and hands them over in its configuration hookRuntime.
+val hookRuntime = configurations.dependencyScope("hookRuntime")
+val hookRuntimeFiles = configurations.resolvable("hookRuntimeFiles") { extendsFrom(hookRuntime.get()) }
 
 dependencies {
+    hookRuntime(project(path = ":ledger-client-resident", configuration = "hookRuntime"))
     // The services of the ledger (write gate, receipts, history, queries) with the database module and the domain.
     implementation(project(":ledger-application"))
     // The request body limit filter shared with the admin web (RequestSizeFilter extends it).
@@ -114,12 +116,11 @@ tasks.named<Test>("integrationTest") {
 }
 
 tasks.named<Test>("systemTest") {
-    dependsOn(hookRuntime)
-    // the path of the hook jar is passed in, never guessed (resolved lazily so parallel IDE sync does not realize
-    // :ledger-client-resident tasks without holding its project lock)
-    val hookJarFile = project(":ledger-client-resident").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
-    jvmArgumentProviders.add(CommandLineArgumentProvider {
-        listOf("-Dledger.hook.jar=${hookJarFile.get().asFile.absolutePath}")
+    // the path of the hook jar is passed in, never guessed
+    jvmArgumentProviders.add(objects.newInstance<JarPathProperty>().apply {
+        jars.from(hookRuntimeFiles)
+        propertyName = "ledger.hook.jar"
+        filePrefix = "ledger-client-hook"
     })
 }
 
@@ -148,3 +149,7 @@ tasks.bootJar {
         attributes("Enable-Native-Access" to "ALL-UNNAMED")
     }
 }
+
+// The jar for the system test, which runs the program.
+val programJar = configurations.consumable("programJar")
+artifacts.add(programJar.name, tasks.bootJar)

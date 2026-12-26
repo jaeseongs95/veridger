@@ -4,6 +4,7 @@ package org.veridger.gradle;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import groovy.lang.GroovyObject;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Set;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
+import org.gradle.api.file.FileCollection;
 import org.gradle.api.services.BuildServiceRegistration;
 import org.gradle.api.tasks.testing.Test;
 import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions;
@@ -30,8 +32,14 @@ class ConventionPluginsTest {
     void aProjectWithVerificationMetadata() throws IOException {
         Files.writeString(Files.createDirectory(folder.resolve("gradle")).resolve("verification-metadata.xml"),
                 "<verification-metadata/>");
-        // the test adapter is applied from the repository, which this folder is not
-        Files.writeString(folder.resolve("gradle/veridger-tests.gradle"), "");
+        // the script of the test adapter is applied from the repository, which this folder is not: a stand-in with its settings
+        Files.writeString(Files.createDirectories(folder.resolve("adapters/gradle")).resolve("veridger-tests.gradle"), """
+                class Settings {
+                    Object adapterFiles
+                    String suite
+                }
+                extensions.create('veridgerTests', Settings)
+                """);
         project = ProjectBuilder.builder().withName("sample").withProjectDir(folder.toFile()).build();
     }
 
@@ -79,6 +87,22 @@ class ConventionPluginsTest {
             assertThat(isLimited(suite)).as(suite).isFalse();
         }
         assertThat(processors().getMaxParallelUsages().get()).isEqualTo(JavaModulePlugin.PROCESSOR_TASKS);
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("a module gives the script of the test adapter the adapter of this build and the suite, and offers the root project what its tests leave")
+    void theTestAdapterAndTheFilesOfTheTestsAreConnected() {
+        project.getPluginManager().apply(JavaModulePlugin.class);
+
+        GroovyObject settings = (GroovyObject) project.getExtensions().getByName("veridgerTests");
+        assertThat(settings.getProperty("suite")).isEqualTo("java");
+        assertThat(settings.getProperty("adapterFiles")).isInstanceOf(FileCollection.class);
+        for (String offered : List.of(JavaModulePlugin.TEST_RESULTS, JavaModulePlugin.TEST_LISTS)) {
+            assertThat(project.getConfigurations().getByName(offered).isCanBeConsumed()).as(offered).isTrue();
+        }
+        assertThat(project.getConfigurations().getByName(JavaModulePlugin.TEST_RESULTS).getAllArtifacts().getBuildDependencies()
+                .getDependencies(null)).as("a report waits for every suite").extracting(Task::getName)
+                .contains("test", TestSuites.INTEGRATION, TestSuites.PROCESS);
     }
 
     private boolean isLimited(String suite) {

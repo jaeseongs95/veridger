@@ -110,9 +110,8 @@ tasks.withType<Test>().configureEach {
 // the workflows, the scripts and the sources of every module by design; the integration and process tests read a few named files.
 // The web-less check (CLI-002) reads the built jar.
 val programJarFile = tasks.bootJar.flatMap { it.archiveFile }
-val repositoryRoot = rootProject.layout.projectDirectory
 val repositoryFiles = mapOf(
-    "repositoryScanTest" to listOf("README*.md", "docs/**/*.md", "clients/**", "settings.gradle.kts", "build.gradle.kts",
+    "repositoryScanTest" to listOf("README*.md", "docs/**/*.md", "clients/**", "settings.gradle.kts", "build.gradle.kts", "gradle.properties",
         "ledger-*/src/main/java/**/*.java", "ledger-*/src/testFixtures/java/**/*.java", "ledger-seed/src/main/resources/**", "ledger-database/src/main/resources/**",
         "ledger-cli/src/main/resources/**", "ledger-command-line/src/main/resources/**",
         "ledger-client-commands/src/main/resources/**", "ledger-server-tool/src/main/resources/**",
@@ -121,30 +120,30 @@ val repositoryFiles = mapOf(
 )
 for ((suite, files) in repositoryFiles) {
     tasks.named<Test>(suite) {
-        systemProperty("ledger.docs.root", repositoryRoot.asFile.absolutePath)
-        inputs.files(rootProject.fileTree(repositoryRoot) { include(files) })
+        systemProperty("ledger.docs.root", rootDir.absolutePath)
+        inputs.files(fileTree(rootDir) { include(files) })
             .withPropertyName("repositoryFiles").withPathSensitivity(PathSensitivity.RELATIVE)
     }
 }
 // The process tests run the built jar, and beside it the two jars of the hook, whose resident program it carries.
-evaluationDependsOn(":ledger-client-resident")
-val hookRuntime = project(":ledger-client-resident").tasks.named<Copy>("stageHookRuntime")
-tasks.named<Test>("processTest") {
-    inputs.file(programJarFile).withPropertyName("programJar")
-    inputs.files(hookRuntime).withPropertyName("hookRuntime")
-    val jar = programJarFile
-    val hookJar = project(":ledger-client-resident").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
-    jvmArgumentProviders.add(CommandLineArgumentProvider {
-        listOf("-Dledger.test.cli-jar=${jar.get().asFile.absolutePath}", "-Dledger.test.hook-jar=${hookJar.get().asFile.absolutePath}")
-    })
-}
+val hookRuntime = configurations.dependencyScope("hookRuntime")
+val hookRuntimeFiles = configurations.resolvable("hookRuntimeFiles") { extendsFrom(hookRuntime.get()) }
 // The jar of the server side, which has the same commands.
 val serverToolJar = configurations.dependencyScope("serverToolJar")
 val serverToolJarFiles = configurations.resolvable("serverToolJarFiles") { extendsFrom(serverToolJar.get()) }
 dependencies {
+    hookRuntime(project(path = ":ledger-client-resident", configuration = "hookRuntime"))
     serverToolJar(project(path = ":ledger-server-tool", configuration = "programJar"))
 }
 tasks.named<Test>("processTest") {
+    inputs.file(programJarFile).withPropertyName("programJar")
+    val jar = programJarFile
+    jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dledger.test.cli-jar=${jar.get().asFile.absolutePath}") })
+    jvmArgumentProviders.add(objects.newInstance<JarPathProperty>().apply {
+        jars.from(hookRuntimeFiles)
+        propertyName = "ledger.test.hook-jar"
+        filePrefix = "ledger-client-hook"
+    })
     jvmArgumentProviders.add(objects.newInstance<JarPathProperty>().apply {
         jars.from(serverToolJarFiles)
         propertyName = "ledger.test.server-tool-jar"
