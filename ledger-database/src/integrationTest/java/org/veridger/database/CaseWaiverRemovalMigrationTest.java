@@ -111,4 +111,41 @@ class CaseWaiverRemovalMigrationTest {
                     .isEqualTo("waived for now");
         }
     }
+
+    @Test
+    @DisplayName("a waived case that passed only on retries in the CI is failed after the whole upgrade where the changed default lets the CI count")
+    void aWaivedUnstableCaseIsFailedWhereTheCiCountsByDefault() {
+        try (SchemaCopy schema = SchemaCopy.at(67)) {
+            JdbcClient jdbc = TestSql.client(schema.dataSource());
+            jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('P1', 'P1', 'One', 1, 'user:owner')")
+                    .update();
+            jdbc.sql("INSERT INTO milestone (id, project_id, name) VALUES ('M1', 'P1', 'Spring')").update();
+            jdbc.sql("INSERT INTO project_attr (project_id, attr_name, val_key, val_text, main_flag, created_by, created_at) "
+                    + "VALUES ('P1', 'test_cases', '-', 'Y', 0, 'user:owner', :at)").param("at", UtcTime.toDb(BEFORE)).update();
+            jdbc.sql("UPDATE project_attr_def SET default_val = 'Y', version = version + 1 WHERE attr_name = 'test_ci_gate'")
+                    .update();
+            addCase(jdbc, 1, null, true);
+            for (int run = 1; run <= 3; run++) {
+                jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, "
+                        + "expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, flaky_count, "
+                        + "created_by, created_at, published_at, version) VALUES (:id, 'P1', 'M1', :no, :id, :sha, 'CI', 1, "
+                        + "'PUBLISHED', :no, 1, 0, 0, 0, 1, 'ci:runner', :at, :at, 0)").param("id", "R" + run).param("no", run)
+                        .param("sha", "a".repeat(64)).param("at", UtcTime.toDb(BEFORE)).update();
+                jdbc.sql("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts) "
+                        + "VALUES (:run, 'P1-TC-UNIT-0001', 1, 'PASS', 1, 2)").param("run", "R" + run).update();
+            }
+            jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, last_run_id, "
+                    + "publish_seq, result_at) VALUES ('P1', 'M1', 'P1-TC-UNIT-0001', 'PASS', 1, 'R3', 3, :at)")
+                    .param("at", UtcTime.toDb(BEFORE)).update();
+            jdbc.sql("INSERT INTO test_ms_summary (project_id, milestone_id, member_count, pass_count, fail_count, not_run_count, "
+                    + "waived_count, publish_seq, version) VALUES ('P1', 'M1', 1, 0, 0, 0, 1, 3, 7)").update();
+
+            assertThat(SchemaFiles.migrator(schema.dataSource(), schema.name(),
+                    SchemaFiles.shippedUpTo(temp.resolve("v70"), 70).toUri().toString(), NOW).migrate()).containsExactly(68, 69, 70);
+
+            assertThat(jdbc.sql("SELECT member_count, pass_count, fail_count, not_run_count FROM test_ms_summary")
+                    .query((rs, _) -> List.of(rs.getInt(1), rs.getInt(2), rs.getInt(3), rs.getInt(4))).single())
+                    .as("members, passed, failed, not run").containsExactly(1, 0, 1, 0);
+        }
+    }
 }
