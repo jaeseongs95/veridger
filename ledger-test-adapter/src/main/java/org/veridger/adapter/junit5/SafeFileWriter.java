@@ -272,7 +272,7 @@ final class SafeFileWriter {
                 throw new IOException("the temporary file was not removed, for its folder was replaced: " + path, replaced);
             }
             BasicFileAttributes found = readNoFollowOrNull(path);
-            if (found != null && !(found.isRegularFile() && identity.equals(identityOf(found)))) {
+            if (found != null && !(found.isRegularFile() && Objects.equals(identity, identityOf(found)))) {
                 throw new IOException("the temporary file was not removed, for another one has taken its place: " + path);
             }
             cleaner.deleteIfExists(path);

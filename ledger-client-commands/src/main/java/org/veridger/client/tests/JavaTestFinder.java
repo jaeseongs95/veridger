@@ -133,7 +133,7 @@ final class JavaTestFinder {
 
     private static boolean importsTestNg(JavaSourceFile file) {
         return file.imports().stream().anyMatch(name ->
-                name.equals(TESTNG_ANNOTATIONS + "Test") || name.equals(TESTNG_ANNOTATIONS + "*"));
+                (TESTNG_ANNOTATIONS + "Test").equals(name) || (TESTNG_ANNOTATIONS + "*").equals(name));
     }
 
     private static boolean isDisabled(List<Annotation> annotations) {
