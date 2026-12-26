@@ -16,12 +16,14 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.Attributes;
@@ -43,6 +45,7 @@ import org.veridger.commandline.FailureException;
 import org.veridger.commandline.UsageException;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
+import org.veridger.commandline.testing.RequiresPosixPermissions;
 import org.veridger.commandline.testing.SwappedFile;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
@@ -724,6 +727,43 @@ class InstallPlatformAndMetadataTest {
             assertThat(spec.stdinFile()).isNull();
             assertThat(spec.arguments()).doesNotContain("--stdin");
         });
+    }
+
+    @Test
+    @RequiresPosixPermissions
+    @DisplayName("a secret for a command that runs as the service account stays in a file, in a folder, of the installing account alone: the command gets it as its standard input")
+    void theSecretOfAServiceCommandStaysWithTheInstaller() throws IOException, InterruptedException {
+        Path root = Files.createDirectory(tempDir.resolve("root"));
+        Path jars = Files.createDirectory(tempDir.resolve("jars"));
+        Path driver = createFile(tempDir.resolve("pg.jar"), "drv");
+        Path tools = Files.createDirectory(tempDir.resolve("tools"));
+        FileModes.apply(createFile(tools.resolve("runuser"), "#!/bin/sh"), FileModes.PRIVATE_DIRECTORY);
+        // there is no account of this name: a file could not be given to it either
+        InstallPlan plan = InstallOptions.buildPlan(new InstallOptions(
+                "no-such-account", InstallPlatform.Kind.LINUX, null, "/opt/jdk-25/bin/java",
+                jars, null, driver, "org.postgresql.Driver", "ledger_owner", "ledger_app",
+                "jdbc:postgresql://127.0.0.1:5432/acme", null, 9123, 9223, null, null,
+                null, "jaeseongs95/veridger", null, null, null, root, true, true));
+        Files.createDirectories(plan.lib());
+        List<String> seen = new ArrayList<>();
+        HostCommands commands = spec -> {
+            Path secret = Objects.requireNonNull(spec.stdinFile());
+            for (Path path : List.of(secret, secret.getParent())) {
+                assertThat(Files.getOwner(path)).isEqualTo(Files.getOwner(tempDir));
+                seen.add(PosixFilePermissions.toString(Files.getPosixFilePermissions(path)));
+            }
+            assertThat(spec.arguments()).containsSequence("-u", "no-such-account", "--");
+            return new CommandResult(0, "", "", false);
+        };
+        SystemInstallStepRunner runner = new SystemInstallStepRunner(commands,
+                new SystemInstallPlatform(InstallPlatform.Kind.LINUX, commands, null, List.of(tools)),
+                _ -> _ -> "top-secret-pw".toCharArray(), () -> _ -> new HostUpdateHealthProbe.ProbeResult(true, "UP"),
+                Clock.systemUTC(), SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
+
+        runner.secretSetJdbcPassword(plan);
+
+        assertThat(seen).containsExactly("rw-------", "rwx------");
+        assertThat(plan.lib()).isEmptyDirectory();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7513")

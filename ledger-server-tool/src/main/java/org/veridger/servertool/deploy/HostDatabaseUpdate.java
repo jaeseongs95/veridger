@@ -5,7 +5,6 @@ package org.veridger.servertool.deploy;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
@@ -27,6 +26,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
@@ -37,7 +37,6 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ByteArrayResource;
-import org.veridger.attestation.Sha256Hex;
 import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
 import org.veridger.database.driver.DriverDataSources;
 import org.veridger.database.driver.DriverLoader;
@@ -54,10 +53,9 @@ import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.PrivateTemp;
-import org.veridger.files.WellKnownAccount;
 import org.veridger.servertool.TemporaryFile;
 import org.veridger.servertool.secret.SecretInput;
-import org.veridger.commandline.SystemProcessUser;
+import org.veridger.servertool.Utf8Text;
 import org.veridger.servertool.setup.AttachmentKeySetup;
 import org.yaml.snakeyaml.error.YAMLException;
 
@@ -79,19 +77,12 @@ public final class HostDatabaseUpdate {
     private static final String ATTACHMENT_DIR_KEY = "ledger.attachments.directory";
     private static final String ATTACHMENT_KEY_DIR_KEY = "ledger.attachments.key-directory";
     private static final String ATTACHMENT_ACTIVE_KEY = "ledger.attachments.active-key-id";
-    private static final int COPY_BUFFER_BYTES = 16 * 1024;
     private static final int ATTACHMENT_KEY_BYTES = 32;
     private static final int ATTACHMENT_KEY_ID_BYTES = 8;
     private static final int MAX_SETTINGS_BYTES = 1024 * 1024;
     /** The most the credentials file of the owner account may hold: one password and a line end. */
     private static final int MAX_SECRET_BYTES = 64 * 1024;
     private static final SecureRandom KEY_RANDOM = new SecureRandom();
-
-    /** What an update needs: a schema migration, or only the jars. */
-    enum Plan {
-        MIGRATE,
-        JARS_ONLY
-    }
 
     private record Database(String url, String appAccount, String schema) {
         private Database {
@@ -117,12 +108,12 @@ public final class HostDatabaseUpdate {
      * Whether the jars in {@code candidate} need a schema migration; when they do, the host must be provisioned for it and the
      * database settings in {@code etc} must still be the ones it was provisioned with.
      */
-    static Plan plan(Path lib, Path candidate, Path etc) throws IOException {
+    static HostUpdateDatabaseOperations.Plan plan(Path lib, Path candidate, Path etc) throws IOException {
         if (!UpdateMigrationCatalog.requiresMigration(lib, candidate)) {
-            return Plan.JARS_ONLY;
+            return HostUpdateDatabaseOperations.Plan.JARS_ONLY;
         }
         requireDatabaseMatch(load(lib).database(), readDatabase(etc));
-        return Plan.MIGRATE;
+        return HostUpdateDatabaseOperations.Plan.MIGRATE;
     }
 
     /**
@@ -179,16 +170,7 @@ public final class HostDatabaseUpdate {
             Path directory = protect(lib.resolve(PRIVATE_DIR));
             Files.deleteIfExists(lib.resolve(MARKER));
             Path pinnedDriver = directory.resolve(DRIVER_JAR);
-            // the digest of the bytes that are written, not of a file that is read again
-            String driverHash = Sha256Hex.stream(digest -> replacePrivateFile(pinnedDriver, out -> {
-                try (var source = Files.newInputStream(driver)) {
-                    byte[] buffer = new byte[COPY_BUFFER_BYTES];
-                    for (int read = source.read(buffer); read >= 0; read = source.read(buffer)) {
-                        digest.update(buffer, 0, read);
-                        out.write(buffer, 0, read);
-                    }
-                }
-            }));
+            String driverHash = copyDriver(driver, pinnedDriver);
             var properties = new Properties();
             properties.setProperty("url", database.url());
             properties.setProperty("appAccount", database.appAccount());
@@ -207,6 +189,23 @@ public final class HostDatabaseUpdate {
         }
     }
 
+    /**
+     * Copies the driver, which is neither a link nor below one, and gives the digest of the bytes that were written, not of a file that
+     * is read again.
+     */
+    private static String copyDriver(Path driver, Path target) throws IOException {
+        Path given = driver.toAbsolutePath();
+        var digest = new AtomicReference<String>();
+        try (PinnedDirectory folder = PinnedDirectory.open(given.getParent())) {
+            replacePrivateFile(target, out -> {
+                var copy = new DigestedCopy(out);
+                copy.copy(folder, given.getFileName().toString());
+                digest.set(copy.digest());
+            });
+        }
+        return digest.get();
+    }
+
     private static void replacePrivateFile(Path target, PinnedDirectory.Content content) throws IOException {
         Path directory = target.getParent();
         writePinned(directory, target.getFileName().toString(), privateFile(directory), content);
@@ -219,12 +218,7 @@ public final class HostDatabaseUpdate {
         if (own == null) {
             return ownerOnly;
         }
-        var accounts = new SystemHostAccounts();
-        var fileSystem = directory.getFileSystem();
-        var entries = List.of(
-                WindowsAccess.allow(accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM), WindowsAccess.FULL, false),
-                WindowsAccess.allow(accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS), WindowsAccess.FULL, false),
-                WindowsAccess.allow(SystemProcessUser.create().current(fileSystem), WindowsAccess.FULL, false));
+        var entries = WindowsAccess.fileClosedToThisProcess(directory.getFileSystem());
         return ownerOnly.protectedBy(new NewFile.Protection() {
             @Override
             public FileAttribute<?>[] fileAttributes() {
@@ -447,8 +441,7 @@ public final class HostDatabaseUpdate {
             @Nullable PosixFileWriter posix) throws IOException {
         Path localFile = etc.resolve(LOCAL_YAML);
         String existingContent = isRegularSettingsFile(localFile)
-                ? StandardCharsets.UTF_8.decode(ByteBuffer.wrap(readSettings(localFile, "Refused unsafe database settings file")))
-                        .toString()
+                ? Utf8Text.decode(readSettings(localFile, "Refused unsafe database settings file"), LOCAL_YAML)
                 : null;
         String content = AttachmentKeySetup.formatLocalYamlWithActiveKey(existingContent, keyId);
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
@@ -626,8 +619,7 @@ public final class HostDatabaseUpdate {
     private static String ownerPassword(Configuration config) throws IOException {
         String secret;
         try {
-            secret = StandardCharsets.UTF_8
-                    .decode(ByteBuffer.wrap(PathGuards.readPlainFile(config.secret(), MAX_SECRET_BYTES))).toString();
+            secret = Utf8Text.decode(PathGuards.readPlainFile(config.secret(), MAX_SECRET_BYTES), SECRET);
         } catch (IOException refused) {
             throw new IOException("Refused unsafe host migration credentials", refused);
         }

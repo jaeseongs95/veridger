@@ -6,11 +6,11 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.veridger.servertool.deploy.HostCommands.CommandSpec;
 
 /**
  * Runs the two child processes required by the privileged host updater, each within a time limit: a backup or a migration that
@@ -19,7 +19,8 @@ import lombok.NoArgsConstructor;
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class HostUpdateProcess {
-    private static final Set<String> JAVA_OPTIONS = Set.of("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS");
+    /** A backup asks the server and the account that its arguments name, whatever the variables of libpq say. */
+    private static final Set<String> BACKUP_STRIPPED_PREFIXES = CommandSpec.union(CommandSpec.INJECTION_PREFIXES, Set.of("PG"));
 
     static void backup(List<String> arguments, Map<String, String> environment, Path log, Duration limit)
             throws IOException, InterruptedException {
@@ -29,27 +30,23 @@ final class HostUpdateProcess {
     static void backup(List<String> arguments, Map<String, String> environment, Path log, Duration limit,
             SystemHostCommands.Waiter waiter) throws IOException, InterruptedException {
         var process = new ProcessBuilder(arguments);
-        process.environment().keySet().removeIf(key -> key.toUpperCase(Locale.ROOT).startsWith("PG"));
-        process.environment().putAll(environment);
-        execute(process, log, limit, "PostgreSQL backup failed", waiter);
+        SystemHostCommands.sanitizeEnvironment(process.environment(), BACKUP_STRIPPED_PREFIXES, environment);
+        execute(process, log, limit, "PostgreSQL backup failed", true, waiter);
     }
 
     static void migrate(List<String> arguments, Path directory, Path secret, Path log, Duration limit)
             throws IOException, InterruptedException {
         var process = new ProcessBuilder(arguments);
         process.directory(directory.toFile());
-        process.environment().keySet().removeIf(key -> {
-            String name = key.toUpperCase(Locale.ROOT);
-            return name.startsWith("LEDGER_") || name.startsWith("SPRING_") || JAVA_OPTIONS.contains(name);
-        });
+        SystemHostCommands.sanitizeEnvironment(process.environment(), CommandSpec.MIGRATION_STRIPPED_PREFIXES, Map.of());
         process.redirectInput(secret.toFile());
-        execute(process, log, limit, "Database migration failed", Process::waitFor);
+        execute(process, log, limit, "Database migration failed", false, Process::waitFor);
     }
 
     private static void execute(ProcessBuilder process, Path log, Duration limit, String error,
-            SystemHostCommands.Waiter waiter) throws IOException, InterruptedException {
+            boolean closeStdin, SystemHostCommands.Waiter waiter) throws IOException, InterruptedException {
         Process running = process.redirectErrorStream(true).redirectOutput(log.toFile()).start();
-        if (!SystemHostCommands.awaitExit(running, limit, false, waiter)) {
+        if (!SystemHostCommands.awaitExit(running, limit, closeStdin, waiter)) {
             throw new IOException(error + ": it did not finish within " + describe(limit) + " and was ended (see " + log + ")");
         }
         if (running.exitValue() != 0) {
