@@ -21,6 +21,7 @@ import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.client.HttpConnections;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.PackagedSeed;
@@ -54,7 +55,7 @@ class AttachmentsDownloadIdleTest {
                 "sha256", Sha256.ofBytes(ORIGINAL).hex())));
         Path target = directory.resolve("agent copy.txt");
         DownloadClient downloads = new DownloadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                TransferHttp.create(mapper, TransferHttp.client()), Duration.ofMillis(200));
+                TransferHttp.create(mapper, HttpConnections.clientOfThisProcess()), Duration.ofMillis(200));
         AttachmentsDownloadCommand command = new AttachmentsDownloadCommand(downloads, mapper);
 
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.stalled(ORIGINAL))) {

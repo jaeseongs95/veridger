@@ -103,7 +103,8 @@ class ClientCommandProgramTest {
         assertThat(failed.exit()).isEqualTo(1);
         assertThat(failed.out()).isEmpty();
         assertThat(failed.err()).hasSize(3).first().isEqualTo(MessageFormat.format(korean.getProperty("option.no-effect"), "--debug"));
-        assertThat(failed.err().get(1)).contains("exception chain (class names only");
+        assertThat(failed.err().get(1)).startsWith(MessageFormat.format(korean.getProperty("mcp-check.warn.failed"),
+                "http://127.0.0.1:1/mcp", "")).contains("Exception");
         assertThat(failed.err()).last().isEqualTo(MessageFormat.format(korean.getProperty("error.MCP_UNREACHABLE"),
                 "http://127.0.0.1:1/mcp"));
         assertThat(failed.err() + cli.logOfTheProgram()).doesNotContain("token-of-the-call");

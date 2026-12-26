@@ -28,6 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.client.HttpConnections;
 import org.veridger.client.attachment.Staging.StagedFile;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.InstallDefaults;
@@ -51,7 +52,7 @@ class UploadClientBoundaryTest {
 
     private UploadClient uploadClient() {
         return new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                TransferHttp.create(JsonMapper.builder().build(), TransferHttp.client()));
+                TransferHttp.create(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess()));
     }
 
     private static String statusJson(String attachmentId, String fileName, long size,
@@ -226,7 +227,7 @@ class UploadClientBoundaryTest {
             AtomicReference<@Nullable FailureException> caught = new AtomicReference<>();
             AtomicReference<@Nullable Boolean> interrupted = new AtomicReference<>();
             UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    new TransferHttp(JsonMapper.builder().build(), TransferHttp.client(), untilInterrupted));
+                    new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(), untilInterrupted));
 
             Thread worker = new Thread(() -> {
                 try {
@@ -278,7 +279,7 @@ class UploadClientBoundaryTest {
                     content.length, sha, 0, 0));
         })) {
             UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    new TransferHttp(JsonMapper.builder().build(), TransferHttp.client(), _ -> { }));
+                    new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(), _ -> { }));
             assertRefusedAsChanged(() -> client.send(file, firstUpload, TICKET, server.url(), new RecordingOutput()));
 
             // the first file of a bundle is measured, and is replaced while the server is asked for the second one

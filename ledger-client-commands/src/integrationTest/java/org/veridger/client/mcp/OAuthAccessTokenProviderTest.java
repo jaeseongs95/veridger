@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
@@ -14,7 +13,9 @@ import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -40,8 +41,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -64,10 +69,12 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.client.ClientCommands;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
+import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
@@ -86,6 +93,8 @@ class OAuthAccessTokenProviderTest {
 
     @RegisterExtension
     private final CallbackServer signIns = new CallbackServer();
+
+    private static final CliMessages KOREAN = CliMessages.of(ClientCommands.BASENAMES).in(Locale.KOREAN);
 
     @TempDir
     Path temporaryDirectory;
@@ -490,6 +499,7 @@ class OAuthAccessTokenProviderTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9248")
     @Test
+    @DisplayName("unusable server metadata is told apart from a failed browser sign-in, each with a warning in the language of the call")
     void unusableServerMetadataIsToldApartFromAFailedBrowserSignIn() throws Exception {
         Path home = profile("failure-kinds");
         RecordingOutput output = new RecordingOutput();
@@ -510,13 +520,13 @@ class OAuthAccessTokenProviderTest {
                             failure -> assertThat(failure.code()).isEqualTo(ClientErrorCode.MCP_OAUTH_FAILED));
         }
         assertThat(output.warnings()).as("the kind of each failure, and nothing of the cache").hasSize(2);
-        assertThat(output.warnings()).first().asString().startsWith("OAuth metadata discovery failed; exception chain (class names only): ");
-        assertThat(output.warnings()).last().asString().startsWith("OAuth sign-in failed; exception chain (class names only): ");
+        assertThat(output.warnings()).first().asString().startsWith(KOREAN.get("mcp.oauth.warn.metadata", "")).contains("Exception");
+        assertThat(output.warnings()).last().asString().startsWith(KOREAN.get("mcp.oauth.warn.failed", "")).contains("Exception");
     }
 
     // --- metadata that cannot be used, a registration that is refused, a sign-in that is not completed ---
 
-    private static org.veridger.commandline.ErrorKey loginFailure(OAuthLogin provider, URI resource) {
+    private static ErrorKey loginFailure(OAuthLogin provider, URI resource) {
         Throwable failure = org.assertj.core.api.Assertions.catchThrowable(() -> provider.login(resource));
         assertThat(failure).isInstanceOf(FailureException.class);
         return ((FailureException) failure).code();
@@ -527,6 +537,7 @@ class OAuthAccessTokenProviderTest {
     void resourceMetadataThatIsMissingOrNamesNoResourceIsUnusable() throws Exception {
         try (StubOAuthServer missing = new StubOAuthServer(); StubOAuthServer noResource = new StubOAuthServer()) {
             missing.override("/.well-known/oauth-protected-resource/mcp", 404, "{}");
+            missing.override("/.well-known/oauth-protected-resource", 404, "{}");
             String servers = "{\"authorization_servers\":[\"" + noResource.origin() + "\"]}";
             noResource.override("/.well-known/oauth-protected-resource/mcp", 200, servers);
 
@@ -577,17 +588,23 @@ class OAuthAccessTokenProviderTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9256")
     @Test
-    @DisplayName("a redirect with the right state that carries an error, no code, or an error and a code ends the sign-in and nothing is stored")
+    @DisplayName("a redirect with the right state that carries an error, no code, a blank code, or an error and a code ends the sign-in, the browser is told so with 400, and nothing is stored")
     void aCallbackWithAnErrorOrWithoutACodeEndsTheSignInAndNothingIsStored() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
             Path home = profile("bad-callback");
             for (Function<String, String> query : List.<Function<String, String>>of(
                     state -> "error=access_denied&state=" + state, state -> "state=" + state,
+                    state -> "code=&state=" + state, state -> "code=%20+&state=" + state,
                     state -> "code=one-time-code&error=access_denied&state=" + state)) {
-                OAuthLogin provider = providerWith(cacheOf(home), new RecordingOutput(),
-                        callbackWith(query), Clock.systemUTC());
+                List<Integer> statuses = new CopyOnWriteArrayList<>();
+                OAuthLogin provider = providerWith(cacheOf(home), new RecordingOutput(), authorizationUri -> {
+                    Map<String, String> parameters = query(authorizationUri.getRawQuery());
+                    String state = URLEncoder.encode(parameters.get("state"), StandardCharsets.UTF_8);
+                    statuses.add(send("GET", parameters.get("redirect_uri") + "?" + query.apply(state)).statusCode());
+                }, Clock.systemUTC());
 
                 assertThat(loginFailure(provider, server.endpoint("/mcp"))).isEqualTo(ClientErrorCode.MCP_OAUTH_FAILED);
+                assertThat(statuses).as(query.apply("the-state")).containsExactly(400);
             }
             assertThat(server.codeRequests()).isEmpty();
         }
@@ -971,7 +988,7 @@ class OAuthAccessTokenProviderTest {
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
             OAuthTokenCache.Locked locked = mock(OAuthTokenCache.Locked.class);
-            when(locked.read()).thenReturn(java.util.Optional.empty());
+            when(locked.read()).thenReturn(Optional.empty());
             org.mockito.Mockito.doThrow(new IOException()).when(locked).write(any());
             RecordingOutput output = new RecordingOutput();
 
@@ -990,7 +1007,7 @@ class OAuthAccessTokenProviderTest {
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
             OAuthTokenCache.Locked locked = mock(OAuthTokenCache.Locked.class);
-            when(locked.read()).thenReturn(java.util.Optional.empty());
+            when(locked.read()).thenReturn(Optional.empty());
             org.mockito.Mockito.doThrow(new IOException("release denied")).when(locked).close();
             RecordingOutput output = new RecordingOutput();
 
@@ -1079,13 +1096,19 @@ class OAuthAccessTokenProviderTest {
     @Test
     @DisplayName("metadata validation rejects plain http loopback targets when https is required and a malformed callback query returns 400")
     void metadataRejectsLoopbackHttpWhenHttpsRequiredAndMalformedCallbackReturns400() throws Exception {
-        for (String loopback : List.of("http://127.0.0.1:8080/x", "http://localhost:8080/x", "http://[::1]:8080/x")) {
-            assertThatThrownBy(() -> invokeNormalizeUriRequiringHttps(loopback))
-                    .isInstanceOfSatisfying(FailureException.class,
-                            refused -> assertThat(refused.code()).isEqualTo(ClientErrorCode.MCP_OAUTH_METADATA_FAILED));
+        Map<String, String> remote = Map.of("resource", "https://ledger.example", "issuer", "https://auth.example",
+                "authorize", "https://auth.example/authorize?tenant=acme", "token", "https://auth.example/token",
+                "register", "https://auth.example/register");
+        assertThat(signInAtARemoteServer(remote)).as("every address is https")
+                .isEqualTo(new RemoteSignIn(ClientErrorCode.MCP_OAUTH_FAILED, "https://auth.example/authorize?tenant=acme", false));
+        for (String loopback : List.of("http://127.0.0.1:8080", "http://localhost:8080", "http://[::1]:8080")) {
+            for (String named : remote.keySet()) {
+                Map<String, String> addresses = new HashMap<>(remote);
+                addresses.put(named, loopback);
+                assertThat(signInAtARemoteServer(addresses)).as("%s is %s", named, loopback)
+                        .isEqualTo(new RemoteSignIn(ClientErrorCode.MCP_OAUTH_METADATA_FAILED, null, false));
+            }
         }
-        assertThat(invokeNormalizeUriRequiringHttps("https://auth.example.test/authorize?tenant=acme"))
-                .isEqualTo("https://auth.example.test/authorize?tenant=acme");
 
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
@@ -1117,39 +1140,55 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
-    /** The provider's address check for an address that must use https (its private {@code normalizeUri}). */
-    private static String invokeNormalizeUriRequiringHttps(String value) {
-        try {
-            var method = OAuthAccessTokenProvider.class.getDeclaredMethod("normalizeUri", String.class, boolean.class);
-            method.setAccessible(true);
-            return (String) method.invoke(null, value, true);
-        } catch (java.lang.reflect.InvocationTargetException target) {
-            if (target.getCause() instanceof RuntimeException runtime) {
-                throw runtime;
-            }
-            throw new IllegalStateException(target.getCause());
-        } catch (ReflectiveOperationException reflection) {
-            throw new IllegalStateException(reflection);
+    /** How a sign-in ended: the kind of the failure, the address that the browser got, and whether this computer was asked for anything. */
+    private record RemoteSignIn(ErrorKey failure, @Nullable String opened, boolean askedThisComputer) {
+    }
+
+    /**
+     * A sign-in at {@code https://ledger.example/mcp}, whose metadata names these addresses. No request leaves this computer: a stand-in
+     * for the HTTP client gives the answers. The browser does not come back, so also a sign-in with nothing to refuse fails, at the end.
+     */
+    private RemoteSignIn signInAtARemoteServer(Map<String, String> addresses) throws Exception {
+        OAuthTokenCache.Locked empty = mock(OAuthTokenCache.Locked.class);
+        when(empty.read()).thenReturn(Optional.empty());
+        List<URI> asked = new CopyOnWriteArrayList<>();
+        List<URI> opened = new CopyOnWriteArrayList<>();
+        try (HttpClient client = mock(HttpClient.class)) {
+            when(client.send(any(HttpRequest.class), any())).thenAnswer(call -> {
+                URI address = call.<HttpRequest>getArgument(0).uri();
+                asked.add(address);
+                String path = address.getPath();
+                String body = path.contains("oauth-protected-resource")
+                        ? protectedResource(addresses.get("resource"), addresses.get("issuer"))
+                        : path.contains("oauth-authorization-server") ? authorizationMetadata(addresses.get("issuer"),
+                                addresses.get("authorize"), addresses.get("token"), addresses.get("register"))
+                        : "{\"client_id\":\"client-1\"}";
+                HttpResponse<InputStream> response = mock();
+                when(response.statusCode()).thenReturn(200);
+                when(response.body()).thenReturn(new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
+                return response;
+            });
+            OAuthLogin login = providerWith(client, failingCache(empty), new RecordingOutput(), authorizationUri -> {
+                opened.add(authorizationUri);
+                throw new IOException("the browser does not come back");
+            }, Clock.systemUTC());
+
+            ErrorKey failure = loginFailure(login, URI.create("https://ledger.example/mcp"));
+
+            String address = opened.isEmpty() ? null : opened.getFirst().toString().replaceFirst("&.*", "");
+            return new RemoteSignIn(failure, address, asked.stream().anyMatch(uri -> !Objects.equals(uri.getScheme(), "https")));
         }
     }
 
     private OAuthLogin providerWith(OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
-        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock,
-                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.ofThisProcess()),
-                Calls.writing(output, messages()));
+        return providerWith(HttpConnections.clientOfThisProcess(), cache, output, browser, clock);
     }
 
-    /** The messages the provider prints, as plain English lines (the arguments of the cache warning joined). */
-    private static CliMessages messages() {
-        CliMessages messages = mock(CliMessages.class);
-        when(messages.get(eq("mcp.oauth.open"), any(String[].class))).thenReturn("Opening authorization page");
-        when(messages.get(eq("mcp.oauth.cache.unavailable"), any(String[].class))).thenAnswer(invocation ->
-                "Private credential storage " + String.join(" | ", (String[]) invocation.getRawArguments()[1]));
-        when(messages.get("mcp.oauth.done")).thenReturn("Sign-in complete");
-        when(messages.get("mcp.oauth.failed")).thenReturn("Sign-in failed");
-        when(messages.get("mcp.oauth.ignored")).thenReturn("Request ignored");
-        return messages;
+    private OAuthLogin providerWith(HttpClient http, OAuthTokenCache cache, CliOutput output,
+            OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
+        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock,
+                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, http), Calls.writing(output, KOREAN));
     }
 
     /** One home and what the providers made on it record: the console lines, the authorization requests and browser opens. */
