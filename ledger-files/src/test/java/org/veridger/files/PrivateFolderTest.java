@@ -208,4 +208,36 @@ class PrivateFolderTest {
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(open))).isEqualTo("rwxr-xr-x");
         assertThat(PrivateFolder.ensure(closed, ownerOnly(temp, new AtomicInteger()))).isEmpty();
     }
+
+    @Test
+    @DisplayName("a folder that this call made and that another account can still reach is reported and gone again; one that was there is "
+            + "reported and stays")
+    void aNewFolderThatStaysOpenIsGoneAgain() throws IOException {
+        try (InMemoryFileSystem leaky = new InMemoryFileSystem(InMemoryFileSystem.ACL).withPersistentExposure("stranger")) {
+            PrivateFolder.AclEntries owner = _ -> List.of(fullControl(OWNER));
+            Path existing = leaky.path("/existing");
+            leaky.add(existing, true);
+
+            assertThat(PrivateFolder.ensure(leaky.path("/new"), owner)).contains(new Exposure.AclPrincipal("stranger"));
+            assertThat(PrivateFolder.ensure(existing, owner)).contains(new Exposure.AclPrincipal("stranger"));
+
+            assertThat(leaky.nodePaths()).containsExactly("/existing");
+        }
+    }
+
+    @Test
+    @DisplayName("a folder that this call made is gone again when its ACL cannot be set; one that was there stays")
+    void aNewFolderWhoseAclCannotBeSetIsGoneAgain() {
+        try (InMemoryFileSystem closed = new InMemoryFileSystem(InMemoryFileSystem.ACL).withoutView("acl")) {
+            PrivateFolder.AclEntries owner = _ -> List.of(fullControl(OWNER));
+            Path existing = closed.path("/existing");
+            closed.add(existing, true);
+
+            assertThatThrownBy(() -> PrivateFolder.ensure(closed.path("/new"), owner)).isInstanceOf(IOException.class)
+                    .hasMessageContaining("has no ACLs");
+            assertThatThrownBy(() -> PrivateFolder.ensure(existing, owner)).isInstanceOf(IOException.class);
+
+            assertThat(closed.nodePaths()).containsExactly("/existing");
+        }
+    }
 }
