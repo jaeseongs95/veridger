@@ -1441,6 +1441,40 @@ def test_after():
     assert "attempts" not in run.results[_case(1)]
 
 
+def test_a_worker_that_ended_costs_no_other_worker_its_run_of_the_tests(tmp_path: Path) -> None:
+    """Every worker runs every test (--dist=each): the test that ended one of them is an error, and a new worker runs the rest."""
+    _require_tools("xdist")
+    _write(tmp_path, "test_ends.py", f"""import os
+{UNIT_MODULE}@veridger_case("SHOP-TC-UNIT-0001")
+def test_ends_one_process():
+    if os.environ["PYTEST_XDIST_WORKER"] == "gw0":
+        os._exit(3)
+
+
+@veridger_case("SHOP-TC-UNIT-0002")
+def test_after():
+    pass
+""")
+    run = _run(tmp_path, "-n2", "--dist=each")
+    assert (run.returncode, run.outcomes) == (1, {_case(1): "ERROR", _case(2): "PASS"}), run.stdout + run.stderr
+    assert run.results is not None
+    assert run.results[_case(1)]["message"].startswith("worker 'gw0' crashed while running 'test_ends.py::test_ends_one_process")
+    assert {case_id: row["attempts"] for case_id, row in run.results.items()} == {_case(1): 2, _case(2): 2}
+
+
+def test_a_report_that_names_no_worker_counts_too_when_each_worker_runs_every_test(tmp_path: Path) -> None:
+    """xdist puts its node on the reports that it passes on; another plugin may add one of its own in the controller."""
+    _write(tmp_path, "test_r.py", _numbered_functions(["test_one"]))
+    plugin = _plugin(tmp_path, runs_on_each_worker=True)
+    worker = SimpleNamespace(gateway=SimpleNamespace(id="gw0"))
+    for when in ("setup", "call", "teardown"):
+        plugin.pytest_runtest_logreport(_report("test_r.py::test_one", when, "passed", node=worker))
+    plugin.pytest_runtest_logreport(_report("test_r.py::test_one", "???", "failed", "it is gone"))
+    assert _finish(plugin) == 0
+    [(case_id, result)] = plugin.results
+    assert (case_id, result.joined.outcome, result.joined.attempts) == (_case(1), "ERROR", 2)
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-7980")
 def test_a_test_that_rerunfailures_runs_again_is_flaky_only_when_it_passes_in_the_end(tmp_path: Path) -> None:
     _require_tools("xdist", "pytest_rerunfailures")
@@ -1905,7 +1939,8 @@ def test_a_class_with_brackets_in_its_parameters_keeps_its_methods_apart(tmp_pat
         assert [(case_id, result.joined.outcome) for case_id, result in crashed.results] == [(_case(1), "ERROR")], class_name
         for below, expected in (("", [_case(1), _case(2)]), ("::test_m1", [_case(1)])):
             broken = _plugin(tmp_path)
-            broken.pytest_collectreport(SimpleNamespace(nodeid=f"test_p.py::{class_name}{below}", failed=True, longreprtext="E   x"))
+            broken.pytest_collectreport(SimpleNamespace(nodeid=f"test_p.py::{class_name}{below}", failed=True, skipped=False,
+                                                       longreprtext="E   x"))
             assert [case_id for case_id, _ in broken.results] == expected, (class_name, below)
 
 

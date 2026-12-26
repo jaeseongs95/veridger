@@ -84,6 +84,23 @@ class Outcome(str, Enum):
     ERROR = "ERROR"
 
 
+class _Phase(str, Enum):
+    """The part of a test that a report of pytest is about. The report of a worker of xdist that crashed names another one."""
+
+    SETUP = "setup"
+    CALL = "call"
+    TEARDOWN = "teardown"
+
+
+class _Reported(str, Enum):
+    """The outcome that a report of pytest names; "rerun" is the one of pytest-rerunfailures for a test that runs again."""
+
+    PASSED = "passed"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+    RERUN = "rerun"
+
+
 _OUTCOME_RANK = {
     Outcome.PASS: 0,
     Outcome.SKIP: 1,
@@ -904,6 +921,12 @@ def _extract_failure_message(report: Any) -> str | None:
     return sanitize_message(text)
 
 
+def _worker_of(report: Any) -> str | None:
+    """The id of the worker that a report comes from. xdist puts its node on the reports that it passes on; one that another
+    plugin makes in the controller has none, and is of no worker."""
+    return getattr(getattr(getattr(report, "node", None), "gateway", None), "id", None)
+
+
 def _is_unittest_item(item: Any) -> bool:
     cls = getattr(item, "cls", None)
     try:
@@ -984,10 +1007,10 @@ class _AttemptState:
         # reported as "rerun": it failed and the test runs again
         self.rerun = False
 
-    def fail(self, when: str, message: str | None) -> None:
+    def fail(self, when: _Phase | str, message: str | None) -> None:
         """A failure of the call is a FAIL, whose first message (the one of a failed subtest) is kept; one around it an ERROR,
         the worst outcome, whatever the call did; an ERROR of the setup keeps its message."""
-        if when == "call":
+        if when == _Phase.CALL:
             if self.outcome != Outcome.FAIL:
                 self.outcome = Outcome.FAIL
                 self.message = message
@@ -1161,8 +1184,7 @@ class VeridgerPytestPlugin:
     def pytest_collectreport(self, report: Any) -> None:
         """A folder, a module or a class that cannot be collected runs no test at all: each test in it is an ERROR, never a
         missing result, and a SKIP when it skips itself."""
-        failed = getattr(report, "failed", False)
-        skipped = getattr(report, "skipped", False)
+        failed, skipped = report.failed, report.skipped
         if not self.enabled or not (failed or skipped):
             return
         nodeid = str(report.nodeid)
@@ -1239,13 +1261,13 @@ class VeridgerPytestPlugin:
         nodeid = without_group(report.nodeid)
         if self._known_run(report, nodeid) is None:
             return
-        key = (nodeid, report.node.gateway.id if self.runs_on_each_worker else None)
-        when = getattr(report, "when", "call")
+        key = (nodeid, _worker_of(report) if self.runs_on_each_worker else None)
+        when = getattr(report, "when", _Phase.CALL)
         outcome = getattr(report, "outcome", "")
         duration = float(getattr(report, "duration", 0.0) or 0.0)
 
         state = self._in_progress.get(key)
-        if state is not None and state.rerun and when != "teardown":
+        if state is not None and state.rerun and when != _Phase.TEARDOWN:
             # The report "rerun" does not end an attempt: its teardown may still follow, which is no attempt of its own.
             # Only the next setup or call starts another one.
             self._finish_attempt(state)
@@ -1254,21 +1276,21 @@ class VeridgerPytestPlugin:
             state = self._in_progress[key] = _AttemptState(key)
         if hasattr(report, "context"):
             # a subtest: the report of the call that holds it follows, with the time of both
-            if outcome == "failed":
+            if outcome == _Reported.FAILED:
                 state.fail(when, _extract_failure_message(report))
             return
         if duration > 0.0:
             state.duration_sec += duration
 
-        if outcome in ("failed", "rerun"):
+        if outcome in (_Reported.FAILED, _Reported.RERUN):
             state.fail(when, _extract_failure_message(report))
-            state.rerun = state.rerun or outcome == "rerun"
-        elif outcome == "skipped" and when != "teardown" and state.outcome is None:
+            state.rerun = state.rerun or outcome == _Reported.RERUN
+        elif outcome == _Reported.SKIPPED and when != _Phase.TEARDOWN and state.outcome is None:
             state.outcome = Outcome.SKIP
             state.message = _extract_skip_reason(report)
-        elif outcome == "passed" and when == "call" and state.outcome is None:
+        elif outcome == _Reported.PASSED and when == _Phase.CALL and state.outcome is None:
             state.outcome = Outcome.PASS
-        if when == "teardown" and not state.rerun:
+        if when == _Phase.TEARDOWN and not state.rerun:
             self._finish_attempt(state)
 
     def _finish_attempt(self, state: _AttemptState) -> None:
