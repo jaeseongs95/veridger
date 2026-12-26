@@ -6,12 +6,12 @@ import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.engine.FilterResult;
@@ -36,14 +36,20 @@ public final class ClassTemplateTests implements PostDiscoveryFilter {
     private static final Set<String> TEMPLATES = Set.of("class-template", "nested-class-template");
 
     /**
-     * The tests of each class template, by its unique id: those of the last discovery of each thread that has it, as several
-     * threads of one JVM may discover the same class at the same time, each with filters of its own. Nothing here keeps a node:
-     * the plan of its discovery does, as long as it can run.
+     * The tests of each class template, by its unique id: one entry for each discovery that has it and whose plan is still there, as
+     * one JVM may discover the same class several times, each with filters of its own. Nothing here keeps a node: the plan of its
+     * discovery does, as long as it can run.
      */
     private static final Map<UniqueId, List<Seen>> SEEN = new HashMap<>();
 
-    /** The tests of this very node, which a discovery in this thread has made. */
-    private record Seen(WeakReference<TestDescriptor> template, List<WeakReference<TestDescriptor>> tests, long thread) {
+    /** The tests of this very node by their ids, so that a test counts once when a launcher has this filter twice. */
+    private record Seen(WeakReference<TestDescriptor> template, Map<UniqueId, WeakReference<TestDescriptor>> tests) {
+
+        /** Whether a plan has made this identifier of the node: it holds the very source of the node, and every discovery makes one. */
+        boolean isOf(TestIdentifier identifier) {
+            TestDescriptor node = template.get();
+            return node != null && node.getSource().orElse(null) == identifier.getSource().orElse(null);
+        }
     }
 
     /**
@@ -66,52 +72,49 @@ public final class ClassTemplateTests implements PostDiscoveryFilter {
         TestDescriptor template = outermostTemplate(descriptor);
         if (template != null && template != descriptor && descriptor.getSource().orElse(null) instanceof MethodSource) {
             synchronized (SEEN) {
-                testsOf(template).add(new WeakReference<>(descriptor));
+                testsOf(template).putIfAbsent(descriptor.getUniqueId(), new WeakReference<>(descriptor));
             }
         }
         return FilterResult.included(null);
     }
 
-    /** The tests seen of this very node; a node that comes for the first time takes the place of the one before it in this thread. */
-    private static List<WeakReference<TestDescriptor>> testsOf(TestDescriptor template) {
-        List<Seen> ofEveryThread = SEEN.computeIfAbsent(template.getUniqueId(), _ -> new ArrayList<>());
-        for (Seen seen : ofEveryThread) {
+    /** The tests seen of this very node. */
+    private static Map<UniqueId, WeakReference<TestDescriptor>> testsOf(TestDescriptor template) {
+        List<Seen> ofEveryDiscovery = SEEN.computeIfAbsent(template.getUniqueId(), _ -> new ArrayList<>());
+        for (Seen seen : ofEveryDiscovery) {
             if (seen.template().get() == template) {
                 return seen.tests();
             }
         }
-        long thread = Thread.currentThread().threadId();
-        ofEveryThread.removeIf(seen -> seen.thread() == thread || seen.template().get() == null);
-        Seen added = new Seen(new WeakReference<>(template), new ArrayList<>(), thread);
-        ofEveryThread.add(added);
+        ofEveryDiscovery.removeIf(seen -> seen.template().get() == null);
+        Seen added = new Seen(new WeakReference<>(template), new LinkedHashMap<>());
+        ofEveryDiscovery.add(added);
         return added.tests();
     }
 
-    /**
-     * The tests of the class templates of a plan that has not run yet, without those that another filter took out of its tree. The
-     * thread that has discovered the plan asks; for another one the last discovery counts.
-     */
+    /** The tests of the class templates of a plan that has not run yet, without those that another filter took out of its tree. */
     static List<TemplateTest> of(TestPlan plan) {
-        Set<UniqueId> templates = plan.getRoots().stream().flatMap(root -> plan.getDescendants(root).stream())
-                .map(TestIdentifier::getUniqueIdObject).filter(ClassTemplateTests::namesATemplate).collect(Collectors.toSet());
+        List<TestIdentifier> templates = plan.getRoots().stream().flatMap(root -> plan.getDescendants(root).stream())
+                .filter(identifier -> namesATemplate(identifier.getUniqueIdObject())).toList();
         List<TemplateTest> tests = new ArrayList<>();
         synchronized (SEEN) {
-            for (UniqueId id : templates) {
-                List<Seen> ofEveryThread = SEEN.getOrDefault(id, List.of());
-                Seen seen = ofEveryThread.stream().filter(one -> one.thread() == Thread.currentThread().threadId()).findFirst()
-                        .orElse(ofEveryThread.isEmpty() ? null : ofEveryThread.getLast());
-                TestDescriptor template = seen == null ? null : seen.template().get();
-                if (template != null) {
-                    // a node that a filter took out has no way to the template any more
-                    seen.tests().stream().map(Reference::get).filter(Objects::nonNull).filter(test -> outermostTemplate(test) == template)
-                            .forEach(test -> tests.add(new TemplateTest(test.getUniqueId(), (MethodSource) test.getSource().orElseThrow(),
-                                    ancestors(test).flatMap(around -> around.getSource().stream()).toList())));
-                }
+            for (TestIdentifier identifier : templates) {
+                SEEN.getOrDefault(identifier.getUniqueIdObject(), List.of()).stream().filter(seen -> seen.isOf(identifier))
+                        .flatMap(ClassTemplateTests::left).forEach(tests::add);
             }
         }
         // the plan keeps the nodes, and nothing after the first line here reads it
         Reference.reachabilityFence(plan);
         return tests;
+    }
+
+    /** The tests that no filter took out: such a node has no way to the template any more. */
+    private static Stream<TemplateTest> left(Seen seen) {
+        TestDescriptor template = seen.template().get();
+        return seen.tests().values().stream().map(Reference::get).filter(Objects::nonNull)
+                .filter(test -> outermostTemplate(test) == template)
+                .map(test -> new TemplateTest(test.getUniqueId(), (MethodSource) test.getSource().orElseThrow(),
+                        ancestors(test).flatMap(around -> around.getSource().stream()).toList()));
     }
 
     /** The class template that a node is or stands in, the outermost one when one stands in another, or null. */

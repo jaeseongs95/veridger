@@ -226,6 +226,25 @@ class VeridgerJUnitDiscoveryTest {
                 .containsOnly("ofEveryRow", "turnedOff", "rows");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8146")
+    @Test
+    @DisplayName("Of several plans that one thread discovers, each has its own tests once, also when the launcher has the filter twice and another thread asks")
+    void everyPlanKeepsItsOwnTests() {
+        Launcher launcher = LauncherFactory.create(LauncherConfig.builder()
+                .addPostDiscoveryFilters(new ClassTemplateTests(), new ClassTemplateTests()).build());
+        TestPlan all = launcher.discover(parameterizedClass().build());
+        TestPlan filtered = launcher.discover(parameterizedClass().filters(TagFilter.excludeTags("smoke")).build());
+
+        assertThat(methodsOf(all)).containsExactlyInAnyOrder("ofEveryRow", "turnedOff", "rows");
+        assertThat(methodsOf(filtered)).containsExactlyInAnyOrder("ofEveryRow", "rows");
+        assertThat(CompletableFuture.supplyAsync(() -> methodsOf(all)).join())
+                .containsExactlyInAnyOrder("ofEveryRow", "turnedOff", "rows");
+    }
+
+    private static List<String> methodsOf(TestPlan plan) {
+        return ClassTemplateTests.of(plan).stream().map(test -> test.method().getMethodName()).toList();
+    }
+
     private static LauncherDiscoveryRequestBuilder parameterizedClass() {
         return LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(ParameterizedTestCase.class));
     }
