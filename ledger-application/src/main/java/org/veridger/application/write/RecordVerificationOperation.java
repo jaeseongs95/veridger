@@ -248,7 +248,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                 throw ValidationException.invalid(path, ValidationReason.REQUIRED);
             }
             CheckOutcome outcome = Tokens.parse(path + ".outcome", item.outcome(), CheckOutcome.values());
-            String actual = text(path + ".actual", TextRule.CHECK_DETAIL, item.actual(), false);
+            String actual = TextRule.CHECK_DETAIL.optional(path + ".actual", item.actual());
             String ruleId = VisibleText.text(path + ".rule_id", item.ruleId(), false, true);
             if (ruleId != null) {
                 ruleId = WorkRuleId.of(ruleId).value();
@@ -258,9 +258,9 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                 }
             }
             out.add(new VerificationRepository.Item(i + 1,
-                    Objects.requireNonNull(text(path + ".what", TextRule.CHECK_WHAT, item.what(), true)),
-                    text(path + ".how", TextRule.CHECK_DETAIL, item.how(), false),
-                    text(path + ".expected", TextRule.CHECK_DETAIL, item.expected(), false),
+                    TextRule.CHECK_WHAT.required(path + ".what", item.what()),
+                    TextRule.CHECK_DETAIL.optional(path + ".how", item.how()),
+                    TextRule.CHECK_DETAIL.optional(path + ".expected", item.expected()),
                     actual, outcome, ruleId, null));
         }
         return List.copyOf(out);
@@ -295,21 +295,6 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                     it.outcome(), it.ruleId(), verNo));
         }
         return List.copyOf(stamped);
-    }
-
-    /** A text of a check item by the limits of {@code rule}, refused under the path of the item. */
-    private static @Nullable String text(String path, TextRule rule, @Nullable String raw, boolean required) {
-        String value = rule.normalized(raw);
-        if (value == null) {
-            if (required) {
-                throw ValidationException.invalid(path, ValidationReason.REQUIRED);
-            }
-            return null;
-        }
-        if (value.codePointCount(0, value.length()) > rule.max()) {
-            throw ValidationException.invalid(path, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(rule.max()));
-        }
-        return value;
     }
 
     private static List<String> attachmentIds(@Nullable List<@Nullable String> input) {

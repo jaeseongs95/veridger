@@ -145,13 +145,15 @@ public enum TextRule {
     }
 
     /**
-     * The value as {@link #optional} stores it, without the checks of its characters and length: {@code null} when it is absent or
+     * What {@link #isNormalized} compares a stored value with. It checks nothing, so no other package can call it: a text that comes in
+     * goes through {@link #required} or {@link #optional}.
+     *
+     * <p>The value as {@link #optional} stores it, without the checks of its characters and length: {@code null} when it is absent or
      * has no visible glyph ({@link VisibleText#hasVisibleGlyph}), else in Unicode NFC with CR LF and CR as LF in a field of many
      * lines, and stripped of invisible edge characters ({@link VisibleText#stripEdges}: white space such as U+3000, Hangul
      * fillers) when the field is trimmed.
-     * For a caller that only looks a stored value up by it; a value that is too long matches no stored value.
      */
-    public @Nullable String normalized(@Nullable String raw) {
+    @Nullable String normalized(@Nullable String raw) {
         if (raw == null) {
             return null;
         }

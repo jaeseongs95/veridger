@@ -17,6 +17,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -119,11 +121,29 @@ class UserTextInputTest {
         RecordVerificationOperation operation = new RecordVerificationOperation(gate, receipts, rows, ids,
                 mock(VerificationRepository.class), mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), history,
                 attachments, CLOCK);
-        assertThatThrownBy(() -> operation.prepare(new RecordVerificationCommand("op", "p",
-                List.of(new RecordVerificationCommand.TargetInput("issue", "P-I-0001")), "read the code",
-                List.of(new RecordVerificationCommand.ItemInput("what", null, null, "seen", "PASS", "S-R-0001\u0007")), "PASS",
-                REASON, null, null, null)))
+        assertThatThrownBy(() -> operation.prepare(checked(
+                new RecordVerificationCommand.ItemInput("what", null, null, "seen", "PASS", "S-R-0001\u0007"))))
                 .satisfies(refusal("items[0].rule_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0007"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"what,0", "how,1", "expected,2", "actual,3"})
+    @DisplayName("a character that does not show is refused in each text of a check item, under the path of that text")
+    void textsOfACheckItem(String field, int position) {
+        RecordVerificationOperation operation = new RecordVerificationOperation(gate, receipts, rows, ids,
+                mock(VerificationRepository.class), mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), history,
+                attachments, CLOCK);
+        String[] texts = {"what", "how", "expected", "actual"};
+        texts[position] = "0 \u202Edeliaf";
+
+        assertThatThrownBy(() -> operation.prepare(checked(
+                new RecordVerificationCommand.ItemInput(texts[0], texts[1], texts[2], texts[3], "PASS", null))))
+                .satisfies(refusal("items[0]." + field, ValidationReason.CONTAINS_CONTROL_CHAR, "U+202E"));
+    }
+
+    private static RecordVerificationCommand checked(RecordVerificationCommand.ItemInput item) {
+        return new RecordVerificationCommand("op", "p", List.of(new RecordVerificationCommand.TargetInput("issue", "P-I-0001")),
+                "read the code", List.of(item), "PASS", REASON, null, null, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7815")

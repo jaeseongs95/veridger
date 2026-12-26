@@ -345,6 +345,9 @@ class WriteConstraintsTest {
                 item("verification item: number", "no", 0, null, null),
                 item("verification item: the rule has its version", "rule_ver_no", 1, "P-R-0001", null),
                 item("verification item: version", "rule_ver_no", 1, "P-R-0001", 0L),
+                itemText("verification item: what was checked shows", "what", "\u200B", null),
+                itemText("verification item: no hidden character in what was checked", "what", "x\u0007y", null),
+                itemText("verification item: no hidden character in how it was checked", "how", "x", "x\u0007y"),
                 wrong("upload: position", "seq", UploadStagingRepository.class, r -> r.insert(upload(-1, 1, 0, 0, 0))),
                 wrong("upload: declared size", "declared_size", UploadStagingRepository.class, r -> r.insert(upload(0, -1, 0, 0, 0))),
                 wrong("upload: received size", "received_bytes", UploadStagingRepository.class, r -> r.insert(upload(0, 1, -1, 0, 0))),
@@ -363,6 +366,13 @@ class WriteConstraintsTest {
                 r -> r.insert(new VerificationRepository.Stored("v", "p", 1, VerificationVerdict.PASS, "x", null, T, T, "user:owner"),
                         List.of(), List.of(new VerificationRepository.Item(no, "x", null, null, null, CheckOutcome.PASS, ruleId,
                                 ruleVerNo)), List.of()));
+    }
+
+    private static Wrong itemText(String rule, String path, String what, @Nullable String how) {
+        return wrong(rule, path, VerificationRepository.class,
+                r -> r.insert(new VerificationRepository.Stored("v", "p", 1, VerificationVerdict.PASS, "x", null, T, T, "user:owner"),
+                        List.of(), List.of(new VerificationRepository.Item(1, what, how, null, null, CheckOutcome.PASS, null, null)),
+                        List.of()));
     }
 
     private static List<Wrong> administration() {
