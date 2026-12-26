@@ -233,10 +233,21 @@ def split_nodeid(nodeid: str) -> tuple[str, str]:
 
 def is_run_of(names: str, place: Sequence[str]) -> bool:
     """Whether the names of a nodeid are those of ``place``, each with whatever parameters it has. A group of xdist may stand
-    behind them, after an '@'."""
-    parameters = r"(?:\[.*\])?"
-    declared = f"{parameters}::".join(re.escape(name) for name in place)
-    return re.fullmatch(rf"{declared}{parameters}(?:@.*)?", names, re.DOTALL) is not None
+    behind them, after an '@'. Parameters may hold any text, also one that reads as the next name, so every place where a name
+    can end is kept, and the text is searched once for each name: the time grows with its length, whatever it holds."""
+    first, *inner = place
+    # an '@' more at the end, so that one always follows the last name
+    text = f"{names}@"
+    ends = {len(first)} if text.startswith(first) else set()
+    for below in (*(f"::{name}" for name in inner), "@"):
+        # the parameters that open first can hold all that later ones could
+        opened = min((end for end in ends if text.startswith("[", end)), default=len(text))
+        ends = {end + len(below) for end in ends if text.startswith(below, end)}
+        closed = text.find(f"]{below}", opened + 1)
+        while closed >= 0:
+            ends.add(closed + 1 + len(below))
+            closed = text.find(f"]{below}", closed + 1)
+    return bool(ends)
 
 
 def _tests_below(names: str, tests: list[SourceTest]) -> list[SourceTest]:

@@ -1624,10 +1624,17 @@ def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path)
         "TestCls[a]::test_foo]::test_m1": ("TestCls", "test_m1"),
         "TestCls[a]::test_foo[b]::test_m1": ("TestCls", "test_m1"),
         "TestCls[]]::TestIn[[]::test_m[x::y]": ("TestCls", "TestIn", "test_m"),
+        "TestCls[a]::TestIn[b]::TestIn::test_m": ("TestCls", "TestIn", "test_m"),
+        "test_x[": None, "test_x]": None, "TestCls[::test_m": None,
         "test_other": None, "test_x2": None, "xtest_x": None,
     }.items():
         assert [test.place for test in vp._tests_below(names, tests)] == ([] if place is None else [place]), names
         assert place is None or vp.is_run_of(names, place), names
+    # a search that tries every way to divide such a text into names and parameters never comes to an end
+    nested = ("TestIn",) * 20
+    many = "TestIn[" + "x]::TestIn[" * 500
+    assert not vp.is_run_of(f"{many}x", nested)
+    assert vp.is_run_of(f"{many}x]", nested)
     in_class = places[2:]
     assert [[test.place for test in vp._tests_below(names, tests)] for names in ("", "TestCls", "TestCls[a[0]]", "TestCls[1]::TestIn")
             ] == [places, in_class, in_class, in_class[-1:]]
