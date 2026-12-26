@@ -52,13 +52,10 @@ class PageCursorTest {
         for (String refused : new @Nullable String[] {null, "nodot", ".12345678", "!!!invalid-base64!!!.12345678",
                 encoded.substring(0, encoded.length() - 1) + "0", encoded.substring(0, encoded.length() - 3)}) {
             assertThatThrownBy(() -> PageCursor.decode(refused, PageCursor.Kind.ISSUES)).as("%s", refused)
-                    .isInstanceOf(ValidationException.class)
-                    .extracting(e -> ((ValidationException) e).issues().getFirst().reason())
-                    .isEqualTo(refused == null ? ValidationReason.REQUIRED : ValidationReason.CURSOR_DAMAGED);
+                    .satisfies(e -> refusedFor(refused == null ? ValidationReason.REQUIRED : ValidationReason.CURSOR_DAMAGED, e));
         }
         assertThatThrownBy(() -> PageCursor.decode(encoded, PageCursor.Kind.SPECS))
-                .isInstanceOf(ValidationException.class)
-                .extracting(e -> ((ValidationException) e).issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_OTHER_LIST);
+                .satisfies(e -> refusedFor(ValidationReason.CURSOR_OTHER_LIST, e));
 
         // Valid checksum but malformed internal newline counts / unknown kind
         for (String badPayload : new String[] { "ISSUES", "ISSUES\nonlyone", "ISSUES\na\nb\nc", "UNKNOWN\ns\nid" }) {
@@ -66,9 +63,14 @@ class PageCursorTest {
                     .encodeToString(badPayload.getBytes(StandardCharsets.UTF_8))
                     + "." + Sha256.ofText(badPayload).hex().substring(0, 8);
             assertThatThrownBy(() -> PageCursor.decode(token, PageCursor.Kind.ISSUES))
-                    .isInstanceOf(ValidationException.class)
-                    .extracting(e -> ((ValidationException) e).issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED);
+                    .satisfies(e -> refusedFor(ValidationReason.CURSOR_DAMAGED, e));
         }
+    }
+
+    /** The cursor is refused with this one issue. */
+    private static void refusedFor(ValidationReason reason, Throwable failure) {
+        assertThat(failure).isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                new ValidationIssue("cursor", reason, List.of())));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8070")

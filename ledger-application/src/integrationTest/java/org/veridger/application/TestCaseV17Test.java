@@ -54,10 +54,13 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TestStanding;
@@ -142,6 +145,12 @@ class TestCaseV17Test {
     private static TestReadService.CaseRow caseRow(Scenario s, String id) {
         return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
                 "case", id, null, null, null, null)).testCase());
+    }
+
+    /** The call is refused with this one issue. */
+    private static void assertRefused(LedgerException failure, String path, ValidationReason reason, String... reasonArgs) {
+        assertThat(failure).isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                new ValidationIssue(path, reason, List.of(reasonArgs))));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7387")
@@ -323,22 +332,22 @@ class TestCaseV17Test {
         // Lowercase and non-matching TEST_CASE_KIND codes are refused with the unified TEST_CASE_KIND_FORMAT reason
         var lower = Expect.failure(() -> codes.set(new CodeCommand("TEST_CASE_KIND", "perf", "성능", "Performance",
                 null, null, 90, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(lower).reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
+        assertRefused(lower, "code", ValidationReason.TEST_CASE_KIND_FORMAT);
 
         var hyphen = Expect.failure(() -> codes.set(new CodeCommand("TEST_CASE_KIND", "PERF-TEST", "성능",
                 "Performance", null, null, 90, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(hyphen).reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
+        assertRefused(hyphen, "code", ValidationReason.TEST_CASE_KIND_FORMAT);
 
         var saveLower = Expect.failure(() -> save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null, null,
                 "perf", "Lowercase kind", "Verify unified format error", null, null, null, null, null, null, null, null,
                 null, null, null, null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(saveLower).reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
+        assertRefused(saveLower, "kind", ValidationReason.TEST_CASE_KIND_FORMAT);
 
         // The tokens of the structural links of a case are refused in RELATION_KIND
         for (String token : List.of("test_case_milestone", "test_case_spec")) {
             var reserved = Expect.failure(() -> codes.set(new CodeCommand("RELATION_KIND", token,
                     "예약 토큰", "Reserved", null, null, 90, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(reserved).reason()).isEqualTo(ValidationReason.RESERVED_LINK_TOKEN);
+            assertRefused(reserved, "code", ValidationReason.RESERVED_LINK_TOKEN, token);
         }
 
         // Valid uppercase TEST_CASE_KIND code is accepted and usable for new test case creation
@@ -461,7 +470,7 @@ class TestCaseV17Test {
         var retired = save(s, change(s, c1.id(), c1.version(), "RETIRED", null));
         // a retired case is written back by a person, never by a sync
         var syncOfRetired = Expect.failure(() -> TestRuns.sync(s, MS1, suite), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(syncOfRetired).reason()).isEqualTo(ValidationReason.TEST_CASES_RETIRED);
+        assertRefused(syncOfRetired, "tests", ValidationReason.TEST_CASES_RETIRED, c1.id() + " (core::alpha)", "0");
         save(s, change(s, c1.id(), retired.version(), "ACTIVE", null));
         assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.NOT_RUN);
 
@@ -671,7 +680,7 @@ class TestCaseV17Test {
         var synced = Expect.failure(() -> s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(
                 Scenario.uuid(), s.projectId(), null, null, null, null, "backend", disabled, null, Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(synced).reason()).isEqualTo(ValidationReason.TEST_CASES_RETIRED);
+        assertRefused(synced, "tests", ValidationReason.TEST_CASES_RETIRED, id + " (t::one)", "0");
         assertThat(stored(s, id)).isEqualTo(before);
 
         // while the case stays retired, the milestone neither counts it nor gets it back
