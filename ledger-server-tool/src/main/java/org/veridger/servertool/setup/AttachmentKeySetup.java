@@ -3,7 +3,6 @@
 package org.veridger.servertool.setup;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import lombok.AccessLevel;
@@ -21,6 +20,7 @@ import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.servertool.ServerErrorCode;
+import org.veridger.servertool.Utf8Text;
 import org.veridger.servertool.database.CliLedger;
 import org.veridger.servertool.secret.SecretsProperties;
 
@@ -115,8 +115,7 @@ public class AttachmentKeySetup {
         String existingContent = null;
         try {
             if (PathGuards.readPlainIfPresent(normalized).isPresent()) {
-                existingContent = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(PathGuards.readPlainFile(normalized,
-                        MAX_SETTINGS_BYTES))).toString();
+                existingContent = Utf8Text.decode(PathGuards.readPlainFile(normalized, MAX_SETTINGS_BYTES), LOCAL_FILE);
             }
         } catch (IOException refused) {
             throw new IOException("Refused unsafe local settings file, oversized or not a plain file: " + refused.getMessage(),

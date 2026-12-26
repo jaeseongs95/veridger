@@ -190,4 +190,21 @@ class SecretStoreBoundaryTest {
                     assertThat(failure.arguments()).containsExactly(directory.toString(), "IOException");
                 });
     }
+
+    @Test
+    @DisplayName("no more is read of the file of a secret than a secret can have: a larger file is refused with its name")
+    void aFileFarLargerThanASecretIsRefused() throws IOException {
+        assumeTrue(BroadAccess.supported(tmp), "requires POSIX or ACL file system");
+        SecretStore store = new SecretStore(tmp.resolve("secrets"), tmp, SystemProcessUser.create());
+        Path file = store.store(NAME, "value".toCharArray());
+
+        Files.writeString(file, "x".repeat(SecretStore.MAX_BYTES));
+        assertThat(store.load(NAME)).hasSize(SecretStore.MAX_BYTES);
+
+        Files.writeString(file, "x".repeat(SecretStore.MAX_BYTES + 1));
+        assertThatThrownBy(() -> store.load(NAME)).isInstanceOfSatisfying(FailureException.class, failure -> {
+            assertThat(failure.code()).isEqualTo(ErrorCode.IO_FAILED);
+            assertThat(failure.arguments()).containsExactly(file.toString(), "larger than 65536 bytes");
+        });
+    }
 }
