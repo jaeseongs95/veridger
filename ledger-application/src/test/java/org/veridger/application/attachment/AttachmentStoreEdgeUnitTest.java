@@ -247,7 +247,7 @@ class AttachmentStoreEdgeUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7968")
     @ParameterizedTest
-    @ValueSource(ints = {1, SegmentCipher.LENGTH_BYTES, SegmentCipher.OVERHEAD - 1})
+    @ValueSource(ints = {1, SegmentCipher.LENGTH_BYTES, SegmentCipher.OVERHEAD - 1, SegmentCipher.OVERHEAD})
     @DisplayName("a finish that was stopped while it wrote the end of the file is finished by the next one, whether the bytes had arrived or the file had only grown")
     void aFinishThatWasStoppedIsFinishedByTheNextOne(int written) throws IOException {
         byte[] chunk = "payload-123".getBytes(StandardCharsets.UTF_8);
