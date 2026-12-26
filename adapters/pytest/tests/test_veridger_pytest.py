@@ -1034,13 +1034,15 @@ def test_a_failure_around_the_call_makes_the_test_an_error_whatever_the_call_did
         "test_only_a_rerun": [("setup", "rerun", setup)],
         "test_without_a_call": [("setup", "passed", None), ("teardown", "passed", None)],
         "test_only_a_setup": [("setup", "passed", None)],
+        "test_skipped_at_the_end": [("setup", "passed", None), ("teardown", "skipped", "nothing to clean")],
     })
     assert {name: (r["outcome"], r["message"]) for name, r in results.items()} == {
         "test_passed": ("ERROR", "RuntimeError: teardown"), "test_failed": ("ERROR", "RuntimeError: teardown"),
         "test_setup": ("ERROR", "OSError: setup [id]"), "test_skipped": ("ERROR", "RuntimeError: teardown"),
         "test_only_a_rerun": ("ERROR", "OSError: setup [id]"),
         "test_without_a_call": ("ERROR", "pytest did not report the call of the test"),
-        "test_only_a_setup": ("ERROR", "pytest did not report the call of the test")}
+        "test_only_a_setup": ("ERROR", "pytest did not report the call of the test"),
+        "test_skipped_at_the_end": ("ERROR", "pytest did not report the call of the test")}
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6976")
