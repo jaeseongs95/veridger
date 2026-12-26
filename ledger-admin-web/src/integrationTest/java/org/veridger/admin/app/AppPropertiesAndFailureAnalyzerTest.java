@@ -231,9 +231,11 @@ class AppPropertiesAndFailureAnalyzerTest {
             assertThat(context).hasFailed();
             assertThat(FailureText.of(context.getStartupFailure())).contains("ledger.admin.update.timeout");
         });
-        runner().withPropertyValues("ledger.admin.update.api-base-url=https://[::1").run(context -> {
-            assertThat(context).hasFailed();
-            assertThat(FailureText.of(context.getStartupFailure())).contains("ledger.admin.update.api-base-url");
-        });
+        for (String malformed : List.of("https://[::1", "https://api.example.test/%ZZ")) {
+            runner().withPropertyValues("ledger.admin.update.api-base-url=" + malformed).run(context -> {
+                assertThat(context).as(malformed).hasFailed();
+                assertThat(FailureText.of(context.getStartupFailure())).contains("ledger.admin.update.api-base-url");
+            });
+        }
     }
 }

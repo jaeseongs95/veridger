@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.veridger.admin.app.LedgerAdminProperties;
+import org.veridger.admin.app.WebAddress;
 import org.veridger.release.ReleaseDownloader;
 import org.veridger.release.SemVer;
 import tools.jackson.core.JacksonException;
@@ -135,16 +136,6 @@ public final class GitHubReleaseClient implements ReleaseClient {
     }
 
     private static String sanitizeHtmlUrl(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
-            return "";
-        }
-        try {
-            URI parsed = URI.create(raw.trim());
-            String scheme = parsed.getScheme();
-            return ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
-                    && parsed.getRawUserInfo() == null ? parsed.toString() : "";
-        } catch (IllegalArgumentException invalid) {
-            return "";
-        }
+        return raw == null ? "" : WebAddress.requestTarget(raw.strip()).map(URI::toString).orElse("");
     }
 }
