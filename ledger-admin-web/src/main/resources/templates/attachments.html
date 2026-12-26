@@ -14,6 +14,7 @@
 <!--/*@thymesVar id="storagePath" type="java.lang.String"*/-->
 <!--/*@thymesVar id="storagePaths" type="java.util.List<java.lang.String>"*/-->
 <!--/*@thymesVar id="storageRejectedName" type="java.lang.String"*/-->
+<!--/*@thymesVar id="storageRejectedPath" type="java.lang.String"*/-->
 <!--/*@thymesVar id="storageSaved" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="storageShown" type="java.lang.String"*/-->
 <!--/*@thymesVar id="uploadLimitSaved" type="java.lang.Boolean"*/-->
@@ -72,14 +73,15 @@
          th:attr="role=${storageFailed} ? 'alert' : 'status'"
          th:text="#{${storageMessage}}">Storage settings updated.</p>
       <form th:if="${hasOtherPaths}" method="post" th:action="@{/attachments/storage}" class="settings-form"
-            th:with="selectFailed=${storageFailed and storageForm == 'select'}">
+            th:with="selectFailed=${storageFailed and storageForm == 'select'},
+                     chosenPath=${storageRejectedPath != null ? storageRejectedPath : storagePath}">
         <input type="hidden" name="shown" th:value="${rejectedStorageShown != null ? rejectedStorageShown : storageShown}">
         <label for="attachment-storage-path" th:text="#{attachments.storage.path}">Prepared location</label>
         <div class="settings-form-row">
-          <select id="attachment-storage-path" name="directory" required
+          <select id="attachment-storage-path" name="directory" required data-choice-title
                   th:attr="aria-invalid=${selectFailed} ? 'true',
                            aria-describedby=${selectFailed} ? 'attachment-storage-select-message attachment-storage-help' : 'attachment-storage-help'">
-            <option th:each="path : ${storagePaths}" th:value="${path}" th:selected="${path == storagePath}"
+            <option th:each="path : ${storagePaths}" th:value="${path}" th:selected="${path == chosenPath}"
                     th:text="${path == storagePath} ? #{attachments.storage.current(${path})} : ${path}">/srv/attachments</option>
           </select>
           <button type="submit" class="secondary" th:text="#{attachments.storage.save}">Use this location</button>

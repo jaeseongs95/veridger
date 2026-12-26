@@ -169,9 +169,9 @@ final class FlashKeys {
     /** The form of the attachments page that made a place by its name. */
     static final String STORAGE_CREATE_FORM = "create";
 
-    /** The name of a new place as it was typed when it was refused, so that the page shows it again; none when it was saved. */
-    static @Nullable String rejectedName(Change result, @Nullable String name) {
-        return storageSaved(result) ? null : name;
+    /** The place as it was typed or chosen when it was refused, so that the page shows it again; none when it was saved. */
+    static @Nullable String rejectedPlace(Change result, @Nullable String place) {
+        return storageSaved(result) ? null : place;
     }
 
     /** The fingerprint that a refused form carried, so that the page keeps it; none when the form was saved. */

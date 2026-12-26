@@ -104,7 +104,8 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
             uploadPolicy.setManifestLimitKiB(300, limit, TestOwners.OWNER);
             String theirs = locations.active();
 
-            refusedWith(browser, csrf, "/attachments/storage", "directory", ALTERNATE.toString(), place);
+            assertThat(refusedWith(browser, csrf, "/attachments/storage", "directory", ALTERNATE.toString(), place))
+                    .containsPattern("<option value=\"" + Pattern.quote(ALTERNATE.toString()) + "\" selected=\"selected\"");
             assertThat(refusedWith(browser, csrf, "/attachments/storage/new", "name", "mine", place)).contains("value=\"mine\"");
             assertThat(refusedWith(browser, csrf, "/attachments/upload-limit", "manifestLimit", "400", limit))
                     .contains("value=\"400\"");
