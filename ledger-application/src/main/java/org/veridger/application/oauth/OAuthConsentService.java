@@ -26,6 +26,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.LedgerIdConfiguration;
+import org.veridger.application.admin.AuditDetail;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.json.LedgerJson;
@@ -64,7 +65,9 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Validates OAuth 2.1 authorization requests, records owner consent with initial project grants in canonical
@@ -239,9 +242,8 @@ public class OAuthConsentService {
         // was never revoked still holds the key of the live one: those are closed first, in canonical (LockOrder.PROJECT,
         // LockOrder.SCOPE) order, so that id_counter is never held while acquiring session_grant locks.
         Map<ProjectId, List<Scope>> missing = missingGrants(author, plannedGrants, now);
-        String note = command.grantNote() == null || command.grantNote().isBlank()
-                ? "OAuth 2.1 consent (" + checked.client().clientName() + ")"
-                : command.grantNote().strip();
+        String note = Objects.requireNonNullElseGet(TextRule.GRANT_NOTE.optional(command.grantNote()),
+                () -> "OAuth 2.1 consent (" + checked.client().clientName() + ")");
         for (ProjectId project : orderedProjects) {
             for (Scope scope : missing.get(project)) {
                 closeExpiredGrant(author, project, scope, now);
@@ -294,7 +296,7 @@ public class OAuthConsentService {
             }
             authCodes.insertHandoff(handoffRow);
             return handoffRow.id();
-        }, ignored -> "client_name=" + checked.client().clientName() + " grants=" + issuedIds.size()
+        }, ignored -> "client_name=" + AuditDetail.quoted(checked.client().clientName()) + " grants=" + issuedIds.size()
                 + (kept == 0 ? "" : " kept=" + kept) + (grantSummary.isEmpty() ? "" : " scopes=" + grantSummary));
 
         return new ApprovalHandoff(rawHandoff, author, issuedIds.size());
@@ -307,11 +309,12 @@ public class OAuthConsentService {
      */
     public CompletedRedirect completeHandoff(@Nullable String rawHandoff, OwnerIdentity actor) {
         requireOAuthActive();
-        if (rawHandoff == null || rawHandoff.isBlank()) {
+        String handoff = VisibleText.token(rawHandoff);
+        if (handoff.isEmpty()) {
             throw ValidationException.invalid("handoff", ValidationReason.OAUTH_HANDOFF_INVALID);
         }
         Instant now = clock.instant();
-        String handoffHash = Sha256.ofText(rawHandoff.strip()).hex();
+        String handoffHash = Sha256.ofText(handoff).hex();
         String rawCode = randomUrlToken(32);
         String codeHash = Sha256.ofText(rawCode).hex();
         if (!authCodes.issueCodeForHandoff(handoffHash, actor.value(), codeHash, now)) {
@@ -350,7 +353,7 @@ public class OAuthConsentService {
         List<String> allowedDcrHosts = requireOAuthActive();
         String redirectUri = query == null ? null : query.redirectUri();
         requireLiveRegisteredClient(query == null ? null : query.clientId(), redirectUri, allowedDcrHosts);
-        String state = query.state() == null || query.state().isBlank() ? null : checkedState(query.state());
+        String state = checkedState(query.state());
         // requireLiveRegisteredClient matched the requested URI against a registered one (a loopback IP literal may
         // differ in its port only), so the answer goes to the URI of the request as RFC 6749 section 4.1.2.1 requires
         return new CompletedRedirect(appendParams(Objects.requireNonNull(redirectUri), "error", "access_denied", state));
@@ -379,8 +382,8 @@ public class OAuthConsentService {
             OwnerIdentity actor) {
         ValidatedAuthorizeRequest checked = checkAuthorize(query);
         Instant now = clock.instant();
-        if (candidateId != null && !candidateId.isBlank()) {
-            String trimmed = candidateId.strip();
+        String trimmed = VisibleText.token(candidateId);
+        if (!trimmed.isEmpty()) {
             boolean stillLive = pendingConsents.findByConsentId(trimmed)
                     .filter(row -> row.isLive(now))
                     .filter(row -> isOfRequest(row, checked, actor))
@@ -394,10 +397,10 @@ public class OAuthConsentService {
 
     private String verifyPendingConsentMatches(@Nullable String consentId, ValidatedAuthorizeRequest checked,
             OwnerIdentity actor, Instant now) {
-        if (consentId == null || consentId.isBlank()) {
+        String trimmed = VisibleText.token(consentId);
+        if (trimmed.isEmpty()) {
             throw new ConflictException(ConflictCode.OAUTH_CONSENT_CHANGED, List.of("oauth_pending_consent"));
         }
-        String trimmed = consentId.strip();
         OAuthPendingConsent pending = pendingConsents.findByConsentId(trimmed)
                 .filter(row -> row.isLive(now))
                 .orElseThrow(() -> new ConflictException(ConflictCode.OAUTH_CONSENT_CHANGED,
@@ -450,11 +453,11 @@ public class OAuthConsentService {
             throw ValidationException.invalid("code_challenge", ValidationReason.MUST_MATCH,
                     "[A-Za-z0-9_-]{43,128}");
         }
-        String state = query.state() == null || query.state().isBlank() ? null : checkedState(query.state());
+        String state = checkedState(query.state());
         String expectedResource = OAuthUriPolicy.canonicalHttpUri(query.expectedResourceUri())
                 .orElseThrow(() -> ValidationException.invalid("resource", ValidationReason.REQUIRED));
         String resolvedResource = expectedResource;
-        if (query.resource() != null && !query.resource().isBlank()) {
+        if (!VisibleText.token(query.resource()).isEmpty()) {
             String requestedResource = OAuthUriPolicy.canonicalHttpUri(query.resource())
                     .orElseThrow(() -> ValidationException.invalid("resource", ValidationReason.UNKNOWN_VALUE,
                             List.of(expectedResource), query.resource()));
@@ -474,11 +477,12 @@ public class OAuthConsentService {
 
     private OAuthClient requireLiveRegisteredClient(@Nullable String clientId, @Nullable String redirectUri,
             List<String> allowedDcrHosts) {
-        if (clientId == null || clientId.isBlank()) {
+        String id = VisibleText.token(clientId);
+        if (id.isEmpty()) {
             throw ValidationException.invalid("client_id", ValidationReason.REQUIRED);
         }
-        ClientRow row = clients.findByClientId(clientId.strip())
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", clientId.strip())));
+        ClientRow row = clients.findByClientId(id)
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", id)));
         String[] uris = json.read(row.redirectUrisJson(), String[].class);
         OAuthClient client = new OAuthClient(row.clientId(), row.secretHash(),
                 Objects.requireNonNull(row.clientName(), "clientName"), List.of(uris), row.registrationKind(),
@@ -486,8 +490,7 @@ public class OAuthConsentService {
         if (!client.isLive()) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", client.clientId()));
         }
-        if (redirectUri == null || redirectUri.isBlank()
-                || OAuthUriPolicy.validateRedirectUri(redirectUri).isEmpty()) {
+        if (redirectUri == null || OAuthUriPolicy.validateRedirectUri(redirectUri).isEmpty()) {
             throw ValidationException.invalid("redirect_uri", ValidationReason.OAUTH_REDIRECT_URI_INVALID);
         }
         if (client.redirectUris().stream().noneMatch(u -> OAuthUriPolicy.redirectUriMatches(u, redirectUri))) {
@@ -500,7 +503,10 @@ public class OAuthConsentService {
         return client;
     }
 
-    private static String checkedState(String state) {
+    private static @Nullable String checkedState(@Nullable String state) {
+        if (state == null || !VisibleText.hasVisibleGlyph(state)) {
+            return null;
+        }
         if (state.length() > MAX_STATE_LENGTH) {
             throw ValidationException.invalid("state", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(MAX_STATE_LENGTH));
@@ -509,10 +515,10 @@ public class OAuthConsentService {
     }
 
     private AuthorId resolveAuthor(@Nullable String requestedAuthor) {
-        if (requestedAuthor == null || requestedAuthor.isBlank()) {
+        String trimmed = VisibleText.token(requestedAuthor);
+        if (trimmed.isEmpty()) {
             return suggestDefaultAuthor();
         }
-        String trimmed = requestedAuthor.strip();
         if (!AuthorId.isSessionId(trimmed)) {
             throw new TrustException(TrustCode.AUTHOR_ID_FORMAT, List.of(trimmed));
         }
@@ -528,18 +534,19 @@ public class OAuthConsentService {
         }
         Map<ProjectId, Set<Scope>> byProject = new LinkedHashMap<>();
         for (ProjectGrantSelection selection : selections) {
-            if (selection == null || selection.project() == null || selection.project().isBlank()
+            if (selection == null || VisibleText.token(selection.project()).isEmpty()
                     || selection.scopes() == null || selection.scopes().isEmpty()) {
                 continue;
             }
-            ProjectId projectId = ProjectId.of(selection.project().strip());
+            ProjectId projectId = ProjectId.of(VisibleText.token(selection.project()));
             if (!projects.existsById(projectId)) {
                 throw new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId.value()));
             }
             Set<Scope> scopes = byProject.computeIfAbsent(projectId, ignored -> new LinkedHashSet<>());
-            for (String token : selection.scopes()) {
-                if (token != null && !token.isBlank()) {
-                    scopes.add(Tokens.parse("scopes", token.strip(), Scope.values()));
+            for (String raw : selection.scopes()) {
+                String token = VisibleText.token(raw);
+                if (!token.isEmpty()) {
+                    scopes.add(Tokens.parse("scopes", token, Scope.values()));
                 }
             }
         }

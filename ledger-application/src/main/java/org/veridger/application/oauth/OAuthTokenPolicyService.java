@@ -23,6 +23,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.DurationText;
 import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Manages the optional database-backed OAuth 2.1 access and refresh token lifetime policy configured from the admin
@@ -128,10 +129,10 @@ public class OAuthTokenPolicyService {
 
     /** Parses a positive compact duration string such as {@code 60s}, {@code 15m}, {@code 6h}, or {@code 30d}. */
     public static Duration parseDuration(String field, @Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        String normalized = VisibleText.token(raw).toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty()) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }
-        String normalized = raw.strip().toLowerCase(Locale.ROOT);
         Matcher matcher = DURATION_PATTERN.matcher(normalized);
         if (!matcher.matches()) {
             throw ValidationException.invalid(field, ValidationReason.MUST_BE_DURATION);

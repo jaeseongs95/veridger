@@ -14,6 +14,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
@@ -21,10 +22,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -51,7 +52,10 @@ import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.CiToken;
 import org.veridger.domain.model.OAuthSetting;
 import org.veridger.domain.model.OidcTrustPolicy;
 import org.veridger.domain.model.OwnerAuditEntry;
@@ -225,10 +229,19 @@ class OAuthScreensAndPolicyBoundaryTest {
         when(keyAdminService.listRecentRequests(10)).thenReturn(List.of());
         when(keyBootstrapService.listVerifyingKeys(any())).thenReturn(List.of());
         when(keyStore.toJwks(any())).thenReturn(List.of());
-        when(ciTokenService.listAll(200)).thenReturn(List.of());
-        when(oidcTrustService.listAll(200)).thenReturn(List.of());
+        // one row more than each list shows is read, and the page knows of the list that is cut
+        CiToken token = new CiToken("ct_1", "DEMO", null, "CI", "vdu_abcd", "0".repeat(64), CiToken.UPLOAD_SCOPE, ACTOR.value(),
+                NOW, NOW.plusSeconds(60), null, null, null);
+        OidcTrustPolicy listed = new OidcTrustPolicy("tp_1", "DEMO", "Main", "https://idp.example", "aud",
+                "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 4L, ACTOR.value(), NOW, ACTOR.value(), NOW);
+        when(ciTokenService.listAll(201)).thenReturn(Collections.nCopies(201, token));
+        when(oidcTrustService.listAll(201)).thenReturn(Collections.nCopies(200, listed));
 
         PageModel fullOn = screens.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE, CEILING);
+        assertThat(fullOn.attributes()).containsEntry("ciTokens", Collections.nCopies(200, token))
+                .containsEntry("ciTokensCut", true)
+                .containsEntry("ciTrustPolicies", Collections.nCopies(200, listed))
+                .containsEntry("ciTrustPoliciesCut", false).containsEntry("ciListLimit", 200);
         SettingInput renderedOn = (SettingInput) Objects.requireNonNull(fullOn.attributes().get("settingForm"));
         assertThat(renderedOn.dcrEnabled()).isEqualTo("true");
         assertThat(renderedOn.dcrMaxClients()).isEqualTo("25");
@@ -287,11 +300,17 @@ class OAuthScreensAndPolicyBoundaryTest {
         assertThatThrownBy(() -> screens.retireKey("k1", "k2", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
                 ACTOR, captureFailure)).satisfies(refusal("confirmKeyId", ValidationReason.MUST_MATCH, "k1"));
 
-        // setCiTrustState validation: missing policy, blank/unknown state, blank/valid/invalid version
-        OidcTrustPolicy pol = new OidcTrustPolicy("tp_1", "DEMO", "Main", "https://idp.example", "aud",
-                "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 4L, ACTOR.value(), NOW, ACTOR.value(), NOW);
-        when(oidcTrustService.findById("tp_1")).thenReturn(Optional.of(pol));
-
+        // setCiTrustState validation: no policy, a policy that is not there, blank/unknown state, blank/valid/invalid version
+        for (@Nullable String none : new @Nullable String[] {null, "", "  "}) {
+            assertThatThrownBy(() -> screens.setCiTrustState(none, "paused", "4", CEILING, "https://mcp.example/mcp",
+                    ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).satisfies(refusal("policyId", ValidationReason.REQUIRED));
+        }
+        when(oidcTrustService.setState(eq("tp_missing"), any(), anyLong(), any(), any()))
+                .thenThrow(new LookupException(LookupCode.NOT_FOUND, List.of("oidc_trust", "tp_missing")));
+        assertThatThrownBy(() -> screens.setCiTrustState("tp_missing", "paused", "4", CEILING, "https://mcp.example/mcp",
+                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", "tp_missing"));
+        clearInvocations(oidcTrustService);
         assertThatThrownBy(() -> screens.setCiTrustState("tp_1", "paused", "  ", CEILING, "https://mcp.example/mcp",
                 ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).satisfies(refusal("version", ValidationReason.REQUIRED));
         verify(oidcTrustService, never()).setState(any(), any(), anyLong(), any(), any());
@@ -330,10 +349,6 @@ class OAuthScreensAndPolicyBoundaryTest {
         };
         when(fixture.settings.readStored()).thenReturn(
                 new OAuthSetting(OAuthOperationalState.ON, 0, null, null, List.of(), null, null));
-        OidcTrustPolicy policy = new OidcTrustPolicy("tp_1", "DEMO", "Main", "https://idp.example", "aud",
-                "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 4L, ACTOR.value(), NOW, ACTOR.value(),
-                NOW);
-        when(fixture.oidcTrust.findById("tp_1")).thenReturn(Optional.of(policy));
         List<Consumer<StepUpState>> actions = List.of(
                 stepUp -> screens.pruneUnusedDcr(CEILING, MCP_URL, ConsoleQuery.NONE, ACTOR, stepUp, noRecovery),
                 stepUp -> screens.clearPendingConsents(CEILING, MCP_URL, ConsoleQuery.NONE, ACTOR, stepUp, noRecovery),

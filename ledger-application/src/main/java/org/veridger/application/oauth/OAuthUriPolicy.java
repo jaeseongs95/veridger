@@ -17,6 +17,7 @@ import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Canonical URI normalization and scope validation rules for OAuth 2.1 (RFC 8414, RFC 8707, RFC 9728, RFC 7591).
@@ -45,12 +46,12 @@ public final class OAuthUriPolicy {
      * issuer. Returns empty when malformed or when a non-loopback host is not {@code https}.
      */
     public static Optional<String> canonicalHttpUri(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (raw == null || !VisibleText.hasVisibleGlyph(raw)) {
             return Optional.empty();
         }
         URI parsed;
         try {
-            parsed = new URI(raw.strip());
+            parsed = new URI(VisibleText.stripEdges(raw));
         } catch (URISyntaxException invalid) {
             return Optional.empty();
         }
@@ -101,10 +102,10 @@ public final class OAuthUriPolicy {
      * {@code '*'}.
      */
     public static Optional<String> validateRedirectUri(@Nullable String raw) {
-        if (raw == null || raw.isBlank() || raw.length() > 2000 || raw.indexOf('*') >= 0) {
+        if (raw == null || !VisibleText.hasVisibleGlyph(raw) || raw.length() > 2000 || raw.indexOf('*') >= 0) {
             return Optional.empty();
         }
-        String trimmed = raw.strip();
+        String trimmed = VisibleText.stripEdges(raw);
         if (!Objects.equals(raw, trimmed)) {
             return Optional.empty();
         }
@@ -135,10 +136,10 @@ public final class OAuthUriPolicy {
      * least one fixed non-empty path segment and no userinfo, query, or fragment.
      */
     public static Optional<String> validateManualRedirectUri(@Nullable String raw) {
-        if (raw == null || raw.isBlank() || raw.length() > 2000) {
+        if (raw == null || !VisibleText.hasVisibleGlyph(raw) || raw.length() > 2000) {
             return Optional.empty();
         }
-        String trimmed = raw.strip();
+        String trimmed = VisibleText.stripEdges(raw);
         if (!Objects.equals(raw, trimmed)) {
             return Optional.empty();
         }
@@ -319,10 +320,10 @@ public final class OAuthUriPolicy {
      * whitespace) and returns its canonical lowercase form.
      */
     public static Optional<String> validateRedirectHost(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (raw == null || !VisibleText.hasVisibleGlyph(raw)) {
             return Optional.empty();
         }
-        String trimmed = raw.strip().toLowerCase(Locale.ROOT);
+        String trimmed = VisibleText.stripEdges(raw).toLowerCase(Locale.ROOT);
         if (!isValidRedirectHost(trimmed)) {
             return Optional.empty();
         }
@@ -369,7 +370,7 @@ public final class OAuthUriPolicy {
         }
         Set<String> normalized = new LinkedHashSet<>();
         for (String raw : hosts) {
-            if (raw == null || raw.isBlank()) {
+            if (raw == null || !VisibleText.hasVisibleGlyph(raw)) {
                 continue;
             }
             String valid = validateRedirectHost(raw)
@@ -386,11 +387,11 @@ public final class OAuthUriPolicy {
 
     /** Extracts the lowercased host of a valid redirect URI for prominent consent-screen display, or empty if invalid. */
     public static String extractRedirectHost(@Nullable String redirectUri) {
-        if (redirectUri == null || redirectUri.isBlank()) {
+        if (redirectUri == null || !VisibleText.hasVisibleGlyph(redirectUri)) {
             return "";
         }
         try {
-            URI parsed = new URI(redirectUri.strip());
+            URI parsed = new URI(VisibleText.stripEdges(redirectUri));
             return parsed.getHost() == null ? "" : parsed.getHost().toLowerCase(Locale.ROOT);
         } catch (URISyntaxException invalid) {
             return "";
@@ -399,24 +400,12 @@ public final class OAuthUriPolicy {
 
     /**
      * Validates a DCR {@code client_name}: blank/null is permitted (replaced by default name), otherwise the trimmed
-     * name must be 1..{@value #DCR_CLIENT_NAME_MAX} characters and contain no Unicode control ({@code Cc}), format /
-     * bidirectional ({@code Cf}), surrogate ({@code Cs}), or line/paragraph separator ({@code Zl}/{@code Zp}) code points.
+     * name must be 1..{@value #DCR_CLIENT_NAME_MAX} characters and hold no character that a text field of one line may not hold
+     * ({@link VisibleText#firstDisallowed}).
      */
     public static boolean isValidDcrClientName(@Nullable String raw) {
-        if (raw == null) {
-            return true;
-        }
-        for (int i = 0; i < raw.length(); ) {
-            int cp = raw.codePointAt(i);
-            int type = Character.getType(cp);
-            if (type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
-                    || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR) {
-                return false;
-            }
-            i += Character.charCount(cp);
-        }
-        String trimmed = raw.strip();
-        return trimmed.length() <= DCR_CLIENT_NAME_MAX;
+        return raw == null
+                || VisibleText.firstDisallowed(raw, false) < 0 && VisibleText.stripEdges(raw).length() <= DCR_CLIENT_NAME_MAX;
     }
 
     /**
@@ -424,12 +413,12 @@ public final class OAuthUriPolicy {
      * {@code "mcp:tools offline_access"}. Any unsupported scope token returns empty.
      */
     public static Optional<String> normalizeScopes(@Nullable String rawScope) {
-        if (rawScope == null || rawScope.isBlank()) {
+        if (rawScope == null || !VisibleText.hasVisibleGlyph(rawScope)) {
             return Optional.of(SCOPE_MCP_TOOLS + " " + SCOPE_OFFLINE_ACCESS);
         }
         Set<String> tokens = new LinkedHashSet<>();
         tokens.add(SCOPE_MCP_TOOLS);
-        for (String part : WHITESPACE.split(rawScope.strip())) {
+        for (String part : WHITESPACE.split(VisibleText.stripEdges(rawScope))) {
             if (!part.isEmpty()) {
                 if (!ALLOWED_SCOPE_SET.contains(part)) {
                     return Optional.empty();
@@ -450,12 +439,12 @@ public final class OAuthUriPolicy {
      * Checks that {@code narrowedScope} is a valid subset of {@code grantedScopes} during refresh-token exchange.
      */
     public static Optional<String> narrowScopes(@Nullable String narrowedScope, String grantedScopes) {
-        if (narrowedScope == null || narrowedScope.isBlank()) {
+        if (narrowedScope == null || !VisibleText.hasVisibleGlyph(narrowedScope)) {
             return Optional.of(grantedScopes);
         }
-        Set<String> grantedSet = Set.of(WHITESPACE.split(grantedScopes.strip()));
+        Set<String> grantedSet = Set.of(WHITESPACE.split(VisibleText.stripEdges(grantedScopes)));
         Set<String> requested = new LinkedHashSet<>();
-        for (String part : WHITESPACE.split(narrowedScope.strip())) {
+        for (String part : WHITESPACE.split(VisibleText.stripEdges(narrowedScope))) {
             if (!part.isEmpty()) {
                 if (!grantedSet.contains(part)) {
                     return Optional.empty();
@@ -497,10 +486,10 @@ public final class OAuthUriPolicy {
 
     /** Whether a space-delimited scope string holds {@code scope} as one of its tokens. */
     public static boolean containsScope(@Nullable String scopes, String scope) {
-        if (scopes == null || scopes.isBlank()) {
+        if (scopes == null || !VisibleText.hasVisibleGlyph(scopes)) {
             return false;
         }
-        return List.of(WHITESPACE.split(scopes.strip())).contains(scope);
+        return List.of(WHITESPACE.split(VisibleText.stripEdges(scopes))).contains(scope);
     }
 
     private static String normalizePath(@Nullable String rawPath) {
