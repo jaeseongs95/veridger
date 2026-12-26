@@ -279,7 +279,8 @@ The reporters, the discovery, and `tests-scan` read these calls in the source of
 - A test is named by the path of its file, the titles of the `describe` blocks around it, and its own title: `src/cart.test.js > Cart > adds an item`.
 - `skip`, `todo`, `xit`, `xtest`, and `xdescribe` turn a test off. In the options of `node:test`, any value written for `skip` or `todo` other than `false`, `undefined`, and an empty text does so too.
 - Any other use of the two names outside the body of a test is refused with its file and line. Write the options as names with values: a spread (`...`), a method, `skip` or `todo` without a value, and a computed key that is not one plain text such as `['skip']` are refused. After the options or the call only a plain type assertion such as `as Fn` may stand.
-- When a run was interrupted, or failed by itself although no test failed, the reporters record `ERROR` for its tests that did not fail; a pass that a failing attempt follows is a failure.
+- When a run was interrupted, ended early because of `bail`, or failed by itself although no test failed, the reporters record `ERROR` for its tests that did not fail; a pass that a failing attempt follows is a failure.
+- A test that the run left without a result is an `ERROR` and not a `SKIP`. When the process of one `node:test` file ends before its tests do, the tests of that file are `ERROR`, and the other files keep their results. A run whose own process is killed writes no files.
 
 ### Settings
 
