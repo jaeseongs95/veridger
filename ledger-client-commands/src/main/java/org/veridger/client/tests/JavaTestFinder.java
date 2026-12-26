@@ -50,6 +50,7 @@ final class JavaTestFinder {
 
     /** The package of the annotations of TestNG: a test annotation of it, imported or qualified, makes a TestNG test. */
     private static final String TESTNG_ANNOTATIONS = "org.testng.annotations.";
+    private static final Set<String> TESTNG_IMPORTS = Set.of(TESTNG_ANNOTATIONS + "Test", TESTNG_ANNOTATIONS + "*");
 
     /**
      * One way in which a type is run: the outermost class of the run, and whether a class of it is switched off. In a run that is
@@ -132,8 +133,7 @@ final class JavaTestFinder {
     }
 
     private static boolean importsTestNg(JavaSourceFile file) {
-        return file.imports().stream().anyMatch(name ->
-                (TESTNG_ANNOTATIONS + "Test").equals(name) || (TESTNG_ANNOTATIONS + "*").equals(name));
+        return file.imports().stream().anyMatch(TESTNG_IMPORTS::contains);
     }
 
     private static boolean isDisabled(List<Annotation> annotations) {
