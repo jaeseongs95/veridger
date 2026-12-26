@@ -30,7 +30,7 @@ const INVISIBLE_EDGE_CHAR_RE = /[\s\p{Zs}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u
 /** A character of its own: not white space, a filler, a mark that needs a base character or a blank sign, which is kept beside other text. */
 const VISIBLE_GLYPH_RE = /[^\s\p{Zs}\p{Mn}\p{Me}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u2800\u{1D159}\u{13441}\u{13442}]/u;
 /** An escape sequence of a terminal: one that sets a color or the like, or one with a text of its own, such as a link or a title. */
-const ANSI_ESCAPE_RE = /\u001B(?:\[[0-?]{0,32}[ -/]{0,8}[@-~]|\][^\u0007\u001B]*(?:\u0007|\u001B\\))/g;
+const ANSI_ESCAPE_RE = /\u001B(?:\[[0-?]{0,32}[ -/]{0,8}[@-~]|][^\u0007\u001B]*(?:\u0007|\u001B\\))/g;
 const FRAMEWORK_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 const SUITE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 

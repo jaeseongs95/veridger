@@ -68,6 +68,11 @@ function writeFile(root, relPath, content) {
   return file;
 }
 
+/** The names of what is in a folder. */
+function namesIn(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).map((entry) => entry.name);
+}
+
 /** The text of a text value of the vectors. */
 function expandVector(value) {
   if (value === null || typeof value === 'string') {
@@ -555,7 +560,7 @@ test('the runs of one test become one result as the contract vectors say, and a 
   }
 }));
 
-test('whatever is thrown has a text, and a message keeps nothing of the sequences of a terminal', () => {
+test('whatever is thrown has a text, and a message keeps nothing of the sequences of a terminal', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8116', () => {
   const failing = () => { throw new Error('boom'); };
   const unreadable = new Proxy({}, { get: failing, ownKeys: failing, getPrototypeOf: failing });
   assert.strictEqual(manifest.errorText(Object.defineProperty({ code: 'E_READ' }, 'message', { get: failing })), 'E_READ');
@@ -574,9 +579,9 @@ test('whatever is thrown has a text, and a message keeps nothing of the sequence
   ]) {
     assert.strictEqual(manifest.sanitizeMessage(message), expected);
   }
-});
+}));
 
-test('one name stands for tests of one kind, and a kind that was refused is told once', () => {
+test('one name stands for tests of one kind, and a kind that was refused is told once', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8117', () => {
   const entry = { name: 'a.test.js > t', caseIds: [caseNo(1)], framework: 'jest', path: 'a.test.js', disabled: false };
   const collect = (...kinds) => {
     const collection = new manifest.TestCollection();
@@ -587,7 +592,7 @@ test('one name stands for tests of one kind, and a kind that was refused is told
   assert.doesNotThrow(collect(undefined));
   assert.throws(collect('UNIT', 'INT'), /two tests of the kinds UNIT and INT have the name a\.test\.js > t/);
   assert.throws(collect('INT'), /the number SHOP-TC-UNIT-0001 is of the kind UNIT, but the file declares the kind INT/);
-});
+}));
 
 test('safe atomic writer rejects UNC, mixed-slash UNC, reserved device names, and directory junctions/symlinks', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6818', () => {
   assert.throws(() => manifest.validateOutputPath(''));
@@ -622,7 +627,7 @@ test('safe atomic writer rejects UNC, mixed-slash UNC, reserved device names, an
   withFs('readSync', (read) => (...args) => {
     if (!hasGrown) {
       hasGrown = true;
-      fs.appendFileSync(plainFile, 'def');
+      fs.writeFileSync(plainFile, 'abcdef');
     }
     return read(...args);
   }, () => assert.throws(() => manifest.readPlainFileSync(plainFile, 10), /changed while it was read/));
@@ -877,7 +882,7 @@ test('a folder that became a link while the output was written gets no file', ve
   withFs('closeSync', (close) => (fd) => {
     close(fd);
     if (temporary === null) {
-      [temporary] = fs.readdirSync(parent);
+      [temporary] = namesIn(parent);
       fs.renameSync(parent, aside);
       linkFolder(outside, parent);
       // a file of somebody else that has the name of the temporary file
@@ -887,10 +892,10 @@ test('a folder that became a link while the output was written gets no file', ve
     thrown = refused;
     return /symlink or junction/.test(refused.message);
   }));
-  assert.deepStrictEqual(fs.readdirSync(outside), [temporary]);
+  assert.deepStrictEqual(namesIn(outside), [temporary]);
   assert.strictEqual(fs.readFileSync(path.join(outside, temporary), 'utf8'), 'theirs');
   // the file that was left behind is told with the error
-  assert.deepStrictEqual(fs.readdirSync(aside), [temporary]);
+  assert.deepStrictEqual(namesIn(aside), [temporary]);
   assert.strictEqual(thrown.suppressed.length, 1);
   assert.ok(thrown.suppressed[0].message.includes(path.join(parent, temporary)), thrown.suppressed[0].message);
   assert.match(thrown.suppressed[0].message, /was not removed/);
@@ -931,10 +936,10 @@ test('the migration script takes the paths that discovery takes, writes its answ
     assert.match(stderr, expected);
   }
   assert.strictEqual(fs.readFileSync(kept, 'utf8'), 'kept');
-  assert.deepStrictEqual(fs.readdirSync(outside, { withFileTypes: true }).map((entry) => entry.name), ['kept.json']);
+  assert.deepStrictEqual(namesIn(outside), ['kept.json']);
 }));
 
-test('the migration script reads each module of a declaration by itself and quotes a path', () => {
+test('the migration script reads each module of a declaration by itself and quotes a path', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8122', () => {
   const root = newProject('migrate-declarations');
   const sources = {
     'object.test.js': "const opts = { a: 1 }, sdk = require('./veridger-sdk.js');\ntest('t', () => {});\n",
@@ -966,16 +971,16 @@ test('the migration script reads each module of a declaration by itself and quot
   const [{ refs, kind, refusal }] = answers.get('second.test.js').tests;
   assert.deepStrictEqual([refs, kind, refusal], [['second'], 'INT', null]);
   assert.match(answers.get('computed.test.js').tests[0].refusal, /testRef of its veridgerCase is not a text written there/);
-});
+}));
 
-test('every script that reads sources says in one line why it refuses, and ends with the code 2', () => {
+test('every script that reads sources says in one line why it refuses, and ends with the code 2', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8123', () => {
   for (const name of ['js-discover', 'jest-discover', 'vitest-discover', 'js-migrate']) {
     const { status, stderr } = childProcess.spawnSync(process.execPath, [path.join(__dirname, `veridger-${name}.js`), '--none'],
       { encoding: 'utf8' });
     assert.strictEqual(status, 2, name);
     assert.match(stderr, new RegExp(`^veridger-${name}: [^\\n]*--none[^\\n]*\\n$`));
   }
-});
+}));
 
 test('a folder swapped for a link after the paths were checked never gives a file from outside', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6827', () => {
   const outside = newProject('swap-outside');
@@ -1320,7 +1325,7 @@ test('every way to write the numbers is read or refused, never passed over', ver
   assert.deepStrictEqual(idsOf(`() => { veridgerCase('${one}', () => {}); }`), []);
 }));
 
-test('a number is read where its runner takes the callback, and refused wherever else a call takes it', () => {
+test('a number is read where its runner takes the callback, and refused wherever else a call takes it', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8118', () => {
   const [one, two] = [caseNo(1), caseNo(2)];
   const refuses = (refusals, fileName) => assertRefusals(refusals, (source) => testsOfSource('number-callbacks', source, 'jest', fileName));
   const alone = /src\/probe\.test\.tsx?:\d+: a call of veridgerCase must be the whole callback argument/;
@@ -1352,8 +1357,9 @@ test('a number is read where its runner takes the callback, and refused wherever
     [`const s = \`\${require('./veridger-sdk.js')[k]${given}}\`;`, hidden], [`test('t', \`\${${numbered(one)}}\`);`, alone],
     [`const s = \`a \${\`b \${other${given}}\`}\`;`, lost]
   ]);
+  const computed = `{sdk[k]${given}}`;
   refuses([
-    [`${loaded}const e = <div>{sdk[k]${given}}</div>;`, hidden], [`${loaded}const e = <p title={sdk[k]${given}} />;`, hidden],
+    ...[`<div>${computed}</div>`, `<p title=${computed} />`].map((element) => [`${loaded}const e = ${element};`, hidden]),
     [`const e = <ul><li>{${numbered(one)}}</li></ul>;`, alone]
   ], 'probe.test.tsx');
 
@@ -1366,9 +1372,9 @@ test('a number is read where its runner takes the callback, and refused wherever
   ]) {
     assert.strictEqual(titlesOfSource('numbers-as-data', `${source}\ntest('last', () => {});\n`).pop(), 'last', source);
   }
-});
+}));
 
-test('what is read of the tests of a file is what node:test runs of it', () => {
+test('what is read of the tests of a file is what node:test runs of it', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8119', () => {
   const root = newProject('same-as-node');
   const one = caseNo(1);
   // the SDK of these files notes which test ran the callback of which number
@@ -1418,12 +1424,13 @@ test('what is read of the tests of a file is what node:test runs of it', () => {
     assert.ok(expected.length > 0, source);
     assert.deepStrictEqual(read.map(({ name, caseIds, disabled }) => ({ name, caseIds: [...caseIds], disabled })), expected, source);
   });
-});
+}));
 
-test('a source that cannot be read is refused with its line, and never read in part', () => {
+test('a source that cannot be read is refused with its line, and never read in part', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8120', () => {
   assertRefusals([
     ["test('a', () => {", /line 2: the '\{' is never closed/], ["test('a', () => {}));", /line 2: the '\)' closes no bracket that is open/],
-    ["test('a', () => {]);", /line 2: the '\]' closes no bracket that is open/], ["const a = 'b;\ntest('a', () => {});", /line 2: a text is never closed/],
+    ["test('a', () => {]);", /line 2: the ']' closes no bracket that is open/],
+    ["const a = 'b;\ntest('a', () => {});", /line 2: a text is never closed/],
     ['const a = 1;\nconst b = `c;', /line 3: a template is never closed/], ['const b = `${c`;', /line 2: a template is never closed/],
     ['const b = `${c', /line 2: an expression in braces is never closed/], ['const a = /b;\n', /line 2: a regular expression is never closed/],
     ["/* test('a', () => {});", /line 2: a comment is never closed/]
@@ -1439,9 +1446,9 @@ test('a source that cannot be read is refused with its line, and never read in p
     assert.strictEqual(problems.length, 1, source);
     assert.match(problems[0].text, expected);
   }
-});
+}));
 
-test('a large source with a problem on every other line is read once and not once for each problem', () => {
+test('a large source with a problem on every other line is read once and not once for each problem', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8121', () => {
   // with the lines counted from the start for each problem, or the brackets looked for from there, this takes most of an hour
   const uses = 20000;
   const line = `s[k];\n// ${'x'.repeat(85)}\n`;
@@ -1449,7 +1456,7 @@ test('a large source with a problem on every other line is read once and not onc
     (err) => err.message.includes(`src/probe.test.ts:${1 + 2 * uses}: a function of the SDK`));
   assert.deepStrictEqual(titlesOfSource('many-uses',
     `const s = require('./veridger-sdk.js');\ntest('uses them', () => {\n${'s[k];\n'.repeat(10 * uses)}});\n`), ['uses them']);
-});
+}));
 
 test('the kind is one call at the top of the file, and every other way is refused', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6833', () => {
   const kindOf = (source) => {
@@ -2170,7 +2177,7 @@ test('an error after the end of its test fails a file that node runs directly, a
   }
 }));
 
-test('a Vitest failure counts whatever form its errors have, and a file or a suite that did not finish is no pass', () => {
+test('a Vitest failure counts whatever form its errors have, and a file or a suite that did not finish is no pass', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8124', () => {
   const root = newProject('vitest-forms');
   const file = writeFile(root, 'a.test.js', ["veridgerKind('UNIT');", `test('t1', veridgerCase('${caseNo(1)}', () => {}));`,
     `describe('S', () => { test('t2', veridgerCase('${caseNo(2)}', () => {})); });`]);
@@ -2217,9 +2224,9 @@ test('a Vitest failure counts whatever form its errors have, and a file or a sui
     assert.strictEqual(tests.get('a.test.js > made > x').disabled, true, mode);
     assert.deepStrictEqual(Array.from(results.values()).map((row) => row.outcome), ['PASS'], mode);
   }
-});
+}));
 
-test('a failure of a test that its source turns off has no result, explains no other failure and is not lost, in each reporter', () => {
+test('a failure of a test that its source turns off has no result, explains no other failure and is not lost, in each reporter', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8125', () => {
   const root = newProject('off-but-failed');
   const file = writeFile(root, 'a.test.js', ["veridgerKind('UNIT');", `test.skip('off', veridgerCase('${caseNo(1)}', () => {}));`,
     `test('on', veridgerCase('${caseNo(2)}', () => {}));`]);
@@ -2243,9 +2250,9 @@ test('a failure of a test that its source turns off has no result, explains no o
     assert.deepStrictEqual(Array.from(results, ([caseId, row]) => [caseId, row.outcome, row.message]),
       [[caseNo(2), 'ERROR', message]], runner);
   }
-});
+}));
 
-test('a failed node:test test without a number hides no other failure of the run or of the process of a file', () => {
+test('a failed node:test test without a number hides no other failure of the run or of the process of a file', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8126', () => {
   const root = newProject('node-causes');
   const [first, second] = ['a', 'b'].map((name, index) => writeFile(root, `${name}.test.js`, ["veridgerKind('UNIT');",
     ...[1, 2].map((number) => `test('t${number}', veridgerCase('${caseNo(index * 2 + number)}', () => {}));`),
@@ -2255,7 +2262,7 @@ test('a failed node:test test without a number hides no other failure of the run
   const passing = (file) => [nodeEvent('start', file, 0, 't1'), nodeEvent('pass', file, 0, 't1')];
   const failing = (file) => [nodeEvent('start', file, 0, 'no number'), nodeEvent('fail', file, 0, 'no number',
     { details: { error: { failureType: 'testCodeFailure', message: 'no' } } })];
-  const summary = (file, success = false) => ({ type: 'test:summary', data: { success, file } });
+  const summary = (file = undefined, success = false) => ({ type: 'test:summary', data: { success, file } });
   const said = (message, more) => ({ type: 'test:diagnostic', data: { nesting: 0, message, ...more } });
 
   // the end of a process, as node:test tells it when a test in the file had a result
@@ -2301,9 +2308,9 @@ test('a failed node:test test without a number hides no other failure of the run
     assert.deepStrictEqual(outcomesOf(events, []), ['1 ERROR: the run was interrupted']);
   }
   assert.deepStrictEqual(outcomesOf([...other, summary(undefined, true)], []), ['1 PASS']);
-});
+}));
 
-test('in a real run of node:test a failed test without a number hides neither a late error nor another exit code', () => {
+test('in a real run of node:test a failed test without a number hides neither a late error nor another exit code', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8127', () => {
   const root = newProject('real-node-causes');
   const sdkPath = path.resolve(__dirname, 'veridger-sdk.js').replace(/\\/g, '/');
   const head = ["const test = require('node:test');", `const { veridgerCase, veridgerKind } = require('${sdkPath}');`,
@@ -2334,7 +2341,7 @@ test('in a real run of node:test a failed test without a number hides neither a 
   assert.deepStrictEqual(run('direct', thrown), [1, '1 ERROR', '2 ERROR']);
   assert.deepStrictEqual(run('calm', calm), [1, '6 PASS']);
   assert.deepStrictEqual(run('alone', alone), [5, '7 ERROR'], 'every test passed, and the process still failed');
-});
+}));
 
 test('the fields that earlier versions read from the meta of a Vitest test are refused, and other fields belong to the project', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6847', () => {
   const root = newProject('vitest-meta');
@@ -2525,7 +2532,7 @@ test('the type declarations name every export of the SDK', veridgerCase('PG_LEDG
   const sdk = require('./veridger-sdk.js');
   assert.deepStrictEqual(declared, Object.keys(sdk).sort());
   const parametersOf = (declaration) => Array.from(declaration.slice(declaration.lastIndexOf('(')).matchAll(/(\w+):/g), (m) => m[1]);
-  const functions = Array.from(declarations.matchAll(/^export declare function (\w+).*$/gm), ([line, name]) => [name, parametersOf(line)]);
+  const functions = Array.from(declarations.matchAll(/^export declare function (\w+).*$/gm), (m) => [m[1], parametersOf(m[0])]);
   assert.deepStrictEqual(functions, [veridgerKind, veridgerCase].map((given) =>
     [given.name, /\(([^)]*)\)/.exec(given.toString())[1].split(', ')]));
   assert.strictEqual(typeof SDK_VERSION, /const SDK_VERSION: (\w+);/.exec(declarations)[1]);
@@ -2776,7 +2783,9 @@ test('a project of ES modules runs its tests with the copied folder', veridgerCa
   writeFile(root, 'package.json', '{"type":"module"}\n');
   // the files that the guide says to leave out: they test the adapters
   const leftOut = ['test_adapters.js', 'test_jsx_samples.txt', 'sdk-calls.js'];
-  fs.cpSync(__dirname, path.join(root, 'adapters', 'js'), { recursive: true, filter: (from) => !leftOut.includes(path.basename(from)) });
+  for (const name of namesIn(__dirname).filter((found) => !leftOut.includes(found))) {
+    fs.cpSync(path.join(__dirname, name), path.join(root, 'adapters', 'js', name), { recursive: true });
+  }
   writeFile(root, 'cart.test.js', ["import test from 'node:test';",
     "import { veridgerCase, veridgerKind } from './adapters/js/veridger-sdk.js';", "veridgerKind('UNIT');",
     `test('adds', veridgerCase('${caseNo(1)}', () => {}));`]);

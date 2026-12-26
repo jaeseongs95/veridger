@@ -211,6 +211,9 @@ class VeridgerVitestReporter {
    * tests), it did not finish, or it is called failed and nothing in it says why. Answers whether something in it failed
    * and was recorded, which explains why the suite or the file around it is called failed.
    * @param {VitestView} suite
+   * @param {string} file
+   * @param {string[]} titles the titles of the suites from the file down to this one
+   * @param {boolean} isInOff whether a suite around it is switched off
    */
   _recordSuite(suite, file, titles, isInOff) {
     const isOff = isInOff || SKIPPED.has(suite.mode);
@@ -228,7 +231,12 @@ class VeridgerVitestReporter {
     return hasFailed;
   }
 
-  /** @param {VitestView} child */
+  /**
+   * @param {VitestView} child
+   * @param {string} file
+   * @param {string[]} ancestors the titles of the suites around it
+   * @param {boolean} isInOff whether a suite around it is switched off
+   */
   _recordChild(child, file, ancestors, isInOff) {
     const titles = [...ancestors, child.name];
     if (child.type === 'suite') {
@@ -245,7 +253,12 @@ class VeridgerVitestReporter {
     return hasFailed;
   }
 
-  /** @param {VitestView} test */
+  /**
+   * @param {VitestView} test
+   * @param {string} file
+   * @param {string[]} titles the titles of the suites around it and its own
+   * @param {boolean} isOff whether it or a suite around it is switched off
+   */
   _recordTest(test, file, titles, isOff) {
     const { name, isOff: hasNoResult } = this._recorder.addTest(file, titles, isOff, attemptOf(test, isOff));
     const problem = problemOfMeta(test.meta);

@@ -86,7 +86,7 @@ public final class ManifestFormat {
 
     /** An escape sequence of a terminal: one that sets a color or the like, or one with a text of its own, such as a link or a title. */
     private static final Pattern ANSI_ESCAPE =
-            Pattern.compile("\u001B(?:\\[[0-?]{0,32}[ -/]{0,8}[@-~]|\\][^\u0007\u001B]*+(?:\u0007|\u001B\\\\))");
+            Pattern.compile("\u001B(?:\\[[0-?]{0,32}[ -/]{0,8}[@-~]|][^\u0007\u001B]*+(?:\u0007|\u001B\\\\))");
 
     /**
      * The numbers of the test cases that a test declares, checked: at least one, each exactly as the server issued it, and none

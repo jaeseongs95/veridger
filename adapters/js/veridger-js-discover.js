@@ -1377,7 +1377,7 @@ class Outline {
       while (region !== null && region.isExpression && this._endsExpression(region, k)) {
         region = region.parent;
       }
-      if (this.openerOf.has(k)) {
+      if (region !== null && this.openerOf.has(k)) {
         region = region.parent;
       }
       if (this.expressionBodies.has(k)) {
@@ -1442,7 +1442,7 @@ class Outline {
     const word = typeOpen === undefined ? k : typeOpen;
     const start = isKeyword(tokens[word - 1], 'async') ? word - 1 : word;
     const before = tokens[start - 1];
-    let isType = false;
+    let isType;
     if (isName(before)) {
       isType = !before.property && ASSERTION_WORDS.has(before.value);
     } else if (isPunctuator(before, ':')) {

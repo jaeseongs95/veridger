@@ -1441,6 +1441,7 @@ def test_after():
     assert "attempts" not in run.results[_case(1)]
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8128")
 def test_a_worker_that_ended_costs_no_other_worker_its_run_of_the_tests(tmp_path: Path) -> None:
     """Every worker runs every test (--dist=each): the test that ended one of them is an error, and a new worker runs the rest."""
     _require_tools("xdist")
@@ -1462,6 +1463,7 @@ def test_after():
     assert {case_id: row["attempts"] for case_id, row in run.results.items()} == {_case(1): 2, _case(2): 2}
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8129")
 def test_a_report_that_names_no_worker_counts_too_when_each_worker_runs_every_test(tmp_path: Path) -> None:
     """xdist puts its node on the reports that it passes on; another plugin may add one of its own in the controller."""
     _write(tmp_path, "test_r.py", _numbered_functions(["test_one"]))
@@ -1709,6 +1711,7 @@ def test_a_folder_swapped_for_a_link_while_the_output_is_written_gets_no_output(
     assert list(aside.iterdir()) == []
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8130")
 def test_a_failed_write_removes_no_file_of_somebody_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1808,6 +1811,7 @@ def test_the_reader_for_the_migration_takes_the_paths_as_the_discovery_does_and_
     assert sorted(p.name for p in project.iterdir()) == ["files.list", "linked", "out.json", "test_old.py"], "no temporary file is left"
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8131")
 def test_the_reader_for_the_migration_keeps_two_classes_of_one_name_apart(tmp_path: Path) -> None:
     suite = _write(tmp_path, "test_old.py", "from veridger_sdk import veridger_case\n\n\n" + "\n\n".join(
         f'@veridger_case(kind="{kind}")\nclass TestCart:\n    def test_{name}(self):\n        pass\n'
@@ -2011,6 +2015,7 @@ def pytest_collect_directory(path, parent):
     assert "not known: sub: ValueError: the list of tests is broken" in run.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8132")
 def test_a_folder_whose_conftest_cannot_be_loaded_holds_none_of_the_files_that_a_conftest_above_leaves_out(tmp_path: Path) -> None:
     _write(tmp_path, "conftest.py", """import pytest
 
@@ -2047,6 +2052,7 @@ def pytest_collect_directory(path, parent):
     assert len(run.kept) == 4
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8133")
 def test_the_results_alone_are_written_and_the_skipped_tests_that_they_lose_are_said(tmp_path: Path) -> None:
     _write(tmp_path, "test_ok.py", _numbered_functions(["test_ok"]))
     _write(tmp_path, "sub/conftest.py", "import pytest\n\npytest.skip('not on this system', allow_module_level=True)\n")
@@ -2115,6 +2121,7 @@ def test_a_nodeid_that_leads_out_of_the_root_folder_of_pytest_gives_no_test(
         assert not (project / "r.ndjson").exists(), file
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8134")
 def test_a_nodeid_of_a_file_outside_the_project_gives_no_test(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """The root folder of pytest may hold more than the project."""
     _write(tmp_path, "other/test_other.py", _numbered_functions(["test_other"]))
@@ -2181,6 +2188,7 @@ _BOUND_ELSEWHERE = (
 )
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8135")
 def test_static_discovery_knows_a_named_mark_only_while_the_module_gives_the_name_no_other_value(tmp_path: Path) -> None:
     def suites(folder: str, statements: tuple[str, ...]) -> list[Path]:
         return [_write(tmp_path, f"{folder}/test_{i}.py", f"import pytest\n{UNIT_MODULE}slow = pytest.mark.skip\n{statement}\n\n\n"
@@ -2195,6 +2203,7 @@ def test_static_discovery_knows_a_named_mark_only_while_the_module_gives_the_nam
     assert [row.get("disabled", False) for row in static.values()] == [True] * len(_BOUND_ELSEWHERE)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8136")
 def test_a_test_that_the_source_switches_off_stands_in_the_manifest_alone_as_the_contract_vectors_say(tmp_path: Path) -> None:
     entries = VECTORS["switchedOff"]["tests"]
     assert {entry["disabled"] for entry in entries} == {True, False}
