@@ -14,6 +14,21 @@ if [ -z "${NEXUS_MIRROR_URL:-}" ] || [ -z "${NEXUS_MIRROR_USER:-}" ] || [ -z "${
   exit 0
 fi
 
+# The login goes over https alone. The address is not printed.
+url="${NEXUS_MIRROR_URL#"${NEXUS_MIRROR_URL%%[![:space:]]*}"}"
+case "$url" in
+  https://?*) ;;
+  *)
+    echo "The address of the Nexus mirror is no https address." >&2
+    exit 1
+    ;;
+esac
+
+# On a runner the log is public. An image build has neither the variable nor the other script: its workflow hides the address.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  bash "$(dirname "$0")/hide-nexus-mirror.sh"
+fi
+
 gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
 mkdir -p "$gradle_home/init.d"
 cat <<'EOF' > "$gradle_home/init.d/nexus-mirror.gradle.kts"
