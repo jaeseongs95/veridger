@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.RegularFileProperty;
@@ -39,9 +40,14 @@ public abstract class VerifyThirdPartyNotices extends DefaultTask {
             throw new GradleException("THIRD_PARTY_NOTICES.md must state the project license AGPL-3.0-or-later");
         }
         List<String> missing = getRuntimeGroups().get().stream().sorted()
-                .filter(group -> !group.equals("org.veridger") && !content.contains(group)).toList();
+                .filter(group -> !group.equals("org.veridger") && !names(content, group)).toList();
         if (!missing.isEmpty()) {
             throw new GradleException("THIRD_PARTY_NOTICES.md is missing runtime dependency groups: " + missing);
         }
+    }
+
+    /** Whether the text holds the group as a name of its own, and not only as a part of a longer group ({@code org.a} in {@code org.a.b}). */
+    static boolean names(String content, String group) {
+        return Pattern.compile("(?<![\\w.-])" + Pattern.quote(group) + "(?![\\w-]|\\.\\w)").matcher(content).find();
     }
 }

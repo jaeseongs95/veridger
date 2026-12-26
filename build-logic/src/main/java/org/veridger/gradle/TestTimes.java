@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Stream;
-import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
@@ -78,12 +77,8 @@ final class TestTimes {
 
     /** The attributes of the testsuite element of one result file (the first element; the cases after it are not read). */
     static ClassRun readClass(String module, String suite, Path file) {
-        XMLInputFactory factory = XMLInputFactory.newFactory();
-        // The files are written by Gradle, and still: no document type, no outside entity is ever loaded.
-        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
-        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
         try (InputStream in = Files.newInputStream(file)) {
-            return readClass(module, suite, file, factory.createXMLStreamReader(in));
+            return readClass(module, suite, file, XmlFiles.factory().createXMLStreamReader(in));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (XMLStreamException e) {

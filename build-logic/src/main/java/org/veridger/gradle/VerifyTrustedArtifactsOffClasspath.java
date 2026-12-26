@@ -2,12 +2,16 @@
 
 package org.veridger.gradle;
 
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.artifacts.Configuration;
@@ -27,8 +31,6 @@ import org.gradle.api.tasks.TaskAction;
  */
 public abstract class VerifyTrustedArtifactsOffClasspath extends DefaultTask {
 
-    private static final Pattern TRUST_RULE = Pattern.compile("<trust\\b([^>]*?)\\s*/?>");
-    private static final Pattern ATTRIBUTE = Pattern.compile("(\\w+)=\"([^\"]*)\"");
     private static final Set<String> FILE_RULE_ATTRIBUTES = Set.of("file", "regex", "reason");
 
     /** "configuration: file name" of every artifact resolved on the checked configurations. */
@@ -61,21 +63,31 @@ public abstract class VerifyTrustedArtifactsOffClasspath extends DefaultTask {
      */
     static List<String> trustPatterns(String metadata) {
         List<String> patterns = new ArrayList<>();
-        Matcher rule = TRUST_RULE.matcher(metadata);
-        while (rule.find()) {
-            Map<String, String> attributes = new java.util.LinkedHashMap<>();
-            Matcher attribute = ATTRIBUTE.matcher(rule.group(1));
-            while (attribute.find()) {
-                attributes.put(attribute.group(1), attribute.group(2));
+        try {
+            XMLStreamReader reader = XmlFiles.factory().createXMLStreamReader(new StringReader(metadata));
+            while (reader.hasNext()) {
+                if (reader.next() == XMLStreamConstants.START_ELEMENT && reader.getLocalName().equals("trust")) {
+                    patterns.add(filePattern(reader));
+                }
             }
-            String file = attributes.get("file");
-            if (file == null || !FILE_RULE_ATTRIBUTES.containsAll(attributes.keySet())) {
-                throw new GradleException("gradle/verification-metadata.xml: only <trust file=\"...\"> rules are allowed, but found <trust"
-                        + rule.group(1) + ">");
-            }
-            patterns.add("true".equals(attributes.get("regex")) ? file : Pattern.quote(file));
+        } catch (XMLStreamException e) {
+            throw new GradleException("gradle/verification-metadata.xml is no XML file that can be read", e);
         }
         return patterns;
+    }
+
+    /** The file name pattern of the trust element that the reader is at. */
+    private static String filePattern(XMLStreamReader reader) {
+        Map<String, String> attributes = new TreeMap<>();
+        for (int i = 0; i < reader.getAttributeCount(); i++) {
+            attributes.put(reader.getAttributeLocalName(i), reader.getAttributeValue(i));
+        }
+        String file = attributes.get("file");
+        if (file == null || !FILE_RULE_ATTRIBUTES.containsAll(attributes.keySet())) {
+            throw new GradleException("gradle/verification-metadata.xml: only <trust file=\"...\"> rules are allowed, but found one with "
+                    + attributes);
+        }
+        return "true".equals(attributes.get("regex")) ? file : Pattern.quote(file);
     }
 
     /** The name is taken out first: the provider must not hold the configuration, which the configuration cache cannot store. */
