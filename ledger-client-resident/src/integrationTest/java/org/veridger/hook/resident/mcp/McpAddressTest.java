@@ -19,6 +19,7 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -41,6 +42,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
 import org.veridger.hook.resident.mcp.RunningProgram.Agent;
 import org.veridger.hookclient.ResidentAddress;
+import org.veridger.hookclient.Wire;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -166,6 +168,20 @@ class McpAddressTest {
 
         assertThat(answer.statusCode()).isEqualTo(307);
         assertThat(server.received()).extracting(FakeServer.Received::path).containsExactly("/mcp");
+    }
+
+    @Test
+    @DisplayName("a request with a larger body than a hook call can have is refused with 413, whether it declares its length or comes in chunks, and nothing of it reaches the server")
+    void aBodyThatIsTooLargeIsRefused() throws Exception {
+        assertThat(raw("POST /mcp", List.of("Host: 127.0.0.1", "Authorization: Bearer " + agent.secret(),
+                "Content-Length: " + (Wire.MAX_REQUEST_BYTES + 1L)))).as("before the body is read").isEqualTo(413);
+
+        byte[] chunk = new byte[1024 * 1024];
+        HttpResponse<Void> answer = http.send(agent.request().POST(BodyPublishers.ofByteArrays(
+                Collections.nCopies(Wire.MAX_REQUEST_BYTES / chunk.length + 1, chunk))).build(), BodyHandlers.discarding());
+        assertThat(answer.statusCode()).isEqualTo(413);
+
+        assertThat(server.received()).isEmpty();
     }
 
     // ---- streams ----
@@ -348,6 +364,17 @@ class McpAddressTest {
         assertThat(raw("POST /stop", List.of("Host: 127.0.0.1", secret))).isEqualTo(401);
     }
 
+    @Test
+    @DisplayName("the port of the hook calls has no MCP address: a request with the secret of the agents gets 404 there, and nothing of it reaches the server")
+    void thePortOfTheHookCallsHasNoMcpAddress() throws Exception {
+        Agent elsewhere = new Agent(URI.create("http://127.0.0.1:" + program.address().port() + "/mcp"), agent.secret());
+
+        HttpResponse<Void> answer = http.send(elsewhere.request().POST(BodyPublishers.ofString(CALL)).build(), BodyHandlers.discarding());
+
+        assertThat(answer.statusCode()).isEqualTo(404);
+        assertThat(server.received()).isEmpty();
+    }
+
     /** The status of a request without a body and with exactly these headers, at the port of the agents. */
     private int raw(String request, List<String> headers) throws IOException {
         return Integer.parseInt(rawAnswer(request, headers).split(" ", 3)[1]);
@@ -358,7 +385,8 @@ class McpAddressTest {
             socket.setSoTimeout((int) RunningProgram.HANGS.toMillis());
             String text = request + " HTTP/1.1\r\n" + String.join("\r\n", headers)
                     + (headers.stream().anyMatch(header -> header.startsWith("Connection:")) ? "" : "\r\nConnection: close")
-                    + "\r\nContent-Length: 0\r\n\r\n";
+                    + (headers.stream().anyMatch(header -> header.startsWith("Content-Length:")) ? "" : "\r\nContent-Length: 0")
+                    + "\r\n\r\n";
             socket.getOutputStream().write(text.getBytes(StandardCharsets.UTF_8));
             return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         }
