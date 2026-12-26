@@ -3,6 +3,8 @@
 package org.veridger.domain.value;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -28,6 +30,16 @@ public record Sha256(String hex) {
 
     public static Sha256 ofBytes(byte[] bytes) {
         return new Sha256(Sha256Hex.of(bytes));
+    }
+
+    /** The digest of the bytes that {@code in} gives until its end, read piece by piece; the stream stays open. */
+    public static Sha256 ofStream(InputStream in) throws IOException {
+        return new Sha256(Sha256Hex.<IOException>stream(sink -> {
+            byte[] piece = new byte[8192];
+            for (int read = in.read(piece); read >= 0; read = in.read(piece)) {
+                sink.update(piece, 0, read);
+            }
+        }));
     }
 
     /**

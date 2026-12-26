@@ -19,6 +19,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.driver.DriverRegistrationFile.Location;
@@ -123,6 +125,20 @@ class DriverRegistrationFileFaultTest {
 
         assertThat(audited).isFalse();
         assertRegistered(OLD);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "# nothing but a comment\n", "ledger:\n", "ledger:\n  jdbc:\n", "ledger:\n  jdbc:\n    driver:\n",
+            "ledger:\n  jdbc:\n    driver:\n      jar: /drivers/a.jar\n      class-name: org.example.Driver\n",
+            "ledger: [", "just a text"})
+    @DisplayName("a registration file that names no complete driver, or is no YAML of one, is DRIVER_INVALID naming the file")
+    void aFileThatIsNoRegistrationIsRefused(String content) throws IOException {
+        Files.writeString(folder.resolve(NAME), content);
+
+        assertThatThrownBy(() -> in(folder).read()).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
+            assertThat(failure.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
+            assertThat(failure.args()).singleElement().asString().contains(folder.resolve(NAME).toString());
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7563")
