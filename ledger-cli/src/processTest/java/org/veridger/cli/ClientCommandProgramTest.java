@@ -72,7 +72,7 @@ class ClientCommandProgramTest {
         ResidentAddress started = cli.program();
 
         assertThat(first.exit()).as(first.toString()).isZero();
-        assertThat(first.out()).hasSize(1);
+        assertThat(first.out()).singleElement().asString().contains(RESULT);
         assertThat(cli.folder().resolve(RESULT)).content().contains("SHOP-TC-UNIT-0001");
         Run second = cli.run(Map.of(), "attachments-prepare", "junit.xml");
         assertThat(second.exit()).isZero();

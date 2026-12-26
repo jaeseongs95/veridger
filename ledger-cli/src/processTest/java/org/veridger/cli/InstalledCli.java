@@ -57,14 +57,18 @@ record InstalledCli(Path home, Path keys, Path folder) {
         return new Run(process.exitValue(), Files.readAllLines(out), Files.readAllLines(err));
     }
 
-    /** The process of a command of {@code ledger-cli}, which speaks Korean. */
+    /**
+     * The process of a command of {@code ledger-cli}, which speaks Korean, on a computer whose code page is not UTF-8. Its output goes to
+     * no terminal, so it is UTF-8 all the same.
+     */
     ProcessBuilder builder(Map<String, String> variables, String... arguments) {
         return builder(CLI, variables, arguments);
     }
 
     private ProcessBuilder builder(Path jar, Map<String, String> variables, String... arguments) {
         List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-Duser.home=" + home, "-Duser.language=ko", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
+                "-Duser.home=" + home, "-Duser.language=ko", "-Dstdout.encoding=windows-949",
+                "-Dstderr.encoding=windows-949",
                 "-Dledger.secrets.home=" + home.resolve("no-installation"), "-jar", jar.toString()));
         command.addAll(List.of(arguments));
         ProcessBuilder builder = new ProcessBuilder(command).directory(folder.toFile());
