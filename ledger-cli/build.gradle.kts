@@ -12,6 +12,8 @@ dependencies {
     // on its database and its files. The jar holds both until 19.0.0, when the server side leaves it.
     implementation(project(":ledger-client-commands"))
     implementation(project(":ledger-server-tool"))
+    // which command lines the resident program runs
+    implementation(project(":ledger-hook-client"))
     // the time zone of the JVM (JvmZone)
     implementation(project(":ledger-database"))
 
@@ -31,9 +33,6 @@ dependencies {
     integrationTestImplementation(testFixtures(project(":ledger-client-commands")))
     integrationTestImplementation(testFixtures(project(":ledger-server-tool")))
     integrationTestImplementation("tools.jackson.core:jackson-databind")
-    // which command lines the resident program runs
-    integrationTestImplementation(project(":ledger-hook-client"))
-    processTestImplementation(project(":ledger-hook-client"))
     // the documents and the rules of the modules are compared with the code of these
     for (module in listOf(":ledger-application", ":ledger-attestation", ":ledger-release", ":ledger-seed", ":ledger-test-adapter",
         ":ledger-test-format")) {

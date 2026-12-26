@@ -82,7 +82,9 @@ public final class Main {
     }
 
     private static CommandRequest request(String[] arguments) throws IOException {
-        Map<String, String> variables = new LinkedHashMap<>();
+        // a settings file that the caller names can use every variable and property of the caller in its placeholders
+        boolean namesFiles = namesSettingsFiles(arguments);
+        Map<String, String> variables = new LinkedHashMap<>(namesFiles ? System.getenv() : Map.of());
         for (String name : CommandClient.VARIABLES) {
             String value = System.getenv(name);
             if (value != null) {
@@ -91,7 +93,7 @@ public final class Main {
         }
         Map<String, String> properties = new LinkedHashMap<>();
         for (String name : System.getProperties().stringPropertyNames()) {
-            if (name.startsWith("ledger.") || name.startsWith("veridger.") || CommandClient.PROPERTIES.contains(name)) {
+            if (namesFiles || name.startsWith("ledger.") || name.startsWith("veridger.") || CommandClient.PROPERTIES.contains(name)) {
                 properties.put(name, System.getProperty(name));
             }
         }
@@ -101,6 +103,26 @@ public final class Main {
         }
         return new CommandRequest(List.of(arguments), Path.of("").toAbsolutePath().toString(), Locale.getDefault().toLanguageTag(),
                 variables, properties, ticket ? firstLineOfTheInput() : "");
+    }
+
+    /** Whether the caller names the settings files itself: {@code spring.config.*} as an option, a system property or a variable. */
+    private static boolean namesSettingsFiles(String[] arguments) {
+        for (String argument : arguments) {
+            if (argument.startsWith("--" + CommandClient.SETTINGS_FILES)) {
+                return true;
+            }
+        }
+        for (String name : System.getProperties().stringPropertyNames()) {
+            if (name.startsWith(CommandClient.SETTINGS_FILES)) {
+                return true;
+            }
+        }
+        for (String name : CommandClient.VARIABLES) {
+            if (name.startsWith(CommandClient.SETTINGS_FILES_VARIABLE) && System.getenv(name) != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The first line of the input, with its end, so that a person at a terminal ends it with the Enter key; what is too long is cut. */

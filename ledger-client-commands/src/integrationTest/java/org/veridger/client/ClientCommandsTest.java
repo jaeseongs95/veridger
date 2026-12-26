@@ -124,4 +124,24 @@ class ClientCommandsTest {
 
         assertThat(applications).hasValue(1);
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10320")
+    @Test
+    @DisplayName("a settings file that is missing or is no YAML refuses the command: the message names what is missing and shows nothing of the content, and the command does not run")
+    void settingsFilesThatCannotBeRead() throws Exception {
+        Files.writeString(directory.resolve("data.bin"), "data");
+        Files.writeString(directory.resolve("broken.yaml"), "ledger.mcp.token: \"the-secret\n  - [");
+
+        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty(), _ -> { })) {
+            for (String file : List.of("absent.yaml", "broken.yaml")) {
+                RecordingOutput output = new RecordingOutput();
+                assertThat(commands.run(new CommandRequest(List.of("attachments-prepare", "data.bin", "--spring.config.location=" + file),
+                        directory.toString(), "en", Map.of(), Map.of(), ""), output)).as(file).isEqualTo(1);
+                assertThat(output.info()).as(file).isEmpty();
+                assertThat(output.warnings()).singleElement().asString().startsWith("The settings files of this command cannot be read: ")
+                        .doesNotContain("the-secret").satisfies(text -> assertThat(text.contains("absent.yaml"))
+                                .isEqualTo("absent.yaml".equals(file)));
+            }
+        }
+    }
 }

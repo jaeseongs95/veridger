@@ -21,12 +21,15 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.PrivateServer.RefusingProxy;
@@ -91,6 +94,36 @@ class ClientCommandProgramTest {
         assertThat(refused.out()).isEmpty();
         assertThat(refused.err()).containsExactly(korean.getProperty("error.MISSING_ARGUMENT"), korean.getProperty("usage.header"),
                 korean.getProperty(ClientCommand.ATTACHMENTS_PREPARE.usageKey()));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1688")
+    @ParameterizedTest
+    @CsvSource({"--ledger.mcp.token=a-secret, ledger.mcp.token", "--CI_TOKEN=a-secret, ci-token",
+            "--url=JDBC:postgresql://host/db?password=a-secret, url"})
+    @DisplayName("a secret on the command line of a client command is refused with the usage of every command of ledger-cli, in its order, and is not repeated")
+    void aSecretIsRefusedWithEveryCommand(String option, String named) throws Exception {
+        Run refused = cli.run(Map.of(), "attachments-prepare", "junit.xml", option);
+
+        assertThat(refused.exit()).isEqualTo(2);
+        assertThat(refused.out()).isEmpty();
+        String usage = Stream.concat(Stream.of("usage.header"), Stream.of(CliCommand.values()).map(CliCommand::usageKey))
+                .map(korean::getProperty).collect(Collectors.joining("\n"));
+        assertThat(String.join("\n", refused.err())).isEqualTo(
+                MessageFormat.format(korean.getProperty("error.SECRET_ON_COMMAND_LINE"), named) + "\n" + usage).doesNotContain("a-secret");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1689")
+    @Test
+    @DisplayName("a settings file that a variable of the caller names is read, and its placeholders find every variable of the caller")
+    void aSettingsFileOfTheCaller() throws Exception {
+        Files.writeString(cli.folder().resolve("team.properties"), "spring.config.import=${SETTINGS_OF_THE_TEAM}\n");
+
+        Run refused = cli.run(Map.of("SPRING_CONFIG_LOCATION", "team.properties", "SETTINGS_OF_THE_TEAM", "absent.properties"),
+                "attachments-prepare", "junit.xml");
+
+        assertThat(refused.exit()).isEqualTo(1);
+        assertThat(refused.out()).isEmpty();
+        assertThat(refused.err()).singleElement().asString().contains("absent.properties");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1634")
