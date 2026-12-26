@@ -9,10 +9,10 @@ import io
 import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
-import tomllib
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -35,7 +35,7 @@ from veridger_sdk import veridger_case, veridger_kind
 pytestmark = veridger_kind("UNIT")
 
 # the version of the package (pyproject.toml), which the release raises: the adapter and its SDK name the same one
-PACKAGE_VERSION = tomllib.loads((ADAPTER_DIR / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+[PACKAGE_VERSION] = re.findall(r'(?m)^version = "(.+)"$', (ADAPTER_DIR / "pyproject.toml").read_text(encoding="utf-8"))
 
 # the contract vectors that the Java and JavaScript producers and the server share
 VECTORS = json.loads((ADAPTER_DIR.parent / "contract" / "manifest-vectors.json").read_text(encoding="utf-8"))
@@ -71,8 +71,9 @@ def _run_pytest(root: Path, *args: str, env: dict[str, str] | None = None) -> su
     path = [str(root), *variables.get("PYTHONPATH", "").split(os.pathsep), *sys.path]
     out, err = io.StringIO(), io.StringIO()
     importlib.invalidate_caches()
-    with (contextlib.chdir(root), mock.patch.dict(os.environ, variables, clear=True), mock.patch.dict(sys.modules),
+    with (pytest.MonkeyPatch.context() as folder, mock.patch.dict(os.environ, variables, clear=True), mock.patch.dict(sys.modules),
           mock.patch.object(sys, "path", path), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
+        folder.chdir(root)
         code = pytest.main(["-p", "veridger_pytest", "-p", "no:cacheprovider", f"--rootdir={root}", "--import-mode=importlib", *args])
     return subprocess.CompletedProcess(args, int(code), out.getvalue(), err.getvalue())
 
@@ -1111,6 +1112,17 @@ def test_an_output_that_cannot_be_written_after_the_tests_ends_the_run_with_a_fa
     assert failed.exitstatus == 1, "the status of failed tests stays"
 
 
+class Noted(OSError):
+    """An error that keeps its notes, as every exception does since Python 3.11."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.notes: list[str] = []
+
+    def add_note(self, note: str) -> None:
+        self.notes.append(note)
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6979")
 def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1131,7 +1143,7 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
     def fail_replace(src: Path, dst: Path) -> None:
         # the temporary file is written beside the target, so replacing it is a rename within one directory
         assert (Path(dst).name, Path(src).parent) == ("failed.ndjson", Path(dst).parent)
-        raise OSError("primary replace failure")
+        raise Noted("primary replace failure")
 
     def fail_unlink(self: Path, missing_ok: bool = False) -> None:
         # the cleanup must tolerate a temporary file that is already gone
@@ -1142,10 +1154,11 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
     monkeypatch.setattr(vp.os, "replace", fail_replace)
     monkeypatch.setattr(Path, "unlink", fail_unlink)
     failed_target = tmp_path / "failed.ndjson"
-    with pytest.raises(OSError, match="primary replace failure") as primary:
+    with pytest.raises(Noted, match="primary replace failure") as primary:
         vp.write_ndjson_atomically(str(failed_target), [vp.format_header_line()])
     assert len(unlink_calls) == 1
-    assert any("cleanup unlink ebusy" in note for note in getattr(primary.value, "__notes__", []))
+    [note] = primary.value.notes
+    assert "cleanup unlink ebusy" in note
     # Clean up the leftover temp file after monkeypatch restored by fixture
     monkeypatch.setattr(Path, "unlink", real_unlink)
     for leftover in unlink_calls:
@@ -1863,7 +1876,7 @@ def test_static_discovery_reads_pytestmark_as_pytest_does_or_says_that_it_cannot
 
     def in_class(statements: str) -> str:
         body = "".join(f"    {line}\n" if line else "\n" for line in statements.split("\n"))
-        return f"{head}{test.replace('    def test_one', f'{body}\n    def test_one')}"
+        return head + test.replace("    def test_one", f"{body}\n    def test_one")
 
     shapes = {"module": module, "class": in_class}
     # which marks are left shows in the one that skips: each letter takes its turn to be that one
