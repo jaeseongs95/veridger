@@ -210,11 +210,9 @@ that the private signing key exists only as the secret `RELEASE_SIGNING_SSH_KEY`
 the update check of the admin web verify the signature of `SHA256SUMS` with the public key that they pin (see Verifying a release
 in the installation guide).
 
-The libraries and plugins of Gradle in both publishing workflows, `release-publish.yml` and `docker-publish.yml`, and the apt
-packages of the image come from the package mirror alone. Its address and read login are the repository secrets
-`NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER` and `NEXUS_MIRROR_PASSWORD`; `docker-publish.yml` also needs
-`NEXUS_MIRROR_APT_REPOSITORY`, the name of the apt proxy repository of the mirror for the Ubuntu archive. Only the steps that
-download get them. The workflows set `NEXUS_MIRROR_REQUIRED=true`, so a build stops when a secret is missing or when Gradle
+The libraries and plugins of Gradle in both publishing workflows, `release-publish.yml` and `docker-publish.yml`, come from the
+package mirror alone. Its address and read login are the repository secrets `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER` and
+`NEXUS_MIRROR_PASSWORD`. Only the steps that download get them. The workflows set `NEXUS_MIRROR_REQUIRED=true`, so a build stops when a secret is missing or when Gradle
 meets a repository that is not on the mirror. The mirror serves neither the base images of the `Dockerfile` nor the
 Gradle distribution nor the JDK of `release-publish.yml`: these come from their publishers, the first two checked against the
 SHA-256 that the repository pins.

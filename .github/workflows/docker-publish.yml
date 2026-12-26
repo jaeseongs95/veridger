@@ -6,9 +6,9 @@ name: Docker Publish
 # Two jobs separate repository code execution from registry publish credentials:
 #   build:   checks out the tag with contents: read only, validates the Gradle wrapper and tag,
 #            builds the image with docker build, and hands over the image tarball and SHA-256. Its only secrets are the
-#            address and the read login of the package mirror and the name of its apt repository. The step that builds gets
-#            them and passes them on as build secrets, which no layer, no history and no build argument holds. The packages of
-#            Gradle and apt come from that mirror alone: without one of the secrets the build stops.
+#            address and the read login of the package mirror. The step that builds gets them and passes them on as build
+#            secrets, which no layer, no history and no build argument holds. The packages of Gradle come from that mirror
+#            alone: without one of the secrets the build stops.
 #   publish: uses the Environment "release" (deployment branch main) with packages: write, and id-token and
 #            attestations: write for the signed build provenance. It checks out no repository code: it verifies the
 #            artifact checksum, loads the tarball, pushes the tags to GHCR, signs the provenance of the pushed digest,
@@ -110,7 +110,6 @@ jobs:
           NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
           NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
           NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
-          NEXUS_MIRROR_APT_REPOSITORY: ${{ secrets.NEXUS_MIRROR_APT_REPOSITORY }}
         run: |
           set -euo pipefail
           if [[ ! -f .github/scripts/hide-nexus-mirror.sh ]]; then
@@ -123,7 +122,6 @@ jobs:
             --secret id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
             --secret id=NEXUS_MIRROR_USER,env=NEXUS_MIRROR_USER \
             --secret id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
-            --secret id=NEXUS_MIRROR_APT_REPOSITORY,env=NEXUS_MIRROR_APT_REPOSITORY \
             --build-arg NEXUS_MIRROR_REQUIRED=true \
             --build-arg "VERIDGER_VERSION=$VERSION" \
             --build-arg "VERIDGER_REVISION=$REVISION" \

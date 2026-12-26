@@ -1,6 +1,6 @@
 #!/bin/sh
 # Hides the address of the package mirror in the log of a job. The runner hides a secret as it is and no part of it, while an error
-# of Gradle or apt names the host alone or the number behind it. It runs on the runner and not in an image build, whose output the
+# of Gradle names the host alone or the number behind it. It runs on the runner and not in an image build, whose output the
 # runner does not read for commands. It checks nothing: the scripts that configure the mirror refuse a login that is not complete.
 set -eu
 

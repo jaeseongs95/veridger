@@ -162,17 +162,13 @@ class ContainerAndWorkflowRulesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7003")
     @Test
-    @DisplayName("The one health check of the servers is the script of the image, and it goes past a proxy of the environment")
+    @DisplayName("The one health check of the servers is the script of the image, and it needs no program that asks a proxy of the environment")
     void theHealthCheckUsesNoProxy() {
-        assertThat(loopbackCalls("deploy/docker/healthcheck.sh")).hasSize(1).allMatch(line -> line.contains("wget --no-proxy "));
+        assertThat(DOWNLOADS.matcher(read("deploy/docker/healthcheck.sh")).find()).isFalse();
         assertThat(read("Dockerfile")).contains("CMD [\"/opt/veridger/bin/healthcheck.sh\"]");
-        for (String file : List.of("Dockerfile", COMPOSE)) {
-            assertThat(loopbackCalls(file)).as(file).isEmpty();
-        }
-    }
-
-    private static List<String> loopbackCalls(String file) {
-        return read(file).lines().filter(line -> line.contains("wget ") && line.contains("127.0.0.1")).toList();
+        assertThat(map(yaml(read(COMPOSE)), "services").entrySet().stream()
+                .filter(service -> service.getValue() instanceof Map<?, ?> values && values.containsKey("healthcheck"))
+                .map(service -> service.getKey().toString())).containsExactly("postgres");
     }
 
     // ---- the repository checks ----------------------------------------------------------------------------------------
@@ -289,7 +285,6 @@ class ContainerAndWorkflowRulesTest {
     // ---- the package mirror of the published builds ---------------------------------------------------------------------
 
     private static final List<String> MIRROR_LOGIN = List.of("NEXUS_MIRROR_URL", "NEXUS_MIRROR_USER", "NEXUS_MIRROR_PASSWORD");
-    private static final String APT_REPOSITORY = "NEXUS_MIRROR_APT_REPOSITORY";
     /** The commands of a workflow or an image that download packages. */
     private static final Pattern DOWNLOADS = Pattern.compile(
             "\\bgradlew? |\\bdocker (?:buildx )?build |\\bapt(?:-get)? |\\bpip3? |\\bnpm |\\bcurl |\\bwget ");
@@ -328,10 +323,8 @@ class ContainerAndWorkflowRulesTest {
                 assertThat(before).as("before %s", run).contains("bash .github/scripts/hide-nexus-mirror.sh\n");
                 assertThat(MIRROR_LOGIN).allSatisfy(login -> assertThat(env(step).get(login)).isEqualTo(secret(login)));
                 if (download.group().startsWith("docker")) {
-                    assertThat(env(step).get(APT_REPOSITORY)).isEqualTo(secret(APT_REPOSITORY));
                     assertThat(run).contains(" --build-arg NEXUS_MIRROR_REQUIRED=true ");
-                    assertThat(Stream.concat(MIRROR_LOGIN.stream(), Stream.of(APT_REPOSITORY)))
-                            .allMatch(id -> run.contains(" --secret id=" + id + ",env=" + id + " "));
+                    assertThat(MIRROR_LOGIN).allMatch(id -> run.contains(" --secret id=" + id + ",env=" + id + " "));
                 } else {
                     assertThat(before).as("before %s", run).contains("bash .github/scripts/configure-nexus-gradle-mirror.sh\n");
                     assertThat(env(job).get("NEXUS_MIRROR_REQUIRED")).isEqualTo("true");
@@ -342,6 +335,7 @@ class ContainerAndWorkflowRulesTest {
         return downloads;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8012")
     @Test
     @DisplayName("Every step of a publishing workflow that downloads packages has the login of the mirror and must use it; the login goes to the steps that need it alone and is no text of a command")
     void aPublishedBuildTakesItsPackagesFromTheMirror() throws IOException {
@@ -356,40 +350,39 @@ class ContainerAndWorkflowRulesTest {
         assertThat(downloading).containsExactly(DOCKER_PUBLISH + ":build", ".github/workflows/release-publish.yml:build");
     }
 
-    /** The steps of a Dockerfile that download packages without its secrets or without the script that points them to the mirror. */
+    /** The steps of a Dockerfile that download packages, but for a build of Gradle that the script pointed to the mirror before. */
     static List<String> stepsPastTheMirror(String dockerfile) {
         List<String> past = new ArrayList<>();
         for (String instruction : dockerfile.replace("\\\n", " ").split("\n")) {
             if (!instruction.startsWith("RUN ") || !DOWNLOADS.matcher(instruction).find()) {
                 continue;
             }
-            boolean apt = instruction.contains("apt-get ");
-            Stream<String> needed = Stream.concat(MIRROR_LOGIN.stream(), apt ? Stream.of(APT_REPOSITORY) : Stream.empty());
-            Matcher script = Pattern.compile("source=\\.github/scripts/configure-nexus-" + (apt ? "apt" : "gradle")
-                    + "-mirror\\.sh,target=(\\S+)").matcher(instruction);
-            Matcher first = Pattern.compile("^RUN (?:\\s*--\\S+)*\\s+(?:ba)?sh (\\S+)").matcher(instruction);
-            if (!script.find() || !first.find() || !first.group(1).equals(script.group(1))
-                    || !needed.allMatch(id -> instruction.contains("--mount=type=secret,id=" + id + ",env=" + id + " "))) {
+            Matcher script = Pattern.compile("source=\\.github/scripts/configure-nexus-gradle-mirror\\.sh,target=(\\S+)")
+                    .matcher(instruction);
+            Matcher first = Pattern.compile("^RUN (?:\\s*--\\S+)*\\s+bash (\\S+)").matcher(instruction);
+            boolean otherTool = DOWNLOADS.matcher(instruction).results().anyMatch(tool -> !tool.group().startsWith("gradle"));
+            if (otherTool || !script.find() || !first.find() || !first.group(1).equals(script.group(1))
+                    || !MIRROR_LOGIN.stream().allMatch(id -> instruction.contains("--mount=type=secret,id=" + id + ",env=" + id + " "))) {
                 past.add(instruction);
             }
         }
         return past;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8013")
     @Test
-    @DisplayName("Every step of the Dockerfile that downloads packages first points them to the mirror; the address and the login are build secrets and no argument or variable of the image, and the layer of the Gradle build keeps nothing but the JARs")
+    @DisplayName("The one step of the Dockerfile that downloads packages is the Gradle build, which is pointed to the mirror first; the address and the login are build secrets and no argument or variable of the image, and the layer of the Gradle build keeps nothing but the JARs")
     void theImageBuildTakesItsPackagesFromTheMirror() {
         String dockerfile = read("Dockerfile");
         assertThat(stepsPastTheMirror(dockerfile)).isEmpty();
         assertThat(dockerfile.lines().filter(line -> line.startsWith("ARG ") || line.startsWith("ENV "))
                 .filter(line -> line.contains("NEXUS")).distinct()).containsExactly("ARG NEXUS_MIRROR_REQUIRED=false");
-        assertThat(dockerfile).contains("          /out/ \\\n    && cd / \\\n    && rm -rf /src \"$HOME/.gradle\"\n",
-                "--mount=type=tmpfs,target=/mnt/apt \\\n    sh /mnt/configure-apt.sh /etc/apt/sources.list.d/ubuntu.sources /mnt/apt \\\n"
-                        + "    && export APT_CONFIG=/mnt/apt/apt.conf \\\n");
+        assertThat(dockerfile).contains("          /out/ \\\n    && cd / \\\n    && rm -rf /src \"$HOME/.gradle\"\n");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8014")
     @Test
-    @DisplayName("The rule finds a step of a Dockerfile that has no secret, one that has not all of them, one that does not run the script first and one that runs the script of another tool")
+    @DisplayName("The rule finds a step of a Dockerfile that has no secret, one that has not all of them, one that does not run the script first and one that downloads with another tool")
     void theMirrorRuleFindsAStepThatGoesAround() {
         String secrets = MIRROR_LOGIN.stream().map(id -> "--mount=type=secret,id=" + id + ",env=" + id + " ").reduce("", String::concat);
         String script = "--mount=type=bind,source=.github/scripts/configure-nexus-gradle-mirror.sh,target=/m.sh ";

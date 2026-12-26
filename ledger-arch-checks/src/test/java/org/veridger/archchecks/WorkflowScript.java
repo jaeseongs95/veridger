@@ -21,13 +21,12 @@ final class WorkflowScript {
     record Ran(int exit, List<String> output) {
     }
 
-    static Ran run(Path folder, String script, Map<String, String> environment, String... arguments)
+    static Ran run(Path folder, String script, Map<String, String> environment)
             throws IOException, InterruptedException {
         Path shell = HostShells.findPosixShell().or(() -> HostShells.findOnPath("sh")).orElse(null);
         Assumptions.assumeTrue(shell != null, "no POSIX shell on this host");
         ProcessBuilder builder = new ProcessBuilder(shell.toString(),
                 BuildScriptRulesTest.repoRoot().resolve(".github/scripts").resolve(script).toString());
-        builder.command().addAll(List.of(arguments));
         builder.directory(folder.toFile()).redirectErrorStream(true);
         ChildEnvironment.putAll(builder.environment(), environment);
         Process process = builder.start();

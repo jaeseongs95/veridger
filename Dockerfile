@@ -5,10 +5,10 @@
 # images. To take a newer base image, read the digest of its tag from the registry and change it here:
 #   docker buildx imagetools inspect eclipse-temurin:25-jre-noble
 #
-# The packages of Gradle and of apt come from the public repositories, or from a package mirror when the build gets its address and
-# login as the build secrets NEXUS_MIRROR_URL, NEXUS_MIRROR_USER, NEXUS_MIRROR_PASSWORD and, for apt, the name of its repository as
-# NEXUS_MIRROR_APT_REPOSITORY. Only the two steps that download get them, as variables that no layer and no history holds. With
-# --build-arg NEXUS_MIRROR_REQUIRED=true, as the image is published, a build that would go around the mirror stops.
+# The packages of Gradle come from the public repositories, or from a package mirror when the build gets its address and login as
+# the build secrets NEXUS_MIRROR_URL, NEXUS_MIRROR_USER and NEXUS_MIRROR_PASSWORD. Only the step that downloads gets them, as
+# variables that no layer and no history holds. With --build-arg NEXUS_MIRROR_REQUIRED=true, as the image is published, a build
+# that would go around the mirror stops. The image installs no package of the distribution: it has those of its base image.
 
 ARG JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1
 ARG JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb
@@ -82,20 +82,7 @@ LABEL org.opencontainers.image.title="Veridger" \
       org.opencontainers.image.revision="${VERIDGER_REVISION}" \
       org.opencontainers.image.created="${VERIDGER_CREATED}"
 
-# The configuration of the mirror lies in memory: the image keeps the sources of its base.
-ARG NEXUS_MIRROR_REQUIRED=false
-RUN --mount=type=secret,id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
-    --mount=type=secret,id=NEXUS_MIRROR_USER,env=NEXUS_MIRROR_USER \
-    --mount=type=secret,id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
-    --mount=type=secret,id=NEXUS_MIRROR_APT_REPOSITORY,env=NEXUS_MIRROR_APT_REPOSITORY \
-    --mount=type=bind,source=.github/scripts/configure-nexus-apt-mirror.sh,target=/mnt/configure-apt.sh \
-    --mount=type=tmpfs,target=/mnt/apt \
-    sh /mnt/configure-apt.sh /etc/apt/sources.list.d/ubuntu.sources /mnt/apt \
-    && export APT_CONFIG=/mnt/apt/apt.conf \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates tzdata wget \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd -g 10001 -r veridger \
+RUN groupadd -g 10001 -r veridger \
     && useradd -u 10001 -g veridger -r -M -s /usr/sbin/nologin veridger \
     && install -d -o root -g root -m 0755 \
         /opt/veridger/lib \

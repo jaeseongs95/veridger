@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Succeeds when the server of this container answers /healthz. Both servers bind to 127.0.0.1 only and serve it on their main port;
 # the server tool and the CLI run one command and end, so they have nothing to answer.
 set -eu
@@ -22,4 +22,8 @@ case "$component" in
     *) exit 1 ;;
 esac
 
-exec wget --no-proxy -q -O /dev/null -T 5 "http://127.0.0.1:${port}/healthz"
+# Bash opens the connection itself, so the image needs no other program for it, and no proxy of the environment is asked.
+exec 3<> "/dev/tcp/127.0.0.1/$port"
+printf 'GET /healthz HTTP/1.1\r\nHost: 127.0.0.1:%s\r\nConnection: close\r\n\r\n' "$port" >&3
+IFS= read -r -t 4 status <&3 || exit 1
+[[ "$status" == HTTP/1.?" 200"* ]]
