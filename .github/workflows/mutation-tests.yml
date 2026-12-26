@@ -1,14 +1,10 @@
 name: Mutation Tests
 
 # PIT changes the compiled classes in memory, one small change at a time, and runs the tests that cover it: a change that no test
-# notices shows a gap in the tests. It takes long, so it is started by hand and holds no pull request back.
+# notices shows a gap in the tests. It examines every class of the commit that it is started on. It takes long, so it is started
+# by hand and holds no pull request back.
 on:
   workflow_dispatch:
-    inputs:
-      since:
-        description: Commit or tag; the classes that changed since then are examined
-        type: string
-        required: true
   # GitHub offers the start by hand only for a workflow that is on the default branch. Until then a push to this branch starts it.
   push:
     branches: [feature/mutation-tests-in-ci]
@@ -35,17 +31,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # the commit to compare with
-          fetch-depth: 0
           persist-credentials: false
 
-      - name: Choose the classes
+      - name: Share out the classes
         id: classes
-        env:
-          SINCE: ${{ inputs.since || 'bd230496c' }}
         run: |
           set -euo pipefail
-          matrix="$(python3 -B .github/scripts/mutation_matrix.py --since="$SINCE")"
+          matrix="$(python3 -B .github/scripts/mutation_matrix.py)"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
       - name: Validate the Gradle wrapper
