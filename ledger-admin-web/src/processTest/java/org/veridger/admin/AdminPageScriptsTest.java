@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.SimpleFileServer;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -788,6 +790,87 @@ class AdminPageScriptsTest {
 
         assertThat(result.get("footer").asDouble()).as("the buttons wrap onto more than one row").isGreaterThan(80);
         assertThat(result.get("padding").asDouble()).isGreaterThanOrEqualTo(result.get("footer").asDouble());
+    }
+
+    @Test
+    @DisplayName("the bar of the chosen milestones, which stays at the top of the window, hides no control that takes the focus, "
+            + "forwards or backwards, on a laptop, on a phone and at a zoom of 200%")
+    void theBarOfTheChosenMilestonesHidesNoFocus() throws Exception {
+        String body = """
+                <main id="main"><div class="milestone-page" data-milestone-list data-max-bulk="100" data-selected-pattern="{0} selected"
+                    data-limit-pattern="At most {0}">
+                <div class="card milestone-selection" data-milestone-selection hidden>
+                  <strong role="status" data-milestone-selected-count></strong>
+                  <button type="button" class="secondary btn-sm" data-milestone-bulk-action="CLOSED">Close</button>
+                  <button type="button" class="secondary btn-sm" data-milestone-bulk-action="ARCHIVED">Archive</button>
+                  <button type="button" class="secondary btn-sm" data-milestone-bulk-action="ACTIVE">Activate again</button>
+                  <button type="button" class="secondary btn-sm milestone-selection-clear" data-milestone-select="CLEAR">Clear
+                    selection</button>
+                  <p class="hint" role="status" data-milestone-limit></p>
+                </div>
+                <section class="card">
+                  <button type="button" id="all" data-milestone-select="ALL">All in this list</button>
+                  <table class="milestone-table milestone-table-choice"><tbody>%s</tbody></table>
+                </section></div></main>
+                """.formatted("""
+                <tr data-milestone='{"id":"M1","name":"1.0.0","status":"ACTIVE","state":"READY_TO_CLOSE"}'>
+                  <td class="cell-choice"><input type="checkbox" class="milestone-select-box" aria-label="Select 1.0.0"></td>
+                  <td class="cell-main"><a class="milestone-name" href="#">1.0.0</a></td>
+                  <td class="cell-menu"><button type="button" class="ghost btn-sm" aria-label="Actions">⋯</button></td></tr>
+                """.repeat(30));
+        String scenario = """
+                document.getElementById("all").click();
+                await window.t.frames();
+                const bar = document.querySelector(".milestone-selection");
+                const controls = [...document.querySelectorAll("#main table :is(a, button, input)")];
+                const hidden = [];
+                let stuck = 0;
+                for (const el of [...controls, ...controls.toReversed()]) {
+                  el.focus();
+                  const box = el.getBoundingClientRect();
+                  if (bar.getBoundingClientRect().top < 100) { stuck++; }
+                  if (!el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))) {
+                    hidden.push(el.outerHTML.slice(0, 60) + " at " + Math.round(box.top)); }
+                }
+                window.t.done({ focused: controls.length, stuck, hidden });
+                """;
+        for (String windowSize : List.of("1280,800", "390,844", "640,400")) {
+            JsonNode result = runInFrames(page(body, false), scenario, windowSize);
+
+            assertThat(result.get("focused").asInt()).as("controls of the list").isEqualTo(3 * 30);
+            assertThat(result.get("stuck").asInt()).as("focused while the bar was at the top at %s", windowSize).isGreaterThan(60);
+            assertThat(texts(result.get("hidden"))).as("focused controls under the bar at %s", windowSize).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("a row of tabs that is wider than a phone has a shadow at each edge that hides a tab, and none at its ends")
+    void aRowOfTabsShowsThatItGoesOn() throws Exception {
+        String body = """
+                <main id="main"><nav class="tab-row">%s</nav></main>
+                """.formatted("<a href=\"#\" style=\"width: 100px\" aria-label=\"Tab\"></a>".repeat(6));
+        try (DevToolsBrowser page = browser.page(390, 844)) {
+            page.open(write(page(body, false), "window.t.done({});").toUri().toString());
+            List<List<Boolean>> shadows = new ArrayList<>();
+            for (String place : List.of("0", "row.scrollWidth / 4", "row.scrollWidth")) {
+                JsonNode points = page.evaluate("""
+                        (() => {
+                          const row = document.querySelector(".tab-row");
+                          row.scrollLeft = %s;
+                          const box = row.getBoundingClientRect();
+                          return [box.left - 4, box.left + 1, box.right - 2, box.top + row.clientHeight / 2].map(Math.floor);
+                        })()""".formatted(place));
+                Path picture = work.resolve("tabs.png");
+                page.captureViewport(picture);
+                BufferedImage drawn = ImageIO.read(picture.toFile());
+                int middle = points.get(3).asInt();
+                int ground = drawn.getRGB(points.get(0).asInt(), middle);
+                shadows.add(List.of(drawn.getRGB(points.get(1).asInt(), middle) != ground,
+                        drawn.getRGB(points.get(2).asInt(), middle) != ground));
+            }
+            assertThat(shadows).as("a shadow at the left and at the right edge: at the start, on the way and at the end")
+                    .containsExactly(List.of(false, true), List.of(true, true), List.of(true, false));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1549")

@@ -382,6 +382,12 @@
     scroll-padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom, 0px) + var(--space-4));
   }
 
+  html:has(.milestone-selection:not([hidden])) {
+    /* the measured height of the sticky bar of the chosen milestones (modal.js); a guess of two rows until it is measured */
+    --sticky-bar-room: calc(2 * var(--control-h-sm) + var(--space-10));
+    scroll-padding-top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px) + var(--sticky-bar-room) + var(--space-3));
+  }
+
   html:has(.oauth-consent-actions) {
     /* the measured height of the sticky decision bar (modal.js); a guess of two rows until it is measured */
     --sticky-bar-room: calc(var(--control-h) + var(--space-12));

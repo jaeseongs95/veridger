@@ -1118,16 +1118,19 @@
   }
 
   /* A list fits its .table-wrap (the grids lay their columns out to its width; the scroll above is only the last resort
-     of a table that cannot shrink). A matrix is meant to scroll sideways: it shows shadows at the edges that hide more */
-  .table-wrap--matrix {
+     of a table that cannot shrink). A matrix and a row of tabs are meant to scroll sideways: they show shadows at the edges
+     that hide more, which --scroll-ground, the color behind them, covers at the end of the scroll */
+  .table-wrap--matrix,
+  .tab-row {
+    --scroll-ground: var(--bg-surface);
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     background:
-      linear-gradient(to right, var(--bg-surface) 30%, transparent) left center / 24px 100% no-repeat local,
-      linear-gradient(to left, var(--bg-surface) 30%, transparent) right center / 24px 100% no-repeat local,
+      linear-gradient(to right, var(--scroll-ground) 30%, transparent) left center / 24px 100% no-repeat local,
+      linear-gradient(to left, var(--scroll-ground) 30%, transparent) right center / 24px 100% no-repeat local,
       radial-gradient(farthest-side at 0 50%, var(--shadow-scroll-edge), transparent) left center / 12px 100% no-repeat scroll,
       radial-gradient(farthest-side at 100% 50%, var(--shadow-scroll-edge), transparent) right center / 12px 100% no-repeat scroll,
-      var(--bg-surface);
+      var(--scroll-ground);
   }
 
   .matrix-scroll-hint {

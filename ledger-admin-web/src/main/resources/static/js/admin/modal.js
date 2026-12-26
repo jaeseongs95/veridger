@@ -353,12 +353,13 @@ function measureStickyBar(bar) {
 
 /**
  * Keeps a focused element out from under a bar that sticks to the bottom of what scrolls: the footer of a dialog (inside
- * its scrolling body) and the decision bar of the consent page (on the page). Their height changes with the width (the
- * buttons wrap) and the zoom, so it is measured, and the scroll padding of the scroller (--sticky-bar-room) follows it.
+ * its scrolling body) and the decision bar of the consent page (on the page); and out from under the bar of the chosen
+ * milestones, which sticks to the top. Their height changes with the width (the buttons wrap) and the zoom, so it is
+ * measured, and the scroll padding of the scroller (--sticky-bar-room) follows it.
  */
 function connectStickyBarRoom(signal) {
   if (typeof ResizeObserver !== "function") { return; }
-  const bars = document.querySelectorAll(".modal-body .modal-footer, .oauth-consent-actions");
+  const bars = document.querySelectorAll(".modal-body .modal-footer, .oauth-consent-actions, .milestone-selection");
   const observer = new ResizeObserver((entries) => {
     entries.forEach((entry) => measureStickyBar(entry.target));
   });

@@ -921,24 +921,26 @@ class ResponsiveViewportMatrixScriptTest {
     @Test
     @DisplayName("the lists of a project with hundreds of records of mixed lengths and languages stay readable: full first pages "
             + "with a next page, no overflow and no text cut off, on a phone, a laptop, a wide screen and at a zoom of 200%, in "
-            + "English and in Korean")
+            + "English and in Korean; nothing hides the focus on the page of a milestone with as many rows")
     void listsOfAProjectOfRealisticSizeStayReadable() throws Exception {
         Seeded project = seedProjectOfRealisticSize();
         String base = "http://127.0.0.1:" + port;
         String query = "?project=" + project.project();
+        String milestone = "/milestones/workspace" + query + "&kind=test_case&milestoneId="
+                + encode(seeds.milestoneId(project, "2026.12"));
         List<Executable> lists = new ArrayList<>(sideBySide(() -> chrome.get().page(1440, 900), base,
                 Stream.of(PHONE, LAPTOP, new Viewport("1920x930", 1920, 930, false),
                         new Viewport("640x400 (200% zoom)", 640, 400, false)).<ThrowingConsumer<DevToolsBrowser>>map(
-                                viewport -> page -> auditFullLists(page, base, query, viewport)).toList()));
+                                viewport -> page -> auditFullLists(page, base, query, milestone, viewport)).toList()));
         lists.addAll(sideBySide(this::koreanPage, base,
                 Stream.of(PHONE, LAPTOP).<ThrowingConsumer<DevToolsBrowser>>map(viewport -> page -> {
-                    auditFullLists(page, base, query, viewport);
+                    auditFullLists(page, base, query, milestone, viewport);
                     assertThat(page.evaluate("document.documentElement.lang").asString()).as("the language").isEqualTo("ko");
                 }).toList()));
         assertAll("lists of a full project", lists);
     }
 
-    private static void auditFullLists(DevToolsBrowser browser, String base, String query, Viewport vp) {
+    private static void auditFullLists(DevToolsBrowser browser, String base, String query, String milestone, Viewport vp) {
         List<String> failures = new ArrayList<>();
         browser.setViewport(vp.width(), vp.height(), vp.mobile());
         for (String list : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/tests")) {
@@ -967,6 +969,10 @@ class ResponsiveViewportMatrixScriptTest {
             failures.add("/ @ " + vp.name() + ": " + problem.asString());
         }
         assertThat(failures).as("layout of the lists of a full project").isEmpty();
+        browser.open(base + milestone);
+        assertThat(browser.evaluate("document.querySelectorAll('.milestone-table tbody tr').length").asInt())
+                .as("rows of the milestone, enough to scroll").isGreaterThan(20);
+        verifyFocusStaysInSight(browser, "the page of a milestone @ " + vp.name());
         assertThat(browser.runtimeExceptions()).as("runtime exceptions").isEmpty();
         assertThat(browser.consoleErrors()).as("console errors").isEmpty();
     }
@@ -2473,11 +2479,23 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(result.path("padBottom").asDouble()).as("scroll-padding-bottom clears bottom tab bar")
                 .isGreaterThanOrEqualTo(result.path("bottomH").asDouble());
 
+        verifyFocusStaysInSight(browser, "/issues/" + issueId);
+    }
+
+    /** Moves the focus over every control of the open page, down and up again as Tab and Shift+Tab do; no fixed bar hides one. */
+    private static void verifyFocusStaysInSight(DevToolsBrowser browser, String label) {
         JsonNode walked = browser.evaluate("""
                 (() => {
                   const covered = [];
                   let focused = 0;
-                  for (const el of document.querySelectorAll("#main :is(a[href], button, input, select, textarea, summary)")) {
+                  // the fixed or sticky part of the page that el belongs to
+                  const barOf = (el) => {
+                    let bar = el;
+                    while (bar && !["fixed", "sticky"].includes(getComputedStyle(bar).position)) { bar = bar.parentElement; }
+                    return bar;
+                  };
+                  const controls = [...document.querySelectorAll("#main :is(a[href], button, input, select, textarea, summary)")];
+                  for (const el of [...controls, ...controls.toReversed()]) {
                     if (el.disabled || el.type === "hidden" || !el.checkVisibility({ visibilityProperty: true })) continue;
                     el.focus();
                     if (document.activeElement !== el) continue;
@@ -2486,12 +2504,15 @@ class ResponsiveViewportMatrixScriptTest {
                     const nav = document.getElementById("bottom-nav");
                     const bottom = nav.checkVisibility() ? nav.getBoundingClientRect().top : window.innerHeight;
                     const box = el.getBoundingClientRect();
-                    if (box.bottom <= top || box.top >= bottom) { covered.push(el.outerHTML.slice(0, 120)); }
+                    const bar = barOf(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+                    if (box.bottom <= top || box.top >= bottom || bar && !bar.contains(el)) {
+                      covered.push(el.outerHTML.slice(0, 120));
+                    }
                   }
                   return { focused, covered };
                 })()""");
-        assertThat(walked.path("focused").asInt()).as("the controls of the page that took the focus").isPositive();
-        assertThat(walked.path("covered")).as("focused controls that a fixed bar hides").isEmpty();
+        assertThat(walked.path("focused").asInt()).as("%s: the controls of the page that took the focus", label).isPositive();
+        assertThat(walked.path("covered")).as("%s: focused controls that a fixed bar hides", label).isEmpty();
     }
 
     private void verifyDarkThemeFirstPaint(DevToolsBrowser browser, String base, String project) {

@@ -577,24 +577,23 @@
 
   .milestone-toolbar,
   .milestone-toolbar-actions,
-  /* the bar stays in view for rows that are ticked far down the list */
   .milestone-selection {
-    position: sticky;
-    top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px));
-    z-index: 2;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
   }
 
+  /* the bar stays in view for rows that are ticked far down the list; the page scrolls a focused row out from under it */
+  .milestone-selection {
+    position: sticky;
+    top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px));
+    z-index: 2;
+  }
+
   .milestone-toolbar {
     justify-content: space-between;
     margin-bottom: var(--space-3);
-  }
-
-  .milestone-selection[hidden] {
-    display: none;
   }
 
   .milestone-selection-clear {
@@ -693,11 +692,11 @@
 
   /* A row of tabs, each a page of its own. Only the row scrolls sideways where the tabs need more room. */
   .tab-row {
+    --scroll-ground: var(--bg-canvas);
     display: flex;
     gap: var(--space-1);
     margin: var(--space-4) 0 var(--space-3);
     border-bottom: 1px solid var(--border-default);
-    overflow-x: auto;
   }
 
   .tab-row > a {
