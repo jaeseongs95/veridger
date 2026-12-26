@@ -2021,6 +2021,7 @@ class AdminPageScriptsTest {
                 .doesNotHaveDuplicates().doesNotContain(badges.get("badge-neutral"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1662")
     @Test
     @DisplayName("the bar of a gate shows how far it is: the filled part has 3:1 on the empty one and on the card, light and dark")
     void theBarOfAGateShowsHowFarItIs() throws Exception {
@@ -2066,6 +2067,7 @@ class AdminPageScriptsTest {
         return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1663")
     @Test
     @DisplayName("a grid of 500 rows asks the browser for styles and boxes as often as one of 200 rows of the same kind, when it "
             + "is built and when it gets narrower")
@@ -2102,6 +2104,7 @@ class AdminPageScriptsTest {
         assertThat(counts.get(1).get("narrowed")).as("narrowed").isEqualTo(counts.get(0).get("narrowed"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1664")
     @Test
     @DisplayName("a link of a grid that has the focus keeps it when a new width moves its cell into the list below the row and "
             + "back into its column")
@@ -2135,6 +2138,32 @@ class AdminPageScriptsTest {
         assertThat(states.get(2).get("collapsed").asBoolean()).as("in a wide grid again").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1687")
+    @Test
+    @DisplayName("a word in a box of its own, such as the tag of a milestone, stays on one line in a grid that is crowded")
+    void aWordInABoxStaysWhole() throws Exception {
+        String body = """
+                <main id="main"><div style="width:560px"><div class="table-wrap"><table class="adaptive-table">
+                <thead><tr><th class="col-p1">Title</th><th class="col-p1">Release</th><th class="col-p1">Purpose</th></tr></thead>
+                <tbody><tr><td class="cell-title">Communications acknowledgment checklist with the responsibilities of each crew</td>
+                <td><span class="version-tags"><a id="tag" class="version-tag link-target" href="#">2026.12.31</a></span></td>
+                <td class="cell-reason">Demonstrates the communications handoff and the acknowledgment of every responsibility</td></tr>
+                </tbody></table></div></div></main>
+                """;
+        String scenario = """
+                await window.t.gridsReady();
+                const text = document.createRange();
+                text.selectNodeContents(document.getElementById("tag"));
+                window.t.done({ grids: document.querySelectorAll(".tabulator").length,
+                  lines: new Set([...text.getClientRects()].map((line) => Math.round(line.top))).size });
+                """;
+        JsonNode result = runInFrames(page(body, true), scenario, "900,1000");
+
+        assertThat(result.get("grids").asInt()).isEqualTo(1);
+        assertThat(result.get("lines").asInt()).isEqualTo(1);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1665")
     @Test
     @DisplayName("in a browser that gives no canvas to measure text with, the tables of the page stay as the server sent them and "
             + "the other features of the page work")
@@ -2160,6 +2189,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("open").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1666")
     @Test
     @DisplayName("with reduced motion a width that a script sets is the width of the element at once")
     void reducedMotionMovesNothing() throws Exception {
@@ -2177,6 +2207,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("after").asInt()).isEqualTo(300);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1667")
     @Test
     @DisplayName("a syllable that is being composed keeps a dialog open; once its input is gone, or its dialog was closed, Escape "
             + "closes and Enter sends again")
@@ -2215,6 +2246,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("enterTaken").asBoolean()).as("Enter in another field is held back").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1668")
     @Test
     @DisplayName("a menu that is higher than its room in a small window (200% zoom) stays inside the window and scrolls to its last "
             + "entry, below its button and above it")
@@ -2252,6 +2284,7 @@ class AdminPageScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1669")
     @Test
     @DisplayName("while a dialog form is sent all of its submit buttons are disabled; when the write fails each works again under its "
             + "own name")
@@ -2277,6 +2310,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("failed"))).containsExactly("false Save", "false Save and close");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1670")
     @Test
     @DisplayName("a part of the page that cannot be connected is reported as an error of the page, and the parts after it work")
     void aBrokenPartOfThePageLeavesTheOthers() throws Exception {
@@ -2303,6 +2337,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("open").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1671")
     @Test
     @DisplayName("an address sent by the server is followed only when it names a path of this origin: an empty one, one with a "
             + "backslash and one of another origin lead nowhere")
@@ -2331,6 +2366,7 @@ class AdminPageScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1672")
     @Test
     @DisplayName("a refused write says that the form is out of date only when the server refused its token: the code of the refusal "
             + "tells it, not a text of the page that looks like the code")
@@ -2369,6 +2405,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("told"))).containsExactly("true", "true", "false");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1673")
     @Test
     @DisplayName("the first gate that refused a completion takes the focus, in the order of the page")
     void theFirstRefusedGateTakesTheFocus() throws Exception {
@@ -2382,6 +2419,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("focused").asString()).isEqualTo("status-verification-refused");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1674")
     @Test
     @DisplayName("in the open navigation of a phone, Tab on the last link that is shown goes on at the first one, whatever is hidden "
             + "after it")
@@ -2405,6 +2443,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("backwards").asString()).isEqualTo("last");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1675")
     @Test
     @DisplayName("in the list of sessions the name and the id of a session can be read to their end, and in a fold of work rules "
             + "each part and the first choice under its heading stand at least 8px apart")

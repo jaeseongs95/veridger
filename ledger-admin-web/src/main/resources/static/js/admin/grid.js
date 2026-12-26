@@ -365,13 +365,21 @@ function measureContent(cells, { isAction, isToken }, styles) {
       }
       if (endsInEllipsis(parent, cell, styles)) { continue; }
       const style = styles.of(parent);
+      const around = chromeAround(parent, cell, styles);
       for (const word of node.data.trim().split(/\s+/)) {
         const cleaned = word.replace(/^[(\[]+/, "").replace(/[.,;:!?)\]]+$/, "");
-        if (cleaned) { content.whole = Math.max(content.whole, textWidth(cleaned, style)); }
+        if (cleaned) { content.whole = Math.max(content.whole, textWidth(cleaned, style) + around); }
       }
     }
   }
   return content;
+}
+
+/** The padding and border of the boxes that a text of {@code el} is in (the tag of a milestone), without {@code cell} itself. */
+function chromeAround(el, cell, styles) {
+  let width = 0;
+  for (let at = el; at !== cell; at = at.parentElement) { width += inlineChrome(styles.of(at)); }
+  return width;
 }
 
 /** Whether the page shortens the text of {@code el} with an ellipsis (it or an element up to {@code cell}): such text fits any width. */

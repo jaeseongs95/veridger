@@ -266,6 +266,7 @@ class AdminCssArchitectureTest {
         assertThat(unreadable).as("JS files must share the matchMedia of admin/shell.js").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8016")
     @Test
     @DisplayName("the check of breakpoints in scripts reads a media query in either quotes and refuses a template, a variable and the "
             + "width of the window")
@@ -501,6 +502,7 @@ class AdminCssArchitectureTest {
         assertThat(faded).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8017")
     @Test
     @DisplayName("the check for faded elements tells an element that cannot be used from one that is not such an element")
     void theFadeCheckKnowsANegation() {
@@ -568,6 +570,7 @@ class AdminCssArchitectureTest {
         assertThat(failures).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8018")
     @Test
     @DisplayName("the check of text sizes and widths finds a small text in every unit and in clamp(), the whole width of the window in "
             + "every kind and a table with a width it does not go below")
@@ -879,6 +882,7 @@ class AdminCssArchitectureTest {
         assertThat(styles.stream().filter(style -> templates.stream().noneMatch(html -> isMarked(html, style)))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8019")
     @Test
     @DisplayName("the check of current items reads a tag to its end, tells the items of one row of links from those of another, and "
             + "reads a style that names no value")

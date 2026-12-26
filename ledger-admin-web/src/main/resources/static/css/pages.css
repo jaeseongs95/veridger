@@ -732,10 +732,20 @@
     white-space: nowrap;
   }
 
-  /* the name takes the room that the other columns leave, however long the description is */
-  .milestone-table-choice .cell-main {
+  /* the name and the title take the room that the other columns leave, however long a word or the description is */
+  .milestone-table-choice .cell-main,
+  .milestone-table .cell-title {
     width: 100%;
     max-width: 0;
+  }
+
+  /* the reasons beside it are long texts, too */
+  .milestone-table-dropped .cell-title {
+    width: 40%;
+  }
+
+  .milestone-table .cell-kind {
+    overflow-wrap: break-word;
   }
 
   .milestone-table .cell-done {
@@ -747,7 +757,7 @@
   }
 
   .milestone-done > .muted,
-  .milestone-table .cell-main > .code {
+  .milestone-table :is(.cell-main, .cell-run) > .code {
     white-space: nowrap;
   }
 
@@ -873,8 +883,13 @@
       min-width: 0;
     }
 
+    .milestone-table .cell-title {
+      width: auto;
+      max-width: none;
+    }
+
     .milestone-done > .muted,
-    .milestone-table .cell-main > .code {
+    .milestone-table :is(.cell-main, .cell-run) > .code {
       white-space: normal;
     }
 

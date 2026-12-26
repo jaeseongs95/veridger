@@ -120,6 +120,7 @@ class ResponsiveViewportMatrixScriptTest {
     }
 
     private static final Viewport PHONE = new Viewport("390x844", 390, 844, true);
+    private static final Viewport TABLET = new Viewport("1024x768", 1024, 768, false);
     private static final Viewport LAPTOP = new Viewport("1280x800", 1280, 800, false);
     private static final List<Viewport> VIEWPORTS = List.of(
             new Viewport("320x568", 320, 568, true),
@@ -128,7 +129,7 @@ class ResponsiveViewportMatrixScriptTest {
             new Viewport("412x915", 412, 915, true),
             new Viewport("768x1024", 768, 1024, false),
             new Viewport("820x1180", 820, 1180, false),
-            new Viewport("1024x768", 1024, 768, false),
+            TABLET,
             new Viewport("1280x720", 1280, 720, false),
             LAPTOP,
             new Viewport("1366x768", 1366, 768, false),
@@ -951,8 +952,19 @@ class ResponsiveViewportMatrixScriptTest {
                 failures.add(page + " @ " + vp.name() + ": " + problem.asString());
             }
         }
+        // the page of a milestone: on a tablet, too, whose window has room for the table but not for the longest word of a title
+        for (Viewport size : vp.equals(LAPTOP) ? List.of(TABLET, vp) : List.of(vp)) {
+            browser.open(base + milestone, size.width(), size.height(), size.mobile());
+            for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(size.mobile(), false, false))) {
+                failures.add("the page of a milestone @ " + size.name() + ": " + problem.asString());
+            }
+            for (JsonNode kind : browser.evaluate("""
+                    [...document.querySelectorAll(".milestone-table .cell-kind > span:last-child")]
+                      .filter((kind) => kind.getClientRects().length > 1).map((kind) => kind.textContent)""")) {
+                failures.add("the page of a milestone @ " + size.name() + ": a kind of one word on two lines: " + kind.asString());
+            }
+        }
         assertThat(failures).as("layout of the lists of a full project").isEmpty();
-        browser.open(base + milestone);
         assertThat(browser.evaluate("document.querySelectorAll('.milestone-table tbody tr').length").asInt())
                 .as("rows of the milestone, enough to scroll").isGreaterThan(20);
         verifyFocusStaysInSight(browser, "the page of a milestone @ " + vp.name());
@@ -2528,6 +2540,13 @@ class ResponsiveViewportMatrixScriptTest {
                   for (const cell of document.querySelectorAll(".table-wrap :is(td, th, .tabulator-cell, .tabulator-col)")) {
                     if (!cell.checkVisibility({ visibilityProperty: true })) continue;
                     for (const text of cutText(cell, cell.getBoundingClientRect().right)) { problems.push("cell-text-cut: " + text); }
+                  }
+                  for (const select of document.querySelectorAll("main select")) {
+                    if (!select.checkVisibility({ visibilityProperty: true })) continue;
+                    const drawn = select.offsetHeight;
+                    select.style.height = "auto";
+                    if (select.offsetHeight > drawn) { problems.push("select-text-cut: " + (select.id || select.name)); }
+                    select.style.height = "";
                   }
                   return problems.concat(smallTargets(least).map((target) => "target-small: " + target));
                 })(%s)""";

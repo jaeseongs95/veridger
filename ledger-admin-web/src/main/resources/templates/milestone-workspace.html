@@ -144,20 +144,20 @@
         <input type="hidden" name="project" th:value="${project}">
         <input type="hidden" name="kind" th:value="${kind}">
         <th:block th:if="${kind != 'test_run'}">
-          <select name="view" th:aria-label="#{milestones.view}">
+          <select name="view" aria-label="Show" th:aria-label="#{milestones.view}">
             <option th:each="v : ${views}" th:value="${v.token()}" th:selected="${v.token() == view}"
                     th:text="#{${'milestones.view.' + v.token()}(${v.count()})}">Left 1</option>
           </select>
           <input type="search" name="q" maxlength="200" autocomplete="off"
-                 th:placeholder="#{milestones.find}" th:aria-label="#{milestones.find}" th:value="${q}">
+                 th:placeholder="#{milestones.find}" aria-label="Number or title" th:aria-label="#{milestones.find}" th:value="${q}">
         </th:block>
         <th:block th:if="${kind == 'test_run'}">
-          <select name="runState" th:aria-label="#{common.state}">
+          <select name="runState" aria-label="State" th:aria-label="#{common.state}">
             <option value="" th:text="#{milestones.runs.any.state}">State: all</option>
             <option th:each="s : ${runStates}" th:value="${s.name()}" th:text="${@labels.testRunState(s.name())}"
                     th:selected="${s.name() == shown.runState()}">PUBLISHED</option>
           </select>
-          <select name="runSource" th:aria-label="#{tests.runs.source}">
+          <select name="runSource" aria-label="Source" th:aria-label="#{tests.runs.source}">
             <option value="" th:text="#{milestones.runs.any.source}">Source: all</option>
             <option th:each="s : ${runSources}" th:value="${s.name()}" th:text="${@labels.testRunSource(s.name())}"
                     th:selected="${s.name() == shown.runSource()}">LOCAL</option>
@@ -218,7 +218,7 @@
             </td>
             <td role="cell" class="cell-title" th:text="${item.title()}">Title</td>
             <td role="cell"><span class="badge" th:data-state="${item.state()}" th:text="${@labels.historyState(kind, item.state())}">STATE</span></td>
-            <td th:if="${kind == 'issue'}" role="cell">
+            <td th:if="${kind == 'issue'}" role="cell" class="cell-kind">
               <span class="milestone-cell-label" th:text="#{common.severity}">Severity</span>
               <span th:text="${@labels.codeName('ISSUE_SEVERITY', item.severity())}">P1</span>
             </td>
@@ -241,7 +241,7 @@
     </div>
 
     <div th:if="${kind == 'test_case' and view == 'dropped' and !rowless}" role="region" tabindex="0" th:attr="aria-label=#{milestones.dropped}">
-      <table class="milestone-table" role="table">
+      <table class="milestone-table milestone-table-dropped" role="table">
         <caption class="sr-only" th:text="#{milestones.dropped}">Taken out before met</caption>
         <thead role="rowgroup">
           <tr role="row">
@@ -286,10 +286,10 @@
           <tr th:each="c : ${cases}" role="row">
             <td role="cell" class="cell-main"><a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">TC</a></td>
             <td role="cell" class="cell-title" th:text="${c.title()}">Title</td>
-            <td role="cell"><span class="milestone-cell-label" th:text="#{col.kind}">Kind</span>
+            <td role="cell" class="cell-kind"><span class="milestone-cell-label" th:text="#{col.kind}">Kind</span>
               <span th:text="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}">Unit</span></td>
             <td role="cell"><span th:class="${@testPages.badgeClass(c.standing().name())}" th:text="${@labels.testStanding(c.standing().name())}">Not run</span></td>
-            <td role="cell"><span class="milestone-cell-label" th:text="#{milestones.lastRun}">Last run</span>
+            <td role="cell" class="cell-run"><span class="milestone-cell-label" th:text="#{milestones.lastRun}">Last run</span>
               <a th:if="${c.lastRunId() != null}" class="code" th:href="@{/tests/runs/{id}(id=${c.lastRunId()},from=${shownHref})}" th:text="${c.lastRunId()}">TR</a>
               <span th:if="${c.lastRunId() == null}" class="muted" th:text="#{common.noneValue}">—</span></td>
           </tr>

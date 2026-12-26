@@ -611,11 +611,10 @@
   <!--/*@thymesVar id="kindOptions" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
   <!--/* an edit that was refused comes back open, with what was typed */-->
   <!--/*@thymesVar id="changeDraft" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
-  <details class="disclosure" th:with="sent=${changeDraft != null and changeDraft.ruleId() == r.ruleId() ? changeDraft : null}"
-           th:open="${sent != null}">
-    <!--/*@thymesVar id="sent" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
+  <details class="disclosure" th:with="editRefused=${changeDraft != null and changeDraft.ruleId() == r.ruleId()}"
+           th:open="${editRefused}">
     <summary class="button secondary btn-sm" th:attr="aria-label=|#{common.edit}: ${r.ruleId()}|" th:text="#{common.edit}">Edit</summary>
-    <div th:if="${sent != null and formErrorDetail != null}" data-form-result>
+    <div th:if="${editRefused and formErrorDetail != null}" data-form-result>
       <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
     </div>
     <form method="post" th:action="${draftAction}" class="form-wide">
@@ -626,39 +625,39 @@
       <div class="form-grid">
         <div class="form-field form-field-full">
           <label for="edit-title" th:for="${'edit-title-' + r.ruleId()}" th:text="#{col.title}">Title</label>
-          <input id="edit-title" th:id="${'edit-title-' + r.ruleId()}" name="title" type="text" required maxlength="200" th:value="${sent != null ? sent.title() : r.title()}">
+          <input id="edit-title" th:id="${'edit-title-' + r.ruleId()}" name="title" type="text" required maxlength="200" th:value="${editRefused ? changeDraft.title() : r.title()}">
         </div>
         <div class="form-field">
           <label for="edit-level" th:for="${'edit-level-' + r.ruleId()}" th:text="#{rules.field.level}">Level</label>
           <select id="edit-level" th:id="${'edit-level-' + r.ruleId()}" name="level" required>
-            <option th:each="lv : ${levelOptions}" th:value="${lv.name()}" th:selected="${(sent != null ? sent.level() : r.level().name()) == lv.name()}"
+            <option th:each="lv : ${levelOptions}" th:value="${lv.name()}" th:selected="${(editRefused ? changeDraft.level() : r.level().name()) == lv.name()}"
                     th:text="${@labels.ruleLevel(lv.name())}">MUST</option>
           </select>
         </div>
         <div class="form-field">
           <label for="edit-role" th:for="${'edit-role-' + r.ruleId()}" th:text="#{rules.field.role}">Role</label>
           <select id="edit-role" th:id="${'edit-role-' + r.ruleId()}" name="role" required>
-            <option th:each="rl : ${roleOptions}" th:value="${rl.name()}" th:selected="${(sent != null ? sent.role() : r.role().name()) == rl.name()}"
+            <option th:each="rl : ${roleOptions}" th:value="${rl.name()}" th:selected="${(editRefused ? changeDraft.role() : r.role().name()) == rl.name()}"
                     th:text="${@labels.ruleRole(rl.name())}">ALL</option>
           </select>
         </div>
         <div class="form-field">
           <label for="edit-kind" th:for="${'edit-kind-' + r.ruleId()}" th:text="#{rules.field.kind}">Kind</label>
           <select id="edit-kind" th:id="${'edit-kind-' + r.ruleId()}" name="kindCode" required>
-            <option th:each="k : ${kindOptions}" th:value="${k.code()}" th:selected="${(sent != null ? sent.kindCode() : r.kindCode()) == k.code()}"
+            <option th:each="k : ${kindOptions}" th:value="${k.code()}" th:selected="${(editRefused ? changeDraft.kindCode() : r.kindCode()) == k.code()}"
                     th:text="${@labels.code(k)}">PROCESS</option>
           </select>
         </div>
         <div class="form-field">
           <label for="edit-sort" th:for="${'edit-sort-' + r.ruleId()}" th:text="#{rules.field.sortOrder}">Order</label>
-          <input id="edit-sort" th:id="${'edit-sort-' + r.ruleId()}" name="sortOrder" type="number" inputmode="numeric" min="0" max="999999" th:value="${sent != null ? sent.sortOrder() : r.sortOrder()}">
+          <input id="edit-sort" th:id="${'edit-sort-' + r.ruleId()}" name="sortOrder" type="number" inputmode="numeric" min="0" max="999999" th:value="${editRefused ? changeDraft.sortOrder() : r.sortOrder()}">
         </div>
         <div class="form-field form-field-full">
           <fieldset class="attr-choices">
             <legend th:text="#{rules.field.phases}">Phases</legend>
             <label th:each="ph : ${phaseOptions}" class="checkbox-label">
               <input type="checkbox" name="phases" th:value="${ph.name()}"
-                     th:checked="${sent != null ? sent.phases() != null and sent.phases().contains(ph.name()) : r.phases().contains(ph)}">
+                     th:checked="${editRefused ? changeDraft.phases() != null and changeDraft.phases().contains(ph.name()) : r.phases().contains(ph)}">
               <span th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
             </label>
           </fieldset>
@@ -666,17 +665,17 @@
         <div class="form-field form-field-full">
           <label for="edit-body" th:for="${'edit-body-' + r.ruleId()}" th:text="#{rules.field.body}">Rule body</label>
           <textarea id="edit-body" th:id="${'edit-body-' + r.ruleId()}" name="body" required rows="3" maxlength="4000"
-                    th:text="${sent != null ? sent.body() : r.body()}"></textarea>
+                    th:text="${editRefused ? changeDraft.body() : r.body()}"></textarea>
         </div>
         <div class="form-field">
           <label for="edit-adr" th:for="${'edit-adr-' + r.ruleId()}" th:text="#{rules.field.adrRef}">ADR reference</label>
           <input id="edit-adr" th:id="${'edit-adr-' + r.ruleId()}" name="adrRef" type="text" spellcheck="false" maxlength="64"
-                 th:value="${sent != null ? sent.adrRef() : r.adrRef()}">
+                 th:value="${editRefused ? changeDraft.adrRef() : r.adrRef()}">
         </div>
         <div class="form-field">
           <label for="edit-ovr" th:for="${'edit-ovr-' + r.ruleId()}" th:text="#{rules.field.overrides}">Overrides rule ID</label>
           <input id="edit-ovr" th:id="${'edit-ovr-' + r.ruleId()}" name="overridesRuleId" type="text" spellcheck="false" maxlength="64"
-                 th:value="${sent != null ? sent.overridesRuleId() : r.overridesRuleId()}">
+                 th:value="${editRefused ? changeDraft.overridesRuleId() : r.overridesRuleId()}">
         </div>
       </div>
       <button type="submit" class="btn-sm" th:text="#{rules.draft.stageEdit}">Stage edit draft</button>
