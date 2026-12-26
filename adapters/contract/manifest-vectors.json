@@ -417,7 +417,7 @@
     ]
   },
   "results": {
-    "description": "How the results of one test become the result line of each of its cases. A run gives the results of one part (a row, a repetition, an inheriting class, or the test itself) as its attempts: only a retry of the same run is an attempt. A run whose last attempt is a PASS is a PASS, and a flaky one when an attempt before it failed. A run with a failure whose last attempt is no PASS has the gravest outcome of its attempts, so a pass never hides a failure that came after it. The outcome of the test is ERROR when a part is ERROR, else FAIL when one is FAIL, else PASS when one is PASS, else SKIP; a part that passed never hides one that failed. Two runs with one part name are one part with the worse outcome by the same rule. 'message' is the first one that a part with the outcome has; for a PASS it is there only when a part is flaky and is then the first failure of that part. 'attempts' and 'duration_ms' add up over all runs; 'attempts' is left out when it is 1. 'part_count' and 'parts' are there only when the test has two parts or more: the ERROR parts first, then the FAIL parts, then the others in the order they ran, at most maxParts of them, while 'part_count' counts all.",
+    "description": "How the results of one test become the result line of each of its cases. A run gives the results of one part (a row, a repetition, an inheriting class, or the test itself) as its attempts: only a retry of the same run is an attempt. A run whose last attempt is a PASS is a PASS, and a flaky one when an attempt before it failed. A run with a failure whose last attempt is no PASS has the gravest outcome of its attempts, so a pass never hides a failure that came after it, and a skip that comes last hides no failure either. The message of such a run is the first one that an attempt with this outcome has, never the one of a lesser outcome. A runner that reports a pass and the failures before it as one record gives these failures and then the pass as attempts. The outcome of the test is ERROR when a part is ERROR, else FAIL when one is FAIL, else PASS when one is PASS, else SKIP; a part that passed never hides one that failed. Two runs with one part name are one part with the worse outcome by the same rule. 'message' is the first one that a part with the outcome has; for a PASS it is there only when a part is flaky and is then the first failure of that part. 'attempts' and 'duration_ms' add up over all runs; 'attempts' is left out when it is 1. 'part_count' and 'parts' are there only when the test has two parts or more: the ERROR parts first, then the FAIL parts, then the others in the order they ran, at most maxParts of them, while 'part_count' counts all.",
     "combinations": [
       { "outcomes": ["PASS"], "expect": "PASS" },
       { "outcomes": ["SKIP"], "expect": "SKIP" },
@@ -465,6 +465,21 @@
         "name": "a failure between two passes is a flaky pass",
         "runs": [{ "part": "adds", "attempts": [{ "outcome": "PASS" }, { "outcome": "ERROR", "message": "no connection" }, { "outcome": "PASS" }] }],
         "expect": { "outcome": "PASS", "flaky": true, "attempts": 3, "message": "no connection" }
+      },
+      {
+        "name": "a failure without a message takes the one of a later failure",
+        "runs": [{ "part": "adds", "attempts": [{ "outcome": "FAIL" }, { "outcome": "FAIL", "message": "second" }] }],
+        "expect": { "outcome": "FAIL", "attempts": 2, "message": "second" }
+      },
+      {
+        "name": "an error without a message does not take the reason of a skip",
+        "runs": [{ "part": "adds", "attempts": [{ "outcome": "ERROR" }, { "outcome": "SKIP", "message": "no database" }] }],
+        "expect": { "outcome": "ERROR", "attempts": 2 }
+      },
+      {
+        "name": "a skip after a flaky pass is the failure that the pass had before it",
+        "runs": [{ "part": "adds", "attempts": [{ "outcome": "FAIL", "message": "first" }, { "outcome": "PASS" }, { "outcome": "SKIP", "message": "no database" }] }],
+        "expect": { "outcome": "FAIL", "attempts": 3, "message": "first" }
       },
       {
         "name": "a row that passes never hides one that fails",
