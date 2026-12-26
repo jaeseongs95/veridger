@@ -130,10 +130,12 @@ class WorkRulesWebTest {
                 "expectedDraftRev", Long.toString(previewDraftRev),
                 "reason", "Publish initial project work rules from preview"), csrf))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        // the page of the refusal previews the present drafts already: it asks to check them, not to load them once more
+        // the form keeps the drafts that its page showed, so the way on is to load the page anew
         assertThat(conflictHtml).contains("The drafts changed after you opened this preview, so nothing was published.",
                 "Third rule concurrently staged", "Added (3)", ">Publish initial project work rules from preview</textarea>")
-                .containsOnlyOnce("class=\"alert alert-danger\" role=\"alert\"").doesNotContain(">Load latest</a>");
+                .containsOnlyOnce("class=\"alert alert-danger\" role=\"alert\"")
+                .contains("href=\"/projects/" + p.project() + "/rules?tab=publish\" data-spa-bypass=\"true\">Load latest</a>",
+                        "name=\"expectedDraftRev\" value=\"" + previewDraftRev + "\"");
         assertThat(workRulesRead.readRules(p.project(), null, null, true, null, "json", "en", null).rulesRev())
                 .isZero();
 

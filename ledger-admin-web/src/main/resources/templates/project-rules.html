@@ -40,10 +40,8 @@
 <!--/*@thymesVar id="violations" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleViolationView>"*/-->
 <head th:replace="~{fragments :: head(#{rules.project.title(${project.displayName()})})}"><title>Ledger admin</title></head>
 <body th:with="latestHref=@{/projects/{id}/rules(id=${project.id()},tab=${activeTab})}">
-<!--/* a refused publication comes back with the preview of the present drafts already: there is nothing newer to load */-->
-<th:block th:with="publishOutdated=${activeTab == 'publish' and #bools.isTrue(formOutdated)},
-                   formErrorDetail=${publishOutdated} ? #{rules.publish.outdated} : ${formErrorDetail},
-                   latestHref=${publishOutdated ? null : latestHref}">
+<!--/* a refused publication keeps the drafts that its page showed, so it is refused again until the page is loaded anew */-->
+<th:block th:with="formErrorDetail=${activeTab == 'publish' and #bools.isTrue(formOutdated)} ? #{rules.publish.outdated} : ${formErrorDetail}">
   <th:block th:replace="~{fragments :: header('projects')}"></th:block>
 </th:block>
 <main id="main" class="record-page">
