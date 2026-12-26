@@ -2766,13 +2766,13 @@
     padding-inline-start: var(--space-4);
   }
 
-  .veridger-grid.history-table .tabulator-col,
-  .veridger-grid.history-table .tabulator-cell {
+  .veridger-grid:is(.history-table, .spec-cases-table) .tabulator-col,
+  .veridger-grid:is(.history-table, .spec-cases-table) .tabulator-cell {
     padding-inline: var(--space-2);
   }
 
-  .veridger-grid.history-table .tabulator-col:first-child,
-  .veridger-grid.history-table .tabulator-cell:first-child {
+  .veridger-grid:is(.history-table, .spec-cases-table) .tabulator-col:first-child,
+  .veridger-grid:is(.history-table, .spec-cases-table) .tabulator-cell:first-child {
     padding-inline-start: var(--space-4);
   }
 

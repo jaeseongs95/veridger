@@ -1353,10 +1353,6 @@
     width: 100%;
   }
 
-  .projects-table :is(.project-default-cell, .project-status-cell, .project-verify-cell, .cell-actions) {
-    padding-inline: var(--space-2);
-  }
-
   .project-active-form,
   .project-verify-form {
     display: inline-flex;
@@ -2090,6 +2086,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+    /* enlarged text on a phone makes a state wider than the page: it wraps in the room that there is */
+    min-width: 0;
   }
 
   .oauth-status-facts {
