@@ -113,13 +113,17 @@ class ClientCommandProgramTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1689")
-    @Test
-    @DisplayName("a settings file that a variable of the caller names is read, and its placeholders find every variable of the caller")
-    void aSettingsFileOfTheCaller() throws Exception {
-        Files.writeString(cli.folder().resolve("team.properties"), "spring.config.import=${SETTINGS_OF_THE_TEAM}\n");
+    @ParameterizedTest
+    @CsvSource({"team.properties, SPRING_CONFIG_LOCATION", "application.properties, NOTHING", "config/application.yaml, NOTHING",
+            "config/team/application.properties, NOTHING"})
+    @DisplayName("a settings file that a variable of the caller names, or that is in the folder of the call, is read, and its placeholders find every variable of the caller")
+    void aSettingsFileOfTheCaller(String file, String naming, @TempDir Path folder) throws Exception {
+        Path settings = folder.resolve(file);
+        Files.createDirectories(settings.getParent());
+        Files.writeString(settings, "spring.config.import" + (file.endsWith("yaml") ? ": " : "=") + "${SETTINGS_OF_THE_TEAM}\n");
 
-        Run refused = cli.run(Map.of("SPRING_CONFIG_LOCATION", "team.properties", "SETTINGS_OF_THE_TEAM", "absent.properties"),
-                "attachments-prepare", "junit.xml");
+        Run refused = new InstalledCli(cli.home(), cli.keys(), folder).run(
+                Map.of(naming, file, "SETTINGS_OF_THE_TEAM", "absent.properties"), "attachments-prepare", "junit.xml");
 
         assertThat(refused.exit()).isEqualTo(1);
         assertThat(refused.out()).isEmpty();

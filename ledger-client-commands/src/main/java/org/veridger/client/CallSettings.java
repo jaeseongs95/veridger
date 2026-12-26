@@ -23,6 +23,7 @@ import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.util.ResourceUtils;
+import org.springframework.util.StringUtils;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.HostDefaultsEnvironmentPostProcessor;
 import org.veridger.hookclient.CommandRequest;
@@ -93,7 +94,8 @@ final class CallSettings extends StandardEnvironment {
         @Override
         public Resource getResource(String location) {
             if (location.startsWith(CLASSPATH_URL_PREFIX)) {
-                return new ClassPathResource("call-settings/" + location.substring(CLASSPATH_URL_PREFIX.length()), getClassLoader());
+                String name = StringUtils.trimLeadingCharacter(location.substring(CLASSPATH_URL_PREFIX.length()), '/');
+                return new ClassPathResource("call-settings/" + name, getClassLoader());
             }
             String path = location.startsWith(ResourceUtils.FILE_URL_PREFIX)
                     ? location.substring(ResourceUtils.FILE_URL_PREFIX.length()) : "/";

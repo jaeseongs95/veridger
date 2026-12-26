@@ -8,8 +8,11 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -82,9 +85,10 @@ public final class Main {
     }
 
     private static CommandRequest request(String[] arguments) throws IOException {
-        // a settings file that the caller names can use every variable and property of the caller in its placeholders
-        boolean namesFiles = namesSettingsFiles(arguments);
-        Map<String, String> variables = new LinkedHashMap<>(namesFiles ? System.getenv() : Map.of());
+        // a settings file can use every variable and property of the caller in its placeholders
+        Path folder = Path.of("").toAbsolutePath();
+        boolean readsFiles = namesSettingsFiles(arguments) || hasSettingsFiles(folder, "config", "*");
+        Map<String, String> variables = new LinkedHashMap<>(readsFiles ? System.getenv() : Map.of());
         for (String name : CommandClient.VARIABLES) {
             String value = System.getenv(name);
             if (value != null) {
@@ -93,7 +97,7 @@ public final class Main {
         }
         Map<String, String> properties = new LinkedHashMap<>();
         for (String name : System.getProperties().stringPropertyNames()) {
-            if (namesFiles || name.startsWith("ledger.") || name.startsWith("veridger.") || CommandClient.PROPERTIES.contains(name)) {
+            if (readsFiles || name.startsWith("ledger.") || name.startsWith("veridger.") || CommandClient.PROPERTIES.contains(name)) {
                 properties.put(name, System.getProperty(name));
             }
         }
@@ -101,7 +105,7 @@ public final class Main {
         for (String argument : arguments) {
             ticket |= argument.startsWith("--") && argument.endsWith(TICKET_FROM_INPUT);
         }
-        return new CommandRequest(List.of(arguments), Path.of("").toAbsolutePath().toString(), Locale.getDefault().toLanguageTag(),
+        return new CommandRequest(List.of(arguments), folder.toString(), Locale.getDefault().toLanguageTag(),
                 variables, properties, ticket ? firstLineOfTheInput() : "");
     }
 
@@ -120,6 +124,32 @@ public final class Main {
         for (String name : CommandClient.VARIABLES) {
             if (name.startsWith(CommandClient.SETTINGS_FILES_VARIABLE) && System.getenv(name) != null) {
                 return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a folder, or one that these names lead to from it, holds a settings file that Spring Boot reads without being told: those
+     * of the folder itself, of its folder {@code config} and of the folders in that one, for every profile.
+     */
+    private static boolean hasSettingsFiles(Path folder, String... inner) throws IOException {
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(folder, "application*.{properties,xml,yaml,yml}")) {
+            if (files.iterator().hasNext()) {
+                return true;
+            }
+        } catch (AccessDeniedException _) {
+            // Spring Boot opens the files by their names, which the caller may be allowed to do without listing the folder
+            return true;
+        }
+        if (inner.length == 0) {
+            return false;
+        }
+        try (DirectoryStream<Path> folders = Files.newDirectoryStream(folder, inner[0])) {
+            for (Path next : folders) {
+                if (Files.isDirectory(next) && hasSettingsFiles(next, Arrays.copyOfRange(inner, 1, inner.length))) {
+                    return true;
+                }
             }
         }
         return false;
