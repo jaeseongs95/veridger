@@ -1549,7 +1549,6 @@ const DECLARED_BY = new Set(['const', 'let', 'var', 'function']);
  */
 function readSdkUses(tokens, ctx, source) {
   const around = [];
-  const modules = sdkModuleNames(tokens);
   let kindCalls = 0;
   for (let k = 0; k < tokens.length; k++) {
     const tok = tokens[k];
@@ -1561,9 +1560,9 @@ function readSdkUses(tokens, ctx, source) {
       around.pop();
       continue;
     }
-    if (modules.has(tok.value) && isComputedCall(tokens, k) && !isInTestBody(tokens, k, around, ctx)) {
-      source.addProblem(`${ctx.placeOf(tok)}: a function of the SDK must be called by its name and not by a computed key, because its `
-        + 'calls are read in the source');
+    if (isUnreadNumber(tokens, k, around, ctx) && !isInTestBody(tokens, k, around, ctx)) {
+      source.addProblem(`${ctx.placeOf(tok)}: the number ${tok.value} is in a call that is not veridgerCase by its name, so it would be `
+        + 'lost: the numbers are read in the source');
     }
     if (!SDK_NAMES.has(tok.value) || !isMention(tokens, k)) {
       continue;
@@ -1589,60 +1588,236 @@ function readSdkUses(tokens, ctx, source) {
   }
 }
 
+/** The functions that give a module: of JavaScript, of Jest and of Vitest. */
+const MODULE_LOADERS = new Set(['require', 'import', 'requireActual', 'requireMock', 'importActual', 'importMock']);
+const SDK_FILE_RE = /(?:^|[\\/])veridger-sdk(?:\.[cm]?[jt]s)?$/;
+/** How the source uses the SDK at one place: by a name that can be read, by a key that only a run can read, or as a whole. */
+const SdkUse = Object.freeze({ NAMED: 'named', COMPUTED: 'computed', WHOLE: 'whole' });
+
 /**
- * The names that hold the SDK as a whole: bound by an `import` or a `require` of a file veridger-sdk, or of any module whose
- * veridgerCase or veridgerKind the file takes from that name.
+ * Refuses every use of the SDK that might hide a call. The value of the module may only be taken by an `import` or a declaration
+ * of its own (`const sdk = require(...)`), and only a name written after it may follow; whatever else happens to it is unknown
+ * here, so it is told and not passed over. Another module that gives the file veridgerCase or veridgerKind holds more than the
+ * SDK, so only its computed keys are refused.
  */
-function sdkModuleNames(tokens) {
-  const names = new Set();
+function refuseHiddenUses(tokens, isOrdinary, ctx, source) {
+  const refuse = (k, use) => source.addProblem(`${ctx.placeOf(tokens[k])}: ${use === SdkUse.COMPUTED
+    ? 'a function of the SDK must be called by its name and not by a computed key, because its calls are read in the source'
+    : 'the SDK must be used by the names of its functions, such as sdk.veridgerCase, and not as a whole, because its calls are read '
+      + 'in the source'}`);
+  const { values, names } = moduleUses(tokens, ctx);
   const giveSdk = new Set(tokens.filter((token, k) => isPunctuator(tokens[k + 1], '.') && tokens[k + 2] !== undefined
     && SDK_NAMES.has(tokens[k + 2].value)).map((token) => token.value));
+  for (const { start, end, isPromise } of values) {
+    // a promise of the SDK that nobody awaits hands it to a function
+    const isHandedOn = isPromise && !(tokens[start].atStatementStart && endsValue(tokens, end));
+    const use = isHandedOn ? SdkUse.WHOLE : useOfModule(tokens, start, end, ctx);
+    if (use !== SdkUse.NAMED && !isOrdinary(start)) {
+      refuse(start, use);
+    }
+  }
   tokens.forEach((token, k) => {
-    if (token.type !== 'string' || !isModuleImportTarget(tokens, k)) {
+    const held = token.type === 'ident' ? names.get(token.value) : undefined;
+    if (held === undefined || held.places.has(k) || !(held.isSdk || giveSdk.has(token.value)) || !standsForValue(tokens, k)) {
       return;
     }
-    const isSdkFile = /(?:^|[\\/])veridger-sdk(?:\.[cm]?[jt]s)?$/.test(token.value);
-    boundNames(tokens, k).filter((name) => isSdkFile || giveSdk.has(name)).forEach((name) => names.add(name));
+    const use = useOfModule(tokens, k, k + 1, ctx);
+    if ((use === SdkUse.COMPUTED || (use === SdkUse.WHOLE && held.isSdk)) && !isOrdinary(k)) {
+      refuse(k, use);
+    }
   });
-  return names;
 }
 
-/** The names that hold the whole module whose path is the text at tokens[k]: `import x`, `import * as x`, `x = require(...)`. */
-function boundNames(tokens, k) {
-  const names = [];
-  if (isKeyword(tokens[k - 1], 'from')) {
-    for (let i = k - 2; i > 0 && !isKeyword(tokens[i], 'export') && !isPunctuator(tokens[i], ';'); i--) {
-      const isNamespace = isKeyword(tokens[i - 1], 'as') && isPunctuator(tokens[i - 2], '*');
-      if (tokens[i].type === 'ident' && (isNamespace || isKeyword(tokens[i - 1], 'import'))) {
-        names.push(tokens[i].value);
-      }
-      if (isKeyword(tokens[i - 1], 'import')) {
-        break;
-      }
-    }
-  } else if (isPunctuator(tokens[k - 1], '(')) {
-    const equals = isKeyword(tokens[k - 3], 'await') ? k - 4 : k - 3;
-    const name = tokens[equals - 1];
-    if (isPunctuator(tokens[equals], '=') && name !== undefined && name.type === 'ident' && !name.property) {
-      names.push(name.value);
-    }
-  }
-  return names;
+/** Whether the name at tokens[k] is a variable, also in the shorthand `{ name }`, and no member of something else. */
+function standsForValue(tokens, k) {
+  const isShorthand = tokens[k].member && [',', '}'].some((mark) => isPunctuator(tokens[k + 1], mark));
+  return !tokens[k].property || Boolean(isShorthand);
 }
 
-/** Whether tokens[k] is a name whose member with a computed key is called: `x[key](...)`; a key that is one text is none. */
-function isComputedCall(tokens, k) {
-  if (tokens[k].type !== 'ident' || tokens[k].property) {
+/**
+ * The modules that the file takes: `values` are the calls that give the SDK, each with its range, and `names` the variables that hold a
+ * whole module, with the places that declare them. `isSdk`: the text of the path names a file veridger-sdk.
+ */
+function moduleUses(tokens, ctx) {
+  const values = [];
+  const names = new Map();
+  const hold = (k, isSdk) => {
+    const held = names.get(tokens[k].value) || { isSdk: false, places: new Set() };
+    held.isSdk = held.isSdk || isSdk;
+    held.places.add(k);
+    names.set(tokens[k].value, held);
+  };
+  tokens.forEach((token, k) => {
+    if (token.type === 'string' && isKeyword(tokens[k - 1], 'from')) {
+      importedNames(tokens, k).forEach((name) => hold(name, SDK_FILE_RE.test(token.value)));
+    }
+    if (token.type !== 'ident' || !MODULE_LOADERS.has(token.value) || !isPunctuator(tokens[k + 1], '(')) {
+      return;
+    }
+    const end = skipBalanced(tokens, k + 1);
+    const isSdk = tokens.slice(k + 2, end - 1).some(({ type, value }) => type === 'string' && SDK_FILE_RE.test(value));
+    let start = k;
+    while (isPunctuator(tokens[start - 1], '.') && tokens[start - 2].type === 'ident') {
+      start -= 2;
+    }
+    const isAwaited = isKeyword(tokens[start - 1], 'await');
+    start = isAwaited ? start - 1 : start;
+    const { from, to } = wholeValue(tokens, start, end);
+    const target = isAssignment(tokens, from - 1) && endsValue(tokens, to) ? declaredBefore(tokens, from - 1, ctx) : -1;
+    if (target >= 0 && tokens[target].type === 'ident') {
+      hold(target, isSdk);
+    }
+    if (isSdk) {
+      values.push({ start, end, isPromise: token.value.startsWith('import') && !isAwaited && !isKeyword(tokens[start - 1], 'typeof') });
+    }
+  });
+  return { values, names };
+}
+
+/** The places of the names that an `import` binds to the whole module whose path is at tokens[k]: `x`, `* as x`, `default as x`. */
+function importedNames(tokens, k) {
+  const places = [];
+  for (let i = k - 2; i > 0 && !isKeyword(tokens[i], 'export') && !isPunctuator(tokens[i], ';'); i--) {
+    const [other, before] = [tokens[i - 2], tokens[i - 1]];
+    const isWhole = before.value === 'as' && other !== undefined && (isPunctuator(other, '*') || other.value === 'default');
+    const isTypeWord = tokens[i].value === 'type' && i < k - 2;
+    if (tokens[i].type === 'ident' && !isTypeWord && (isWhole || isKeyword(before, 'import'))) {
+      places.push(i);
+    }
+    if (isKeyword(before, 'import')) {
+      break;
+    }
+  }
+  return places;
+}
+
+/** What the source does with the module that is the value of the range. */
+function useOfModule(tokens, start, end, ctx) {
+  if (isKeyword(tokens[start - 1], 'typeof') && !isPunctuator(tokens[end], '[')) {
+    return SdkUse.NAMED;
+  }
+  const { from, to } = wholeValue(tokens, start, end);
+  const isOptional = isPunctuator(tokens[to], '?') && isPunctuator(tokens[to + 1], '.');
+  const next = isOptional ? to + 2 : to;
+  let member = null;
+  let memberEnd = next;
+  if (isPunctuator(tokens[next], '[')) {
+    memberEnd = skipBalanced(tokens, next);
+    member = stringLiteral(tokens, next + 1, memberEnd - 1);
+    if (member === null) {
+      return SdkUse.COMPUTED;
+    }
+  } else if (isOptional || isPunctuator(tokens[to], '.')) {
+    memberEnd = isOptional ? next + 1 : next + 2;
+    member = (tokens[memberEnd - 1] || {}).value;
+  }
+  if (memberEnd > next) {
+    // `default` of the namespace of an ES module is the SDK again
+    return member === 'default' ? useOfModule(tokens, from, memberEnd, ctx) : SdkUse.NAMED;
+  }
+  if (!endsValue(tokens, to)) {
+    return SdkUse.WHOLE;
+  }
+  if (tokens[from].atStatementStart) {
+    // a statement of its own, such as import('./x.js'); nobody takes its value
+    return SdkUse.NAMED;
+  }
+  const target = isAssignment(tokens, from - 1) ? declaredBefore(tokens, from - 1, ctx) : -1;
+  if (target >= 0 && isPunctuator(tokens[target], '{')) {
+    return useInPattern(tokens, target);
+  }
+  // the variable that takes a module from its loader is known, but a second name for that variable is not followed
+  const isLoaderCall = isPunctuator(tokens[end - 1], ')');
+  return target >= 0 && isLoaderCall ? SdkUse.NAMED : SdkUse.WHOLE;
+}
+
+/** How `const { ... } = sdk` takes the functions: a key must be a name or a text, and the rest of the SDK is the SDK. */
+function useInPattern(tokens, open) {
+  const members = objectMembers(tokens, open);
+  if (members.some((member) => member.isComputed)) {
+    return SdkUse.COMPUTED;
+  }
+  return members.some((member) => member.name === null || member.name === 'default') ? SdkUse.WHOLE : SdkUse.NAMED;
+}
+
+/** The range with the type assertion after it and the parentheses around it, which change nothing at run time. */
+function wholeValue(tokens, start, end) {
+  let from = start;
+  let to = end;
+  for (;;) {
+    if (tokens[to] !== undefined && tokens[to].type === 'ident' && ASSERTION_WORDS.has(tokens[to].value) && !tokens[to].atStatementStart) {
+      to = assertionEnd(tokens, to);
+    }
+    const open = tokens[from - 1];
+    const isCall = tokens[from - 2] !== undefined && tokens[from - 2].operand;
+    if (!isPunctuator(open, '(') || open.close !== to || isCall) {
+      return { from, to };
+    }
+    from--;
+    to++;
+    from = isKeyword(tokens[from - 1], 'await') ? from - 1 : from;
+  }
+}
+
+/** The index after the type of the assertion whose word is at tokens[k]. */
+function assertionEnd(tokens, k) {
+  let end = k + 1;
+  while (end < tokens.length && !(end > k + 1 && tokens[end].atStatementStart)
+    && ![')', ']', '}', ',', ';', '='].some((mark) => isPunctuator(tokens[end], mark))) {
+    end = tokens[end].close === undefined ? end + 1 : skipBalanced(tokens, end);
+  }
+  return end;
+}
+
+/** Whether nothing more is done with a value that ends before tokens[to]; a bracket on the next line goes on with it. */
+function endsValue(tokens, to) {
+  const next = tokens[to];
+  return next === undefined || isPunctuator(next, ';') || isPunctuator(next, ',')
+    || (next.atStatementStart && !isPunctuator(next, '(') && !isPunctuator(next, '['));
+}
+
+/** Whether tokens[at] is the '=' of a declaration or an assignment. */
+function isAssignment(tokens, at) {
+  return isPunctuator(tokens[at], '=') && !['=', '!', '<', '>'].some((mark) => isPunctuator(tokens[at - 1], mark) && tokens[at].glued);
+}
+
+/** The index of the name or the pattern that is declared with the '=' at tokens[equals], also with a type; -1 for anything else. */
+function declaredBefore(tokens, equals, ctx) {
+  for (let k = equals - 1; k > 0; k--) {
+    k = ctx.openerOf.has(k) ? ctx.openerOf.get(k) : k;
+    const before = tokens[k - 1];
+    const isDeclared = before !== undefined && isKeyword(before,
+      before.value) && (DECLARED_BY.has(before.value) || before.value === 'import');
+    if (isDeclared || isPunctuator(before, ',')) {
+      const after = tokens[k].close === undefined ? k + 1 : skipBalanced(tokens, k);
+      const isTarget = tokens[k].type === 'ident' || isPunctuator(tokens[k], '{');
+      return isTarget && (after === equals || isPunctuator(tokens[after], ':')) ? k : -1;
+    }
+    if (before === undefined || isPunctuator(before, ';') || tokens[k].atStatementStart) {
+      return -1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Whether the text at tokens[k] is a test case number that a call in the arguments of a test takes and that call is not
+ * veridgerCase by its name: `test('t', other('SHOP-TC-UNIT-0001', () => {}))`. Whatever the call is, nobody reads the number.
+ */
+function isUnreadNumber(tokens, k, around, ctx) {
+  if (tokens[k].type !== 'string' || !manifest.isCaseId(tokens[k].value)) {
     return false;
   }
-  const isOptional = isPunctuator(tokens[k + 1], '?') && isPunctuator(tokens[k + 2], '.');
-  const open = isOptional ? k + 3 : k + 1;
-  if (!isPunctuator(tokens[open], '[')) {
-    return false;
-  }
-  const after = skipBalanced(tokens, open);
-  return stringLiteral(tokens, open + 1, after - 1) === null
-    && isPunctuator(tokens[skipTypeArguments(tokens, after, tokens.length)], '(');
+  const calls = around.filter((open) => isPunctuator(tokens[open], '(') && open > 0 && tokens[open - 1].operand);
+  const isNamed = (open) => SDK_NAMES.has((tokens[open - 1] || {}).value) || ctx.readCalls.has(open);
+  const last = calls.length - 1;
+  return last > 0 && !calls.some(isNamed) && calls.slice(0, last).some((open) => takesCallback(tokens, open)
+    && isTestCall(tokens, open, ctx.openerOf));
+}
+
+/** Whether the '(' at tokens[open] holds the title and the callback of a test, and not its rows or a condition. */
+function takesCallback(tokens, open) {
+  return !['each', 'for', 'skipIf', 'runIf', 'extend'].includes((tokens[open - 1] || {}).value);
 }
 
 /** Whether tokens[k], whose value is a name of the SDK, stands for it: a name, or a text that is a key (`sdk['name']`). */
@@ -1662,6 +1837,11 @@ function isMention(tokens, k) {
     return before !== undefined && (before.operand || (startsMember(before) && isPunctuator(tokens[to + 1], ':')));
   }
   return startsMember(tokens[k - 1]) && (isPunctuator(tokens[k + 1], ':') || (tokens[k + 1] !== undefined && tokens[k + 1].value === 'as'));
+}
+
+/** The opening brackets around tokens[k], the outermost first. */
+function openAround(tokens, k) {
+  return Array.from(tokens.keys()).slice(0, k).filter((open) => tokens[open].close !== undefined && tokens[open].close > k);
 }
 
 /** Whether tokens[k] stands in the body of a test, which says nothing of the test, and not in the arguments of a test in there. */
@@ -1787,6 +1967,7 @@ function discoverInSource(source, filePath, options) {
   };
   scanTokenRange(tokens, 0, tokens.length, [], null, ctx, found.tests);
   found.firstTestCall = ctx.firstTestCall;
+  refuseHiddenUses(tokens, (k) => isInTestBody(tokens, k, openAround(tokens, k), ctx), ctx, found);
   readSdkUses(tokens, ctx, found);
   refuseEqualNames(found);
   return found;

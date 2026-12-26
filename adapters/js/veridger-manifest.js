@@ -84,6 +84,11 @@ function checkCaseIds(value) {
   return Object.freeze([...ids]);
 }
 
+/** Whether the text is written as the number of a test case. */
+function isCaseId(text) {
+  return CASE_ID_RE.test(text);
+}
+
 /** The kind in a checked test case number. */
 function kindOfCaseId(caseId) {
   return CASE_ID_RE.exec(caseId)[1];
@@ -1021,6 +1026,7 @@ module.exports = {
   MAX_CASE_IDS,
   checkCaseIds,
   checkKind,
+  isCaseId,
   displayName,
   warn,
   sanitizeFreeText,

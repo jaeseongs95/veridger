@@ -1119,9 +1119,60 @@ test('every way to write the numbers is read or refused, never passed over', ver
     ...['sdk[k]', 'sdk[`veridger${s}`]', 'sdk?.[k]', 'sdk[k]<Fn>'].map((callee) => [
       `const sdk = require('./veridger-sdk.js');\ntest('t', ${callee}('${one}', () => {}));`, hidden])
   ], (source) => testsOfSource('computed-calls', source));
-  assert.throws(() => discover.discoverFiles([writeFile(newProject('computed-kind'), 'a.test.js',
-    `const sdk = require('./tools');\nsdk.veridgerKind('UNIT');\ntest('t', sdk[k]('${one}', () => {}));`)],
-  { projectRoot: path.join(tmpRoot, 'computed-kind') }), /a\.test\.js:3: a function of the SDK must be called by its name/);
+  // a module of the project that gives the functions holds more than the SDK, so it may be given away, but its keys must be read
+  const withTools = (line) => discover.discoverFiles([writeFile(newProject('computed-kind'), 'a.test.js',
+    `const sdk = require('./tools');\nsdk.veridgerKind('UNIT');\n${line}\ntest('last', () => {});`)],
+  { projectRoot: path.join(tmpRoot, 'computed-kind') });
+  assertRefusals([`test('t', sdk[k]('${one}', () => {}));`, 'const fn = sdk[k];', 'const { [k]: fn } = sdk;']
+    .map((line) => [line, /a\.test\.js:3: a function of the SDK must be called by its name/]), withTools);
+  assert.strictEqual(withTools('setUp(sdk);').length, 1);
+  // whatever else happens to the SDK is told as well: a key that is read and not called, and the SDK given away as a whole
+  const asWhole = /src\/probe\.test\.ts:\d+: the SDK must be used by the names of its functions/;
+  const loaded = "const s = require('./veridger-sdk.js');\n";
+  const given = `('${one}', () => {})`;
+  assertRefusals([
+    [`test('t', require('./veridger-sdk.js')['veridger' + 'Case']${given});`, hidden],
+    [`${loaded}const fn = s['veridger' + 'Case'];`, hidden],
+    ["const s: any = require('./veridger-sdk.js');\nconst fn = s[k];", hidden],
+    ["const s = (require('./veridger-sdk.js'));\ns[k];", hidden],
+    ["const a = 1, s: Tools = await import('./veridger-sdk.js');\ns[k];", hidden],
+    ["const s = require('./veridger-sdk.js') as any;\ns[k];", hidden],
+    ["import s = require('./veridger-sdk.js');\ns[k];", hidden], ["import { default as s } from './veridger-sdk.js';\ns[k];", hidden],
+    ["const s = require(path.join(__dirname, 'veridger-sdk.js'));\ns[k];", hidden],
+    ["const s = jest.requireActual('./veridger-sdk.js');\ns[k];", hidden],
+    ["(await import('./veridger-sdk.js'))[k];", hidden], ["(require('./veridger-sdk.js') as any)[k];", hidden],
+    [`${loaded}test('t', (0, s[k])${given});`, hidden], [`${loaded}test('t', s[k].call(null, '${one}', () => {}));`, hidden],
+    [`${loaded}const { [k]: fn } = s;`, hidden], ["import * as s from './veridger-sdk.js';\nconst { [k]: fn } = s;", hidden],
+    ["const { [k]: fn } = require('./veridger-sdk.js');", hidden], [`${loaded}(s as any)[k];`, hidden], [`${loaded}s\n[k];`, hidden],
+    [`${loaded}const m = s;`, asWhole], [`${loaded}Reflect.get(s, k);`, asWhole], [`${loaded}const all = { s };`, asWhole],
+    [`${loaded}const [m] = [s];`, asWhole], [`${loaded}const { ...all } = s;`, asWhole], [`${loaded}(<any>s)[k];`, asWhole],
+    [`${loaded}const m = on ? s : other;`, asWhole],
+    [`${loaded}export { s };`, asWhole], ["let s;\ns = require('./veridger-sdk.js');", asWhole],
+    ["wrap(require('./veridger-sdk.js'));", asWhole],
+    ["const { default: s } = await import('./veridger-sdk.js');", asWhole], ["import('./veridger-sdk.js').then((s) => s[k]);", asWhole],
+    ["const s = import('./veridger-sdk.js');", asWhole], [`${loaded}s.default[k];`, hidden], [`${loaded}const m = s['default'];`, asWhole],
+    ["const load = () => require('./veridger-sdk.js');", asWhole], ["const all = { s: require('./veridger-sdk.js') };", asWhole]
+  ], (source) => testsOfSource('hidden-uses', `${source}\ntest('last', () => {});`));
+  // a number that a call takes in the arguments of a test is told whatever gives the call, and other texts with a number are not
+  const lost = new RegExp(`src/probe\\.test\\.ts:\\d+: the number ${one} is in a call that is not veridgerCase by its name`);
+  assertRefusals([`helpers[k]${given}`, `numbered${given}`, `require(file)[k](['${one}'], () => {})`, `{ timeout: 5 }, numbered${given}`]
+    .map((argument) => [`test('t', ${argument});`, lost]), (source) => testsOfSource('lost-numbers', source));
+  for (const source of [
+    `test('${one}', () => {});`, `test.each([rowOf('${one}')])('row %s', () => {});`, `const texts = [textOf('${one}')];`,
+    `test('t', () => { check('${one}'); });`, `test('t', { tags: ['${one}'] }, () => {});`,
+    "import sdk from './veridger-sdk.js';\nconst { veridgerCase } = sdk;",
+    "const assert = require('assert'), s = require('./veridger-sdk.js');\ns.SDK_VERSION;",
+    "const s = require('./veridger-sdk.js')\ns?.SDK_VERSION",
+    "const { veridgerCase } = require('./veridger-sdk.js') as typeof import('./veridger-sdk.js');",
+    "import type * as s from './veridger-sdk.js';\ntype A = 1;",
+    "import type { A } from './veridger-sdk.js';\ntype B = A;", "const { SDK_VERSION: v } = require('./veridger-sdk.js');",
+    "import './veridger-sdk.js';",
+    "const s = require('./veridger-sdk.js');\ntest('body', () => { use(s); });",
+    "const s = require('./veridger-sdk.js');\nconst a = { s: 1 }, b = c.s;",
+    "jest.mock('./veridger-sdk.js', () => ({}));", "const s = require('./veridger-sdk.js');\nconst v = s.default.SDK_VERSION;"
+  ]) {
+    assert.strictEqual(titlesOfSource('simple-uses', `${source}\ntest('last', () => {});\n`).pop(), 'last', source);
+  }
   for (const source of [
     "import * as handlers from './handlers';\nhandlers[k]();", "const handlers = require('./handlers');\nhandlers['a' + 'b']();",
     "import { SDK_VERSION } from './veridger-sdk';\nhandlers[k]();", "const sdk = require('./veridger-sdk');\nother.sdk[k]();",

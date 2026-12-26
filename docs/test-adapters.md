@@ -273,6 +273,7 @@ The reporters, the discovery, and `tests-scan` read these calls in the source of
 - `veridgerKind` is a statement of its own at the top level of the file, before the first test, and stands there once.
 - `veridgerCase` takes two arguments: a number or an array of numbers, written as text, and the callback. It must be the whole callback argument of a test; parentheses around it are fine.
 - Import both by these names. A renamed import is refused; the name of the module may stand before them, as in `sdk.veridgerCase`.
+- Take the module with an `import` or a declaration such as `const sdk = require('./adapters/js/veridger-sdk.js')`, and use it by the names of its functions. A computed key (`sdk[name]`) and any other use of the module as a whole, such as giving it to a function or to another variable, are refused outside the body of a test, because a number could get lost there. So is a number in a call among the arguments of a test that is not `veridgerCase`.
 - A test with a number needs a title written as text. Two tests with the same title in the same `describe` cannot have a number, because a run could not tell them apart.
 - The title of a numbered `.each` test needs some text besides its placeholders, such as `adds %d items`. When a title of the run fits several tests, the run is refused.
 - A test and its subtests (`t.test`) cannot both have numbers. The subtests of a numbered test are parts of its result.
