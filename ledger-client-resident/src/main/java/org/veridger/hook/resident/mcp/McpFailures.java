@@ -41,7 +41,7 @@ class McpFailures {
                 + "operationKey: a write that was done already is not done twice."),
         /** The server does not accept the token of this PC. */
         SERVER_TOKEN_REFUSED("The Veridger server refuses the token that this PC has saved. The owner of the PC has to run the command "
-                + "connect again with the current token.");
+                + "connect again with the current token and to put the header that it prints into the settings of the agents.");
 
         private final String message;
 

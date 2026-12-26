@@ -19,26 +19,29 @@ import org.veridger.hookclient.WebAddress;
 /**
  * {@code connect <server-url> [--port=<port>]}, with the token of the server on the standard input: saves the server that the agents of
  * this PC work with and answers with what belongs in the settings of an agent, the address and the header. The token of the server
- * is never part of an answer, and neither is a word that was refused: it can hold a password.
+ * is never part of an answer, and neither is a word that was refused: it can hold a password. Every run makes a new secret for the
+ * agents, which the answer says on the standard error.
  */
 @Component
 @RequiredArgsConstructor
 public final class ConnectCommand {
 
-    private static final String PORT_OPTION = "--port=";
     private static final int HIGHEST_PORT = 65535;
     private static final int EXIT_FAILED = 2;
     private static final String SERVER_INVALID = "the server must be its MCP address, for example https://ledger.example.com/mcp: "
             + "https (http only for a server on this PC), without a user name, a query or a fragment";
-    private static final String PORT_INVALID = "the port must be given as " + PORT_OPTION + "<a number from 1 to " + HIGHEST_PORT + ">";
+    private static final String PORT_INVALID = "the port must be given as " + HookCall.PORT_OPTION + "<a number from 1 to "
+            + HIGHEST_PORT + ">";
+    private static final byte[] SECRET_IS_NEW = bytes("ledger: this header has a new secret, and the one of an earlier connect is no "
+            + "longer taken: put the header into the settings of every agent that is connected through this program\n");
     private static final String TOKEN_INVALID = "the token of the server must come on the standard input, as one word";
 
     private final ServerConnections connections;
 
     /** Whether the call has the form of this command. */
     public static boolean isMeantBy(HookCall call) {
-        List<String> words = call.arguments();
-        return (words.size() == 2 || words.size() == 3) && HookCall.CONNECT.equals(words.getFirst());
+        int words = call.arguments().size();
+        return (words == 2 || words == 3) && HookCall.CONNECT.equals(call.arguments().getFirst());
     }
 
     /** Runs the command ({@link #isMeantBy}): exit 0 with the two lines for the agents, or exit 2 with the reason on the standard error. */
@@ -59,9 +62,9 @@ public final class ConnectCommand {
         try {
             ServerConnection connection = connections.connect(server.orElseThrow(), token, port);
             return new HookAnswer(0, bytes("url: " + connection.agentAddress() + "\nheader: Authorization: Bearer "
-                    + connection.agentSecret() + "\n"), new byte[0]);
+                    + connection.agentSecret() + "\n"), SECRET_IS_NEW);
         } catch (BindException taken) {
-            return failed(taken.getMessage() + "; nothing was changed, name another port with " + PORT_OPTION + "<port>");
+            return failed(taken.getMessage() + "; nothing was changed, name another port with " + HookCall.PORT_OPTION + "<port>");
         } catch (IOException notSaved) {
             return failed("the connection cannot be saved (" + notSaved.getClass().getSimpleName() + "); nothing was changed");
         }
@@ -80,7 +83,7 @@ public final class ConnectCommand {
 
     private static OptionalInt port(String word) {
         try {
-            int port = word.startsWith(PORT_OPTION) ? Integer.parseInt(word.substring(PORT_OPTION.length())) : 0;
+            int port = word.startsWith(HookCall.PORT_OPTION) ? Integer.parseInt(word.substring(HookCall.PORT_OPTION.length())) : 0;
             return port >= 1 && port <= HIGHEST_PORT ? OptionalInt.of(port) : OptionalInt.empty();
         } catch (NumberFormatException noNumber) {
             return OptionalInt.empty();

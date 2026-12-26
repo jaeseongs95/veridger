@@ -66,4 +66,9 @@ record ConnectionFile(StateFile file, OwnerOnlyFiles files) {
         saved.store(text, null);
         file.write(text.toString(), files);
     }
+
+    /** Removes the saved connection. */
+    void remove() throws IOException {
+        file.remove();
+    }
 }

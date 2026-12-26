@@ -35,7 +35,7 @@ class ConnectProgramTest {
         URI nobody = URI.create("http://127.0.0.1:" + freePort() + "/mcp");
         Run connected = jar.run((TOKEN + "\r\n").getBytes(StandardCharsets.UTF_8), "connect", nobody.toString(),
                 "--port=" + freePort());
-        assertThat(connected.err()).isEmpty();
+        assertThat(connected.err()).contains("new secret").doesNotContain(TOKEN);
         assertThat(connected.exit()).isZero();
         List<String> lines = connected.out().lines().toList();
         assertThat(lines).hasSize(2);
