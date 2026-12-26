@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.time.Instant;
 import java.util.List;
 import java.util.function.LongSupplier;
@@ -100,6 +101,9 @@ public final class ClientCommand {
             return answer.exit();
         } catch (ResidentException unavailable) {
             report(err, "ledger: the hook program is not available: " + unavailable.getMessage());
+        } catch (FileSystemException refused) {
+            // a file or a folder of the program that cannot be used, with its path and the reason
+            report(err, "ledger: the hook program is not available: " + refused.getMessage());
         } catch (IOException failure) {
             report(err, "ledger: hook I/O failure: " + failure.getClass().getSimpleName());
         }

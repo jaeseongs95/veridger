@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -73,5 +74,15 @@ class ProcStatTest {
         assertThat(ProcStat.isZombieOrDead(Long.MAX_VALUE, false)).isFalse();
         assertThat(ProcStat.isZombieOrDead(ProcessHandle.current().pid(), true)).isFalse();
         assertThat(ProcStat.isZombieOrDead(0, true)).isFalse();
+    }
+
+    @Test
+    @DisplayName("the account of a process is the owner of its entry in the procfs, by the name that the file system gives the owner of a "
+            + "file; no entry tells none")
+    void theAccountOfAProcessIsTheOwnerOfItsEntry(@TempDir Path folder) throws IOException {
+        Assumptions.assumeTrue(Files.isRegularFile(Path.of("/proc", "self", "stat")), "needs a procfs");
+
+        assertThat(ProcStat.ownerOf(ProcessHandle.current().pid())).contains(Files.getOwner(folder).getName());
+        assertThat(ProcStat.ownerOf(Long.MAX_VALUE)).isEmpty();
     }
 }

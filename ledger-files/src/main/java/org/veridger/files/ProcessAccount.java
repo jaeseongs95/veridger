@@ -18,16 +18,26 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ProcessAccount {
 
-    /** The name of the account of this process, or empty when the JDK cannot tell. */
+    /** The name of the account of this process, or empty when it cannot be told. */
     public static Optional<String> name() {
-        return ProcessHandle.current().info().user();
+        return nameOf(ProcessHandle.current());
+    }
+
+    /**
+     * The name of the account that {@code process} runs as, or empty when it cannot be told (Windows does not tell it of the process
+     * of another account). An account that has a number and no name, as a container may be given, goes by its number, which is also
+     * what the file system calls the owner of its files.
+     */
+    public static Optional<String> nameOf(ProcessHandle process) {
+        Optional<String> named = process.info().user();
+        return named.isPresent() ? named : ProcStat.ownerOf(process.pid());
     }
 
     /**
      * The account of this process as a principal of {@code fileSystem}.
      *
-     * @throws java.nio.file.attribute.UserPrincipalNotFoundException when the account is not known to the file system, or the JDK
-     *         cannot tell it (the name in the exception is then {@code <process>})
+     * @throws java.nio.file.attribute.UserPrincipalNotFoundException when the account is not known to the file system, or it
+     *         cannot be told (the name in the exception is then {@code <process>})
      */
     public static UserPrincipal principal(FileSystem fileSystem) throws IOException {
         String name = name().orElseThrow(() -> new java.nio.file.attribute.UserPrincipalNotFoundException("<process>"));
