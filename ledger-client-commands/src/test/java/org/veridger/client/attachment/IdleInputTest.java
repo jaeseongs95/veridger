@@ -144,6 +144,7 @@ class IdleInputTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8056")
     @Test
     @DisplayName("an error of the JVM in the read reaches the caller as it is, never as a failure of the stream")
     void anErrorOfTheJvmIsNoFailureOfTheStream() throws Exception {

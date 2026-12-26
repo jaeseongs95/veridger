@@ -101,6 +101,7 @@ class HostUpdateProcessTest {
                 Duration.ofMinutes(2))).isInstanceOf(IOException.class).hasMessage("Database migration failed (see " + failed + ")");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1683")
     @Test
     @DisplayName("a backup program that asks for something finds the end of its standard input at once, instead of waiting for its limit")
     void aBackupHasNoStandardInput() throws Exception {

@@ -78,6 +78,7 @@ class PublishingMirrorScriptsTest {
         assertThat(run(HIDE, Map.of("NEXUS_MIRROR_URL", ""))).isEqualTo(new WorkflowScript.Ran(0, List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8050")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("on a runner the script that points Gradle to the mirror hides the host by itself, and prints it in no other line")
@@ -93,6 +94,7 @@ class PublishingMirrorScriptsTest {
         assertThat(work.resolve("gradle-home/init.d/nexus-mirror.gradle.kts")).isRegularFile();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8051")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("an address that is not https stops the build before Gradle is pointed to it, and is not printed")
@@ -112,6 +114,7 @@ class PublishingMirrorScriptsTest {
         return Files.writeString(file, "from " + ADDRESS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8052")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("the libraries leave a job as one file that does not hold the address of the mirror, and only the key opens it")
@@ -132,6 +135,7 @@ class PublishingMirrorScriptsTest {
         assertThat(file).hasContent("from " + ADDRESS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8053")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("without the key the libraries of the mirror do not leave the job, and a fork, which has no mirror, hands its own over")

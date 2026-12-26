@@ -20,6 +20,7 @@ import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPath;
 import javax.xml.xpath.XPathFactory;
@@ -265,7 +266,8 @@ class AdapterRepositoryContractTest {
     @DisplayName("Each Maven profile defines every property of its own that it uses, none adds a JUnit launcher, and only a property of the command line sets a tag filter")
     void mavenProfilesStandAlone() throws Exception {
         DocumentBuilderFactory xml = DocumentBuilderFactory.newInstance();
-        xml.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        xml.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        xml.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
         Document document = xml.newDocumentBuilder().parse(repoRoot().resolve("adapters/maven/veridger-profile.xml").toFile());
         XPath xpath = XPathFactory.newInstance().newXPath();
 

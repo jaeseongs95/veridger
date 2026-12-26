@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CriterionQueryRepository;
 import org.veridger.database.repository.DateQuery;
@@ -52,6 +53,7 @@ class GivenConditionStatementShapeTest {
         return spy.statements().getLast();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10296")
     @Test
     @DisplayName("the specifications are read and counted by the conditions that are given")
     void specifications() {
@@ -61,6 +63,7 @@ class GivenConditionStatementShapeTest {
         assertThat(lastStatement()).doesNotContain(OPTIONAL).endsWith("WHERE project_id = ? AND status = ? AND owner_actor_id = ?");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10297")
     @Test
     @DisplayName("the criteria are read and counted by the conditions that are given")
     void criteria() {
@@ -71,6 +74,7 @@ class GivenConditionStatementShapeTest {
         assertThat(lastStatement()).doesNotContain(OPTIONAL).endsWith("WHERE c.project_id = ?");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10298")
     @Test
     @DisplayName("the waived completions are counted by the conditions that are given")
     void waivedCompletions() {
@@ -80,6 +84,7 @@ class GivenConditionStatementShapeTest {
         assertThat(lastStatement()).endsWith("WHERE w.project_id = ? AND w.waived_by = ? AND w.waived_at >= ?");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10299")
     @Test
     @DisplayName("the sessions are counted by the conditions that are given")
     void listedSessions() {

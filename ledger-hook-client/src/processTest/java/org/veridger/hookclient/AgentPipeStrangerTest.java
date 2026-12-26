@@ -82,13 +82,14 @@ class AgentPipeStrangerTest {
         PrintStream nowhere = new PrintStream(OutputStream.nullOutputStream(), false, StandardCharsets.UTF_8);
         return Stream.of(
                 Named.of("a hook call", (client, address) -> client.call(address, new HookCall(List.of("codex"), new byte[] {1}))),
-                Named.of("a stop", (client, address) -> client.stop(address)),
+                Named.of("a stop", ResidentClient::stop),
                 Named.of("a command", (client, address) -> client.command(address,
                         new CommandRequest(List.of("mcp-check"), "folder", "en", Map.of(), Map.of(), ""), nowhere, nowhere)),
                 Named.of("a message of an agent", (client, address) -> client.mcp(address, "POST", McpSession.NONE, new byte[] {1}).close()),
                 Named.of("a stream of an agent", (client, address) -> client.mcp(address, "GET", McpSession.NONE, new byte[0]).close()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1681")
     @ParameterizedTest
     @MethodSource("requests")
     @DisplayName("a program that takes the port after the client has found the resident program there and before it connects gets not one byte of the request, and the client takes the request for one that was not sent")

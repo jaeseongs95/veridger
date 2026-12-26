@@ -595,6 +595,7 @@ class VeridgerTestExecutionListenerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8111")
     @Test
     @DisplayName("The tests of a parameterized class have a result and a line in the manifest also when their runs never come: an error when its values or a set-up around it fail, a skip when it is skipped; a test that the filters leave out has none")
     void testsOfAParameterizedClassWithoutRuns() throws IOException {
@@ -626,6 +627,7 @@ class VeridgerTestExecutionListenerTest {
                 RowsTestCase.class.getName() + ".ofEveryRow()");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8112")
     @Test
     @DisplayName("A chosen test of a parameterized class that is not chosen itself has a result also when an earlier discovery of the same class is still in use")
     void aChosenTestOfAClassThatWasFoundBefore() throws IOException {
@@ -741,6 +743,7 @@ class VeridgerTestExecutionListenerTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8113")
     @Test
     @DisplayName("A run of other files in between ends the retries: the same files written again begin with nothing of their earlier run")
     void aRunOfOtherFilesEndsTheRetries() throws IOException {

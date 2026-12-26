@@ -73,6 +73,7 @@ class OAuthAdminReadsTest {
         assertThat(last.next()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8041")
     @Test
     @DisplayName("a page of clients or connections holds at least one row and at most 100, whatever its caller asks for")
     void pagesAreBounded() {

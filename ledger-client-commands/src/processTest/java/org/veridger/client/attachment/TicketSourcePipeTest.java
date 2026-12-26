@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.UsageException;
@@ -29,6 +30,7 @@ class TicketSourcePipeTest {
     @TempDir
     Path folder;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1677")
     @RequiresPosixPermissions
     @Test
     @DisplayName("a named pipe is refused as no regular file at once, and is not waited for; a link to a file with a ticket is read")

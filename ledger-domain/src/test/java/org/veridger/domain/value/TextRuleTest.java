@@ -272,6 +272,7 @@ class TextRuleTest {
 
     @DisplayName("a text that may fit a field is refused for a character no field may hold, whatever its length, and is none when it "
             + "is only too long or blank")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8073")
     @Test
     void aFittingTextIsRefusedForItsCharactersBeforeItsLength() {
         int max = TextRule.MILESTONE_NAME.max();

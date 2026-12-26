@@ -73,6 +73,7 @@ class MainEnvironmentTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1682")
     @Test
     @DisplayName("a message of the client is UTF-8 where it runs without a terminal, also under a Java that was given another default encoding")
     void theMessagesAreUtf8WhateverTheDefaultIs(@TempDir Path dir) throws IOException, InterruptedException {

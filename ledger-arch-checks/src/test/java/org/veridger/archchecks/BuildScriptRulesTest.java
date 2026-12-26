@@ -92,6 +92,7 @@ class BuildScriptRulesTest {
             + "|\\bgetRootProject\\(\\)\\.(?!getChildProjects\\b)"
             + "|\\bapply\\s*\\(\\s*from\\b|\\bproject\\(\"[^\"]*\"\\)\\.");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8047")
     @Test
     @DisplayName("no build script, convention plugin or script of the Gradle adapter reads or changes another project, so projects can be configured apart from each other")
     void noScriptReachesIntoAnotherProject() throws IOException {

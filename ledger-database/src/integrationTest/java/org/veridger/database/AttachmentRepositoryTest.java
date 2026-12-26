@@ -147,6 +147,7 @@ class AttachmentRepositoryTest {
         assertThat(uploads.quotaCounters()).isEqualTo(start);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10292")
     @Test
     @DisplayName("without the row of the quota gate a new manifest limit is refused as the counters are")
     void withoutTheGateNothingIsSet(LedgerTestContext ctx) {
@@ -154,7 +155,7 @@ class AttachmentRepositoryTest {
 
         // the row comes back when the refused transaction is rolled back
         assertThatThrownBy(() -> ctx.txVoid(() -> {
-            assertThat(ctx.jdbc().sql("DELETE FROM upload_quota_gate").update()).isEqualTo(1);
+            assertThat(ctx.jdbc().sql("DELETE FROM upload_quota_gate WHERE id = 1").update()).isEqualTo(1);
             uploads.setManifestLimitKiB(64);
         })).isInstanceOfSatisfying(InfrastructureException.class,
                 missing -> assertThat(missing.code()).isEqualTo(InfrastructureCode.INTEGRITY_VIOLATION));

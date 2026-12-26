@@ -131,6 +131,7 @@ class TrayNoticeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8060")
     @Test
     @DisplayName("an error of the program itself is not taken for a desktop that fails: it is not hidden")
     void anErrorOfTheProgramIsNotHidden() throws Exception {

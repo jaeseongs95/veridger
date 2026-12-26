@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The guard of {@link HeldTransaction} that keeps a race test from an order that the database does not promise. */
@@ -15,6 +16,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @LedgerServiceTest
 class HeldTransactionTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10287")
     @Test
     @DisplayName("two operations are not queued behind a transaction that wrote a row: it is rolled back, and neither operation starts")
     void nothingIsQueuedBehindAWriter(Scenario s) {

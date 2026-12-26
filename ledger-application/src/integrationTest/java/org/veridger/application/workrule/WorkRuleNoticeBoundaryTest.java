@@ -4,7 +4,6 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.Arrays;
@@ -202,7 +201,7 @@ class WorkRuleNoticeBoundaryTest {
         // projectsOfEntities boundaries
         assertThat(noticeService.projectsOfEntities(null)).isEmpty();
         assertThat(noticeService.projectsOfEntities(List.of())).isEmpty();
-        assertThat(noticeService.projectsOfEntities(Arrays.asList(null, "   ", "\u3164"))).isEmpty();
+        assertThat(noticeService.projectsOfEntities(Arrays.asList(null, "   ", Character.toString(0x3164)))).isEmpty();
         assertThat(noticeService.projectsOfEntities(List.of(saved.id(), "NONEXISTENT-T-9999")))
                 .containsExactly(p1);
     }

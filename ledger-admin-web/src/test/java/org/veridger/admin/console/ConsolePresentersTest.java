@@ -229,6 +229,7 @@ class ConsolePresentersTest {
         assertThatThrownBy(() -> forms.pending(failed).run()).isInstanceOf(ValidationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8022")
     @Test
     @DisplayName("a field that cannot be read as its type is told by its type: only a number is asked for as a number")
     void aFieldIsRefusedByItsType() {

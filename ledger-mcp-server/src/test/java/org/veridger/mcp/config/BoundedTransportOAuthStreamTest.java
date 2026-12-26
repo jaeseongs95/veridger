@@ -164,6 +164,7 @@ class BoundedTransportOAuthStreamTest {
         verify(session, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8089")
     @Test
     @DisplayName("with the keep-alive pings off, the idle sweep releases the stream of a revoked family although nothing is sent to it")
     void withoutPingsTheSweepReleasesTheStreamOfARevokedFamily() throws Exception {

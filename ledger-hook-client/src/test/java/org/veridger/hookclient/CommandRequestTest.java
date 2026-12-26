@@ -36,6 +36,7 @@ class CommandRequestTest {
         assertThat(read).isEqualTo(request);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8084")
     @ParameterizedTest
     @ValueSource(ints = {-1, Integer.MIN_VALUE})
     @DisplayName("a body with a negative count of words, of variables or of properties, or with a text of a negative length, is no request")

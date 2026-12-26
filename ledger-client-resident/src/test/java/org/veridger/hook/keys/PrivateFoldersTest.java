@@ -39,6 +39,7 @@ class PrivateFoldersTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8058")
     @Test
     @DisplayName("a key folder that is not made yet is private already, also through a link above it; the folders around it are not")
     void aMissingKeyFolderIsPrivate(@TempDir Path temp) throws IOException {

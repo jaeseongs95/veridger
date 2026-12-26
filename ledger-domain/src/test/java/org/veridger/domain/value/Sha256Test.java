@@ -28,6 +28,7 @@ class Sha256Test {
         assertThat(Sha256.ofBytes(bytes).hex()).isEqualTo(org.veridger.attestation.Sha256Hex.of(bytes));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8072")
     @Test
     @DisplayName("the digest of a stream is that of all its bytes, whatever its length")
     void aStreamHasTheDigestOfItsBytes() throws IOException {

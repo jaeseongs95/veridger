@@ -267,6 +267,7 @@ class HistoryMilestonesMigrationTest {
         assertThat(milestones()).isEqualTo(Map.of(create, List.of("1.0"), link, List.of("1.0"), later, List.of("one")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10303")
     @Test
     @DisplayName("a rename of the owner's audit whose detail can be read in two ways is not guessed: the rows have the name that the milestone has now")
     void anAmbiguousAuditedRenameIsNotGuessed() {

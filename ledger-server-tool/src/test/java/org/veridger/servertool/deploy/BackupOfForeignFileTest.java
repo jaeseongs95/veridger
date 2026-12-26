@@ -96,6 +96,7 @@ class BackupOfForeignFileTest {
                 () -> assertThat(host.resolve("copied.jar")).hasContent("jar"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8095")
     @Test
     @DisplayName("a file far larger than a rendered one was not rendered, whatever it says: it is kept as the backup, and one with the same bytes that is there already stays")
     void aLargeFileIsForeign() throws IOException {

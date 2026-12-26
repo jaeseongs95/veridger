@@ -191,6 +191,7 @@ class SecretStoreBoundaryTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8106")
     @Test
     @DisplayName("no more is read of the file of a secret than a secret can have: a larger file is refused with its name")
     void aFileFarLargerThanASecretIsRefused() throws IOException {

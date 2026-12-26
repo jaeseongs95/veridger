@@ -118,7 +118,7 @@ class WorkRuleDraftAndSetBoundaryTest {
                 "12a not a numbered item",
                 "-NoSpaceBullet",
                 "-    ",
-                "- \u3164",
+                "- " + Character.toString(0x3164),
                 "### Unknown Heading Keeps Previous Kind",
                 "- 권장 코드 리뷰 체크리스트",
                 "# 보안",

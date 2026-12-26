@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
@@ -68,6 +69,7 @@ class ProjectTogglesNameTest {
         jdbc.inTransaction(() -> defaultProject.setDefaultProjectId(null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10280")
     @ParameterizedTest
     @CsvSource({"en-US, Default, Active, Verification, Required", "ko-KR, 대표, 사용, 완료 검증, 필수"})
     @DisplayName("each switch of a project keeps one name, the project and the text that it shows, whether it is on or off, and only its "

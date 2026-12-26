@@ -271,6 +271,7 @@ class WorkRuleReadRepositoryTest {
                 .containsExactly(tuple("claude:alice", 2L), tuple("codex:bob", 1L));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10304")
     @Test
     @DisplayName("the authors who have yet to acknowledge the present rules are counted for every project in one read: each author once, "
             + "by a live grant only, and none for a project whose revision holds no rule")

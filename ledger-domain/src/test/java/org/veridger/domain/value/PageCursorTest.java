@@ -71,6 +71,7 @@ class PageCursorTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8070")
     @Test
     @DisplayName("a cursor whose bytes are not UTF-8 is damaged, also when its checksum is that of the text with replacement characters")
     void aCursorThatIsNotUtf8IsDamaged() {
@@ -84,6 +85,7 @@ class PageCursorTest {
                         new ValidationIssue("cursor", ValidationReason.CURSOR_DAMAGED, List.of())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8071")
     @Test
     @DisplayName("the position of a stored row of an older version is kept as it is: a control character in it is no damage")
     void thePositionOfAnOldRowIsKept() {

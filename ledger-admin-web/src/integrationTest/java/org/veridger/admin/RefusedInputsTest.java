@@ -91,6 +91,7 @@ class RefusedInputsTest {
                 .contains("<div class=\"alert-title\">Could not save the form</div>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10281")
     @Test
     @DisplayName("a new test case with more milestones than it can have is refused at the group of the milestones, which names its "
             + "sentence")

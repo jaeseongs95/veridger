@@ -146,6 +146,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10290")
     @Test
     @DisplayName("a server without a document for the path of the resource is asked for the one of the whole server")
     void aResourceWithoutADocumentOfItsOwnHasTheOneOfTheServer() throws IOException {
@@ -158,6 +159,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10291")
     @Test
     @DisplayName("the metadata of an issuer with a path is read at the address of that issuer, where the name of the document stands before the path, and a server that has none there is asked for the one of the whole server")
     void theMetadataOfAnIssuerWithAPathIsReadAtItsOwnAddress() throws IOException {

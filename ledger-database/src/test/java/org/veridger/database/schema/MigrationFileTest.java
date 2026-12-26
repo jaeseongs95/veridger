@@ -65,6 +65,7 @@ class MigrationFileTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8066")
     @Test
     @DisplayName("a location without the slash at its end is the same folder, and what stands beside it is not looked at")
     void aLocationWithoutTheSlashAtItsEnd() throws IOException {

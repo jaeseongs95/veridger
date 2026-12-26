@@ -92,6 +92,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1679")
     @Test
     @DisplayName("a path that is given up is deleted in its own folder only: when a link to another folder has taken the place of a "
             + "folder above it, the call fails and the entry of the same name behind the link stays")
@@ -119,6 +120,7 @@ class PinnedDirectoryLinkTest {
         assertThat(aside.resolve("folder")).isEmptyDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1680")
     @Test
     @DisplayName("a folder that is given up while it holds an entry is not deleted, and the failure says that it is not empty")
     void aFolderWithAnEntryIsNotGivenUp(@TempDir Path temp) throws IOException {

@@ -12,6 +12,7 @@ import java.util.Set;
 import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
@@ -24,6 +25,7 @@ class ViolationTranslatorTest {
     private record Element(@Between(min = 1, max = 5) int maxRows, @Between(min = 1, max = 5, path = "defaultExpiryDays") int days) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8067")
     @Test
     @DisplayName("the path that a constraint names itself stands behind the prefix of the element as the path of a property does")
     void aNamedPathStandsBehindThePrefix() {

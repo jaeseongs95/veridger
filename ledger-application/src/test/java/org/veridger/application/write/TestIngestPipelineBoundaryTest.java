@@ -524,6 +524,7 @@ class TestIngestPipelineBoundaryTest {
         verify(steps, never()).purge("ing-m");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8046")
     @Test
     @DisplayName("a chunk file that cannot be deleted keeps its uploaded file due, and the other files are purged in the same run")
     void theReaperGoesOnPastAFileThatCannotBeDeleted() {

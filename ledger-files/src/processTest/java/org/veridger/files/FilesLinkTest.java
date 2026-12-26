@@ -179,6 +179,7 @@ class FilesLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1678")
     @Test
     @DisplayName("a default temporary folder that the host names through a link is used by its real path, which goes through no link, so "
             + "that further temporary paths can be made in the new folder")

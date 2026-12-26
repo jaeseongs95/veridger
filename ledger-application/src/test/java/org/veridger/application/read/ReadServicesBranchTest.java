@@ -394,7 +394,7 @@ class ReadServicesBranchTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK));
         // so is one that shows nothing, and a control character is refused as what it is
-        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of("\u3164"), null, null, null, null, null,
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of(Character.toString(0x3164)), null, null, null, null, null,
                 null))).satisfies(refusal("keywords", ValidationReason.MUST_NOT_BE_BLANK));
         assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of("\u000B"), null, null, null, null, null,
                 null))).satisfies(refusal("keywords", ValidationReason.CONTAINS_CONTROL_CHAR, "U+000B"));

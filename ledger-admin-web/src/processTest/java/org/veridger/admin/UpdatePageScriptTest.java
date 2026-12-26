@@ -376,6 +376,7 @@ class UpdatePageScriptTest {
                 .containsExactly("Downloading and verifying...", told, told, told, told, told, "Downloading and verifying...", told);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1676")
     @Test
     @DisplayName("/updates live polling ends with its page: the page that replaces it asks for no state of the update")
     void livePollingEndsWithItsPage() throws Exception {

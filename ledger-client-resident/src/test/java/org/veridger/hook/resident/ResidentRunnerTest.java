@@ -112,6 +112,7 @@ class ResidentRunnerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8059")
     @Test
     @DisplayName("when the application closes, the address file has gone before the web server stops, and the life ends without a failure")
     void theAddressIsWithdrawnWhenTheApplicationCloses(@TempDir Path home) throws Exception {

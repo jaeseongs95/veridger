@@ -99,6 +99,7 @@ class ChecksumVerifierTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8090")
     @ParameterizedTest
     @ValueSource(strings = { "\r", "\u000B", "\f", "\u0085", "\u2028", "\u2029" })
     @DisplayName("A character that only some readers take for the end of a line ends none for any reader of the manifest: a comment that "

@@ -59,6 +59,7 @@ class JsonMemberTest {
         assertThat(JsonMember.of(message, "id")).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8085")
     @Test
     @DisplayName("two texts are the same value however they are escaped, and a text is never the same as a number")
     void theSameValue() {

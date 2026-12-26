@@ -116,6 +116,7 @@ class BoundedTransportErrorBodyTest {
                 McpSchema.ErrorCodes.INVALID_REQUEST, "Session ID required in mcp-session-id header");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8088")
     @Test
     @DisplayName("an Accept header that names both types with parameters is accepted, and a type with q=0 counts as not accepted")
     void theAcceptHeaderIsReadWithItsParameters() throws Exception {

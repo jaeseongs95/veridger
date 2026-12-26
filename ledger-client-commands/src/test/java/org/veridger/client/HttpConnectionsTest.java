@@ -92,6 +92,7 @@ class HttpConnectionsTest {
         return client.get();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8055")
     @Test
     @DisplayName("a command has a client of its own only while it runs and only when its caller has given a store or a proxy: a property whose name merely starts like one of a store gives none")
     void onlyWhatIsGivenChangesTheClientOfACommand() {

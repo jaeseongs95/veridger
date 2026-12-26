@@ -392,6 +392,7 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(output.getErr()).contains("line breaks");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10312")
     @Test
     @DisplayName("an owner password whose stored bytes are no UTF-8 is refused before the backup program starts, not handed on with other characters")
     void aDamagedOwnerPasswordIsRefused(CapturedOutput output) throws IOException {
@@ -940,6 +941,7 @@ class HostDatabaseUpdateBoundaryTest {
         return candidate;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10313")
     @Test
     @DisplayName("provision reads no driver through a link: neither a folder above it nor the file itself may be one, and nothing is stored of what the link leads to")
     void provisionReadsNoDriverThroughALink(CapturedOutput output) throws IOException {

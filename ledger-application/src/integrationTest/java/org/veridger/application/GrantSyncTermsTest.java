@@ -140,6 +140,7 @@ class GrantSyncTermsTest {
                 .param(author).query(Long.class).single()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10284")
     @ParameterizedTest(name = "{1}")
     @CsvSource({"'\t',U+0009", "'\u000B',U+000B", "'\u001F',U+001F", "'\u202E',U+202E"})
     @DisplayName("an expiry of a character that does not show is refused and does not remove the expiry")

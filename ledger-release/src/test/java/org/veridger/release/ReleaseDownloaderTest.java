@@ -485,6 +485,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8091")
     @Test
     @DisplayName("A target that the host would not let be replaced at the end, because the file has a second name, is refused before "
             + "anything is requested")

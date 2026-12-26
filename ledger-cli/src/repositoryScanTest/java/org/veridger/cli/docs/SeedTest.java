@@ -185,7 +185,7 @@ class SeedTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6211")
     @Test
     @DisplayName("SET-015 the product SQL has no statement that lets an account use a schema and names no DBMS, and the guidance of setup is generic in both languages")
-    void set015_noDbmsSpecificSql() throws IOException {
+    void set015_noDbmsSpecificSql() {
         List<Path> sql = new ArrayList<>(Repository.files("ledger-database/src/main/resources", ".sql"));
         assertThat(sql).isNotEmpty();
         Pattern schemaUsage = Pattern.compile("(?i)GRANT\\s+USAGE|USAGE\\s+ON\\s+SCHEMA");

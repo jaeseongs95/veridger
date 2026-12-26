@@ -174,6 +174,7 @@ class HistoryEntryTest {
         assertThat(Expect.brokenRules(textEntry("a\nb", "S1", "p", REASON))).containsExactly(controlChar("entity_id", "U+000A"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8068")
     @Test
     @DisplayName("every other text of a history row is kept free of control and format characters where the row is written, and stays readable")
     void everyTextOfARowIsCheckedWhereItIsWritten() {

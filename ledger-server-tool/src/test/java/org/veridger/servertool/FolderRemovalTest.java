@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
 
@@ -18,6 +19,7 @@ class FolderRemovalTest {
     @TempDir
     Path folder;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8093")
     @Test
     @DisplayName("a folder is removed with everything in it; a link in it, or in its place, is removed itself and what it leads to stays")
     void aLinkIsRemovedAndNotFollowed() throws Exception {

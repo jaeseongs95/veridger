@@ -221,6 +221,7 @@ class WorkRuleMarkdownTest {
                 new WorkRuleMarkdown.Snapshot("demo", 0L, null, List.of(), List.of()), lang))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8074")
     @ParameterizedTest
     @EnumSource
     @DisplayName("the title of an older version that holds another line break or a control character is read back as it is stored")

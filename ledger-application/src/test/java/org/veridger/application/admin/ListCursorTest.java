@@ -88,6 +88,7 @@ class ListCursorTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8034")
     @Test
     @DisplayName("a cursor that holds bytes that are not UTF-8 is damaged and starts at the first page, not at a place with replaced characters")
     void bytesThatAreNoTextAreNoPlace() {

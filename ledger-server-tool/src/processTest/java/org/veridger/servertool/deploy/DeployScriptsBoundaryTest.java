@@ -125,7 +125,8 @@ class DeployScriptsBoundaryTest {
         INVALID_TAG(text -> text.replace(TAG, "v1.02.3")),
         NO_ENTRIES(text -> text.lines().findFirst().orElseThrow() + "\n"),
         DOUBLE_ENTRIES(text -> text + text.lines().skip(1).map(line -> line + "\n").reduce("", String::concat)),
-        ENTRIES_WITH_A_PATH(text -> text.replace("  ledger-", "  ../ledger-"));
+        ENTRIES_WITH_A_PATH(text -> text.replace("  ledger-", "  ../ledger-")),
+        ENTRY_BEHIND_A_CARRIAGE_RETURN_IN_A_COMMENT(text -> text + "# x\r" + "0".repeat(64) + "  other.jar\n");
 
         private final UnaryOperator<String> sums;
 

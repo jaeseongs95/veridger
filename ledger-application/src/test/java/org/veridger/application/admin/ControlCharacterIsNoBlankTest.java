@@ -23,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.HostKeyService.RegisterCommand;
@@ -56,6 +57,7 @@ class ControlCharacterIsNoBlankTest {
     private static final Instant NOW = Instant.parse("2026-12-01T12:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8030")
     @ParameterizedTest
     @CsvSource({"9, U+0009", "11, U+000B", "8232, U+2028"})
     @DisplayName("a session that has a name is not kept under it when the new name is a control character: the name is refused and nothing is granted")
@@ -72,6 +74,7 @@ class ControlCharacterIsNoBlankTest {
         verifyNoInteractions(grants);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8031")
     @ParameterizedTest
     @CsvSource({"9, U+0009", "11, U+000B", "8232, U+2028"})
     @DisplayName("the label of a host key that is a control character is refused for the character, not as a missing label")
@@ -83,6 +86,7 @@ class ControlCharacterIsNoBlankTest {
                 .satisfies(refusal("label", ValidationReason.CONTAINS_CONTROL_CHAR, name));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8032")
     @ParameterizedTest
     @CsvSource({"9, U+0009", "11, U+000B", "8232, U+2028"})
     @DisplayName("a control character as the type, code group or state of an attribute is refused, and the stored one is not taken in its place")
@@ -109,6 +113,7 @@ class ControlCharacterIsNoBlankTest {
         assertThatThrownBy(change).satisfies(refusal(path, ValidationReason.CONTAINS_CONTROL_CHAR, name));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8033")
     @ParameterizedTest
     @CsvSource({"9", "11", "8232"})
     @DisplayName("a control character beside a status or the name of an attribute is not cleaned away: the text names no status and another attribute")

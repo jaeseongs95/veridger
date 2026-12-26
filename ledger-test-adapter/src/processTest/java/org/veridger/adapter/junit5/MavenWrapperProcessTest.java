@@ -205,6 +205,7 @@ class MavenWrapperProcessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1685")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("an output that names no drive is the file on the drive of the run: the one of an earlier run goes, and one behind a link stays")
@@ -227,6 +228,7 @@ class MavenWrapperProcessTest {
     }
 
     /** PowerShell keeps a location of its own, beside the folder that its process was started in. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1686")
     @Test
     @DisplayName("an output that names no drive is on the drive of the location of PowerShell, also when its process was started on another")
     void theLocationOfPowerShellNamesTheDrive() throws Exception {

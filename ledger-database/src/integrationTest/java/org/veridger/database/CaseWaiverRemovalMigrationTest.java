@@ -112,6 +112,7 @@ class CaseWaiverRemovalMigrationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10293")
     @Test
     @DisplayName("a waived case that passed only on retries in the CI is failed after the whole upgrade where the changed default lets the CI count")
     void aWaivedUnstableCaseIsFailedWhereTheCiCountsByDefault() {

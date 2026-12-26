@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 @VeridgerKind("UNIT")
 class MavenDiscoveryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8108")
     @Test
     @DisplayName("Each argument is one line of the argument file, also a tag expression that a pom breaks over several lines")
     void anArgumentKeepsItsLineBreaks() {

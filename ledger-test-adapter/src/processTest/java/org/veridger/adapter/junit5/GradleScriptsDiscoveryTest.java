@@ -400,6 +400,7 @@ class GradleScriptsDiscoveryTest {
         assertThat(result.log()).contains("lateTest was created after the projects were evaluated");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1684")
     @ParameterizedTest
     @EnumSource(Script.class)
     @DisplayName("both scripts serve a build with isolated projects, in which no project may reach into another one")

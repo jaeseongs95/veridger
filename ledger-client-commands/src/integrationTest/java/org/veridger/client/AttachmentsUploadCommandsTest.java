@@ -691,6 +691,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10288")
     @Test
     @DisplayName("a single file whose staged upload is of another file, or reports an impossible position, is refused before any chunk, also when the server calls the upload complete")
     void aSingleFileThatContradictsTheServerIsRefusedBeforeAnyChunk(OpenCli program) throws Exception {

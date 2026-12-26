@@ -35,6 +35,7 @@ class LedgerJsonTest {
                 .satisfies(failedWith(InfrastructureCode.INTERNAL_ERROR));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8039")
     @Test
     @DisplayName("An object that names a member twice is refused, at any depth and in every way the ledger reads JSON")
     void aMemberNamedTwiceIsRefused() {
@@ -49,6 +50,7 @@ class LedgerJsonTest {
         assertThat(json.read("[{\"a\":1},{\"a\":2}]", Object.class)).isEqualTo(List.of(Map.of("a", 1), Map.of("a", 2)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8040")
     @Test
     @DisplayName("Bytes are read as UTF-8, and bytes that are not UTF-8 are refused instead of replaced")
     void bytesAreReadAsUtf8() {

@@ -216,6 +216,7 @@ class WorkRuleDraftConflictWebTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10282")
     @Test
     @DisplayName("The settings of a shared set are folded, and a refused form of theirs (a name of spaces, a reason that is too short) "
             + "comes back in the open settings; a refused rule leaves them folded")

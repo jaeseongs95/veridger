@@ -114,6 +114,7 @@ class LanguageDiscoveryTest {
                         refused -> assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_RUNTIME_MISSING));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8057")
     @Test
     @DisplayName("a runtime is the first file of its name on the PATH: a folder of that name is passed over, and the variables count however their names are written")
     void aRuntimeIsAFileAndTheNamesOfTheVariablesAreReadInAnyCase() throws Exception {

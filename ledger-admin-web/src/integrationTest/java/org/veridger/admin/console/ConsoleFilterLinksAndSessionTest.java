@@ -284,8 +284,8 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(links.isHttp("HTTPS://EXAMPLE.TEST/b")).isTrue();
         assertThat(links.isHttp("ftp://example.test/c")).isFalse();
         assertThat(links.isHttp("javascript:alert(1)")).isFalse();
-        for (String unusable : List.of("http://", "https://", "http://:80", "https:/example.test/a", "https://user:pw@example.test/a",
-                "https://example.test\\@other.test/a", "https://example.test/\u0007bell", "http://[::1/a")) {
+        for (String unusable : List.of("https:///a", "https://", "https://:443", "https:/example.test/a", "https://user:pw@example.test/a",
+                "https://example.test\\@other.test/a", "https://example.test/\u0007bell", "https://[::1/a")) {
             assertThat(links.isHttp(unusable)).as(unusable).isFalse();
             assertThat(SafeMarkdown.isAllowedHref(unusable)).as("%s in a Markdown text", unusable).isFalse();
         }

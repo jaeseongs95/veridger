@@ -87,6 +87,7 @@ class AdrChainTest {
         assertThat(detail.chain().current()).as("the end in force was not reached").isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8043")
     @Test
     @DisplayName("a chain that is cut within a level reads no more: neither the other records of that level nor a level below it")
     void aCutChainReadsNoMore() {

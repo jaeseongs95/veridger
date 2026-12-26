@@ -14,6 +14,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -87,7 +88,7 @@ class SuppressionRulesTest {
      * ({@code gradlew}) is not among them: the {@code wrapper} task of Gradle writes it, the repository does not.
      */
     static boolean isRuleText(String relativePath) {
-        String name = relativePath.substring(relativePath.lastIndexOf('/') + 1);
+        String name = relativePath.substring(relativePath.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
         int dot = name.lastIndexOf('.');
         return dot >= 0 && TEXT_EXTENSIONS.contains(name.substring(dot + 1)) || NAMED_TEXT_FILE.matcher(relativePath).matches();
     }
@@ -121,7 +122,7 @@ class SuppressionRulesTest {
             Findings found = new Findings(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
                     new ArrayList<>());
             for (Path file : TEXT_FILES) {
-                String name = file.getFileName().toString();
+                String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
                 String path = relative(root, file);
                 String text = SuppressionRulesTest.read(file);
                 if (name.endsWith(".java") || name.endsWith(".kt") || name.endsWith(".kts")) {
@@ -274,7 +275,7 @@ class SuppressionRulesTest {
         }
         assertThat(List.of("Dockerfile", "deploy/docker/Dockerfile.dev", "tools/web.dockerfile", ".githooks/commit-msg",
                 "deploy/docker/entrypoint.sh", "native/a.cs", "native/a.c", "adapters/gradle/a.groovy", "tsconfig.json",
-                "deploy/server.env")).allMatch(SuppressionRulesTest::isRuleText);
+                "deploy/server.env", "docs/OLD.MD")).allMatch(SuppressionRulesTest::isRuleText);
         assertThat(List.of("LICENSE", "docs/images/a.png", "gradle/wrapper/gradle-wrapper.jar"))
                 .noneMatch(SuppressionRulesTest::isRuleText);
         Path root = BuildScriptRulesTest.repoRoot();

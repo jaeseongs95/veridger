@@ -78,6 +78,7 @@ class AgentProgramTest {
         assertThat(residentBeside(program.jar())).hasContent("the program of the next release");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8080")
     @Test
     @DisplayName("a program that cannot be replaced keeps the client of its release next to it, so that the two copies always work together; "
             + "a later start brings both to the release")
@@ -101,6 +102,7 @@ class AgentProgramTest {
         assertThat(residentBeside(program.jar())).hasContent("the program of the next release");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8081")
     @Test
     @DisplayName("a first copy that cannot be made fails with its own reason, and a part of it that cannot be deleted is told with it")
     void theReasonOfAFailedCopyIsKept() {
@@ -113,6 +115,7 @@ class AgentProgramTest {
                         .containsExactly("simulated DELETE failure"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8082")
     @Test
     @DisplayName("a copy that another account can change, or that is a link, is refused and stays as it is")
     void aCopyThatIsNotOwnIsRefused() throws IOException {

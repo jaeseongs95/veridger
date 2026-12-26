@@ -754,6 +754,7 @@ class BoundedTransportEdgeTest {
         WHILE_IT_IS_ATTACHED
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8087")
     @ParameterizedTest
     @EnumSource(SessionEnd.class)
     @DisplayName("a listening stream that opens while its session is deleted is ended and not left open without a session")

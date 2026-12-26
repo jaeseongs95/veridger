@@ -51,6 +51,7 @@ class TemporaryFileTest {
         assertThat(held).exists();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8094")
     @Test
     @DisplayName("TemporaryFile does not delete the file of the same name behind a link that has taken the place of its folder")
     void leavesTheFileBehindALink(@TempDir Path temp) throws IOException {

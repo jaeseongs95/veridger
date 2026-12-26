@@ -279,6 +279,7 @@ class FormRecoveryAndSecurityHtmlTest {
             "<form action='/keys/retire' data-confirm-title='' data-confirm-body='b' data-confirm-submit='c'><button>Go</button></form>",
             "<form action='/keys/retire' data-confirm-title='a' data-confirm-body='b' data-confirm-submit=' '><button>Go</button></form>",
             "<form action='/keys/retire' th:attr='data-confirm-title=,data-confirm-body=#{b},data-confirm-submit=#{c}'></form>",
+            "<form action='/keys/retire' th:attr=\"data-confirm-title='',data-confirm-body=#{b},data-confirm-submit=#{c}\"></form>",
             "<form action='/keys/retire'><!-- data-confirm-title= data-confirm-body= data-confirm-submit= --><button>Go</button></form>",
             "<dialog><form action='/keys/retire'><button type='button' data-modal-close>No</button><button>Go</button></form></dialog>"})
     @DisplayName("a form that destroys something without asking is found, wherever its address and its button stand")
@@ -352,6 +353,7 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(dialogsWithAnAlertOfTheirOwn(elements(dialog.formatted(shared + status)))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8021")
     @Test
     @DisplayName("the alert of a refusal leads back to the tab, the filters and the place of the list that its form came from, on every "
             + "page whose forms send them")
@@ -423,7 +425,7 @@ class FormRecoveryAndSecurityHtmlTest {
     private static boolean says(Element form, String name) {
         String fixed = Objects.requireNonNullElse(form.getAttributeValue(name), "");
         String computed = Objects.requireNonNullElse(form.getAttributeValue("th:attr"), "");
-        return !fixed.isBlank() || Pattern.compile("(?:^|,)\\s*" + name + "=\\s*[^\\s,]").matcher(computed).find();
+        return !fixed.isBlank() || Pattern.compile("(?:^|,)\\s*" + name + "=\\s*(?!''\\s*(?:,|$))[^\\s,]").matcher(computed).find();
     }
 
     private static boolean destroys(Element element, String attribute) {

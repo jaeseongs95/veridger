@@ -325,6 +325,7 @@ class WorkRuleScreensBoundaryTest {
         assertThat(retiredDetailPage.attributes()).doesNotContainKey("togglePreview");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10286")
     @Test
     @DisplayName("a refused form that retires a rule comes back with the key it sent, and only that form")
     void aRefusedRetirementKeepsItsKey(Scenario s) {

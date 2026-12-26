@@ -282,6 +282,7 @@ class TestGateTest {
         assertThat(complete(s, task).to()).isEqualTo("COMPLETED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10285")
     @Test
     @DisplayName("a return that the reviewer undid takes no result away: the scope counts the results from before it again, "
             + "and work that is taken up once more is completed on them")

@@ -135,6 +135,7 @@ class McpHealthTest {
                 HttpClientConfiguration.mcpHealthHttpClient(props), RestClient.builder()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10277")
     @Test
     @DisplayName("ADM-045: every HTTP client of the console, that of the health check and that of the updates, ends with the application")
     void theClientsEndWithTheApplication() throws InterruptedException {
@@ -151,6 +152,7 @@ class McpHealthTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10278")
     @Test
     @DisplayName("ADM-046: a client made for an address that no request can go to names the setting and prints no address")
     void anUnusableAddressIsNotPrinted() {

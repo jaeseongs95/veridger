@@ -179,6 +179,7 @@ class CodingScanTest {
         assertThat(stringProblemsOf(condition)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8115")
     @Test
     @DisplayName("a text block ends at the quotes that no backslash stands before, so the code behind it is read")
     void anEscapedQuoteEndsNoTextBlock() throws IOException {

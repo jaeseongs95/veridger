@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientCommands;
 import org.veridger.hookclient.CallMemory;
@@ -48,6 +49,7 @@ class CommandControllerTest {
         assertThat(request.getInputStream().available()).as("the body is not read").isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8061")
     @Test
     @DisplayName("a command without a declared length gets 411 and one beyond the limit of the hook calls 413, without its body being read")
     void aCommandDeclaresALengthWithinTheLimit() throws Exception {
@@ -60,6 +62,7 @@ class CommandControllerTest {
         assertNotRead(tooLarge);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8062")
     @Test
     @DisplayName("a command whose share of the memory is not free gets 503 without its body being read; one that is refused after that gives its share back")
     void aCommandTakesItsShareOfTheMemory() throws Exception {

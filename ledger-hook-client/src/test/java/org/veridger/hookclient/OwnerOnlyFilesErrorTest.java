@@ -117,6 +117,7 @@ class OwnerOnlyFilesErrorTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8086")
     @Test
     @DisplayName("a folder that could not be made private is not deleted through a link that has taken the place of the folder above it meanwhile")
     void createDirectoriesDeletesNothingBehindALink() throws IOException {

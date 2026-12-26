@@ -87,6 +87,7 @@ class SecurityRepositoryTest {
         assertThat(repo.findLive(id)).get().extracting(OwnerPasskey::signatureCount).isEqualTo(8L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10300")
     @Test
     @DisplayName("a login without a counter that waits for a login that starts to count is refused, and two logins without a counter "
             + "at the same time both pass")

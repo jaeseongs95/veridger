@@ -170,6 +170,7 @@ class ContainerHealthcheckTest {
         assertThat(check(503, Map.of())).isEqualTo(new Outcome(List.of(), "", true));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8048")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("Only the status 200 is healthy, with or without a reason, and no status that starts like it")
@@ -199,6 +200,7 @@ class ContainerHealthcheckTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8049")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("The arguments of a command name no component, whatever JAR they hold")

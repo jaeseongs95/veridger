@@ -402,6 +402,15 @@ class SchemaPlacementTest {
         }
     }
 
+    /** Holds the lock of the placement in the transaction it is called in and starts two migrations, which then wait for it. */
+    private static List<Future<List<Integer>>> twoMigrationsThatWaitForThisPlacement(DataSource owner, JdbcClient ownerJdbc) {
+        new SchemaPlacementRepository(ownerJdbc).lock();
+        List<Future<List<Integer>>> started = Stream.generate(() -> Parallel.start(
+                () -> migrator(owner, SchemaProperties.DEFAULT_NAME).migrate())).limit(2).toList();
+        LockWaits.awaitWaitingFor(ownerJdbc, LockWaits.backendPid(ownerJdbc), started.size());
+        return started;
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9803")
     @Test
     @DisplayName("two migrations that start while another one places the tables wait for it and then both end: the tables are placed once")
@@ -411,13 +420,7 @@ class SchemaPlacementTest {
             JdbcClient ownerJdbc = TestSql.client(owner);
             TransactionTemplate placing = new TransactionTemplate(new DataSourceTransactionManager(owner));
 
-            List<Future<List<Integer>>> migrations = placing.execute(_ -> {
-                new SchemaPlacementRepository(ownerJdbc).lock();
-                List<Future<List<Integer>>> started = Stream.generate(() -> Parallel.start(
-                        () -> migrator(owner, SchemaProperties.DEFAULT_NAME).migrate())).limit(2).toList();
-                LockWaits.awaitWaitingFor(ownerJdbc, LockWaits.backendPid(ownerJdbc), started.size());
-                return started;
-            });
+            List<Future<List<Integer>>> migrations = placing.execute(_ -> twoMigrationsThatWaitForThisPlacement(owner, ownerJdbc));
 
             List<Integer> applied = new ArrayList<>();
             for (Future<List<Integer>> migration : migrations) {

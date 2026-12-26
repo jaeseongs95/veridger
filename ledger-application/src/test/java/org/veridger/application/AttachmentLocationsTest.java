@@ -92,6 +92,7 @@ class AttachmentLocationsTest {
                 eq("attachments"), anyString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8026")
     @Test
     @DisplayName("a place that the links of the settings lead to is no place of new uploads: not the folder of the keys, nor the folder of the files")
     void refusesThePlacesThatLinksLeadTo() throws Exception {

@@ -180,6 +180,7 @@ class ControlTextTest {
         assertThat("#{key.on(${milestone.name()})}").doesNotContainPattern(STATE_IN_A_SENTENCE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8020")
     @ParameterizedTest
     @ValueSource(strings = {"admin.properties", "admin_ko.properties"})
     @DisplayName("a sentence without an argument is shown as it is written, so it holds no doubled quote; one with an argument is a "

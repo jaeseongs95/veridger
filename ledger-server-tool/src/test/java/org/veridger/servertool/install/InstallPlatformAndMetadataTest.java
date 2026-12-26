@@ -540,6 +540,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(SystemInstallPlatform.shellWord("")).isEqualTo("''");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8104")
     @Test
     @DisplayName("a temporary secret and its folder are neither overwritten nor deleted behind a link that has taken the place of the folder "
             + "above them")
@@ -748,6 +749,7 @@ class InstallPlatformAndMetadataTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8105")
     @Test
     @RequiresPosixPermissions
     @DisplayName("a secret for a command that runs as the service account stays in a file, in a folder, of the installing account alone: the command gets it as its standard input")
@@ -765,6 +767,15 @@ class InstallPlatformAndMetadataTest {
                 null, "jaeseongs95/veridger", null, null, null, root, true, true));
         Files.createDirectories(plan.lib());
         List<String> seen = new ArrayList<>();
+
+        runnerThatLooksAtTheSecret(tools, seen).secretSetJdbcPassword(plan);
+
+        assertThat(seen).containsExactly("rw-------", "rwx------");
+        assertThat(plan.lib()).isEmptyDirectory();
+    }
+
+    /** The steps on a Linux host whose commands add the permissions of the file of their secret, and of its folder, to {@code seen}. */
+    private SystemInstallStepRunner runnerThatLooksAtTheSecret(Path tools, List<String> seen) {
         HostCommands commands = spec -> {
             Path secret = Objects.requireNonNull(spec.stdinFile());
             for (Path path : List.of(secret, secret.getParent())) {
@@ -774,15 +785,10 @@ class InstallPlatformAndMetadataTest {
             assertThat(spec.arguments()).containsSequence("-u", "no-such-account", "--");
             return new CommandResult(0, "", "", false);
         };
-        SystemInstallStepRunner runner = new SystemInstallStepRunner(commands,
+        return new SystemInstallStepRunner(commands,
                 new SystemInstallPlatform(InstallPlatform.Kind.LINUX, commands, null, List.of(tools)),
                 _ -> _ -> "top-secret-pw".toCharArray(), () -> _ -> new HostUpdateHealthProbe.ProbeResult(true, "UP"),
                 Clock.systemUTC(), SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
-
-        runner.secretSetJdbcPassword(plan);
-
-        assertThat(seen).containsExactly("rw-------", "rwx------");
-        assertThat(plan.lib()).isEmptyDirectory();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7513")

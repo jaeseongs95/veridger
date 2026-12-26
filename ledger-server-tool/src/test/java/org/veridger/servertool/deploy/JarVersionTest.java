@@ -15,6 +15,7 @@ import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.release.SemVer;
 
@@ -34,6 +35,7 @@ class JarVersionTest {
         return jar;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8101")
     @Test
     @DisplayName("the version of a JAR is read as the format of a manifest has it, also from a line that goes on in the next one")
     void aLineOfAManifestCanGoOn() throws IOException {
@@ -41,6 +43,7 @@ class JarVersionTest {
         assertThat(JarVersion.read(jar("Implementation-Title: program\r\n"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8102")
     @Test
     @DisplayName("a JAR that names a version other than X.Y.Z is refused, not taken for one without a version, which any update could replace")
     void aVersionOfAnotherFormIsRefused() throws IOException {

@@ -332,6 +332,7 @@ class DatabaseAuditRegressionTest {
         return attention.page(project.id(), kind, MaxRows.of(10), null).rows().stream().map(AttentionQueryRepository.Item::id).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10301")
     @Test
     @DisplayName("a failure after a completion is looked for by the attributes in effect, the value of the project or else the default: "
             + "among all results with the CI gate on, among those outside CI with it off, and not at all with test cases off")
@@ -375,6 +376,7 @@ class DatabaseAuditRegressionTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10302")
     @Test
     @DisplayName("the largest cap of a count of attention is a cap like any other")
     void theLargestCapCounts() {

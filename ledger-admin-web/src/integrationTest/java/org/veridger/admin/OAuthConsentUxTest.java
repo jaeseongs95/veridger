@@ -168,6 +168,7 @@ class OAuthConsentUxTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10279")
     @Test
     @DisplayName("a consent page whose consent is no longer open is shown again with a new one, and its answer is accepted")
     void aRefusedConsentIsReplaced() throws Exception {

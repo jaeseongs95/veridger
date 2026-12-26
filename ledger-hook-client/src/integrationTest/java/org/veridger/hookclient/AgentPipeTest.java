@@ -263,6 +263,7 @@ class AgentPipeTest {
         assertThat(calls()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10305")
     @Test
     @DisplayName("a message for which the calls before it leave no memory is answered as busy with its own id and is not sent; the call before it is answered all the same")
     void aMessageBeyondTheMemoryIsAnsweredAsBusy() throws Exception {
@@ -283,6 +284,7 @@ class AgentPipeTest {
         assertThat(calls()).singleElement().extracting(Received::body).isEqualTo(CALL);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10306")
     @Test
     @DisplayName("an agent that says again that it is ready has one stream of the messages of the server and not two: the one before is ended")
     void theStreamBeforeIsEnded() throws Exception {
@@ -314,6 +316,7 @@ class AgentPipeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10307")
     @Test
     @DisplayName("when the agent takes no answers any more, no further message is sent, the reason is said once and the exit code tells the failure")
     void aLostOutputEndsTheProgram() throws Exception {
@@ -334,6 +337,7 @@ class AgentPipeTest {
         assertThat(calls()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10308")
     @Test
     @DisplayName("a message with the id null is no request: an answer that fails is told to nobody")
     void anIdOfNullIsNoRequest() throws Exception {
@@ -343,6 +347,7 @@ class AgentPipeTest {
         assertThat(calls()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10309")
     @Test
     @DisplayName("an answer whose id the server writes with other escapes than the agent is the answer: no error follows it")
     void anIdWithOtherEscapesIsTheSame() throws Exception {
@@ -352,6 +357,7 @@ class AgentPipeTest {
         assertThat(answersTo(INITIALIZE, INITIALIZED, CALL.replace("\"id\":7", "\"id\":\"a/1\""))).containsExactly(BEGUN, answer);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10310")
     @ParameterizedTest
     @ValueSource(strings = {"application/json", "text/event-stream"})
     @DisplayName("a message of the server that is larger than an answer may be is not kept in memory as a whole: the call gets an error that says so")
@@ -373,6 +379,7 @@ class AgentPipeTest {
         assertThat(answers.getLast()).startsWith("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{").contains("SERVER_ANSWER_TOO_LARGE: ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10311")
     @Test
     @DisplayName("the text of an error is a text of JSON whatever stands in the message: quotation marks, backslashes and every control character are escaped")
     void anErrorIsJson() {

@@ -127,6 +127,7 @@ class DriverRegistrationFileFaultTest {
         assertRegistered(OLD);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8064")
     @ParameterizedTest
     @ValueSource(strings = {"", "# nothing but a comment\n", "ledger:\n", "ledger:\n  jdbc:\n", "ledger:\n  jdbc:\n    driver:\n",
             "ledger:\n  jdbc:\n    driver:\n      jar: /drivers/a.jar\n      class-name: org.example.Driver\n",

@@ -405,6 +405,7 @@ class SystemHostCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8103")
     @Test
     @DisplayName("a program of the updater gets no variable that puts code into it, in any case of its name; the library path of the operator stays, and a value that is given stands for the one of the caller")
     void variablesThatInjectCodeAreTakenOut() {

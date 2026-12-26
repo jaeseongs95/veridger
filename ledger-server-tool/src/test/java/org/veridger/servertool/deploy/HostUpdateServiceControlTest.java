@@ -110,6 +110,7 @@ class HostUpdateServiceControlTest {
         assertThatThrownBy(() -> control.queryState("veridger")).isInstanceOf(UnsupportedOperationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8100")
     @Test
     @DisplayName("the programs that control the services get no variable that puts code of the caller into them")
     void theProgramsGetNoInjectedCode(@TempDir Path root) throws Exception {

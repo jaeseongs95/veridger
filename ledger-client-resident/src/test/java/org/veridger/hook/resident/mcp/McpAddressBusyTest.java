@@ -72,6 +72,7 @@ class McpAddressBusyTest {
         assertNothingIsHeld("the answered request");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8063")
     @Test
     @DisplayName("a request that is refused for its size or for the missing length, and one whose body breaks off, leave the whole memory free")
     void aFailedRequestGivesItsShareBack() throws Exception {

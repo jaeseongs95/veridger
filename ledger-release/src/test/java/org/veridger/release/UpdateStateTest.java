@@ -7,11 +7,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
 class UpdateStateTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8092")
     @Test
     @DisplayName("the states that the updater and the admin web of another release know keep their words, and any other word is an unknown state")
     void theWordsOfTheStatesStay() {

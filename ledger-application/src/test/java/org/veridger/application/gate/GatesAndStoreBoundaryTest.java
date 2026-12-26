@@ -120,7 +120,7 @@ class GatesAndStoreBoundaryTest {
                 .satisfies(refusal("project", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> readGate.openProjectRead("tok", "   "))
                 .satisfies(refusal("project", ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> readGate.openProjectRead("tok", "\u3164"))
+        assertThatThrownBy(() -> readGate.openProjectRead("tok", Character.toString(0x3164)))
                 .satisfies(refusal("project", ValidationReason.REQUIRED));
         // a control character is not a blank: it is refused and never read as "every project"
         assertThatThrownBy(() -> readGate.openProjectRead("tok", "\t"))

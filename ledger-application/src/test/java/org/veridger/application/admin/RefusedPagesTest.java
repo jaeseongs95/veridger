@@ -19,12 +19,14 @@ import org.springframework.transaction.TransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The transactions that the pages of refused operations are read in, with the interceptor that Spring puts around the service. */
 @VeridgerKind("UNIT")
 class RefusedPagesTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8035")
     @Test
     @DisplayName("the page of a refusal is read in one transaction that cannot write, and only a page that saves gets one that can")
     void aPageIsReadInOneTransaction() {

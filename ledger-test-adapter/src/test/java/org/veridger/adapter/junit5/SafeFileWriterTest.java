@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.AbstractList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -156,11 +157,12 @@ class SafeFileWriterTest {
         assertThat(out).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8109")
     @Test
     @DisplayName("A folder that a link replaces while the lines are written gets no output, and neither the file of the same name behind the link nor the way to the temporary file is lost")
     void aFolderReplacedDuringTheWriteIsNotFollowed() throws IOException {
         Path out = Files.createDirectory(tmp.resolve("out"));
-        AtomicReference<String> name = new AtomicReference<>();
+        AtomicReference<@Nullable String> name = new AtomicReference<>();
         List<String> lines = new AbstractList<>() {
             @Override
             public String get(int index) {
@@ -176,15 +178,16 @@ class SafeFileWriterTest {
 
         assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(), lines))
                 .isInstanceOf(IOException.class).hasMessageContaining("refusing to traverse")
-                .satisfies(refused -> assertLeft(out.resolve(name.get()), refused));
+                .satisfies(refused -> assertLeft(out.resolve(Objects.requireNonNull(name.get())), refused));
         assertThat(tmp.resolve("outside")).as("only the file that was there").isDirectoryNotContaining("glob:**/results.ndjson");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8110")
     @Test
     @DisplayName("When a link replaces the folder of a failed write, the file of the same name behind the link stays, and the failure names the temporary file that is left")
     void theCleaningDoesNotFollowAReplacedFolder() throws IOException {
         Path out = Files.createDirectory(tmp.resolve("out"));
-        AtomicReference<String> name = new AtomicReference<>();
+        AtomicReference<@Nullable String> name = new AtomicReference<>();
         IOException primary = new IOException("the move failed");
 
         assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(), List.of("x"),
@@ -192,7 +195,7 @@ class SafeFileWriterTest {
                     name.set(replacedByALink(out));
                     throw primary;
                 }, Files::deleteIfExists)).isSameAs(primary)
-                .satisfies(failed -> assertLeft(out.resolve(name.get()), failed));
+                .satisfies(failed -> assertLeft(out.resolve(Objects.requireNonNull(name.get())), failed));
     }
 
     /**

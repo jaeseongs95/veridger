@@ -105,6 +105,7 @@ class ClientCommandsTest {
         assertThat(output.warnings()).singleElement().asString().startsWith("warning: the option -Djava.net.useSystemProxies has no effect");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10289")
     @Test
     @DisplayName("the certificates and the proxy that a caller gives start no other application: every command runs on the one that was made at the start")
     void connectionsOfACallerStartNoOtherApplication() throws Exception {

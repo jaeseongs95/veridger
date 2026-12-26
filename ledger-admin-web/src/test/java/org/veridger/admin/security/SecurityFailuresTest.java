@@ -17,6 +17,7 @@ import org.springframework.security.web.csrf.DefaultCsrfToken;
 import org.springframework.security.web.csrf.InvalidCsrfTokenException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.LocaleResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.web.AdminProblems;
@@ -31,6 +32,7 @@ class SecurityFailuresTest {
     private final SecurityFailures failures = new SecurityFailures(resolver, mock(LocaleResolver.class),
             mock(AdminProblems.class), AdminMode.CONSOLE);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8023")
     @Test
     @DisplayName("a request without a valid sign-in is refused with the failure of the sign-in as the cause")
     void aFailedSignInIsTheCause() {
@@ -41,6 +43,7 @@ class SecurityFailuresTest {
         assertThat(refusal()).hasCause(failure).extracting(AdminException::code).isEqualTo(AdminCode.UNAUTHORIZED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8024")
     @Test
     @DisplayName("a form without a valid CSRF token is refused with the failure of the check as the cause")
     void aFailedCsrfCheckIsTheCause() throws Exception {

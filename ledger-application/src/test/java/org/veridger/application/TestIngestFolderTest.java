@@ -55,6 +55,7 @@ class TestIngestFolderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8027")
     @Test
     @DisplayName("a chunk that does not have the SHA-256 it was announced with leaves no file behind")
     void aRefusedChunkLeavesNoFile() {
@@ -72,6 +73,7 @@ class TestIngestFolderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8028")
     @Test
     @DisplayName("the stream of the chunks refuses a range outside the buffer before anything else, as every InputStream does: "
             + "for no bytes, and at its end")
@@ -94,10 +96,9 @@ class TestIngestFolderTest {
 
     private static void refusesABadRange(InputStream in) {
         byte[] four = new byte[4];
-        assertThatThrownBy(() -> in.read(null, 0, 0)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> in.read(four, -1, 2)).isInstanceOf(IndexOutOfBoundsException.class);
-        assertThatThrownBy(() -> in.read(four, 5, 0)).isInstanceOf(IndexOutOfBoundsException.class);
-        assertThatThrownBy(() -> in.read(four, 2, 3)).isInstanceOf(IndexOutOfBoundsException.class);
+        for (int[] range : new int[][] {{-1, 2}, {5, 0}, {2, 3}, {0, -1}}) {
+            assertThatThrownBy(() -> in.read(four, range[0], range[1])).isInstanceOf(IndexOutOfBoundsException.class);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0483")

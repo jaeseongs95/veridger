@@ -753,6 +753,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertFailedInternally(noThread);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8025")
     @Test
     @DisplayName("an executor that runs the staging and fails after it does not replace the end that the staging recorded")
     void theRecordedEndOfTheStagingStays(@TempDir Path dir) {

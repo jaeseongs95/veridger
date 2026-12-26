@@ -292,10 +292,11 @@ class AttachmentKeySetupTest {
         DirectoryLinks.createDirectoryLink(link, target);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8107")
     @Test
     @DisplayName("local settings that are no UTF-8 are refused and keep their bytes: no character is replaced by another one")
     void settingsThatAreNoUtf8KeepTheirBytes(@TempDir Path temp) throws IOException {
-        byte[] latin1 = "# caf\u00e9\n".getBytes(StandardCharsets.ISO_8859_1);
+        byte[] latin1 = "# café\n".getBytes(StandardCharsets.ISO_8859_1);
         Path local = Files.write(temp.resolve(AttachmentKeySetup.LOCAL_FILE), latin1);
 
         assertThatThrownBy(() -> AttachmentKeySetup.write(local, "key-aaaaaaaaaaaaaaaa"))

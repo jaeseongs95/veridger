@@ -71,6 +71,7 @@ class OAuthPrunerBatchTest {
         verify(busy, times(2)).pruneUnusedClients(cutoff, BATCH);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8042")
     @Test
     @DisplayName("the cleanup runs another batch while the pending consents alone fill it, so that none of a backlog waits for the next run")
     void batchesFollowThePendingConsents() {

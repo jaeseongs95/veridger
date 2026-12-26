@@ -78,7 +78,7 @@ class PublicDocsLedgerIdsTest {
     /** The ids of audits, reviews and test catalogues: the list that the check of commit messages reads as well. */
     private static final List<Pattern> INTERNAL_IDS = Repository.read(".github/scripts/internal-ids.txt").lines()
             .filter(line -> !line.isEmpty() && !line.startsWith("#"))
-            .map(line -> Pattern.compile("(?<![A-Za-z0-9_-])(?:" + line.substring(line.indexOf(": ") + 2) + ")(?![A-Za-z0-9])"))
+            .map(line -> Pattern.compile("(?<![A-Za-z0-9_-])(%s)(?![A-Za-z0-9])".formatted(line.substring(line.indexOf(": ") + 2))))
             .toList();
 
     /**

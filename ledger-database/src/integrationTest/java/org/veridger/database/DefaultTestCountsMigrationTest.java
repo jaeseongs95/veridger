@@ -161,6 +161,7 @@ class DefaultTestCountsMigrationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10294")
     @Test
     @DisplayName("a changed default of test_ci_gate counts the results outside the CI alone while test cases are off by default")
     void theCiDoesNotCountWithoutTestCases() {
@@ -175,6 +176,7 @@ class DefaultTestCountsMigrationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10295")
     @Test
     @DisplayName("with the definitions of the attributes as they were made the upgrade counts no milestone again")
     void unchangedDefaultsLeaveTheCounts() {

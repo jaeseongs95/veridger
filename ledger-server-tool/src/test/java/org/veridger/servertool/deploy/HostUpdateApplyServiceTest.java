@@ -590,6 +590,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.events).containsExactly("stop", "backup", "migrate", "stop");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8096")
     @Test
     @DisplayName("an update without a migration leaves a recovery marker alone that it did not write, and one that cannot be removed does not undo the update")
     void aMarkerOfAnotherIsNoPartOfAnUpdateWithoutAMigration(@TempDir Path root) throws Exception {
@@ -605,6 +606,7 @@ class HostUpdateApplyServiceTest {
         assertThat(marker).isNotEmptyDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8097")
     @Test
     @DisplayName("a rollback gives the installation the version back that it had, or none, so the same update can be tried again")
     void aRollbackBringsTheVersionBack(@TempDir Path root) throws Exception {
@@ -634,6 +636,7 @@ class HostUpdateApplyServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8098")
     @Test
     @DisplayName("the health ceiling holds for the two services together: what the MCP server took is no longer there for the admin web")
     void theCeilingHoldsForBothServicesTogether(@TempDir Path root) throws Exception {
@@ -651,6 +654,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.sleeps).isEqualTo(12);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8099")
     @Test
     @DisplayName("a failure whose message is a path alone names its kind too")
     void aFailureOfAFileNamesItsKind(@TempDir Path root) throws Exception {

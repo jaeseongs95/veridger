@@ -172,6 +172,7 @@ class AttachmentReaperTest {
         Expect.fails(() -> flow.begin(actor, Uploads.begin(key, Uploads.body(300, 4))), ConflictCode.ARTIFACT_OPERATION_CONFLICT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10283")
     @Test
     @DisplayName("an expired upload whose file cannot be deleted keeps its row and its bytes in the quota for the next run, and the other expired uploads are removed in the same run")
     void theReaperGoesOnPastAFileThatCannotBeDeleted(Scenario s) throws Exception {

@@ -22,6 +22,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
 import org.veridger.application.workrule.WorkRulePlanner.Limits;
@@ -91,6 +92,7 @@ class WorkRulePlannerBatchQueryTest {
         verify(read).rulesOfSetRev("LINKED", 5L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8044")
     @Test
     @DisplayName("the plan of a publication for every project reads each set once and counts the rules of each project")
     void aPublicationReadsEachSetOnce() {
@@ -104,6 +106,7 @@ class WorkRulePlannerBatchQueryTest {
         readEachSetOnce();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8045")
     @Test
     @DisplayName("a set that is made one of every project is in each project once, also in one that it was linked to, "
             + "and each set is read once")

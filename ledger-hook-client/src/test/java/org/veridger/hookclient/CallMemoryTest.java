@@ -31,6 +31,7 @@ class CallMemoryTest {
         assertThat(CallMemory.ofHeap(64 * MIB, Duration.ZERO).shareOf(Wire.MAX_REQUEST_BYTES)).as("capped at a small budget").isEqualTo(48);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8083")
     @Test
     @DisplayName("the budget of a program that hands messages on is the share of the largest call, which takes all of it")
     void theBudgetOfOneLargestCall() {

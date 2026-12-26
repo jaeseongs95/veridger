@@ -40,6 +40,7 @@ class MilestoneReadinessStateTest {
                 .isEqualTo(MilestoneReadinessState.BLOCKED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8069")
     @Test
     @DisplayName("an unmet test case blocks a milestone whose work and criteria are done, and an empty milestone stays empty")
     void anUnmetTestCaseBlocks() {
