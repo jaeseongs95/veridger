@@ -144,20 +144,20 @@
         <input type="hidden" name="project" th:value="${project}">
         <input type="hidden" name="kind" th:value="${kind}">
         <th:block th:if="${kind != 'test_run'}">
-          <select name="view" aria-label="Show" th:aria-label="#{milestones.view}">
+          <select name="view" th:aria-label="#{milestones.view}">
             <option th:each="v : ${views}" th:value="${v.token()}" th:selected="${v.token() == view}"
                     th:text="#{${'milestones.view.' + v.token()}(${v.count()})}">Left 1</option>
           </select>
-          <input type="search" name="q" maxlength="200" autocomplete="off" placeholder="Number or title" aria-label="Number or title"
+          <input type="search" name="q" maxlength="200" autocomplete="off"
                  th:placeholder="#{milestones.find}" th:aria-label="#{milestones.find}" th:value="${q}">
         </th:block>
         <th:block th:if="${kind == 'test_run'}">
-          <select name="runState" aria-label="State" th:aria-label="#{common.state}">
+          <select name="runState" th:aria-label="#{common.state}">
             <option value="" th:text="#{milestones.runs.any.state}">State: all</option>
             <option th:each="s : ${runStates}" th:value="${s.name()}" th:text="${@labels.testRunState(s.name())}"
                     th:selected="${s.name() == shown.runState()}">PUBLISHED</option>
           </select>
-          <select name="runSource" aria-label="Source" th:aria-label="#{tests.runs.source}">
+          <select name="runSource" th:aria-label="#{tests.runs.source}">
             <option value="" th:text="#{milestones.runs.any.source}">Source: all</option>
             <option th:each="s : ${runSources}" th:value="${s.name()}" th:text="${@labels.testRunSource(s.name())}"
                     th:selected="${s.name() == shown.runSource()}">LOCAL</option>
@@ -411,7 +411,7 @@
           </div>
           <div class="form-field" th:if="${kind == 'criterion'}">
             <label for="item-id" th:text="#{col.id}">ID</label>
-            <input id="item-id" name="id" required maxlength="120" data-initial-focus th:value="${form?.id()}">
+            <input id="item-id" name="id" spellcheck="false" required maxlength="120" data-initial-focus th:value="${form?.id()}">
           </div>
           <th:block th:if="${kind == 'issue'}">
             <div class="form-field">
@@ -435,7 +435,7 @@
           <th:block th:if="${kind == 'criterion'}">
             <div class="form-field">
               <label for="item-code" th:text="#{criteria.code}">Code</label>
-              <input id="item-code" name="code" required maxlength="200" th:value="${form?.code()}">
+              <input id="item-code" name="code" spellcheck="false" required maxlength="200" th:value="${form?.code()}">
             </div>
             <div class="form-field">
               <label for="item-goal" th:text="#{milestones.goal}">Goal</label>

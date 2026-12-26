@@ -352,6 +352,25 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(dialogsWithAnAlertOfTheirOwn(elements(dialog.formatted(shared + status)))).isEmpty();
     }
 
+    @Test
+    @DisplayName("the alert of a refusal leads back to the tab, the filters and the place of the list that its form came from, on every "
+            + "page whose forms send them")
+    void theAlertLeadsBackToWhereTheFormCameFrom() throws Exception {
+        Pattern fixedPlace = Pattern.compile("fragments :: refusal\\((@\\{/[^)]*)\\)");
+        List<String> lost = new ArrayList<>();
+        try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
+            for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
+                String html = Files.readString(tpl, StandardCharsets.UTF_8);
+                if (html.contains("name=\"returnTo\"")) {
+                    fixedPlace.matcher(html).results().forEach(found -> lost.add(tpl.getFileName() + ": " + found.group(1)));
+                }
+            }
+        }
+        assertThat(lost).isEmpty();
+        assertThat("~{fragments :: refusal(@{/oauth})}").containsPattern(fixedPlace);
+        assertThat("~{fragments :: refusal(@{${returnTo}})}").doesNotContainPattern(fixedPlace);
+    }
+
     private static boolean opensOnLoad(Element element) {
         return named(element, "dialog") && (element.hasAttribute("data-open-on-load")
                 || Objects.requireNonNullElse(element.getAttributeValue("th:attr"), "").contains("data-open-on-load="));

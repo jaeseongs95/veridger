@@ -23,7 +23,7 @@
       <div class="form-grid">
         <div class="form-field">
           <label for="set-code" th:text="#{rules.sets.code}">Set code</label>
-          <input id="set-code" name="code" type="text" required maxlength="32" pattern="[A-Z][A-Z0-9_]{0,31}"
+          <input id="set-code" name="code" type="text" spellcheck="false" required maxlength="32" pattern="[A-Z][A-Z0-9_]{0,31}"
                  autocomplete="off" th:value="${createSetForm != null ? createSetForm.code() : ''}">
           <p class="hint" th:text="#{rules.sets.codeHint}">Uppercase letters, digits, underscores. Shares namespace with project codes.</p>
         </div>

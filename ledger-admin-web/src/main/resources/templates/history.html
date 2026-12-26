@@ -49,7 +49,7 @@
       </div>
       <div class="filter-field">
         <label for="entityId" th:text="#{history.entityId}">Entity id</label>
-        <input id="entityId" name="entityId" type="text" enterkeyhint="search" th:value="${filter.entityId()}" maxlength="300">
+        <input id="entityId" name="entityId" type="text" spellcheck="false" enterkeyhint="search" th:value="${filter.entityId()}" maxlength="300">
       </div>
       <div class="filter-field">
         <label for="op" th:text="#{history.op}">Operation</label>
@@ -60,7 +60,7 @@
       </div>
       <div class="filter-field">
         <label for="authorId" th:text="#{history.author}">Author</label>
-        <input id="authorId" name="authorId" type="text" enterkeyhint="search" th:value="${filter.authorId()}" maxlength="200">
+        <input id="authorId" name="authorId" type="text" spellcheck="false" enterkeyhint="search" th:value="${filter.authorId()}" maxlength="200">
       </div>
       <div class="filter-field filter-field-sm">
         <label for="limit" th:text="#{paging.size}">Rows per page</label>

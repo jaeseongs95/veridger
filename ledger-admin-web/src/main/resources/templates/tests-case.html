@@ -98,7 +98,7 @@
           <input type="hidden" name="operationKey" th:value="${specLinkOperationKey}">
           <div class="form-field">
             <label for="link-spec" th:text="#{tests.cases.specId}">Specification ID</label>
-            <input id="link-spec" name="specId" type="text" required autocomplete="off" th:value="${typedSpecId}"
+            <input id="link-spec" name="specId" type="text" spellcheck="false" required autocomplete="off" th:value="${typedSpecId}"
                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('specId')} ? 'true'"
                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('specId')} ? 'link-spec-error'">
             <p th:replace="~{fragments :: inputError('specId', 'link-spec-error')}">Not valid.</p>
