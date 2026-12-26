@@ -53,7 +53,8 @@ class MigrationFileTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5878")
     @ParameterizedTest
-    @ValueSource(strings = {"NOTES", "v1__x.sql", "V1_x.sql", "V01__x.sql", "V1__x.txt", "V1__X.sql", "V1x.sql"})
+    @ValueSource(strings = {"NOTES", "v1__x.sql", "V1_x.sql", "V01__x.sql", "V1__x.txt", "V1__X.sql", "V1x.sql",
+            "V1000000000__x.sql", "V9999999999999999999__x.sql"})
     @DisplayName("a file with content and another name is an error that names it, not passed over")
     void aFileWithAnotherNameIsAnError(String name) throws IOException {
         Files.writeString(location.resolve(name), "SELECT 1;");
@@ -62,6 +63,19 @@ class MigrationFileTest {
             assertThat(error.code()).isEqualTo(InfrastructureCode.SCHEMA_FILE_NAME_INVALID);
             assertThat(error.args()).containsExactly(name);
         });
+    }
+
+    @Test
+    @DisplayName("a location without the slash at its end is the same folder, and what stands beside it is not looked at")
+    void aLocationWithoutTheSlashAtItsEnd() throws IOException {
+        Path folder = Files.createDirectory(location.resolve("db"));
+        Files.writeString(folder.resolve("V1__first.sql"), "SELECT 1;");
+        Files.writeString(location.resolve("db.txt"), "not a schema file");
+        String slashed = folder.toUri().toString();
+        assertThat(slashed).endsWith("/");
+
+        assertThat(MigrationFile.load(new PathMatchingResourcePatternResolver(), slashed.substring(0, slashed.length() - 1)))
+                .isEqualTo(MigrationFile.load(new PathMatchingResourcePatternResolver(), slashed)).hasSize(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5879")
