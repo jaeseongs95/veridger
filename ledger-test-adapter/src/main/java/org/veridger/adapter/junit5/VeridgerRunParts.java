@@ -19,6 +19,9 @@ import lombok.NoArgsConstructor;
  *
  * <p>A JVM leaves a mark in the folder when it starts and takes it away once its files are written. While a mark is left, a JVM
  * was stopped or refused to write: then nothing is joined, because the file would look complete without the results of that JVM.
+ *
+ * <p>The results of a JVM name the part of a test case also when there is only one: another JVM may have run another part of it,
+ * such as another class that inherits the test, and the joined file then lists them all as a run in one JVM does.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class VeridgerRunParts {
@@ -64,7 +67,7 @@ public final class VeridgerRunParts {
         }
         for (Output output : outputs) {
             try {
-                join(Path.of(parts), output, tool);
+                join(parts, output, tool);
             } catch (IOException | IllegalArgumentException | IllegalStateException refused) {
                 System.err.println("Veridger: the tests ran, but the adapter did not write " + output.file() + ": "
                         + refused.getMessage() + " (run the test task with --info to see the output of the test JVMs)");
@@ -77,13 +80,14 @@ public final class VeridgerRunParts {
     }
 
     /** Joins the parts into the file; the file of an earlier run is gone whatever happens. */
-    static void join(Path parts, Output output, String tool) throws IOException {
+    static void join(String parts, Output output, String tool) throws IOException {
         SafeFileWriter.clearStaleOutput(output.file());
-        List<String> unfinished = names(parts, UNFINISHED);
+        Path folder = SafeFileWriter.givenFolder(parts);
+        List<String> unfinished = names(folder, UNFINISHED);
         if (!unfinished.isEmpty()) {
             throw new IOException(unfinished.size() + " test JVM(s) did not finish writing");
         }
-        List<String> files = names(parts, output.ending());
+        List<String> files = names(folder, output.ending());
         if (files.isEmpty()) {
             throw new IOException("no test JVM wrote its part");
         }

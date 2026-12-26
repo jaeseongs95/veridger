@@ -2,7 +2,6 @@
 
 package org.veridger.adapter.junit5;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -41,7 +40,7 @@ import org.veridger.adapter.junit5.StrictNdjson.JsonObject;
  * {@code format_version}, a test or a number twice in one file and values that the server refuses are refused with the line
  * number; a value is never converted to another type, cleaned or clipped. Only the ledger IDs in a message, a path and a framework
  * are masked, as the server masks them when it reads the file. A joined result whose line is longer than the server reads is
- * refused.
+ * refused, and so is an input whose path an output could not have, such as one below a link.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class VeridgerNdjsonMerger {
@@ -83,7 +82,7 @@ public final class VeridgerNdjsonMerger {
             } else if (arg.startsWith("--")) {
                 throw new IllegalArgumentException("unknown option: " + arg);
             } else {
-                inputs.add(SafeFileWriter.normalized(Path.of(arg)));
+                inputs.add(SafeFileWriter.givenInput(arg));
             }
         }
         if (out == null || out.isBlank()) {
@@ -163,7 +162,7 @@ public final class VeridgerNdjsonMerger {
             throw new IOException("input is not a regular file: " + input);
         }
         FileState state = new FileState();
-        try (InputStream in = new BufferedInputStream(Files.newInputStream(input, LinkOption.NOFOLLOW_LINKS))) {
+        try (InputStream in = Files.newInputStream(input, LinkOption.NOFOLLOW_LINKS)) {
             StrictNdjson.Lines lines = new StrictNdjson.Lines(in);
             for (String line = lines.next(); line != null; line = lines.next()) {
                 if (!line.isBlank()) {
