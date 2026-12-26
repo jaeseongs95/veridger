@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
 
 /**
  * SET-005, SET-101 and SET-102: the seed that {@link SeedBundle} reads from its two text files, from a folder and from the class
@@ -37,10 +39,10 @@ class SeedBundleTest {
             mcp-port=8765
             admin-port=8865
             """;
-    private static final SeedCode ARC = new SeedCode("ISSUE_CATEGORY", "ARC", "아키텍처", "Architecture", "구조 결함",
-            "Structural defect", 10, "ACTIVE");
-    private static final SeedCode SEC = new SeedCode("ISSUE_CATEGORY", "SEC", "보안", "Security", "보안 결함", "Security defect", 20,
-            "ACTIVE");
+    private static final SeedCode ARC = new SeedCode(CodeGroup.ISSUE_CATEGORY, "ARC", "아키텍처", "Architecture", "구조 결함",
+            "Structural defect", 10, CodeState.ACTIVE);
+    private static final SeedCode SEC = new SeedCode(CodeGroup.ISSUE_CATEGORY, "SEC", "보안", "Security", "보안 결함",
+            "Security defect", 20, CodeState.ACTIVE);
 
     @TempDir
     Path directory;
@@ -118,7 +120,8 @@ class SeedBundleTest {
 
         assertThatThrownBy(bundle::codes).isInstanceOf(SeedUnavailableException.class)
                 .hasMessageStartingWith(SeedSources.CATEGORIES + ":4: ").hasMessageContaining("twice");
-        assertThatThrownBy(bundle::installDefaults).isInstanceOf(SeedUnavailableException.class);
+        assertThatThrownBy(bundle::installDefaults).isInstanceOf(SeedUnavailableException.class)
+                .hasMessageStartingWith(SeedSources.CATEGORIES + ":4: ").hasMessageContaining("twice");
     }
 
     @Test
@@ -129,7 +132,8 @@ class SeedBundleTest {
 
         assertThatThrownBy(bundle::installDefaults).isInstanceOf(SeedUnavailableException.class)
                 .hasMessageStartingWith(SeedSources.DEFAULTS_FILE + ":2: ").hasMessageContaining("name must be");
-        assertThatThrownBy(bundle::codes).isInstanceOf(SeedUnavailableException.class);
+        assertThatThrownBy(bundle::codes).isInstanceOf(SeedUnavailableException.class)
+                .hasMessageStartingWith(SeedSources.DEFAULTS_FILE + ":2: ").hasMessageContaining("name must be");
     }
 
     @Test
