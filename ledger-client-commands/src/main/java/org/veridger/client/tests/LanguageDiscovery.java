@@ -235,7 +235,7 @@ final class LanguageDiscovery {
                 LOG.debug("The runtime command {} could not be run.", candidate, notThere);
                 continue;
             }
-            if (!run.timedOut() && run.exit() == 0 && version(run.output()) >= tool.minimumVersion) {
+            if (!run.timedOut() && run.exit() == 0 && version(run.output().text()) >= tool.minimumVersion) {
                 return command;
             }
         }
@@ -246,15 +246,18 @@ final class LanguageDiscovery {
     /**
      * The file of {@code program} in the first folder of the {@code PATH} of the call that holds one. The operating system would look on
      * the {@code PATH} of this process, which may be another one. A host whose programs carry an ending in their file name has the
-     * variable {@code PATHEXT}.
+     * variable {@code PATHEXT}. The name of a variable is written in any case there.
      */
-    private static Optional<Path> found(String program, Map<String, String> variables) {
-        String name = variables.containsKey("PATHEXT") ? program + ".exe" : program;
-        return variables.entrySet().stream().filter(variable -> "PATH".equalsIgnoreCase(variable.getKey()))
-                .flatMap(path -> PATH_SPLIT.splitAsStream(path.getValue()))
+    static Optional<Path> found(String program, Map<String, String> variables) {
+        String name = values("PATHEXT", variables).findAny().isPresent() ? program + ".exe" : program;
+        return values("PATH", variables).flatMap(PATH_SPLIT::splitAsStream)
                 .flatMap(folder -> folder(folder).stream()).map(folder -> folder.resolve(name))
                 // the alias of an app of the Windows Store is a link that only a start of the program follows
-                .filter(file -> Files.exists(file, LinkOption.NOFOLLOW_LINKS)).findFirst();
+                .filter(file -> Files.exists(file, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(file)).findFirst();
+    }
+
+    private static Stream<String> values(String name, Map<String, String> variables) {
+        return variables.entrySet().stream().filter(variable -> name.equalsIgnoreCase(variable.getKey())).map(Map.Entry::getValue);
     }
 
     private static Optional<Path> folder(String entry) {
@@ -295,17 +298,23 @@ final class LanguageDiscovery {
         }
     }
 
+    /** The first {@value #MAX_STREAM_BYTES} bytes of a stream of a run as text, and whether there were more. */
+    record Head(String text, boolean cut) {
+
+        static final Head EMPTY = new Head("", false);
+    }
+
     /** How one run ended: its exit code, whether it outlived its time, and the heads of its output and its errors. */
-    record Run(int exit, boolean timedOut, String output, String errors) {
+    record Run(int exit, boolean timedOut, Head output, Head errors) {
 
         /** The errors without control characters other than line breaks; a text that was cut ends with a mark. */
         String errorText() {
-            String text = errors.lines().map(Run::visible).collect(Collectors.joining("\n")).strip();
-            return errors.length() < MAX_STREAM_BYTES ? text : text + " [...]";
+            String text = errors.text().lines().map(Run::visible).collect(Collectors.joining("\n")).strip();
+            return errors.cut() ? text + " [...]" : text;
         }
 
         String firstErrorLine() {
-            String line = errors.lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst()
+            String line = errors.text().lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst()
                     .orElse("it ended with exit code " + exit);
             String visible = visible(line);
             return visible.length() > MAX_ERROR_CHARS ? visible.substring(0, MAX_ERROR_CHARS) : visible;
@@ -337,7 +346,7 @@ final class LanguageDiscovery {
             boolean finished = process.waitFor(time);
             if (!finished) {
                 endTree(process);
-                return new Run(-1, true, "", "");
+                return new Run(-1, true, Head.EMPTY, Head.EMPTY);
             }
             return new Run(process.exitValue(), false, head(stdout), head(stderr));
         } catch (InterruptedException interrupted) {
@@ -379,9 +388,10 @@ final class LanguageDiscovery {
     }
 
     /** The first {@value #MAX_STREAM_BYTES} bytes of {@code file} as UTF-8 text; the rest of the file is never read. */
-    private static String head(Path file) throws IOException {
+    private static Head head(Path file) throws IOException {
         try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            return StandardCharsets.UTF_8.decode(ByteBuffer.wrap(in.readNBytes(MAX_STREAM_BYTES))).toString();
+            String text = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(in.readNBytes(MAX_STREAM_BYTES))).toString();
+            return new Head(text, in.read() >= 0);
         }
     }
 
