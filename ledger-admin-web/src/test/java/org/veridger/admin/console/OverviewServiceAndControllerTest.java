@@ -29,7 +29,6 @@ import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
-import org.veridger.application.admin.RefusedPages;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
@@ -165,7 +164,7 @@ class OverviewServiceAndControllerTest {
         assertThat(pageModel.sessions()).containsExactly(session);
 
         SessionNames sessionNames = new SessionNames(aliasService);
-        Pages pages = new Pages(sessionNames, new SafeMarkdown(), new RefusedPages());
+        Pages pages = new Pages(sessionNames, new SafeMarkdown());
         OverviewController controller = new OverviewController(scopedService, pages);
         ModelAndView one = controller.page("p1", null);
         assertThat(one.getViewName()).isEqualTo("overview");

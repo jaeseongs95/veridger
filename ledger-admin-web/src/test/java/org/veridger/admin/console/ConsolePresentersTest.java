@@ -38,6 +38,7 @@ import org.springframework.util.JdkIdGenerator;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.MapBindingResult;
+import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
@@ -137,20 +138,7 @@ class ConsolePresentersTest {
         // the page carries its sessions, so the service of every session is not asked
         SessionNames names = new SessionNames(mock(SessionAliasService.class));
         List<String> readings = new ArrayList<>();
-        RefusedPages refusedPages = new RefusedPages() {
-            @Override
-            public <T> T read(Supplier<T> page) {
-                readings.add("read");
-                return super.read(page);
-            }
-
-            @Override
-            public <T> T readAndSave(Supplier<T> page) {
-                readings.add("read and save");
-                return super.readAndSave(page);
-            }
-        };
-        Pages pages = new Pages(names, new SafeMarkdown(), refusedPages);
+        Pages pages = new Pages(names, new SafeMarkdown());
         LedgerSession session = new LedgerSession("claude:pages09", 1, "Pages nine", Flag.YES, Flag.NO, 0,
                 Instant.parse("2026-11-30T00:00:00Z"));
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -177,32 +165,50 @@ class ConsolePresentersTest {
         assertThat(pages.<PageModel>failureFrom(request, "view", page -> page)).isNotNull();
 
         assertThat(readings).as("the page of a refusal is not read before the refusal").isEmpty();
-        ModelAndView refused = refusedForm(form -> pages.failure(form, "refused-view", Map.of("path", "input"))
+        ModelAndView refused = refusedForm(readings, form -> pages.failure(form, "refused-view", Map.of("path", "input"))
                 .show(() -> PageModel.of(Map.of("gamma", 3, "markdown", "shadow"))));
         assertThat(refused.getViewName()).isEqualTo("refused-view");
         assertThat(refused.getModel()).containsEntry("gamma", 3).containsEntry("firstErrorField", "input");
         assertThat(refused.getModel().get("markdown")).isInstanceOf(SafeMarkdown.class);
         // the whole page is read in the one place that has a transaction for it, with what the console adds to it
-        assertThat(refusedForm(form -> pages.<Integer>failureFrom(form, "view",
+        assertThat(refusedForm(readings, form -> pages.<Integer>failureFrom(form, "view",
                 number -> PageModel.of(Map.of("within", readings.size(), "number", number))).show(() -> 7)).getModel())
                 .containsEntry("within", 2).containsEntry("number", 7);
-        assertThat(refusedForm(form -> pages.failureThatSaves(form, "view", Map.of("path", "input"))
+        assertThat(refusedForm(readings, form -> pages.failureThatSaves(form, "view", Map.of("path", "input"))
                 .show(() -> PageModel.of(Map.of("delta", 4)))).getModel()).containsEntry("delta", 4);
         assertThat(readings).containsExactly("read", "read", "read and save");
     }
 
-    /** What a browser gets for a form that registers its page and is then refused. */
-    private static ModelAndView refusedForm(Consumer<HttpServletRequest> registration) throws Exception {
+    /** What a browser gets for a form that registers its page and is then refused; {@code readings} takes how the page is read. */
+    private static ModelAndView refusedForm(List<String> readings, Consumer<HttpServletRequest> registration) throws Exception {
         StaticMessageSource messages = new StaticMessageSource();
         messages.setUseCodeAsDefaultMessage(true);
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
         AdminHttpExceptionAdvice advice = new AdminHttpExceptionAdvice(new AdminProblems(messages, new JdkIdGenerator()), locales,
-                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales));
+                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales), notedIn(readings));
         return Objects.requireNonNull(MockMvcBuilders.standaloneSetup(new RefusedForm(registration)).setControllerAdvice(advice).build()
                 .perform(post("/form").accept(MediaType.TEXT_HTML)).andExpect(status().isBadRequest()).andReturn().getModelAndView());
     }
 
+    /** Reads a page and notes in {@code readings} whether the reading may save. */
+    private static RefusedPages notedIn(List<String> readings) {
+        return new RefusedPages() {
+            @Override
+            public <T> T read(Supplier<T> page) {
+                readings.add("read");
+                return super.read(page);
+            }
+
+            @Override
+            public <T> T readAndSave(Supplier<T> page) {
+                readings.add("read and save");
+                return super.readAndSave(page);
+            }
+        };
+    }
+
     /** A form that registers its page and is refused. */
+    @Controller
     @RequiredArgsConstructor
     static class RefusedForm {
 

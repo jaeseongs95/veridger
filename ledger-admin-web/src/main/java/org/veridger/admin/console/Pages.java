@@ -13,14 +13,13 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.admin.RefusedPages;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.ModelAndView;
 
 /**
  * How a console handler hands what its screen service answered to the template, and how it names the page that a refusal falls
  * back to. The handler makes one call, to the service of its screen, and gives the answer here; the page of a refusal is read
- * later, in one transaction ({@link RefusedPages}). The display names of the sessions that the answer carries are given to the
+ * later, in one transaction ({@link AdminHttpExceptionAdvice}). The display names of the sessions that the answer carries are given to the
  * page ({@link SessionNames}) on both ways, so a page that is shown again after a refusal labels its authors as the page itself
  * does.
  */
@@ -39,7 +38,6 @@ public class Pages {
 
     private final SessionNames sessionNames;
     private final SafeMarkdown markdown;
-    private final RefusedPages refusedPages;
 
     /** The answer of a handler that shows {@code page} with the template {@code view}. */
     public ModelAndView page(String view, PageModel page) {
@@ -72,7 +70,7 @@ public class Pages {
      * consent page does with the consent that its answer is bound to.
      */
     public FailurePage<PageModel> failureThatSaves(HttpServletRequest request, String view, Map<String, String> inputs) {
-        return page -> register(request, view, inputs, () -> refusedPages.readAndSave(page));
+        return page -> AdminHttpExceptionAdvice.recoverHtmlAndSave(request, view, () -> attributes(page.get()), inputs);
     }
 
     /**
@@ -115,7 +113,7 @@ public class Pages {
     private <T> FailurePage<T> failure(HttpServletRequest request, String view, @Nullable Map<String, String> inputs,
             Runnable pending, Function<T, PageModel> present) {
         return page -> {
-            register(request, view, inputs, () -> refusedPages.read(() -> present.apply(page.get())));
+            register(request, view, inputs, () -> present.apply(page.get()));
             pending.run();
         };
     }

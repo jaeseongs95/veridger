@@ -8,13 +8,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.api.RequestFields;
+import org.veridger.application.admin.RefusedPages;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
@@ -72,14 +75,21 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
      */
     private static final List<String> PROBLEM_HEADERS =
             List.of(HttpHeaders.ALLOW, HttpHeaders.ACCEPT, HttpHeaders.ACCEPT_PATCH);
+    /** The refusals that are only about inputs, which a page names by their labels. */
+    private static final Set<ErrorCode> NAMES_ITS_INPUTS =
+            Set.of(ValidationCode.VALIDATION_FAILED, ValidationCode.REASON_INVALID);
 
-    /** {@code inputs} maps the wire path of a failed input to the name of its input in the form; null when the form does not mark inputs. */
-    private record HtmlRecovery(String view, Supplier<Map<String, @Nullable Object>> model, @Nullable Map<String, String> inputs) {
+    /**
+     * {@code inputs} maps the wire path of a failed input to the name of its input in the form (empty when the form does not mark
+     * inputs); {@code saves} tells that reading the page also saves what its form needs to be sent again.
+     */
+    private record HtmlRecovery(String view, Supplier<Map<String, @Nullable Object>> model, Map<String, String> inputs, boolean saves) {
     }
 
     private final AdminProblems problems;
     private final LocaleResolver locales;
     private final SecurityErrorPages securityPages;
+    private final RefusedPages refusedPages;
 
     /**
      * Registers a form page to re-render with an inline error banner and preserved inputs if this request fails with a
@@ -89,7 +99,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
      */
     public static void recoverHtml(HttpServletRequest request, String view,
             Supplier<Map<String, @Nullable Object>> model) {
-        request.setAttribute(RECOVERY_ATTRIBUTE, new HtmlRecovery(view, model, null));
+        request.setAttribute(RECOVERY_ATTRIBUTE, new HtmlRecovery(view, model, Map.of(), false));
     }
 
     /**
@@ -102,7 +112,13 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
      */
     public static void recoverHtml(HttpServletRequest request, String view,
             Supplier<Map<String, @Nullable Object>> model, Map<String, String> inputs) {
-        request.setAttribute(RECOVERY_ATTRIBUTE, new HtmlRecovery(view, model, Map.copyOf(inputs)));
+        request.setAttribute(RECOVERY_ATTRIBUTE, new HtmlRecovery(view, model, Map.copyOf(inputs), false));
+    }
+
+    /** As {@link #recoverHtml(HttpServletRequest, String, Supplier, Map)} for a page that saves what its form needs to be sent again. */
+    public static void recoverHtmlAndSave(HttpServletRequest request, String view,
+            Supplier<Map<String, @Nullable Object>> model, Map<String, String> inputs) {
+        request.setAttribute(RECOVERY_ATTRIBUTE, new HtmlRecovery(view, model, Map.copyOf(inputs), true));
     }
 
     /** Every text field of a form is trimmed, and a field that is left empty is absent (null), so that "required" means it. */
@@ -185,14 +201,15 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             Object code = properties == null ? null : properties.get("code");
             Object traceId = properties == null ? null : properties.get("traceId");
             if (status < 500
-                    && request.getAttribute(RECOVERY_ATTRIBUTE) instanceof HtmlRecovery(var view, var model, var inputs)) {
-                Map<String, @Nullable Object> page = new LinkedHashMap<>(model.get());
+                    && request.getAttribute(RECOVERY_ATTRIBUTE) instanceof HtmlRecovery(var view, var model, var inputs, var saves)) {
+                Map<String, @Nullable Object> page = new LinkedHashMap<>(
+                        saves ? refusedPages.readAndSave(model) : refusedPages.read(model));
                 page.put("formErrorDetail", detail);
                 page.put("formErrorCode", code);
                 if (AdminProblems.isOutdated(failure)) {
                     page.put("formOutdated", true);
                 }
-                explain(page, failure, detail, inputs == null ? Map.of() : inputs, locale);
+                explain(page, failure, detail, inputs, locale);
                 return new ModelAndView(view, page, HttpStatus.valueOf(status));
             }
             return new ModelAndView(ERROR_VIEW, errorModel(status, code, detail, traceId),
@@ -244,7 +261,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             model.put("firstErrorField", byInput.keySet().iterator().next());
             banner.add(problems.formSummary(locale));
         }
-        if (failure instanceof ValidationException invalid && invalid.code() == ValidationCode.VALIDATION_FAILED) {
+        if (failure instanceof ValidationException invalid && NAMES_ITS_INPUTS.contains(invalid.code())) {
             banner.add(problems.unmarkedMessage(invalid, path -> resolveInputName(path, inputs) != null, locale));
         }
         String text = String.join(" ", banner).strip();

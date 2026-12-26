@@ -38,6 +38,7 @@ import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.RefusedPages;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -75,7 +76,7 @@ class HttpErrorAndExceptionAdviceTest {
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
         locales.setDefaultLocale(Locale.ENGLISH);
         return new AdminHttpExceptionAdvice(problems, locales,
-                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales));
+                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales), new RefusedPages());
     }
 
     private static MockHttpServletRequest dispatcherRequest(String accept) {
