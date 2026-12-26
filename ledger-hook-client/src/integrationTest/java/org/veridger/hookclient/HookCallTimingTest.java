@@ -132,6 +132,8 @@ class HookCallTimingTest {
             assertThat(rig.starts).hasSize(1);
             assertThat(rig.starts.getFirst()).containsSubsequence(ResidentLauncher.JVM_OPTIONS).contains("-jar", "start",
                     rig.state.directory().toString(), rig.jar.build());
+            assertThat(rig.starts.getFirst().contains(ResidentLauncher.WITHOUT_A_DESKTOP)).as("no desktop in a session of its own")
+                    .isEqualTo(ResidentLauncher.hasPosixShell(Path.of("/bin/sh")));
             assertThat(rig.addressFile.read()).as("the program is left running").isPresent();
             assertThat(rig.processes.destroyed()).isEmpty();
         }

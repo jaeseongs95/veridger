@@ -33,6 +33,7 @@ import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -1135,7 +1136,8 @@ class OAuthAccessTokenProviderTest {
     private OAuthLogin providerWith(OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
         return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock,
-                OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.ofThisProcess()), Calls.writing(output, messages()));
+                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.ofThisProcess()),
+                Calls.writing(output, messages()));
     }
 
     /** The messages the provider prints, as plain English lines (the arguments of the cache warning joined). */
