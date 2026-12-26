@@ -105,7 +105,7 @@ JNA도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르�
 서명은 클라이언트 버전, 작성자, 도구, `operationKey`, 인자의 digest(RFC 8785 정규형의 SHA-256), 발급 시각, 호스트 키의 지문인 `keyId`를 대상으로 합니다.
 모델이 `_hostAttestation`을 직접 넣으면 훅이 호출을 거부합니다(`RESERVED_FIELD`). 한 호출에 서명한 토큰은 다른 도구, 다른 `operationKey`, 다른 인자에 쓸 수 없습니다.
 
-- 호스트 키는 PC 계정과 MCP 서버 이름마다 하나인 Ed25519 키 쌍입니다. 훅이 처음 쓸 때 만들어 `~/.veridger/host-keys`에 두며(다른 폴더를 쓰려면 `LEDGER_HOOK_KEY_DIR`에 절대 경로를 지정), 파일 이름은 서버 이름의 SHA-256에 `.key`를 붙인 것입니다. 폴더와 파일은 소유자 전용입니다(POSIX `rwx------`와 `rw-------`, 또는 계정 하나만 허용하는 ACL). 세션에는 자기 키가 없습니다. 그 PC의 모든 세션이 같은 호스트 키로 서명하고, 세션이 무엇을 할 수 있는지는 작성자의 `grant`가 정합니다. `java -jar ledger-client-hook.jar host-key <server>`는 소유자에게 줄 서버, 공개키(X.509 DER base64), 지문(SHA-256, 16진수 64자)을 출력하며 개인키는 출력하지 않습니다.
+- 호스트 키는 PC 계정과 MCP 서버 이름마다 하나인 Ed25519 키 쌍입니다. 훅이 처음 쓸 때 만들어 `~/.veridger/host-keys`에 두며(다른 폴더를 쓰려면 `LEDGER_HOOK_KEY_DIR`에 절대 경로를 지정), 파일 이름은 서버 이름의 SHA-256에 `.key`를 붙인 것입니다. 훅은 폴더와 파일을 소유자 전용으로 만듭니다(POSIX `rwx------`와 `rw-------`, 또는 계정 하나만 허용하는 ACL). 이미 있는 폴더나 파일은 그대로 씁니다. 링크를 따라가고, 누구의 것인지 누가 읽을 수 있는지 확인하지 않으므로, 직접 정한 폴더는 스스로 보호하십시오. 세션에는 자기 키가 없습니다. 그 PC의 모든 세션이 같은 호스트 키로 서명하고, 세션이 무엇을 할 수 있는지는 작성자의 `grant`가 정합니다. `java -jar ledger-client-hook.jar host-key <server>`는 소유자에게 줄 서버, 공개키(X.509 DER base64), 지문(SHA-256, 16진수 64자)을 출력하며 개인키는 출력하지 않습니다.
 - 키는 소유자만 등록합니다. `ledger-server-tool`의 `host-key-register <label> <public-key-or-block> <fingerprint>`, `host-key-revoke <fingerprint-or-label>`, `host-key-list`를 씁니다([관리자 가이드](administration.ko.md) 참조). MCP 도구나 관리 웹 화면으로는 키를 등록할 수 없습니다. 폐기한 키는 지우지 않고 닫으며, 소유자 감사 기록에 등록과 폐기가 남습니다.
 - 서버는 호출을 다음 순서로 검사합니다. 값의 형식, 훅의 주 버전, 파싱, 작성자 형식, 등록된 유효한 호스트 키로 한 서명, 도구·`operationKey`·인자와의 결속, 시간 창(`ledger.attestation.window`, 기본 5분)을 보고, 그다음에야 세션의 유효한 부여(`session_grant`)를 확인합니다. 값이 없으면 `HOST_ATTESTATION_REQUIRED`, 평문 `<vendor>:<session-id>`이면 `ATTESTATION_UNSIGNED`, 훅의 주 버전이 서버와 다르거나 훅이 옛 토큰 형식을 보내면 `CLIENT_VERSION_UNSUPPORTED`([호환성](compatibility.ko.md#클라이언트와-서버) 참조), 그 밖의 잘못된 값이면 `ATTESTATION_MALFORMED`입니다. 등록되지 않았거나 폐기되었거나 서명이 틀린 키는 항상 `ATTESTATION_SIGNATURE_INVALID`이므로 호출자는 어떤 키가 있는지 알 수 없습니다. 결속이 맞지 않으면 `ATTESTATION_BINDING_MISMATCH`(`details.field`가 `tool`, `operationKey`, `arguments` 중 하나), 시간 창 밖이면 `ATTESTATION_TIME_WINDOW`, 서명은 맞는데 필요한 부여가 없으면 `SESSION_NOT_GRANTED`이고, 부여가 하나도 없는 프로젝트의 항목을 지정했으면 `NOT_FOUND`입니다. 같은 호출을 그대로 다시 보내면 저장된 응답이 나오고 이력 행은 늘지 않습니다.
 - 업그레이드: 평문 `<vendor>:<session-id>`를 보내는 훅은 `ATTESTATION_UNSIGNED`로 거절됩니다. 서버(스키마 적용 포함)와 훅 JAR를 올린 뒤 PC마다 `host-key <server>`를 실행하고, 소유자가 그 출력을 `host-key-register`로 등록합니다. 그 전까지 그 PC의 읽기·쓰기와 `ledger_whoami`는 `ATTESTATION_SIGNATURE_INVALID`를 반환합니다. 기존 이력과 부여는 바뀌지 않습니다.
@@ -153,7 +153,7 @@ JNA도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르�
   `LOGGING_LEVEL_ORG_VERIDGER_HOOK=DEBUG`, 모든 로거는 `LOGGING_LEVEL_ROOT=DEBUG`입니다. 그 환경에서
   `java -jar ledger-client-hook.jar stop`과 `java -jar ledger-client-hook.jar start`를 실행합니다. 값은 `TRACE`, `DEBUG`, `INFO`, `WARN`,
   `ERROR`, `OFF`, `ALL` 중 하나이며 대소문자를 가리지 않습니다. 다른 값이면 시작이 멈춥니다. `start`는 실패하고, `resident.log`에 그 변수와
-  값, 허용되는 수준이 적힙니다. 프로그램은 로깅 설정 파일을 읽지 않습니다.
+  값, 허용되는 수준이 적힙니다. 프로그램은 사용자가 둔 로깅 설정 파일을 읽지 않으며, 자체 설정은 jar 안에 있습니다.
 - 프로그램은 `~/.veridger/resident-runtime/<build>/`의 복사본에서 실행됩니다. 복사본은 클라이언트의 프로그램 파일과 바이트까지 같아야 합니다. 그래서 실행 중인 프로그램이 플러그인 폴더의 jar를 잠그지 않습니다.
   플러그인은 언제든 갱신하거나 삭제할 수 있습니다. 프로그램 파일의 판이 다른 클라이언트(갱신된 플러그인)는 실행 중인 프로그램에 끝내 달라고
   요청하고, 끝나지 않으면 끝내며, 옛 프로세스가 옛 판의 복사본을 놓은 뒤에 그 복사본을 지우고(Windows는 끝난 프로세스의 파일을 잠시 더
@@ -169,7 +169,17 @@ JNA도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르�
 
 ### 이 프로그램이 실행하는 `ledger-cli` 명령
 
-상주 프로그램은 PC에서 일하는 `ledger-cli` 명령도 실행합니다. `attachments-prepare`, `attachments-send`, `attachments-upload`, `attachments-download`, `tests-convert`, `tests-scan`, `tests-upload`, `tests-status`, `tests-sync`, `tests-migrate plan`과 `apply`, `mcp-check`입니다. 이름, 옵션, 종료 코드, 표준 출력은 전과 같고 표준 오류의 메시지도 두 가지를 빼고는 같습니다. 명령줄에 쓴 비밀 값을 거절할 때는 이 명령들의 사용법만 보여 주고, 실패한 `mcp-check`는 실패의 종류를 따로 한 줄에 적습니다. 메시지 둘레에 나오던 Spring의 로그 줄은 없어졌습니다. `ledger-cli`는 명령줄을 보내고, 명령이 하는 말을 나오는 대로 출력하고, 명령의 종료 코드로 끝납니다. 서버의 설치를 다루는 나머지 명령은 `ledger-cli`가 스스로 실행합니다.
+상주 프로그램은 PC에서 일하는 `ledger-cli` 명령도 실행합니다. `attachments-prepare`, `attachments-send`, `attachments-upload`, `attachments-download`, `tests-convert`, `tests-scan`, `tests-upload`, `tests-status`, `tests-sync`, `tests-migrate plan`과 `apply`, `mcp-check`입니다. `ledger-cli`는 명령줄을 보내고, 명령이 하는 말을 나오는 대로 출력하고, 명령의 종료 코드로 끝납니다. 서버의 설치를 다루는 나머지 명령은 `ledger-cli`가 스스로 실행합니다.
+
+이 명령들의 이름, 옵션, 종료 코드, 메시지, 표준 출력은 `ledger-cli`가 스스로 실행하던 `18.0.0`과 같으며, 다음 차이만 있습니다.
+
+- **메시지.** 명령이 실패하면 표준 오류에는 메시지와 사용법만 나오고, 그 둘레에 나오던 Spring Boot의 로그 줄과 `APPLICATION FAILED TO START` 틀은 나오지 않습니다. `--debug`, `--trace`, `--logging.*`은 효과가 없으며 명령이 그 사실을 알립니다.
+- **인코딩.** 출력과 메시지는 터미널의 인코딩을 따르고, 다른 프로그램이 출력을 읽을 때처럼 터미널 없이 실행하면 UTF-8입니다. 한국어 Windows에서는 전에 다른 프로그램으로 보낸 출력이 시스템 코드 페이지였습니다. 명령줄에 적은 비밀을 거절할 때는 이 명령들의 사용법만 나오고, `mcp-check`가 연결하지 못하면 실패의 종류도 함께 나옵니다.
+- **JVM 옵션.** `ledger-cli`에 준 `-Xmx` 같은 옵션은 명령에 적용되지 않습니다. Java가 시스템 속성에서 읽는 신뢰 저장소, 키 저장소, 프록시는 전처럼 적용됩니다. `java.net.useSystemProxies`는 적용되지 않으며 명령이 그 사실을 알립니다.
+- **설정.** 명령줄, `-D` 옵션, 환경 변수, 서버의 비밀 저장소에서 읽으며, `--spring.config.*`로 지정한 설정 파일은 더 이상 읽지 않습니다. `tests-scan`이 띄우는 `node`와 `python`에는 시작에 필요한 환경 변수만 전달됩니다.
+- **홈 폴더와 중단.** 명령에는 쓸 수 있는 홈 폴더가 필요합니다. `ledger-cli`를 중단하면 `ledger-cli`는 바로 끝나고, 상주 프로그램에서 돌던 명령은 다음에 출력할 것이 생길 때 끝납니다.
+
+자세한 내용은 다음과 같습니다.
 
 - **명령이 호출한 쪽에서 받는 것.** 상대 경로는 `ledger-cli`를 실행한 폴더에서 시작하고, 메시지는 그 Java의 언어로 나옵니다. 환경 변수는 명령이 쓰는 것만 받습니다. CI 작업의 토큰, `LEDGER_MCP_TOKEN`, `LEDGER_SECRETS_DIRECTORY`, `LEDGER_SECRETS_HOME`, `LEDGER_SECRETS_INSTANCE`, 그리고 `PATH`처럼 `node`와 `python`을 시작하는 데 필요한 것입니다. `-Dledger.…`로 준 설정도 받습니다.
 - **사설 인증서와 프록시.** 이를 정하는 Java의 시스템 속성을 `ledger-cli`에 `-D`나 `JAVA_TOOL_OPTIONS`로 주면 그 명령에만 적용됩니다. `javax.net.ssl.trustStore`와 `javax.net.ssl.keyStore`(각각의 `Type`, `Provider`, `Password` 포함), `https.proxyHost`, `https.proxyPort`, `http.proxyHost`, `http.proxyPort`, `http.nonProxyHosts`입니다. 상대 경로는 `ledger-cli`를 실행한 폴더에서 시작합니다. 프로그램은 그런 명령의 연결을 그 명령만을 위해 만들고 끝나면 남기지 않으므로, 명령이 조금 더 걸립니다. `java.net.useSystemProxies`는 명령 하나에는 효과가 없으며 명령이 그 사실을 알립니다. Java가 이 속성을 프로그램이 시작할 때만 읽기 때문입니다. `-Xmx` 같은 다른 JVM 옵션도 효과가 없습니다. 명령이 상주 프로그램의 JVM에서 돌기 때문입니다.

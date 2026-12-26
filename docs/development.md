@@ -259,6 +259,7 @@ release, which is cut from `develop`; until then the README of `main` shows the 
 1. Before cutting or tagging a release, confirm the pre-release independent verification gate in the project ledger: every scope item of the target milestone (including carried-over blocking issues from earlier release lines) must hold independent verification (`VERIFIED` or `MET`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking issues and zero unverified returned items in milestone readiness. On the release branch, raise `version` in `build.gradle.kts`, set the default version of the four installers
    (`VERSION=` in `install.sh` and `install-hook.sh`, `VI_VER` in `install.cmd`, `VH_VER` in `install-hook.cmd`) to the same
    release, and add `docs/release-notes/<version>.md`. The release verification test fails when the scripts and the build disagree.
+   The date in its title is a draft until the release is published: write the expected day and correct it in step 5 if it differs.
    Have the release note independently verified for public security hygiene and factual accuracy before tagging or publishing.
    The MCP tool descriptions need no step of their own: their version marker follows `version`, and only a tool whose
    SHA-256 fingerprint test fails is reviewed (see [Description review gate](mcp.md#description-review-gate)).
@@ -268,7 +269,7 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
    note. Two jobs run: `build` has no signing key, only the read login of the package mirror; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is
    `# veridger-release vX.Y.Z`, its second line `# veridger-required-schema V<n>` with the highest schema file
-   `V<n>__*.sql` of the tag, then the five jars and the six scripts) and hands the files over as an artifact. `sign` uses the
+   `V<n>__*.sql` of the tag, then the six jars and the six scripts) and hands the files over as an artifact. `sign` uses the
    Environment `release` and runs no code of the repository: it computes `SHA256SUMS` again from the files and requires the same
    bytes, signs it with `ssh-keygen -Y sign -n veridger-release`, checks the signature with the key that the scripts pin, and
    creates a draft release with every asset and `SHA256SUMS.sig`.

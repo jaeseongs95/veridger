@@ -186,8 +186,8 @@ parameters, the records, enums and sealed types it
 exposes, and every runtime annotation on them, including the Jackson annotations that change how a value is serialized or deserialized.
 
 The schema that a client is served is also shaped for every tool alike: `ToolCatalog` and `SchemaDocument` close every object of
-the input schema, turn the choices and the common codes into enumerations, add the response options and wrap the output in the result
-envelope. That central processing has one fingerprint of its own, `catalog.schemaProcessing` in the same file. It
+the input schema, turn the choices and the common codes into enumerations (a
+choice that its tool also takes in other spellings into examples), add the response options and wrap the output in the result envelope. That central processing has one fingerprint of its own, `catalog.schemaProcessing` in the same file. It
 hashes the sources of the packages `org.veridger.mcp.catalog` and `org.veridger.mcp.reflection` (except the poller that notices a change
 of the common codes) and the versions of Spring AI, the MCP SDK and Jackson in `gradle/libs.versions.toml`, which generate the base
 schema. When it changes, its test fails for all tools at once until their descriptions were read against the schema they are served.
@@ -465,8 +465,8 @@ The history and detail views retain source references on older records.
 - **Check.** `ledger-server-tool attachments-check` reports the attachments that are missing or damaged (never deleted) and those no
   history row points to (kept), and moves a file that no row names, or that a rekey replaced, to `orphans/` once
   `orphan-grace` has passed; `--purge-orphans` is the only way `orphans/` is emptied, and it never deletes a file whose row exists again (audited). The admin web does not run the
-  check; it shows a text attachment escaped on the page of the record and offers any other type as a download through the
-  application.
+  check; in the history and among the deliverables of a record it shows the text of an attachment escaped, and it offers
+  every file as a download through the application.
 - **Backup.** Back up the attachment directory with the database, and the key directory separately, on another medium with its
   own access control, never in the same backup; encrypt both. A restore needs both parts. After a restore run
   `ledger-server-tool attachments-check`: it has to report no missing and no damaged attachment. The steps are in

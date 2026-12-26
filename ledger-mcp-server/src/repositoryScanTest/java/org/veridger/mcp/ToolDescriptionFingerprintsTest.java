@@ -500,7 +500,7 @@ class ToolDescriptionFingerprintsTest {
         assertThat(before).isEqualTo(ToolDescriptionFingerprints.computeSchemaProcessing());
 
         String toolCatalog = "org/veridger/mcp/catalog/ToolCatalog.java";
-        String restrict = "        binding.choiceSlots().forEach(slot -> input.restrict(slot.path(), slot.values()));\n";
+        String restrict = "        binding.choiceSlots().forEach(slot -> showChoice(input, slot));\n";
         String close = "        input.closeObjects();\n";
         assertThat(sources.get(toolCatalog)).contains(restrict, close);
         for (String removed : List.of(restrict, close)) {

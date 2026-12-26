@@ -201,6 +201,10 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private void runIdleSweep() {
         try {
             evictIdleSessions();
+            if (keepAliveScheduler == null) {
+                // no ping checks the token family of a silent stream, so the sweep does
+                sessions.values().forEach(this::releaseIfRevoked);
+            }
         } catch (RuntimeException failure) {
             LOG.warn("idle MCP session sweep failed: {}", failure.getMessage(), failure);
         }
@@ -219,7 +223,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
 
     /**
      * Asks the database whether the OAuth token family of a listening stream, or of a session to recover, is still live.
-     * The question comes before every notification and keep-alive ping of the stream, and before the recovery.
+     * The question comes before every notification and keep-alive ping of the stream (with the pings off, at every idle
+     * sweep), and before the recovery.
      *
      * <p>A family stops being live when it expires, or when it or its client is revoked. It also stops when its last access
      * token has expired and no unused refresh token is left. The stream of such a family is closed and receives nothing
@@ -563,6 +568,13 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
     }
 
+    /** Whether the session still belongs to the server: it was not deleted, evicted or closed. */
+    private boolean isRegistered(SessionEntry entry) {
+        synchronized (admissionLock) {
+            return Objects.equals(sessions.get(entry.sessionId), entry);
+        }
+    }
+
     // Called only while holding admissionLock.
     private long countPrincipalSessions(String principalKey) {
         long active = 0L;
@@ -791,12 +803,17 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     record JsonRpcErrorDetail(int code, String message) {
     }
 
+    /** Whether the {@code Accept} header lists the type, whatever parameters it carries there; {@code q=0} excludes it. */
+    private static boolean accepts(ServerRequest request, MediaType type) {
+        return request.headers().accept().stream()
+                .anyMatch(listed -> listed.equalsTypeAndSubtype(type) && listed.getQualityValue() > 0);
+    }
+
     private ServerResponse handleGet(ServerRequest request) {
         if (closing) {
             return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
         }
-        List<MediaType> accept = request.headers().accept();
-        if (!accept.contains(MediaType.TEXT_EVENT_STREAM)) {
+        if (!accepts(request, MediaType.TEXT_EVENT_STREAM)) {
             return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Invalid Accept header. Expected TEXT_EVENT_STREAM");
         }
         String sessionId = request.headers().firstHeader(HttpHeaders.MCP_SESSION_ID);
@@ -824,6 +841,12 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 // the stream it is sent to
                 entry.listening = new ListeningOpening(++entry.openings, principal.oauthFamily());
                 stream = session.listeningStream(transport);
+                if (!isRegistered(entry)) {
+                    // The session was deleted or evicted while this stream opened, and closing the session may have come too
+                    // early to end the stream. Asked after the stream is attached: a session that goes later ends it itself.
+                    stream.close();
+                    return;
+                }
                 sendMissedChanges(entry);
             } finally {
                 entry.streamLock.unlock();
@@ -855,8 +878,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         if (closing) {
             return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
         }
-        List<MediaType> accept = request.headers().accept();
-        if (!accept.contains(MediaType.TEXT_EVENT_STREAM) || !accept.contains(MediaType.APPLICATION_JSON)) {
+        if (!accepts(request, MediaType.TEXT_EVENT_STREAM) || !accepts(request, MediaType.APPLICATION_JSON)) {
             return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Invalid Accept header. Expected both application/json and text/event-stream");
         }
         McpSchema.JSONRPCMessage message;
@@ -877,18 +899,22 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Session ID required in mcp-session-id header");
         }
         if (message instanceof McpSchema.JSONRPCRequest req) {
-            SessionEntry verified = acquireOrRecoverSession(sessionId, principal, false, "POST");
-            if (verified == null) {
+            // A session that is not there is answered with 404 before the stream begins. The call takes its hold on the session
+            // when the stream begins, so a stream that never begins holds nothing.
+            if (acquireOrRecoverSession(sessionId, principal, false, "POST") == null) {
                 return jsonRpcError(HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
             }
             McpTransportContext transportContext = buildTransportContext(principal);
             return ServerResponse.sse(sseBuilder -> {
+                SseSessionTransport transport = new SseSessionTransport(sessionId, sseBuilder);
                 SessionEntry active = acquireOrRecoverSession(sessionId, principal, true, "POST");
                 if (active == null) {
-                    sseBuilder.complete();
+                    // the session went between the two: the request still gets its answer, on the stream that has begun
+                    transport.sendError(req.id(), McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
+                            .message("Session not found").build());
+                    transport.close();
                     return;
                 }
-                SseSessionTransport transport = new SseSessionTransport(sessionId, sseBuilder);
                 sseBuilder.onComplete(transport::markClosed);
                 sseBuilder.onTimeout(transport::markClosed);
                 sseBuilder.onError(err -> {
@@ -1107,19 +1133,26 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     if (closed) {
                         throw new IllegalStateException("SSE stream already closed for session " + redactSessionId(sessionId));
                     }
-                    String json = jsonMapper.writeValueAsString(message);
-                    if (messageId != null) {
-                        sseBuilder.id(messageId).event(MESSAGE_EVENT_TYPE).data(json);
-                    } else {
-                        sseBuilder.event(MESSAGE_EVENT_TYPE).data(json);
-                    }
-                } catch (IOException writeFailure) {
-                    closed = true;
-                    throw new IllegalStateException("Failed to write SSE event for session " + redactSessionId(sessionId), writeFailure);
+                    write(message, messageId);
                 } finally {
                     lock.unlock();
                 }
             });
+        }
+
+        private void write(McpSchema.JSONRPCMessage message, @Nullable String messageId) {
+            try {
+                String json = jsonMapper.writeValueAsString(message);
+                if (messageId != null) {
+                    sseBuilder.id(messageId).event(MESSAGE_EVENT_TYPE).data(json);
+                } else {
+                    sseBuilder.event(MESSAGE_EVENT_TYPE).data(json);
+                }
+            } catch (IOException | IllegalStateException writeFailure) {
+                // a container that has ended the response itself refuses the write with an IllegalStateException
+                closed = true;
+                throw new IllegalStateException("Failed to write SSE event for session " + redactSessionId(sessionId), writeFailure);
+            }
         }
 
         void sendError(Object rpcId, McpError error) {
