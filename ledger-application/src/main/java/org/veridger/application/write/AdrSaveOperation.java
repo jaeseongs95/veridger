@@ -551,8 +551,9 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 : entry.linking(project, HistoryEntity.ADR, row.id().value(), milestone.id()));
     }
 
+    /** The text of a link may also be an id, which can be longer than a name: a text that is too long for one names no milestone. */
     private Optional<MilestoneRepository.Stored> findMilestoneByName(String project, String raw) {
-        return Optional.ofNullable(TextRule.MILESTONE_NAME.optional("links.id", raw))
+        return Optional.ofNullable(TextRule.MILESTONE_NAME.fitting("links.id", raw))
                 .flatMap(name -> milestones.find(project, name));
     }
 

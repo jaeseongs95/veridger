@@ -144,6 +144,12 @@ public enum TextRule {
         return VisibleText.text(fieldPath, raw, multiLine(), trimmed, max);
     }
 
+    /** As {@link #optional(String, String)} for a text that may be something else: {@code null} when it is too long for this field. */
+    public @Nullable String fitting(String fieldPath, @Nullable String raw) {
+        String value = normalized(raw);
+        return value == null || value.codePointCount(0, value.length()) > max ? null : optional(fieldPath, raw);
+    }
+
     /**
      * What {@link #isNormalized} compares a stored value with. It checks nothing, so no other package can call it: a text that comes in
      * goes through {@link #required} or {@link #optional}.
