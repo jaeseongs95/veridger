@@ -10,7 +10,7 @@ umask 077
 # PATH and TMPDIR stay those of the user, unlike in install.sh, which root runs: a version manager puts the Java of the user into
 # that PATH, and TMPDIR can name a temporary folder that is the user's alone.
 
-VERSION=v18.0.0
+VERSION=v18.1.0
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 JARS=
