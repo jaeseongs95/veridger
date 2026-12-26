@@ -7,12 +7,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -39,6 +42,29 @@ class ConnectInputTest {
                 assertThat(exit).isZero();
                 assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("the token\n");
             }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"connect --help", "connect https://ledger.example.com/mcp --help",
+            "connect https://ledger.example.com/mcp --port=20000 more"})
+    @DisplayName("a connect that is not in its form goes to the resident program, which says so, without waiting for a token")
+    void anotherFormOfConnectWaitsForNoInput(String line, @TempDir Path dir) throws IOException {
+        // the input of a terminal does not end by itself, so a read fails here
+        InputStream terminal = new InputStream() {
+            @Override
+            public int read() {
+                throw new AssertionError("connect waits for input that is of no use");
+            }
+        };
+        try (TimingRig rig = new TimingRig(dir)) {
+            rig.publish(rig.newPid());
+
+            new ClientCommand(rig.hook(), Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(line.split(" "), terminal,
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+
+            assertThat(rig.answered).as("the program was asked").hasValue(1);
         }
     }
 }

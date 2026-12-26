@@ -24,6 +24,9 @@ public record HookCall(List<String> arguments, byte[] stdin) {
     /** The first word of the command that saves the server of this PC; it comes with the token of the server as its input. */
     public static final String CONNECT = "connect";
 
+    /** How the option of {@link #CONNECT} begins that names the port for the agents. */
+    public static final String PORT_OPTION = "--port=";
+
     /**
      * Whether the answer of the hook to this call is known without the resident program: a call of a host whose input is empty
      * or holds nothing but spaces, tabs and line ends. The hook answers it with silence (exit 0, not one byte on either output
