@@ -499,6 +499,16 @@ class MarkdownSecurityTest {
         assertThat(SafeMarkdown.exceedsTableCellBudget(ended)).isFalse();
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0x202E, 0x2066, 0x200B, 0xFEFF, 0x7})
+    @DisplayName("a preview of a text that is too long for the parser, or that is nothing but marks, shows none of the characters that show nothing")
+    void aPreviewWithoutTheParserHoldsNoInvisibleCharacter(int invisible) {
+        String character = Character.toString(invisible);
+        String visible = "a".repeat(SafeMarkdown.MAX_INPUT_CHARS - 1);
+        assertThat(SafeMarkdown.plainText(character + visible + "b")).isEqualTo(visible);
+        assertThat(SafeMarkdown.plainText("***" + character)).isEqualTo("***");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7073")
     @Test
     @DisplayName("a quote mark behind four spaces or a tab is a row of the table above it, and one behind fewer ends the table")
