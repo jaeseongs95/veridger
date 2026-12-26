@@ -2171,7 +2171,9 @@ _BOUND_AGAIN = (
     "import math as slow", "import slow.inner", "from math import pi as slow", "slow = 1", "class slow:\n    pass",
     "try:\n    pass\nexcept OSError as slow:\n    pass", "match 1:\n    case slow:\n        pass",
     "match [1]:\n    case [*slow]:\n        pass", "match {}:\n    case {**slow}:\n        pass",
-    "def change():\n    global slow\n    slow = 1",
+    "def change():\n    global slow\n    slow = 1", "def helper(size=(slow := 1)):\n    return size",
+    "def helper(*, size=(slow := 1)):\n    return size", "helper = lambda size=(slow := 1): size",
+    "@(slow := staticmethod)\ndef helper():\n    pass",
 )
 _BOUND_ELSEWHERE = (
     "def helper(slow):\n    return slow", "def helper():\n    slow = 1\n    return slow", "helper = lambda slow: slow",

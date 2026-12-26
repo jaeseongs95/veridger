@@ -154,7 +154,8 @@ def _bound_name(node: ast.AST) -> str | None:
 
 def _bound_names(tree: ast.Module) -> Counter[str]:
     """How often the module and its classes give each name a value. The parameters and the names of a function are its own, but
-    for those that it declares global, and so is what a comprehension runs over."""
+    for those that it declares global, and so is what a comprehension runs over. The decorators, the defaults and the annotations
+    of a function are evaluated where it stands."""
     bound: Counter[str] = Counter()
     pending: list[ast.AST] = [tree]
     while pending:
@@ -164,6 +165,8 @@ def _bound_names(tree: ast.Module) -> Counter[str]:
             bound[name] += 1
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             bound.update(name for inner in ast.walk(node) if isinstance(inner, ast.Global) for name in inner.names)
+            around = (node.args, *getattr(node, "decorator_list", ()), getattr(node, "returns", None))
+            pending.extend(part for part in around if part is not None)
         elif isinstance(node, ast.comprehension):
             pending.extend((node.iter, *node.ifs))
         else:
