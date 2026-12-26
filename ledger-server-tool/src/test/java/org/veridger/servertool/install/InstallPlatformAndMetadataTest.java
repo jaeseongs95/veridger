@@ -53,6 +53,7 @@ import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
 import org.veridger.files.ServiceFileText;
+import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.ServerCommand;
 import org.veridger.servertool.deploy.DeployLayout;
 import org.veridger.servertool.deploy.HostCommands;
@@ -537,6 +538,24 @@ class InstallPlatformAndMetadataTest {
         assertThat(SystemInstallPlatform.shellWord("/opt/my jdk (25)/java")).isEqualTo("'/opt/my jdk (25)/java'");
         assertThat(SystemInstallPlatform.shellWord("a'b")).isEqualTo("'a'\\''b'");
         assertThat(SystemInstallPlatform.shellWord("")).isEqualTo("''");
+    }
+
+    @Test
+    @DisplayName("a temporary secret and its folder are neither overwritten nor deleted behind a link that has taken the place of the folder "
+            + "above them")
+    void cleansUpNothingBehindALink() throws IOException {
+        Path outside = Files.createDirectories(tempDir.resolve("outside").resolve("private"));
+        Path foreign = Files.writeString(outside.resolve("secret.tmp"), "foreign");
+        Path link = tempDir.resolve("lib");
+        DirectoryLinks.createDirectoryLink(link, tempDir.resolve("outside"));
+        Path folder = link.resolve("private");
+
+        assertThatThrownBy(() -> InstallFiles.wipeAndDelete(folder.resolve("secret.tmp"))).isInstanceOf(IOException.class)
+                .hasMessageContaining("symbolic link or reparse point");
+        assertThatThrownBy(() -> FolderRemoval.remove(folder)).isInstanceOf(IOException.class)
+                .hasMessageContaining("symbolic link or reparse point");
+
+        assertThat(foreign).hasContent("foreign");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7508")

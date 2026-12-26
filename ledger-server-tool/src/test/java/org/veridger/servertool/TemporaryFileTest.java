@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.DirectoryLinks;
 
 @VeridgerKind("UNIT")
 class TemporaryFileTest {
@@ -47,5 +49,23 @@ class TemporaryFileTest {
                 .satisfies(thrown -> assertThat(thrown.getSuppressed()).singleElement()
                         .isInstanceOf(DirectoryNotEmptyException.class));
         assertThat(held).exists();
+    }
+
+    @Test
+    @DisplayName("TemporaryFile does not delete the file of the same name behind a link that has taken the place of its folder")
+    void leavesTheFileBehindALink(@TempDir Path temp) throws IOException {
+        Path folder = Files.createDirectory(temp.toRealPath().resolve("folder"));
+        Path file = Files.createFile(folder.resolve("work.tmp"));
+        Path outside = Files.createDirectory(temp.resolve("outside"));
+        Path foreign = Files.createFile(outside.resolve("work.tmp"));
+
+        assertThatThrownBy(() -> {
+            try (TemporaryFile guard = new TemporaryFile(file)) {
+                Files.move(folder, temp.resolve("aside"));
+                DirectoryLinks.createDirectoryLink(folder, outside);
+                assertThat(guard.path()).exists();
+            }
+        }).isInstanceOf(FileSystemException.class).hasMessageContaining("symbolic link or reparse point");
+        assertThat(foreign).exists();
     }
 }

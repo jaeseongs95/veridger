@@ -87,7 +87,7 @@ final class Residents {
      * ended ({@link #awaitGone}).
      */
     static void stopAll(Path home) throws IOException {
-        ResidentClient client = new ResidentClient(new Wire(), 5_000);
+        ResidentClient client = new ResidentClient(new Wire(), 5_000, PROCESSES::isLive);
         for (ResidentAddress address : running(home)) {
             try {
                 client.stop(address);

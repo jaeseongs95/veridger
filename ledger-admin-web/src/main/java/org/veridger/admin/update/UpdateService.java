@@ -28,6 +28,7 @@ import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Service;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.files.PinnedDirectory;
 import org.veridger.release.ChecksumMismatchException;
 import org.veridger.release.ChecksumVerifier;
 import org.veridger.release.SemVer;
@@ -434,7 +435,8 @@ public final class UpdateService {
 
     private Path verificationDirectory() throws ApplyFailure {
         try {
-            return queue.createVerificationDirectory();
+            // by its real path, so that a link that takes the place of a folder of it later is not followed (PinnedDirectory.discard)
+            return PinnedDirectory.real(queue.createVerificationDirectory());
         } catch (IOException e) {
             throw new ApplyFailure(ERROR_STAGING, "the verification directory could not be created", e);
         }
@@ -552,13 +554,13 @@ public final class UpdateService {
         }
         for (String name : SERVER_JARS) {
             try {
-                Files.deleteIfExists(dir.resolve(name));
+                PinnedDirectory.discard(dir.resolve(name));
             } catch (IOException notDeleted) {
                 LOG.debug("could not delete temp jar {}", name, notDeleted);
             }
         }
         try {
-            Files.deleteIfExists(dir);
+            PinnedDirectory.discard(dir);
         } catch (IOException notDeleted) {
             LOG.debug("could not delete temp update directory", notDeleted);
         }

@@ -23,7 +23,7 @@ final class SharedResident {
         ResidentProcess processes = new ResidentProcess();
         AddressFile addressFile = AddressFile.of(state.addressFile());
         ResidentFinder finder = ResidentFinder.ofAnyBuild(addressFile, processes);
-        ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS);
+        ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS, finder);
         return new SharedResident(finder, ResidentLauncher.of(state, environment, ResidentJar.besideClient(environment.clientJar()),
                 finder, client, processes, addressFile), client);
     }

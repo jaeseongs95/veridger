@@ -30,6 +30,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.files.FileModes;
 import org.springframework.stereotype.Component;
+import org.veridger.files.PinnedDirectory;
 
 /**
  * The driver boundary: the only place of the product that loads classes from a path and uses reflection. It checks
@@ -225,11 +226,13 @@ public class DriverLoader {
     private Path createPrivateCopy() {
         Path copyDirectory = copyDirectory();
         try {
-            return copyDirectory == null
+            Path copy = copyDirectory == null
                     ? Files.createTempFile(COPY_PREFIX, COPY_SUFFIX,
                             FileModes.creation(defaultTempDirectory(), FileModes.PRIVATE))
                     : Files.createTempFile(copyDirectory, COPY_PREFIX, COPY_SUFFIX,
                             FileModes.creation(copyDirectory, FileModes.PRIVATE));
+            // by its real path, so that a link that takes the place of a folder of it later is not followed when it is deleted
+            return PinnedDirectory.real(copy);
         } catch (IOException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
                     List.of("cannot make a private copy of the jar"), e);
@@ -318,7 +321,7 @@ public class DriverLoader {
     /** Deletes the private copy of a jar (the class loader that opened it must be closed first: Windows holds it). */
     static void deleteCopy(Path copy) {
         try {
-            Files.deleteIfExists(copy);
+            PinnedDirectory.discard(copy);
         } catch (IOException e) {
             LOG.warn("cannot delete the private copy {} of a driver jar; it is left in the temporary-file directory", copy,
                     e);

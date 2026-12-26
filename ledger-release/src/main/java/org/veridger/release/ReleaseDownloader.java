@@ -408,7 +408,8 @@ public final class ReleaseDownloader implements AutoCloseable {
     private static void requireReplaceable(PinnedDirectory folder, String name) throws TargetWriteException {
         try {
             Optional<BasicFileAttributes> existing = PathGuards.readPlainIfPresent(folder.path().resolve(name));
-            if (existing.isPresent() && !existing.orElseThrow().isRegularFile()) {
+            // asked of the pinned folder, which refuses the same files here as when it replaces the target: also one with a second name
+            if (existing.isPresent() && !folder.isRegularFile(name)) {
                 throw new IOException("target is a directory or a special file");
             }
         } catch (IOException refused) {

@@ -21,17 +21,34 @@ public final class PrivateFolders {
     private final KeyStoreProperties settings;
 
     /**
-     * Whether the path is one of these folders or in one, however it is spelled.
+     * Whether the path is one of these folders or in one, however it is spelled. A folder that is still missing is one of them too: the
+     * program makes it when it needs it.
      *
      * @param path        an absolute path; what it names may be missing
      * @param stateFolder the state folder of this program
      */
     public boolean hold(Path path, Path stateFolder) throws IOException {
         for (Path folder : folders(stateFolder)) {
-            for (Path above = path; above != null; above = above.getParent()) {
-                if (Files.exists(folder) && Files.exists(above) && Files.isSameFile(folder, above)) {
-                    return true;
-                }
+            if (isAtOrBelow(path, folder)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isAtOrBelow(Path path, Path folder) throws IOException {
+        Path there = folder;
+        while (there != null && !Files.exists(there)) {
+            there = there.getParent();
+        }
+        if (there == null) {
+            return false;
+        }
+        Path missing = there.relativize(folder);
+        for (Path above = path; above != null; above = above.getParent()) {
+            if (Files.exists(above) && Files.isSameFile(there, above)
+                    && (there.equals(folder) || above.relativize(path).normalize().startsWith(missing))) {
+                return true;
             }
         }
         return false;

@@ -39,18 +39,18 @@ public final class Main {
     }
 
     private static int run(String[] arguments) {
+        PrintStream err = CommandOutput.on(System.err, System.console());
         try {
             ClientEnvironment environment = environment();
             if (arguments.length == 1 && HookCall.MCP.equals(arguments[0])) {
-                return new AgentPipe(SharedResident.of(environment), System.out, System.err).run(System.in);
+                return new AgentPipe(SharedResident.of(environment), System.out, err, CallMemory.ofOneLargestCall(CallMemory.WAIT))
+                        .run(System.in);
             }
-            return new ClientCommand(HookClient.of(environment), new AgentProgram(environment), Wire.MAX_STDIN_BYTES, ClientCommand::processStarted).run(arguments, System.in,
-                    System.out, System.err);
+            return new ClientCommand(HookClient.of(environment), AgentProgram.of(environment), Wire.MAX_STDIN_BYTES,
+                    ClientCommand::processStarted).run(arguments, System.in, System.out, System.err);
         } catch (IOException | URISyntaxException | IllegalArgumentException unusable) {
-            byte[] message = ("ledger: the hook program is not available: " + unusable.getMessage() + "\n")
-                    .getBytes(StandardCharsets.UTF_8);
-            System.err.write(message, 0, message.length);
-            System.err.flush();
+            err.print("ledger: the hook program is not available: " + unusable.getMessage() + "\n");
+            err.flush();
             return 2;
         }
     }

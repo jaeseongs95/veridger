@@ -35,6 +35,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.FailureException;
+import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateTemp;
 import org.veridger.testformat.IngestFormatException;
 import org.veridger.testformat.IngestProblem;
@@ -423,11 +424,19 @@ final class LanguageDiscovery {
                 : new FailureException(ClientErrorCode.TESTS_DISCOVERY_FAILED, cause, tool.language.token(), reason);
     }
 
+    private static List<Path> below(Path work) throws IOException {
+        try (Stream<Path> walk = Files.walk(work)) {
+            return walk.sorted(Comparator.reverseOrder()).toList();
+        }
+    }
+
     /** Deletes the private work folder; what cannot be deleted stays behind alone, and the log says which and why. */
     static void deleteQuietly(Path work) {
         List<Path> entries;
-        try (Stream<Path> walk = Files.walk(work)) {
-            entries = walk.sorted(Comparator.reverseOrder()).toList();
+        try {
+            // the walk follows no link below the folder; a link that has taken the place of the folder or of one above it is refused
+            PathGuards.requirePlainDirectories(work, true);
+            entries = below(work);
         } catch (IOException | UncheckedIOException unreadable) {
             LOG.warn("The private work folder {} of the discoverer could not be listed to delete it.", work, unreadable);
             return;

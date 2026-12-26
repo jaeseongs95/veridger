@@ -34,7 +34,7 @@ class PrivateTempTest {
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2306")
     @DisplayName("POSIX: a temporary file is made rw------- and a folder rwx------ from their first moment; a parent that is a link, a "
-            + "reparse point or a file is refused and nothing is made")
+            + "reparse point or a file, or that is reached through a link, is refused and nothing is made")
     void onPosix() throws IOException {
         try (InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             Path parent = posix.path("/parent");
@@ -46,6 +46,9 @@ class PrivateTempTest {
             Path file = posix.path("/file-parent");
             posix.add(file, false);
 
+            Path behindLink = posix.path("/link-parent/inner");
+            posix.add(behindLink, true);
+
             Path createdFile = PrivateTemp.file(parent, "secret-", ".tmp");
             Path createdDir = PrivateTemp.directory(parent, "work-");
 
@@ -55,11 +58,11 @@ class PrivateTempTest {
             assertThat(Objects.requireNonNull(posix.node(createdFile)).permissionChanges).as("made so, not changed afterwards").isZero();
             assertThat(Objects.requireNonNull(posix.node(createdDir)).directory).isTrue();
             assertThat(PosixFilePermissions.toString(Objects.requireNonNull(posix.node(createdDir)).permissions)).isEqualTo(FileModes.PRIVATE_DIRECTORY);
-            for (Path refused : new Path[] {link, other, file}) {
+            for (Path refused : new Path[] {link, other, file, behindLink}) {
                 assertThatThrownBy(() -> PrivateTemp.file(refused, "a-", ".tmp")).isInstanceOf(FileSystemException.class);
                 assertThatThrownBy(() -> PrivateTemp.directory(refused, "a-")).isInstanceOf(FileSystemException.class);
             }
-            assertThat(posix.nodePaths()).hasSize(6);
+            assertThat(posix.nodePaths()).hasSize(7);
         }
     }
 

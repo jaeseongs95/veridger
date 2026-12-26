@@ -10,6 +10,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -22,11 +23,15 @@ import org.jspecify.annotations.Nullable;
  * standard streams, one JSON message on a line, and hands each message to the resident program and each answer back as it is.
  *
  * <p>An agent cannot tell who answers at a port of this PC, and the port of a program that has ended is free for every account. This
- * process can: it sends to the process that the address file of the account names, if that one still runs ({@link ResidentFinder}). So
- * the agent needs no port and no secret in its settings.
+ * process can: it sends to the process that the address file of the account names, if that one still runs, over a connection that was
+ * made while it did ({@link ResidentClient}). So the agent needs no port and no secret in its settings.
  *
  * <p>What an agent does itself when it reaches a server by HTTP is done here: the session of the server goes with every message, a
  * session that the server does not know any more is begun again, and the messages of the server that answer nothing are listened to.
+ *
+ * <p>The messages on their way take their share of one budget of memory ({@link CallMemory}), so their number and the number of their
+ * threads have a bound. While the budget is taken no further message is read, and one that waits too long for its share is answered as
+ * busy: an answer of the agent that a running call waits for can come after it.
  */
 @RequiredArgsConstructor
 final class AgentPipe {
@@ -36,8 +41,11 @@ final class AgentPipe {
     private static final String INITIALIZED = "\"notifications/initialized\"";
     private static final byte[] INITIALIZED_MESSAGE =
             ("{\"jsonrpc\":\"2.0\",\"method\":" + INITIALIZED + "}").getBytes(StandardCharsets.UTF_8);
+    private static final String NO_ID = "null";
     private static final int OK = 200;
     private static final int LAST_SUCCESS = 299;
+    /** The exit code when the agent does not take the answers. */
+    private static final int OUTPUT_FAILED = 2;
     private static final int UNKNOWN_SESSION = 404;
     private static final int FIRST_SERVER_ERROR = 500;
     /** The code of the errors of an implementation in JSON-RPC 2.0. */
@@ -50,30 +58,44 @@ final class AgentPipe {
     private final SharedResident resident;
     private final PrintStream out;
     private final PrintStream err;
+    private final CallMemory memory;
     private final ExecutorService calls = Executors.newCachedThreadPool(Thread.ofPlatform().daemon().factory());
 
     /** What the agent has begun its session with, to begin it again. */
     private volatile byte[] beginning = new byte[0];
     private volatile McpSession session = McpSession.NONE;
+    private @Nullable Listener listener;
+    private volatile boolean outputLost;
 
     /** Carries the messages until the agent closes the input, and answers the exit code of the process. */
     int run(InputStream in) throws IOException {
         InputStream messages = new BufferedInputStream(in);
-        for (byte[] line = nextLine(messages); line != null; line = nextLine(messages)) {
-            Message message = new Message(line);
-            if (INITIALIZE.equals(message.method())) {
-                // the messages after it need the session that its answer gives
-                carry(message);
-            } else if (INITIALIZED.equals(message.method())) {
-                // the server has to know it before the next message, which the agent sends at once
-                carry(message);
-                startListening();
-            } else if (line.length > 0) {
-                calls.execute(() -> carry(message));
+        for (byte[] line = nextLine(messages); line != null && !outputLost; line = nextLine(messages)) {
+            if (line.length > 0) {
+                take(new Message(line));
             }
         }
         leave();
-        return 0;
+        return outputLost ? OUTPUT_FAILED : 0;
+    }
+
+    private void take(Message message) {
+        int share = memory.shareOf(message.bytes().length);
+        if (!memory.enter(share)) {
+            refuse(message, error("CLIENT_BUSY: The calls before this one take the memory of the program that hands them on, and this one "
+                    + "was not sent. Send it again when one of them has been answered."));
+            return;
+        }
+        if (INITIALIZE.equals(message.method())) {
+            // the messages after it need the session that its answer gives
+            carry(message, share);
+        } else if (INITIALIZED.equals(message.method())) {
+            // the server has to know it before the next message, which the agent sends at once
+            carry(message, share);
+            startListening();
+        } else {
+            calls.execute(() -> carry(message, share));
+        }
     }
 
     /** One line without its end, or null at the end of the input. What exceeds the limit is cut, and the message is then refused. */
@@ -103,8 +125,10 @@ final class AgentPipe {
         Message(byte[] bytes) {
             this.bytes = bytes;
             String text = new String(bytes, StandardCharsets.UTF_8);
-            method = JsonMember.of(text, "method");
-            id = JsonMember.of(text, "id");
+            method = JsonMember.plain(JsonMember.of(text, "method"));
+            String given = JsonMember.of(text, "id");
+            // null is the id of an answer to nobody, not one that an answer could name
+            id = NO_ID.equals(given) ? null : given;
         }
 
         boolean isRequest() {
@@ -113,6 +137,14 @@ final class AgentPipe {
     }
 
     // ---- a message of the agent ----
+
+    private void carry(Message message, int share) {
+        try {
+            carry(message);
+        } finally {
+            memory.leave(share);
+        }
+    }
 
     private void carry(Message message) {
         String failure;
@@ -123,11 +155,21 @@ final class AgentPipe {
             failure = error("RESIDENT_PROGRAM_UNAVAILABLE: The call was not answered by the resident program of this PC: "
                     + notCarried.getMessage() + ". Send the same call again with the same operationKey: a write that was done already "
                     + "is not done twice.");
+        } catch (Wire.LimitExceededException tooLarge) {
+            failure = error("SERVER_ANSWER_TOO_LARGE: The call was sent to the Veridger server, but its answer is larger than the agent can "
+                    + "be given (" + tooLarge.getMessage() + "). Ask for less at once.");
         } catch (IOException brokenOff) {
             failure = error("SERVER_ANSWER_LOST: The call was sent to the Veridger server, but no answer came back. Send the same call "
                     + "again with the same operationKey: a write that was done already is not done twice.");
         }
-        if (failure != null && message.isRequest()) {
+        if (failure != null) {
+            refuse(message, failure);
+        }
+    }
+
+    /** Answers the message with this error, if it is one that is answered. */
+    private void refuse(Message message, String failure) {
+        if (message.isRequest()) {
             print("{\"jsonrpc\":\"2.0\",\"id\":" + message.id() + ",\"error\":" + failure + "}");
         }
     }
@@ -136,6 +178,7 @@ final class AgentPipe {
     private @Nullable String answered(Message message) throws ResidentException, IOException {
         boolean begins = INITIALIZE.equals(message.method());
         if (begins) {
+            stopListening();
             beginning = message.bytes();
             session = McpSession.NONE;
         }
@@ -158,7 +201,7 @@ final class AgentPipe {
         }
         boolean answered = false;
         for (String line = answer.next(); line != null; line = answer.next()) {
-            boolean isTheAnswer = Objects.equals(message.id(), JsonMember.of(line, "id")) && JsonMember.of(line, "method") == null;
+            boolean isTheAnswer = JsonMember.same(message.id(), JsonMember.of(line, "id")) && JsonMember.of(line, "method") == null;
             if (begins && isTheAnswer) {
                 // before the agent sees the answer and sends the next message
                 session = begun(answer, line);
@@ -200,58 +243,104 @@ final class AgentPipe {
         return begun;
     }
 
-    /** Prints the messages that the server sends of its own accord, as long as the session is the same. */
-    private void listen() {
-        McpSession own = session;
-        try {
-            while (Objects.equals(own, session) && mayListenAgain(own)) {
-                TimeUnit.SECONDS.sleep(LISTEN_AGAIN_SECONDS);
-            }
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
+    /** Listens to the session of now, and to no other one any more. */
+    private synchronized void startListening() {
+        stopListening();
+        Listener next = new Listener(session);
+        listener = next;
+        Thread.ofPlatform().daemon().name("messages-of-the-server").start(next);
+    }
+
+    private synchronized void stopListening() {
+        if (listener != null) {
+            listener.stop();
+            listener = null;
         }
     }
 
-    /** Listens until the stream ends, and says whether the server can have another one for this session. */
-    private boolean mayListenAgain(McpSession own) {
-        try {
-            Optional<McpAnswer> stream = resident.sendIfRunning("GET", own);
-            if (stream.isEmpty()) {
+    /** Prints the messages that the server sends of its own accord in one session, until it is stopped. */
+    @RequiredArgsConstructor
+    private final class Listener implements Runnable {
+
+        private final McpSession own;
+        private final CountDownLatch stopped = new CountDownLatch(1);
+        private @Nullable McpAnswer stream;
+
+        @Override
+        public void run() {
+            try {
+                while (mayListenAgain() && !stopped.await(LISTEN_AGAIN_SECONDS, TimeUnit.SECONDS)) {
+                    // the pause between two streams is over
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        /** Listens until the stream ends, and says whether the server can have another one for this session. */
+        private boolean mayListenAgain() {
+            try {
+                Optional<McpAnswer> answer = resident.sendIfRunning("GET", own);
+                if (answer.isEmpty()) {
+                    return true;
+                }
+                try (McpAnswer messages = answer.orElseThrow()) {
+                    if (!hold(messages)) {
+                        return false;
+                    }
+                    if (messages.status() == OK) {
+                        for (String line = messages.next(); line != null; line = messages.next()) {
+                            print(line);
+                        }
+                    }
+                    // a status of the 400s: the server has no such stream, or does not know the session any more
+                    return messages.status() == OK || messages.status() >= FIRST_SERVER_ERROR;
+                }
+            } catch (ResidentException | IOException ended) {
+                // the program or the server has gone and can come back; the next call of the agent says what is wrong
                 return true;
             }
-            try (McpAnswer messages = stream.orElseThrow()) {
-                if (messages.status() == OK) {
-                    for (String line = messages.next(); line != null; line = messages.next()) {
-                        print(line);
-                    }
-                }
-                // a status of the 400s: the server has no such stream, or does not know the session any more
-                return messages.status() == OK || messages.status() >= FIRST_SERVER_ERROR;
-            }
-        } catch (ResidentException | IOException ended) {
-            // the program or the server has gone and can come back; the next call of the agent says what is wrong
-            return true;
         }
-    }
 
-    private void startListening() {
-        Thread.ofPlatform().daemon().name("messages-of-the-server").start(this::listen);
+        /** Keeps the stream, for {@link #stop} to end it; false when that has been called already. */
+        private synchronized boolean hold(McpAnswer messages) {
+            stream = messages;
+            return stopped.getCount() > 0;
+        }
+
+        /** Ends the stream, also while the thread waits for its next message, and the thread with it. */
+        synchronized void stop() {
+            stopped.countDown();
+            if (stream != null) {
+                try {
+                    stream.close();
+                } catch (IOException failure) {
+                    err.println("ledger: the stream of the messages of the server could not be closed: " + failure.getMessage());
+                }
+            }
+        }
     }
 
     /** The agent has closed the input: the calls that still run get a short time, and the server may forget the session. */
     private void leave() {
+        stopListening();
         calls.shutdown();
         try {
             if (!calls.awaitTermination(LEAVE_SECONDS, TimeUnit.SECONDS)) {
                 err.println("ledger: the agent has left before its last call was answered");
+                calls.shutdownNow();
             }
         } catch (InterruptedException interrupted) {
+            calls.shutdownNow();
             Thread.currentThread().interrupt();
         }
         McpSession last = session;
         try {
             if (last.id() != null) {
-                resident.sendIfRunning("DELETE", last).ifPresent(McpAnswer::close);
+                Optional<McpAnswer> ended = resident.sendIfRunning("DELETE", last);
+                if (ended.isPresent()) {
+                    ended.orElseThrow().close();
+                }
             }
         } catch (ResidentException | IOException failure) {
             err.println("ledger: the session was not ended at the server: " + failure.getMessage());
@@ -260,17 +349,32 @@ final class AgentPipe {
 
     // ---- the output ----
 
-    private static String error(String message) {
-        return "{\"code\":" + SERVER_ERROR + ",\"message\":\"" + message.replace("\\", "\\\\").replace("\"", "\\\"")
-                .replace('\r', ' ').replace('\n', ' ').replace('\t', ' ') + "\"}";
+    /** An error of JSON-RPC with this message, as a text of JSON: the signs that end it and the control characters are escaped. */
+    static String error(String message) {
+        StringBuilder text = new StringBuilder("{\"code\":").append(SERVER_ERROR).append(",\"message\":\"");
+        for (int at = 0; at < message.length(); at++) {
+            char next = message.charAt(at);
+            if (next < ' ') {
+                text.append(String.format("\\u%04x", (int) next));
+            } else {
+                if (next == '"' || next == '\\') {
+                    text.append('\\');
+                }
+                text.append(next);
+            }
+        }
+        return text.append("\"}").toString();
     }
 
-    /** One message on one line; the threads of two calls never mix theirs. */
+    /** One message on one line; the threads of two calls never mix theirs. An agent that takes no answers any more is told of once. */
     private void print(String line) {
         byte[] bytes = (line + "\n").getBytes(StandardCharsets.UTF_8);
         synchronized (out) {
             out.write(bytes, 0, bytes.length);
-            out.flush();
+            if (out.checkError() && !outputLost) {
+                outputLost = true;
+                err.println("ledger: the answers cannot be written to the standard output, so the agent does not get them");
+            }
         }
     }
 }

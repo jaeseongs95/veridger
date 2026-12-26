@@ -19,9 +19,11 @@ public final class FolderRemoval {
 
     /**
      * Deletes {@code path}, and before it what is in it when it is a folder. A symbolic link or a junction is deleted itself, never
-     * what it leads to. Nothing happens when there is nothing at {@code path}.
+     * what it leads to; one that has taken the place of a folder above {@code path} is refused, and nothing is deleted behind it.
+     * Nothing happens when there is nothing at {@code path}.
      */
     public static void remove(Path path) throws IOException {
+        PathGuards.requireNoLinkAncestors(path);
         BasicFileAttributes attributes;
         try {
             attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);

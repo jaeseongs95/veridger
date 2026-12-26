@@ -47,8 +47,8 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
             return false;
         }
         long started = startOf(handle);
-        // where the start time is not known, the pid and the account are all there is to compare
-        return processStart <= 0 || started == 0 ? account.isPresent() : started == processStart;
+        // where the platform tells no start time, the program has written none: the pid and the account are all there is to compare
+        return started == processStart && (started != 0 || account.isPresent());
     }
 
     private static long startOf(ProcessHandle handle) {

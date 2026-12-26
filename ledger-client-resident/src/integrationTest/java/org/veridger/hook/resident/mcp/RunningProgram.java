@@ -54,7 +54,7 @@ final class RunningProgram implements AutoCloseable {
     }
 
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
-    private final ResidentClient client = new ResidentClient(new Wire(), (int) HANGS.toMillis());
+    private final ResidentClient client;
     private final Future<Integer> end;
     private final ResidentAddress address;
     private final StateFolder state;
@@ -65,6 +65,7 @@ final class RunningProgram implements AutoCloseable {
         end = pool.submit(() -> HookBeans.runProgram("start", state.directory().toString(), "build-test",
                 "--ledger.hook.user-home=" + home, "--ledger.hook.key-dir=" + home.resolve("keys")));
         AddressFile file = AddressFile.of(state.addressFile());
+        client = new ResidentClient(new Wire(), (int) HANGS.toMillis(), asked -> file.read().filter(asked::equals).isPresent());
         Waits.untilOrFail("the address of the program", HANGS, () -> end.isDone() || file.read().isPresent());
         address = file.read().orElseThrow(() -> new AssertionError("the program ended without an address"));
     }
