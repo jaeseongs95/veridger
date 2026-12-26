@@ -824,6 +824,7 @@ class GrantsOAuthScriptTest {
                 dialog.querySelector(".modal-close").click();
                 r.openAfterClose = dialog.open;
                 r.asked = Boolean(dialog.querySelector("[data-dirty-confirm]"));
+                r.focusKeeps = document.activeElement === dialog.querySelector("[data-dirty-confirm] .secondary");
                 dialog.querySelector("[data-dirty-confirm] .danger").click();
                 r.openAfterDiscard = dialog.open;
                 awm.done(r);
@@ -835,6 +836,7 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("locked").asBoolean()).isTrue();
         assertThat(result.get("openAfterClose").asBoolean()).isTrue();
         assertThat(result.get("asked").asBoolean()).isTrue();
+        assertThat(result.get("focusKeeps").asBoolean()).as("Enter pressed once more keeps what was typed").isTrue();
         assertThat(result.get("openAfterDiscard").asBoolean()).isFalse();
     }
 

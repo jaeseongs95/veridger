@@ -77,8 +77,8 @@ export function connectConfirmAction(signal) {
     pendingConfirmForm = form;
     pendingConfirmSubmitter = event.submitter || null;
     if (titleEl) { titleEl.textContent = form.dataset.confirmTitle.trim() || own.defaultTitle; }
-    if (bodyEl) { bodyEl.textContent = form.dataset.confirmBody || ""; }
-    if (acceptBtn) { acceptBtn.textContent = form.dataset.confirmSubmit || own.defaultAcceptLabel; }
+    if (bodyEl) { bodyEl.textContent = (form.dataset.confirmBody ?? "").trim(); }
+    if (acceptBtn) { acceptBtn.textContent = (form.dataset.confirmSubmit ?? "").trim() || own.defaultAcceptLabel; }
     openModal(confirmActionDialog, event.submitter || form);
     if (cancelBtn) { cancelBtn.focus(); }
   }, { capture: true, signal });

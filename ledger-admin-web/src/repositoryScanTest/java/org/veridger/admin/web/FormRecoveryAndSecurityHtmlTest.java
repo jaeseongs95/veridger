@@ -276,6 +276,9 @@ class FormRecoveryAndSecurityHtmlTest {
             "<form action='/keys/retire'><input name='label' required minlength='10'><button>Go</button></form>",
             "<form action='/keys/retire'><input name='reason' minlength='10'><button>Go</button></form>",
             "<form action='/keys/retire' data-confirm-title='Sure?'><button>Go</button></form>",
+            "<form action='/keys/retire' data-confirm-title='' data-confirm-body='b' data-confirm-submit='c'><button>Go</button></form>",
+            "<form action='/keys/retire' data-confirm-title='a' data-confirm-body='b' data-confirm-submit=' '><button>Go</button></form>",
+            "<form action='/keys/retire' th:attr='data-confirm-title=,data-confirm-body=#{b},data-confirm-submit=#{c}'></form>",
             "<form action='/keys/retire'><!-- data-confirm-title= data-confirm-body= data-confirm-submit= --><button>Go</button></form>",
             "<dialog><form action='/keys/retire'><button type='button' data-modal-close>No</button><button>Go</button></form></dialog>"})
     @DisplayName("a form that destroys something without asking is found, wherever its address and its button stand")
@@ -382,8 +385,7 @@ class FormRecoveryAndSecurityHtmlTest {
         List<Element> all = elements(html);
         List<String> unasked = new ArrayList<>();
         for (Element form : destructiveForms(all)) {
-            boolean confirmed = CONFIRMATION.stream().allMatch(name -> form.hasAttribute(name)
-                    || Objects.requireNonNullElse(form.getAttributeValue("th:attr"), "").contains(name + "="));
+            boolean confirmed = CONFIRMATION.stream().allMatch(name -> says(form, name));
             boolean typed = all.stream().anyMatch(field -> inside(field, form)
                     && "reason".equals(field.getAttributeValue("name")) && field.hasAttribute("required")
                     && field.hasAttribute("minlength") && Integer.parseInt(field.getAttributeValue("minlength")) >= 10);
@@ -395,6 +397,13 @@ class FormRecoveryAndSecurityHtmlTest {
             }
         }
         return unasked;
+    }
+
+    /** Whether {@code form} gives a text to {@code name}: the browser asks under a general title when the text is blank. */
+    private static boolean says(Element form, String name) {
+        String fixed = Objects.requireNonNullElse(form.getAttributeValue(name), "");
+        String computed = Objects.requireNonNullElse(form.getAttributeValue("th:attr"), "");
+        return !fixed.isBlank() || Pattern.compile("(?:^|,)\\s*" + name + "=\\s*[^\\s,]").matcher(computed).find();
     }
 
     private static boolean destroys(Element element, String attribute) {

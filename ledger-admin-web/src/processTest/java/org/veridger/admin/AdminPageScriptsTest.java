@@ -336,15 +336,15 @@ class AdminPageScriptsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1537")
     @ParameterizedTest
     @ValueSource(strings = {"", "  "})
-    @DisplayName("a dangerous form whose confirmation title is blank asks under the dialog's own title, also after another form "
-            + "asked on a page before")
-    void aBlankConfirmationTitleStillAsks(String title) throws Exception {
+    @DisplayName("a dangerous form whose confirmation texts are blank asks under the dialog's own title and button, also after "
+            + "another form asked on a page before")
+    void aBlankConfirmationTextStillAsks(String text) throws Exception {
         String body = """
                 <main id="main">
                 <form id="revoke" method="post" action="revoke" data-confirm-title="Revoke?" data-confirm-submit="Revoke now">
                   <button type="submit" id="revoke-send">Revoke</button>
                 </form>
-                <form id="retire" method="post" action="retire" data-confirm-title="%s">
+                <form id="retire" method="post" action="retire" data-confirm-title="%s" data-confirm-submit="%s">
                   <button type="submit" id="retire-send">Retire</button>
                 </form>
                 </main>
@@ -354,7 +354,7 @@ class AdminPageScriptsTest {
                   <button type="button" id="cancel" data-modal-close data-confirm-cancel>Cancel</button>
                   <button type="button" id="accept" data-confirm-accept>Confirm</button>
                 </dialog>
-                """.formatted(title);
+                """.formatted(text, text);
         String scenario = """
                 const dialog = document.getElementById("modal-confirm-action");
                 document.getElementById("revoke-send").click();

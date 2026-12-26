@@ -103,17 +103,19 @@ function promptDirtyClose(dialog) {
     const keepBtn = document.createElement("button");
     keepBtn.type = "button";
     keepBtn.className = "secondary btn-sm";
+    keepBtn.dataset.dirtyKeep = "";
     keepBtn.textContent = message("dirtyKeep", "Keep editing");
     keepBtn.addEventListener("click", () => {
       banner.remove();
       dialog.querySelector('.modal-body input:not([type="hidden"]):not([disabled]), .modal-body textarea:not([disabled]), .modal-body select:not([disabled])')?.focus();
     });
 
-    actions.append(discardBtn, keepBtn);
+    actions.append(keepBtn, discardBtn);
     banner.appendChild(actions);
     body.prepend(banner);
   }
-  banner.querySelector("button")?.focus();
+  // Enter pressed once more must not drop what was typed: the focus is on the button that keeps it
+  banner.querySelector("[data-dirty-keep]").focus();
 }
 
 /**
