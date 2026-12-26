@@ -21,6 +21,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from packaging.specifiers import SpecifierSet
 
 ADAPTER_DIR = Path(__file__).resolve().parent.parent
 if str(ADAPTER_DIR) not in sys.path:
@@ -1292,6 +1293,9 @@ def test_the_package_that_pip_installs_loads_the_plugin_once_whether_or_not_it_i
     loads the plugin by its entry point, naming it with -p does not register it a second time, and the package holds every module
     that a run needs."""
     _require_tools("pip", "setuptools")
+    # whoever builds the package gets any setuptools of the range that it names: 77 is the first that takes its license expression
+    [builder] = re.findall(r'(?m)^requires = \["setuptools(.+)"\]$', (ADAPTER_DIR / "pyproject.toml").read_text(encoding="utf-8"))
+    assert not SpecifierSet(builder).contains("76.1.0")
     env = {key: value for key, value in os.environ.items() if not key.startswith(("PYTHON", "PYTEST_", "PIP_", "VERIDGER_"))}
 
     def python(executable: Path | str, *args: str) -> subprocess.CompletedProcess[str]:
