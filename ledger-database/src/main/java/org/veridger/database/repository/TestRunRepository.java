@@ -550,6 +550,22 @@ public class TestRunRepository {
         ps.setObject(first + 4, when);
     }
 
+    /**
+     * Gives the latest state of each case in a milestone to the number that the case has from now on. A pass on a retry stays
+     * behind: whether it makes a case unstable follows from the earlier results, which keep the number they were reported for.
+     *
+     * @param newIds the new number of each case by the one it had
+     */
+    public void renumberCaseStates(String project, String milestone, Map<String, String> newIds) {
+        batchJdbc.batchUpdate("UPDATE test_case_state SET case_id = ? WHERE project_id = ? AND milestone_id = ? AND case_id = ? "
+                + "AND flaky_flag = 0 AND COALESCE(non_ci_flaky_flag, 0) = 0", List.copyOf(newIds.entrySet()), BATCH, (ps, ids) -> {
+                    ps.setString(1, ids.getValue());
+                    ps.setString(2, project);
+                    ps.setString(3, milestone);
+                    ps.setString(4, ids.getKey());
+                });
+    }
+
     /** Deletes the latest-state rows of cases that are unlinked from a milestone. */
     public void deleteCaseStates(String project, String milestone, Collection<String> caseIds) {
         for (List<String> chunk : InLists.chunks(caseIds)) {
