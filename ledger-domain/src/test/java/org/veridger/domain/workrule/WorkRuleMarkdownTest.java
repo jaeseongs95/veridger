@@ -11,7 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
@@ -50,19 +50,20 @@ class WorkRuleMarkdownTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2210")
     @DisplayName("WorkRuleMarkdown handles empty snapshots, null digest, malformed headers/UTF-8, and truncated diffs")
     void markdownEmptyHeaderMalformedAndPrefixDiff() {
-        assertThat(WorkRuleMarkdown.parseLang("   ")).isEqualTo(WorkRuleMarkdown.LANG_EN);
-        assertThat(WorkRuleMarkdown.parseLang(" ko ")).isEqualTo(WorkRuleMarkdown.LANG_KO);
+        assertThat(ExportLanguage.parseOrDefault("lang", null)).isEqualTo(ExportLanguage.EN);
+        assertThat(ExportLanguage.parseOrDefault("lang", "   ")).isEqualTo(ExportLanguage.EN);
+        assertThat(ExportLanguage.parseOrDefault("lang", " ko ")).isEqualTo(ExportLanguage.KO);
 
         WorkRuleMarkdown.Snapshot emptySnap = new WorkRuleMarkdown.Snapshot("proj-1", 0L, null, List.of(), List.of());
-        String emptyEn = WorkRuleMarkdown.render(emptySnap, "en");
-        String emptyKo = WorkRuleMarkdown.render(emptySnap, "ko");
+        String emptyEn = WorkRuleMarkdown.render(emptySnap, ExportLanguage.EN);
+        String emptyKo = WorkRuleMarkdown.render(emptySnap, ExportLanguage.KO);
         assertThat(emptyEn).contains("rules_sha256=-", "No active work rules.").endsWith("\n");
         assertThat(emptyKo).contains("rules_sha256=-", "적용 중인 작업 규칙이 없습니다.").endsWith("\n");
 
         // Multi-rule same-set rendering with overrides and absent optional fields (both EN and KO)
         WorkRuleMarkdown.Snapshot multiSnap = twoRulesOfOneSet();
-        String multiEn = WorkRuleMarkdown.render(multiSnap, "en");
-        String multiKo = WorkRuleMarkdown.render(multiSnap, "ko");
+        String multiEn = WorkRuleMarkdown.render(multiSnap, ExportLanguage.EN);
+        String multiKo = WorkRuleMarkdown.render(multiSnap, ExportLanguage.KO);
         assertThat(multiEn).contains("## DEMO\n", "- Overrides: `SHR-R-0001`").doesNotContain("- ADR:", "#### Source Quote");
         assertThat(multiKo).contains("## DEMO\n", "- 대체(overrides): `SHR-R-0001`").doesNotContain("#### 출처 인용");
 
@@ -83,9 +84,9 @@ class WorkRuleMarkdownTest {
         assertThat(WorkRuleMarkdown.headerLang("<!-- veridger:work-rules project=p1 lang=ja -->\n"
                 .getBytes(StandardCharsets.UTF_8))).isEmpty();
         assertThat(WorkRuleMarkdown.headerLang("<!-- veridger:work-rules project=p1 lang=ko -->\r\nbody"
-                .getBytes(StandardCharsets.UTF_8))).contains("ko");
+                .getBytes(StandardCharsets.UTF_8))).contains(ExportLanguage.KO);
         assertThat(WorkRuleMarkdown.headerLang("<!-- veridger:work-rules project=p1 lang=en -->"
-                .getBytes(StandardCharsets.UTF_8))).contains("en");
+                .getBytes(StandardCharsets.UTF_8))).contains(ExportLanguage.EN);
 
         // Prefix truncation diff reports the line immediately after the shared prefix
         byte[] shorter = "line1\nline2\n".getBytes(StandardCharsets.UTF_8);
@@ -100,18 +101,18 @@ class WorkRuleMarkdownTest {
     void markdownDeterminismAndHeader() {
         WorkRuleMarkdown.Snapshot snap = oneCompleteRule();
 
-        byte[] en1 = WorkRuleMarkdown.renderBytes(snap, "en");
-        byte[] en2 = WorkRuleMarkdown.renderBytes(snap, null);
-        byte[] ko = WorkRuleMarkdown.renderBytes(snap, "ko");
+        byte[] en1 = WorkRuleMarkdown.renderBytes(snap, ExportLanguage.EN);
+        byte[] en2 = WorkRuleMarkdown.renderBytes(snap, ExportLanguage.EN);
+        byte[] ko = WorkRuleMarkdown.renderBytes(snap, ExportLanguage.KO);
         assertThat(en1).isEqualTo(en2);
         assertThat(WorkRuleMarkdown.hasHeader(en1)).isTrue();
-        assertThat(WorkRuleMarkdown.headerLang(en1)).contains("en");
-        assertThat(WorkRuleMarkdown.headerLang(ko)).contains("ko");
+        assertThat(WorkRuleMarkdown.headerLang(en1)).contains(ExportLanguage.EN);
+        assertThat(WorkRuleMarkdown.headerLang(ko)).contains(ExportLanguage.KO);
         assertThat(WorkRuleMarkdown.hasHeader("# hand-written".getBytes(StandardCharsets.UTF_8))).isFalse();
-        assertThat(WorkRuleMarkdown.render(snap, "en")).contains("Run all tests.", "Original quote", "DEMO-ADR-0001")
+        assertThat(WorkRuleMarkdown.render(snap, ExportLanguage.EN)).contains("Run all tests.", "Original quote", "DEMO-ADR-0001")
                 .endsWith("\n").doesNotContain("\r");
         assertThat(WorkRuleMarkdown.firstDiffLine(en1, en2)).isZero();
-        byte[] altered = WorkRuleMarkdown.render(snap, "en").replace("Run all tests.", "Run some tests.")
+        byte[] altered = WorkRuleMarkdown.render(snap, ExportLanguage.EN).replace("Run all tests.", "Run some tests.")
                 .getBytes(StandardCharsets.UTF_8);
         assertThat(WorkRuleMarkdown.firstDiffLine(en1, altered)).isGreaterThan(1);
     }
@@ -130,7 +131,8 @@ class WorkRuleMarkdownTest {
         WorkRuleMarkdown.RuleRow row = new WorkRuleMarkdown.RuleRow(
                 "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL, "PROCESS", 1,
                 "old\ntitle", body, null, null, null);
-        String text = WorkRuleMarkdown.render(new WorkRuleMarkdown.Snapshot("DEMO", 1L, null, List.of(), List.of(row)), "en");
+        String text = WorkRuleMarkdown.render(new WorkRuleMarkdown.Snapshot("DEMO", 1L, null, List.of(), List.of(row)),
+                ExportLanguage.EN);
         assertThat(text).contains(body.lines().map(line -> "> " + line + "\n").reduce("", String::concat));
         assertThat(linesOutsideQuotes(text)).contains("### DEMO-R-0001 (v1): old title")
                 .noneMatch(line -> line.contains("OTHER-R-0009") || line.contains("SET") || line.contains("Source Quote"));
@@ -143,7 +145,8 @@ class WorkRuleMarkdownTest {
         WorkRuleMarkdown.RuleRow row = new WorkRuleMarkdown.RuleRow(
                 "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL, "PROCESS", 1,
                 "Title", "Do this.\nForged document\n===\nForged set\n  ---  \nlast\n-\n\n---\nend", null, null, null);
-        String text = WorkRuleMarkdown.render(new WorkRuleMarkdown.Snapshot("DEMO", 1L, null, List.of(), List.of(row)), "en");
+        String text = WorkRuleMarkdown.render(new WorkRuleMarkdown.Snapshot("DEMO", 1L, null, List.of(), List.of(row)),
+                ExportLanguage.EN);
         assertThat(text).contains("> Forged document\n> ===\n> Forged set\n>   ---  \n> last\n> -\n> \n> ---\n> end\n");
         assertThat(linesOutsideQuotes(text)).noneMatch(line -> line.matches(" {0,3}(=+|-+)[ \\t]*"));
     }
@@ -152,7 +155,7 @@ class WorkRuleMarkdownTest {
     @Test
     @DisplayName("a code fence or an HTML comment that a rule leaves open ends with its quote, and a code block is not changed")
     void anOpenBlockEndsWithTheQuote() {
-        for (String lang : List.of("en", "ko")) {
+        for (ExportLanguage lang : ExportLanguage.values()) {
             for (String open : List.of("```sh\n# a comment\nrun ===", "~~~", "<!-- never closed", "<pre>")) {
                 WorkRuleMarkdown.RuleRow first = new WorkRuleMarkdown.RuleRow(
                         "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL,
@@ -174,9 +177,9 @@ class WorkRuleMarkdownTest {
     @Test
     @DisplayName("an export language with a control or format character is refused as such; invisible edges are trimmed")
     void theLanguageFollowsTheVisibleTextPolicy() {
-        assertThat(WorkRuleMarkdown.parseLang("\u00A0ko" + Character.toString(0x3164))).isEqualTo(WorkRuleMarkdown.LANG_KO);
+        assertThat(ExportLanguage.parseOrDefault("lang", "\u00A0ko" + Character.toString(0x3164))).isEqualTo(ExportLanguage.KO);
         for (String raw : List.of("\ten", "en\u200B", "\u202Eko")) {
-            assertThatThrownBy(() -> WorkRuleMarkdown.parseLang(raw)).isInstanceOfSatisfying(ValidationException.class,
+            assertThatThrownBy(() -> ExportLanguage.parseOrDefault("lang", raw)).isInstanceOfSatisfying(ValidationException.class,
                     e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR));
         }
     }
@@ -185,7 +188,7 @@ class WorkRuleMarkdownTest {
     @Test
     @DisplayName("an unknown export language names the allowed languages")
     void anUnknownLanguageNamesTheAllowedOnes() {
-        assertThatThrownBy(() -> WorkRuleMarkdown.parseLang(" fr ")).isInstanceOfSatisfying(ValidationException.class, e -> {
+        assertThatThrownBy(() -> ExportLanguage.parseOrDefault("lang", " fr ")).isInstanceOfSatisfying(ValidationException.class, e -> {
             assertThat(e.issues().getFirst().path()).isEqualTo("lang");
             assertThat(e.issues().getFirst().reasonArgs()).containsExactly("fr");
             assertThat(e.issues().getFirst().allowed()).containsExactly("en", "ko");
@@ -207,15 +210,32 @@ class WorkRuleMarkdownTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7920")
     @ParameterizedTest
-    @ValueSource(strings = {"en", "ko"})
+    @EnumSource
     @DisplayName("the rules of an exported document are read back with every field, whatever the text of an author looks like")
-    void anExportIsReadBack(String lang) {
+    void anExportIsReadBack(ExportLanguage lang) {
         List<WorkRuleMarkdown.RuleRow> rules = rulesOfEveryForm();
 
         assertThat(WorkRuleMarkdown.read(WorkRuleMarkdown.render(
                 new WorkRuleMarkdown.Snapshot("demo", 4L, "ab", List.of(), rules), lang))).isEqualTo(rules);
         assertThat(WorkRuleMarkdown.read(WorkRuleMarkdown.render(
                 new WorkRuleMarkdown.Snapshot("demo", 0L, null, List.of(), List.of()), lang))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("the title of an older version that holds another line break or a control character is read back as it is stored")
+    void aTitleOfAnOlderVersionIsReadBack(ExportLanguage lang) {
+        for (String character : List.of("\u0085", "\u2028", "\u2029", "\u000B", "\u000C", "\u202E")) {
+            String title = "Old" + character + "title" + character;
+            WorkRuleMarkdown.RuleRow row = new WorkRuleMarkdown.RuleRow(
+                    "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL, "PROCESS", 1,
+                    title, "Body.", null, null, null);
+
+            List<WorkRuleMarkdown.RuleRow> read = WorkRuleMarkdown.read(WorkRuleMarkdown.render(
+                    new WorkRuleMarkdown.Snapshot("DEMO", 1L, null, List.of(), List.of(row)), lang));
+
+            assertThat(read).as("%x", (int) character.charAt(0)).containsExactly(row);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7921")
@@ -227,7 +247,7 @@ class WorkRuleMarkdownTest {
         "lang=en, lang=fr, 1"})
     @DisplayName("an exported document with a line that an export does not write there is refused with the number of the line")
     void aDamagedExportNamesItsLine(String line, String changed, String number) {
-        String text = WorkRuleMarkdown.render(oneCompleteRule(), "en");
+        String text = WorkRuleMarkdown.render(oneCompleteRule(), ExportLanguage.EN);
         String damaged = text.replace(line, changed);
         assertThat(damaged).isNotEqualTo(text);
 

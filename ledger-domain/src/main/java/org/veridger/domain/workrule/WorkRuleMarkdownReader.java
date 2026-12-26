@@ -22,7 +22,11 @@ import org.veridger.domain.workrule.WorkRuleMarkdown.Words;
 final class WorkRuleMarkdownReader {
 
     private static final String SET = "## ";
-    private static final Pattern RULE = Pattern.compile("### (\\S+) \\(v(\\d{1,18})\\): (.+)");
+    /**
+     * The heading of a rule. A line of the document ends at LF alone, so the title may hold what other line breaks a title of an
+     * older version was stored with (U+0085, U+2028, U+2029).
+     */
+    private static final Pattern RULE = Pattern.compile("### (\\S+) \\(v(\\d{1,18})\\): (.+)", Pattern.DOTALL);
 
     private final String[] lines;
     private final int end;
