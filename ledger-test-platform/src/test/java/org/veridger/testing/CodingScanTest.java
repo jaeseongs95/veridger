@@ -66,7 +66,16 @@ class CodingScanTest {
         "try { a(); } catch (Exception e) { other.addSuppressed(); throw other; }",
         "try { a(); } catch (Exception e) { try { throw e; } finally { return; } }",
         "try { a(); } catch (Exception e) { do { if (b) { break; } throw e; } while (true); }",
-        "try { a(); } catch (Exception e) { switch (kind) { case 1: throw e; case 2: break; default: throw e; } }"})
+        "try { a(); } catch (Exception e) { switch (kind) { case 1: throw e; case 2: break; default: throw e; } }",
+        "try { a(); } catch (Exception e) { for (e = other; b; ) { log(); } throw e; }",
+        "try { a(); } catch (Exception e) { for (int i = 0; b; e = other) { log(); } throw e; }",
+        "try { a(); } catch (Exception e) { while (true) { log(e); } }",
+        "try { a(); } catch (Exception e) { for (;;) { log(e); } }",
+        "try { a(); } catch (Exception e) { do { log(e); } while (true); }",
+        "try { a(); } catch (Exception e) { throw failureOf(e = other, e); }",
+        "try { a(); } catch (Exception e) { synchronized (e = other) { throw e; } }",
+        "try { a(); } catch (Exception e) { switch (e = other) { default: throw e; } }",
+        "try { a(); } catch (Exception e) { try (Closeable open = open(e = other)) { throw e; } }"})
     @DisplayName("the catch rule reports an empty block, and a broad type or SQLException that is not passed on on every way through the block, however the catch is written")
     void aCatchThatHidesAFailureIsReported(String tryStatement) throws IOException {
         assertThat(problemsOf("service", tryStatement)).hasSize(1);
@@ -83,6 +92,10 @@ class CodingScanTest {
         "try { a(); } catch (Exception e) { for (Part part : parts) { if (part == null) { continue; } close(part); } throw e; }",
         "try { a(); } catch (Exception e) { switch (kind) { case 1: log(e); default: throw e; } }",
         "try { a(); } catch (Exception e) { while (true) { if (retry(e)) { throw e; } } }",
+        "try { a(); } catch (Exception e) { for (;;) { if (retry(e)) { break; } } throw e; }",
+        "try { a(); } catch (Exception e) { for (int i = 0; i < 3; i++) { log(e); } throw e; }",
+        "try { a(); } catch (Exception e) { synchronized (lock) { throw e; } }",
+        "try { a(); } catch (Exception e) { try (Closeable open = open()) { throw e; } }",
         "try { a(); } catch (Exception e) { try { b(); } catch (IOException again) { e.addSuppressed(again); } finally { log(); } throw e; }",
         "try { a(); } catch (Exception e) { first = (RuntimeException) e; } finally { close(); } if (first != null) { throw first; }",
         "try { while (b) { try { a(); } catch (Exception e) { failure.addSuppressed(e); } } } finally { log(); } throw failure;",
@@ -127,11 +140,12 @@ class CodingScanTest {
         Files.writeString(file, """
                 class Sample {
                     boolean hidden() { try { a(); } catch (SQLException e) { if (b) { return false; } throw new IllegalStateException(e); } }
+                    void changed() { try { a(); } catch (SQLException e) { throw new CustomFailure(e = other, e); } }
                     void causeless() { try { a(); } catch (SQLException e) { throw new IllegalStateException("cannot read"); } }
                     void withoutCause() { try { a(); } catch (SQLException e) { throw new CustomFailure(e, null); } }
                 }
                 """);
-        assertThat(CodingScan.catchProblemsOfTests(Set.of(), root)).hasSize(3);
+        assertThat(CodingScan.catchProblemsOfTests(Set.of(), root)).hasSize(4);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7989")
@@ -158,6 +172,8 @@ class CodingScanTest {
         "name().equalsIgnoreCase(\"literal\")",
         "value.equals(\n            /* a comment */ (\"literal\"))",
         "value.equals(\"a\" + \"b\")",
+        "value.equals(prefix + \"b\")",
+        "value == prefix + (\"a\" + suffix)",
         "value\n            // a comment\n            .equals(\"literal\")",
         "value == \"literal\"",
         "value == (\"literal\")",
