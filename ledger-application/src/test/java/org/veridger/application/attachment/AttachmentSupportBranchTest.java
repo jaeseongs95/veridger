@@ -379,7 +379,7 @@ class AttachmentSupportBranchTest {
         AttachmentKeys keys = new AttachmentKeys(missingDirProps, realFiles, new SecureRandom());
 
         // requirePresent when key directory does not exist -> ARTIFACT_KEY_MISSING
-        assertThatThrownBy(() -> keys.requirePresent(List.of()))
+        assertThatThrownBy(() -> keys.requirePresent(List.of(), List.of()))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_KEY_MISSING));
 
@@ -397,7 +397,7 @@ class AttachmentSupportBranchTest {
         AttachmentKeys.Key loaded = activeKeys.active();
         assertThat(loaded.id()).isEqualTo(createdId);
         assertThat(loaded.toString()).isEqualTo("Key[" + createdId + ", hidden]");
-        activeKeys.requirePresent(List.of(createdId));
+        activeKeys.requirePresent(List.of(createdId), List.of());
 
         // Wrong-length key file (16 bytes) -> ARTIFACT_KEY_MISSING
         Files.write(keyDir.resolve("key-short"), new byte[16]);

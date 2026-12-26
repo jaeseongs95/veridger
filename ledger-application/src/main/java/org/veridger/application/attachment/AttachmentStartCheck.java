@@ -18,10 +18,11 @@ public class AttachmentStartCheck {
     private final AttachmentStore store;
     private final AttachmentKeys keys;
     private final AttachmentMaintenanceService maintenance;
+    private final AttachmentLocations locations;
 
     /** Runs the check; the first failure is thrown. */
     public void verify() {
         store.prepare();
-        keys.requirePresent(maintenance.keyIdsInUse());
+        keys.requirePresent(maintenance.keyIdsInUse(), locations.registeredPaths());
     }
 }

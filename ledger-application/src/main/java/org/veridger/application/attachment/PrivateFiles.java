@@ -368,18 +368,38 @@ public class PrivateFiles {
     public static final String KEYS_IN_STORAGE = "the keys must be kept outside the folder of the files that they protect";
 
     /**
-     * Requires {@code keys}, a key folder or a key file that exists, to be outside {@code storage} once the links of both paths are
-     * followed. A storage folder that is not there yet holds nothing.
+     * Requires {@code keys}, a key folder or a key file, to be outside {@code storage} once the links of both paths are followed
+     * ({@link #followed}). Neither has to be there yet: a folder that is made later is made where its path leads now.
      */
     public void requireOutside(Path keys, Path storage) {
         try {
-            if (isPresent(storage) && keys.toRealPath().startsWith(storage.toRealPath())) {
+            if (followed(keys).startsWith(followed(storage))) {
                 throw unsafe(KEYS_IN_STORAGE);
             }
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
         }
+    }
+
+    /**
+     * Where {@code path} leads once its links are followed. What is not there yet is taken below the real path of the nearest folder
+     * that is, because it would be made there: a link above a missing folder counts like one above a folder that exists.
+     *
+     * @throws IOException when a part of the path cannot be looked at, or is a link that leads nowhere
+     */
+    static Path followed(Path path) throws IOException {
+        Path there = path.toAbsolutePath().normalize();
+        Path missing = there.getFileSystem().getPath("");
+        while (!isPresent(there, LinkOption.NOFOLLOW_LINKS)) {
+            Path parent = there.getParent();
+            if (parent == null) {
+                return there.resolve(missing);
+            }
+            missing = there.getFileName().resolve(missing);
+            there = parent;
+        }
+        return there.toRealPath().resolve(missing).normalize();
     }
 
     /** Requires an existing regular file (a link is followed to the file it points at). Who may reach it is not looked at. */

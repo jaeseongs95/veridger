@@ -68,10 +68,10 @@ class UnreadableKeysAndLocationsTest {
 
         faults.failing(Operation.READ_ATTRIBUTES, keyFile::equals);
         assertFails(keys::active, InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR);
-        assertFails(() -> keys.requirePresent(List.of()), InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR);
+        assertFails(() -> keys.requirePresent(List.of(), List.of()), InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR);
 
         faults.failing(Operation.READ_ATTRIBUTES, keyFolder::equals);
-        assertFails(() -> keys.requirePresent(List.of()), InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR);
+        assertFails(() -> keys.requirePresent(List.of(), List.of()), InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR);
 
         faults.failing(Operation.READ_ATTRIBUTES, _ -> false);
         assertThat(keys.active().id()).isEqualTo(fixture.keyId());
