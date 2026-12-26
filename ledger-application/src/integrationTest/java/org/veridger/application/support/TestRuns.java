@@ -192,7 +192,7 @@ public final class TestRuns {
         return result(caseId(s, title), outcome);
     }
 
-    private static ResultInput result(String caseId, String outcome) {
+    public static ResultInput result(String caseId, String outcome) {
         return new ResultInput(caseId, outcome, null, null, 5L, null, null);
     }
 

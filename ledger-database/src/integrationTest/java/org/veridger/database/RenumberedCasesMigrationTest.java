@@ -24,10 +24,12 @@ class RenumberedCasesMigrationTest {
 
     private static final Instant NOW = Instant.parse("2026-12-27T09:00:00Z");
 
+    private static final List<String> KINDS = List.of("INT", "UNIT", "CLI");
+
     @TempDir
     Path temp;
 
-    /** A project whose milestone has a run of an author and then one of the CI, and counts five cases, of which one has passed. */
+    /** A project whose milestone has four runs, the second of them of the CI, and counts six cases, of which one has passed. */
     private static void addProject(JdbcClient jdbc, String project, boolean ciCounts) {
         jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES (:id, :id, 'Title', 1, 'user:owner')")
                 .param("id", project).update();
@@ -40,15 +42,15 @@ class RenumberedCasesMigrationTest {
                     .param("at", UtcTime.toDb(NOW)).update();
         }
         jdbc.sql("INSERT INTO test_ms_summary (project_id, milestone_id, member_count, pass_count, fail_count, not_run_count, "
-                + "publish_seq, version) VALUES (:project, :milestone, 5, 1, 0, 4, 2, 3)")
+                + "publish_seq, version) VALUES (:project, :milestone, 6, 1, 0, 5, 4, 3)")
                 .param("project", project).param("milestone", project + "-M").update();
-        for (int run = 1; run <= 2; run++) {
+        for (int run = 1; run <= 4; run++) {
             jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, "
                     + "expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, flaky_count, "
                     + "created_by, created_at, published_at, version) VALUES (:id, :project, :milestone, :no, :id, :sha, :source, 1, "
                     + "'PUBLISHED', :no, 1, 0, 0, 0, 0, 'ci:runner', :at, :at, 0)")
                     .param("id", project + "-R" + run).param("project", project).param("milestone", project + "-M")
-                    .param("no", run).param("sha", "a".repeat(64)).param("source", run == 1 ? "LOCAL" : "CI")
+                    .param("no", run).param("sha", "a".repeat(64)).param("source", run == 2 ? "CI" : "LOCAL")
                     .param("at", UtcTime.toDb(NOW)).update();
         }
     }
@@ -58,7 +60,7 @@ class RenumberedCasesMigrationTest {
                 + "version, created_by, created_at, updated_by, updated_at) VALUES (:id, :project, :kind, :no, :caseNo, 'Case', "
                 + "'Purpose', :id, :state, 0, 'claude:a', :at, 'claude:a', :at)")
                 .param("id", caseId(project, kind, no)).param("project", project).param("kind", kind).param("no", no)
-                .param("caseNo", "INT".equals(kind) ? no : 100 + no).param("state", state).param("at", UtcTime.toDb(NOW)).update();
+                .param("caseNo", 100 * KINDS.indexOf(kind) + no).param("state", state).param("at", UtcTime.toDb(NOW)).update();
     }
 
     private static String caseId(String project, String kind, int no) {
@@ -69,21 +71,28 @@ class RenumberedCasesMigrationTest {
     private static void addRenumbered(JdbcClient jdbc, String project, int no, int linkedSeq) {
         addCase(jdbc, project, "INT", no, "RETIRED");
         addCase(jdbc, project, "UNIT", no, "ACTIVE");
-        jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, recorded_by, recorded_at) "
-                + "VALUES (:project, :old, :new, 'user:owner', :at)").param("project", project)
-                .param("old", caseId(project, "INT", no)).param("new", caseId(project, "UNIT", no))
-                .param("at", UtcTime.toDb(NOW)).update();
+        addAlias(jdbc, caseId(project, "INT", no), caseId(project, "UNIT", no), project);
         jdbc.sql("INSERT INTO test_case_milestone (project_id, case_id, milestone_id, disabled_flag, linked_seq, linked_by, "
                 + "linked_at) VALUES (:project, :id, :milestone, 0, :seq, 'claude:a', :at)").param("project", project)
                 .param("id", caseId(project, "UNIT", no)).param("milestone", project + "-M").param("seq", linkedSeq)
                 .param("at", UtcTime.toDb(NOW)).update();
     }
 
+    private static void addAlias(JdbcClient jdbc, String old, String now, String project) {
+        jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, recorded_by, recorded_at) "
+                + "VALUES (:project, :old, :new, 'user:owner', :at)").param("project", project)
+                .param("old", old).param("new", now).param("at", UtcTime.toDb(NOW)).update();
+    }
+
     /** A result of the earlier number of a case. */
     private static void addResult(JdbcClient jdbc, String project, int no, int run, String outcome, boolean retried) {
+        addResult(jdbc, project, caseId(project, "INT", no), run, outcome, retried);
+    }
+
+    private static void addResult(JdbcClient jdbc, String project, String caseId, int run, String outcome, boolean retried) {
         jdbc.sql("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts) "
                 + "VALUES (:run, :id, 1, :outcome, :flaky, 1)").param("run", project + "-R" + run)
-                .param("id", caseId(project, "INT", no)).param("outcome", outcome).param("flaky", retried ? 1 : 0).update();
+                .param("id", caseId).param("outcome", outcome).param("flaky", retried ? 1 : 0).update();
     }
 
     private static void fill(JdbcClient jdbc, String project, boolean ciCounts) {
@@ -97,6 +106,13 @@ class RenumberedCasesMigrationTest {
         addResult(jdbc, project, 3, 1, "PASS", true);
         addRenumbered(jdbc, project, 4, 2);
         addResult(jdbc, project, 4, 1, "PASS", false);
+        // this one was renumbered twice and passed on a retry three times
+        addRenumbered(jdbc, project, 6, 0);
+        addCase(jdbc, project, "CLI", 6, "RETIRED");
+        addAlias(jdbc, caseId(project, "CLI", 6), caseId(project, "INT", 6), project);
+        addResult(jdbc, project, caseId(project, "CLI", 6), 1, "PASS", true);
+        addResult(jdbc, project, 6, 3, "PASS", true);
+        addResult(jdbc, project, 6, 4, "PASS", true);
         // this one has run under its new number already
         addRenumbered(jdbc, project, 5, 0);
         addResult(jdbc, project, 5, 1, "FAIL", false);
@@ -126,7 +142,7 @@ class RenumberedCasesMigrationTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10319")
     @Test
     @DisplayName("a renumbered case stands in its milestone as the results of its earlier number say, and the milestone counts it so; "
-            + "a pass on a retry, a result from before the link and a case that has run since stay as they are")
+            + "the results of every earlier number decide whether it is unstable; a result from before the link does not count, and a case that has run since stays as it is")
     void theStandingComesBack() {
         try (SchemaCopy schema = SchemaCopy.at(70)) {
             JdbcClient jdbc = TestSql.client(schema.dataSource());
@@ -140,10 +156,12 @@ class RenumberedCasesMigrationTest {
                 assertThat(states(jdbc, project)).containsExactly(
                         "%1$s-TC-UNIT-0001 FAIL %1$s-R2 PASS %1$s-R1".formatted(project),
                         "%1$s-TC-UNIT-0002 PASS %1$s-R1 PASS %1$s-R1".formatted(project),
-                        "%1$s-TC-UNIT-0005 PASS %1$s-R2 PASS %1$s-R2".formatted(project));
+                        "%1$s-TC-UNIT-0003 PASS %1$s-R1 PASS %1$s-R1".formatted(project),
+                        "%1$s-TC-UNIT-0005 PASS %1$s-R2 PASS %1$s-R2".formatted(project),
+                        "%1$s-TC-UNIT-0006 PASS %1$s-R4 PASS %1$s-R4".formatted(project));
             }
-            assertThat(counts(jdbc, "OWN")).as("without the results of the CI").isEqualTo(List.of(5, 3, 0, 2, 2, 4));
-            assertThat(counts(jdbc, "GATE")).as("with the results of the CI").isEqualTo(List.of(5, 2, 1, 2, 2, 4));
+            assertThat(counts(jdbc, "OWN")).as("without the results of the CI").isEqualTo(List.of(6, 4, 1, 1, 4, 4));
+            assertThat(counts(jdbc, "GATE")).as("with the results of the CI").isEqualTo(List.of(6, 3, 2, 1, 4, 4));
         }
     }
 }

@@ -117,7 +117,7 @@ public class TestCaseMigration {
      * Gives each requested case a number of the requested kind, all of them or none. The new case takes the content, the tags, the
      * test name and the specifications of the old one, and in the milestones that still accept work its link, the scopes that
      * name it and how it stands there; a closed milestone keeps the number it was closed with. The results themselves
-     * stay with the number they were reported for. A case that passed only on a retry counts as not run until its next result.
+     * stay with the number they were reported for, from where they go on deciding whether the case is unstable.
      *
      * <p>A case that has the kind already, or was renumbered to it before, is left as it is, so the same request may be sent again.
      * The row of the project is held first: of two requests at the same time the second finds the cases of the first renumbered.
@@ -315,7 +315,6 @@ public class TestCaseMigration {
         cases.linkCases(links);
         newIdsOf.forEach((milestone, newIds) -> {
             runs.renumberCaseStates(project, milestone, newIds);
-            runs.deleteCaseStates(project, milestone, newIds.keySet());
             cases.unlinkCases(project, milestone, newIds.keySet());
         });
     }
