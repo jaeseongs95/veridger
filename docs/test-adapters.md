@@ -101,7 +101,7 @@ Both files are the Veridger test manifest v3: UTF-8, one JSON object on each lin
 - **Failures outside a test.** A failure of a hook, a class, a file, or the `conftest.py` of a folder is an `ERROR` of every test with a number that it surrounds, as the part `(outside the test)`. When there is none, the adapter warns. When JUnit runs again in the same JVM, only a test that ran and passed there loses such an error; one that did not run keeps it.
 - **Text.** Only the first line with text of a message is kept, at most 2,000 characters (500 in a part). Stack traces and the output of tests are never written, and a ledger ID in a message becomes `[id]`.
 - **No project.** The files never name the project. You name it when you sync or upload.
-- **Writing.** A file is written beside its target first and then replaces it, so there is never half a file. Links, UNC paths, and Windows device names are refused as targets, and so is a path that starts or ends with white space or a control character.
+- **Writing.** A file is written beside its target first and then replaces it, so there is never half a file. Links, UNC paths, and Windows device names are refused as targets, and so is a path that starts or ends with white space or a control character, holds a character that changes the direction of text, or has a colon that names no drive.
 
 The rules that all producers share are written once, as data, in `adapters/contract/manifest-vectors.json`. Every producer and the server are tested against it.
 
@@ -148,6 +148,8 @@ class CartTest {
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | `tool` of the header (default `veridger-junit5-adapter`) |
 | `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | `tool_version` of the header (default `18.0.0`) |
 
+The adapter reads a property as a configuration parameter of JUnit, so it may also stand in `junit-platform.properties`. A property wins over its environment variable.
+
 When a kind is missing or a number is wrong, the adapter prints every problem to the standard error stream and writes neither file. The tests keep their results. The Gradle scripts then warn that the file is missing (run the task with `--info` to read the problems), and the Maven wrapper scripts fail.
 
 ### Gradle
@@ -180,7 +182,7 @@ Both put the adapter on the class path of the test tasks. The annotations must a
 - The project root is the folder of the root project.
 - `veridgerDiscoverTests` covers every test task, each with its own classes, class path, and tags (`veridgerDiscover<Task>Cases`), and joins them into one manifest. In a build that also runs the tests it writes last, so the complete list stays. A later run of `test` alone writes the list of its own tests to the same file, so make the list again before a sync.
 - Each test task writes files of its own. The task `test` writes the named files. Every other task writes beside them, `<project>-<task>-<name>` with the init script and `<task>-<name>` with `veridger-tests.gradle`.
-- A task with several test JVMs (`maxParallelForks`, `forkEvery`) still writes one file. Each JVM writes its own part to `build/veridger/parts/<task>`, and `veridgerJoin<Task>Files` joins the parts after the tests, also when a test failed. When a JVM did not finish writing, no file is made and the build warns.
+- A task with several test JVMs (`maxParallelForks`, `forkEvery`) still writes one file. Each JVM writes its own part to `build/veridger/parts/<task>`, and `veridgerJoin<Task>Files` joins the parts after the tests, also when a test failed. A test that several classes inherit has the same result as in one JVM, with each class as a part. When a JVM did not finish writing, no file is made and the build warns.
 - In a build of several projects the init script names the files of `test` in the same way, and `veridgerDiscoverTests` writes `<project>-<name>`. `<project>` is `root` for the root project, and `:app:core` becomes `_app_core`.
 - In these names, a character other than an ASCII letter, a digit, or `.` is written as `~` and four hexadecimal digits (`a_b` is `a~005Fb`). Of two names that differ only in the case of letters, the second ends in `~2`.
 - A test task that is created after all projects are evaluated fails the build, because it would be left out.
@@ -205,7 +207,7 @@ mvn test-compile exec:java@veridger-discover -Pveridger-discover
 - The discovery uses the JUnit Platform launcher that matches the JUnit declared in the build. Maven fetches it unless the build declares it, so neither the JUnit BOM nor a version is needed.
 - The profile runs the tests in one reused JVM, so that the retries of `rerunFailingTestsCount` count as attempts of one test.
 
-The wrapper scripts `adapters/maven/veridger-maven.sh` and `adapters/maven/veridger-maven.ps1` run Maven with the settings. They delete the named files first and fail when Maven ends without writing them, so a file of an earlier run never passes for this one. A path below a link or a junction, a UNC or device path, and a path that starts or ends with white space are refused, and nothing is deleted. They do not add the adapter; name the profile after `--`:
+The wrapper scripts `adapters/maven/veridger-maven.sh` and `adapters/maven/veridger-maven.ps1` run Maven with the settings. They delete the named files first and fail when Maven ends without writing them, so a file of an earlier run never passes for this one. A path that the adapters refuse (see [The files](#the-files)) and a path that goes through a link, a junction, or a file are refused, and nothing is deleted. They do not add the adapter; name the profile after `--`:
 
 ```sh
 sh adapters/maven/veridger-maven.sh \
@@ -249,6 +251,7 @@ java -cp path/to/ledger-test-adapter.jar \
 - Files of different suites need `--suite` for the output.
 - Files of different variants may be joined: each part then names its variant, and the header names none.
 - The values are carried over as they are; only ledger IDs in messages, paths, and framework names become `[id]`. A joined result that is longer than the server reads is refused.
+- An input follows the path rules of an output (see [The files](#the-files)): one below a link, a UNC path, and the name of a device are refused.
 
 ## JavaScript and TypeScript
 

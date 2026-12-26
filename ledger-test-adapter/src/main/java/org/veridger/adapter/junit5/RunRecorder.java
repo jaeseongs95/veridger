@@ -26,7 +26,7 @@ final class RunRecorder {
     static final String OUTSIDE_PART = "(outside the test)";
 
     @Getter(AccessLevel.PACKAGE)
-    private final TestCollection collection;
+    private final TestCollection collection = new TestCollection();
     /** The runs of each test, by what tells the runs apart. */
     private final Map<String, Map<String, Run>> runsOfTest = new LinkedHashMap<>();
     /** The tests that the failure of a container reached, by the unique id of the container, over all plans. */
@@ -34,10 +34,6 @@ final class RunRecorder {
 
     /** One run of a test with its retries. */
     private record Run(String part, AttemptFold attempts) {
-    }
-
-    RunRecorder(int maxTests) {
-        this.collection = new TestCollection(maxTests);
     }
 
     /** Records one try of the test {@code test}, which {@code identifier} is a run of. */
@@ -103,15 +99,18 @@ final class RunRecorder {
     /**
      * One line for each test case that has a result, in the order of the tests. A test that the source switches off has none:
      * the manifest says so, and the server takes no result for it.
+     *
+     * @param oneJvmOfSeveral whether the lines are joined with those of other JVMs of the same run
      */
-    List<String> resultLines() {
+    List<String> resultLines(boolean oneJvmOfSeveral) {
         List<String> lines = new ArrayList<>();
         for (TestEntry test : collection.tests()) {
             Map<String, Run> runs = runsOfTest.get(test.name());
             if (runs != null && !test.disabled()) {
                 CaseResult result = CaseResult.ofRuns(runs.values().stream()
                         .map(run -> new CaseResult.Part(null, run.part(), run.attempts().result())).toList());
-                test.caseIds().forEach(caseId -> lines.add(ManifestFormat.formatResult(caseId, result, null)));
+                test.caseIds().forEach(caseId -> lines.add(oneJvmOfSeveral ? ManifestFormat.formatResultOfOneJvm(caseId, result)
+                        : ManifestFormat.formatResult(caseId, result, null)));
             }
         }
         return lines;

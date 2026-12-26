@@ -203,9 +203,14 @@ class JavaScannerParityTest {
             VeridgerJUnitDiscovery.run(new String[] { "--out=" + discovered, "--root=" + root, "--classpath-root=" + classes });
             LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
                             .configurationParameter("junit.jupiter.execution.parallel.enabled", "false")
-                            .selectors(DiscoverySelectors.selectClasspathRoots(Set.of(classes))).build(),
-                    new VeridgerTestExecutionListener(new VeridgerTestExecutionListener.Config(manifest.toString(),
-                            results.toString(), root, null, null, null, null, null, null), System::nanoTime));
+                            .configurationParameter(VeridgerTestExecutionListener.PROP_MANIFEST_OUT, manifest.toString())
+                            .configurationParameter(VeridgerTestExecutionListener.PROP_RESULTS_OUT, results.toString())
+                            .configurationParameter(VeridgerTestExecutionListener.PROP_PROJECT_ROOT, root.toString())
+                            // the JVM of this test may run with the adapter itself: a blank setting stands before its own one
+                            .configurationParameter(VeridgerTestExecutionListener.PROP_PARTS_DIR, "")
+                            .configurationParameter(VeridgerTestExecutionListener.PROP_SOURCE_ROOTS, "")
+                            .configurationParameter(VeridgerTestExecutionListener.PROP_SUITE, "")
+                            .selectors(DiscoverySelectors.selectClasspathRoots(Set.of(classes))).build());
         } finally {
             thread.setContextClassLoader(before);
         }

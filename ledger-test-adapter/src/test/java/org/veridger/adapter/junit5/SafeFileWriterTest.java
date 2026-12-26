@@ -50,7 +50,7 @@ class SafeFileWriterTest {
             "/??/UNC/host/share/out.ndjson", "C:relative.ndjson", "C:", "/" })
     @DisplayName("A path that is missing, relative to a drive, on another host or a device is refused")
     void refusesPaths(@Nullable String path) {
-        assertThatIOException().isThrownBy(() -> SafeFileWriter.validateOutputPath(path));
+        assertThatIOException().isThrownBy(() -> SafeFileWriter.validatePath(path));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7282")
@@ -61,7 +61,7 @@ class SafeFileWriterTest {
     @DisplayName("The reserved names of devices and the streams of a file are refused on every system")
     void refusesNames(String name) {
         // built as text: Windows refuses to make a Path of a name with a colon at all ('/' separates on every system)
-        assertThatIOException().isThrownBy(() -> SafeFileWriter.validateOutputPath(tmp + "/" + name));
+        assertThatIOException().isThrownBy(() -> SafeFileWriter.validatePath(tmp + "/" + name));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7283")
@@ -70,10 +70,10 @@ class SafeFileWriterTest {
     void givenPaths() throws IOException {
         JsonNode paths = ContractVectors.of("givenPaths");
         for (String refused : ContractVectors.texts(paths.required("refused"))) {
-            assertThatIOException().as("refused: %s", refused).isThrownBy(() -> SafeFileWriter.validateOutputPath(refused));
+            assertThatIOException().as("refused: %s", refused).isThrownBy(() -> SafeFileWriter.validatePath(refused));
         }
         for (String accepted : ContractVectors.texts(paths.required("accepted"))) {
-            assertThat(SafeFileWriter.validateOutputPath(accepted)).as(accepted).isEqualTo(Path.of(accepted).toAbsolutePath());
+            assertThat(SafeFileWriter.validatePath(accepted)).as(accepted).isEqualTo(Path.of(accepted).toAbsolutePath());
         }
     }
 
@@ -82,7 +82,7 @@ class SafeFileWriterTest {
     @ValueSource(strings = { "1:/out.ndjson", "$:/out.ndjson", "@:\\out.ndjson" })
     @DisplayName("A colon behind anything but a letter names no drive")
     void onlyALetterNamesADrive(String given) {
-        assertThatIOException().isThrownBy(() -> SafeFileWriter.validateOutputPath(given))
+        assertThatIOException().isThrownBy(() -> SafeFileWriter.validatePath(given))
                 .withMessageContaining("alternate data streams");
     }
 
@@ -93,7 +93,7 @@ class SafeFileWriterTest {
     void refusesDirectionControls(int control) {
         String mark = Character.toString(control);
         for (String name : List.of(mark + "out.ndjson", "out" + mark + "nosjdn.txt", "out.ndjson" + mark, mark + "/out.ndjson")) {
-            assertThatIOException().isThrownBy(() -> SafeFileWriter.validateOutputPath(tmp + "/" + name))
+            assertThatIOException().isThrownBy(() -> SafeFileWriter.validatePath(tmp + "/" + name))
                     .withMessageContaining("text direction control");
         }
     }
@@ -103,8 +103,8 @@ class SafeFileWriterTest {
     @DisplayName("A plain name and a step back out of a real folder are taken")
     void takesPlainPaths() throws IOException {
         Files.createDirectory(tmp.resolve("nested"));
-        assertThat(SafeFileWriter.validateOutputPath(tmp.resolve("COM10.ndjson").toString())).hasFileName("COM10.ndjson");
-        assertThat(SafeFileWriter.validateOutputPath(tmp.resolve("nested/../plain.ndjson").toString()))
+        assertThat(SafeFileWriter.validatePath(tmp.resolve("COM10.ndjson").toString())).hasFileName("COM10.ndjson");
+        assertThat(SafeFileWriter.validatePath(tmp.resolve("nested/../plain.ndjson").toString()))
                 .isEqualTo(tmp.resolve("plain.ndjson").toAbsolutePath().normalize());
         assertThat(SafeFileWriter.isReservedWindowsName("normal.ndjson")).isFalse();
         assertThat(SafeFileWriter.isDriveRelativePath("C:/abs.ndjson")).isFalse();
@@ -130,9 +130,9 @@ class SafeFileWriterTest {
         assertThat(real).isEmptyDirectory();
 
         assertThatIOException().as("the normalized path holds no link")
-                .isThrownBy(() -> SafeFileWriter.validateOutputPath(link + "/../stepped.ndjson"))
+                .isThrownBy(() -> SafeFileWriter.validatePath(link + "/../stepped.ndjson"))
                 .withMessageContaining("step back out");
-        assertThatIOException().isThrownBy(() -> SafeFileWriter.validateOutputPath(file + "/../stepped.ndjson"))
+        assertThatIOException().isThrownBy(() -> SafeFileWriter.validatePath(file + "/../stepped.ndjson"))
                 .withMessageContaining("step back out of a file");
     }
 

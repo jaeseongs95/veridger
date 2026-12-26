@@ -214,6 +214,13 @@ class VeridgerNdjsonMergerTest {
         assertThatIOException().as("the normalized path holds no link")
                 .isThrownBy(() -> merge("manifest", Path.of(link + "/../input.ndjson")))
                 .withMessageContaining("step back out of a symlink");
+        ManifestFiles.write(tmp.resolve("real/input.ndjson"));
+        assertThatIOException().as("a file below a link").isThrownBy(() -> merge("manifest", link.resolve("input.ndjson")))
+                .withMessageContaining("refusing to traverse symlink");
+        assertThatIOException().as("the rules of an output hold for an input").isThrownBy(() -> VeridgerNdjsonMerger.run(
+                        new String[] { "--mode=manifest", "--out=" + out(), "//host.invalid/share/input.ndjson" }))
+                .withMessageContaining("UNC and device paths");
+        assertThat(out()).doesNotExist();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7365")

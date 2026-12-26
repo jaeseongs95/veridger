@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// One command for the way of the files in build/veridger to the ledger. The calls that register and sync them stay with the
+// session that may write to the ledger; this task does what stands around them, with the installed ledger-cli:
+//
+//   ./gradlew veridgerSend -Pveridger.cli=<ledger-cli.jar>                            checks every file and prints size and sha256
+//   ./gradlew veridgerSend -Pveridger.cli=<ledger-cli.jar> -Pveridger.staging=<file>  sends the file that the saved answer is about
+//
+// The answer of the ledger holds the ticket of the transfer, so it is named as a file and never written to the log.
+
+import java.security.MessageDigest
+
+tasks.register('veridgerSend') {
+    group = 'verification'
+    description = 'Checks the files of build/veridger for the ledger, or sends the one that -Pveridger.staging is the answer for.'
+    def cli = providers.gradleProperty('veridger.cli')
+    def staging = providers.gradleProperty('veridger.staging')
+    def folder = layout.buildDirectory.dir('veridger')
+    def root = layout.projectDirectory.asFile
+    doLast {
+        if (!cli.present) {
+            throw new GradleException('name the installed ledger-cli.jar with -Pveridger.cli')
+        }
+        def files = ['java', 'js', 'python'].collectMany { suite ->
+            [['tests-sync', "$suite-manifest.ndjson"], ['tests-upload', "$suite-results.ndjson"]]
+        }.collect { command, name -> [command: command, file: folder.get().file(name).asFile] }
+        def (written, missing) = files.split { it.file.file }
+        missing.each { logger.warn("not written by a run: ${it.file}") }
+        def options = []
+        if (staging.present) {
+            def answer = root.toPath().resolve(staging.get()).toFile()
+            def text = answer.getText('UTF-8')
+            written = written.findAll {
+                text.contains(MessageDigest.getInstance('SHA-256').digest(it.file.bytes).encodeHex().toString())
+            }
+            options = ["--staging=$answer".toString()]
+        }
+        if (written.empty) {
+            throw new GradleException(staging.present ? "no file in ${folder.get()} has the SHA-256 that the answer names"
+                    : "no file for the ledger in ${folder.get()}")
+        }
+        def java = new File(System.getProperty('java.home'), 'bin/java').path
+        written.each {
+            def command = [java, '-jar', root.toPath().resolve(cli.get()).toString(), it.command, staging.present ? 'send' : 'plan',
+                    it.file.path] + options
+            def process = new ProcessBuilder(command).directory(root).redirectErrorStream(true).start()
+            process.outputStream.close()
+            process.inputStream.eachLine('UTF-8') { line -> logger.quiet(line) }
+            if (process.waitFor() != 0) {
+                throw new GradleException("ledger-cli ${it.command} refused ${it.file}")
+            }
+        }
+    }
+}

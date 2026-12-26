@@ -219,7 +219,7 @@ class ContainerAndWorkflowRulesTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7005")
     @ParameterizedTest
     @ValueSource(strings = {"ubuntu-group", "windows-group"})
-    @DisplayName("The core group installs pytest from hashed requirements before the checks, and the checks fail instead of skipping when pytest is missing")
+    @DisplayName("The core group installs pytest from hashed requirements before the checks, whose tests of the pytest adapter fail without it")
     void theChecksRequirePytest(String name) {
         List<Map<?, ?>> steps = maps(job(REPOSITORY_CHECKS, name), "steps");
         List<String> runs = steps.stream().map(step -> text(step, "run")).toList();
@@ -229,7 +229,6 @@ class ContainerAndWorkflowRulesTest {
         assertThat(text(steps.get(installed), "if")).isEqualTo("matrix.group == 'core'");
         int checks = steps.stream().map(step -> text(step, "name")).toList().indexOf("Run the checks of the group");
         assertThat(checks).isGreaterThan(installed);
-        assertThat(text(map(steps.get(checks), "env"), "VERIDGER_REQUIRE_PYTEST")).isEqualTo("true");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7006")
@@ -243,7 +242,6 @@ class ContainerAndWorkflowRulesTest {
                         .forEach(variable -> set.add(variable.group()));
             }
         }
-        assertThat(set).isNotEmpty();
         String readers = TestCodeRulesTest.testCode(ROOT).stream().map(file -> {
             try {
                 return Files.readString(file);

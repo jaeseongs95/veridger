@@ -304,6 +304,19 @@ public final class ManifestFormat {
      * environment than {@code headerVariant}, the one that the header of the file names.
      */
     static String formatResult(String caseId, CaseResult result, @Nullable String headerVariant) {
+        return formatResult(caseId, result, headerVariant,
+                result.partCount() > 1 || !Objects.equals(result.parts().getFirst().variant(), headerVariant));
+    }
+
+    /**
+     * The line of a result in the file of one JVM of a run that several share. It lists the only part of a test case as well: the
+     * others may be in the files of the other JVMs, and only the name tells them apart when the files are joined.
+     */
+    static String formatResultOfOneJvm(String caseId, CaseResult result) {
+        return formatResult(caseId, result, null, true);
+    }
+
+    private static String formatResult(String caseId, CaseResult result, @Nullable String headerVariant, boolean listsParts) {
         StringBuilder line = startOfLine("result");
         appendText(line, "case_id", caseId);
         appendText(line, "outcome", result.total().outcome().name());
@@ -314,7 +327,7 @@ public final class ManifestFormat {
             line.append(",\"attempts\":").append(result.total().attempts());
         }
         appendMeasures(line, result.total());
-        if (result.partCount() > 1 || !Objects.equals(result.parts().getFirst().variant(), headerVariant)) {
+        if (listsParts) {
             line.append(",\"part_count\":").append(result.partCount()).append(",\"parts\":[");
             for (int i = 0; i < result.parts().size(); i++) {
                 line.append(i == 0 ? "" : ",");

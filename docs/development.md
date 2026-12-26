@@ -64,7 +64,7 @@ run left.
 ### The files of the tests for the ledger
 
 The tests of this repository run with the adapters that the product ships, so an ordinary run leaves the files that the ledger
-takes: which test checks which test case, and the result of each case. Nothing is sent anywhere.
+takes: which test checks which test case, and the result of each case. A run sends nothing anywhere.
 
 ```sh
 ./gradlew check veridgerTestList veridgerTestResults
@@ -76,6 +76,20 @@ takes: which test checks which test case, and the result of each case. Nothing i
 | `java-results.ndjson` | `veridgerTestResults`, from the last run of each test task; run `check` on the commit first when the results stand for it |
 | `js-manifest.ndjson`, `js-results.ndjson` | `:ledger-test-adapter:repositoryScanTest`, which runs the tests of the JavaScript adapter |
 | `python-manifest.ndjson`, `python-results.ndjson` | the same task, which runs the tests of the pytest adapter |
+
+One command, `veridgerSend`, does the part of the transfer that needs no right to write to the ledger. It calls the installed `ledger-cli.jar`:
+
+```sh
+./gradlew veridgerSend -Pveridger.cli=<ledger-cli.jar>
+./gradlew veridgerSend -Pveridger.cli=<ledger-cli.jar> -Pveridger.staging=staging.json
+```
+
+1. Without `veridger.staging` it checks every file above with `tests-sync plan` or `tests-upload plan` and prints its size and SHA-256. It warns of each file that no run has written.
+2. Register one file with `ledger_test_sync` or `ledger_test_results` and save the answer as `staging.json` outside the repository: it holds the ticket of the transfer.
+3. With `veridger.staging` it finds the file whose SHA-256 the answer names and sends it. A file that a later run wrote again is not sent.
+4. Finish with the same tool and its `ingest_id`, then go on with the next file.
+
+The tool calls of steps 2 and 4 stay, because only a session that may write to the ledger can make them.
 
 [Test client adapters](test-adapters.md) describes the files.
 

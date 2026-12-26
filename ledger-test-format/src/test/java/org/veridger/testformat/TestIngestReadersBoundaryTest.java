@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testformat.JUnitXmlReader.FailedAttempt;
 import org.veridger.testformat.JUnitXmlReader.XmlCase;
 import org.veridger.testformat.TestRecord.ResultLine;
 import org.veridger.domain.rule.TestCaseResult;
@@ -181,8 +183,9 @@ class TestIngestReadersBoundaryTest {
         assertThat(JUnitXmlReader.read(utf8(xml), cases::add)).isEqualTo(6);
         assertThat(cases.getFirst().outcome()).isEqualTo(TestOutcome.ERROR);
         assertThat(cases.getFirst().durationMs()).isEqualTo(1_234_567L);
-        assertThat(cases.getFirst().failedAttempts()).isEqualTo(2);
-        assertThat(cases.getFirst().message()).isEqualTo("skip-msg");
+        assertThat(cases.getFirst().failedAttempts()).containsExactly(
+                new FailedAttempt(TestOutcome.FAIL, "retry-1"), new FailedAttempt(TestOutcome.ERROR, "retry-2"));
+        assertThat(cases.getFirst().message()).as("the message of the error, not the reason of the skip").isEqualTo("err-1");
         assertThat(cases.get(1).outcome()).isEqualTo(TestOutcome.ERROR);
         assertThat(cases.get(1).durationMs()).isNull();
         assertThat(cases.get(2).name()).isEqualTo("A");
@@ -331,10 +334,11 @@ class TestIngestReadersBoundaryTest {
     }
 
     private static XmlCase attempt(TestOutcome outcome, int failedAttempts, long durationMs, String message, long line) {
-        return new XmlCase("pkg.S.t1()", List.of(ManifestText.CASE), outcome, failedAttempts, durationMs, message, line);
+        return new XmlCase("pkg.S.t1()", List.of(ManifestText.CASE), outcome,
+                Collections.nCopies(failedAttempts, new FailedAttempt(TestOutcome.FAIL, null)), durationMs, message, line);
     }
 
     private static XmlCase passed(String name, String caseId) {
-        return new XmlCase(name, List.of(caseId), TestOutcome.PASS, 0, 1L, null, 1L);
+        return new XmlCase(name, List.of(caseId), TestOutcome.PASS, List.of(), 1L, null, 1L);
     }
 }

@@ -2,6 +2,7 @@
 
 package org.veridger.adapter.junit5;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -64,8 +65,10 @@ final class StrictNdjson {
         return obj;
     }
 
-    /** The lines of a file as the server reads them: split at LF, one CR before it dropped, strict UTF-8, bounded. */
-    @RequiredArgsConstructor
+    /**
+     * The lines of a file as the server reads them: split at LF, one CR before it dropped, strict UTF-8, bounded. It looks at each
+     * byte, so it takes them from a buffer: the stream of a file would ask the system for each of them.
+     */
     static final class Lines {
         private final InputStream in;
         private final ByteArrayOutputStream buffer = new ByteArrayOutputStream(256);
@@ -74,6 +77,10 @@ final class StrictNdjson {
         @Getter(AccessLevel.PACKAGE)
         private long number;
         private boolean eof;
+
+        Lines(InputStream content) {
+            this.in = new BufferedInputStream(content);
+        }
 
         @Nullable String next() throws IOException {
             if (eof) {
