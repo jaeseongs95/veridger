@@ -577,24 +577,23 @@
 
   .milestone-toolbar,
   .milestone-toolbar-actions,
-  /* the bar stays in view for rows that are ticked far down the list */
   .milestone-selection {
-    position: sticky;
-    top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px));
-    z-index: 2;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
   }
 
+  /* the bar stays in view for rows that are ticked far down the list; the page scrolls a focused row out from under it */
+  .milestone-selection {
+    position: sticky;
+    top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px));
+    z-index: 2;
+  }
+
   .milestone-toolbar {
     justify-content: space-between;
     margin-bottom: var(--space-3);
-  }
-
-  .milestone-selection[hidden] {
-    display: none;
   }
 
   .milestone-selection-clear {
@@ -693,11 +692,11 @@
 
   /* A row of tabs, each a page of its own. Only the row scrolls sideways where the tabs need more room. */
   .tab-row {
+    --scroll-ground: var(--bg-canvas);
     display: flex;
     gap: var(--space-1);
     margin: var(--space-4) 0 var(--space-3);
     border-bottom: 1px solid var(--border-default);
-    overflow-x: auto;
   }
 
   .tab-row > a {
@@ -2609,7 +2608,7 @@
     flex: none;
   }
 
-  :is(button, a.button).attachment-action {
+  .ghost.attachment-action {
     display: inline-grid;
     place-items: center;
     min-width: var(--control-h-sm);
@@ -2809,12 +2808,12 @@
       text-decoration: none;
     }
 
-    :is(button, a.button).attachment-action:hover {
+    .ghost.attachment-action:not([aria-busy="true"]):hover {
       color: var(--accent);
     }
   }
 
-  :is(button, a.button).attachment-action:focus-visible {
+  .ghost.attachment-action:focus-visible {
     color: var(--accent);
   }
 
@@ -2856,6 +2855,18 @@
     .project-row-inactive {
       outline: 2px dashed CanvasText;
       outline-offset: -2px;
+    }
+
+    .tab-row > a[aria-current="page"] {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    .tab-row > a[aria-current="page"]:focus-visible {
+      outline-color: HighlightText;
+      outline-offset: -6px;
     }
 
     .gate-progress {
