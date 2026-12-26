@@ -11,17 +11,25 @@ export function menuButtonOf(element) {
   return menu ? document.querySelector(`[popovertarget="${CSS.escape(menu.id)}"]`) : null;
 }
 
-const itemsOf = (menu) => Array.from(menu.querySelectorAll('[role="menuitem"]:not(:disabled)'));
+const itemsOf = (menu) => Array.from(menu.querySelectorAll('[role="menuitem"]:not(:disabled)'))
+  .filter((item) => item.checkVisibility({ visibilityProperty: true }));
 
-/** Puts a menu below its button, on the side of the page where there is more room; above it where the page ends. */
+/**
+ * Puts a menu below its button, on the side of the page where there is more room; above it where the page ends and there is more
+ * room above. A menu that is higher than its room gets the height of the room and scrolls.
+ */
 function place(menu, button) {
   const at = button.getBoundingClientRect();
   const width = document.documentElement.clientWidth;
   const toTheLeft = at.left + at.right > width;
   menu.style.left = toTheLeft ? "auto" : `${at.left}px`;
   menu.style.right = toTheLeft ? `${width - at.right}px` : "auto";
-  const above = at.bottom + menu.offsetHeight > window.innerHeight && at.top > menu.offsetHeight;
-  menu.style.top = above ? `${at.top - menu.offsetHeight}px` : `${at.bottom}px`;
+  menu.style.maxHeight = "";
+  const below = window.innerHeight - at.bottom;
+  const above = menu.offsetHeight > below && at.top > below;
+  menu.style.top = above ? "auto" : `${at.bottom}px`;
+  menu.style.bottom = above ? `${window.innerHeight - at.top}px` : "auto";
+  menu.style.maxHeight = `${above ? at.top : below}px`;
 }
 
 function closeMenus() {
@@ -73,7 +81,9 @@ export function connectMenus(signal) {
   document.addEventListener("click", (event) => {
     if (event.target instanceof Element && event.target.closest(`${MENU} [role="menuitem"]`)) { closeMenus(); }
   }, { signal });
-  // a menu stays where it was opened, so it does not outlive a move of its button
-  document.addEventListener("scroll", closeMenus, { capture: true, passive: true, signal });
+  // a menu stays where it was opened, so it does not outlive a move of its button; its own entries may scroll
+  document.addEventListener("scroll", (event) => {
+    if (!(event.target instanceof Element && event.target.closest(MENU))) { closeMenus(); }
+  }, { capture: true, passive: true, signal });
   window.addEventListener("resize", closeMenus, { signal });
 }

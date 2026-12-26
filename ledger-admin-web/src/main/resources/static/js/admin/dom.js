@@ -83,10 +83,16 @@ export function isSafeInternalHref(href) {
   }
 }
 
+/** The address {@code href} leads to from this page, or null when it is none. */
+export function addressOf(href) {
+  return URL.canParse(href, window.location.href) ? new URL(href, window.location.href) : null;
+}
+
 /** The path of {@code address} (sent by the server, with or without the origin) on this origin, or null when it leads elsewhere. */
 export function internalPath(address) {
-  if (typeof address !== "string" || !URL.canParse(address, window.location.href)) { return null; }
-  const url = new URL(address, window.location.href);
+  // an address without a path is the page shown, and a browser reads a backslash as a slash: neither is a path of the server
+  const url = typeof address === "string" && address.trim() && !address.includes("\\") ? addressOf(address) : null;
+  if (!url) { return null; }
   const path = url.pathname + url.search + url.hash;
   return url.origin === window.location.origin && isSafeInternalHref(path) ? path : null;
 }
@@ -127,9 +133,13 @@ export function setText(id, value) {
   el.textContent = value;
 }
 
-/** Whether a key press is part of a Korean (or other) IME composition: Enter then confirms a syllable, it sends nothing. */
+/**
+ * Whether a key press is part of a Korean (or other) IME composition: Enter then confirms a syllable, it sends nothing. Safari
+ * ends the composition before it sends the key that confirmed it, so isComposing is false there: only the deprecated key code
+ * 229 (or the key "Process") still tells that the key went to the IME.
+ */
 export function isComposingKey(event) {
-  return event.isComposing || event.keyCode === 229;
+  return event.isComposing || event.key === "Process" || event.keyCode === 229;
 }
 
 /**
@@ -160,13 +170,20 @@ export function isoDaysFromNow(days) {
 
 /**
  * Makes {@code input} call {@code apply} on each change, but not while a Korean IME composition is open: the syllable
- * being composed is no input yet, and {@code apply} runs once when it ends. Answers whether a composition is open now.
+ * being composed is no input yet, and {@code apply} runs once when it ends. An input that is hidden or loses the focus during a
+ * composition gets no event of its end: it ends there too. Answers whether a composition is open now.
  */
 export function onSettledInput(input, apply, signal) {
   let composing = false;
   const options = signal ? { signal } : undefined;
   input.addEventListener("compositionstart", () => { composing = true; }, options);
-  input.addEventListener("compositionend", () => { composing = false; apply(); }, options);
+  const settle = () => {
+    if (!composing) { return; }
+    composing = false;
+    apply();
+  };
+  input.addEventListener("compositionend", settle, options);
+  input.addEventListener("blur", settle, options);
   input.addEventListener("input", () => { if (!composing) { apply(); } }, options);
   return () => composing;
 }
