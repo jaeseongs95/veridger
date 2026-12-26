@@ -46,7 +46,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Deprecations;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.workrule.WorkRuleMarkdown;
+import org.veridger.domain.workrule.ExportLanguage;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
 
 /**
@@ -122,7 +122,7 @@ class WorkRuleMcpFeaturesBoundaryTest {
         McpTransportContext transport = McpTransportContext.create(
                 Map.of(OAuthCallerAuthentication.TRANSPORT_AUTHOR_KEY, AuthorId.of("claude:oauth-reader")));
         when(oauthExchange.transportContext()).thenReturn(transport);
-        when(reads.renderRulesMarkdown(null, "p1", WorkRuleMarkdown.LANG_EN)).thenReturn("# Work Rules: p1\n");
+        when(reads.renderRulesMarkdown(null, "p1", ExportLanguage.EN.token())).thenReturn("# Work Rules: p1\n");
 
         ReadResourceResult resOk = resHandler.apply(oauthExchange,
                 ReadResourceRequest.builder("veridger://projects/p1/rules").build());
@@ -139,12 +139,12 @@ class WorkRuleMcpFeaturesBoundaryTest {
         when(nullCtxExchange.transportContext()).thenReturn(null);
         McpSyncServerExchange emptyCtxExchange = mock(McpSyncServerExchange.class);
         when(emptyCtxExchange.transportContext()).thenReturn(McpTransportContext.EMPTY);
-        when(reads.renderRulesMarkdown(null, "p-direct", WorkRuleMarkdown.LANG_EN)).thenReturn("# Direct\n");
+        when(reads.renderRulesMarkdown(null, "p-direct", ExportLanguage.EN.token())).thenReturn("# Direct\n");
         assertThat(resHandler.apply(null, ReadResourceRequest.builder("veridger://projects/p-direct/rules").build())
                 .contents()).singleElement().isInstanceOfSatisfying(TextResourceContents.class,
                         c -> assertThat(c.text()).isEqualTo("# Direct\n"));
 
-        when(reads.renderRulesMarkdown(null, "p-unauth", WorkRuleMarkdown.LANG_EN))
+        when(reads.renderRulesMarkdown(null, "p-unauth", ExportLanguage.EN.token()))
                 .thenThrow(new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of()));
         assertThatThrownBy(() -> resHandler.apply(null,
                 ReadResourceRequest.builder("veridger://projects/p-unauth/rules").build()))
@@ -159,7 +159,7 @@ class WorkRuleMcpFeaturesBoundaryTest {
                 });
 
         // SESSION_NOT_GRANTED on prompt returns non-leaking message
-        when(reads.renderRulesMarkdown(null, "p-denied", WorkRuleMarkdown.LANG_EN))
+        when(reads.renderRulesMarkdown(null, "p-denied", ExportLanguage.EN.token()))
                 .thenThrow(new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of("a", "read", "p-denied")));
         assertThatThrownBy(() -> promptHandler.apply(emptyCtxExchange,
                 GetPromptRequest.builder(WorkRuleMcpFeatures.PROMPT_NAME).arguments(Map.of("project", "p-denied"))
@@ -170,7 +170,7 @@ class WorkRuleMcpFeaturesBoundaryTest {
                 });
 
         // LookupException -> RESOURCE_NOT_FOUND on resource, INVALID_PARAMS on prompt
-        when(reads.renderRulesMarkdown(null, "p-missing", WorkRuleMarkdown.LANG_EN))
+        when(reads.renderRulesMarkdown(null, "p-missing", ExportLanguage.EN.token()))
                 .thenThrow(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p-missing")));
         assertThatThrownBy(() -> resHandler.apply(oauthExchange,
                 ReadResourceRequest.builder("veridger://projects/p-missing/rules").build()))
