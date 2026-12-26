@@ -12,15 +12,16 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.hook.TestWorkspace;
 import org.veridger.testing.ChildEnvironment;
 
 /** The word {@code install-hook} of the built resident program, started as the scripts of {@code deploy/} start it. */
@@ -32,16 +33,23 @@ class InstallHookProgramTest {
     /** The two jars of the hook beside each other, as a release has them. */
     private static final Path JARS = Path.of(System.getProperty("ledger.hook.jar")).getParent();
 
-    @TempDir
-    Path temp;
+    /** Its end waits for the files of the ended resident program, which Windows can keep locked for a moment. */
+    private final TestWorkspace workspace = new TestWorkspace();
 
+    private Path temp;
     private Path home;
 
     private record Result(int exit, String out, String err) {}
 
     @BeforeEach
     void makeTheHome() throws IOException {
-        home = Files.createDirectory(temp.toRealPath().resolve("home"));
+        temp = workspace.work();
+        home = Files.createDirectory(workspace.home()).toRealPath();
+    }
+
+    @AfterEach
+    void endTheProgramAndDeleteTheFiles() throws IOException {
+        workspace.close();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1646")

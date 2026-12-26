@@ -24,14 +24,14 @@ import org.veridger.testing.Waits;
  * folder and its program copy live there. Nothing of the real home folder is involved; {@link #close()} ends every resident
  * program of the test and then deletes the whole root, so a test never leaves a process or a file behind.
  */
-final class TestWorkspace implements AutoCloseable {
+public final class TestWorkspace implements AutoCloseable {
 
     private static final Duration DELETE_SETTLES = Duration.ofSeconds(30);
 
     @Getter(AccessLevel.PACKAGE)
     private final Path root;
 
-    TestWorkspace() {
+    public TestWorkspace() {
         try {
             root = Files.createTempDirectory("ledger-hook-test");
             Files.createDirectory(root.resolve("work"));
@@ -40,7 +40,7 @@ final class TestWorkspace implements AutoCloseable {
         }
     }
 
-    Path work() {
+    public Path work() {
         return root.resolve("work");
     }
 
@@ -50,7 +50,7 @@ final class TestWorkspace implements AutoCloseable {
     }
 
     /** The home folder of the processes of the test (it is not created until a resident program makes its state folder). */
-    Path home() {
+    public Path home() {
         return root.resolve("home");
     }
 

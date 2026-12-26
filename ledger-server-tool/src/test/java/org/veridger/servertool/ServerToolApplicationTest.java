@@ -57,7 +57,7 @@ class ServerToolApplicationTest {
 
             assertThat(output.info()).isEmpty();
             assertThat(output.warnings()).last().asString().startsWith(ENGLISH);
-            if (line.length > 0 && line[0].equals("mcp-check")) {
+            if (line.length > 0 && "mcp-check".equals(line[0])) {
                 assertThat(output.warnings()).contains("Unknown command.");
             }
         }
