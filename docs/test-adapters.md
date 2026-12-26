@@ -429,7 +429,9 @@ PYTHONPATH=adapters/pytest pytest -p veridger_pytest \
   pkg/test_cart.py
 ```
 
-With pytest-xdist the results are the same with and without `-n`, and a test that crashed its worker is recorded as `ERROR` (checked with pytest-xdist 3.9.0).
+With pytest-xdist the manifest and the results are the same with and without `-n`. With `--dist=each` the run of a test on each worker counts as an attempt. A test that ended its worker is recorded as `ERROR`, even when another worker then passes it. If a run with workers stops before every test ran (`-x`, or too many crashed workers), its manifest holds only the tests that a worker reported; write the manifest with `--collect-only` instead.
+
+A test that pytest-rerunfailures runs again (`--reruns`) is a flaky `PASS` when its last attempt passes. The tests of the adapter run both plugins: pytest-xdist 3.9.0 and pytest-rerunfailures 16.7.
 
 Add `--collect-only` to write the manifest without running the tests.
 
