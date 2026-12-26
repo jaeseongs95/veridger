@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "veridger-pytest"
-version = "18.0.0"
+version = "18.1.0"
 description = "File-only pytest plugin that writes Veridger test manifest v3 (NDJSON) and result files with zero network calls."
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.10"
