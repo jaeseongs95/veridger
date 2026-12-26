@@ -113,7 +113,7 @@ public class ItemStatusService {
             @Nullable Long version, @Nullable String to, @Nullable String reason,
             @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,
             @Nullable String rulesWaivedReason) {
-        return transitions.waivedRules(transitions.change(owner, operationKey, entity, id, version, to, reason,
-                verificationWaivedReason, testsWaivedReason, rulesWaivedReason));
+        return transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
+                testsWaivedReason, rulesWaivedReason).waivedRules();
     }
 }

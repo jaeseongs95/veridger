@@ -342,12 +342,11 @@ class AdminScreensAndServicesBoundaryTest {
         OwnerIdentity owner = OwnerIdentity.of("token:owner");
         itemStatus.change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v");
         verify(consoleTransitions).change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v", null, null);
+        MissingRule passed = new MissingRule("P1-R-0001", 1L, "Check tests");
         TransitionResult moved = new TransitionResult(WriteStatus.COMMITTED, "issue", "P1-I-1", "OPEN", "RESOLVED", 2L, 9L,
                 "user:owner", "owner", null);
         when(consoleTransitions.change(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null, null, "accepted"))
-                .thenReturn(moved);
-        MissingRule passed = new MissingRule("P1-R-0001", 1L, "Check tests");
-        when(consoleTransitions.waivedRules(moved)).thenReturn(List.of(passed));
+                .thenReturn(new ConsoleTransitionService.Moved(moved, List.of(passed)));
         assertThat(itemStatus.changeWithRuleWarning(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null, null, "accepted"))
                 .containsExactly(passed);
 

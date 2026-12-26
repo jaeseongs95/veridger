@@ -71,6 +71,10 @@ public class ConsoleTransitionService {
             @Nullable String reopen) {
     }
 
+    /** A move and the required work rules that this very call went past with it: none when it was sent before. */
+    public record Moved(TransitionResult result, List<MissingRule> waivedRules) {
+    }
+
     private final TransitionOperation operation;
     private final Rows rows;
     private final DeliverableRepository deliverables;
@@ -204,16 +208,16 @@ public class ConsoleTransitionService {
     public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id,
             @Nullable Long version, @Nullable String to, @Nullable String reason,
             @Nullable String verificationWaivedReason) {
-        return change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason, null, null);
+        return change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason, null, null).result();
     }
 
     /**
      * As {@link #change(OwnerIdentity, String, String, String, Long, String, String, String)}, with the waiver reasons of a
      * completion whose test scope is not met in a project whose test gate is on ({@link TestGate}), and of one whose
      * verification did not check every required work rule ({@link WorkRuleCheckGate}). A completion that went past such rules is one
-     * {@code RULE_GATE_OVERRIDE} row of the owner's audit trail.
+     * {@code RULE_GATE_OVERRIDE} row of the owner's audit trail; the same call sent again writes no other.
      */
-    public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id,
+    public Moved change(OwnerIdentity owner, String operationKey, String entity, String id,
             @Nullable Long version, @Nullable String to, @Nullable String reason,
             @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,
             @Nullable String rulesWaivedReason) {
@@ -224,26 +228,14 @@ public class ConsoleTransitionService {
         if (reason == null || reason.isBlank()) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
-        TransitionResult result = operation.runAsConsole(new TransitionCommand(operationKey, entity, id, version, to,
-                reason, EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason,
+        WriteOperation.Answer<TransitionResult> answer = operation.answerAsConsole(new TransitionCommand(operationKey, entity, id,
+                version, to, reason, EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason,
                 rulesWaivedReason));
-        waiverOf(result).ifPresent(waiver -> audit.record(owner, OwnerAction.RULE_GATE_OVERRIDE, id, "entity=" + entity + ", to="
-                + to + ", rules_rev=" + waiver.rulesRev() + ", missing=" + waiver.missingRules()));
-        return result;
-    }
-
-    /** The required work rules that the move of {@code result} went past, for the warning after it; none when it was a replay. */
-    @Transactional(readOnly = true)
-    public List<MissingRule> waivedRules(TransitionResult result) {
-        return waiverOf(result).map(workRuleCheckGate::waivedRules).orElse(List.of());
-    }
-
-    /**
-     * The waiver of the work rules that this very call recorded with its move, which was decided while the move held the row. A replay
-     * moved nothing, and a move that needed no waiver (all rules checked, a return that is undone) has none.
-     */
-    private Optional<WaiverRow> waiverOf(TransitionResult result) {
-        return result.status() == WriteStatus.COMMITTED ? workRuleCheckGate.waiver(result.historyId()) : Optional.empty();
+        // the waiver was decided while the move held the row; a move that needed none (all rules checked, a return undone) has none
+        Optional<WaiverRow> waiver = answer.replayed() ? Optional.empty() : workRuleCheckGate.waiver(answer.result().historyId());
+        waiver.ifPresent(row -> audit.record(owner, OwnerAction.RULE_GATE_OVERRIDE, id, "entity=" + entity + ", to=" + to
+                + ", rules_rev=" + row.rulesRev() + ", missing=" + row.missingRules()));
+        return new Moved(answer.result(), waiver.map(workRuleCheckGate::waivedRules).orElse(List.of()));
     }
 
     private static LookupException notFound(HistoryEntity kind, @Nullable String id) {
