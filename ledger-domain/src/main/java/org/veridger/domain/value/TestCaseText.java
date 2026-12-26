@@ -101,15 +101,9 @@ public final class TestCaseText {
         return requiredKindCode(raw, field);
     }
 
-    /**
-     * The name of a tag: one line without a comma, as the history of a case joins the names of its tags with commas.
-     */
+    /** The name of a tag: one line of at most {@value #MAX_TAG_NAME} characters. */
     public static String requiredTagName(@Nullable String raw, String field) {
-        String name = Objects.requireNonNull(checkSingleLine(raw, field, MAX_TAG_NAME, true));
-        if (name.indexOf(',') >= 0) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_MATCH, "[^,]+");
-        }
-        return name;
+        return Objects.requireNonNull(checkSingleLine(raw, field, MAX_TAG_NAME, true));
     }
 
     /**

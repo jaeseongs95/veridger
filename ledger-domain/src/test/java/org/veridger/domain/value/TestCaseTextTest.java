@@ -212,7 +212,7 @@ class TestCaseTextTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7826")
     @Test
-    @DisplayName("a new tag has a code of 1 to 32 upper-case letters, digits and underscores after a letter, and a name of one line of at most 200 characters without a comma")
+    @DisplayName("a new tag has a code of 1 to 32 upper-case letters, digits and underscores after a letter, and a name of one line of at most 200 characters, a comma included")
     void theCodeAndTheNameOfATag() {
         for (String code : List.of("A", "SMOKE", "E2E_WEB", "A".repeat(32))) {
             assertThat(TestCaseText.requiredTagCode(" " + code + " ", "code")).isEqualTo(code);
@@ -226,7 +226,7 @@ class TestCaseTextTest {
         assertThat(TestCaseText.requiredTagName(longest, "name")).isEqualTo(longest);
         assertThat(reasonOf(() -> TestCaseText.requiredTagName(longest + "a", "name")))
                 .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
-        assertThat(reasonOf(() -> TestCaseText.requiredTagName("a,b", "name"))).isEqualTo(ValidationReason.MUST_MATCH);
+        assertThat(TestCaseText.requiredTagName("a,b", "name")).isEqualTo("a,b");
         assertThat(reasonOf(() -> TestCaseText.requiredTagName("  ", "name"))).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
     }
 
