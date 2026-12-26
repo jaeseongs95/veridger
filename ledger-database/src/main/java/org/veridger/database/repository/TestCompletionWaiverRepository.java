@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.validation.HasVisibleText;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.validation.annotation.Validated;
@@ -32,8 +33,8 @@ public class TestCompletionWaiverRepository {
      */
     public record Waiver(long historyId, String projectId, DeliverableTarget targetEntity, String targetId, String toState,
             @Nullable String milestoneId, @PositiveOrZero int members, @PositiveOrZero int notRun, @PositiveOrZero int failed,
-            @PositiveOrZero int errored, @PositiveOrZero int skipped, @PositiveOrZero int unstable, String reason,
-            String waivedBy, Instant waivedAt) {
+            @PositiveOrZero int errored, @PositiveOrZero int skipped, @PositiveOrZero int unstable,
+            @HasVisibleText(multiLine = true) String reason, String waivedBy, Instant waivedAt) {
 
         /** How many cases of the scope were not met. */
         public int unmet() {
