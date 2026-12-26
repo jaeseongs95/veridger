@@ -54,7 +54,7 @@ import org.springframework.stereotype.Component;
  * a case that open work loses before it is met is recorded, so the reviewer of the work sees it and can return the work.
  *
  * <p>Locks, in this order: the row of the project, the grant {@code test_scope} of the project, and the summary row of the
- * milestone (Tier 9). One history row of entity {@code test_scope} on the owner records the change.
+ * milestone. One history row of entity {@code test_scope} on the owner records the change.
  */
 @Component
 public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestScopeResult> {
