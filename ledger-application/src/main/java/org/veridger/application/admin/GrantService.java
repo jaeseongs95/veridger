@@ -44,6 +44,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.UtcInstant;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -249,7 +250,7 @@ public class GrantService {
         if (command.scopes() != null) {
             command.scopes().forEach(token -> desired.add(Tokens.parse("scopes", token, Scope.values())));
         }
-        Instant expiresAt = command.expiresAt() == null || command.expiresAt().isBlank() ? null
+        Instant expiresAt = VisibleText.isBlank("expires_at", command.expiresAt()) ? null
                 : UtcInstant.parse("expires_at", command.expiresAt()).value();
         Instant now = clock.instant();
         String note = TextRule.GRANT_NOTE.optional(command.note());

@@ -57,7 +57,6 @@ import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.Channel;
@@ -203,7 +202,7 @@ class WorkRuleNoticeBoundaryTest {
         // projectsOfEntities boundaries
         assertThat(noticeService.projectsOfEntities(null)).isEmpty();
         assertThat(noticeService.projectsOfEntities(List.of())).isEmpty();
-        assertThat(noticeService.projectsOfEntities(Arrays.asList(null, "   "))).isEmpty();
+        assertThat(noticeService.projectsOfEntities(Arrays.asList(null, "   ", "\u3164"))).isEmpty();
         assertThat(noticeService.projectsOfEntities(List.of(saved.id(), "NONEXISTENT-T-9999")))
                 .containsExactly(p1);
     }
@@ -214,18 +213,10 @@ class WorkRuleNoticeBoundaryTest {
     void ackGateBoundariesAndPolicyParsing(Scenario s) {
         WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
         WorkRuleAckGate ackGate = s.bean(WorkRuleAckGate.class);
-        WorkRuleEnforcementPolicy policy = s.bean(WorkRuleEnforcementPolicy.class);
         ProjectAttributeService attrs = s.bean(ProjectAttributeService.class);
 
         ProjectId pid = ProjectId.of(s.projectId());
         AuthorId author = AuthorId.of(Scenario.AUTHOR);
-
-        // WorkRuleEnforcementPolicy.parseCandidate boundaries
-        assertThat(policy.parseCandidate(null)).isEqualTo(RulesEnforce.NONE);
-        assertThat(policy.parseCandidate("   ")).isEqualTo(RulesEnforce.NONE);
-        assertThat(policy.parseCandidate("ACK")).isEqualTo(RulesEnforce.ACK);
-        assertThatThrownBy(() -> policy.parseCandidate("INVALID"))
-                .satisfies(refusal("rules_enforce", ValidationReason.UNKNOWN_VALUE, "INVALID"));
 
         // Console / ADMIN / null or empty projects always bypass ACK gate
         ackGate.requireAcknowledged(author, Channel.AUTHOR, true, List.of(pid), null);

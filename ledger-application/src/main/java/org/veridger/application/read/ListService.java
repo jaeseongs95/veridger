@@ -249,7 +249,7 @@ public class ListService {
     public Page<IssueItem> issues(IssuesQuery q, DateRange range, boolean countMatches,
             @Nullable Set<ProjectId> allowedProjects) {
         DateQuery dates = range.query();
-        ProjectId project = requireProject(q.project());
+        ProjectId project = Texts.requiredProject(q.project());
         IssueStatus status = q.status() == null ? null : Tokens.parseName("status", q.status(), IssueStatus.values());
         CodeValue severity = q.severity() == null ? null : CodeValue.of(q.severity());
         CodeValue category = q.category() == null ? null : CodeValue.of(q.category());
@@ -303,7 +303,7 @@ public class ListService {
 
     public Page<SpecItem> specs(SpecsQuery q, DateRange range, boolean countMatches) {
         DateQuery dates = range.query();
-        ProjectId project = requireProject(q.project());
+        ProjectId project = Texts.requiredProject(q.project());
         SpecStatus status = q.status() == null ? null : Tokens.parseName("status", q.status(), SpecStatus.values());
         SpecId parentId = q.parentId() == null ? null : SpecId.of(q.parentId());
         String priority = q.priority() == null ? null : TextRule.PRIORITY.required(q.priority());
@@ -341,7 +341,7 @@ public class ListService {
 
     public Page<TaskItem> tasks(TasksQuery q, DateRange range, boolean countMatches) {
         DateQuery dates = range.query();
-        ProjectId project = requireProject(q.project());
+        ProjectId project = Texts.requiredProject(q.project());
         TaskState state = q.state() == null ? null : Tokens.parseName("state", q.state(), TaskState.values());
         String owner = checkOwner(q.owner());
         AttentionKind attention = parseAttention(q.attention(), HistoryEntity.TASK);
@@ -377,7 +377,7 @@ public class ListService {
 
     public Page<CriterionItem> criteria(CriteriaQuery q, DateRange range, boolean countMatches) {
         DateQuery dates = range.query();
-        ProjectId project = requireProject(q.project());
+        ProjectId project = Texts.requiredProject(q.project());
         CriterionState state = q.state() == null ? null
                 : Tokens.parseName("state", q.state(), CriterionState.values());
         MaxRows maxRows = cursors.maxRows(q.maxRows());
@@ -408,7 +408,7 @@ public class ListService {
 
     /** Per-milestone readiness rollups for a project, the most recent milestone (by sort order) first. */
     public List<MilestoneRollup> milestoneRollups(String project, boolean archived, @Nullable String milestone) {
-        ProjectId projectId = requireProject(project);
+        ProjectId projectId = Texts.requiredProject(project);
         String name = TextRule.MILESTONE_NAME.optional(milestone);
         String milestoneId = MilestoneFilters.resolve(milestones, projectId, null, name);
         return criteria.milestoneRollups(projectId, archivedFilter(milestoneId != null, archived), milestoneId).stream()
@@ -429,13 +429,6 @@ public class ListService {
             out.put(e.getKey(), new CriterionLinkCounts(c.issues(), c.specs(), c.tasks()));
         }
         return out;
-    }
-
-    private static ProjectId requireProject(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED);
-        }
-        return ProjectId.of(raw);
     }
 
     /**

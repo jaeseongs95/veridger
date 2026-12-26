@@ -278,6 +278,14 @@ class DetailAndReadServicesBoundaryTest {
                 .containsExactly("P1-I-1", "GHOST-S-1", "NULLPROJ-T-1", "P2-I-9");
         assertThat(unrestricted.rows().getFirst().targets().get(1).found()).isFalse();
 
+        // a filter that holds a control character is refused; it is not a filter left out
+        assertThatThrownBy(() -> service.list(
+                new VerificationReadService.Query("\t", null, null, null, null, null, null, null, null, false)))
+                .satisfies(refusal("project", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> service.list(
+                new VerificationReadService.Query(null, "\t", null, null, null, null, null, null, null, false)))
+                .satisfies(refusal("target_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+
         // VerificationReadService damaged cursors preserve NumberFormatException cause and reject out-of-range timestamps
         when(cursors.decode(eq("c-nfe"), any(), any()))
                 .thenReturn(Optional.of(new Cursors.Position("9999999999999999999V", "V-1")));

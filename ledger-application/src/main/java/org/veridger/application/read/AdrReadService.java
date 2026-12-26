@@ -22,8 +22,6 @@ import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.HistoryEntity;
@@ -32,6 +30,7 @@ import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.domain.value.VisibleText;
 
 /**
@@ -102,10 +101,7 @@ public class AdrReadService {
 
     /** One page of the records of a project, newest number first, with the number of the records the filter holds. */
     public Page<AdrItem> list(ListQuery q) {
-        if (q.project() == null || q.project().isBlank()) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED);
-        }
-        ProjectId project = ProjectId.of(q.project());
+        ProjectId project = Texts.requiredProject(q.project());
         String text = VisibleText.text("query", q.text(), true, true, TEXT_MAX);
         Set<AdrStatus> statuses = statuses(q.status());
         AdrRepository.Filter filter = new AdrRepository.Filter(project, statuses, text);
@@ -122,13 +118,14 @@ public class AdrReadService {
 
     /** The statuses of a filter value: none (every status) for {@code all}, the valid ones for null and {@code valid}. */
     static Set<AdrStatus> statuses(@Nullable String raw) {
-        if (raw == null || raw.isBlank() || VALID.equals(raw.strip().toLowerCase(Locale.ROOT))) {
+        String status = VisibleText.text("status", raw, false, true);
+        if (status == null || VALID.equalsIgnoreCase(status)) {
             return AdrStatus.VALID;
         }
-        if (ALL.equals(raw.strip().toLowerCase(Locale.ROOT))) {
+        if (ALL.equalsIgnoreCase(status)) {
             return Set.of();
         }
-        return Set.of(Tokens.parse("status", raw.strip().toUpperCase(Locale.ROOT), AdrStatus.values()));
+        return Set.of(Tokens.parse("status", status.toUpperCase(Locale.ROOT), AdrStatus.values()));
     }
 
     /** The record of the id, or empty for a text that is no ADR id or an id that no record has. */

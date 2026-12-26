@@ -16,6 +16,7 @@ import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The writes of architecture decision records: the {@code ledger_adr_save} of an agent, and the decision of the signed-in
@@ -50,10 +51,10 @@ public class AdrService {
     public AdrResult change(OwnerIdentity owner, String operationKey, String id, @Nullable Long version,
             @Nullable String to, @Nullable String reason) {
         Objects.requireNonNull(owner);
-        if (to == null || to.isBlank()) {
+        if (VisibleText.isBlank("to", to)) {
             throw ValidationException.invalid("to", ValidationReason.REQUIRED);
         }
-        if (reason == null || reason.isBlank()) {
+        if (VisibleText.token(reason).isEmpty()) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
         // a move to PROPOSED is refused by the rules of the status, one to SUPERSEDED for want of the superseding record

@@ -18,6 +18,7 @@ import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Dynamically computes {@code rules_notice} entries for MCP write responses (including idempotent replays) without
@@ -45,9 +46,7 @@ public class WorkRuleNoticeService {
         collectProjects(result, projects);
         if (extraProjects != null) {
             for (String p : extraProjects) {
-                if (p != null && !p.isBlank()) {
-                    projects.add(p);
-                }
+                addIfPresent(p, projects);
             }
         }
         return readService.noticesFor(AuthorId.of(authorText), projects);
@@ -68,9 +67,7 @@ public class WorkRuleNoticeService {
         }
         if (extraProjects != null) {
             for (String p : extraProjects) {
-                if (p != null && !p.isBlank()) {
-                    projects.add(p);
-                }
+                addIfPresent(p, projects);
             }
         }
         if (!AuthorId.isSessionId(authorText)) {
@@ -88,9 +85,7 @@ public class WorkRuleNoticeService {
         Set<String> projects = new LinkedHashSet<>();
         if (projectIds != null) {
             for (String p : projectIds) {
-                if (p != null && !p.isBlank()) {
-                    projects.add(p);
-                }
+                addIfPresent(p, projects);
             }
         }
         if (historyIds != null) {
@@ -111,7 +106,7 @@ public class WorkRuleNoticeService {
         if (entityIds == null || entityIds.isEmpty()) {
             return Set.of();
         }
-        List<String> nonBlank = entityIds.stream().filter(id -> id != null && !id.isBlank()).distinct().toList();
+        List<String> nonBlank = entityIds.stream().filter(VisibleText::hasVisibleGlyph).distinct().toList();
         if (nonBlank.isEmpty()) {
             return Set.of();
         }
@@ -154,7 +149,7 @@ public class WorkRuleNoticeService {
     }
 
     private static void addIfPresent(@Nullable String projectId, Set<String> out) {
-        if (projectId != null && !projectId.isBlank()) {
+        if (projectId != null && VisibleText.hasVisibleGlyph(projectId)) {
             out.add(projectId);
         }
     }

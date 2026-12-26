@@ -7,6 +7,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.lang.ArchRule;
@@ -48,6 +49,15 @@ class ArchitectureTest {
             "inserts into the history", call -> Set.of("insert", "insertAll").contains(call.getTarget().getName())
                     && call.getTargetOwner().isAssignableTo(HistoryRepository.class));
 
+    private static final Pattern BLANK_OR_TRIM = Pattern.compile("strip\\w*|trim|isBlank");
+    private static final Pattern CHARACTER_CLASS = Pattern.compile("getType|isWhitespace|isSpaceChar|isISOControl");
+    private static final DescribedPredicate<JavaAccess<?>> HAS_A_TEXT_RULE_OF_ITS_OWN = DescribedPredicate.describe(
+            "asks String or Character what is blank or white space",
+            access -> (access.getTargetOwner().isEquivalentTo(String.class)
+                    && BLANK_OR_TRIM.matcher(access.getTarget().getName()).matches())
+                    || (access.getTargetOwner().isEquivalentTo(Character.class)
+                    && CHARACTER_CLASS.matcher(access.getTarget().getName()).matches()));
+
     static Stream<Rule> rules() {
         return Stream.of(
                 new Rule("ARC-004 no process execution", ArchitectureRules.noProcessExecution()),
@@ -66,6 +76,11 @@ class ArchitectureTest {
                         + "rows of a conditional statement, never by running the transaction again)", noClasses().should()
                         .dependOnClassesThat().resideInAnyPackage("org.springframework.resilience..",
                                 "org.springframework.retry..")),
+                new Rule("the text rule is in one place: what is blank, what is trimmed and which characters are refused is "
+                        + "decided by VisibleText", noClasses().that().resideOutsideOfPackages(
+                                "org.veridger.application.admin..", "org.veridger.application.attachment..",
+                                "org.veridger.application.ci..", "org.veridger.application.oauth..").should()
+                        .accessTargetWhere(HAS_A_TEXT_RULE_OF_ITS_OWN)),
                 new Rule("ARC-013 no TransactionTemplate", noClasses().should().dependOnClassesThat()
                         .haveFullyQualifiedName("org.springframework.transaction.support.TransactionTemplate")),
                 new Rule("TXF-001 no TransactionAspectSupport and no hand-made savepoint (principle 4.4: no nested write "
