@@ -105,6 +105,7 @@ class DriverRegistrarTest {
                 allowed.resolve("LPT9   .jar").toString(),
                 allowed + "/" + "CON   ",
                 allowed + "/" + "CON.",
+                allowed + "/CON/../driver.jar",
                 allowed.resolve("${user.home}/driver.jar").toString())) {
             assertRefused(syntactic, candidate);
             verifyNoInteractions(untouched);

@@ -9,12 +9,16 @@ import java.net.URISyntaxException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.files.CommandOutput;
 import org.veridger.files.ProcessAccount;
+import org.veridger.testing.ChildJvm;
 
 /** Process-environment and CLI entry-point error contract tests for {@link Main}. */
 @VeridgerKind("CLI")
@@ -56,6 +60,28 @@ class MainEnvironmentTest {
             assertThat(stdout).isEmpty();
             String errText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(stderr)).toString();
             assertThat(errText).startsWith("ledger: the hook program is not available: ").endsWith("\n");
+        } finally {
+            child.destroyForcibly();
+        }
+    }
+
+    /** Writes as {@link Main} does where there is no terminal. */
+    static final class Writer {
+
+        static void main() {
+            CommandOutput.on(System.err, null).print("한글");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1682")
+    @Test
+    @DisplayName("a message of the client is UTF-8 where it runs without a terminal, also under a Java that was given another default encoding")
+    void theMessagesAreUtf8WhateverTheDefaultIs(@TempDir Path dir) throws IOException, InterruptedException {
+        Process child = ChildJvm.of(dir, Writer.class, List.of("-Dfile.encoding=MS949")).start();
+        try {
+            child.getOutputStream().close();
+            assertThat(child.getErrorStream().readAllBytes()).isEqualTo("한글".getBytes(StandardCharsets.UTF_8));
+            assertThat(child.waitFor(60, TimeUnit.SECONDS)).isTrue();
         } finally {
             child.destroyForcibly();
         }

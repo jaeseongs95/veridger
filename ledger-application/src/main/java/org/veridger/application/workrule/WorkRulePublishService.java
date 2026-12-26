@@ -287,8 +287,8 @@ public class WorkRulePublishService {
     }
 
     private List<AffectedProjectRev> advanceAllAffectedHeads(PublishPlan plan, boolean headAlreadyLocked, Instant now) {
-        List<AffectedProjectRev> affected = new ArrayList<>(plan.affectedCompositions().size());
-        for (ProjectComposition comp : plan.affectedCompositions()) {
+        List<AffectedProjectRev> affected = new ArrayList<>(plan.limits().compositions().size());
+        for (ProjectComposition comp : plan.limits().compositions()) {
             if (!headAlreadyLocked) {
                 mut.lockHead(comp.projectId());
             }

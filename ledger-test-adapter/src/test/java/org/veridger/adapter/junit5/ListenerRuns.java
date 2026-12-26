@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 import org.junit.platform.engine.DiscoverySelector;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
+import org.junit.platform.launcher.PostDiscoveryFilter;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 
@@ -34,14 +35,27 @@ final class ListenerRuns {
 
     /** A request with these settings and no others: a setting that is not given is blank, which is none. */
     static LauncherDiscoveryRequest request(Map<String, String> settings, DiscoverySelector... selectors) {
+        return builder(settings, selectors).build();
+    }
+
+    /** The same for the tests of the suites that the filter chooses. */
+    static LauncherDiscoveryRequest request(Map<String, String> settings, PostDiscoveryFilter chosen, Class<?>... suites) {
+        return builder(settings, ofClasses(suites)).filters(chosen).build();
+    }
+
+    private static LauncherDiscoveryRequestBuilder builder(Map<String, String> settings, DiscoverySelector... selectors) {
         LauncherDiscoveryRequestBuilder request = LauncherDiscoveryRequestBuilder.request()
                 .configurationParameter(PARALLEL_ENABLED, "false").selectors(selectors);
         SETTINGS.forEach(setting -> request.configurationParameter(setting, settings.getOrDefault(setting, "")));
-        return request.build();
+        return request;
     }
 
     static LauncherDiscoveryRequest request(Map<String, String> settings, Class<?>... suites) {
-        return request(settings, Stream.of(suites).map(DiscoverySelectors::selectClass).toArray(DiscoverySelector[]::new));
+        return request(settings, ofClasses(suites));
+    }
+
+    private static DiscoverySelector[] ofClasses(Class<?>... suites) {
+        return Stream.of(suites).map(DiscoverySelectors::selectClass).toArray(DiscoverySelector[]::new);
     }
 
     static void run(Map<String, String> settings, Class<?>... suites) {

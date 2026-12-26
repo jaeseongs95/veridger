@@ -9,7 +9,6 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -17,13 +16,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.jar.Attributes;
-import java.util.jar.JarFile;
-import java.util.jar.Manifest;
-import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -32,11 +26,8 @@ import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
-import org.veridger.files.ServicePrincipalAcl;
-import org.veridger.files.WellKnownAccount;
-import org.veridger.files.WellKnownAccounts;
-import org.veridger.release.SemVer;
-import org.veridger.commandline.SystemProcessUser;
+import org.veridger.servertool.deploy.JarVersion;
+import org.veridger.servertool.deploy.WindowsAccess;
 
 /**
  * Shared safe file operations for the server installer: pinned-directory atomic writes and streaming copies (never
@@ -45,8 +36,6 @@ import org.veridger.commandline.SystemProcessUser;
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class InstallFiles {
-
-    private static final Pattern STRICT_VERSION = Pattern.compile("^([0-9]+\\.[0-9]+\\.[0-9]+)$");
 
     /** Resolves a rendered platform path onto this host, optionally rooted below {@code root}. */
     static Path hostPath(InstallPlatform.Kind kind, @Nullable Path root, String renderedPath) {
@@ -132,63 +121,17 @@ final class InstallFiles {
         }
     }
 
-    /** Reads strict {@code X.Y.Z} {@code Implementation-Version} directly from {@code jarFile}'s manifest. */
+    /** The version {@code X.Y.Z} that the manifest of {@code jarFile} names. */
     static String readManifestVersion(Path jarFile) throws IOException {
-        PathGuards.requireNoLinkAncestors(jarFile);
-        BasicFileAttributes attrs = PathGuards.requireNotLink(jarFile);
-        if (!attrs.isRegularFile()) {
-            throw new IOException("JAR file is not a regular file: " + jarFile);
-        }
-        try (JarFile jar = new JarFile(jarFile.toFile(), false)) {
-            Manifest manifest = jar.getManifest();
-            if (manifest == null) {
-                throw new IOException("JAR manifest is missing in " + jarFile);
-            }
-            String raw = manifest.getMainAttributes().getValue(Attributes.Name.IMPLEMENTATION_VERSION);
-            if (raw == null) {
-                throw new IOException("JAR manifest has no Implementation-Version in " + jarFile);
-            }
-            String trimmed = raw.strip();
-            var matcher = STRICT_VERSION.matcher(trimmed);
-            if (!matcher.matches() || SemVer.parse(trimmed).isEmpty()) {
-                throw new IOException("JAR manifest Implementation-Version is not X.Y.Z: " + jarFile);
-            }
-            return matcher.group(1);
-        }
+        return JarVersion.read(jarFile)
+                .orElseThrow(() -> new IOException("JAR manifest has no Implementation-Version in " + jarFile)).text();
     }
 
     /** Creates an owner-only working directory (0700 on POSIX; SYSTEM, Administrators, and current user on ACL). */
     static Path createPrivateDirectory(Path directory) throws IOException {
         PathGuards.requireNoLinkAncestors(directory);
         Path normalized = directory.toAbsolutePath().normalize();
-        var exposure = PrivateFolder.ensure(normalized, fileSystem -> {
-            WellKnownAccounts accounts = WellKnownAccounts.host();
-            var system = ServicePrincipalAcl.principal(fileSystem, WellKnownAccount.SYSTEM, accounts);
-            var administrators = ServicePrincipalAcl.principal(fileSystem, WellKnownAccount.ADMINISTRATORS, accounts);
-            var current = SystemProcessUser.create().current(fileSystem);
-            return List.of(
-                    java.nio.file.attribute.AclEntry.newBuilder()
-                            .setType(java.nio.file.attribute.AclEntryType.ALLOW)
-                            .setPrincipal(system)
-                            .setPermissions(java.util.EnumSet.allOf(java.nio.file.attribute.AclEntryPermission.class))
-                            .setFlags(java.nio.file.attribute.AclEntryFlag.FILE_INHERIT,
-                                    java.nio.file.attribute.AclEntryFlag.DIRECTORY_INHERIT)
-                            .build(),
-                    java.nio.file.attribute.AclEntry.newBuilder()
-                            .setType(java.nio.file.attribute.AclEntryType.ALLOW)
-                            .setPrincipal(administrators)
-                            .setPermissions(java.util.EnumSet.allOf(java.nio.file.attribute.AclEntryPermission.class))
-                            .setFlags(java.nio.file.attribute.AclEntryFlag.FILE_INHERIT,
-                                    java.nio.file.attribute.AclEntryFlag.DIRECTORY_INHERIT)
-                            .build(),
-                    java.nio.file.attribute.AclEntry.newBuilder()
-                            .setType(java.nio.file.attribute.AclEntryType.ALLOW)
-                            .setPrincipal(current)
-                            .setPermissions(java.util.EnumSet.allOf(java.nio.file.attribute.AclEntryPermission.class))
-                            .setFlags(java.nio.file.attribute.AclEntryFlag.FILE_INHERIT,
-                                    java.nio.file.attribute.AclEntryFlag.DIRECTORY_INHERIT)
-                            .build());
-        });
+        var exposure = PrivateFolder.ensure(normalized, WindowsAccess::closedToThisProcess);
         if (exposure.isPresent()) {
             throw new IOException("Private directory is overly permissive: " + exposure.orElseThrow().describe());
         }
@@ -224,8 +167,12 @@ final class InstallFiles {
         }
     }
 
-    /** Best-effort overwrite of a temporary secret file with zeros before deletion. */
+    /**
+     * Best-effort overwrite of a temporary secret file with zeros before deletion. Neither is done through a link or a junction
+     * that has taken the place of a folder above it since.
+     */
     static void wipeAndDelete(Path file) throws IOException {
+        PathGuards.requireNoLinkAncestors(file);
         try {
             Optional<BasicFileAttributes> attrs = PathGuards.readPlainIfPresent(file);
             if (attrs.isPresent() && attrs.orElseThrow().isRegularFile()) {
@@ -240,33 +187,7 @@ final class InstallFiles {
                 }
             }
         } finally {
-            Files.deleteIfExists(file);
+            PinnedDirectory.discard(file);
         }
-    }
-
-    /** Recursively removes a plain directory tree without following symbolic links or reparse points. */
-    static void deleteDirectoryNoFollow(Path directory) throws IOException {
-        Optional<BasicFileAttributes> attrs = PathGuards.readPlainIfPresent(directory);
-        if (attrs.isEmpty()) {
-            return;
-        }
-        if (!attrs.orElseThrow().isDirectory()) {
-            throw new FileSystemException(directory.toString(), null, "not a directory");
-        }
-        try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
-            for (Path entry : entries) {
-                BasicFileAttributes entryAttrs = Files.readAttributes(
-                        entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                if (PathGuards.isLinkOrReparse(entryAttrs)) {
-                    throw new FileSystemException(entry.toString(), null, "refusing to delete symbolic link");
-                }
-                if (entryAttrs.isDirectory()) {
-                    deleteDirectoryNoFollow(entry);
-                } else {
-                    Files.deleteIfExists(entry);
-                }
-            }
-        }
-        Files.deleteIfExists(directory);
     }
 }

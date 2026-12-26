@@ -67,6 +67,7 @@ import org.veridger.admin.update.UpdateStatus;
 import org.veridger.release.ChecksumVerifier;
 import org.veridger.release.SemVer;
 import org.veridger.release.TestSshSignatures;
+import org.veridger.release.UpdateState;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -624,7 +625,7 @@ class UpdateFeatureTest {
                 originalCheck.currentVersion(), originalCheck.currentSchemaVersion(), originalCheck.repository(),
                 originalCheck.availability(), originalCheck.latestVersion(), originalCheck.releaseUrl(),
                 originalCheck.canApply(),
-                new UpdateStatus(UpdateStatus.State.ROLLED_BACK, "4.1.2", "2026-11-26T12:05:00Z", "healthz timeout"),
+                new UpdateStatus(UpdateState.ROLLED_BACK, "4.1.2", "2026-11-26T12:05:00Z", "healthz timeout"),
                 ""));
         MockHttpServletRequest updatesReq = updatesResult.getRequest();
         updatesReq.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, webApplicationContext);
@@ -637,7 +638,7 @@ class UpdateFeatureTest {
     }
 
     /** The page of {@code /updates} with the host updater in {@code state}, in {@code locale}. */
-    private String updatesPageIn(UpdateStatus.State state, Locale locale) throws Exception {
+    private String updatesPageIn(UpdateState state, Locale locale) throws Exception {
         Browser browser = Browser.signedIn(mvc);
         // the view renders in the locale of the request it is given
         MvcResult result = browser.perform(browser.get("/updates").header(HttpHeaders.ACCEPT_LANGUAGE,
@@ -661,24 +662,24 @@ class UpdateFeatureTest {
     @DisplayName("ADM-UPD: every failed state of the host updater tells the operator what to do next; RECOVERY_REQUIRED names "
             + "the marker file, the backup logs, the log of the updater on Linux and on Windows, and when the marker may go")
     void everyFailedUpdateStateSaysWhatToDoNext() throws Exception {
-        String recovery = updatesPageIn(UpdateStatus.State.RECOVERY_REQUIRED, Locale.ENGLISH);
+        String recovery = updatesPageIn(UpdateState.RECOVERY_REQUIRED, Locale.ENGLISH);
         assertThat(recovery).contains("Host recovery required", ".schema-update-in-progress", "backup.log",
                 "migration.log", "journalctl -u &lt;name&gt;-updater", "VeridgerUpdater-&lt;name&gt;",
                 "Delete the marker file only when both services are up", "the detail of the updater")
                 .doesNotContain("Windows updater log");
-        String recoveryKo = updatesPageIn(UpdateStatus.State.RECOVERY_REQUIRED, Locale.KOREAN);
+        String recoveryKo = updatesPageIn(UpdateState.RECOVERY_REQUIRED, Locale.KOREAN);
         assertThat(recoveryKo).contains("호스트 수동 복구 필요", ".schema-update-in-progress", "backup.log", "migration.log",
                 "journalctl -u &lt;name&gt;-updater", "VeridgerUpdater-&lt;name&gt;");
 
-        for (UpdateStatus.State failed : List.of(UpdateStatus.State.FAILED, UpdateStatus.State.ROLLED_BACK)) {
+        for (UpdateState failed : List.of(UpdateState.FAILED, UpdateState.ROLLED_BACK)) {
             assertThat(updatesPageIn(failed, Locale.ENGLISH)).as(failed.name())
                     .contains("Review the detail below and the log of the updater", "journalctl -u &lt;name&gt;-updater",
                             "VeridgerUpdater-&lt;name&gt;")
                     .doesNotContain(".schema-update-in-progress");
         }
-        assertThat(updatesPageIn(UpdateStatus.State.UNKNOWN, Locale.ENGLISH))
+        assertThat(updatesPageIn(UpdateState.UNKNOWN, Locale.ENGLISH))
                 .contains("Update state cannot be read", "repair or remove the damaged file");
-        assertThat(updatesPageIn(UpdateStatus.State.IDLE, Locale.ENGLISH)).doesNotContain("Host recovery required",
+        assertThat(updatesPageIn(UpdateState.IDLE, Locale.ENGLISH)).doesNotContain("Host recovery required",
                 "Review the detail below", "Update state cannot be read");
     }
 
@@ -741,7 +742,7 @@ class UpdateFeatureTest {
 
         // While staging is active, inspect and statusSnapshot report STAGING and block duplicate requests
         UpdateService.UpdateView whileStaging = service.inspect();
-        assertThat(whileStaging.queueStatus().state()).isEqualTo(UpdateStatus.State.STAGING);
+        assertThat(whileStaging.queueStatus().state()).isEqualTo(UpdateState.STAGING);
         assertThat(whileStaging.canApply()).isFalse();
         UpdateService.StatusSnapshot stagingSnap = service.statusSnapshot();
         assertThat(stagingSnap.state()).isEqualTo("STAGING");
@@ -766,7 +767,7 @@ class UpdateFeatureTest {
         assertThat(failing.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
         Objects.requireNonNull(failTask.get()).run();
         UpdateService.UpdateView afterFail = failing.inspect();
-        assertThat(afterFail.queueStatus().state()).isEqualTo(UpdateStatus.State.FAILED);
+        assertThat(afterFail.queueStatus().state()).isEqualTo(UpdateState.FAILED);
         assertThat(afterFail.stagingErrorKey()).isEqualTo("updates.error.signatureFailed");
         assertThat(afterFail.canApply()).isTrue();
         assertThat(failing.statusSnapshot().errorKey()).isEqualTo("updates.error.signatureFailed");
@@ -846,7 +847,7 @@ class UpdateFeatureTest {
                 if (++reads == 2) {
                     stager.set(Thread.currentThread());
                     ranInBackground.countDown();
-                    return new UpdateStatus(UpdateStatus.State.PENDING, "4.1.1", "2026-11-26T12:00:00Z", "");
+                    return new UpdateStatus(UpdateState.PENDING, "4.1.1", "2026-11-26T12:00:00Z", "");
                 }
                 return UpdateStatus.idle();
             }
@@ -924,7 +925,7 @@ class UpdateFeatureTest {
                 originalCheck.currentVersion(), originalCheck.currentSchemaVersion(), originalCheck.repository(),
                 UpdateService.Availability.UPDATE_AVAILABLE, "4.1.1", originalCheck.releaseUrl(),
                 false,
-                new UpdateStatus(UpdateStatus.State.STAGING, "4.1.1", "2026-11-26T12:00:00Z", ""),
+                new UpdateStatus(UpdateState.STAGING, "4.1.1", "2026-11-26T12:00:00Z", ""),
                 ""));
         MockHttpServletRequest updatesReq = updatesResult.getRequest();
         updatesReq.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, webApplicationContext);

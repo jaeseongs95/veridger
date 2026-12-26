@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +25,14 @@ import org.junit.jupiter.params.Parameter;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.launcher.Launcher;
+import org.junit.platform.launcher.TagFilter;
+import org.junit.platform.launcher.TestPlan;
+import org.junit.platform.launcher.core.LauncherConfig;
+import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
+import org.junit.platform.launcher.core.LauncherFactory;
+import org.veridger.adapter.junit5.ClassTemplateTests.TemplateTest;
 import org.veridger.adapter.junit5.VeridgerTestExecutionListener.Config;
 import org.veridger.testformat.TestRecord;
 import org.veridger.testformat.TestRecord.TestLine;
@@ -200,6 +209,25 @@ class VeridgerJUnitDiscoveryTest {
             assertThat(test.caseIds()).containsExactly("SHOP-TC-UNIT-0205");
         });
         assertThat(EXECUTION_COUNT.get()).isZero();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8137")
+    @Test
+    @DisplayName("Two threads that discover the same parameterized class with other filters get the tests of their own plan each")
+    void discoveriesOfTwoThreadsDoNotMix() {
+        Launcher launcher = LauncherFactory.create(LauncherConfig.builder().addPostDiscoveryFilters(new ClassTemplateTests()).build());
+        TestPlan own = launcher.discover(parameterizedClass().build());
+
+        List<TemplateTest> ofTheOther = CompletableFuture.supplyAsync(() -> ClassTemplateTests.of(
+                launcher.discover(parameterizedClass().filters(TagFilter.excludeTags("smoke")).build()))).join();
+
+        assertThat(ofTheOther).extracting(test -> test.method().getMethodName()).containsOnly("ofEveryRow", "rows");
+        assertThat(ClassTemplateTests.of(own)).extracting(test -> test.method().getMethodName())
+                .containsOnly("ofEveryRow", "turnedOff", "rows");
+    }
+
+    private static LauncherDiscoveryRequestBuilder parameterizedClass() {
+        return LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(ParameterizedTestCase.class));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7352")

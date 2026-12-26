@@ -132,7 +132,7 @@ class CartTest {
 - `@VeridgerCase` belongs on methods only. A number on an inherited method counts once, whichever subclasses run it.
 - Write numbers and kinds as string literals or as `static final String` constants of the same file. The compiler takes other constants too, but `tests-scan` cannot read them.
 - A test is named by the class that declares it, the method, and its parameter types: `org.shop.CartTest$WhenEmpty.adds(int)`. Dynamic tests belong to their `@TestFactory` method, and the tests of a `@ParameterizedClass` are one test each, whatever the number of its rows.
-- A `@ParameterizedClass` that is turned off, or whose rows cannot be made, tells the listener nothing of its tests. They are in the list of a discovery, but the run writes no result for them.
+- The tests of a `@ParameterizedClass` whose rows cannot be made are an `ERROR`, and those of one that a condition skips are a `SKIP`, as the part `(outside the test)`.
 - A test is `disabled` when `@Disabled` or `@Ignore` turns it off in every class that runs it.
 
 ### Settings
@@ -275,17 +275,17 @@ test('refuses a guest', veridgerCase(['SHOP-TC-UNIT-0002', 'SHOP-TC-UNIT-0007'],
 The reporters, the discovery, and `tests-scan` read these calls in the source of the test file:
 
 - `veridgerKind` is a statement of its own at the top level of the file, before the first test, and stands there once.
-- `veridgerCase` takes two arguments: a number or an array of numbers, written as text, and the callback. It must be the whole callback argument of a test; parentheses around it are fine.
+- `veridgerCase` takes two arguments: a number or an array of numbers, written as text, and the callback. It must be the whole callback argument of a test; parentheses around it are fine. Only the argument after the title, or after the options, is the callback.
 - Import both by these names. A renamed import is refused; the name of the module may stand before them, as in `sdk.veridgerCase`.
-- Take the module with an `import` or a declaration such as `const sdk = require('./adapters/js/veridger-sdk.js')`, and use it by the names of its functions. A computed key (`sdk[name]`) and any other use of the module as a whole, such as giving it to a function or to another variable, are refused outside the body of a test, because a number could get lost there. So is a number in a call among the arguments of a test that is not `veridgerCase`.
+- Take the module with an `import` or a declaration such as `const sdk = require('./adapters/js/veridger-sdk.js')`, and use it by the names of its functions. A computed key (`sdk[name]`) and any other use of the module as a whole, such as giving it to a function or to another variable, are refused outside the body of a test, because a number could get lost there. So is a number in a call among the arguments of a test that is not `veridgerCase`, and one in any other call that takes a function.
 - A test with a number needs a title written as text. Two tests with the same title in the same `describe` cannot have a number, because a run could not tell them apart.
 - The title of a numbered `.each` test needs some text besides its placeholders, such as `adds %d items`. When a title of the run fits several tests, the run is refused.
 - A test and its subtests (`t.test`) cannot both have numbers. The subtests of a numbered test are parts of its result.
 - A test is named by the path of its file, the titles of the `describe` blocks around it, and its own title: `src/cart.test.js > Cart > adds an item`.
-- `skip`, `todo`, `xit`, `xtest`, and `xdescribe` turn a test off. In the options of `node:test`, any value written for `skip` or `todo` other than `false`, `undefined`, and an empty text does so too. When an option is written twice, the last one counts.
-- Any other use of the two names outside the body of a test is refused with its file and line. Write the options as names with values: a spread (`...`), a method, `skip` or `todo` without a value, and a computed key that is not one plain text such as `['skip']` are refused. After the options or the call only a plain type assertion such as `as Fn` may stand.
+- `skip`, `todo`, `xit`, `xtest`, and `xdescribe` turn a test off. In the options of `node:test`, any value written for `skip` or `todo` other than `false`, `undefined`, and an empty text does so too. When an option is written twice, the last one counts. A value with a name or a call is decided by the run; any other expression that is not a literal, a literal with a sign or a sum of literals is refused.
+- Any other use of the two names outside the body of a test is refused with its file and line. Write the options as names with values: a spread (`...`), a method, `skip` or `todo` without a value, and a computed key that is not one plain text such as `['skip']` are refused. After the options or the call only a plain type assertion such as `as Fn` may stand. A file whose brackets, texts or comments never end is refused.
 - When a run was interrupted, ended early because of `bail`, or failed by itself although no test failed, the reporters record `ERROR` for its tests that did not fail; a pass that a failing attempt follows is a failure.
-- A test that the run left without a result is an `ERROR` and not a `SKIP`. When the process of one `node:test` file ends before its tests do, the tests of that file are `ERROR`, and the other files keep their results. A run whose own process is killed writes no files.
+- A test that the run left without a result is an `ERROR` and not a `SKIP`. When the process of one `node:test` file ends before its tests do, the tests of that file are `ERROR`, and the other files keep their results. The same holds when that process ends with an exit code other than 0 and 1, or when an error comes after the end of the test that made it. A run whose own process is killed writes no files.
 
 ### Settings
 
@@ -435,9 +435,13 @@ PYTHONPATH=adapters/pytest pytest -p veridger_pytest \
   pkg/test_cart.py
 ```
 
-With pytest-xdist the manifest and the results are the same with and without `-n`. With `--dist=each` the run of a test on each worker counts as an attempt. A test that ended its worker is recorded as `ERROR`, even when another worker then passes it. If a run with workers stops before every test ran (`-x`, or too many crashed workers), its manifest holds only the tests that a worker reported; write the manifest with `--collect-only` instead.
+With pytest-xdist the manifest and the results are the same as without it, apart from the times and the order of the parts of a test. The tests of the adapter compare them for `-n0`, `-n <number>` and `-n auto`, and for `--dist` with `load` (the default), `loadfile`, `loadscope`, `loadgroup` and `worksteal`. With `--dist=each` the manifest is the same too, and the run of a test on each worker counts as an attempt. A test that ended its worker is recorded as `ERROR`, even when another worker then passes it. If a run with workers stops before every test ran (`-x`, or too many crashed workers), its manifest holds only the tests that a worker reported; write the manifest with `--collect-only` instead.
 
 A test that pytest-rerunfailures runs again (`--reruns`) is a flaky `PASS` when its last attempt passes. The tests of the adapter run both plugins: pytest-xdist 3.9.0 and pytest-rerunfailures 16.7.
+
+When a file or a folder cannot be collected, the plugin reads its tests from the source. It reads only files below both the root folder of pytest and the project root; for any other file it writes nothing and says why.
+
+When a folder skips itself and one of its files cannot be read, a run that writes only results names the file in a warning. A run that writes a manifest is refused.
 
 Add `--collect-only` to write the manifest without running the tests.
 

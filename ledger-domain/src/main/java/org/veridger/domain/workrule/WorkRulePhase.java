@@ -68,7 +68,10 @@ public enum WorkRulePhase implements Token {
         return out.toString();
     }
 
-    /** Decodes a comma-separated stored phases string into canonical order. */
+    /**
+     * Decodes a comma-separated stored phases string into canonical order. A piece without a visible glyph names no phase and is
+     * passed over; a text of such pieces alone is refused.
+     */
     public static List<WorkRulePhase> decode(@Nullable String encoded) {
         if (encoded == null || VisibleText.isBlank("phases", encoded)) {
             throw ValidationException.invalid("phases", ValidationReason.REQUIRED);

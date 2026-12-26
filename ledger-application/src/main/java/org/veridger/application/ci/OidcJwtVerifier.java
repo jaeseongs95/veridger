@@ -198,7 +198,7 @@ public class OidcJwtVerifier {
             }
         }
         String sub = stringClaim(claims, "sub");
-        if (sub == null || !VisibleText.hasVisibleGlyph(sub) || sub.length() > MAX_SUBJECT_LENGTH) {
+        if (!VisibleText.hasVisibleGlyph(sub) || sub.length() > MAX_SUBJECT_LENGTH) {
             return Optional.empty();
         }
         if (!GlobMatcher.matches(policy.subjectPattern(), sub)) {

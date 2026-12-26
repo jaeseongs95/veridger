@@ -108,11 +108,16 @@ public final class ViolationTranslator {
         if (violation.getConstraintDescriptor().getAnnotation() instanceof Consistent
                 && violation.getLeafBean() instanceof SelfConsistent bean) {
             return bean.inconsistencies().stream().map(issue -> pathPrefix.isEmpty() ? issue
-                    : new ValidationIssue(pathPrefix + '.' + issue.path(), issue.reason(), issue.reasonArgs(), issue.allowed()))
+                    : new ValidationIssue(prefixed(issue.path()), issue.reason(), issue.reasonArgs(), issue.allowed()))
                     .toList();
         }
         ValidationReason reason = reason(violation);
         return List.of(new ValidationIssue(path(violation), reason, reasonArgs(reason, violation)));
+    }
+
+    /** A path that a constraint or a record names, behind the prefix. */
+    private String prefixed(String path) {
+        return pathPrefix.isEmpty() ? path : pathPrefix + '.' + path;
     }
 
     private static ValidationReason reason(ConstraintViolation<?> violation) {
@@ -142,7 +147,7 @@ public final class ViolationTranslator {
      */
     private String path(ConstraintViolation<?> violation) {
         if (violation.getConstraintDescriptor().getAnnotation() instanceof Between range && !range.path().isEmpty()) {
-            return range.path();
+            return prefixed(range.path());
         }
         List<Path.Node> nodes = StreamSupport.stream(violation.getPropertyPath().spliterator(), false).toList();
         ElementKind named = nodes.stream().anyMatch(node -> node.getKind() == ElementKind.PROPERTY) ? ElementKind.PROPERTY

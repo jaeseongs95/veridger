@@ -35,27 +35,16 @@ public class SpecQueryRepository {
 
     private static final String PAGE_SELECT = "SELECT id, parent_id, title, status, priority, owner_actor_id, "
             + "version, created_at, updated_at ";
-    private static final String BASE_WHERE = "FROM spec WHERE project_id = :project "
-            + "AND (CAST(:status AS VARCHAR) IS NULL OR status = :status) "
-            + "AND (CAST(:parentId AS VARCHAR) IS NULL OR parent_id = :parentId) "
-            + "AND (CAST(:priority AS VARCHAR) IS NULL OR priority = :priority) "
-            + "AND (CAST(:owner AS VARCHAR) IS NULL OR owner_actor_id = :owner) "
-            + "AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id FROM milestone_item "
-            + "WHERE project_id = :project AND item_kind = " + StateParameters.token(HistoryEntity.SPEC)
-            + " AND milestone_id = :milestoneId)) "
-            + "AND (CAST(:createdFrom AS TIMESTAMP) IS NULL OR created_at >= :createdFrom) "
-            + "AND (CAST(:createdUntil AS TIMESTAMP) IS NULL OR created_at < :createdUntil) "
-            + "AND (CAST(:updatedFrom AS TIMESTAMP) IS NULL OR updated_at >= :updatedFrom) "
-            + "AND (CAST(:updatedUntil AS TIMESTAMP) IS NULL OR updated_at < :updatedUntil)";
+    private static final String BASE_WHERE = "FROM spec WHERE project_id = :project";
+    /** The items of the milestone; the test for null stays for the reason that {@link TaskQueryRepository} gives. */
+    private static final String IN_MILESTONE = " AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id "
+            + "FROM milestone_item WHERE project_id = :project AND item_kind = " + StateParameters.token(HistoryEntity.SPEC)
+            + " AND milestone_id = :milestoneId))";
     private static final String ATT_COMPLETED = " AND "
             + AttentionSql.condition(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, HistoryEntity.SPEC);
-    private static final String WHERE_ATT = BASE_WHERE + ATT_COMPLETED;
 
     private static final String PAGE_ROWS = PAGE_SELECT + BASE_WHERE;
-    private static final String ATTENTION_PAGE_ROWS = PAGE_SELECT + WHERE_ATT;
-
     private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
-    private static final String COUNT_ATT = "SELECT COUNT(*) " + WHERE_ATT;
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -79,8 +68,7 @@ public class SpecQueryRepository {
         DateQuery order = dates.defaultOrder(DateQuery.Column.CREATED, false);
         ItemListPages.Seek seek = after == null ? null : new ItemListPages.Seek(after.at(), after.id().value());
         ItemListPages pages = ItemListPages.of("spec", order);
-        String sql = (requireSpecAttention(filter.attention()) ? ATTENTION_PAGE_ROWS : PAGE_ROWS)
-                + (seek == null ? pages.first : pages.after);
+        String sql = PAGE_ROWS + conditions(filter, dates, milestoneId) + (seek == null ? pages.first : pages.after);
         JdbcClient.StatementSpec page = ItemListPages.bind(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")), order, maxRows, seek);
         List<SpecSummary> fetched = bindMatching(page, project, filter, dates, milestoneId).query((rs, _) -> {
             String rawParent = rs.getString("parent_id");
@@ -94,9 +82,23 @@ public class SpecQueryRepository {
     }
 
     public long count(ProjectId project, Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        String sql = requireSpecAttention(filter.attention()) ? COUNT_ATT : COUNT_BASE;
-        return bindMatching(jdbc.sql(sql), project, filter, dates, milestoneId)
+        return bindMatching(jdbc.sql(countSql(filter, dates, milestoneId)), project, filter, dates, milestoneId)
                 .query(Long.class).single();
+    }
+
+    private static String countSql(Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        return COUNT_BASE + conditions(filter, dates, milestoneId);
+    }
+
+    /** The conditions that are given, for the list and its count; one that is not given is not written, as in the list of the tasks. */
+    private static String conditions(Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        return (milestoneId == null ? "" : IN_MILESTONE)
+                + (filter.status() == null ? "" : " AND status = :status")
+                + (filter.parentId() == null ? "" : " AND parent_id = :parentId")
+                + (filter.priority() == null ? "" : " AND priority = :priority")
+                + (filter.owner() == null ? "" : " AND owner_actor_id = :owner")
+                + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
+                + (requireSpecAttention(filter.attention()) ? ATT_COMPLETED : "");
     }
 
     private static boolean requireSpecAttention(@Nullable AttentionKind attention) {

@@ -278,7 +278,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         if (callerSuppliedTargets) {
             targets = milestones.activeMilestones(project.value(), c.milestoneId(), c.milestone(), c.milestoneIds(),
                     c.milestones());
-        } else if (file.targetMilestones() != null && !file.targetMilestones().isBlank()) {
+        } else if (file.targetMilestones() != null) {
             List<String> storedIds = decodeTargetMilestones(file.targetMilestones());
             targets = milestones.activeMilestones(project.value(), null, null, storedIds, null);
         } else {
@@ -544,7 +544,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         List<@Nullable String> ids = decodeList(encoded);
         List<String> out = new ArrayList<>(ids.size());
         for (String id : ids) {
-            if (id == null || id.isBlank()) {
+            if (!VisibleText.hasVisibleGlyph(id)) {
                 throw new IllegalStateException("Malformed encoded target_milestones: blank item");
             }
             out.add(id);

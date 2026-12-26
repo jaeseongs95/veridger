@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -102,5 +103,25 @@ class ClientCommandsTest {
         }
 
         assertThat(output.warnings()).singleElement().asString().startsWith("warning: the option -Djava.net.useSystemProxies has no effect");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10289")
+    @Test
+    @DisplayName("the certificates and the proxy that a caller gives start no other application: every command runs on the one that was made at the start")
+    void connectionsOfACallerStartNoOtherApplication() throws Exception {
+        Files.writeString(directory.resolve("data.bin"), "data");
+        AtomicInteger applications = new AtomicInteger();
+
+        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty(),
+                _ -> applications.incrementAndGet())) {
+            for (Map<String, String> given : List.of(Map.<String, String>of(), Map.of("https.proxyHost", "proxy.example"),
+                    Map.of("javax.net.ssl.trustStoreType", "PKCS12"))) {
+                RecordingOutput output = new RecordingOutput();
+                assertThat(commands.run(new CommandRequest(List.of("attachments-prepare", "data.bin"), directory.toString(), "en",
+                        Map.of(), given, ""), output)).as("%s: %s", given, output.warnings()).isZero();
+            }
+        }
+
+        assertThat(applications).hasValue(1);
     }
 }

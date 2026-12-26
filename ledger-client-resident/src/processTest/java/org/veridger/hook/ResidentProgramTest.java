@@ -95,16 +95,14 @@ class ResidentProgramTest {
     private static final Pattern FORBIDDEN_CLASS = Pattern.compile("org\\.springframework\\.|tools\\.jackson\\.|com\\.fasterxml\\."
             + "|org\\.slf4j\\.|ch\\.qos\\.logback\\.|jakarta\\.|org\\.apache\\.|java\\.util\\.logging\\.");
     /**
-     * The JDK modules besides {@code java.base} that the JDK itself loads for a TCP connection through {@code HttpURLConnection}:
-     * {@code jdk.net} (the socket options of every {@code java.net} socket) and {@code java.logging} (the platform logger of
-     * {@code HttpURLConnection}: one provider class and no {@code java.util.logging} class). Of the JDK the code of the client uses
-     * {@code java.base} only (ArchitectureTest of the client module).
+     * The JDK modules that a call loads: besides {@code java.base} only {@code jdk.net}, which the JDK itself loads for the socket
+     * options of every {@code java.net} socket. The code of the client uses {@code java.base} only (ArchitectureTest of the client module).
      */
-    private static final Set<String> JDK_MODULES = Set.of("jrt:/java.base", "jrt:/jdk.net", "jrt:/java.logging");
+    private static final Set<String> JDK_MODULES = Set.of("jrt:/java.base", "jrt:/jdk.net");
 
     /**
      * The classes that a call of the light client loads: none of Spring, Jackson, SLF4J or Logback, none of a JDK module beyond
-     * {@code java.base} (and the two the JDK itself needs for a connection), and from its jar only its own classes and the file
+     * {@code java.base} (and the one the JDK itself needs for a connection), and from its jar only its own classes and the file
      * protection of ledger-files. Needs a running program that has answered a call.
      */
     private void theLightClientLoadsOnlyJavaBase(HookJar jar, TestWorkspace workspace) throws IOException {
@@ -131,7 +129,7 @@ class ResidentProgramTest {
                 problems.add("forbidden class " + name);
             } else if (source.startsWith("jrt:/")) {
                 if (!JDK_MODULES.contains(source)) {
-                    problems.add("a JDK module beyond java.base, jdk.net and java.logging: " + name + " from " + source);
+                    problems.add("a JDK module beyond java.base and jdk.net: " + name + " from " + source);
                 }
             } else if (source.startsWith("file:")) {
                 if (!name.startsWith("org.veridger.hookclient.") && !name.startsWith("org.veridger.files.")) {

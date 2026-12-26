@@ -112,6 +112,10 @@ gradlePlugin {
             id = "veridger.root-checks"
             implementationClass = "org.veridger.gradle.RootChecksPlugin"
         }
+        create("send") {
+            id = "veridger.send"
+            implementationClass = "org.veridger.gradle.VeridgerSendPlugin"
+        }
         create("timedProcessTests") {
             id = "veridger.timed-process-tests"
             implementationClass = "org.veridger.gradle.TimedProcessTestsPlugin"

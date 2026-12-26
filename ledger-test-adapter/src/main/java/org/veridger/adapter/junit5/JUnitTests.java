@@ -26,6 +26,7 @@ import org.junit.platform.engine.support.descriptor.FileSource;
 import org.junit.platform.engine.support.descriptor.MethodSource;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
+import org.veridger.adapter.junit5.ClassTemplateTests.TemplateTest;
 
 /**
  * Reads the tests of a JUnit Platform {@link TestPlan}: the name, the kind, the numbers, the source path and whether the source
@@ -51,7 +52,7 @@ final class JUnitTests {
     private static final String RETRY_ANNOTATION = "RetryingTest";
 
     /** The type of the segment of a unique id that names one invocation of a parameterized class. */
-    private static final String CLASS_INVOCATION = "class-template-invocation";
+    static final String CLASS_INVOCATION = "class-template-invocation";
 
     /** The type of the segment of a unique id that names a test engine. */
     private static final String ENGINE = "engine";
@@ -112,16 +113,24 @@ final class JUnitTests {
     }
 
     /**
-     * Adds the test of a method that stands in the tree of a discovery and not in its plan, such as one of a parameterized
-     * class.
+     * Adds every test of a plan that has not run yet, those of its class templates too, which the plan itself does not hold.
      *
-     * @param method  the source of the method
-     * @param classes the sources of the nodes around it, the nearest one first
+     * @return the tests of the class templates
      */
-    void add(MethodSource method, List<TestSource> classes) {
-        List<TestSource> sources = new ArrayList<>(List.of(method));
-        sources.addAll(classes);
-        add(nameOf(method), sources);
+    List<TemplateTest> addAll(TestPlan plan) {
+        for (TestIdentifier root : plan.getRoots()) {
+            testsBelow(plan, root).forEach(id -> add(id, plan));
+        }
+        List<TemplateTest> inTemplates = ClassTemplateTests.of(plan);
+        inTemplates.forEach(this::add);
+        return inTemplates;
+    }
+
+    /** Adds a test of a class template and answers it as the collection keeps it. */
+    TestEntry add(TemplateTest test) {
+        List<TestSource> sources = new ArrayList<>(List.of(test.method()));
+        sources.addAll(test.classes());
+        return add(nameOf(test.method()), sources);
     }
 
     /** Adds a test with the sources of its node and of the nodes around it, the nearest one first. */

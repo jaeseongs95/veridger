@@ -141,7 +141,7 @@ class ResidentClientAndRuntimeTest {
 
         int port = http.getAddress().getPort();
         ResidentAddress okAddress = new ResidentAddress(port, 1L, 2L, "b1", secret);
-        ResidentClient client = new ResidentClient(wire, HookClient.ANSWER_TIMEOUT_MILLIS);
+        ResidentClient client = new ResidentClient(wire, HookClient.ANSWER_TIMEOUT_MILLIS, _ -> true);
 
         HookAnswer answer = client.call(okAddress, new HookCall(List.of("claude"), "{}".getBytes(StandardCharsets.UTF_8)));
         assertThat(answer.exit()).isZero();
@@ -164,7 +164,7 @@ class ResidentClientAndRuntimeTest {
                 .isInstanceOf(ResidentException.class).hasMessageContaining("not understood");
 
         mode.set(408);
-        ResidentClient impatient = new ResidentClient(wire, 250);
+        ResidentClient impatient = new ResidentClient(wire, 250, _ -> true);
         try {
             assertThatThrownBy(() -> impatient.call(okAddress, new HookCall(List.of("claude"), new byte[0])))
                     .isInstanceOf(ResidentException.class).hasMessageContaining("in time");
@@ -232,7 +232,7 @@ class ResidentClientAndRuntimeTest {
         });
         http.start();
         ResidentAddress address = new ResidentAddress(http.getAddress().getPort(), 1L, 2L, "b1", secret);
-        ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS);
+        ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS, _ -> true);
         HookCall call = new HookCall(List.of("codex"), "{}".getBytes(StandardCharsets.UTF_8));
 
         HookAnswer largest = client.call(address, call);
@@ -294,7 +294,7 @@ class ResidentClientAndRuntimeTest {
         // the budget of the calls is on the clock of the test, which stands still: the answers are judged by what they are,
         // never by how long a loaded machine takes to give them (the answer wait keeps the bound of the product)
         FakeTicker ticker = new FakeTicker();
-        ResidentClient client = new ResidentClient(wire, HookClient.ANSWER_TIMEOUT_MILLIS);
+        ResidentClient client = new ResidentClient(wire, HookClient.ANSWER_TIMEOUT_MILLIS, finder);
         ResidentJar jar = new ResidentJar(dir.resolve(ResidentJar.FILE_NAME), "build-1");
         Path home = dir.resolve("home").toAbsolutePath();
         ClientEnvironment environment = new ClientEnvironment(home.toString(), null, null, Path.of("java"), dir, dir.resolve("client.jar"));
@@ -305,7 +305,7 @@ class ResidentClientAndRuntimeTest {
                 });
         HookClient hookClient = new HookClient(jar, finder, client, launcher, HookClient.CALL_BUDGET_MILLIS, ticker);
 
-        ClientCommand command = new ClientCommand(hookClient, new AgentProgram(environment), 1024, ticker::nanoTime);
+        ClientCommand command = new ClientCommand(hookClient, AgentProgram.of(environment), 1024, ticker::nanoTime);
         ByteArrayOutputStream stdout = new ByteArrayOutputStream();
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
         int exit = command.run(new String[] { "claude", "some", "words" },

@@ -28,6 +28,7 @@ import org.veridger.commandline.testing.EnglishMessages;
 import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.RecordingOutput;
+import org.veridger.domain.workrule.ExportLanguage;
 import org.veridger.domain.workrule.WorkRuleCanonical;
 import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.domain.workrule.WorkRuleMarkdown;
@@ -170,7 +171,7 @@ class WorkRulesCommandsTest {
         byte[] directBytes = WorkRuleMarkdown.renderBytes(new WorkRuleMarkdown.Snapshot("p1",
                 ((Number) Objects.requireNonNull(head1.get("rev_no"))).longValue(), headSha,
                 List.of(new WorkRuleCanonical.SetEntry("P1", 1L, headSha)), mdRows),
-                WorkRuleMarkdown.LANG_EN);
+                ExportLanguage.EN);
         assertThat(bytes1).isEqualTo(directBytes);
 
         assertThat(run("rules-export", "--project=p1", "--out=" + exportedEn).exitCode()).isZero();

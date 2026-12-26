@@ -8,6 +8,7 @@ import org.veridger.database.repository.OwnerAuditQueryRepository;
 import org.veridger.application.admin.OwnerAuditWriter;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -23,11 +24,13 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.application.oauth.OAuthAdminService.ConnectionFilter;
 import org.veridger.application.oauth.OAuthAdminService.ConsolePage;
 import org.veridger.database.repository.CreatedKey;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
 import org.veridger.database.repository.OAuthTokenRepository;
+import org.veridger.database.repository.OAuthTokenRepository.FamilyFilter;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
@@ -68,6 +71,28 @@ class OAuthAdminReadsTest {
         ConsolePage<OAuthClient> last = service.clientPage(false, null, 2);
         assertThat(last.rows()).extracting(OAuthClient::clientId).containsExactly("oc_1", "oc_2");
         assertThat(last.next()).isNull();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8041")
+    @Test
+    @DisplayName("a page of clients or connections holds at least one row and at most 100, whatever its caller asks for")
+    void pagesAreBounded() {
+        when(clients.totals()).thenReturn(new OAuthClientRepository.Totals(0, 0));
+        when(tokens.familyTotals(NOW)).thenReturn(new OAuthClientRepository.Totals(0, 0));
+        ConnectionFilter filter = new ConnectionFilter(true, null, null, null, null);
+        FamilyFilter stored = new FamilyFilter(true, null, null, null, null);
+        for (int asked : new int[] {Integer.MAX_VALUE, 101, 0, Integer.MIN_VALUE}) {
+            service.clientPage(true, null, asked);
+            service.familyPage(true, null, asked);
+            service.familyPageFiltered(filter, null, asked);
+        }
+
+        // one row more than the page is read, to know whether another page follows
+        for (int read : new int[] {101, 2}) {
+            verify(clients, times(2)).page(true, null, read);
+            verify(tokens, times(2)).familyPage(true, NOW, null, read);
+            verify(tokens, times(2)).familyPageFiltered(stored, NOW, null, read);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0989")

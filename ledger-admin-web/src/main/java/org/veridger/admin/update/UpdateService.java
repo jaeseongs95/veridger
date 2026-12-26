@@ -28,10 +28,12 @@ import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Service;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.files.PinnedDirectory;
 import org.veridger.release.ChecksumMismatchException;
 import org.veridger.release.ChecksumVerifier;
 import org.veridger.release.SemVer;
 import org.veridger.release.TargetWriteException;
+import org.veridger.release.UpdateState;
 
 /**
  * Orchestrates Veridger release checks, schema-compatibility gating, verification of the release signature of
@@ -162,10 +164,10 @@ public final class UpdateService {
         }
         Availability availability = classify(current, latest);
         boolean canApply = availability == Availability.UPDATE_AVAILABLE
-                && status.state() != UpdateStatus.State.STAGING
-                && status.state() != UpdateStatus.State.PENDING
-                && status.state() != UpdateStatus.State.RECOVERY_REQUIRED
-                && status.state() != UpdateStatus.State.UNKNOWN;
+                && status.state() != UpdateState.STAGING
+                && status.state() != UpdateState.PENDING
+                && status.state() != UpdateState.RECOVERY_REQUIRED
+                && status.state() != UpdateState.UNKNOWN;
         return new UpdateView(currentVersion, currentSchema, config.repository(),
                 availability, latest.version().text(), latest.htmlUrl(), canApply, status, effective.errorKey());
     }
@@ -174,8 +176,8 @@ public final class UpdateService {
     public StatusSnapshot statusSnapshot() {
         EffectiveQueue effective = effectiveQueue();
         UpdateStatus status = effective.status();
-        boolean inProgress = status.state() == UpdateStatus.State.STAGING
-                || status.state() == UpdateStatus.State.PENDING;
+        boolean inProgress = status.state() == UpdateState.STAGING
+                || status.state() == UpdateState.PENDING;
         return new StatusSnapshot(currentVersion, status.state().name(), status.targetVersion(),
                 status.updatedAt(), status.detail(), effective.errorKey(), inProgress);
     }
@@ -189,6 +191,7 @@ public final class UpdateService {
             return new ApplyResult(false, "updates.error.disabled", "");
         }
         String target;
+        StagingState accepted;
         synchronized (stagingLock) {
             StagingState current = stagingState.get();
             if (current != null && current.active()) {
@@ -210,7 +213,8 @@ public final class UpdateService {
                 return notNewer;
             }
             target = latest.version().text();
-            stagingState.set(new StagingState(true, target, clock.instant(), ""));
+            accepted = new StagingState(true, target, clock.instant(), "");
+            stagingState.set(accepted);
         }
         boolean handedOver = false;
         try {
@@ -221,7 +225,8 @@ public final class UpdateService {
             return new ApplyResult(false, ERROR_INTERNAL, target);
         } finally {
             if (!handedOver) {
-                stagingState.set(new StagingState(false, target, clock.instant(), ERROR_INTERNAL));
+                // an executor that ran the task before it failed has an end recorded already, and that end stays
+                stagingState.compareAndSet(accepted, new StagingState(false, target, clock.instant(), ERROR_INTERNAL));
             }
         }
         return new ApplyResult(true, "updates.flash.started", target);
@@ -280,16 +285,16 @@ public final class UpdateService {
         }
         if (st.active()) {
             return new EffectiveQueue(
-                    new UpdateStatus(UpdateStatus.State.STAGING, st.targetVersion(), st.updatedAt().toString(), ""),
+                    new UpdateStatus(UpdateState.STAGING, st.targetVersion(), st.updatedAt().toString(), ""),
                     "");
         }
         if (!st.errorKey().isEmpty()
-                && fileStatus.state() != UpdateStatus.State.PENDING
-                && fileStatus.state() != UpdateStatus.State.RECOVERY_REQUIRED
-                && fileStatus.state() != UpdateStatus.State.UNKNOWN
+                && fileStatus.state() != UpdateState.PENDING
+                && fileStatus.state() != UpdateState.RECOVERY_REQUIRED
+                && fileStatus.state() != UpdateState.UNKNOWN
                 && !isFileStatusNewer(fileStatus, st.updatedAt())) {
             return new EffectiveQueue(
-                    new UpdateStatus(UpdateStatus.State.FAILED, st.targetVersion(), st.updatedAt().toString(), ""),
+                    new UpdateStatus(UpdateState.FAILED, st.targetVersion(), st.updatedAt().toString(), ""),
                     st.errorKey());
         }
         return new EffectiveQueue(fileStatus, "");
@@ -430,7 +435,8 @@ public final class UpdateService {
 
     private Path verificationDirectory() throws ApplyFailure {
         try {
-            return queue.createVerificationDirectory();
+            // by its real path, so that a link that takes the place of a folder of it later is not followed (PinnedDirectory.discard)
+            return PinnedDirectory.real(queue.createVerificationDirectory());
         } catch (IOException e) {
             throw new ApplyFailure(ERROR_STAGING, "the verification directory could not be created", e);
         }
@@ -548,13 +554,13 @@ public final class UpdateService {
         }
         for (String name : SERVER_JARS) {
             try {
-                Files.deleteIfExists(dir.resolve(name));
+                PinnedDirectory.discard(dir.resolve(name));
             } catch (IOException notDeleted) {
                 LOG.debug("could not delete temp jar {}", name, notDeleted);
             }
         }
         try {
-            Files.deleteIfExists(dir);
+            PinnedDirectory.discard(dir);
         } catch (IOException notDeleted) {
             LOG.debug("could not delete temp update directory", notDeleted);
         }

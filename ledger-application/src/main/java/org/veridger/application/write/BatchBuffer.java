@@ -245,7 +245,7 @@ final class BatchBuffer {
     }
 
     /**
-     * Flushes deferred {@code ISSUE_CASE} rows, then deferred {@code HISTORY} rows (after entity, grant, and Tier 9
+     * Flushes deferred {@code ISSUE_CASE} rows, then deferred {@code HISTORY} rows (after entity, grant, and
      * {@code test_ms_summary} locks have been acquired), resolves final results with real surrogate IDs, and persists
      * all pending per-operation receipts.
      */

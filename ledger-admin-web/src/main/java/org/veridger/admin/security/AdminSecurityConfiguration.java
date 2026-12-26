@@ -110,9 +110,9 @@ public class AdminSecurityConfiguration {
     @Bean
     RequestRejectedHandler requestRejectedHandler(AllowedHosts hosts,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver) {
-        return (request, response, _) -> resolver.resolveException(request, response, null,
-                hosts.allows(request.getServerName()) ? new ErrorResponseException(HttpStatus.BAD_REQUEST)
-                        : new AdminException(AdminCode.DNS_REBINDING_BLOCKED, List.of()));
+        return (request, response, rejected) -> resolver.resolveException(request, response, null,
+                hosts.allows(request.getServerName()) ? new ErrorResponseException(HttpStatus.BAD_REQUEST, rejected)
+                        : new AdminException(AdminCode.DNS_REBINDING_BLOCKED, List.of(), rejected));
     }
 
     @Bean

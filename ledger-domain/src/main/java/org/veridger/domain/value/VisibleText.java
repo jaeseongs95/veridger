@@ -18,7 +18,8 @@ import org.veridger.domain.error.ValidationReason;
  * figure space {@code U+2007}, and narrow NBSP {@code U+202F}), Hangul filler characters ({@code U+115F},
  * {@code U+1160}, {@code U+3164}, {@code U+FFA0}), Braille Pattern Blank ({@code U+2800}), and Combining
  * Grapheme Joiner ({@code U+034F}) as invisible edge characters. Requires at least one visible base glyph
- * (excluding standalone combining marks {@code Mn}/{@code Me} and variation selectors).
+ * (excluding standalone combining marks {@code Mn}/{@code Me}, variation selectors and the blank signs of a script,
+ * {@code U+1D159}, {@code U+13441} and {@code U+13442}).
  *
  * <p>{@link #text} is the one order of the checks: a character the field may not hold is refused before anything is stripped,
  * so a control character at an edge of a value is refused, never trimmed away.
@@ -166,7 +167,7 @@ public final class VisibleText {
     /**
      * Returns {@code true} if {@code text} contains at least one visible base glyph — rejecting strings
      * composed solely of whitespace, blank fillers, standalone combining marks ({@code Mn}/{@code Me}),
-     * or variation selectors ({@code U+FE00..U+FE0F}, {@code U+E0100..U+E01EF}).
+     * variation selectors ({@code U+FE00..U+FE0F}, {@code U+E0100..U+E01EF}) or the blank signs of a script.
      */
     public static boolean hasVisibleGlyph(@Nullable String text) {
         if (text == null || text.isEmpty()) {
@@ -182,10 +183,17 @@ public final class VisibleText {
         return false;
     }
 
-    /** Whether {@code cp} takes a place of its own: a combining mark or a variation selector shows on the glyph before it, if at all. */
+    /**
+     * Whether {@code cp} shows something of its own: a combining mark or a variation selector shows on the glyph before it, if at
+     * all, and a blank sign shows nothing. Such a sign is no {@link #isInvisibleEdge}: it stands for itself in a notation, so it
+     * is kept beside other text, and only a text of nothing else is blank.
+     */
     private static boolean showsByItself(int cp) {
         int type = Character.getType(cp);
-        return type != Character.NON_SPACING_MARK && type != Character.ENCLOSING_MARK;
+        return type != Character.NON_SPACING_MARK && type != Character.ENCLOSING_MARK
+                && cp != 0x1D159 // MUSICAL SYMBOL NULL NOTEHEAD
+                && cp != 0x13441 // EGYPTIAN HIEROGLYPH FULL BLANK
+                && cp != 0x13442; // EGYPTIAN HIEROGLYPH HALF BLANK
     }
 
     /** Collapses contiguous runs of invisible edge characters to a single ASCII space and trims both ends. */

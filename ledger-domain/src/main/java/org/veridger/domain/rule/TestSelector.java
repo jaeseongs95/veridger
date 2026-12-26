@@ -38,11 +38,11 @@ public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String p
      * selector matches. A scope without an INCLUDE selector is empty. The patterns are looked up and not compared one by one, so a
      * scope that names each of its cases costs as much as one that names their tag.
      */
-    public static <C> List<C> select(List<TestSelector> selectors, Collection<C> plan,
+    public static <C> List<C> select(List<TestSelector> selectors, Collection<C> cases,
             Function<C, Candidate> facts) {
         Map<TestPatternKind, Set<String>> includes = patterns(selectors, TestSelectorMode.INCLUDE);
         Map<TestPatternKind, Set<String>> excludes = patterns(selectors, TestSelectorMode.EXCLUDE);
-        return plan.stream().filter(c -> {
+        return cases.stream().filter(c -> {
             Candidate candidate = facts.apply(c);
             return matches(includes, candidate) && !matches(excludes, candidate);
         }).toList();

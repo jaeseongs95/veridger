@@ -160,6 +160,12 @@ public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant
                 .whenDisallowed(ownerKey, false, "owner_key")
                 .whenDisallowed(projectId, false, "project_id")
                 .whenDisallowed(reason, true, "reason")
+                .whenDisallowed(login, false, "login")
+                .whenDisallowed(fromState, false, "from_state")
+                .whenDisallowed(toState, false, "to_state")
+                .whenDisallowed(evidenceUri, false, "evidence_uri")
+                .whenDisallowed(sourceRef, false, "source_ref")
+                .whenDisallowed(attachmentId, false, "attachment_id")
                 .list();
     }
 

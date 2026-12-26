@@ -38,7 +38,7 @@ dependencies {
 // The shared contract vectors of the manifest (adapters/contract) are test resources: the JavaScript and pytest adapters read
 // the same file from the repository.
 sourceSets.named("test") {
-    resources.srcDir(rootProject.layout.projectDirectory.dir("adapters/contract"))
+    resources.srcDir(rootDir.resolve("adapters/contract"))
 }
 
 tasks.jar {
@@ -52,18 +52,18 @@ tasks.test {
         excludeTags("veridger-fixture")
     }
     // The tests that resolve the sources of this module use the repository root as the project root.
-    systemProperty("veridger.repo.root", rootProject.layout.projectDirectory.asFile.absolutePath)
+    systemProperty("veridger.repo.root", rootDir.absolutePath)
 }
 
 tasks.named<Test>("repositoryScanTest") {
-    systemProperty("veridger.repo.root", rootProject.layout.projectDirectory.asFile.absolutePath)
-    inputs.files(rootProject.fileTree(rootProject.layout.projectDirectory) {
-        include("adapters/**", "build.gradle.kts", "docs/test-adapters.md", "docs/test-adapters.ko.md")
+    systemProperty("veridger.repo.root", rootDir.absolutePath)
+    inputs.files(fileTree(rootDir) {
+        include("adapters/**", "gradle.properties", "docs/test-adapters.md", "docs/test-adapters.ko.md")
         exclude("**/__pycache__/**", "**/*.pyc", "**/build/**")
     }).withPropertyName("adapterTrees").withPathSensitivity(PathSensitivity.RELATIVE)
     // The tests of the JavaScript and the pytest adapter run with their own adapter and leave their files for the ledger next to
     // the joined ones of the Java tests.
-    val ledgerFiles = rootProject.layout.buildDirectory.dir("veridger").get().asFile
+    val ledgerFiles = rootDir.resolve("build/veridger")
     systemProperty("veridger.ledger.files", ledgerFiles.path)
     outputs.files(listOf("js", "python").flatMap { suite -> listOf("manifest", "results").map { ledgerFiles.resolve("$suite-$it.ndjson") } })
         .withPropertyName("ledgerFiles")
@@ -81,24 +81,24 @@ val mavenRepositoryModules = listOf(libs.maven.surefire.plugin, libs.maven.suref
     .map { it.get().toString() } +
     providers.fileContents(layout.projectDirectory.file("maven-test-repository.txt")).asText.get().lines()
         .filter { it.isNotBlank() && !it.startsWith("#") }
+// the files of a module, each as the dependency that brings it: its jar and its POM, or the POM alone
+fun filesOf(module: String) = if (module.endsWith("@pom")) listOf(module) else listOf("$module@jar", "$module@pom")
 // file name -> its path in the layout of a Maven repository
 val mavenRepositoryPaths = mutableMapOf<String, String>()
+for (notation in mavenRepositoryModules.flatMap { filesOf(it) }) {
+    val (group, artifact, version, type) = notation.split(":", "@")
+    val file = "$artifact-$version.$type"
+    check(mavenRepositoryPaths.put(file, "${group.replace('.', '/')}/$artifact/$version/$file") == null) {
+        "two files of the Maven repository are named $file"
+    }
+}
+// The list is read while the project is configured, because the number of the configurations follows from it.
 val mavenRepositoryConfigurations = mavenRepositoryModules.groupBy { it.substringBeforeLast(":") }.values
     .flatMap { versions -> versions.withIndex() }.groupBy({ it.index }, { it.value }).map { (index, modules) ->
-        configurations.create("mavenRepository$index") {
+        configurations.register("mavenRepository$index") {
             isCanBeConsumed = false
             isTransitive = false
-            for (module in modules) {
-                val coordinates = module.removeSuffix("@pom")
-                val (group, artifact, version) = coordinates.split(":")
-                for (type in if (coordinates == module) listOf("jar", "pom") else listOf("pom")) {
-                    dependencies.add(project.dependencies.create("$coordinates@$type"))
-                    val file = "$artifact-$version.$type"
-                    check(mavenRepositoryPaths.put(file, "${group.replace('.', '/')}/$artifact/$version/$file") == null) {
-                        "two files of the Maven repository are named $file"
-                    }
-                }
-            }
+            modules.flatMap { filesOf(it) }.forEach { dependencies.add(project.dependencies.create(it)) }
         }
     }
 val unpackMaven = tasks.register<Sync>("unpackMaven") {
@@ -129,24 +129,25 @@ tasks.named<Test>("processTest") {
     }
     val adapterJar = tasks.jar.flatMap { it.archiveFile }
     inputs.file(adapterJar).withPropertyName("adapterJar").withPathSensitivity(PathSensitivity.NONE)
-    inputs.files(rootProject.layout.projectDirectory.dir("adapters/gradle")).withPropertyName("gradleScripts")
+    inputs.files(rootDir.resolve("adapters/gradle")).withPropertyName("gradleScripts")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.files(rootProject.layout.projectDirectory.dir("adapters/maven")).withPropertyName("mavenWrappers")
+    inputs.files(rootDir.resolve("adapters/maven")).withPropertyName("mavenWrappers")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.files(rootProject.layout.projectDirectory.dir("adapters/contract")).withPropertyName("contractVectors")
+    inputs.files(rootDir.resolve("adapters/contract")).withPropertyName("contractVectors")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.file(rootProject.layout.projectDirectory.file("gradle/veridger-send.gradle")).withPropertyName("sendScript")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
+    // the classes of build-logic, whose task veridgerSend a fixture project uses; they are compiled before any script of this build
+    val buildLogic = rootDir.resolve("build-logic/build/classes/java/main")
+    inputs.files(buildLogic).withPropertyName("buildLogic").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(unpackMaven).withPropertyName("mavenDistribution").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(layOutMavenRepository).withPropertyName("mavenRepository").withPathSensitivity(PathSensitivity.RELATIVE)
     val mavenHome = layout.buildDirectory.dir("maven/distribution/apache-maven-${libs.versions.maven.get()}").get().asFile.absolutePath
     val mavenRepository = layout.buildDirectory.dir("maven/repository").get().asFile.absolutePath
     val gradleHome = gradle.gradleHomeDir!!.absolutePath
     val gradleUserHome = layout.buildDirectory.dir("gradle-user-home").get().asFile.absolutePath
-    val repositoryRoot = rootProject.layout.projectDirectory.asFile.absolutePath
+    val repositoryRoot = rootDir.absolutePath
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-Dveridger.adapter.jar=" + adapterJar.get().asFile.absolutePath, "-Dveridger.gradle.home=$gradleHome",
-            "-Dveridger.gradle.user.home=$gradleUserHome",
+            "-Dveridger.gradle.user.home=$gradleUserHome", "-Dveridger.build.logic=$buildLogic",
             "-Dveridger.maven.home=$mavenHome", "-Dveridger.maven.repository=$mavenRepository", "-Dveridger.repo.root=$repositoryRoot")
     })
 }

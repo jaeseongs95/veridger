@@ -85,6 +85,7 @@ public class OwnerAuditWriter {
     }
 
     private static @Nullable String truncate(@Nullable String detail) {
-        return detail == null || detail.length() <= DETAIL_MAX ? detail : detail.substring(0, DETAIL_MAX);
+        return detail == null || detail.codePointCount(0, detail.length()) <= DETAIL_MAX ? detail
+                : detail.substring(0, detail.offsetByCodePoints(0, DETAIL_MAX));
     }
 }

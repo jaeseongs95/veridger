@@ -12,15 +12,15 @@ import tools.jackson.databind.json.JsonMapper;
 @Configuration(proxyBeanMethods = false)
 class TransferConfiguration {
 
-    /** The one HTTP client of every transfer; it ends with the program. */
+    /** The one HTTP client of every request with the connections of this process; it ends with the program. */
     @Bean
-    HttpClient transferClient(HttpConnections connections) {
-        return TransferHttp.client(connections);
+    HttpClient httpClient() {
+        return HttpConnections.clientOfThisProcess();
     }
 
     @Bean
-    TransferHttp transferHttp(JsonMapper json, HttpClient transferClient) {
-        return TransferHttp.create(json, transferClient);
+    TransferHttp transferHttp(JsonMapper json, HttpClient httpClient) {
+        return TransferHttp.create(json, httpClient);
     }
 
     @Bean

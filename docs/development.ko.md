@@ -186,7 +186,7 @@ IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없
   `ledger-client-resident/build/client-plugins`에 모읍니다.
 - `docs/`: 가이드, 릴리스 노트 형식, 릴리스 노트.
 - `dev/test-db/`: 모듈 시험의 Docker 시험 데이터베이스(`compose.yaml`, init 스크립트, 공개한 시험용 비밀번호).
-- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드. `build-logic/`: id로 적용하는 convention plugin. `veridger.java-module`은 모든 모듈이, `veridger.database-tests`와 `veridger.mutation-tests`는 필요한 모듈이, `veridger.timed-process-tests`는 프로세스 시험이 프로그램을 실제 시간 제한으로 시험하는 모듈(`ledger-client-resident`, `ledger-hook-client`)이, `veridger.root-checks`는 루트 프로젝트가 적용합니다. `veridger.java-module`은 모든 모듈에 `test`(소형 시험) 외에 `integrationTest`(시험 DB, Spring 컨텍스트), `processTest`(자식 프로세스), `repositoryScanTest`(저장소 파일을 텍스트로 읽는 시험), `systemTest`(패키지된 제품) 시험 묶음을 주며, 각각 `src/<suite>/java`에 두고 `check`가 실행합니다. 그 폴더가 없는 묶음에는 시험이 없고, 시스템 시험은 `ledger-system-test`에만 있습니다([시험 묶음](#시험-묶음) 참고).
+- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드. `build-logic/`: id로 적용하는 convention plugin. `veridger.java-module`은 모든 모듈이, `veridger.database-tests`와 `veridger.mutation-tests`는 필요한 모듈이, `veridger.timed-process-tests`는 프로세스 시험이 프로그램을 실제 시간 제한으로 시험하는 모듈(`ledger-client-resident`, `ledger-hook-client`)이, `veridger.root-checks`와 `veridger.send`(시험의 목록과 결과를 장부로 보내는 태스크 `veridgerSend`)는 루트 프로젝트가 적용합니다. `veridger.java-module`은 모든 모듈에 `test`(소형 시험) 외에 `integrationTest`(시험 DB, Spring 컨텍스트), `processTest`(자식 프로세스), `repositoryScanTest`(저장소 파일을 텍스트로 읽는 시험), `systemTest`(패키지된 제품) 시험 묶음을 주며, 각각 `src/<suite>/java`에 두고 `check`가 실행합니다. 그 폴더가 없는 묶음에는 시험이 없고, 시스템 시험은 `ledger-system-test`에만 있습니다([시험 묶음](#시험-묶음) 참고).
 - `deploy/`: 설치기(`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`)와 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)입니다.
 - 1.x 구현(DBHub, Node, PostgreSQL 함수)은 2.x 이상의 일부가 아니며 더 이상 저장소에 없습니다. 소스는 태그 `v1.1.0`에서 볼 수 있습니다.
 
@@ -222,15 +222,18 @@ Quality Gate의 조건입니다. 릴리스해도 되는지는 [목적 시험](#�
 
 저장소 검사는 시험보다 먼저 `build` 작업에서 모듈과 시험 코드를 한 번 컴파일합니다. 이 작업의 빌드 캐시는 빈 상태에서 시작해
 `compiled-modules` 아티팩트로 Ubuntu·Windows 시험 묶음에 전달되므로, 각 묶음은 컴파일된 클래스를 받아 시험만 자기 운영체제에서
-돌립니다. 같은 작업이 모든 검사의 라이브러리를 그 실행의 캐시 항목으로 모으고 각 묶음은 이를 읽기 전용 의존성
-캐시(`GRADLE_RO_DEP_CACHE`)로 읽으므로, 라이브러리는 묶음마다가 아니라 실행마다 한 번 내려받습니다. 같은 브랜치의 다음
+돌립니다. 같은 작업이 모든 검사의 라이브러리를 암호화한 파일 하나로 묶어 그 실행의 캐시 항목에 넣습니다
+(`.github/scripts/hand-over-libraries.sh`). 시험 묶음과 SonarQube 작업은 이를 풀어 읽기 전용 의존성
+캐시(`GRADLE_RO_DEP_CACHE`)로 읽으므로, 라이브러리는 작업마다가 아니라 실행마다 한 번 내려받습니다. 포크처럼 이 파일의
+키가 없는 실행은 공개 저장소와 자기 항목을 씁니다. 같은 브랜치의 다음
 실행은 그 항목으로 시작해 새로 필요한 것만 내려받습니다. GitHub는 이 항목을 다른 브랜치에 주지 않으며, `main`의 항목만 모든
 브랜치가 받습니다. 빌드가 실패하면 시험 묶음은 시작하지 않고 필수 검사는 실패합니다.
 
 워크플로의 Gradle 의존성 캐시는 모든 브랜치와 풀 리퀘스트의 실행이 복원하는 `main`의 실행(푸시 또는 수동 실행)에서만 저장합니다.
+이 캐시에는 내려받은 라이브러리가 없으며, 라이브러리는 암호화한 파일에만 있습니다.
 풀 리퀘스트를 포함한 그 밖의 실행은 읽기만 합니다. 릴리스를 병합하면
-`.github/workflows/main-checks.yml`이 `main`에서 저장소 검사를 실행하므로, 모든 실행이 복원하는 캐시가 최신 릴리스의 의존성을
-담습니다.
+`.github/workflows/main-checks.yml`이 `main`에서 저장소 검사를 실행하므로, 모든 실행이 복원하는 두 캐시는 최신 릴리스의
+것입니다.
 
 README 배지는 릴리스 브랜치가 아니라 병합 뒤 같은 워크플로가 갱신합니다. 이 워크플로의 `badges` 작업은 병합된 릴리스 커밋(`main`의
 병합 커밋의 두 번째 부모)을 읽고, 그 커밋에 현재의 유휴 상태인 `veridger-release` 분석이 있을 때만 배지를 갱신합니다. 그 분석을
@@ -239,16 +242,16 @@ README 배지는 릴리스 브랜치가 아니라 병합 뒤 같은 워크플로
 움직였으면 기존 배지를 그대로 둡니다. 따라서 배지는 `develop`에서 만드는 다음 릴리스와 함께 `main`에 들어가며, 그때까지 `main`의
 README는 직전 릴리스의 분석을 보여 줍니다.
 
-1. 릴리스를 분기하거나 태그를 달기 전에 프로젝트 장부에서 사전 독립 검수 게이트를 확인합니다. 대상 마일스톤의 모든 범위 항목(이전 릴리스 라인에서 이월된 차단 이슈 포함)은 작성자 자체 보고(`RESOLVED`·`COMPLETED`)만이 아니라 독립 검수 승인(`VERIFIED` 또는 `MET`)을 받아야 하며, 마일스톤 준비도에서 열린 차단 이슈와 미검수 반려 항목이 모두 0건이어야 합니다. 릴리스 브랜치에서 `build.gradle.kts`의 `version`을 올리고, 설치기 네 개의 기본 버전(`install.sh`와 `install-hook.sh`의 `VERSION=`,
+1. 릴리스를 분기하거나 태그를 달기 전에 프로젝트 장부에서 사전 독립 검수 게이트를 확인합니다. 대상 마일스톤의 모든 범위 항목(이전 릴리스 라인에서 이월된 차단 이슈 포함)은 작성자 자체 보고(`RESOLVED`·`COMPLETED`)만이 아니라 독립 검수 승인(`VERIFIED` 또는 `MET`)을 받아야 하며, 마일스톤 준비도에서 열린 차단 이슈와 미검수 반려 항목이 모두 0건이어야 합니다. 릴리스 브랜치에서 `gradle.properties`의 `version`을 올리고, 설치기 네 개의 기본 버전(`install.sh`와 `install-hook.sh`의 `VERSION=`,
    `install.cmd`의 `VI_VER`, `install-hook.cmd`의 `VH_VER`)을 같은 릴리스로 맞추며, `docs/release-notes/<version>.md`를 추가합니다.
-   스크립트와 빌드의 버전이 다르면 릴리스 검증 시험이 실패합니다. 릴리스 노트 역시 태그·발행 전에 공개 보안 위생과 사실 정합성에 대한 독립 검수를 거쳐야 합니다. MCP 도구 설명은 따로 할 일이 없습니다. 판본 표기는 `version`을 따라가고,
+   스크립트와 빌드의 버전이 다르면 릴리스 검증 시험이 실패합니다. 노트 제목의 날짜는 공개하기 전까지 초안입니다. 예정일을 적고, 공개한 날과 다르면 5단계에서 고칩니다. 릴리스 노트 역시 태그·발행 전에 공개 보안 위생과 사실 정합성에 대한 독립 검수를 거쳐야 합니다. MCP 도구 설명은 따로 할 일이 없습니다. 판본 표기는 `version`을 따라가고,
    SHA-256 지문 시험이 실패한 도구만 검토합니다([설명 검토 게이트](mcp.ko.md#설명-검토-게이트) 참조).
 2. 사전 독립 검수 게이트와 릴리스 후보 CI 검증을 모두 통과한 후보만 `main`에 병합하고 병합 커밋에 태그 `vX.Y.Z`를 푸시합니다. 검증 뒤에는 릴리스 브랜치에 커밋이 더해지지
    않으므로 풀 리퀘스트의 필수 검사가 다시 실행되지 않습니다.
 3. `main`에서 태그만 입력으로 워크플로를 실행합니다. `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    `main`에 없는 태그, 빌드와 설치기 네 개의 버전과 다른 태그, 릴리스 노트가 없는 태그는 거부합니다. 잡 두 개가 돕니다. `build`는
    서명 키가 없고 패키지 미러의 읽기 로그인만 받으며, `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
-   `# veridger-required-schema V<n>`, 이어서 jar 다섯 개와 스크립트 여섯 개)를
+   `# veridger-required-schema V<n>`, 이어서 jar 여섯 개와 스크립트 여섯 개)를
    만들어 아티팩트로 넘깁니다. `sign`은 Environment `release`를 쓰며 저장소 코드를 실행하지 않습니다. 파일에서 `SHA256SUMS`를 다시
    계산해 같은 바이트인지 확인하고, `ssh-keygen -Y sign -n veridger-release`로 서명하고, 스크립트가 내장한 키로 서명을 확인한 뒤 모든
    자산과 `SHA256SUMS.sig`를 담은 초안 릴리스를 만듭니다.

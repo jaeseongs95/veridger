@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
@@ -27,12 +28,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.client.ClientCommands;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.client.HttpConnections;
 import org.veridger.client.attachment.Staging.StagedFile;
+import org.veridger.commandline.CliMessages;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.PackagedSeed;
 import org.veridger.commandline.UsageException;
+import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.commandline.testing.TransferTestServer;
 import org.veridger.commandline.testing.TransferTestServer.Reply;
@@ -45,13 +51,18 @@ import tools.jackson.databind.json.JsonMapper;
 class UploadClientBoundaryTest {
 
     private static final String TICKET = "upload-ticket.signature";
+    private static final CliMessages KOREAN = CliMessages.of(ClientCommands.BASENAMES).in(Locale.KOREAN);
 
     @TempDir
     Path tmp;
 
     private UploadClient uploadClient() {
         return new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                TransferHttp.create(JsonMapper.builder().build(), TransferHttp.client()));
+                TransferHttp.create(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess()));
+    }
+
+    private static CommandCall call(RecordingOutput output) {
+        return Calls.writing(output, KOREAN);
     }
 
     private static String statusJson(String attachmentId, String fileName, long size,
@@ -88,7 +99,7 @@ class UploadClientBoundaryTest {
             }
             return Reply.of(500, new byte[0]);
         })) {
-            assertThatThrownBy(() -> uploadClient().send(file, uploadId, TICKET, server.url(), new RecordingOutput()))
+            assertThatThrownBy(() -> uploadClient().send(call(new RecordingOutput()), file, uploadId, TICKET, server.url()))
                     .isInstanceOfSatisfying(UsageException.class, failure -> {
                         assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_FILE_INVALID);
                         assertThat(failure.arguments()).containsExactly(file.toString(), "NoSuchFileException");
@@ -125,7 +136,7 @@ class UploadClientBoundaryTest {
             // the answer of the second chunk breaks off (a 5xx would be sent again, see TestUploadClientBoundaryTest)
             return Reply.truncated("{\"sequence\":1".getBytes(StandardCharsets.UTF_8));
         })) {
-            UploadClient.Outcome outcome = uploadClient().send(file, uploadId, TICKET, server.url(), new RecordingOutput());
+            UploadClient.Outcome outcome = uploadClient().send(call(new RecordingOutput()), file, uploadId, TICKET, server.url());
 
             assertThat(outcome).isEqualTo(new UploadClient.Stopped("ATTACHMENTS_TRANSFER_FAILED",
                     TransferLimits.CHUNK_BYTES, 1L));
@@ -152,7 +163,7 @@ class UploadClientBoundaryTest {
             }
             return Reply.json(200, "{\"sequence\":0,\"received\":999}");
         })) {
-            UploadClient.Outcome outcome = uploadClient().send(file, uploadId, TICKET, server.url(), new RecordingOutput());
+            UploadClient.Outcome outcome = uploadClient().send(call(new RecordingOutput()), file, uploadId, TICKET, server.url());
 
             assertThat(outcome).isEqualTo(new UploadClient.Stopped("ATTACHMENTS_TRANSFER_FAILED", 0L, 0L));
         }
@@ -160,7 +171,7 @@ class UploadClientBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9709")
     @Test
-    @DisplayName("when the status cannot be read after a chunk fails, the stop names the position the server last acknowledged, not the start of the file")
+    @DisplayName("when the status cannot be read after a chunk fails, or names a place that the file does not have, the stop names the position the server last acknowledged, not the start of the file, and the caller is told in the language of the call")
     void aFailedStatusProbeKeepsTheAcknowledgedPosition() throws IOException {
         byte[] content = new byte[TransferLimits.CHUNK_BYTES + 128];
         new Random(31).nextBytes(content);
@@ -168,32 +179,35 @@ class UploadClientBoundaryTest {
         String attachmentId = UUID.randomUUID().toString();
         String uploadId = UUID.randomUUID().toString();
         String sha = Sha256.ofBytes(content).hex();
-        AtomicInteger posts = new AtomicInteger();
-        AtomicInteger gets = new AtomicInteger();
+        // the question after the failure is refused too, or its answer cannot be
+        List<Reply> probes = List.of(Reply.json(403, "{\"code\":\"TICKET_EXPIRED\"}"),
+                Reply.json(200, statusJson(attachmentId, "probe-fails.bin", content.length, sha, -1, 1)),
+                Reply.json(200, statusJson(attachmentId, "probe-fails.bin", content.length, sha, content.length + 1L, 1)),
+                Reply.json(200, statusJson(attachmentId, "probe-fails.bin", content.length, sha, 0, -1)));
 
-        try (TransferTestServer server = TransferTestServer.start(request -> {
-            if ("GET".equals(request.method())) {
-                if (gets.incrementAndGet() == 1) {
-                    return Reply.json(200, statusJson(attachmentId, "probe-fails.bin",
-                            content.length, sha, 0, 0));
+        for (Reply probe : probes) {
+            AtomicInteger posts = new AtomicInteger();
+            AtomicInteger gets = new AtomicInteger();
+            try (TransferTestServer server = TransferTestServer.start(request -> {
+                if ("GET".equals(request.method())) {
+                    return gets.incrementAndGet() > 1 ? probe
+                            : Reply.json(200, statusJson(attachmentId, "probe-fails.bin", content.length, sha, 0, 0));
                 }
-                // the question after the failure is refused too
-                return Reply.json(403, "{\"code\":\"TICKET_EXPIRED\"}");
-            }
-            if (posts.incrementAndGet() == 1) {
-                return Reply.json(200, "{\"sequence\":0,\"received\":" + TransferLimits.CHUNK_BYTES + "}");
-            }
-            return Reply.truncated("{\"sequence\":1".getBytes(StandardCharsets.UTF_8));
-        })) {
-            RecordingOutput output = new RecordingOutput();
-            UploadClient.Outcome outcome = uploadClient().send(file, uploadId, TICKET, server.url(), output);
+                if (posts.incrementAndGet() == 1) {
+                    return Reply.json(200, "{\"sequence\":0,\"received\":" + TransferLimits.CHUNK_BYTES + "}");
+                }
+                return Reply.truncated("{\"sequence\":1".getBytes(StandardCharsets.UTF_8));
+            })) {
+                RecordingOutput output = new RecordingOutput();
+                UploadClient.Outcome outcome = uploadClient().send(call(output), file, uploadId, TICKET, server.url());
 
-            assertThat(outcome).isEqualTo(new UploadClient.Stopped("ATTACHMENTS_TRANSFER_FAILED",
-                    TransferLimits.CHUNK_BYTES, 1L));
-            assertThat(posts).hasValue(2);
-            assertThat(gets).hasValue(2);
-            assertThat(output.warnings()).as("the caller is told").singleElement().asString()
-                    .contains("The status of upload " + uploadId + " could not be read");
+                assertThat(outcome).isEqualTo(new UploadClient.Stopped("ATTACHMENTS_TRANSFER_FAILED",
+                        TransferLimits.CHUNK_BYTES, 1L));
+                assertThat(posts).hasValue(2);
+                assertThat(gets).hasValue(2);
+                assertThat(output.warnings()).as("the caller is told")
+                        .containsExactly(KOREAN.get("attachments-send.warn.status-unread", uploadId));
+            }
         }
     }
 
@@ -226,7 +240,7 @@ class UploadClientBoundaryTest {
             AtomicReference<@Nullable FailureException> caught = new AtomicReference<>();
             AtomicReference<@Nullable Boolean> interrupted = new AtomicReference<>();
             UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    new TransferHttp(JsonMapper.builder().build(), TransferHttp.client(), untilInterrupted));
+                    new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(), untilInterrupted));
 
             Thread worker = new Thread(() -> {
                 try {
@@ -278,8 +292,8 @@ class UploadClientBoundaryTest {
                     content.length, sha, 0, 0));
         })) {
             UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    new TransferHttp(JsonMapper.builder().build(), TransferHttp.client(), _ -> { }));
-            assertRefusedAsChanged(() -> client.send(file, firstUpload, TICKET, server.url(), new RecordingOutput()));
+                    new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(), _ -> { }));
+            assertRefusedAsChanged(() -> client.send(call(new RecordingOutput()), file, firstUpload, TICKET, server.url()));
 
             // the first file of a bundle is measured, and is replaced while the server is asked for the second one
             replacedAt.set(secondUpload);

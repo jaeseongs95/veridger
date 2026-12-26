@@ -31,6 +31,7 @@ import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.support.TestHttpClient;
 import org.veridger.release.SemVer;
+import org.veridger.release.UpdateState;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 import tools.jackson.databind.json.JsonMapper;
@@ -181,11 +182,11 @@ class GitHubReleaseAndQueueUnitTest {
         FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", updateDir));
 
         // Missing directory -> IDLE
-        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateState.IDLE);
 
         // Empty directory -> IDLE
         Files.createDirectories(updateDir);
-        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateState.IDLE);
 
         // Status states including BOM prefix and unknown state
         for (String[] pair : new String[][] {
@@ -247,7 +248,7 @@ class GitHubReleaseAndQueueUnitTest {
         org.veridger.testing.DirectoryLinks.createDirectoryLink(linkedUpdate, realUpdate);
         try {
             FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", linkedUpdate));
-            assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+            assertThat(queue.readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
             assertThatThrownBy(queue::createVerificationDirectory).isInstanceOf(IOException.class);
             assertThatThrownBy(() -> queue.stageAndRequest(release, Map.of("ledger-cli.jar", sample),
                     Map.of("ledger-cli.jar", "abc"), "abc  ledger-cli.jar\n", "owner", now))
@@ -266,7 +267,7 @@ class GitHubReleaseAndQueueUnitTest {
         org.veridger.testing.DirectoryLinks.createDirectoryLink(linkedParent, realParent);
         try {
             FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", linkedParent.resolve("update")));
-            assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+            assertThat(queue.readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
             assertThatThrownBy(queue::createVerificationDirectory).isInstanceOf(IOException.class)
                     .hasMessageContaining("ancestor");
             assertThatThrownBy(() -> queue.stageAndRequest(release, Map.of("ledger-cli.jar", sample),
@@ -293,7 +294,7 @@ class GitHubReleaseAndQueueUnitTest {
                 .failing(Operation.READ, p -> p.equals(requestFile));
         FileUpdateQueue unreadableRequestQueue = new FileUpdateQueue(
                 props("http://127.0.0.1:8080", requestReadFailFs.wrap(updateDir)));
-        assertThat(unreadableRequestQueue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(unreadableRequestQueue.readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
         Files.delete(requestFile);
 
         // I/O failure verifying update directory -> UNKNOWN
@@ -301,23 +302,23 @@ class GitHubReleaseAndQueueUnitTest {
                 .failing(Operation.READ_ATTRIBUTES, p -> p.equals(updateDir));
         FileUpdateQueue unreadableDirQueue = new FileUpdateQueue(
                 props("http://127.0.0.1:8080", attrFailFs.wrap(updateDir)));
-        assertThat(unreadableDirQueue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(unreadableDirQueue.readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
 
         // I/O failure verifying status.properties -> UNKNOWN
         Files.writeString(statusFile, "state=SUCCEEDED\ntargetVersion=4.4.0\n", StandardCharsets.UTF_8);
-        assertThat(queue.readStatus().state()).as("the same file, readable").isEqualTo(UpdateStatus.State.SUCCEEDED);
+        assertThat(queue.readStatus().state()).as("the same file, readable").isEqualTo(UpdateState.SUCCEEDED);
         FaultFileSystem statusAttrFailFs = new FaultFileSystem(FileSystems.getDefault())
                 .failing(Operation.READ_ATTRIBUTES, p -> p.equals(statusFile));
         FileUpdateQueue unreadableStatusQueue = new FileUpdateQueue(
                 props("http://127.0.0.1:8080", statusAttrFailFs.wrap(updateDir)));
-        assertThat(unreadableStatusQueue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(unreadableStatusQueue.readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
 
         // I/O failure opening status.properties channel -> UNKNOWN
         FaultFileSystem readFailFs = new FaultFileSystem(FileSystems.getDefault())
                 .failing(Operation.READ, p -> p.equals(statusFile));
         FileUpdateQueue unreadableReadQueue = new FileUpdateQueue(
                 props("http://127.0.0.1:8080", readFailFs.wrap(updateDir)));
-        assertThat(unreadableReadQueue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(unreadableReadQueue.readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
 
         // Canonical path mismatch on status.properties -> refused -> UNKNOWN
         Path outsideDir = Files.createDirectory(dir.resolve("outside-status"));
@@ -325,7 +326,7 @@ class GitHubReleaseAndQueueUnitTest {
                 .realPaths((p, _) -> p.equals(statusFile) ? outsideDir.resolve("status.properties") : null);
         FileUpdateQueue escapedStatusQueue = new FileUpdateQueue(
                 props("http://127.0.0.1:8080", escapeStatusFs.wrap(updateDir)));
-        assertThat(escapedStatusQueue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(escapedStatusQueue.readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7956")
@@ -353,7 +354,7 @@ class GitHubReleaseAndQueueUnitTest {
                 .realPaths((p, _) -> p.equals(swappedUpdate) ? outside : null);
         FileUpdateQueue swappedUpdateQueue = new FileUpdateQueue(
                 props("http://127.0.0.1:8080", swappedUpdateFs.wrap(swappedUpdate)));
-        assertThat(swappedUpdateQueue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(swappedUpdateQueue.readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
         assertThatThrownBy(swappedUpdateQueue::createVerificationDirectory)
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("refusing symbolic link or reparse point");

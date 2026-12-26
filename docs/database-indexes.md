@@ -50,7 +50,7 @@ repository that reads several states at once is named without a method. A schema
 | `oauth_token_family` | `ix_oauth_tfam_rev_exp` | Live sign-ins of clients, and the ended ones to clean up | `OAuthTokenRepository.findLiveFamilies`, `OAuthTokenRepository.revokeAllLiveFamilies` | `revoked_at` | `expires_at` |
 | `owner_audit` | `ix_owner_audit_subject` | Audit rows about a subject | `OwnerAuditRepository.findBySubjectOrderById`, `CriterionVersionArchiveRepository.audited` | `subject` | `id` (order) |
 | `session_grant` | `ix_session_grant_author` | Grants of a session | `GrantStateRepository.findLive`, `GrantStateRepository.liveReadProjectIds`, `LedgerSessionRepository.listedPage` | `author_id`, `project_id`, `grant_scope` | - |
-| `session_grant` | `ix_session_grant_live` | Live grants of a project or of all sessions | `GrantStateRepository.liveAuthorsOfProject`, `GrantStateRepository.hasLiveScopeOnProject` | `revoked_at` | `project_id` (filter) |
+| `session_grant` | `ix_session_grant_live` | Live grants of a project or of all sessions | `WorkRuleReadRepository.unackedAuthorCounts`, `GrantStateRepository.hasLiveScopeOnProject` | `revoked_at` | `project_id` (filter) |
 | `session_key` | `ix_session_key_author` | Keys that a session had | `SessionKeyStateRepository.findHistory` | `author_id` | `id` (order) |
 | `session_token` | `ix_session_token_author` | Tokens of a session | `SessionTokenStateRepository.findLiveByAuthor` | `author_id` | `id` (order) |
 | `spec` | `ix_spec_created` | Specifications made per day over all projects: the whole index is read instead of the table | `StatsQueryRepository.specsCreatedPerDay` | - | - |

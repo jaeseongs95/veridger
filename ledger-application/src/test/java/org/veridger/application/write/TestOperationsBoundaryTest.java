@@ -47,7 +47,6 @@ import org.veridger.application.write.TestResultsCommand.UploadInput;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.EntityLookupRepository;
-import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
@@ -58,12 +57,10 @@ import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Project;
@@ -92,6 +89,7 @@ import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.TestCaseId;
 
 @VeridgerKind("UNIT")
 class TestOperationsBoundaryTest {
@@ -119,11 +117,8 @@ class TestOperationsBoundaryTest {
     }
 
     private static void assertValidation(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String path,
-            ValidationReason reason) {
-        assertThatThrownBy(call).isInstanceOfSatisfying(ValidationException.class, e -> {
-            assertThat(e.issues().getFirst().path()).isEqualTo(path);
-            assertThat(e.issues().getFirst().reason()).isEqualTo(reason);
-        });
+            ValidationReason reason, String... args) {
+        assertThatThrownBy(call).satisfies(refusal(path, reason, args));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1034")
@@ -161,15 +156,15 @@ class TestOperationsBoundaryTest {
 
         // Static upload() validation bounds.
         assertValidation(() -> TestResultsOperation.upload(new UploadInput(null, SHA, "JUNIT_XML")),
-                "upload.size", ValidationReason.OUT_OF_RANGE);
+                "upload.size", ValidationReason.OUT_OF_RANGE, "1", Long.toString(IngestLimits.MAX_FILE_BYTES));
         assertValidation(() -> TestResultsOperation.upload(new UploadInput(0L, SHA, "JUNIT_XML")),
-                "upload.size", ValidationReason.OUT_OF_RANGE);
+                "upload.size", ValidationReason.OUT_OF_RANGE, "1", Long.toString(IngestLimits.MAX_FILE_BYTES));
         assertValidation(() -> TestResultsOperation.upload(new UploadInput(IngestLimits.MAX_FILE_BYTES + 1, SHA, "JUNIT_XML")),
-                "upload.size", ValidationReason.OUT_OF_RANGE);
+                "upload.size", ValidationReason.OUT_OF_RANGE, "1", Long.toString(IngestLimits.MAX_FILE_BYTES));
         assertValidation(() -> TestResultsOperation.upload(new UploadInput(10L, null, "JUNIT_XML")),
                 "upload.sha256", ValidationReason.REQUIRED);
         assertValidation(() -> TestResultsOperation.upload(new UploadInput(10L, "not-sha", "JUNIT_XML")),
-                "upload.sha256", ValidationReason.MUST_BE_LOWER_CASE_HEX);
+                "upload.sha256", ValidationReason.MUST_BE_LOWER_CASE_HEX, "64");
 
         // source() covers CI, OAUTH, and LOCAL.
         assertThat(TestResultsOperation.source(AuthorId.of("ci:tok-1"))).isEqualTo(TestRunSource.CI);
@@ -178,10 +173,10 @@ class TestOperationsBoundaryTest {
 
         // prepare() entries validation: empty, > MAX_RESULTS, null item (the fields of a result: TestResultRowsTest).
         assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, List.of(), "r")),
-                "results", ValidationReason.MUST_HOLD_ITEMS);
+                "results", ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(TestResultsOperation.MAX_RESULTS));
         List<ResultInput> tooMany = Collections.nCopies(TestResultsOperation.MAX_RESULTS + 1, pass("ACME-TC-UNIT-0001"));
         assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, tooMany, "r")),
-                "results", ValidationReason.MUST_HOLD_ITEMS);
+                "results", ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(TestResultsOperation.MAX_RESULTS));
         assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null,
                 Collections.singletonList(null), "r")),
                 "results[0]", ValidationReason.REQUIRED);
@@ -313,7 +308,7 @@ class TestOperationsBoundaryTest {
                 new TestTags(mock(TestTagRepository.class)), scopes, scoping, runs, milestonePin, history, CLOCK);
 
         // prepare() & owner() validation errors.
-        record BadScope(TestScopeCommand cmd, String path, ValidationReason reason) {
+        record BadScope(TestScopeCommand cmd, String path, ValidationReason reason, String... args) {
         }
         List<BadScope> badScopeCmds = List.of(
                 new BadScope(new TestScopeCommand("op", "P1", "   ", "ACME-I-0001", "add", null, null, null, "TAG", "a", null, null),
@@ -321,35 +316,35 @@ class TestOperationsBoundaryTest {
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "   ", "add", null, null, null, "TAG", "a", null, null),
                         "id", ValidationReason.REQUIRED),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", null, null, null, null, "TAG", "a", null, null),
-                        "action", ValidationReason.UNKNOWN_VALUE),
+                        "action", ValidationReason.UNKNOWN_VALUE, ""),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "TAG", "a", 1, null),
-                        "selector_no", ValidationReason.EXISTS_ONLY_FOR),
+                        "selector_no", ValidationReason.EXISTS_ONLY_FOR, "remove"),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, null, "a", null, null),
                         "kind", ValidationReason.REQUIRED),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "   ", "a", null, null),
                         "kind", ValidationReason.REQUIRED),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "PREFIX", "pkg.", null, null),
-                        "kind", ValidationReason.UNKNOWN_VALUE),
+                        "kind", ValidationReason.UNKNOWN_VALUE, "PREFIX"),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "CASE", "pkg.A.t1()", null, null),
-                        "pattern", ValidationReason.TEST_ID_FORMAT),
+                        "pattern", ValidationReason.TEST_ID_FORMAT, TestCaseId.FORM),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "CASE", null, null, null),
-                        "pattern", ValidationReason.TEST_ID_FORMAT),
+                        "pattern", ValidationReason.TEST_ID_FORMAT, TestCaseId.FORM),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "KIND", "unit", null, null),
                         "pattern", ValidationReason.TEST_CASE_KIND_FORMAT),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "TAG", "a".repeat(201), null, null),
-                        "pattern", ValidationReason.MUST_BE_AT_MOST_CHARS),
+                        "pattern", ValidationReason.MUST_BE_AT_MOST_CHARS, "200"),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, null, null),
                         "selector_no", ValidationReason.REQUIRED),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, 0, null),
                         "selector_no", ValidationReason.MUST_BE_POSITIVE),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, "p", 1, null),
-                        "pattern", ValidationReason.EXISTS_ONLY_FOR),
+                        "pattern", ValidationReason.EXISTS_ONLY_FOR, "add"),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, "TAG", null, 1, null),
-                        "kind", ValidationReason.EXISTS_ONLY_FOR),
+                        "kind", ValidationReason.EXISTS_ONLY_FOR, "add"),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, "INCLUDE", null, null, 1, null),
-                        "mode", ValidationReason.EXISTS_ONLY_FOR));
+                        "mode", ValidationReason.EXISTS_ONLY_FOR, "add"));
         for (BadScope bad : badScopeCmds) {
-            assertValidation(() -> op.prepare(bad.cmd()), bad.path(), bad.reason());
+            assertValidation(() -> op.prepare(bad.cmd()), bad.path(), bad.reason(), bad.args());
         }
 
         // Wrong project -> TARGET_IN_OTHER_PROJECT.
@@ -467,7 +462,7 @@ class TestOperationsBoundaryTest {
                 null, null, null, null, Arrays.asList(" ", null), List.of(), List.of(), "op-create-1")).id())
                 .isEqualTo("ACME-TC-MANUAL-0001");
         assertValidation(() -> consoleCases.carryOverCases(ownerId, "P1", "M1", "M1", "op-carry-1"),
-                "fromMilestoneId", ValidationReason.MUST_DIFFER_FROM);
+                "fromMilestoneId", ValidationReason.MUST_DIFFER_FROM, "toMilestoneId");
 
         // TestMilestones requires either id or name.
         TestMilestones realMs = new TestMilestones(attrSvc, msRepo);
@@ -479,8 +474,8 @@ class TestOperationsBoundaryTest {
         // TestGate: non-issue/task entity -> NOT_REQUIRED; empty members -> TESTS_INCOMPLETE + milestonePin.pin.
         TestScopeRepository gateScopes = mock(TestScopeRepository.class);
         TestMilestonePin gatePin = mock(TestMilestonePin.class);
-        TestGate testGate = new TestGate(attrSvc, gateScopes, standings, gatePin, mock(VerificationRepository.class),
-                mock(HistoryRepository.class), mock(TestCompletionWaiverRepository.class), CLOCK);
+        TestGate testGate = new TestGate(attrSvc, gateScopes, standings, gatePin, mock(ReviewReversals.class),
+                mock(TestCompletionWaiverRepository.class), CLOCK);
         assertThat(testGate.status(HistoryEntity.SPEC, "ACME-S-0001", ProjectId.of("P1")).required()).isFalse();
 
         ProjectAttrDef tcDef = ProjectAttrDef.of(ProjectAttrDef.TEST_CASES, "t", "t", AttributeFormat.FLAG, null,
@@ -514,7 +509,7 @@ class TestOperationsBoundaryTest {
         assertThat(waived.milestoneId()).isNull();
         verifyNoMoreInteractions(gatePin);
 
-        // A milestone that is gone (the pin finds nothing to lock) fails loudly instead of silently skipping Tier 9 lock.
+        // A milestone that is gone (the pin finds nothing to lock) fails loudly instead of silently skipping the lock.
         LookupException gone = new LookupException(LookupCode.NOT_FOUND, List.of("milestone", "M1"));
         org.mockito.Mockito.doThrow(gone).when(gatePin).pin("P1", "M1");
         assertThatThrownBy(() -> testGate.waiverOf(agent, HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),

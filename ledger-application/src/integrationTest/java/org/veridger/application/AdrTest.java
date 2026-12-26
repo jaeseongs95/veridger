@@ -48,6 +48,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.HistoryEntry;
@@ -467,6 +468,10 @@ class AdrTest {
                 .satisfies(refusal("to", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, "DEPRECATED", " "))
                 .satisfies(refusal("reason", ValidationReason.REQUIRED));
+        assertThat(refused(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, "DEPRECATED", "\t")))
+                .isEqualTo(ValidationCode.REASON_INVALID);
+        assertThatThrownBy(() -> service.change(OWNER, Scenario.uuid(), one.id(), 2L, "\t", "a target that does not show"))
+                .satisfies(refusal("to", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
         assertThat(refused(() -> service.change(OWNER, Scenario.uuid(), one.id(), 1L, "DEPRECATED",
                 "a stale version of it"))).isEqualTo(ConflictCode.VERSION_CONFLICT);
         service.change(OWNER, Scenario.uuid(), one.id(), 2L, "DEPRECATED", "the owner retired it");
@@ -505,6 +510,10 @@ class AdrTest {
                 .satisfies(refusal("status", ValidationReason.UNKNOWN_VALUE, "OPEN"));
         assertThatThrownBy(() -> reads.list(new ListQuery(" ", null, null, 10, null)))
                 .satisfies(refusal("project", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> reads.list(new ListQuery("\t", null, null, 10, null)))
+                .satisfies(refusal("project", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> reads.list(new ListQuery(s.projectId(), "\t", null, 10, null)))
+                .satisfies(refusal("status", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
         assertThatThrownBy(() -> reads.list(new ListQuery(s.projectId(), null, "x".repeat(301), 10, null)))
                 .satisfies(refusal("query", ValidationReason.MUST_BE_AT_MOST_CHARS, "300"));
         assertThatThrownBy(() -> reads.list(new ListQuery(s.projectId(), "all", null, 1, valid.nextCursor())))

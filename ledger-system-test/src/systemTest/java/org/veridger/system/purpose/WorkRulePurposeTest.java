@@ -133,6 +133,27 @@ class WorkRulePurposeTest {
         assertThat(agent.state(record)).isEqualTo(unit.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0111")
+    @Test
+    @DisplayName("a detour through a project without rules does not make work done")
+    void aDetourThroughAnotherProjectIsNoWayAround() {
+        String project = projectWithRule("detour", "CHECK");
+        String elsewhere = "unruled";
+        ledger.project(elsewhere, Map.of());
+        ledger.withoutChecks(elsewhere);
+        Session agent = agent(project);
+        ledger.grant(agent, elsewhere, Ledger.WORK);
+        confirm(agent, rules(agent));
+        String task = agent.createsNamedTask("unruled-total");
+        agent.checks(Unit.TASK, task, "PASS");
+        assertUnchecked(agent, Unit.TASK, task);
+
+        agent.takesTask(task, elsewhere).data();
+        agent.delivers(Unit.TASK, task, Map.of("attachment_id", agent.evidence("The change of the total"))).data();
+        assertThat(agent.takesTask(task, project).refusal()).isEqualTo("PROJECT_MOVE_FORBIDDEN");
+        assertThat(agent.projectOf(task)).isEqualTo(elsewhere);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0112")
     @Test
     @DisplayName("only the owner completes work without the check of a rule, and the work says so with the reason of the owner")

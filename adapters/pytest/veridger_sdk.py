@@ -30,6 +30,8 @@ _CASE_ID_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{
 _KIND_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}")
 _CONTROLLING_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
 _FILLERS = frozenset({0x3164, 0x115F, 0x1160, 0xFFA0, 0x2800})
+# signs that show nothing but stand for themselves in a notation: beside other text they are kept, also at an edge
+_BLANK_SIGNS = frozenset({0x1D159, 0x13441, 0x13442})
 _GRAPHEME_JOINER = 0x034F
 
 
@@ -46,8 +48,8 @@ def _is_invisible_edge(ch: str) -> bool:
 
 
 def _is_visible_glyph(ch: str) -> bool:
-    """A character of its own: not white space, a filler or a mark that needs a base character."""
-    return not _is_empty(ch) and unicodedata.category(ch) not in ("Mn", "Me")
+    """A character of its own: not white space, a filler, a mark that needs a base character or a blank sign."""
+    return not _is_empty(ch) and ord(ch) not in _BLANK_SIGNS and unicodedata.category(ch) not in ("Mn", "Me")
 
 
 def strip_edges(text: str) -> str:

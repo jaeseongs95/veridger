@@ -2,20 +2,16 @@
 
 package org.veridger.testing;
 
-import com.sun.source.tree.AnnotationTree;
-import com.sun.source.util.TreeScanner;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.jspecify.annotations.Nullable;
 
 /** Source-text rules of the catalogue that bytecode cannot express. Each returns the problems found. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -31,7 +27,7 @@ public final class SourceRules {
     private static final Pattern PATH_SEPARATOR_SNIFF = Pattern.compile(
             "pathSeparator(?:Char)?\\s*(?:==|!=|\\.equals)|[\"';:]\\s*(?:==|!=|\\.equals\\s*\\()\\s*(?:java\\.io\\.)?File\\.pathSeparator");
 
-    private static final Set<String> INJECTIONS = Set.of("Autowired", "Inject");
+    private static final Pattern INJECTION = Pattern.compile("@(?:.*\\.)?(?:Autowired|Inject)");
 
     public static List<Path> javaFiles(Path root) {
         try (Stream<Path> walk = Files.walk(root)) {
@@ -99,20 +95,8 @@ public final class SourceRules {
      */
     public static List<String> injectionAnnotations(Path... roots) {
         List<String> problems = new ArrayList<>();
-        List<Path> files = Stream.of(roots).flatMap(root -> javaFiles(root).stream()).toList();
-        for (JavaTrees.Source source : JavaTrees.parse(files)) {
-            new TreeScanner<@Nullable Void, @Nullable Void>() {
-                @Override
-                public @Nullable Void visitAnnotation(AnnotationTree annotation, @Nullable Void unused) {
-                    String name = annotation.getAnnotationType().toString();
-                    if (INJECTIONS.contains(name.substring(name.lastIndexOf('.') + 1))) {
-                        long start = source.positions().getStartPosition(source.tree(), annotation);
-                        problems.add(source.file() + ":" + source.tree().getLineMap().getLineNumber(start) + ": @" + name);
-                    }
-                    return super.visitAnnotation(annotation, unused);
-                }
-            }.scan(source.tree(), null);
-        }
+        CodeUses.in(Stream.of(roots).flatMap(root -> javaFiles(root).stream()).toList(), INJECTION)
+                .forEach((file, uses) -> uses.forEach(use -> problems.add(file + ":" + use)));
         return problems;
     }
 

@@ -56,7 +56,7 @@ public class RuleDraftsService {
                         List.of("work_rule_set", projectId.value())));
         List<DraftRow> draftRows = read.draftsOfSet(projectSet.setCode());
         PublishPlan plan = planner.planPublish(projectSet, draftRows, false);
-        int projectBytes = plan.limitStatuses().stream()
+        int projectBytes = plan.limits().statuses().stream()
                 .findFirst()
                 .map(ProjectLimitStatus::canonicalBytes)
                 .orElse(0);

@@ -3,18 +3,15 @@
 package org.veridger.hook.resident;
 
 import java.lang.management.ManagementFactory;
-import java.time.Duration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.veridger.hookclient.CallMemory;
 import org.veridger.hookclient.ResidentProcess;
 import org.veridger.hookclient.Wire;
 
 /** What each start of the resident program makes anew. */
 @Configuration(proxyBeanMethods = false)
 class ResidentConfiguration {
-
-    /** How long a call waits for its share of the memory while other calls hold it. */
-    private static final Duration MEMORY_WAIT = Duration.ofSeconds(10);
 
     @Bean
     ResidentSecret residentSecret() {
@@ -43,6 +40,6 @@ class ResidentConfiguration {
         if (largest < 0) {
             throw new IllegalStateException("the JVM sets no largest heap, which the budget of the calls is made from");
         }
-        return new CallMemory(largest, MEMORY_WAIT);
+        return CallMemory.ofHeap(largest, CallMemory.DEFAULT_WAIT);
     }
 }

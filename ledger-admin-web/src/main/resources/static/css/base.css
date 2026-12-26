@@ -110,6 +110,11 @@
     font-size: var(--text-md);
   }
 
+  .hint a:not(.button) {
+    text-decoration: underline;
+    text-underline-offset: 0.16em;
+  }
+
   .icon {
     width: 16px;
     height: 16px;
@@ -156,7 +161,8 @@
     *, *::before, *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      /* a short transition would still start every change, a width that a script sets included, from the old value */
+      transition-property: none !important;
       scroll-behavior: auto !important;
     }
   }

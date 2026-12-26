@@ -400,6 +400,25 @@ class GradleScriptsDiscoveryTest {
         assertThat(result.log()).contains("lateTest was created after the projects were evaluated");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1684")
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("both scripts serve a build with isolated projects, in which no project may reach into another one")
+    void theScriptsServeIsolatedProjects(Script script, @TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = copyOf(script, project);
+        write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\ninclude 'a', 'b'\n");
+        for (String module : List.of("a", "b")) {
+            write(project.resolve(module + "/build.gradle"), "plugins { id 'java' }\n" + script.buildScriptLine(scriptFile));
+        }
+
+        Result result = build(project, script, scriptFile, adapterJar(), "--isolated-projects", "--dry-run", "test",
+                "veridgerDiscoverTests");
+
+        assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isZero();
+        assertThat(result.log()).contains(":a:veridgerJoinTestFiles", ":b:veridgerJoinTestFiles", ":a:veridgerDiscoverTestCases",
+                ":b:veridgerDiscoverTestCases");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1601")
     @ParameterizedTest
     @EnumSource(Script.class)
@@ -429,15 +448,18 @@ class GradleScriptsDiscoveryTest {
             + "answer of the ledger is about, without a word of its ticket")
     void oneCommandChecksAndSendsTheFiles(@TempDir Path project) throws IOException, InterruptedException {
         write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\n");
-        write(project.resolve("build.gradle"),
-                "apply from: '" + slashes(REPOSITORY.resolve("gradle/veridger-send.gradle")) + "'\n");
+        write(project.resolve("build.gradle"), """
+                buildscript { dependencies { classpath files('%s') } }
+                apply plugin: org.veridger.gradle.VeridgerSendPlugin
+                """.formatted(slashes(Path.of(System.getProperty("veridger.build.logic")))));
         Path files = project.resolve("build/veridger");
         Path manifest = files.resolve("java-manifest.ndjson");
         Path results = files.resolve("java-results.ndjson");
         write(manifest, "the tests\n");
         write(results, "the results\n");
-        write(project.resolve("staging.json"), "{\"upload\":{\"sha256\":\"%s\",\"ticket\":\"SECRET.TICKET\"}}"
-                .formatted(Sha256Hex.of(Files.readAllBytes(results))));
+        // the answer also tells of another file, which it is not about
+        write(project.resolve("staging.json"), "{\"upload\":{\"sha256\":\"%s\",\"ticket\":\"SECRET.TICKET\"},\"manifest\":\"%s\"}"
+                .formatted(Sha256Hex.of(Files.readAllBytes(results)), Sha256Hex.of(Files.readAllBytes(manifest))));
 
         Result plan = send(project);
         assertThat(plan.exit()).as("exit of the check:%n%s", plan.log()).isZero();
@@ -449,6 +471,12 @@ class GradleScriptsDiscoveryTest {
         assertThat(cliCalls(sent)).containsExactly(
                 "CLI tests-upload send " + results + " --staging=" + project.resolve("staging.json"));
         assertThat(sent.log()).doesNotContain("SECRET");
+
+        write(project.resolve("cut.json"), "{\"upload\":{\"ticket\":\"SECRET.TICKET\",");
+        Result cut = send(project, "-Pveridger.staging=cut.json");
+        assertThat(cut.exit()).as("exit for an answer that was cut off:%n%s", cut.log()).isNotZero();
+        assertThat(cut.log()).contains("the answer of the ledger is no JSON").doesNotContain("SECRET");
+        assertThat(cliCalls(cut)).isEmpty();
 
         write(results, "refused\n");
         Result other = send(project, "-Pveridger.staging=staging.json");

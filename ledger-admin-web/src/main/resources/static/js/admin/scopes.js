@@ -69,7 +69,7 @@ function syncMatrix(form) {
 }
 
 function scopeGroupMembers(form, group) {
-  return Array.from(form.querySelectorAll(`input[name="scopes"][value^="${group.dataset.scopeGroup}_"]`));
+  return Array.from(form.querySelectorAll(`input[name="scopes"][value^="${CSS.escape(group.dataset.scopeGroup)}_"]`));
 }
 
 function scopeTokenOf(box) {

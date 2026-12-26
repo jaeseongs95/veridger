@@ -99,6 +99,27 @@ class ChecksumVerifierTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8090")
+    @ParameterizedTest
+    @ValueSource(strings = { "\r", "\u000B", "\f", "\u0085", "\u2028", "\u2029" })
+    @DisplayName("A character that only some readers take for the end of a line ends none for any reader of the manifest: a comment that "
+            + "holds one is refused, so no entry hides in it, and the first two lines are not ended by one")
+    void anotherEndOfLineIsNone(String notALineEnd) {
+        ChecksumVerifier verifier = new ChecksumVerifier();
+        String entry = "a".repeat(64) + "  ledger-cli.jar";
+
+        assertThatThrownBy(() -> verifier.parseManifest("# comment" + notALineEnd + entry + "\n"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("malformed line");
+        assertThatThrownBy(() -> verifier.verifyManifestRelease("# veridger-release v4.4.0" + notALineEnd + entry + "\n", "v4.4.0"))
+                .isInstanceOf(IOException.class).hasMessageContaining("does not name release");
+        assertThatThrownBy(() -> verifier.requiredSchema("# veridger-release v4.4.0" + notALineEnd
+                + "# veridger-required-schema V58\n" + entry + "\n"))
+                .isInstanceOf(IOException.class).hasMessageContaining("schema version");
+        assertThatThrownBy(() -> verifier.requiredSchema("# veridger-release v4.4.0\n# veridger-required-schema V58" + notALineEnd
+                + entry + "\n"))
+                .isInstanceOf(IOException.class).hasMessageContaining("schema version");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7101")
     @Test
     @DisplayName("Computes SHA-256 and distinguishes mismatch from malformed digest or missing file")
@@ -150,12 +171,15 @@ class ChecksumVerifierTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7104")
     @Test
-    @DisplayName("Does not compute a digest through a link")
+    @DisplayName("Does not compute a digest of a link or of a file that is reached through one")
     void refusesLinks(@TempDir Path dir) throws IOException {
         Path folder = Files.createDirectory(dir.resolve("folder"));
         Path link = dir.resolve("artifact.jar");
         DirectoryLinks.createDirectoryLink(link, folder);
         assertThatThrownBy(() -> new ChecksumVerifier().sha256(link)).isInstanceOf(IOException.class)
+                .hasMessageContaining("symbolic link or reparse point");
+        Files.writeString(folder.resolve("inner.jar"), "content");
+        assertThatThrownBy(() -> new ChecksumVerifier().sha256(link.resolve("inner.jar"))).isInstanceOf(IOException.class)
                 .hasMessageContaining("symbolic link or reparse point");
     }
 }

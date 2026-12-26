@@ -23,7 +23,6 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Base64;
-import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -175,15 +174,15 @@ class McpAddressTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10249")
     @Test
-    @DisplayName("a request with a larger body than a hook call can have is refused with 413, whether it declares its length or comes in chunks, and nothing of it reaches the server")
-    void aBodyThatIsTooLargeIsRefused() throws Exception {
+    @DisplayName("a request with a larger body than a hook call can have is refused with 413 and one that declares no length with 411, however small it is; nothing of them reaches the server")
+    void aBodyThatIsTooLargeOrHasNoLengthIsRefused() throws Exception {
         assertThat(raw(List.of("Host: 127.0.0.1", "Authorization: " + agent.authorization(),
                 "Content-Length: " + (Wire.MAX_REQUEST_BYTES + 1L)))).as("before the body is read").isEqualTo(413);
 
-        byte[] chunk = new byte[1024 * 1024];
+        // a publisher of parts knows no length, so the client sends the body in chunks
         HttpResponse<Void> answer = http.send(agent.request().POST(BodyPublishers.ofByteArrays(
-                Collections.nCopies(Wire.MAX_REQUEST_BYTES / chunk.length + 1, chunk))).build(), BodyHandlers.discarding());
-        assertThat(answer.statusCode()).isEqualTo(413);
+                List.of(CALL.getBytes(StandardCharsets.UTF_8)))).build(), BodyHandlers.discarding());
+        assertThat(answer.statusCode()).isEqualTo(411);
 
         assertThat(server.received()).isEmpty();
     }

@@ -41,9 +41,6 @@ public final class ClientCommands implements AutoCloseable {
     private static final Set<String> LOG_FLAGS = Set.of("debug", "trace");
     private static final String LOG_SETTINGS = "logging.";
 
-    private final OAuthCallbacks callbacks;
-    private final SavedConnection connection;
-    private final Consumer<GenericApplicationContext> setup;
     private final GenericApplicationContext context;
 
     /**
@@ -52,14 +49,6 @@ public final class ClientCommands implements AutoCloseable {
      * @param setup      registers what the program adds to the application of the commands
      */
     public ClientCommands(OAuthCallbacks callbacks, SavedConnection connection, Consumer<GenericApplicationContext> setup) {
-        this.callbacks = callbacks;
-        this.connection = connection;
-        this.setup = setup;
-        this.context = open(HttpConnections.ofThisProcess());
-    }
-
-    /** The commands, with the HTTP clients that make these connections. */
-    private GenericApplicationContext open(HttpConnections connections) {
         AnnotationConfigApplicationContext commands = new AnnotationConfigApplicationContext();
         commands.setClassLoader(ClientCommands.class.getClassLoader());
         try {
@@ -69,11 +58,10 @@ public final class ClientCommands implements AutoCloseable {
         }
         commands.registerBean(OAuthCallbacks.class, () -> callbacks);
         commands.registerBean(SavedConnection.class, () -> connection);
-        commands.registerBean(HttpConnections.class, () -> connections);
         setup.accept(commands);
         commands.register(ClientConfiguration.class);
         commands.refresh();
-        return commands;
+        this.context = commands;
     }
 
     /**
@@ -103,18 +91,7 @@ public final class ClientCommands implements AutoCloseable {
                 && !Boolean.getBoolean(HttpConnections.SYSTEM_PROXIES)) {
             output.warn(messages.get("option.system-proxies", "-D" + HttpConnections.SYSTEM_PROXIES));
         }
-        if (HttpConnections.givenIn(request)) {
-            // the certificates and the proxy of this caller are for this call only
-            try (GenericApplicationContext ofTheCall = open(HttpConnections.of(request))) {
-                run(ofTheCall, arguments, call);
-            }
-        } else {
-            run(context, arguments, call);
-        }
-    }
-
-    private static void run(GenericApplicationContext commands, ApplicationArguments arguments, CommandCall call) {
-        commands.getBean(CliRunner.class).run(arguments, call);
+        HttpConnections.during(request, () -> context.getBean(CliRunner.class).run(arguments, call));
     }
 
     /** Tells the caller why the command was refused and returns its exit code. */

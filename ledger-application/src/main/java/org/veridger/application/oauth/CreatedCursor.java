@@ -3,6 +3,7 @@
 package org.veridger.application.oauth;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -37,14 +38,15 @@ public final class CreatedCursor {
             return Optional.empty();
         }
         try {
-            String plain = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(Base64.getUrlDecoder().decode(cursor.substring(PREFIX.length()))))
-                    .toString();
+            // a new decoder reports bytes that are not UTF-8 instead of replacing them
+            String plain = StandardCharsets.UTF_8.newDecoder()
+                    .decode(ByteBuffer.wrap(Base64.getUrlDecoder().decode(cursor.substring(PREFIX.length())))).toString();
             int separator = plain.indexOf(SEPARATOR);
             if (separator < 0 || separator == plain.length() - 1) {
                 return Optional.empty();
             }
             return Optional.of(new CreatedPosition(Instant.parse(plain.substring(0, separator)), plain.substring(separator + 1)));
-        } catch (IllegalArgumentException | DateTimeParseException damaged) {
+        } catch (IllegalArgumentException | CharacterCodingException | DateTimeParseException damaged) {
             return Optional.empty();
         }
     }

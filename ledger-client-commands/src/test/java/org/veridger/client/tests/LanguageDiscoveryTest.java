@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -111,6 +112,22 @@ class LanguageDiscoveryTest {
         assertThatThrownBy(() -> discovery.discover(SourceScanLanguage.JS, List.of(js), root, null, elsewhere))
                 .isInstanceOfSatisfying(FailureException.class,
                         refused -> assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_RUNTIME_MISSING));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8057")
+    @Test
+    @DisplayName("a runtime is the first file of its name on the PATH: a folder of that name is passed over, and the variables count however their names are written")
+    void aRuntimeIsAFileAndTheNamesOfTheVariablesAreReadInAnyCase() throws Exception {
+        Path first = Files.createDirectory(root.resolve("first"));
+        Path second = Files.createDirectory(root.resolve("second"));
+        for (String name : List.of("node", "node.exe")) {
+            Files.createDirectory(first.resolve(name));
+            Files.createFile(second.resolve(name));
+        }
+        String path = first + File.pathSeparator + second;
+
+        assertThat(LanguageDiscovery.found("node", Map.of("PATH", path))).contains(second.resolve("node"));
+        assertThat(LanguageDiscovery.found("node", Map.of("Path", path, "PathExt", ".COM;.EXE"))).contains(second.resolve("node.exe"));
     }
 
     /** The variables of a call whose {@code PATH} is this folder alone. */

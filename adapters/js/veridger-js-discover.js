@@ -11,8 +11,11 @@ const DISABLED_CALLEES = new Set(['xdescribe', 'xit', 'xtest']);
 const DISABLED_MODIFIERS = new Set(['skip', 'todo']);
 const CHAIN_MODIFIERS = new Set([
   'skip', 'only', 'todo', 'each', 'for', 'concurrent', 'sequential',
-  'shuffle', 'fails', 'skipIf', 'runIf', 'extend', 'scoped'
+  'shuffle', 'fails', 'failing', 'skipIf', 'runIf', 'extend', 'scoped'
 ]);
+/** The ones of them that take the rows of a test, and all that take arguments of their own before the title. */
+const ROW_MODIFIERS = new Set(['each', 'for']);
+const MODIFIERS_WITH_ARGUMENTS = new Set([...ROW_MODIFIERS, 'skipIf', 'runIf', 'extend', 'scoped']);
 /** The folders of tools and builds; the command line tool skips the same ones (SourceFiles). */
 const SKIPPED_DIRS = new Set([
   '.git', 'node_modules', 'build', 'target', 'dist', 'out', 'coverage', '.venv', 'venv', '__pycache__', '.tox', '.pytest_cache', '.gradle',
@@ -49,19 +52,76 @@ const JSX_START_RE = /<\s*(?:>|[$_\p{ID_Start}])/uy;
 /** Type parameters where JSX is allowed too: TypeScript tells them by the ',', the '=' or the `extends` after the name. */
 const TYPE_PARAMETERS_RE = /<\s*(?:const\s+)?[$_\p{ID_Start}][$\p{ID_Continue}]*\s*(?:,|=|extends\s+[^\s=>/])/uy;
 
+/** What a token is. */
+const TokenType = Object.freeze({
+  NAME: 'ident',
+  PUNCTUATOR: 'punctuator',
+  STRING: 'string',
+  /** a template with expressions in it, or an element of JSX; what stands in its braces are the tokens up to its END */
+  TEMPLATE: 'template',
+  JSX: 'jsx',
+  END: 'end',
+  NUMBER: 'number',
+  REGEX: 'regex'
+});
+/** The two tokens around the expression in braces of a template or of JSX. No source has them, so they are taken for nothing else. */
+const EXPRESSION_START = '${';
+const EXPRESSION_END = '$}';
+/** What the grammar says of a token that is no value and starts no statement (see TokenContext). */
+const PLAIN_TOKEN = Object.freeze({
+  operand: false, opensStatement: false, property: false, glued: false, startsLine: false, atStatementStart: false
+});
+
+/** What the lexer cannot read, at an index of the text. Nothing is guessed after it, since a test could get lost there. */
+class UnreadableSource extends Error {
+  constructor(message, index) {
+    super(message);
+    this.index = index;
+  }
+}
+
+function withoutByteOrderMark(source) {
+  return source.charCodeAt(0) === 0xFEFF ? source.slice(1) : source;
+}
+
+/** Tells the number of the line, from 1, of an index of the text. */
+function lineFinder(text) {
+  const starts = [0];
+  for (const lineBreak of text.matchAll(/\r\n|[\n\r\u2028\u2029]/g)) {
+    starts.push(lineBreak.index + lineBreak[0].length);
+  }
+  return (index) => {
+    let line = 0;
+    let after = starts.length;
+    while (after - line > 1) {
+      const middle = Math.floor((line + after) / 2);
+      if (starts[middle] <= index) {
+        line = middle;
+      } else {
+        after = middle;
+      }
+    }
+    return line + 1;
+  };
+}
+
+/**
+ * The tokens of the source, all of them: the expressions in a template or in JSX are code as any other. Throws an error with
+ * the file and the line where the source cannot be read.
+ */
 function tokenize(source, filePath) {
-  const tokens = [];
-  const text = source && source.charCodeAt(0) === 0xFEFF ? source.slice(1) : (source || '');
+  const text = withoutByteOrderMark(source || '');
   const hashbang = text.startsWith('#!') ? text.search(/[\r\n\u2028\u2029]|$/) : 0;
   // in a .ts file a '<' before an expression is a type assertion; TypeScript allows JSX in .tsx files only
   const jsx = { allowed: !/\.[cm]?ts$/i.test(filePath), unclosed: new Set(), charsLeft: MAX_CHARS_READ_IN_VAIN };
-  const nesting = { depth: 0, jsx };
+  const nesting = { tokens: [], depth: 0, jsx };
   try {
-    lex(text, hashbang, tokens, false, nesting);
+    lex(text, hashbang, nesting, false);
   } catch (unreadable) {
-    throw manifest.errorCausedBy(unreadable, `cannot read the tests of ${filePath}: ${unreadable.message}`);
+    const line = unreadable instanceof UnreadableSource ? `line ${lineFinder(text)(unreadable.index)}: ` : '';
+    throw manifest.errorCausedBy(unreadable, `cannot read the tests of ${filePath}: ${line}${unreadable.message}`);
   }
-  return tokens;
+  return nesting.tokens;
 }
 
 /** The nesting inside a template interpolation or an element of JSX in `nesting`. */
@@ -91,6 +151,9 @@ const DECLARATION_WORDS = new Set(['type', 'interface', 'import', 'declare']);
 const DECLARATION_PREFIXES = new Set(['export', 'declare', 'default']);
 /** Words of TypeScript that a type follows, after a value. */
 const ASSERTION_WORDS = new Set(['as', 'satisfies']);
+/** Words of TypeScript in a type that a type follows: before a type, and after one. */
+const TYPE_OPERATORS = new Set(['keyof', 'readonly', 'typeof', 'unique', 'infer', 'asserts', 'new', 'abstract']);
+const TYPE_JOINERS = new Set(['is', 'extends']);
 const CLOSER_OF = Object.freeze({ '(': ')', '[': ']', '{': '}' });
 const OPENER_OF = Object.freeze({ ')': '(', ']': '[', '}': '{' });
 
@@ -98,11 +161,20 @@ const OPENER_OF = Object.freeze({ ')': '(', ']': '[', '}': '{' });
 const FrameKind = Object.freeze({ BLOCK: 'block', OBJECT: 'object', CLASS: 'class', GROUP: 'group' });
 
 function isPunctuator(token, value) {
-  return token !== undefined && token.type === 'punctuator' && token.value === value;
+  return token !== undefined && token.type === TokenType.PUNCTUATOR && token.value === value;
+}
+
+function isName(token) {
+  return token !== undefined && token.type === TokenType.NAME;
 }
 
 function isKeyword(token, value) {
-  return token !== undefined && token.type === 'ident' && !token.property && token.value === value;
+  return isName(token) && !token.property && token.value === value;
+}
+
+/** Whether the '=>' of an arrow function or of a function type is at tokens[k]. */
+function isArrow(tokens, k) {
+  return isPunctuator(tokens[k], '=') && isPunctuator(tokens[k + 1], '>') && tokens[k + 1].glued;
 }
 
 /**
@@ -112,28 +184,34 @@ function isKeyword(token, value) {
  *  - `operand`: a value has just ended (a '/' divides it),
  *  - `opensStatement`: a statement may start after it,
  *  - `endsAtNewline`: a line break after it ends its statement, though no value has ended (`return`, `break label`),
+ *  - `startsLine`: a line break stands before it,
  *  - `atStatementStart`: it is the first token of a statement (a name there with a ':' is a label),
  *  - `property`: a name after a '.' or the name of a member of an object or a class, which is never a keyword,
- *  - `close`: on an opening bracket, the index of the bracket that closes it.
+ *  - `close`: on an opening bracket, a template or an element of JSX, the index of the token that closes it,
+ *  - `holds` and `isBody`: on an opening bracket, what the pair holds, and whether a '{' opens the body of a function,
+ *  - `typeClose` and `typeOpen`: on a '<' and a '>' that may stand around types, the index of the other one,
+ *  - `asks` and `answers`: on the '?' and the ':' of a condition.
  */
 class TokenContext {
   constructor(tokens, startsWithExpression) {
     this.tokens = tokens;
+    /** where the code of this context starts: the tokens before it are around it, and say nothing of its grammar */
+    this.first = tokens.length;
     this.startsWithExpression = startsWithExpression;
-    this.frames = [TokenContext.newFrame(null, FrameKind.BLOCK, true)];
-    this.openBrackets = { '(': 0, '[': 0, '{': 0 };
+    this.frames = [TokenContext.newFrame(FrameKind.BLOCK, true)];
   }
 
   /**
    * `endsStatement`: the closing brace ends a statement, so nothing is left there for a '/' to divide. `declares`: the
    * statement read last is a declaration without a value (a type, an import), so a line after it starts a new statement.
-   * `asserts`: it holds the type of an `as`, which may go on up to here. `declaring`: what a `let` or `var` has reached, the
-   * 'target' (a name with its type, which a new line may end) or its 'value'; null in any other statement.
+   * `assertsFrom`: where the type of the last `as` in it starts, which may go on up to here; -1 for none. `declaring`: what a `let`
+   * or `var` has reached, the 'target' (a name with its type, which a new line may end) or its 'value'; null in any other statement.
+   * `givesType`: the ':' after the parameters of a function has come, and its body has not. `angles`: the '<' that may open types.
    */
-  static newFrame(opener, kind, endsStatement) {
+  static newFrame(kind, endsStatement, isBody = false) {
     return {
-      opener, kind, endsStatement, control: false, forHead: false, conditions: 0, caseOpen: false, declaration: null, declares: false,
-      asserts: false, declaring: null, isArrowOfType: false
+      opener: null, bracket: null, kind, endsStatement, isBody, control: false, forHead: false, conditions: 0, caseOpen: false,
+      declaration: null, givesType: false, declares: false, assertsFrom: -1, declaring: null, isArrowOfType: false, angles: []
     };
   }
 
@@ -141,12 +219,19 @@ class TokenContext {
     return this.frames[this.frames.length - 1];
   }
 
-  get last() {
-    return this.tokens[this.tokens.length - 1];
+  /** The token that is `back` places before the next one, or undefined before the start of this code. */
+  before(back) {
+    const index = this.tokens.length - back;
+    return index >= this.first ? this.tokens[index] : undefined;
   }
 
-  isInside(opener) {
-    return this.openBrackets[opener] > 0;
+  get last() {
+    return this.before(1);
+  }
+
+  /** Whether the last two tokens are the '=>' of an arrow. */
+  get endsArrow() {
+    return isPunctuator(this.last, '>') && this.last.glued && isPunctuator(this.before(2), '=');
   }
 
   /** Whether a statement may start at the next token; a line break after a value or a `return` ends the one before it. */
@@ -168,45 +253,54 @@ class TokenContext {
     return prev === undefined || !prev.operand;
   }
 
-  /** Whether a '/' at this place starts a regular expression. Throws when a statement and a division read alike. */
-  regexMayStart(newline) {
-    const { declares, asserts, declaring, kind } = this.frame;
-    const prev = this.last;
-    const isArrow = isPunctuator(prev, '>') && prev.glued && isPunctuator(this.tokens[this.tokens.length - 2], '=');
+  /**
+   * Whether the '/' at this place, text[index], starts a regular expression. Throws when a statement and a division read alike.
+   */
+  regexMayStart(newline, index) {
+    const { frame, last: prev } = this;
     // a '>' or a '}' that ends no value may still end the type
-    const mayEndType = this.valueMayStart() ? (isPunctuator(prev, '>') && !isArrow) || isPunctuator(prev, '}')
-      : newline && kind === FrameKind.BLOCK;
-    if (asserts && mayEndType) {
-      throw new Error("a '/' after a type assertion reads as a division and as a regular expression: end the statement with ';' or "
-        + 'put the assertion in parentheses');
+    const mayEndType = this.valueMayStart() ? (isPunctuator(prev, '>') && !this.endsArrow) || isPunctuator(prev, '}')
+      : newline && frame.kind === FrameKind.BLOCK;
+    if (frame.assertsFrom >= 0 && mayEndType && typeEnd(this.tokens, frame.assertsFrom) === this.tokens.length) {
+      throw new UnreadableSource("a '/' after a type assertion reads as a division and as a regular expression: end the statement "
+        + "with ';' or put the assertion in parentheses", index);
     }
-    return this.valueMayStart() || (newline && (declares || declaring === 'target'));
+    return this.valueMayStart() || (newline && (frame.declares || frame.declaring === 'target'));
   }
 
-  /** Keeps `declares` and `asserts` of the frame, before the token is added to it. */
+  /** Keeps `declares` and `assertsFrom` of the frame, before the token is added to it. */
   noteStatement(type, value, { operand = true, property = false }, newline) {
     const { frame, last: prev } = this;
-    const isCloser = type === 'punctuator' && Object.hasOwn(OPENER_OF, value);
-    if (prev !== undefined && this.statementStarts(newline) && !isCloser && (type !== 'punctuator' || prev.opensStatement)) {
+    const isPunctuation = type === TokenType.PUNCTUATOR;
+    const isCloser = isPunctuation && Object.hasOwn(OPENER_OF, value);
+    if (prev !== undefined && this.statementStarts(newline) && !isCloser && (!isPunctuation || prev.opensStatement)) {
       frame.declares = false;
-      frame.asserts = false;
+      frame.assertsFrom = -1;
       frame.declaring = null;
+      frame.angles = [];
+      if (frame.givesType) {
+        // a function that is only declared has no body
+        frame.declaration = null;
+        frame.givesType = false;
+      }
     }
     if (!property) {
       this.noteDeclaring(type, value);
     }
-    const isName = type === 'ident' && operand;
-    if (type === 'ident' && ASSERTION_WORDS.has(value)) {
-      frame.asserts = prev !== undefined && (prev.operand || frame.asserts) && !newline;
-    } else if (type === 'punctuator' && '+*/%^;'.includes(value)) {
+    const namesValue = type === TokenType.NAME && operand;
+    if (type === TokenType.NAME && !property && ASSERTION_WORDS.has(value)) {
+      const isAssertion = prev !== undefined && (prev.operand || frame.assertsFrom >= 0) && !newline;
+      frame.assertsFrom = isAssertion ? this.tokens.length + 1 : -1;
+    } else if (isPunctuation && '+*/%^;'.includes(value)) {
       // the other operators may stand in a type
-      frame.asserts = false;
+      frame.assertsFrom = -1;
     }
     if (prev === undefined || newline) {
       return;
     }
-    const opensNames = type === 'punctuator' && (value === '{' || value === '*') && isKeyword(prev, 'import');
-    if ((type === 'string' && isKeyword(prev, 'from')) || (this.isDeclarationWord(prev) && (isName || type === 'string' || opensNames))) {
+    const opensNames = isPunctuation && (value === '{' || value === '*') && isKeyword(prev, 'import');
+    const isText = type === TokenType.STRING;
+    if ((isText && isKeyword(prev, 'from')) || (this.isDeclarationWord(prev) && (namesValue || isText || opensNames))) {
       frame.declares = true;
     }
   }
@@ -214,9 +308,9 @@ class TokenContext {
   /** Keeps `declaring` of the frame: a comma starts the next name, and the '=' of an arrow in a type starts no value. */
   noteDeclaring(type, value) {
     const { frame, last: prev } = this;
-    if (type === 'ident' && (value === 'let' || value === 'var') && !isPunctuator(prev, '.')) {
+    if (type === TokenType.NAME && (value === 'let' || value === 'var') && !isPunctuator(prev, '.')) {
       frame.declaring = 'target';
-    } else if (frame.declaring !== null && type === 'punctuator' && '=,'.includes(value)) {
+    } else if (frame.declaring !== null && type === TokenType.PUNCTUATOR && '=,'.includes(value)) {
       frame.isArrowOfType = value === '=' && frame.declaring === 'target';
       frame.declaring = value === '=' ? 'value' : 'target';
     } else if (frame.isArrowOfType && isPunctuator(prev, '=')) {
@@ -229,7 +323,7 @@ class TokenContext {
     if (!isKeyword(token, token.value) || !DECLARATION_WORDS.has(token.value)) {
       return false;
     }
-    const before = this.tokens[this.tokens.length - 2];
+    const before = this.before(2);
     return token.atStatementStart || (before !== undefined && before.atStatementStart && isKeyword(before, before.value)
       && DECLARATION_PREFIXES.has(before.value));
   }
@@ -237,7 +331,7 @@ class TokenContext {
   add(type, value, flags, spacing) {
     this.noteStatement(type, value, flags || {}, spacing.newline);
     const token = {
-      type, value, operand: true, opensStatement: false, property: false, glued: spacing.glued,
+      type, value, operand: true, opensStatement: false, property: false, glued: spacing.glued, startsLine: spacing.newline,
       atStatementStart: this.statementStarts(spacing.newline), ...flags
     };
     this.tokens.push(token);
@@ -248,23 +342,26 @@ class TokenContext {
     const prev = this.last;
     const isMember = this.startsMemberName(spacing.newline);
     if (isMember || name.startsWith('#') || (isPunctuator(prev, '.') && prev.operand)) {
-      this.add('ident', name, { property: true, member: isMember }, spacing);
+      this.add(TokenType.NAME, name, { property: true, member: isMember }, spacing);
       return;
     }
     const frame = this.frame;
     if (name === 'function' || name === 'class') {
       const beforeAsync = isKeyword(prev, 'async') && !spacing.newline ? prev : null;
       const isExpression = beforeAsync ? beforeAsync.expressionExpected : this.expressionExpected(spacing.newline);
-      const isExported = isKeyword(beforeAsync ? this.tokens[this.tokens.length - 2] : prev, 'default');
+      const isExported = isKeyword(beforeAsync ? this.before(2) : prev, 'default');
       frame.declaration = { isClass: name === 'class', isExpression: isExpression && !isExported };
+      frame.givesType = false;
     } else if (name === 'case') {
       frame.caseOpen = true;
     }
     const isForOf = name === 'of' && frame.forHead && prev !== undefined && prev.operand;
     const isLabel = !spacing.newline && prev !== undefined && isKeyword(prev, prev.value) && LABEL_KEYWORDS.has(prev.value);
     const endsAtNewline = isLabel || JUMP_KEYWORDS.has(name);
-    this.add('ident', name, {
-      operand: !OPERATOR_KEYWORDS.has(name) && !STATEMENT_KEYWORDS.has(name) && !endsAtNewline && !isForOf,
+    // the type of a function that gives nothing back, and no operator
+    const isVoidType = name === 'void' && frame.givesType && isPunctuator(prev, ':');
+    this.add(TokenType.NAME, name, {
+      operand: isVoidType || (!OPERATOR_KEYWORDS.has(name) && !STATEMENT_KEYWORDS.has(name) && !endsAtNewline && !isForOf),
       opensStatement: STATEMENT_KEYWORDS.has(name),
       endsAtNewline,
       expressionExpected: this.expressionExpected(spacing.newline)
@@ -280,65 +377,83 @@ class TokenContext {
     const startsMember = (token) => token === opener || Boolean(token.member)
       || (kind === FrameKind.OBJECT ? isPunctuator(token, ',') : isPunctuator(token, ';') || isPunctuator(token, '}'));
     const prev = this.last;
-    if (startsMember(prev) || (isPunctuator(prev, '*') && startsMember(this.tokens[this.tokens.length - 2]))) {
+    if (startsMember(prev) || (isPunctuator(prev, '*') && startsMember(this.before(2)))) {
       return true;
     }
     return kind === FrameKind.CLASS && newline && prev.operand;
   }
 
   open(bracket, spacing) {
-    const frame = bracket === '{' ? this.braceFrame(spacing) : TokenContext.newFrame(null, FrameKind.GROUP, false);
+    const frame = bracket === '{' ? this.braceFrame(spacing) : TokenContext.newFrame(FrameKind.GROUP, false);
     if (bracket === '(') {
       const prev = this.last;
       frame.forHead = isKeyword(prev, 'for')
-        || (isKeyword(prev, 'await') && isKeyword(this.tokens[this.tokens.length - 2], 'for'));
+        || (isKeyword(prev, 'await') && isKeyword(this.before(2), 'for'));
       frame.control = frame.forHead || (prev !== undefined && isKeyword(prev, prev.value) && CONTROL_KEYWORDS.has(prev.value));
     }
-    frame.opener = this.add('punctuator', bracket, { operand: false, opensStatement: frame.kind === FrameKind.BLOCK }, spacing);
+    frame.opener = this.add(TokenType.PUNCTUATOR, bracket, {
+      operand: false, opensStatement: frame.kind === FrameKind.BLOCK, holds: frame.kind, isBody: frame.isBody
+    }, spacing);
     frame.bracket = bracket;
     this.frames.push(frame);
-    this.openBrackets[bracket]++;
   }
 
-  /** The frame of a '{': an object, or the body of a class, a function or a member, or a plain block. */
+  /** The frame of a '{': an object or its type, or the body of a class, a function or a member, or a plain block. */
   braceFrame(spacing) {
     const outer = this.frame;
     const prev = this.last;
-    const inMembers = outer.kind === FrameKind.OBJECT || outer.kind === FrameKind.CLASS;
-    if (outer.asserts && !spacing.newline && prev.type === 'ident' && ASSERTION_WORDS.has(prev.value)) {
-      return TokenContext.newFrame(null, FrameKind.OBJECT, false);
+    if (outer.assertsFrom === this.tokens.length && !spacing.newline) {
+      return TokenContext.newFrame(FrameKind.OBJECT, false);
     }
-    if (isPunctuator(prev, '>') && prev.glued && isPunctuator(this.tokens[this.tokens.length - 2], '=')) {
-      return TokenContext.newFrame(null, FrameKind.BLOCK, true);
+    if (this.endsArrow) {
+      outer.givesType = false;
+      return TokenContext.newFrame(FrameKind.BLOCK, true, true);
     }
+    const isAfterType = outer.givesType && this.typeMayEnd();
     // a '>' before the body of a class, a function or a member ends the type arguments of its type
-    const endsType = isPunctuator(prev, '>') && (outer.declaration !== null || inMembers);
-    if (!endsType && this.expressionExpected(spacing.newline)) {
-      return TokenContext.newFrame(null, FrameKind.OBJECT, false);
+    const endsType = isAfterType || (isPunctuator(prev, '>') && (outer.declaration !== null || this.isInMembers));
+    if (!endsType && (outer.givesType || this.expressionExpected(spacing.newline))) {
+      return TokenContext.newFrame(FrameKind.OBJECT, false);
     }
+    outer.givesType = false;
     if (outer.declaration !== null) {
       const { isClass, isExpression } = outer.declaration;
       outer.declaration = null;
-      return TokenContext.newFrame(null, isClass ? FrameKind.CLASS : FrameKind.BLOCK, !isExpression);
+      return TokenContext.newFrame(isClass ? FrameKind.CLASS : FrameKind.BLOCK, !isExpression, !isClass);
     }
-    if (!inMembers && prev !== undefined && isKeyword(prev, prev.value) && BINDING_KEYWORDS.has(prev.value)) {
-      return TokenContext.newFrame(null, FrameKind.OBJECT, false);
+    if (this.isInMembers) {
+      return TokenContext.newFrame(FrameKind.BLOCK, true, isAfterType || isPunctuator(prev, ')'));
     }
-    return TokenContext.newFrame(null, FrameKind.BLOCK, true);
+    if (prev !== undefined && isKeyword(prev, prev.value) && BINDING_KEYWORDS.has(prev.value)) {
+      return TokenContext.newFrame(FrameKind.OBJECT, false);
+    }
+    return TokenContext.newFrame(FrameKind.BLOCK, true);
   }
 
-  close(bracket, spacing) {
-    const opener = OPENER_OF[bracket];
-    let closed = null;
-    if (this.isInside(opener)) {
-      do {
-        closed = this.frames.pop();
-        this.openBrackets[closed.bracket]--;
-      } while (closed.bracket !== opener);
-      closed.opener.close = this.tokens.length;
+  /** Whether the next token stands right in an object or in the body of a class. */
+  get isInMembers() {
+    return this.frame.kind === FrameKind.OBJECT || this.frame.kind === FrameKind.CLASS;
+  }
+
+  /** Whether the type that a function gives back may end with the last token: then a '{' opens the body, else it is of the type. */
+  typeMayEnd() {
+    const prev = this.last;
+    if (prev.type === TokenType.PUNCTUATOR) {
+      return ')]}'.includes(prev.value) || (prev.value === '>' && !this.endsArrow);
     }
-    const endsStatement = bracket === '}' ? closed === null || closed.endsStatement : closed !== null && closed.control;
-    this.add('punctuator', bracket, { operand: !endsStatement, opensStatement: endsStatement }, spacing);
+    return !(isName(prev) && (TYPE_OPERATORS.has(prev.value) || TYPE_JOINERS.has(prev.value)));
+  }
+
+  /** Adds the closing bracket at text[index]. A bracket that closes nothing tells that the source was not read as it is meant. */
+  close(bracket, spacing, index) {
+    const closed = this.frame;
+    if (closed.bracket !== OPENER_OF[bracket]) {
+      throw new UnreadableSource(`the '${bracket}' closes no bracket that is open`, index);
+    }
+    this.frames.pop();
+    closed.opener.close = this.tokens.length;
+    const endsStatement = bracket === '}' ? closed.endsStatement : closed.control;
+    this.add(TokenType.PUNCTUATOR, bracket, { operand: !endsStatement, opensStatement: endsStatement }, spacing);
   }
 
   addPunctuator(value, spacing, isOptionalMark) {
@@ -346,20 +461,28 @@ class TokenContext {
     const prev = this.last;
     let operand = false;
     let opensStatement = false;
+    let asks = false;
+    let answers = false;
     if (value === ';') {
       frame.declaration = null;
+      frame.givesType = false;
       frame.conditions = 0;
       frame.caseOpen = false;
       opensStatement = true;
     } else if (value === '?') {
-      if (!isOptionalMark && !(prev !== undefined && prev.member)) {
-        frame.conditions++;
-      }
+      asks = !isOptionalMark && !(prev !== undefined && prev.member);
+      frame.conditions += Number(asks);
     } else if (value === ':') {
+      answers = frame.conditions > 0;
+      const isOfFunction = this.isInMembers || (frame.declaration !== null && !frame.declaration.isClass);
+      frame.givesType = frame.givesType || (!answers && isOfFunction && isPunctuator(prev, ')'));
       opensStatement = this.endsLabel();
+    } else if (value === ',') {
+      // a comma between type arguments goes on with the type
+      frame.givesType = frame.givesType && frame.angles.length > 0;
     } else if (value === '.') {
       // after the three dots of a spread an expression starts; after one dot a property name does
-      operand = !(isPunctuator(prev, '.') && spacing.glued && prev.glued && isPunctuator(this.tokens[this.tokens.length - 2], '.'));
+      operand = !(isPunctuator(prev, '.') && spacing.glued && prev.glued && isPunctuator(this.before(2), '.'));
     } else if (value === '!') {
       // the '!' of TypeScript after a value leaves it a value
       operand = prev !== undefined && prev.operand && !spacing.newline;
@@ -368,7 +491,25 @@ class TokenContext {
       operand = Boolean(prev.followsOperand);
     }
     const followsOperand = prev !== undefined && prev.operand && !spacing.newline;
-    this.add('punctuator', value, { operand, opensStatement, followsOperand }, spacing);
+    const typeOpen = this.noteAngle(value, spacing);
+    this.add(TokenType.PUNCTUATOR, value, { operand, opensStatement, followsOperand, asks, answers, typeOpen }, spacing);
+  }
+
+  /** Pairs a '>' with the '<' before it, whose types it may close; answers the index of that '<', or undefined for any other sign. */
+  noteAngle(value, spacing) {
+    const { frame, last: prev } = this;
+    if (value === '<') {
+      frame.angles.push(this.tokens.length);
+    } else if (value === ';' || ((value === '&' || value === '|') && isPunctuator(prev, value) && spacing.glued)) {
+      frame.angles = [];
+    } else if (value === '>' && !(isPunctuator(prev, '=') && spacing.glued)) {
+      const open = frame.angles.pop();
+      if (open !== undefined) {
+        this.tokens[open].typeClose = this.tokens.length;
+      }
+      return open;
+    }
+    return undefined;
   }
 
   /** Whether the ':' at this place ends a label or a `case`, so that a statement follows it, and not a value or a type. */
@@ -386,18 +527,19 @@ class TokenContext {
       frame.caseOpen = false;
       return true;
     }
-    return prev !== undefined && prev.type === 'ident' && !prev.property && prev.atStatementStart;
+    return isName(prev) && !prev.property && prev.atStatementStart;
   }
 }
 
 /**
- * Reads tokens from text[start] into tokens until the end, or, with stopAtBrace, until the '}' that closes a template
- * interpolation or an expression in JSX; answers the index after what it read. Every token has its place in the text, from
- * `start` to before `end`.
+ * Reads tokens from text[start] into the tokens of `nesting` until the end, or, with `isNested`, until the '}' that closes a
+ * template interpolation or an expression in JSX; answers the index after what it read. Every token has its place in the text,
+ * from `start` to before `end`.
  */
-function lex(text, start, tokens, stopAtBrace, nesting) {
+function lex(text, start, nesting, isNested) {
+  const { tokens } = nesting;
   const len = text.length;
-  const context = new TokenContext(tokens, stopAtBrace);
+  const context = new TokenContext(tokens, isNested);
   let i = start;
   let tokenEnd = -1;
   let newline = false;
@@ -409,54 +551,49 @@ function lex(text, start, tokens, stopAtBrace, nesting) {
       i++;
       continue;
     }
-    if (ch === '/' && i + 1 < len && text[i + 1] === '/') {
+    if (text.startsWith('//', i)) {
       i += 2;
       while (i < len && !/[\r\n\u2028\u2029]/.test(text[i])) {
         i++;
       }
       continue;
     }
-    if (ch === '/' && i + 1 < len && text[i + 1] === '*') {
-      const start = i;
-      i += 2;
-      while (i + 1 < len && !(text[i] === '*' && text[i + 1] === '/')) {
-        i++;
+    if (text.startsWith('/*', i)) {
+      const close = text.indexOf('*/', i + 2);
+      if (close < 0) {
+        throw new UnreadableSource('a comment is never closed', i);
       }
-      const end = Math.min(len, i + 2);
-      newline = newline || /[\r\n\u2028\u2029]/.test(text.slice(start, end));
-      i = end;
+      newline = newline || /[\r\n\u2028\u2029]/.test(text.slice(i, close));
+      i = close + 2;
       continue;
     }
     const spacing = { newline, glued: tokenEnd === i };
     const count = tokens.length;
     const tokenStart = i;
-    const elementEnd = ch === '<' && context.valueMayStart() ? jsxElementEnd(text, i, nesting) : -1;
+    const elementEnd = ch === '<' && context.valueMayStart() ? addElement(text, i, context, spacing, nesting) : -1;
     if (elementEnd >= 0) {
-      context.add('jsx', '', null, spacing);
       i = elementEnd;
     } else if (ch === '\'' || ch === '"') {
       const parsed = readQuotedString(text, i, ch);
-      context.add('string', parsed.value, null, spacing);
+      context.add(TokenType.STRING, parsed.value, null, spacing);
       i = parsed.next;
     } else if (ch === '`') {
-      const parsed = readTemplateLiteral(text, i, nestedIn(nesting));
-      context.add(parsed.dynamic ? 'template' : 'string', parsed.value, null, spacing);
-      i = parsed.next;
+      i = addTemplate(text, i, context, spacing, nesting);
     } else if (ch >= '0' && ch <= '9') {
       const number = matchAt(NUMBER_RE, text, i);
-      context.add('number', number, null, spacing);
+      context.add(TokenType.NUMBER, number, null, spacing);
       i += number.length;
-    } else if (ch === '/' && startsRegex(context, newline, text, i)) {
+    } else if (ch === '/' && context.regexMayStart(newline, i)) {
       i = skipRegexLiteral(text, i);
-      context.add('regex', '', null, spacing);
+      context.add(TokenType.REGEX, '', null, spacing);
     } else if (Object.hasOwn(CLOSER_OF, ch)) {
       context.open(ch, spacing);
       i++;
     } else if (Object.hasOwn(OPENER_OF, ch)) {
-      if (ch === '}' && stopAtBrace && !context.isInside('{')) {
+      if (ch === '}' && isNested && context.frames.length === 1) {
         return i + 1;
       }
-      context.close(ch, spacing);
+      context.close(ch, spacing, i);
       i++;
     } else if ('.,;:=!&|^~+-*/%<>?'.indexOf(ch) >= 0) {
       context.addPunctuator(ch, spacing, ch === '?' && isOptionalMark(text, i));
@@ -476,21 +613,63 @@ function lex(text, start, tokens, stopAtBrace, nesting) {
       Object.assign(tokens[count], { start: tokenStart, end: i });
     }
   }
+  const { opener } = context.frame;
+  if (opener !== null) {
+    throw new UnreadableSource(`the '${opener.value}' is never closed`, opener.start);
+  }
+  if (isNested) {
+    throw new UnreadableSource('an expression in braces is never closed', start - 1);
+  }
   return i;
 }
 
-/** Whether the '/' at text[i] starts a regular expression; the error of one that cannot be told names its line. */
-function startsRegex(context, newline, text, i) {
-  try {
-    return context.regexMayStart(newline);
-  } catch (unclear) {
-    throw manifest.errorCausedBy(unclear, `line ${lineAt(text, i)}: ${unclear.message}`);
-  }
+/** Reads the expression in the braces of a template or of JSX, from text[start] on, with a token before and one after it. */
+function readExpression(text, start, nesting) {
+  const { tokens } = nesting;
+  const open = { ...PLAIN_TOKEN, type: TokenType.PUNCTUATOR, value: EXPRESSION_START, start: start - 1, end: start };
+  tokens.push(open);
+  const next = lex(text, start, nesting, true);
+  open.close = tokens.length;
+  tokens.push({ ...PLAIN_TOKEN, type: TokenType.PUNCTUATOR, value: EXPRESSION_END, start: next - 1, end: next });
+  return next;
 }
 
-/** The number of the line of text[index], from 1. */
-function lineAt(text, index) {
-  return text.slice(0, index).split(/\r\n|[\n\r\u2028\u2029]/).length;
+/** Ends the template or the element that `holder` started; `next` is the index of the text after it. It is a value as a whole. */
+function closeHolder(tokens, holder, next) {
+  holder.close = tokens.length;
+  tokens.push({ ...PLAIN_TOKEN, type: TokenType.END, value: '', operand: true, start: next - 1, end: next });
+}
+
+/** Adds the template literal at text[start]: a text when it has no expressions. Answers the index after it. */
+function addTemplate(text, start, context, spacing, nesting) {
+  const { tokens } = nesting;
+  const template = context.add(TokenType.TEMPLATE, '', null, spacing);
+  const count = tokens.length;
+  const { value, next } = readTemplateLiteral(text, start, nestedIn(nesting));
+  template.value = value;
+  if (tokens.length === count) {
+    template.type = TokenType.STRING;
+  } else {
+    closeHolder(tokens, template, next);
+  }
+  return next;
+}
+
+/** Adds the element of JSX at text[start]; answers the index after it, or -1 when none is there, and then nothing has changed. */
+function addElement(text, start, context, spacing, nesting) {
+  const { tokens } = nesting;
+  const { frame } = context;
+  const count = tokens.length;
+  const before = { ...frame };
+  const element = context.add(TokenType.JSX, '', null, spacing);
+  const next = jsxElementEnd(text, start, nesting);
+  if (next < 0) {
+    tokens.length = count;
+    Object.assign(frame, before);
+  } else if (tokens.length > count + 1) {
+    closeHolder(tokens, element, next);
+  }
+  return next;
 }
 
 /** The index after the element of JSX whose '<' is at text[start], or -1 when none starts there or it never ends. */
@@ -500,7 +679,15 @@ function jsxElementEnd(text, start, nesting) {
     || matchAt(JSX_START_RE, text, start) === null || matchAt(TYPE_PARAMETERS_RE, text, start) !== null) {
     return -1;
   }
-  const end = readJsxElement(text, start, nestedIn(nesting));
+  let end = -1;
+  try {
+    end = readJsxElement(text, start, nestedIn(nesting));
+  } catch (unreadable) {
+    // no element, then: what cannot be read here is told when the '<' is read as an operator
+    if (!(unreadable instanceof UnreadableSource)) {
+      throw unreadable;
+    }
+  }
   if (end < 0) {
     jsx.unclosed.add(start);
     jsx.charsLeft -= text.length - start;
@@ -514,7 +701,7 @@ function readJsxElement(text, start, nesting) {
   let i = start;
   while (i < text.length) {
     if (text[i] === '{') {
-      i = lex(text, i + 1, [], true, nesting);
+      i = readExpression(text, i + 1, nesting);
     } else if (text[i] === '<') {
       const tag = readJsxTag(text, i, nesting);
       if (tag === null) {
@@ -552,7 +739,7 @@ function readJsxTag(text, start, nesting) {
       i = end < 0 ? text.length : end + 1;
       previous = c;
     } else if (c === '{') {
-      i = lex(text, i + 1, [], true, nesting);
+      i = readExpression(text, i + 1, nesting);
       previous = '}';
     } else if (c === '<' && previous === '=') {
       const end = jsxElementEnd(text, i, nesting);
@@ -586,18 +773,16 @@ function isOptionalMark(text, i) {
     || matchAt(OPTIONAL_MARK_RE, text, i) !== null;
 }
 
+/** The index after the regular expression at source[start], which ends on its line. */
 function skipRegexLiteral(source, start) {
   const len = source.length;
   let i = start + 1;
   let inClass = false;
-  while (i < len) {
+  while (i < len && !/[\n\r\u2028\u2029]/.test(source[i])) {
     const c = source[i];
     if (c === '\\') {
       i += 2;
       continue;
-    }
-    if (c === '\n' || c === '\r') {
-      return i;
     }
     if (c === '[') {
       inClass = true;
@@ -608,7 +793,7 @@ function skipRegexLiteral(source, start) {
     }
     i++;
   }
-  return i;
+  throw new UnreadableSource('a regular expression is never closed', start);
 }
 
 function isHex(text) {
@@ -623,7 +808,7 @@ function readEscape(source, start) {
   const len = source.length;
   const esc = source[start];
   const simple = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v' };
-  if (Object.prototype.hasOwnProperty.call(simple, esc)) {
+  if (Object.hasOwn(simple, esc)) {
     return { text: simple[esc], next: start + 1 };
   }
   if (esc === '0' && !(start + 1 < len && source[start + 1] >= '0' && source[start + 1] <= '9')) {
@@ -652,17 +837,13 @@ function readEscape(source, start) {
   return { text: esc, next: start + 1 };
 }
 
-/** A string literal from its opening quote at source[start]; a line break ends one that is not closed, as nothing else can. */
+/** A string literal from its opening quote at source[start], which ends on its line. */
 function readQuotedString(source, start, quote) {
   const len = source.length;
   let i = start + 1;
   let out = '';
-  while (i < len) {
-    const c = source[i];
-    if (c === '\n' || c === '\r') {
-      return { value: out, next: i };
-    }
-    i++;
+  while (i < len && source[i] !== '\n' && source[i] !== '\r') {
+    const c = source[i++];
     if (c === quote) {
       return { value: out, next: i };
     }
@@ -674,23 +855,22 @@ function readQuotedString(source, start, quote) {
       out += c;
     }
   }
-  return { value: out, next: i };
+  throw new UnreadableSource('a text is never closed', start);
 }
 
 /**
- * A template literal from its opening backtick at source[start]: its cooked value when it has no interpolation, with the index
- * after it. An interpolation is read with the lexer of the code, so a string, a regular expression or a nested template in it
- * ends where JavaScript ends it.
+ * A template literal from its opening backtick at source[start]: its cooked text without the expressions in it, with the index
+ * after it. An expression is read with the lexer of the code, so a string, a regular expression or a nested template in it ends
+ * where JavaScript ends it, and its tokens are there as any others.
  */
 function readTemplateLiteral(source, start, nesting) {
   const len = source.length;
   let i = start + 1;
   let out = '';
-  let dynamic = false;
   while (i < len) {
     const c = source[i++];
     if (c === '`') {
-      return { value: out, dynamic, next: i };
+      return { value: out, next: i };
     }
     if (c === '\\' && i < len) {
       const escape = readEscape(source, i);
@@ -699,8 +879,7 @@ function readTemplateLiteral(source, start, nesting) {
       continue;
     }
     if (c === '$' && i < len && source[i] === '{') {
-      dynamic = true;
-      i = lex(source, i + 1, [], true, nesting);
+      i = readExpression(source, i + 1, nesting);
       continue;
     }
     if (c === '\r') {
@@ -713,13 +892,12 @@ function readTemplateLiteral(source, start, nesting) {
     }
     out += c;
   }
-  return { value: out, dynamic, next: i };
+  throw new UnreadableSource('a template is never closed', start);
 }
 
-/** The index after the bracket that closes the one at tokens[index], or the end of the tokens when none does. */
+/** The index after tokens[index], or, for one that holds others, after the token that closes it. */
 function skipBalanced(tokens, index) {
-  const { close } = tokens[index];
-  return close === undefined ? tokens.length : close + 1;
+  return (tokens[index].close ?? index) + 1;
 }
 
 /** The range [start, end) without the pairs of parentheses around the whole of it, which change nothing at run time. */
@@ -736,7 +914,7 @@ function unwrapParentheses(tokens, start, end) {
 /** The value of the range when it is one string literal, also in parentheses; else null. */
 function stringLiteral(tokens, start, end) {
   const range = unwrapParentheses(tokens, start, end);
-  return range.end === range.start + 1 && tokens[range.start].type === 'string' ? tokens[range.start].value : null;
+  return range.end === range.start + 1 && tokens[range.start].type === TokenType.STRING ? tokens[range.start].value : null;
 }
 
 /** Whether the range is one pair of brackets `opener` and what is in it. */
@@ -747,7 +925,9 @@ function isBracketed(tokens, start, end, opener) {
 const CONSTANTS = new Map([
   ['true', true], ['false', false], ['null', null], ['undefined', undefined], ['Infinity', Infinity], ['NaN', NaN]
 ]);
-/** The value of an expression that only a run can tell. */
+/** Operators that are words, so that they are no names of values. */
+const WORD_OPERATORS = new Set(['typeof', 'void', 'in', 'instanceof', 'function', 'async', 'class', 'new']);
+/** The value of an expression that is not worked out here. */
 const UNKNOWN_VALUE = Symbol('unknownValue');
 
 /** The operators before a literal. A number made of an object or a list is not worked out. */
@@ -762,29 +942,54 @@ function isObject(value) {
   return typeof value === 'object' && value !== null;
 }
 
-/** The value of the literal in the range (an empty object for every object, list and regular expression), or UNKNOWN_VALUE. */
+/**
+ * The value of the expression in the range when it is a literal (an empty object for every object, list, regular expression and
+ * function), one with an operator before it, or a sum of such; else UNKNOWN_VALUE.
+ */
 function literalValue(tokens, start, end) {
   const { start: from, end: to } = withoutAssertion(tokens, start, end);
-  if (to > from + 1 && tokens[from].type === 'punctuator' && Object.hasOwn(UNARY_OPERATORS, tokens[from].value)) {
-    const operand = literalValue(tokens, from + 1, to);
-    return operand === UNKNOWN_VALUE ? operand : UNARY_OPERATORS[tokens[from].value](operand);
+  if (from >= to) {
+    return UNKNOWN_VALUE;
   }
-  let value = UNKNOWN_VALUE;
-  if (isBracketed(tokens, from, to, '{') || isBracketed(tokens, from, to, '[')) {
-    value = {};
-  } else if (to === from + 1) {
-    const token = tokens[from];
-    if (token.type === 'string' || (token.type === 'template' && token.value.length > 0)) {
-      value = token.value;
-    } else if (token.type === 'number') {
-      value = numberValue(token.value);
-    } else if (token.type === 'regex') {
-      value = {};
-    } else if (token.type === 'ident' && CONSTANTS.has(token.value)) {
-      value = CONSTANTS.get(token.value);
+  const summands = splitAt(tokens, from, to, (k) => k > from && isPunctuator(tokens[k], '+') && tokens[k - 1].operand);
+  if (summands.length > 1) {
+    const values = summands.map((part) => literalValue(tokens, part.start, part.end));
+    return values.some((value) => value === UNKNOWN_VALUE || isObject(value)) ? UNKNOWN_VALUE : values.reduce((sum, value) => sum + value);
+  }
+  const callback = extractCallbackInfo(tokens, from, to);
+  if (isBracketed(tokens, from, to, '{') || isBracketed(tokens, from, to, '[') || (callback !== null && callback.end === to)) {
+    return {};
+  }
+  const token = tokens[from];
+  if (skipBalanced(tokens, from) !== to) {
+    const isOperator = token.type === TokenType.PUNCTUATOR && Object.hasOwn(UNARY_OPERATORS, token.value);
+    const operand = isOperator ? literalValue(tokens, from + 1, to) : UNKNOWN_VALUE;
+    return operand === UNKNOWN_VALUE ? operand : UNARY_OPERATORS[token.value](operand);
+  }
+  if (token.type === TokenType.STRING || (token.type === TokenType.TEMPLATE && token.value.length > 0)) {
+    return token.value;
+  }
+  if (token.type === TokenType.NUMBER) {
+    return numberValue(token.value);
+  }
+  if (token.type === TokenType.REGEX) {
+    return {};
+  }
+  return isName(token) && CONSTANTS.has(token.value) ? CONSTANTS.get(token.value) : UNKNOWN_VALUE;
+}
+
+/** Whether the expression in the range names nothing that a run could give a value, so that every run has the same one. */
+function isConstant(tokens, start, end) {
+  for (let k = start; k < end; k++) {
+    const token = tokens[k];
+    if (k > start && isName(token) && !token.property && ASSERTION_WORDS.has(token.value)) {
+      const next = typeEnd(tokens, k + 1);
+      k = next < 0 ? end : next - 1;
+    } else if (isName(token) && !token.property && !CONSTANTS.has(token.value) && !WORD_OPERATORS.has(token.value)) {
+      return false;
     }
   }
-  return value;
+  return true;
 }
 
 /** The value of a number literal, with its separators and the mark of a big integer. */
@@ -797,12 +1002,12 @@ function isModuleImportTarget(tokens, stringIndex) {
     return false;
   }
   const prev = tokens[stringIndex - 1];
-  if (prev.type === 'ident' && (prev.value === 'from' || prev.value === 'import')) {
+  if (isName(prev) && (prev.value === 'from' || prev.value === 'import')) {
     return true;
   }
-  if (stringIndex >= 2 && prev.type === 'punctuator' && prev.value === '(') {
+  if (stringIndex >= 2 && isPunctuator(prev, '(')) {
     const caller = tokens[stringIndex - 2];
-    if (caller.type === 'ident' && (caller.value === 'require' || caller.value === 'import')) {
+    if (isName(caller) && (caller.value === 'require' || caller.value === 'import')) {
       return true;
     }
   }
@@ -812,7 +1017,7 @@ function isModuleImportTarget(tokens, stringIndex) {
 function detectFrameworkFromTokens(tokens, fallback) {
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
-    if (tok.type === 'string' && isModuleImportTarget(tokens, i)) {
+    if (tok.type === TokenType.STRING && isModuleImportTarget(tokens, i)) {
       if (tok.value === 'vitest' || tok.value.startsWith('vitest/')) {
         return 'vitest';
       }
@@ -824,14 +1029,12 @@ function detectFrameworkFromTokens(tokens, fallback) {
   return fallback || 'jest';
 }
 
-/** The parts of [start, limit) between the commas that are in no brackets of their own; nothing after a last comma. */
-function splitAtCommas(tokens, start, limit) {
+/** The parts of [start, limit) between the separators that stand in no brackets of their own; nothing after a last one. */
+function splitAt(tokens, start, limit, isSeparator) {
   const parts = [];
   let from = start;
-  for (let k = start; k < limit; k++) {
-    if (tokens[k].close !== undefined) {
-      k = tokens[k].close;
-    } else if (isPunctuator(tokens[k], ',')) {
+  for (let k = start; k < limit; k = skipBalanced(tokens, k)) {
+    if (isSeparator(k)) {
       parts.push({ start: from, end: k });
       from = k + 1;
     }
@@ -840,6 +1043,10 @@ function splitAtCommas(tokens, start, limit) {
     parts.push({ start: from, end: limit });
   }
   return parts;
+}
+
+function splitAtCommas(tokens, start, limit) {
+  return splitAt(tokens, start, limit, (k) => isPunctuator(tokens[k], ','));
 }
 
 function splitTopLevelArgs(tokens, openParenIndex, callEndIndex) {
@@ -861,9 +1068,9 @@ function objectMembers(tokens, openBraceIndex) {
       const isKeyInBrackets = isPunctuator(first, '[');
       const afterKey = isKeyInBrackets ? skipBalanced(tokens, start) : start + 1;
       let name = null;
-      if (first.type === 'ident' || first.type === 'string') {
+      if (isName(first) || first.type === TokenType.STRING) {
         name = first.value;
-      } else if (first.type === 'number') {
+      } else if (first.type === TokenType.NUMBER) {
         name = String(numberValue(first.value));
       } else if (isKeyInBrackets) {
         name = stringLiteral(tokens, start + 1, afterKey - 1);
@@ -899,9 +1106,10 @@ function literalCaseIds(tokens, start, end) {
  * Whether the argument is an object literal as a whole, the options of the runner, that skips the test or suite. node:test
  * marks a test for every value of `skip` and `todo` but false and undefined, so also for 0 and null; the others ask if the
  * value is true. An empty text gives no reason and runs the test, and counts as no mark, here as in the node:test reporter.
- * Of two members with one name the last one counts, as at run time. Whatever might hide one of the two is refused: a computed key
- * that is no text, a spread, a method or an accessor, `skip` and `todo` without a value, and an object literal that is only a part
- * of the argument.
+ * Of two members with one name the last one counts, as at run time. A value with a name or a call in it is one that a run decides,
+ * so the source does not turn the test off. Whatever might hide one of the two is refused: a computed key that is no text, a
+ * spread, a method or an accessor, `skip` and `todo` without a value, an object literal that is only a part of the argument, and
+ * a value that is the same in every run but is not worked out here (see literalValue).
  */
 function optionsDisable(tokens, start, end, ctx) {
   const refuse = (index, why) => ctx.addProblem(`${ctx.placeOf(tokens[index])}: ${why}, because the options are read in the source`);
@@ -909,11 +1117,9 @@ function optionsDisable(tokens, start, end, ctx) {
     refuse(start, 'an object literal in the place of the options of a test must be the whole argument');
     return false;
   }
-  const disables = (value) => value !== UNKNOWN_VALUE
-    && (ctx.framework === 'node-test' ? value !== undefined && value !== false && value !== '' : Boolean(value));
   const members = objectMembers(tokens, start);
   for (const member of members) {
-    const isShorthand = member.end === member.start + 1 && tokens[member.start].type === 'ident';
+    const isShorthand = member.end === member.start + 1 && isName(tokens[member.start]);
     if (member.isComputed) {
       refuse(member.start, "a computed key in the options of a test must be one text, such as ['skip']");
     } else if (member.valueStart < 0 && (!isShorthand || DISABLED_MODIFIERS.has(member.name))) {
@@ -921,97 +1127,143 @@ function optionsDisable(tokens, start, end, ctx) {
     }
   }
   const last = new Map(members.filter((member) => member.valueStart >= 0).map((member) => [member.name, member]));
-  return Array.from(DISABLED_MODIFIERS, (name) => last.get(name))
-    .some((member) => member !== undefined && disables(literalValue(tokens, member.valueStart, member.end)));
+  const isMark = ({ name, valueStart, end: valueEnd }) => {
+    const value = literalValue(tokens, valueStart, valueEnd);
+    if (value !== UNKNOWN_VALUE) {
+      return ctx.framework === 'node-test' ? value !== undefined && value !== false && value !== '' : Boolean(value);
+    }
+    if (isConstant(tokens, valueStart, valueEnd)) {
+      refuse(valueStart, `the value of ${name} must be a literal, such as true or a text, or one that a run gives`);
+    }
+    return false;
+  };
+  return Array.from(DISABLED_MODIFIERS, (name) => last.get(name)).filter((member) => member !== undefined).map(isMark).includes(true);
 }
 
-function parseSuiteCall(tokens, openParenIndex, ctx) {
-  const callEnd = skipBalanced(tokens, openParenIndex);
-  const args = splitTopLevelArgs(tokens, openParenIndex, callEnd);
-  let optionsDisabled = false;
-  for (let idx = 1; idx < args.length; idx++) {
-    const arg = withoutAssertion(tokens, args[idx].start, args[idx].end);
-    if (arg.start >= arg.end) {
-      continue;
-    }
-    if (idx === 1 && isPunctuator(tokens[arg.start], '{')) {
-      optionsDisabled = optionsDisable(tokens, arg.start, arg.end, ctx);
-      continue;
-    }
-    const vcOpen = findVeridgerCaseCall(tokens, arg.start, arg.end);
-    const [, wrapped] = vcOpen >= 0 ? splitTopLevelArgs(tokens, vcOpen, skipBalanced(tokens, vcOpen)) : [null, arg];
-    const cb = wrapped ? extractCallbackInfo(tokens, wrapped.start, wrapped.end) : null;
-    if (cb && cb.bodyOpenBrace >= 0) {
-      return { bodyOpenBrace: cb.bodyOpenBrace, expressionStart: -1, expressionEnd: -1, optionsDisabled, vcOpen };
-    }
-    if (cb && cb.expressionStart >= 0) {
-      return { bodyOpenBrace: -1, expressionStart: cb.expressionStart, expressionEnd: cb.expressionEnd, optionsDisabled, vcOpen };
-    }
-  }
-  return { bodyOpenBrace: -1, expressionStart: -1, expressionEnd: -1, optionsDisabled, vcOpen: -1 };
-}
-
-function arrowBodyInfo(tokens, param, bodyIdx, end) {
-  if (bodyIdx < end && tokens[bodyIdx].type === 'punctuator' && tokens[bodyIdx].value === '{') {
-    return { param, bodyOpenBrace: bodyIdx, bodyEnd: skipBalanced(tokens, bodyIdx) };
-  }
-  return { param, bodyOpenBrace: -1, bodyEnd: -1, expressionStart: bodyIdx < end ? bodyIdx : -1, expressionEnd: end };
+/** Whether the '|' or the '&' at tokens[k] joins two types, and is no half of an operator between values. */
+function joinsTypes(tokens, k) {
+  const { value } = tokens[k] || {};
+  return ['|', '&'].some((mark) => isPunctuator(tokens[k], mark)) && !(isPunctuator(tokens[k + 1], value) && tokens[k + 1].glued);
 }
 
 /**
- * The callback in tokens[start, end): its first parameter and either its block body (bodyOpenBrace, bodyEnd) or, for an arrow
- * with an expression body, the range of that expression (expressionStart, expressionEnd); null when the argument is no function.
+ * Whether the '(' at tokens[open], where a type starts, opens the parameters of a function type, as TypeScript tells it from a type
+ * in parentheses: `() => A`, `(x: A) => B`, but not `(() => A) => ...`.
+ */
+function startsFunctionType(tokens, open) {
+  const { close } = tokens[open];
+  const first = open + 1;
+  if (!isArrow(tokens, close + 1)) {
+    return false;
+  }
+  if (first === close || isPunctuator(tokens[first], '.')) {
+    return true;
+  }
+  const isParameter = isName(tokens[first]) || isPunctuator(tokens[first], '{') || isPunctuator(tokens[first], '[');
+  const after = skipBalanced(tokens, first);
+  return isParameter && (after === close || [':', ',', '?', '='].some((mark) => isPunctuator(tokens[after], mark)));
+}
+
+/** The index after the type of TypeScript that starts at tokens[start], or -1 when the tokens end before it does. */
+function typeEnd(tokens, start) {
+  let comparisons = 0;
+  let conditions = 0;
+  let k = start;
+  for (;;) {
+    while (joinsTypes(tokens, k) || isPunctuator(tokens[k], '-') || (isName(tokens[k]) && TYPE_OPERATORS.has(tokens[k].value))) {
+      k++;
+    }
+    k = typeArgumentsEnd(tokens, k);
+    const token = tokens[k];
+    if (token === undefined || (token.type === TokenType.PUNCTUATOR && token.close === undefined)) {
+      return -1;
+    }
+    if (isPunctuator(token, '(') && startsFunctionType(tokens, k)) {
+      // the type that the function gives back goes on after the arrow
+      k = token.close + 3;
+      continue;
+    }
+    k = typeSuffixEnd(tokens, skipBalanced(tokens, k));
+    const next = tokens[k];
+    if (isName(next) && TYPE_JOINERS.has(next.value) && !next.startsLine) {
+      comparisons += Number(next.value === 'extends');
+      k++;
+    } else if (comparisons > 0 && isPunctuator(next, '?')) {
+      comparisons--;
+      conditions++;
+      k++;
+    } else if (conditions > 0 && isPunctuator(next, ':')) {
+      conditions--;
+      k++;
+    } else if (!joinsTypes(tokens, k)) {
+      return k;
+    }
+  }
+}
+
+/** The index after the names, the type arguments and the brackets that go on with the type that ends before tokens[start]. */
+function typeSuffixEnd(tokens, start) {
+  let k = start;
+  for (;;) {
+    const isImport = isPunctuator(tokens[k], '(') && isKeyword(tokens[k - 1], 'import');
+    if (isPunctuator(tokens[k], '.') && isName(tokens[k + 1])) {
+      k += 2;
+    } else if (isImport || (isPunctuator(tokens[k], '[') && !tokens[k].startsLine)) {
+      k = skipBalanced(tokens, k);
+    } else if (typeArgumentsEnd(tokens, k) > k) {
+      k = typeArgumentsEnd(tokens, k);
+    } else {
+      return k;
+    }
+  }
+}
+
+/** The name of the first parameter in the parentheses at tokens[open], after a `this` of TypeScript; null when it is no plain name. */
+function firstParameter(tokens, open) {
+  const parameters = splitTopLevelArgs(tokens, open, skipBalanced(tokens, open));
+  const first = parameters[parameters.length > 0 && isKeyword(tokens[parameters[0].start], 'this') ? 1 : 0];
+  return first !== undefined && isName(tokens[first.start]) ? tokens[first.start].value : null;
+}
+
+/**
+ * The function that starts at tokens[start] and ends at the latest before tokens[end]: the name of its first parameter and its
+ * body, from the index `body` to before `end`, either a block with its braces or the expression of an arrow function; null when
+ * no function starts there. This alone says where a function is, for the callbacks of tests as for every other place.
  */
 function extractCallbackInfo(tokens, start, end) {
-  if (start >= end) {
-    return null;
-  }
   let k = start;
-  if (tokens[k].type === 'ident' && tokens[k].value === 'async') {
+  if (isKeyword(tokens[k], 'async') && !isPunctuator(tokens[k + 1], '=')) {
     k++;
-    if (k >= end) {
-      return null;
-    }
   }
-  // function [name](param, ...) { ... }
-  if (tokens[k].type === 'ident' && tokens[k].value === 'function') {
-    k++;
-    if (k < end && tokens[k].type === 'punctuator' && tokens[k].value === '*') {
-      k++;
-    }
-    if (k < end && tokens[k].type === 'ident') {
-      k++;
-    }
-    if (k < end && tokens[k].type === 'punctuator' && tokens[k].value === '(') {
-      const param = (k + 1 < end && tokens[k + 1].type === 'ident') ? tokens[k + 1].value : null;
-      const afterParams = skipBalanced(tokens, k);
-      for (let m = afterParams; m < end; m++) {
-        if (tokens[m].type === 'punctuator' && tokens[m].value === '{') {
-          return { param, bodyOpenBrace: m, bodyEnd: skipBalanced(tokens, m) };
-        }
-      }
-    }
+  const isDeclared = isKeyword(tokens[k], 'function');
+  if (isDeclared) {
+    // function* name(param, ...)
+    k += isPunctuator(tokens[k + 1], '*') ? 2 : 1;
+    k += Number(isName(tokens[k]));
+  }
+  k = typeArgumentsEnd(tokens, k);
+  if (k >= end) {
     return null;
   }
-  // (param, ...) => { ... }
-  if (tokens[k].type === 'punctuator' && tokens[k].value === '(') {
-    const param = (k + 1 < end && tokens[k + 1].type === 'ident') ? tokens[k + 1].value : null;
-    const afterParams = skipBalanced(tokens, k);
-    for (let m = afterParams; m + 1 < end; m++) {
-      if (tokens[m].type === 'punctuator' && tokens[m].value === '='
-          && tokens[m + 1].type === 'punctuator' && tokens[m + 1].value === '>') {
-        return arrowBodyInfo(tokens, param, m + 2, end);
-      }
+  let param = null;
+  let after;
+  if (isPunctuator(tokens[k], '(')) {
+    param = firstParameter(tokens, k);
+    after = skipBalanced(tokens, k);
+    if (isPunctuator(tokens[after], ':') && !tokens[after].answers) {
+      after = typeEnd(tokens, after + 1);
     }
+  } else if (isName(tokens[k]) && !isDeclared) {
+    param = tokens[k].value;
+    after = k + 1;
+  } else {
     return null;
   }
-  // param => { ... }
-  if (tokens[k].type === 'ident' && k + 2 < end
-      && tokens[k + 1].type === 'punctuator' && tokens[k + 1].value === '='
-      && tokens[k + 2].type === 'punctuator' && tokens[k + 2].value === '>') {
-    return arrowBodyInfo(tokens, tokens[k].value, k + 3, end);
+  const body = isDeclared ? after : after + 2;
+  if (after < 0 || body >= end || !(isDeclared ? isPunctuator(tokens[body], '{') : isArrow(tokens, after))) {
+    return null;
   }
-  return null;
+  return { param, body, end: isPunctuator(tokens[body], '{') ? skipBalanced(tokens, body) : end };
 }
 
 /**
@@ -1021,15 +1273,15 @@ function extractCallbackInfo(tokens, start, end) {
 function isTypeAssertion(tokens, start, end) {
   let k = start;
   while (k < end) {
-    if (tokens[k].type !== 'ident' || !ASSERTION_WORDS.has(tokens[k].value) || k + 1 >= end || tokens[k + 1].type !== 'ident') {
+    if (!isName(tokens[k]) || !ASSERTION_WORDS.has(tokens[k].value) || k + 1 >= end || !isName(tokens[k + 1])) {
       return false;
     }
-    k = typeArgumentsEnd(tokens, k + 2, end);
+    k = typeArgumentsEnd(tokens, k + 2);
     while (k + 1 < end && isPunctuator(tokens[k], '[') && isPunctuator(tokens[k + 1], ']')) {
       k += 2;
     }
   }
-  return true;
+  return k === Math.max(start, end);
 }
 
 /**
@@ -1043,9 +1295,9 @@ function withoutAssertion(tokens, start, end) {
     if (from >= to) {
       return { start: from, end: to };
     }
-    const value = isPunctuator(tokens[from], '<') ? assertedValue(tokens, from, to) : from;
-    const valueEnd = tokens[from].close === undefined ? from + 1 : skipBalanced(tokens, from);
-    if (value > from) {
+    const value = typeArgumentsEnd(tokens, from);
+    const valueEnd = skipBalanced(tokens, from);
+    if (value > from && value < to) {
       range = { start: value, end: to };
     } else if (valueEnd < to && isTypeAssertion(tokens, valueEnd, to)) {
       range = { start: from, end: valueEnd };
@@ -1055,33 +1307,17 @@ function withoutAssertion(tokens, start, end) {
   }
 }
 
-/** The index after the `<Type>` that starts at tokens[start], where a value starts, so that the '<' compares nothing. */
-function assertedValue(tokens, start, end) {
-  let depth = 0;
-  for (let k = start; k < end; k = tokens[k].close === undefined ? k + 1 : skipBalanced(tokens, k)) {
-    if (isPunctuator(tokens[k], '<')) {
-      depth++;
-    } else if (isPunctuator(tokens[k], '>') && !isPunctuator(tokens[k - 1], '=')) {
-      depth--;
-      if (depth === 0) {
-        return k + 1;
-      }
-    }
-  }
-  return start;
-}
-
 /**
  * The index of the '(' of the call `veridgerCase(...)` or `sdk.veridgerCase(...)` that the range is as a whole, or -1 when it is
  * anything else, also when more follows the call.
  */
 function findVeridgerCaseCall(tokens, start, end) {
   let k = start;
-  while (k + 2 < end && tokens[k].type === 'ident' && tokens[k].value !== 'veridgerCase' && isPunctuator(tokens[k + 1], '.')) {
+  while (k + 2 < end && isName(tokens[k]) && tokens[k].value !== 'veridgerCase' && isPunctuator(tokens[k + 1], '.')) {
     k += 2;
   }
-  if (tokens[k].type === 'ident' && tokens[k].value === 'veridgerCase') {
-    const open = skipTypeArguments(tokens, k + 1, end);
+  if (isName(tokens[k]) && tokens[k].value === 'veridgerCase') {
+    const open = skipTypeArguments(tokens, k + 1);
     if (open < end && isPunctuator(tokens[open], '(') && isTypeAssertion(tokens, skipBalanced(tokens, open), end)) {
       return open;
     }
@@ -1089,275 +1325,388 @@ function findVeridgerCaseCall(tokens, start, end) {
   return -1;
 }
 
-/**
- * Inspects a test(...) argument list for:
- *  1. node:test options object `{ skip: true }` / `{ todo: true }` ONLY when arg 1 begins with `{`
- *  2. veridgerCase('<number>' | ['<number>', ...], callback)
- *  3. callback parameter and body range for node:test nested subtests (`t.test(...)`)
- * What is wrong with the numbers is added to `problems`. The '(' of the veridgerCase call that it read is added to `readCalls`.
- */
-function parseTestCallExtras(tokens, openParenIndex, callEndIndex, ctx, problems) {
-  const result = { caseIds: [], disabled: false, callbackParam: null, callbackBodyOpenBrace: -1, callbackBodyEnd: -1 };
-  const args = splitTopLevelArgs(tokens, openParenIndex, callEndIndex);
+/** The index after the TypeScript type arguments `<...>` that start at tokens[k]; k itself for anything else. */
+function typeArgumentsEnd(tokens, k) {
+  return isPunctuator(tokens[k], '<') && tokens[k].typeClose !== undefined ? tokens[k].typeClose + 1 : k;
+}
 
-  for (let idx = 1; idx < args.length; idx++) {
-    let arg = withoutAssertion(tokens, args[idx].start, args[idx].end);
-    if (arg.start >= arg.end) {
-      continue;
-    }
-    if (idx === 1 && isPunctuator(tokens[arg.start], '{')) {
-      result.disabled = optionsDisable(tokens, arg.start, arg.end, ctx);
-      continue;
-    }
-    const vcOpen = findVeridgerCaseCall(tokens, arg.start, arg.end);
-    if (vcOpen >= 0) {
-      ctx.readCalls.add(vcOpen);
-      const vcArgs = splitTopLevelArgs(tokens, vcOpen, skipBalanced(tokens, vcOpen))
-        .map((vcArg) => unwrapParentheses(tokens, vcArg.start, vcArg.end));
-      if (vcArgs.length !== 2) {
-        problems.push('veridgerCase takes two arguments, the test case numbers and the callback of the test');
-        continue;
-      }
-      try {
-        result.caseIds = literalCaseIds(tokens, vcArgs[0].start, vcArgs[0].end);
-      } catch (refused) {
-        problems.push(refused.message);
-      }
-      arg = vcArgs[1];
-    }
-    const cb = extractCallbackInfo(tokens, arg.start, arg.end);
-    if (cb && cb.bodyOpenBrace >= 0 && result.callbackBodyOpenBrace < 0) {
-      result.callbackParam = cb.param;
-      result.callbackBodyOpenBrace = cb.bodyOpenBrace;
-      result.callbackBodyEnd = cb.bodyEnd;
-    }
-  }
-  return result;
+/** Whether the token is a template literal, with expressions in it or without. */
+function isTemplate(token) {
+  return token !== undefined && (token.type === TokenType.TEMPLATE || token.type === TokenType.STRING);
+}
+
+/** The index after the type arguments at tokens[k] when a call follows them (it.each<Row>(...)); k itself for anything else. */
+function skipTypeArguments(tokens, k) {
+  const next = typeArgumentsEnd(tokens, k);
+  return isPunctuator(tokens[next], '(') || isTemplate(tokens[next]) ? next : k;
 }
 
 /**
- * The index after the TypeScript type arguments `<...>` that start at tokens[j]; j itself for anything else. The '>' of an arrow
- * '=>' in a type does not close them.
+ * What stands around every token, from one pass over all of them: the brackets, the bodies of functions and the arguments of calls.
+ * Every question about the place of a token is answered from here.
  */
-function typeArgumentsEnd(tokens, j, endIdx) {
-  if (j >= endIdx || !isPunctuator(tokens[j], '<')) {
-    return j;
+class Outline {
+  constructor(tokens) {
+    this.tokens = tokens;
+    /** the index of the token that opens a pair, by the one that closes it */
+    this.openerOf = new Map();
+    /** The innermost region around each token, null at the top of the file; a token that opens or closes one stands outside of it. */
+    this.regionOf = [];
+    /** How many commas stand before each token right in its region: the place of an argument of a call. */
+    this.argumentOf = [];
+    /** The names that the file gives to functions. */
+    this.functionNames = new Set();
+    /** the places where the expression that is the body of an arrow function starts */
+    this.expressionBodies = new Set();
+    this._read();
   }
-  let depth = 0;
-  for (let k = j; k < endIdx; k++) {
-    const tok = tokens[k];
-    if (tok.type !== 'punctuator') {
-      continue;
-    }
-    if (tok.value === '<') {
-      depth++;
-    } else if (tok.value === '>' && !isPunctuator(tokens[k - 1], '=')) {
-      depth--;
-      if (depth === 0) {
-        return k + 1;
+
+  /**
+   * A region is a pair of brackets, or the expression that is the body of an arrow function. `open` is the index of the bracket or of
+   * the first token of the expression.
+   */
+  static newRegion(open, parent, isBody, isExpression) {
+    return { open, parent, isBody, isExpression, commas: 0, conditions: 0, callsTest: null };
+  }
+
+  _read() {
+    const { tokens } = this;
+    let region = null;
+    let typesEnd = -1;
+    tokens.forEach((token, k) => {
+      while (region !== null && region.isExpression && this._endsExpression(region, k)) {
+        region = region.parent;
       }
-    } else if (tok.value === ';' || tok.value === '{' || tok.value === '}') {
-      return j;
+      if (region !== null && this.openerOf.has(k)) {
+        region = region.parent;
+      }
+      if (this.expressionBodies.has(k)) {
+        region = Outline.newRegion(k, region, true, true);
+      }
+      this.regionOf.push(region);
+      this.argumentOf.push(region === null ? 0 : region.commas);
+      typesEnd = Math.max(typesEnd, token.typeClose ?? -1);
+      if (k > typesEnd) {
+        this._readFunction(k, region);
+        if (region !== null && isPunctuator(token, ',')) {
+          region.commas++;
+        }
+      }
+      if (token.close !== undefined) {
+        this.openerOf.set(token.close, k);
+        region = Outline.newRegion(k, region, Boolean(token.isBody), false);
+      }
+    });
+  }
+
+  /** Whether the expression of the region ended before tokens[k], which stands right in it. */
+  _endsExpression(region, k) {
+    const token = this.tokens[k];
+    if (this.openerOf.has(k) || isPunctuator(token, ',') || isPunctuator(token, ';')) {
+      return true;
+    }
+    if (isPunctuator(token, ':')) {
+      region.conditions--;
+      return region.conditions < 0;
+    }
+    region.conditions += Number(Boolean(token.asks));
+    return k > region.open && token.atStatementStart && token.type !== TokenType.PUNCTUATOR;
+  }
+
+  /** Keeps what a function whose parameters or whose word `function` stand at tokens[k] says; a function type is none. */
+  _readFunction(k, region) {
+    const { tokens } = this;
+    const isDeclared = isKeyword(tokens[k], 'function');
+    const afterParameters = isPunctuator(tokens[k], '(') ? tokens[k].close + 1 : k + 1;
+    const mayBeArrow = (isPunctuator(tokens[k], '(') && isPunctuator(tokens[afterParameters], ':'))
+      || ((isPunctuator(tokens[k], '(') || isName(tokens[k])) && isArrow(tokens, afterParameters));
+    const start = isDeclared || mayBeArrow ? this._startOfValue(k, region) : -1;
+    const found = start < 0 ? null : extractCallbackInfo(tokens, k, tokens.length);
+    if (found === null) {
+      return;
+    }
+    if (!isPunctuator(tokens[found.body], '{')) {
+      this.expressionBodies.add(found.body);
+    }
+    const name = isDeclared ? tokens[k + 1] : undefined;
+    const given = isPunctuator(tokens[start - 1], '=') ? tokens[start - 2] : name;
+    if (isName(given)) {
+      this.functionNames.add(given.value);
     }
   }
-  return j;
-}
 
-/** The index after the type arguments at tokens[j] when a call '(' follows them (it.each<Row>(...)); j itself for anything else. */
-function skipTypeArguments(tokens, j, endIdx) {
-  const next = typeArgumentsEnd(tokens, j, endIdx);
-  return next < endIdx && isPunctuator(tokens[next], '(') ? next : j;
-}
-
-/** Whether the '(' at tokens[open] belongs to an `if`, a loop or another statement, and not to a function or a call. */
-function isStatementHead(tokens, open) {
-  const before = tokens[open - 1];
-  return before !== undefined && before.type === 'ident' && !before.property
-    && (CONTROL_KEYWORDS.has(before.value) || before.value === 'switch' || before.value === 'catch' || before.value === 'await');
-}
-
-/** Whether the '{' at tokens[brace] opens the body of a function, whose tests take their place where the function is called. */
-function isFunctionBody(tokens, brace, openerOf) {
-  if (isPunctuator(tokens[brace - 1], '>') && isPunctuator(tokens[brace - 2], '=')) {
-    return true;
-  }
-  for (let k = brace - 1; k >= 0; k--) {
-    if (isPunctuator(tokens[k], ')')) {
-      // right before the body, or before the type that a function gives back
-      const endsParameters = k === brace - 1 || isPunctuator(tokens[k + 1], ':');
-      return endsParameters && openerOf.has(k) && !isStatementHead(tokens, openerOf.get(k));
-    }
-    if ([';', '{', '}', '='].some((mark) => isPunctuator(tokens[k], mark))) {
-      return false;
-    }
-  }
-  return false;
-}
-
-/**
- * Finds the test calls of a range of tokens. `suiteStack` holds what is around them: a describe, a test with subtests, or the
- * body of a function. A frame without a title that can be read is `floating`: a run gives its tests more titles than the
- * source shows.
- */
-function scanTokenRange(tokens, startIdx, endIdx, suiteStack, subtestReceiver, ctx, outTests) {
-  let braceDepth = 0;
-  let i = startIdx;
-  const baseSuiteCount = suiteStack.length;
-
-  while (i < endIdx) {
-    const tok = tokens[i];
-    if (tok.type === 'punctuator' && tok.value === '{') {
-      braceDepth++;
-      if (!ctx.suiteBodies.has(i) && isFunctionBody(tokens, i, ctx.openerOf)) {
-        suiteStack.push({ title: null, floating: true, disabled: false, each: false, bodyDepth: braceDepth });
-      }
-      i++;
-      continue;
-    }
-    if (tok.type === 'punctuator' && tok.value === '}') {
-      braceDepth = Math.max(0, braceDepth - 1);
-      while (suiteStack.length > baseSuiteCount && braceDepth < suiteStack[suiteStack.length - 1].bodyDepth) {
-        suiteStack.pop();
-      }
-      i++;
-      continue;
-    }
-
-    let matched = false;
-    let isSuite = false;
-    let disabled = false;
-    let each = false;
-
-    if (subtestReceiver) {
-      const hasReceiver = i >= startIdx + 2
-        && tokens[i - 2].type === 'ident' && tokens[i - 2].value === subtestReceiver
-        && tokens[i - 1].type === 'punctuator' && tokens[i - 1].value === '.'
-        && tok.type === 'ident' && tok.value === 'test';
-      const receiverIsProperty = i >= startIdx + 3
-        && tokens[i - 3].type === 'punctuator' && tokens[i - 3].value === '.';
-      if (hasReceiver && !receiverIsProperty) {
-        matched = true;
-        isSuite = false;
-      }
+  /** The start of the value whose parameters or first word stand at tokens[k], or -1 when they belong to a type. */
+  _startOfValue(k, region) {
+    const { tokens } = this;
+    const typeOpen = (tokens[k - 1] || {}).typeOpen;
+    const word = typeOpen === undefined ? k : typeOpen;
+    const start = isKeyword(tokens[word - 1], 'async') ? word - 1 : word;
+    const before = tokens[start - 1];
+    let isType;
+    if (isName(before)) {
+      isType = !before.property && ASSERTION_WORDS.has(before.value);
+    } else if (isPunctuator(before, ':')) {
+      isType = !before.answers && !(region !== null && tokens[region.open].holds === FrameKind.OBJECT);
+    } else if (isPunctuator(before, '|') || isPunctuator(before, '&')) {
+      isType = !(isPunctuator(tokens[start - 2], before.value) && before.glued);
     } else {
-      const prev = i > startIdx ? tokens[i - 1] : null;
-      const isPropertyAccess = prev && prev.type === 'punctuator' && prev.value === '.';
-      if (!isPropertyAccess && tok.type === 'ident' && (SUITE_NAMES.has(tok.value) || TEST_NAMES.has(tok.value))) {
-        matched = true;
-        isSuite = SUITE_NAMES.has(tok.value);
-        disabled = DISABLED_CALLEES.has(tok.value);
+      isType = isPunctuator(before, '<');
+    }
+    return isType ? -1 : start;
+  }
+
+  /** Whether the body of a function stands around tokens[k] and after tokens[from]: a run may place what is there somewhere else. */
+  isInFunction(k, from) {
+    for (let region = this.regionOf[k]; region !== null && region.open > from; region = region.parent) {
+      if (region.isBody) {
+        return true;
       }
     }
+    return false;
+  }
 
-    if (matched) {
-      let j = skipTypeArguments(tokens, i + 1, endIdx);
-      while (j + 1 < endIdx && tokens[j].type === 'punctuator' && tokens[j].value === '.'
-             && tokens[j + 1].type === 'ident' && CHAIN_MODIFIERS.has(tokens[j + 1].value)) {
-        const mod = tokens[j + 1].value;
-        if (DISABLED_MODIFIERS.has(mod)) {
-          disabled = true;
-        }
-        if (mod === 'each' || mod === 'for') {
-          each = true;
-        }
-        j = skipTypeArguments(tokens, j + 2, endIdx);
-        if ((mod === 'each' || mod === 'for' || mod === 'skipIf' || mod === 'runIf')
-            && j < endIdx && tokens[j].type === 'punctuator' && tokens[j].value === '(') {
-          j = skipBalanced(tokens, j);
-        } else if (mod === 'each' && j < endIdx && (tokens[j].type === 'string' || tokens[j].type === 'template')) {
-          j++;
-        }
-      }
+  /** The index of the innermost bracket that is open at tokens[k], or -1. */
+  bracketAround(k) {
+    let region = this.regionOf[k];
+    while (region !== null && region.isExpression) {
+      region = region.parent;
+    }
+    return region === null ? -1 : region.open;
+  }
 
-      if (j < endIdx && tokens[j].type === 'punctuator' && tokens[j].value === '(') {
-        ctx.firstTestCall = Math.min(ctx.firstTestCall, i);
-        // const shared = () => test(...): the function runs where it is called
-        const isArrowBody = i > startIdx && isPunctuator(tokens[i - 1], '>') && isPunctuator(tokens[i - 2], '=');
-        const [titleArg] = splitTopLevelArgs(tokens, j, skipBalanced(tokens, j));
-        const written = titleArg ? stringLiteral(tokens, titleArg.start, titleArg.end) : null;
-        const title = written !== null && written.trim().length > 0 ? written.trim() : null;
-        if (title !== null || isSuite) {
-          const inheritedDisabled = disabled || suiteStack.some((s) => s.disabled);
-          if (isSuite) {
-            const suiteInfo = parseSuiteCall(tokens, j, ctx);
-            if (suiteInfo.vcOpen >= 0) {
-              ctx.readCalls.add(suiteInfo.vcOpen);
-              ctx.markedSuites.push({ title, open: suiteInfo.vcOpen, start: j, end: skipBalanced(tokens, j) });
-              ctx.addProblem(`${testName(ctx.file, titlesOf(suiteStack, title))}: veridgerCase belongs on a test and not on a `
-                + 'describe: write the number on each test');
-            }
-            const frame = {
-              title, floating: title === null || isArrowBody, disabled: inheritedDisabled || suiteInfo.optionsDisabled, each
-            };
-            if (suiteInfo.bodyOpenBrace >= 0 && suiteInfo.bodyOpenBrace < endIdx) {
-              ctx.suiteBodies.add(suiteInfo.bodyOpenBrace);
-              suiteStack.push({ ...frame, bodyDepth: braceDepth + 1 });
-              i = suiteInfo.bodyOpenBrace;
-              continue;
-            }
-            if (suiteInfo.expressionStart >= 0 && suiteInfo.expressionEnd <= endIdx) {
-              // describe('S', () => it('x', ...)): the tests of an expression body belong to the suite as well
-              suiteStack.push({ ...frame, bodyDepth: -1 });
-              scanTokenRange(tokens, suiteInfo.expressionStart, suiteInfo.expressionEnd, suiteStack, null, ctx, outTests);
-              suiteStack.pop();
-              i = skipBalanced(tokens, j);
-              continue;
-            }
-          } else {
-            const callEnd = skipBalanced(tokens, j);
-            const found = [];
-            const extra = parseTestCallExtras(tokens, j, callEnd, ctx, found);
-            const entry = testEntry(ctx.file, suiteStack, {
-              title, each, floating: isArrowBody, caseIds: extra.caseIds, disabled: inheritedDisabled || extra.disabled, open: j
-            });
-            if (extra.caseIds.length > 0 && entry.each && entry.literal === 0) {
-              found.push('the title of a numbered test with rows needs a text beside the placeholders, to know its rows by');
-            }
-            if (extra.callbackBodyOpenBrace >= 0) {
-              ctx.testBodies.push({ start: extra.callbackBodyOpenBrace, end: extra.callbackBodyEnd });
-            }
+  /** Whether the region holds the arguments of a call. */
+  isCall({ open, isExpression }) {
+    return !isExpression && isPunctuator(this.tokens[open], '(') && this._isCallable(this.tokens[open - 1]);
+  }
 
-            if (extra.callbackParam && extra.callbackBodyOpenBrace >= 0 && extra.callbackBodyEnd <= callEnd) {
-              const subtests = [];
-              suiteStack.push({
-                title,
-                floating: isArrowBody,
-                disabled: entry.disabled,
-                each,
-                bodyDepth: -1
-              });
-              scanTokenRange(
-                tokens,
-                extra.callbackBodyOpenBrace + 1,
-                extra.callbackBodyEnd - 1,
-                suiteStack,
-                extra.callbackParam,
-                ctx,
-                subtests
-              );
-              suiteStack.pop();
-              if (extra.caseIds.length > 0 && subtests.some((subtest) => subtest.caseIds.length > 0)) {
-                found.push('a test with a number has a subtest with a number: the subtests are results of the test around them, so '
-                  + 'write the numbers on one level');
-              }
-              // the subtests of a numbered test are its results
-              if (subtests.length > 0 && extra.caseIds.length === 0) {
-                found.forEach((problem) => ctx.addProblem(`${entry.name}: ${problem}`));
-                outTests.push(...subtests);
-                i = callEnd;
-                continue;
-              }
-            }
+  /** Whether a bracket after the token goes on with the value that ends there; a '>' may end the types of a call. */
+  _isCallable(token) {
+    return token !== undefined && (token.operand || token.typeOpen !== undefined);
+  }
 
-            found.forEach((problem) => ctx.addProblem(`${entry.name}: ${problem}`));
-            outTests.push(entry);
-            i = callEnd;
-            continue;
-          }
-        }
+  /** The name right before the '(' of a call, as in `name(` or `x.name<T>?.(`; undefined when something else is called. */
+  nameOfCall({ open }) {
+    const { tokens } = this;
+    let k = (tokens[open - 1].typeOpen ?? open) - 1;
+    k = isPunctuator(tokens[k], '.') && isPunctuator(tokens[k - 1], '?') ? k - 2 : k;
+    return isName(tokens[k]) ? tokens[k].value : undefined;
+  }
+
+  /**
+   * Whether the region holds the arguments of a call that starts with the name of a test function, whatever stands between: `test(`,
+   * `t.test(`, `it.each(rows)(`, `test.each<T>`...`(`, `test['skip'](` or `(0, test)(`.
+   */
+  isTestCall(region) {
+    if (region.callsTest === null) {
+      region.callsTest = this.isCall(region) && this._namesTest(region.open - 1);
+    }
+    return region.callsTest;
+  }
+
+  /** Whether a name of a test function stands right in the parentheses at tokens[open]. */
+  _holdsTestName(open) {
+    const { tokens } = this;
+    for (let k = open + 1; k < tokens[open].close; k = skipBalanced(tokens, k)) {
+      if (isName(tokens[k]) && TEST_NAMES.has(tokens[k].value)) {
+        return true;
       }
     }
-    i++;
+    return false;
+  }
+
+  /** Whether what is called, which ends at tokens[end], starts with the name of a test function. */
+  _namesTest(end) {
+    const { tokens } = this;
+    let k = end;
+    while (k >= 0) {
+      const token = tokens[k];
+      const open = this.openerOf.get(k);
+      if (token.typeOpen !== undefined) {
+        k = token.typeOpen - 1;
+      } else if (open !== undefined) {
+        if (isPunctuator(tokens[open], '(') && !this._isCallable(tokens[open - 1])) {
+          return this._holdsTestName(open);
+        }
+        k = open - 1;
+      } else if (isPunctuator(token, '.') && token.operand) {
+        k -= isPunctuator(tokens[k - 1], '?') ? 2 : 1;
+      } else if (isName(token)) {
+        if (TEST_NAMES.has(token.value)) {
+          return true;
+        }
+        if (!isPunctuator(tokens[k - 1], '.') || !tokens[k - 1].operand) {
+          return false;
+        }
+        k--;
+      } else if (token.type === TokenType.STRING) {
+        k--;
+      } else {
+        return false;
+      }
+    }
+    return false;
+  }
+}
+
+/**
+ * The call of a test or a suite whose name is at tokens[i], with what the words after the name say: `open` is the '(' before its
+ * title. Null when nothing is called there.
+ */
+function readTestHead(tokens, i) {
+  let disabled = DISABLED_CALLEES.has(tokens[i].value);
+  let each = false;
+  let open = skipTypeArguments(tokens, i + 1);
+  while (isPunctuator(tokens[open], '.') && isName(tokens[open + 1]) && CHAIN_MODIFIERS.has(tokens[open + 1].value)) {
+    const modifier = tokens[open + 1].value;
+    disabled = disabled || DISABLED_MODIFIERS.has(modifier);
+    each = each || ROW_MODIFIERS.has(modifier);
+    open = skipTypeArguments(tokens, open + 2);
+    const hasArguments = isPunctuator(tokens[open], '(') && MODIFIERS_WITH_ARGUMENTS.has(modifier);
+    if (hasArguments || (modifier === 'each' && isTemplate(tokens[open]))) {
+      open = skipTypeArguments(tokens, skipBalanced(tokens, open));
+    }
+  }
+  const isDefinition = isKeyword(tokens[i - 1], 'function');
+  return isPunctuator(tokens[open], '(') && !isDefinition ? { open, disabled, each } : null;
+}
+
+/**
+ * The arguments after the title of a test or a suite, where its runner takes them: the options, which are object literals, and the
+ * callback. `caseCall` is the '(' of the veridgerCase call that the callback is, or -1. Only the first argument after the title
+ * and the one after the options can be the callback: a runner passes over any other, and so nothing is read there.
+ */
+function readArguments(tokens, open, ctx) {
+  const isWritten = ({ start, end }) => isPunctuator(tokens[start], '.') || findVeridgerCaseCall(tokens, start, end) >= 0
+    || extractCallbackInfo(tokens, start, end) !== null;
+  const isFunction = (arg) => isWritten(arg)
+    || (arg.end === arg.start + 1 && isName(tokens[arg.start]) && ctx.outline.functionNames.has(tokens[arg.start].value));
+  const args = splitTopLevelArgs(tokens, open, skipBalanced(tokens, open))
+    .map((arg) => withoutAssertion(tokens, arg.start, arg.end)).filter((arg) => arg.start < arg.end);
+  // a suite may have no title
+  const hasTitle = args.length > 0 && !isPunctuator(tokens[args[0].start], '{') && !isWritten(args[0]);
+  const [first, second] = args.slice(Number(hasTitle));
+  const isObject = (arg) => arg !== undefined && isPunctuator(tokens[arg.start], '{');
+  const callback = second !== undefined && !isFunction(first) ? second : first;
+  return {
+    // Vitest takes the options after the callback as well
+    options: [first, ctx.framework === 'vitest' ? second : undefined].filter(isObject),
+    callback,
+    caseCall: callback === undefined ? -1 : findVeridgerCaseCall(tokens, callback.start, callback.end)
+  };
+}
+
+/** The arguments of a call of veridgerCase, without the parentheses and the type assertions around each. */
+function argumentsOfCase(tokens, open) {
+  return splitTopLevelArgs(tokens, open, skipBalanced(tokens, open)).map((arg) => withoutAssertion(tokens, arg.start, arg.end));
+}
+
+/** The function that the callback is or that its veridgerCase call takes; null when it is not written there. */
+function functionOf(tokens, { callback, caseCall }) {
+  const written = caseCall < 0 ? callback : argumentsOfCase(tokens, caseCall)[1];
+  return written === undefined ? null : extractCallbackInfo(tokens, written.start, written.end);
+}
+
+/** Whether the name at tokens[i] is one of a test function: `test`, or, in the body of a test, `t.test` of its own parameter. */
+function isTestName(tokens, i, receiver) {
+  if (!isName(tokens[i])) {
+    return false;
+  }
+  const isMember = (k) => isPunctuator(tokens[k - 1], '.') && tokens[k - 1].operand;
+  if (receiver === null) {
+    return !isMember(i) && (SUITE_NAMES.has(tokens[i].value) || TEST_NAMES.has(tokens[i].value));
+  }
+  return tokens[i].value === 'test' && isMember(i) && isName(tokens[i - 2]) && tokens[i - 2].value === receiver && !isMember(i - 2);
+}
+
+/**
+ * Finds the test calls in tokens[start, end); with a `receiver` only its subtests. `frames` holds what is around them: a describe, or a
+ * test with subtests. A frame or a test is `floating` when its title cannot be read or a function stands between it and the frame
+ * around it: a run gives its tests more titles than the source shows. `from` is the index after which the tokens belong to the frame.
+ */
+function scanTokenRange(tokens, { start, end, receiver }, frames, ctx, outTests) {
+  const from = frames.length > 0 ? frames[frames.length - 1].from : -1;
+  for (let i = start; i < end; i++) {
+    const head = isTestName(tokens, i, receiver) ? readTestHead(tokens, i) : null;
+    if (head === null) {
+      continue;
+    }
+    ctx.firstTestCall = Math.min(ctx.firstTestCall, i);
+    ctx.testCalls.add(head.open);
+    const callEnd = skipBalanced(tokens, head.open);
+    const [titleArg] = splitTopLevelArgs(tokens, head.open, callEnd);
+    const written = titleArg ? stringLiteral(tokens, titleArg.start, titleArg.end) : null;
+    const title = written !== null && written.trim().length > 0 ? written.trim() : null;
+    const call = {
+      ...head, title, floating: ctx.outline.isInFunction(i, from), disabled: head.disabled || frames.some((frame) => frame.disabled)
+    };
+    if (receiver === null && SUITE_NAMES.has(tokens[i].value)) {
+      scanSuite(tokens, call, frames, ctx, outTests);
+      i = callEnd - 1;
+    } else if (title !== null) {
+      scanTest(tokens, call, frames, ctx, outTests);
+      i = callEnd - 1;
+    } else {
+      // a test without a title that can be read is not listed, but it has a body as any other
+      ctx.addTestBody(functionOf(tokens, readArguments(tokens, head.open, ctx)));
+    }
+  }
+}
+
+function scanSuite(tokens, { open, title, floating, disabled, each }, frames, ctx, outTests) {
+  const end = skipBalanced(tokens, open);
+  const given = readArguments(tokens, open, ctx);
+  if (given.caseCall >= 0) {
+    ctx.readCalls.add(given.caseCall);
+    ctx.markedSuites.push({ title, open: given.caseCall, start: open, end });
+    ctx.addProblem(`${testName(ctx.file, titlesOf(frames, title))}: veridgerCase belongs on a test and not on a `
+      + 'describe: write the number on each test');
+  }
+  const callback = functionOf(tokens, given);
+  const isOff = given.options.map((arg) => optionsDisable(tokens, arg.start, arg.end, ctx)).includes(true);
+  const frame = {
+    title, floating: title === null || floating, disabled: disabled || isOff, each, from: callback === null ? open : callback.body
+  };
+  scanTokenRange(tokens, { start: open + 1, end: end - 1, receiver: null }, [...frames, frame], ctx, outTests);
+}
+
+function scanTest(tokens, { open, title, floating, disabled, each }, frames, ctx, outTests) {
+  const problems = [];
+  const given = readArguments(tokens, open, ctx);
+  const isOff = given.options.map((arg) => optionsDisable(tokens, arg.start, arg.end, ctx)).includes(true);
+  const caseIds = given.caseCall < 0 ? [] : readCaseCall(tokens, given.caseCall, ctx, problems);
+  const entry = testEntry(ctx.file, frames, { title, each, floating, caseIds, disabled: disabled || isOff, open });
+  if (caseIds.length > 0 && entry.each && entry.literal === 0) {
+    problems.push('the title of a numbered test with rows needs a text beside the placeholders, to know its rows by');
+  }
+  const callback = functionOf(tokens, given);
+  ctx.addTestBody(callback);
+  const subtests = [];
+  if (callback !== null && callback.param !== null) {
+    const frame = { title, floating, disabled: entry.disabled, each, from: callback.body };
+    scanTokenRange(tokens, { start: callback.body, end: callback.end, receiver: callback.param }, [...frames, frame], ctx, subtests);
+  }
+  if (caseIds.length > 0 && subtests.some((subtest) => subtest.caseIds.length > 0)) {
+    problems.push('a test with a number has a subtest with a number: the subtests are results of the test around them, so '
+      + 'write the numbers on one level');
+  }
+  problems.forEach((problem) => ctx.addProblem(`${entry.name}: ${problem}`));
+  // the subtests of a numbered test are its results
+  outTests.push(...(subtests.length > 0 && caseIds.length === 0 ? subtests : [entry]));
+}
+
+/** The numbers in the veridgerCase call of a test; what is wrong with them is added to `problems`. */
+function readCaseCall(tokens, open, ctx, problems) {
+  ctx.readCalls.add(open);
+  const args = argumentsOfCase(tokens, open);
+  if (args.length !== 2) {
+    problems.push('veridgerCase takes two arguments, the test case numbers and the callback of the test');
+    return [];
+  }
+  try {
+    return literalCaseIds(tokens, args[0].start, args[0].end);
+  } catch (refused) {
+    problems.push(refused.message);
+    return [];
   }
 }
 
@@ -1548,19 +1897,10 @@ const DECLARED_BY = new Set(['const', 'let', 'var', 'function']);
  * mention might be a call that nobody reads, so it is refused.
  */
 function readSdkUses(tokens, ctx, source) {
-  const around = [];
   let kindCalls = 0;
   for (let k = 0; k < tokens.length; k++) {
     const tok = tokens[k];
-    if (tok.close !== undefined) {
-      around.push(k);
-      continue;
-    }
-    if (around.length > 0 && tokens[around[around.length - 1]].close === k) {
-      around.pop();
-      continue;
-    }
-    if (isUnreadNumber(tokens, k, around, ctx) && !isInTestBody(tokens, k, around, ctx)) {
+    if (isLostNumber(tokens, k, ctx)) {
       source.addProblem(`${ctx.placeOf(tok)}: the number ${tok.value} is in a call that is not veridgerCase by its name, so it would be `
         + 'lost: the numbers are read in the source');
     }
@@ -1568,20 +1908,20 @@ function readSdkUses(tokens, ctx, source) {
       continue;
     }
     const isKind = tok.value === 'veridgerKind';
-    const open = tok.type === 'ident' && !isKeyword(tokens[k - 1], 'function') ? skipTypeArguments(tokens, k + 1, tokens.length) : -1;
+    const open = isName(tok) && !isKeyword(tokens[k - 1], 'function') ? skipTypeArguments(tokens, k + 1) : -1;
     const isCall = isPunctuator(tokens[open], '(');
     if (isCall && isKind) {
       let head = k;
-      while (head >= 2 && isPunctuator(tokens[head - 1], '.') && tokens[head - 2].type === 'ident') {
+      while (head >= 2 && isPunctuator(tokens[head - 1], '.') && isName(tokens[head - 2])) {
         head -= 2;
       }
       kindCalls++;
-      readKindCall(tokens, { head, open, isInside: around.length > 0, isFirst: kindCalls === 1 }, ctx, source);
-    } else if (ctx.readCalls.has(open) || isInTestBody(tokens, k, around, ctx)) {
+      readKindCall(tokens, { head, open, isInside: ctx.outline.regionOf[k] !== null, isFirst: kindCalls === 1 }, ctx, source);
+    } else if (ctx.readCalls.has(open) || isInTestBody(k, ctx)) {
       // read with its test, or no word about a test
     } else if (isCall) {
       source.addProblem(`${ctx.placeOf(tok)}: a call of veridgerCase must be the whole callback argument of a test, whose title is a text`);
-    } else if (!keepsName(tokens, k, around[around.length - 1], ctx)) {
+    } else if (!keepsName(tokens, k, ctx.outline.bracketAround(k), ctx)) {
       source.addProblem(`${ctx.placeOf(tok)}: ${tok.value} must keep its name and be called by it, because its calls are read in the `
         + 'source', isKind);
     }
@@ -1600,7 +1940,7 @@ const SdkUse = Object.freeze({ NAMED: 'named', COMPUTED: 'computed', WHOLE: 'who
  * here, so it is told and not passed over. Another module that gives the file veridgerCase or veridgerKind holds more than the
  * SDK, so only its computed keys are refused.
  */
-function refuseHiddenUses(tokens, isOrdinary, ctx, source) {
+function refuseHiddenUses(tokens, ctx, source) {
   const refuse = (k, use) => source.addProblem(`${ctx.placeOf(tokens[k])}: ${use === SdkUse.COMPUTED
     ? 'a function of the SDK must be called by its name and not by a computed key, because its calls are read in the source'
     : 'the SDK must be used by the names of its functions, such as sdk.veridgerCase, and not as a whole, because its calls are read '
@@ -1612,17 +1952,17 @@ function refuseHiddenUses(tokens, isOrdinary, ctx, source) {
     // a promise of the SDK that nobody awaits hands it to a function
     const isHandedOn = isPromise && !(tokens[start].atStatementStart && endsValue(tokens, end));
     const use = isHandedOn ? SdkUse.WHOLE : useOfModule(tokens, start, end, ctx);
-    if (use !== SdkUse.NAMED && !isOrdinary(start)) {
+    if (use !== SdkUse.NAMED && !isInTestBody(start, ctx)) {
       refuse(start, use);
     }
   }
   tokens.forEach((token, k) => {
-    const held = token.type === 'ident' ? names.get(token.value) : undefined;
+    const held = isName(token) ? names.get(token.value) : undefined;
     if (held === undefined || held.places.has(k) || !(held.isSdk || giveSdk.has(token.value)) || !standsForValue(tokens, k)) {
       return;
     }
     const use = useOfModule(tokens, k, k + 1, ctx);
-    if ((use === SdkUse.COMPUTED || (use === SdkUse.WHOLE && held.isSdk)) && !isOrdinary(k)) {
+    if ((use === SdkUse.COMPUTED || (use === SdkUse.WHOLE && held.isSdk)) && !isInTestBody(k, ctx)) {
       refuse(k, use);
     }
   });
@@ -1648,23 +1988,23 @@ function moduleUses(tokens, ctx) {
     names.set(tokens[k].value, held);
   };
   tokens.forEach((token, k) => {
-    if (token.type === 'string' && isKeyword(tokens[k - 1], 'from')) {
+    if (token.type === TokenType.STRING && isKeyword(tokens[k - 1], 'from')) {
       importedNames(tokens, k).forEach((name) => hold(name, SDK_FILE_RE.test(token.value)));
     }
-    if (token.type !== 'ident' || !MODULE_LOADERS.has(token.value) || !isPunctuator(tokens[k + 1], '(')) {
+    if (!isName(token) || !MODULE_LOADERS.has(token.value) || !isPunctuator(tokens[k + 1], '(')) {
       return;
     }
     const end = skipBalanced(tokens, k + 1);
-    const isSdk = tokens.slice(k + 2, end - 1).some(({ type, value }) => type === 'string' && SDK_FILE_RE.test(value));
+    const isSdk = tokens.slice(k + 2, end - 1).some(({ type, value }) => type === TokenType.STRING && SDK_FILE_RE.test(value));
     let start = k;
-    while (isPunctuator(tokens[start - 1], '.') && tokens[start - 2].type === 'ident') {
+    while (isPunctuator(tokens[start - 1], '.') && isName(tokens[start - 2])) {
       start -= 2;
     }
     const isAwaited = isKeyword(tokens[start - 1], 'await');
     start = isAwaited ? start - 1 : start;
     const { from, to } = wholeValue(tokens, start, end);
     const target = isAssignment(tokens, from - 1) && endsValue(tokens, to) ? declaredBefore(tokens, from - 1, ctx) : -1;
-    if (target >= 0 && tokens[target].type === 'ident') {
+    if (target >= 0 && isName(tokens[target])) {
       hold(target, isSdk);
     }
     if (isSdk) {
@@ -1681,7 +2021,7 @@ function importedNames(tokens, k) {
     const [other, before] = [tokens[i - 2], tokens[i - 1]];
     const isWhole = before.value === 'as' && other !== undefined && (isPunctuator(other, '*') || other.value === 'default');
     const isTypeWord = tokens[i].value === 'type' && i < k - 2;
-    if (tokens[i].type === 'ident' && !isTypeWord && (isWhole || isKeyword(before, 'import'))) {
+    if (isName(tokens[i]) && !isTypeWord && (isWhole || isKeyword(before, 'import'))) {
       places.push(i);
     }
     if (isKeyword(before, 'import')) {
@@ -1745,7 +2085,7 @@ function wholeValue(tokens, start, end) {
   let from = start;
   let to = end;
   for (;;) {
-    if (tokens[to] !== undefined && tokens[to].type === 'ident' && ASSERTION_WORDS.has(tokens[to].value) && !tokens[to].atStatementStart) {
+    if (isName(tokens[to]) && ASSERTION_WORDS.has(tokens[to].value) && !tokens[to].atStatementStart) {
       to = assertionEnd(tokens, to);
     }
     const open = tokens[from - 1];
@@ -1764,7 +2104,7 @@ function assertionEnd(tokens, k) {
   let end = k + 1;
   while (end < tokens.length && !(end > k + 1 && tokens[end].atStatementStart)
     && ![')', ']', '}', ',', ';', '='].some((mark) => isPunctuator(tokens[end], mark))) {
-    end = tokens[end].close === undefined ? end + 1 : skipBalanced(tokens, end);
+    end = skipBalanced(tokens, end);
   }
   return end;
 }
@@ -1784,13 +2124,13 @@ function isAssignment(tokens, at) {
 /** The index of the name or the pattern that is declared with the '=' at tokens[equals], also with a type; -1 for anything else. */
 function declaredBefore(tokens, equals, ctx) {
   for (let k = equals - 1; k > 0; k--) {
-    k = ctx.openerOf.has(k) ? ctx.openerOf.get(k) : k;
+    k = ctx.outline.openerOf.get(k) ?? k;
     const before = tokens[k - 1];
     const isDeclared = before !== undefined && isKeyword(before,
       before.value) && (DECLARED_BY.has(before.value) || before.value === 'import');
     if (isDeclared || isPunctuator(before, ',')) {
-      const after = tokens[k].close === undefined ? k + 1 : skipBalanced(tokens, k);
-      const isTarget = tokens[k].type === 'ident' || isPunctuator(tokens[k], '{');
+      const after = skipBalanced(tokens, k);
+      const isTarget = isName(tokens[k]) || isPunctuator(tokens[k], '{');
       return isTarget && (after === equals || isPunctuator(tokens[after], ':')) ? k : -1;
     }
     if (before === undefined || isPunctuator(before, ';') || tokens[k].atStatementStart) {
@@ -1800,30 +2140,63 @@ function declaredBefore(tokens, equals, ctx) {
   return -1;
 }
 
+/** A text that starts as the number of a test case does, also one that is wrong or is put together at run time. */
+const NUMBER_START_RE = /^[A-Z][A-Z0-9_]{0,31}-TC-/;
+
 /**
- * Whether the text at tokens[k] is a test case number that a call in the arguments of a test takes and that call is not
- * veridgerCase by its name: `test('t', other('SHOP-TC-UNIT-0001', () => {}))`. Whatever the call is, nobody reads the number.
+ * Whether the text at tokens[k] is a test case number that nobody reads, though it stands where a number is given to a test. Every
+ * number in the source is looked at, and these are the places where one says nothing of a test: the call of veridgerCase, which has
+ * checks of its own, a title, the rows of a test, its options, the body of a test, and any data or call that takes no function.
+ * Whatever else holds one is refused, whichever function it calls: `test('t', other('SHOP-TC-UNIT-0001', () => {}))`.
  */
-function isUnreadNumber(tokens, k, around, ctx) {
-  if (tokens[k].type !== 'string' || !manifest.isCaseId(tokens[k].value)) {
+function isLostNumber(tokens, k, ctx) {
+  const { type, value } = tokens[k];
+  if ((type !== TokenType.STRING && type !== TokenType.TEMPLATE) || !NUMBER_START_RE.test(value)) {
     return false;
   }
-  const calls = around.filter((open) => isPunctuator(tokens[open], '(') && open > 0 && tokens[open - 1].operand);
-  const isNamed = (open) => SDK_NAMES.has((tokens[open - 1] || {}).value) || ctx.readCalls.has(open);
-  const last = calls.length - 1;
-  return last > 0 && !calls.some(isNamed) && calls.slice(0, last).some((open) => takesCallback(tokens, open)
-    && isTestCall(tokens, open, ctx.openerOf));
+  const { outline } = ctx;
+  let call = null;
+  let isInObject = false;
+  let argument = outline.argumentOf[k];
+  for (let region = outline.regionOf[k]; region !== null; region = region.parent) {
+    if (region.isBody) {
+      if (isBodyInTest(region, ctx)) {
+        return false;
+      }
+      break;
+    }
+    if (ctx.testCalls.has(region.open) || outline.isTestCall(region)) {
+      if (ROW_MODIFIERS.has(outline.nameOfCall(region))) {
+        return false;
+      }
+      if (argument > 0) {
+        return call !== null || !isInObject;
+      }
+      break;
+    }
+    if (outline.isCall(region)) {
+      if (outline.nameOfCall(region) !== 'veridgerCase') {
+        call = call || region;
+      } else if (argument === 0) {
+        return false;
+      }
+    }
+    isInObject = isInObject || isPunctuator(tokens[region.open], '{');
+    argument = outline.argumentOf[region.open];
+  }
+  return call !== null && takesFunction(tokens, call.open);
 }
 
-/** Whether the '(' at tokens[open] holds the title and the callback of a test, and not its rows or a condition. */
-function takesCallback(tokens, open) {
-  return !['each', 'for', 'skipIf', 'runIf', 'extend'].includes((tokens[open - 1] || {}).value);
+/** Whether an argument of the call is a function that is written there. */
+function takesFunction(tokens, open) {
+  return splitTopLevelArgs(tokens, open, skipBalanced(tokens, open)).map((arg) => withoutAssertion(tokens, arg.start, arg.end))
+    .some((arg) => arg.start < arg.end && extractCallbackInfo(tokens, arg.start, arg.end) !== null);
 }
 
 /** Whether tokens[k], whose value is a name of the SDK, stands for it: a name, or a text that is a key (`sdk['name']`). */
 function isMention(tokens, k) {
-  if (tokens[k].type !== 'string') {
-    return tokens[k].type === 'ident';
+  if (tokens[k].type !== TokenType.STRING) {
+    return isName(tokens[k]);
   }
   let from = k - 1;
   let to = k + 1;
@@ -1839,36 +2212,27 @@ function isMention(tokens, k) {
   return startsMember(tokens[k - 1]) && (isPunctuator(tokens[k + 1], ':') || (tokens[k + 1] !== undefined && tokens[k + 1].value === 'as'));
 }
 
-/** The opening brackets around tokens[k], the outermost first. */
-function openAround(tokens, k) {
-  return Array.from(tokens.keys()).slice(0, k).filter((open) => tokens[open].close !== undefined && tokens[open].close > k);
+/** Whether the region is the body of a test, or one of a function in there. */
+function isBodyInTest(body, ctx) {
+  for (let region = body; region !== null; region = region.parent) {
+    if (region.isBody && ctx.testBodies.has(region.open)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Whether tokens[k] stands in the body of a test, which says nothing of the test, and not in the arguments of a test in there. */
-function isInTestBody(tokens, k, around, ctx) {
-  const start = Math.max(-1, ...ctx.testBodies.filter((body) => body.start < k && k < body.end).map((body) => body.start));
-  if (start < 0) {
-    return false;
-  }
-  for (let level = around.length - 1; around[level] > start; level--) {
-    const open = around[level];
-    if (isPunctuator(tokens[open], '{') && isFunctionBody(tokens, open, ctx.openerOf)) {
-      return true;
+function isInTestBody(k, ctx) {
+  for (let region = ctx.outline.regionOf[k]; region !== null; region = region.parent) {
+    if (region.isBody) {
+      return isBodyInTest(region, ctx);
     }
-    if (isPunctuator(tokens[open], '(') && isTestCall(tokens, open, ctx.openerOf)) {
+    if (ctx.outline.isTestCall(region)) {
       return false;
     }
   }
-  return true;
-}
-
-/** Whether the '(' at tokens[open] calls a test: `test(`, `t.test(`, `test.skip(` or `it.each(rows)(`. */
-function isTestCall(tokens, open, openerOf) {
-  let k = open - 1;
-  while (k > 0 && (openerOf.has(k) || (isPunctuator(tokens[k - 1], '.') && CHAIN_MODIFIERS.has(tokens[k].value)))) {
-    k = openerOf.has(k) ? openerOf.get(k) - 1 : k - 2;
-  }
-  return k >= 0 && tokens[k].type === 'ident' && TEST_NAMES.has(tokens[k].value);
+  return false;
 }
 
 /**
@@ -1884,10 +2248,11 @@ function keepsName(tokens, k, opener, ctx) {
   if (isPunctuator(tokens[k - 1], '.')) {
     let head = k;
     while (head >= 2 && isPunctuator(tokens[head - 1], '.')) {
-      head = ctx.openerOf.has(head - 2) ? ctx.openerOf.get(head - 2) - 1 : head - 2;
+      const called = ctx.outline.openerOf.get(head - 2);
+      head = called === undefined ? head - 2 : called - 1;
     }
     const next = tokens[k + 1];
-    return isPunctuator(tokens[head - 1], '=') && tokens[head - 2].value === name && isDeclared(head - 2)
+    return isPunctuator(tokens[head - 1], '=') && isDeclared(head - 2) && tokens[head - 2].value === name
       && (next === undefined || next.atStatementStart || isPunctuator(next, ';'));
   }
   if (!isPunctuator(tokens[opener], '{')) {
@@ -1899,10 +2264,10 @@ function keepsName(tokens, k, opener, ctx) {
   const isImport = isKeyword(tokens[close + 1], 'from') && !isKeyword(tokens[opener - 1], 'export') && !isKeyword(tokens[opener - 2], 'export');
   if (isImport || isAssigned(close + 1)) {
     const last = tokens[part.end - 1];
-    return last.type === 'ident' && last.value === name && !tokens.slice(part.start, part.end).some((token) => isPunctuator(token, '='));
+    return isName(last) && last.value === name && !tokens.slice(part.start, part.end).some((token) => isPunctuator(token, '='));
   }
   // `{ x: other }` may be a pattern that gives the name another one
-  const isOtherName = tokens[k + 2] !== undefined && tokens[k + 2].type === 'ident' && (k + 3 === part.end || isAssigned(k + 3));
+  const isOtherName = isName(tokens[k + 2]) && (k + 3 === part.end || isAssigned(k + 3));
   return k === part.start && isPunctuator(tokens[k + 1], ':') && !isOtherName;
 }
 
@@ -1914,8 +2279,8 @@ function readKindCall(tokens, { head, open, isInside, isFirst }, ctx, source) {
     }
   };
   const before = tokens[head - 1];
-  const isConditional = isKeyword(before, 'else') || isKeyword(before, 'do')
-    || (isPunctuator(before, ')') && ctx.openerOf.has(head - 1) && isStatementHead(tokens, ctx.openerOf.get(head - 1)));
+  // the statement after a label, an `else` or the head of a loop belongs to them; only after a whole one it stands alone
+  const isConditional = before !== undefined && before.opensStatement && !isPunctuator(before, ';') && !isPunctuator(before, '}');
   if (isInside || !tokens[head].atStatementStart || isConditional || head > ctx.firstTestCall) {
     refuse('veridgerKind must be a statement of its own at the top of the file, before its tests; a describe or a test cannot '
       + 'change the kind');
@@ -1942,32 +2307,36 @@ function discoverInSource(source, filePath, options) {
   const opts = options || {};
   const projectRoot = opts.projectRoot || process.cwd();
   const file = manifest.relativePath(filePath, projectRoot);
-  const tokens = tokenize(source, filePath);
+  const text = withoutByteOrderMark(source || '');
+  const tokens = tokenize(text, filePath);
   const framework = opts.framework || detectFrameworkFromTokens(tokens, 'jest');
   const found = new SourceTests(file, framework);
-  const openerOf = new Map();
-  tokens.forEach((token, k) => {
-    if (token.close !== undefined) {
-      openerOf.set(token.close, k);
-    }
-  });
+  const lineOf = lineFinder(text);
+  const testBodies = new Set();
   const ctx = {
     framework,
     file,
-    openerOf,
-    addProblem: (text) => found.addProblem(text),
+    outline: new Outline(tokens),
+    addProblem: (problem) => found.addProblem(problem),
     /** the file and the line of a token */
-    placeOf: (token) => `${file}:${lineAt(source, token.start)}`,
+    placeOf: (token) => `${file}:${lineOf(token.start)}`,
     markedSuites: found.markedSuites,
+    /** the '(' before the titles of the tests and the suites that were found */
+    testCalls: new Set(),
     /** the '(' of the calls of veridgerCase that a test or a describe has read */
     readCalls: new Set(),
-    testBodies: [],
-    suiteBodies: new Set(),
+    /** where the bodies of the callbacks of tests start */
+    testBodies,
+    addTestBody: (callback) => {
+      if (callback !== null) {
+        testBodies.add(callback.body);
+      }
+    },
     firstTestCall: Number.POSITIVE_INFINITY
   };
-  scanTokenRange(tokens, 0, tokens.length, [], null, ctx, found.tests);
+  scanTokenRange(tokens, { start: 0, end: tokens.length, receiver: null }, [], ctx, found.tests);
   found.firstTestCall = ctx.firstTestCall;
-  refuseHiddenUses(tokens, (k) => isInTestBody(tokens, k, openAround(tokens, k), ctx), ctx, found);
+  refuseHiddenUses(tokens, ctx, found);
   readSdkUses(tokens, ctx, found);
   refuseEqualNames(found);
   return found;
@@ -2144,9 +2513,11 @@ function runCli(argv, defaultFramework) {
   let toolVersion = manifest.DEFAULT_TOOL_VERSION;
   let filesFrom = null;
   let filesZeroFrom = null;
+  // after a `--` everything is a file, whatever its name starts with
+  const endOfOptions = argv.includes('--') ? argv.indexOf('--') : argv.length;
   const inputs = [];
 
-  for (const arg of argv) {
+  for (const arg of argv.slice(0, endOfOptions)) {
     if (arg.startsWith('--out=')) {
       out = arg.slice('--out='.length);
     } else if (arg.startsWith('--root=')) {
@@ -2169,6 +2540,7 @@ function runCli(argv, defaultFramework) {
       inputs.push(arg);
     }
   }
+  inputs.push(...argv.slice(endOfOptions + 1));
 
   if (filesFrom) {
     const safeFilesFrom = manifest.validateSafePath(filesFrom, '--files-from path');
@@ -2207,6 +2579,7 @@ function runCli(argv, defaultFramework) {
 /**
  * The paths of a list that a program writes: UTF-8, each path ended by a NUL byte and taken exactly as written, so a name
  * with a line break or a space at either end arrives as it is. An empty entry is skipped; bytes that are not UTF-8 are refused.
+ * A relative path starts at the current folder, as one that is an argument of its own does.
  */
 function readNulSeparatedList(listPath) {
   const safeList = manifest.validateSafePath(listPath, '--files0-from path');
@@ -2226,11 +2599,12 @@ if (require.main === module) {
     process.stdout.write(`${runCli(process.argv.slice(2), null)}\n`);
   } catch (err) {
     process.stderr.write(`veridger-js-discover: ${err.message}\n`);
-    process.exit(2);
+    process.exitCode = 2;
   }
 }
 
 module.exports = {
+  TokenType,
   discoverFiles,
   loadFileTests,
   testName,

@@ -31,6 +31,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.UtcInstant;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -174,7 +175,7 @@ public class SearchService {
         }
         List<String> out = new ArrayList<>(raw.size());
         for (String kw : raw) {
-            if (kw == null || kw.isBlank()) {
+            if (kw == null || VisibleText.text("keywords", kw, true, false) == null) {
                 throw ValidationException.invalid("keywords", ValidationReason.MUST_NOT_BE_BLANK);
             }
             if (kw.length() > MAX_KEYWORD_CHARS) {

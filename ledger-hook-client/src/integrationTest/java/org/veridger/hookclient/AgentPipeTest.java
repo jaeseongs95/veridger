@@ -9,11 +9,15 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.PrintStream;
+import java.io.SequenceInputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -30,6 +34,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -106,13 +111,45 @@ class AgentPipeTest {
     /** What the agent reads when it sends these lines and closes the input. */
     private List<String> answersTo(String... lines) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        int exit = pipe(out).run(new ByteArrayInputStream((String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8)));
+        int exit = pipe(out).run(input(lines));
         assertThat(exit).isZero();
         return out.toString(StandardCharsets.UTF_8).lines().toList();
     }
 
-    private AgentPipe pipe(ByteArrayOutputStream out) throws IOException {
-        return new AgentPipe(SharedResident.of(setup.environment()), new PrintStream(out, true, StandardCharsets.UTF_8), System.err);
+    private AgentPipe pipe(OutputStream out) throws IOException {
+        return pipe(out, System.err, CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT));
+    }
+
+    private AgentPipe pipe(OutputStream out, PrintStream err, CallMemory memory) throws IOException {
+        return new AgentPipe(SharedResident.of(setup.environment()), new PrintStream(out, true, StandardCharsets.UTF_8), err, memory);
+    }
+
+    private static InputStream input(String... lines) {
+        return new ByteArrayInputStream((String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The input of an agent that sends these lines and waits for {@code seen} before it closes it. */
+    private static InputStream inputUntil(CountDownLatch seen, String... lines) {
+        return new SequenceInputStream(input(lines), new InputStream() {
+            @Override
+            public int read() throws IOException {
+                await(seen);
+                return -1;
+            }
+        });
+    }
+
+    /** What the agent reads; {@code seen} is counted down when it has read a line with this text. */
+    private static ByteArrayOutputStream reading(String text, CountDownLatch seen) {
+        return new ByteArrayOutputStream() {
+            @Override
+            public synchronized void write(byte[] bytes, int from, int length) {
+                super.write(bytes, from, length);
+                if (new String(bytes, from, length, StandardCharsets.UTF_8).contains(text)) {
+                    seen.countDown();
+                }
+            }
+        };
     }
 
     private List<Received> calls() {
@@ -202,17 +239,9 @@ class AgentPipeTest {
             await(arrived);
             send(exchange, 200, "application/json", RESULT);
         };
-        ByteArrayOutputStream out = new ByteArrayOutputStream() {
-            @Override
-            public synchronized void write(byte[] bytes, int from, int length) {
-                super.write(bytes, from, length);
-                if (new String(bytes, from, length, StandardCharsets.UTF_8).contains("list_changed")) {
-                    arrived.countDown();
-                }
-            }
-        };
+        ByteArrayOutputStream out = reading("list_changed", arrived);
 
-        pipe(out).run(new ByteArrayInputStream((INITIALIZE + "\n" + INITIALIZED + "\n" + CALL + "\n").getBytes(StandardCharsets.UTF_8)));
+        pipe(out).run(inputUntil(arrived, INITIALIZE, INITIALIZED, CALL));
 
         assertThat(out.toString(StandardCharsets.UTF_8).lines()).containsExactly(BEGUN, changed, RESULT);
     }
@@ -244,6 +273,137 @@ class AgentPipeTest {
         assertThat(answers).hasSize(2);
         assertThat(answers.getLast()).startsWith("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{").contains(reason);
         assertThat(calls()).hasSize(1);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10305")
+    @Test
+    @DisplayName("a message for which the calls before it leave no memory is answered as busy with its own id and is not sent; the call before it is answered all the same")
+    void aMessageBeyondTheMemoryIsAnsweredAsBusy() throws Exception {
+        CountDownLatch refused = new CountDownLatch(1);
+        calls = (exchange, _) -> {
+            await(refused);
+            send(exchange, 200, "application/json", RESULT);
+        };
+        ByteArrayOutputStream out = reading("CLIENT_BUSY", refused);
+
+        // the budget of a heap of two mebibytes is one share, which one call takes
+        int exit = pipe(out, System.err, CallMemory.ofHeap(2L * 1024 * 1024, Duration.ZERO))
+                .run(input(INITIALIZE, INITIALIZED, CALL, CALL.replace("7", "8")));
+
+        assertThat(exit).isZero();
+        assertThat(out.toString(StandardCharsets.UTF_8).lines()).hasSize(3).contains(BEGUN, RESULT)
+                .anySatisfy(line -> assertThat(line).startsWith("{\"jsonrpc\":\"2.0\",\"id\":8,\"error\":{").contains("CLIENT_BUSY: "));
+        assertThat(calls()).singleElement().extracting(Received::body).isEqualTo(CALL);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10306")
+    @Test
+    @DisplayName("an agent that says again that it is ready has one stream of the messages of the server and not two: the one before is ended")
+    void theStreamBeforeIsEnded() throws Exception {
+        CountDownLatch ended = new CountDownLatch(1);
+        CountDownLatch left = new CountDownLatch(1);
+        streams = (exchange, _) -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try {
+                while (!left.await(20, TimeUnit.MILLISECONDS)) {
+                    exchange.getResponseBody().write(":\n".getBytes(StandardCharsets.UTF_8));
+                    exchange.getResponseBody().flush();
+                }
+            } catch (IOException gone) {
+                ended.countDown();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        calls = (exchange, _) -> {
+            await(ended);
+            send(exchange, 200, "application/json", RESULT);
+        };
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            // the agent stays until then: when it leaves, the stream ends in any case
+            pipe(out).run(inputUntil(ended, INITIALIZE, INITIALIZED, INITIALIZED, CALL));
+            assertThat(out.toString(StandardCharsets.UTF_8).lines()).containsExactly(BEGUN, RESULT);
+        } finally {
+            left.countDown();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10307")
+    @Test
+    @DisplayName("when the agent takes no answers any more, no further message is sent, the reason is said once and the exit code tells the failure")
+    void aLostOutputEndsTheProgram() throws Exception {
+        ByteArrayOutputStream errors = new ByteArrayOutputStream();
+        OutputStream broken = new OutputStream() {
+            @Override
+            public void write(int one) throws IOException {
+                throw new IOException("the pipe is closed");
+            }
+        };
+
+        int exit = pipe(broken, new PrintStream(errors, true, StandardCharsets.UTF_8), CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT))
+                .run(input(INITIALIZE, INITIALIZED, CALL));
+
+        assertThat(exit).isEqualTo(2);
+        assertThat(errors.toString(StandardCharsets.UTF_8).lines()).singleElement().asString()
+                .contains("cannot be written to the standard output");
+        assertThat(calls()).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10308")
+    @Test
+    @DisplayName("a message with the id null is no request: an answer that fails is told to nobody")
+    void anIdOfNullIsNoRequest() throws Exception {
+        calls = (exchange, _) -> exchange.sendResponseHeaders(503, -1);
+
+        assertThat(answersTo(INITIALIZE, INITIALIZED, CALL.replace("\"id\":7", "\"id\":null"))).containsExactly(BEGUN);
+        assertThat(calls()).hasSize(1);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10309")
+    @Test
+    @DisplayName("an answer whose id the server writes with other escapes than the agent is the answer: no error follows it")
+    void anIdWithOtherEscapesIsTheSame() throws Exception {
+        String answer = RESULT.replace("7", "\"a\\/\\u0031\"");
+        calls = (exchange, _) -> send(exchange, 200, "application/json", answer);
+
+        assertThat(answersTo(INITIALIZE, INITIALIZED, CALL.replace("\"id\":7", "\"id\":\"a/1\""))).containsExactly(BEGUN, answer);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10310")
+    @ParameterizedTest
+    @ValueSource(strings = {"application/json", "text/event-stream"})
+    @DisplayName("a message of the server that is larger than an answer may be is not kept in memory as a whole: the call gets an error that says so")
+    void aMessageBeyondTheLimitIsRefused(String type) throws Exception {
+        calls = (exchange, _) -> {
+            exchange.getResponseHeaders().set("Content-Type", type);
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write("data:".getBytes(StandardCharsets.UTF_8));
+            byte[] piece = "x".repeat(1024 * 1024).getBytes(StandardCharsets.UTF_8);
+            // more than the limit: the agent's program has to end the connection before the last piece
+            for (int sent = 0; sent <= Wire.MAX_ANSWER_STREAM_BYTES / piece.length; sent++) {
+                exchange.getResponseBody().write(piece);
+            }
+        };
+
+        // reading what the server sends takes a slow machine longer than the calls get once the agent has left
+        CountDownLatch answered = new CountDownLatch(1);
+        ByteArrayOutputStream out = reading("\"id\":7", answered);
+        assertThat(pipe(out).run(inputUntil(answered, INITIALIZE, INITIALIZED, CALL))).isZero();
+
+        List<String> answers = out.toString(StandardCharsets.UTF_8).lines().toList();
+        assertThat(answers).hasSize(2);
+        assertThat(answers.getLast()).startsWith("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{").contains("SERVER_ANSWER_TOO_LARGE: ");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10311")
+    @Test
+    @DisplayName("the text of an error is a text of JSON whatever stands in the message: quotation marks, backslashes and every control character are escaped")
+    void anErrorIsJson() {
+        assertThat(AgentPipe.error("a\u0000\u0007\t\"\\\u001f é"))
+                .isEqualTo("{\"code\":-32000,\"message\":\"a\\u0000\\u0007\\u0009\\\"\\\\\\u001f é\"}");
     }
 
     private static void await(CountDownLatch latch) throws IOException {

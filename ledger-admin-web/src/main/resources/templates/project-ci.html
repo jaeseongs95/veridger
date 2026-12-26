@@ -126,7 +126,7 @@
         </div>
         <div class="form-field">
           <label for="ci-token-ttl" th:text="#{ci.tokens.ttlDays}">Lifetime (days, 1–90)</label>
-          <input id="ci-token-ttl" name="ttlDays" type="number" min="1" max="90" required
+          <input id="ci-token-ttl" name="ttlDays" type="number" inputmode="numeric" min="1" max="90" required
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('ttlDays')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('ttlDays')} ? 'ci-token-ttl-error'"
                  th:value="${tokenForm.ttlDays()}">
@@ -215,7 +215,7 @@
         </div>
         <div class="form-field">
           <label for="ci-oidc-issuer" th:text="#{ci.oidc.issuer}">Issuer URL (https://)</label>
-          <input id="ci-oidc-issuer" name="issuer" type="url" maxlength="500" required
+          <input id="ci-oidc-issuer" name="issuer" type="url" spellcheck="false" maxlength="500" required
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('issuer')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('issuer')} ? 'ci-oidc-issuer-error'"
                  th:value="${policyForm.issuer()}" autocomplete="off">
@@ -223,7 +223,7 @@
         </div>
         <div class="form-field">
           <label for="ci-oidc-audience" th:text="#{ci.oidc.audience}">Expected audience</label>
-          <input id="ci-oidc-audience" name="audience" type="text" maxlength="300" required
+          <input id="ci-oidc-audience" name="audience" type="text" spellcheck="false" maxlength="300" required
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('audience')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('audience')} ? 'ci-oidc-audience-error'"
                  th:value="${policyForm.audience()}" autocomplete="off">
@@ -232,7 +232,7 @@
         </div>
         <div class="form-field">
           <label for="ci-oidc-subject" th:text="#{ci.oidc.subject}">Subject pattern (sub)</label>
-          <input id="ci-oidc-subject" name="subjectPattern" type="text" maxlength="500" required
+          <input id="ci-oidc-subject" name="subjectPattern" type="text" spellcheck="false" maxlength="500" required
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('subjectPattern')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('subjectPattern')} ? 'ci-oidc-subject-error'"
                  th:value="${policyForm.subjectPattern()}" autocomplete="off">
@@ -241,7 +241,7 @@
         </div>
         <div class="form-field form-field-full">
           <label for="ci-oidc-rules" th:text="#{ci.oidc.claimRules}">Generic claim rules (one per line)</label>
-          <textarea id="ci-oidc-rules" name="claimRulesText" rows="4"
+          <textarea id="ci-oidc-rules" name="claimRulesText" spellcheck="false" rows="4"
                     th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('claimRulesText')} ? 'true'"
                     th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('claimRulesText')} ? 'ci-oidc-rules-error'"
                     th:text="${policyForm.claimRulesText()}"></textarea>
@@ -250,7 +250,7 @@
         </div>
         <div class="form-field">
           <label for="ci-oidc-ref-claim" th:text="#{ci.oidc.refClaim}">Ref metadata claim name (optional)</label>
-          <input id="ci-oidc-ref-claim" name="refClaim" type="text" maxlength="128"
+          <input id="ci-oidc-ref-claim" name="refClaim" type="text" spellcheck="false" maxlength="128"
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('refClaim')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('refClaim')} ? 'ci-oidc-ref-claim-error'"
                  th:value="${policyForm.refClaim()}" autocomplete="off">
@@ -258,7 +258,7 @@
         </div>
         <div class="form-field">
           <label for="ci-oidc-commit-claim" th:text="#{ci.oidc.commitClaim}">Commit metadata claim name (optional)</label>
-          <input id="ci-oidc-commit-claim" name="commitClaim" type="text" maxlength="128"
+          <input id="ci-oidc-commit-claim" name="commitClaim" type="text" spellcheck="false" maxlength="128"
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('commitClaim')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('commitClaim')} ? 'ci-oidc-commit-claim-error'"
                  th:value="${policyForm.commitClaim()}" autocomplete="off">
@@ -314,8 +314,8 @@
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{ci.oidc.permissions}">Permissions</span>
               <div class="pill-list">
-                <span class="badge" title="test_upload" th:text="${@labels.ciPermission('test_upload')}">Test result upload</span>
-                <span th:if="${p.allowsSync()}" class="badge badge-ACTIVE" title="test_sync" th:text="${@labels.ciPermission('test_sync')}">Test plan sync</span>
+                <span class="badge" th:text="${@labels.ciPermission('test_upload')}">Test result upload</span>
+                <span th:if="${p.allowsSync()}" class="badge badge-ACTIVE" th:text="${@labels.ciPermission('test_sync')}">Test plan sync</span>
               </div>
             </td>
             <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{ci.oidc.col.issuer}">Issuer</span><code th:text="${p.issuer()}">https://issuer.example</code></td>

@@ -35,7 +35,7 @@ import org.veridger.domain.rule.TestTagState;
 public class TestPages {
 
     static final String CASES_PATH = "/tests";
-    private static final int PURPOSE_PREVIEW_MAX = 80;
+    private static final int SHORT_TITLE_MAX = 80;
 
     /**
      * The badge of every token a test screen shows: the name of a constant of one of the test enums. Each enum chooses the
@@ -106,17 +106,12 @@ public class TestPages {
         return "badge " + BADGES.getOrDefault(value, "badge-neutral");
     }
 
-    /** Single-line plain-text preview (Markdown syntax stripped) clipped to 80 code points for table cells. */
-    public String textPreview(@Nullable String raw) {
-        if (!StringUtils.hasText(raw)) {
-            return "";
+    /** The title of a test case as its short description in a list: at most 80 code points. */
+    public String shortTitle(String title) {
+        if (title.codePointCount(0, title.length()) <= SHORT_TITLE_MAX) {
+            return title;
         }
-        String collapsed = SafeMarkdown.plainText(raw);
-        if (collapsed.codePointCount(0, collapsed.length()) <= PURPOSE_PREVIEW_MAX) {
-            return collapsed;
-        }
-        int end = collapsed.offsetByCodePoints(0, PURPOSE_PREVIEW_MAX);
-        return collapsed.substring(0, end) + "…";
+        return title.substring(0, title.offsetByCodePoints(0, SHORT_TITLE_MAX)) + "…";
     }
 
     /** The model that every test list starts from: the data of the screen, its filter, project choice and page sizes. */

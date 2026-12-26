@@ -267,6 +267,22 @@ class HistoryMilestonesMigrationTest {
         assertThat(milestones()).isEqualTo(Map.of(create, List.of("1.0"), link, List.of("1.0"), later, List.of("one")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10303")
+    @Test
+    @DisplayName("a rename of the owner's audit whose detail can be read in two ways is not guessed: the rows have the name that the milestone has now")
+    void anAmbiguousAuditedRenameIsNotGuessed() {
+        milestone("m1", "c", 1);
+        long earlier = edit("MILESTONE", "m1");
+        jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject, detail) VALUES (1, :at, 'owner', "
+                + "'MILESTONE_RENAMED', 'a', 'milestone_id=m1 old_name=\"a\" new_name=\"b\" new_name=\"c\"')")
+                .param("at", UtcTime.toDb(at(earlier).plusMillis(500))).update();
+        long later = edit("MILESTONE", "m1");
+
+        migrator.migrate();
+
+        assertThat(milestones()).isEqualTo(Map.of(earlier, List.of("c"), later, List.of("c")));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9856")
     @Test
     @DisplayName("a link whose end or start the history does not tell is of the rows that name it alone, and a name that no milestone had is of none")

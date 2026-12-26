@@ -5,6 +5,7 @@ package org.veridger.application.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -27,12 +28,15 @@ class AdminServiceDependenciesTest {
     void projectScreensUseTheWorkRuleReader() {
         ChoiceLists choices = mock(ChoiceLists.class);
         WorkRuleReadService workRules = mock(WorkRuleReadService.class);
-        when(choices.projects()).thenReturn(List.of(new ProjectView("p1", "P1", "One", "One", true, 1L)));
-        when(workRules.unackedAuthorCount("p1")).thenReturn(2);
+        when(choices.projects()).thenReturn(List.of(new ProjectView("p1", "P1", "One", "One", true, 1L),
+                new ProjectView("p2", "P2", "Two", "Two", true, 1L)));
+        when(workRules.unackedAuthorCounts()).thenReturn(Map.of("p1", 2));
         ProjectScreens screens = new ProjectScreens(choices, mock(ProjectService.class), mock(ProjectAttributeService.class),
                 mock(CommonCodeService.class), JsonMapper.builder().build(), workRules);
 
-        assertThat(screens.page().attributes().get("projectUnackedCounts")).isEqualTo(Map.of("p1", 2));
-        verify(workRules).unackedAuthorCount("p1");
+        assertThat(screens.page().attributes().get("projectUnackedCounts")).isEqualTo(Map.of("p1", 2, "p2", 0));
+        // one read for the page, however many projects it shows
+        verify(workRules).unackedAuthorCounts();
+        verifyNoMoreInteractions(workRules);
     }
 }

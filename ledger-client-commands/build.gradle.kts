@@ -54,7 +54,7 @@ dependencies {
 // The scripts of the JS and Python adapters that tests-scan and tests-migrate run with the runtimes of their languages
 // (LanguageDiscovery).
 tasks.processResources {
-    from(rootProject.layout.projectDirectory.dir("adapters")) {
+    from(rootDir.resolve("adapters")) {
         include("js/veridger-js-discover.js", "js/veridger-js-migrate.js", "js/veridger-manifest.js", "js/veridger-sdk.js")
         include("pytest/veridger_discover.py", "pytest/veridger_migrate.py", "pytest/veridger_pytest.py", "pytest/veridger_sdk.py")
         into("org/veridger/client/tests/discover")
@@ -72,7 +72,7 @@ for (suite in listOf("integrationTest", "processTest", "repositoryScanTest")) {
 // The shared contract vectors of the test manifest (adapters/contract), which tests-scan is held to as every other producer: the
 // small tests read them for the Java scanner and the cleaning of a case, the process tests for the discoverers of JS and Python.
 sourceSets.test {
-    resources.srcDir(rootProject.layout.projectDirectory.dir("adapters/contract"))
+    resources.srcDir(rootDir.resolve("adapters/contract"))
 }
 
 // Tests of effective Windows service account rights and well-known account SIDs call the Windows API via JNA, which Java 25 restricts

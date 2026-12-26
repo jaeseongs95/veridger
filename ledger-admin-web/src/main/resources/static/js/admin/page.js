@@ -3,14 +3,23 @@
 // The life of a page's features. The SPA navigation (navigation.js) swaps the content of the page in place: before the swap
 // it sends "veridger:before-page", after it "veridger:page". A feature is connected to the page when it is shown and
 // disconnected before the next one replaces it: it gets an AbortSignal that is aborted on the swap, so the listeners it
-// adds to the document or the window (with { signal }) and the requests and timers it ties to the signal end with its page.
+// adds to the document or the window (with { signal }) and the requests and timers it ties to the signal end with its page. A
+// feature that fails to connect is reported as an error of the page and leaves the other features connected.
 
 const connectors = [];
 let current;
 
+function connectOne(connect, ...args) {
+  try {
+    connect(...args);
+  } catch (fault) {
+    window.reportError(fault);
+  }
+}
+
 /** Connects {@code connect(signal)} to every page, in the order of registration. */
 export function onPage(connect) {
-  connectors.push(connect);
+  connectors.push((signal) => connectOne(connect, signal));
 }
 
 /**
@@ -19,7 +28,7 @@ export function onPage(connect) {
  */
 export function onElements(selector, connect) {
   connectors.push((signal) => {
-    document.querySelectorAll(selector).forEach((element) => connect(element, signal));
+    document.querySelectorAll(selector).forEach((element) => connectOne(connect, element, signal));
   });
 }
 

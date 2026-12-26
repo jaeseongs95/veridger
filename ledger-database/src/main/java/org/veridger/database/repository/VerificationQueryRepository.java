@@ -4,7 +4,6 @@ package org.veridger.database.repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -120,19 +119,7 @@ public class VerificationQueryRepository {
             + " AND h.op = " + StateParameters.of(HistoryOp.CREATE) + VerificationRepository.WITH_RETRACTION + " WHERE "
             + VerificationRepository.STANDING + ") x WHERE x.recency = 1)";
 
-    private static final String WAIVER_COUNT_SCALARS =
-            " (CAST(:target AS VARCHAR) IS NULL OR w.target_id = :target)"
-                    + " AND (CAST(:kind AS VARCHAR) IS NULL OR w.target_entity = :kind)"
-                    + " AND (CAST(:actor AS VARCHAR) IS NULL OR w.waived_by = :actor)"
-                    + " AND (CAST(:dateFrom AS TIMESTAMP) IS NULL OR w.waived_at >= :dateFrom)"
-                    + " AND (CAST(:dateUntil AS TIMESTAMP) IS NULL OR w.waived_at < :dateUntil)";
-    private static final String WAIVER_COUNTS_ALL =
-            "SELECT COUNT(*) FROM verification_waiver w WHERE" + WAIVER_COUNT_SCALARS;
-    private static final String WAIVER_COUNTS_PROJECT =
-            "SELECT COUNT(*) FROM verification_waiver w WHERE w.project_id = :project AND" + WAIVER_COUNT_SCALARS;
-    private static final String WAIVER_COUNTS_ALLOWED =
-            "SELECT COUNT(*) FROM verification_waiver w WHERE w.project_id IN (:allowedProjects) AND"
-                    + WAIVER_COUNT_SCALARS;
+    private static final String WAIVER_COUNT = "SELECT COUNT(*) FROM verification_waiver w";
 
     /**
      * The record is the latest standing record of one of its targets (of those the filter names, when it names a target or a
@@ -305,29 +292,17 @@ public class VerificationQueryRepository {
     }
 
     private long countWaivers(Filter filter) {
+        StringBuilder statement = new StringBuilder(WAIVER_COUNT);
+        appendWhere(statement, waiverConditions(filter));
+        String sql = statement.toString();
         if (spansAllowed(filter)) {
-            return InLists.sum(allowedChunks(filter),
-                    chunk -> bindWaiverCounts(jdbc.sql(WAIVER_COUNTS_ALLOWED), filter, chunk).query(Long.class).single());
+            return InLists.sum(allowedChunks(filter), chunk -> countWaivers(sql, filter, chunk));
         }
-        String sql = filter.project() != null ? WAIVER_COUNTS_PROJECT : WAIVER_COUNTS_ALL;
-        return bindWaiverCounts(jdbc.sql(sql), filter, null).query(Long.class).single();
+        return countWaivers(sql, filter, null);
     }
 
-    private static JdbcClient.StatementSpec bindWaiverCounts(JdbcClient.StatementSpec spec, Filter filter,
-            @Nullable List<String> allowedChunk) {
-        DeliverableTarget targetKind = filter.targetKind();
-        JdbcClient.StatementSpec bound = spec
-                .param("target", filter.targetId(), Types.VARCHAR)
-                .param("kind", targetKind == null ? null : targetKind.name(), Types.VARCHAR)
-                .param("actor", filter.actor(), Types.VARCHAR)
-                .param("dateFrom", UtcTime.toDb(filter.from()), Types.TIMESTAMP)
-                .param("dateUntil", UtcTime.toDb(filter.until()), Types.TIMESTAMP);
-        if (filter.project() != null) {
-            bound = bound.param("project", filter.project());
-        } else if (allowedChunk != null) {
-            bound = bound.param("allowedProjects", allowedChunk);
-        }
-        return bound;
+    private long countWaivers(String sql, Filter filter, @Nullable List<String> allowedChunk) {
+        return bindWaivers(jdbc.sql(sql), filter, allowedChunk).query(Long.class).single();
     }
 
     /** The conditions of the records that the list shows and the counts count, whatever {@code show} the filter has. */

@@ -28,6 +28,8 @@ import java.time.Duration;
 final class Residents {
 
     private static final ResidentProcess PROCESSES = new ResidentProcess();
+    /** How long (ms) a program that was asked to stop is given before it is killed: a loaded machine takes its time to close it. */
+    private static final long ENDS_BY_ITSELF = 60_000;
 
     /** The state folders that exist under this home folder. */
     static List<Path> stateFolders(Path home) throws IOException {
@@ -87,7 +89,7 @@ final class Residents {
      * ended ({@link #awaitGone}).
      */
     static void stopAll(Path home) throws IOException {
-        ResidentClient client = new ResidentClient(new Wire(), 5_000);
+        ResidentClient client = new ResidentClient(new Wire(), 5_000, PROCESSES::isLive);
         for (ResidentAddress address : running(home)) {
             try {
                 client.stop(address);
@@ -95,7 +97,7 @@ final class Residents {
                 PROCESSES.destroy(address);
             }
             try {
-                if (!awaitGone(address, 5_000)) {
+                if (!awaitGone(address, ENDS_BY_ITSELF)) {
                     PROCESSES.destroy(address);
                     awaitGone(address, 5_000);
                 }

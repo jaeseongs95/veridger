@@ -63,6 +63,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class GrantService {
 
+    /** The most sessions of one page. */
+    private static final int MAX_PAGE = 100;
+
     /**
      * Who may do what: author, project, scopes (tokens), optional expiry (ISO-8601 with Z or an offset), note. Only an absent
      * expiry is a grant without an end; a blank one is refused, so that a value that got lost does not make one.
@@ -383,11 +386,12 @@ public class GrantService {
     @Transactional(readOnly = true)
     public SessionPage sessionPage(SessionListFilter filter, SessionListSort sort, @Nullable SessionListKey after,
             int limit) {
+        int bounded = Math.clamp(limit, 1, MAX_PAGE);
         SessionSort order = SessionListing.sort(sort);
         List<LedgerSessionRepository.ListedSession> fetched = sessions.listedPage(SessionListing.filter(filter),
-                clock.instant(), order, SessionListing.key(after), limit + 1);
-        boolean more = fetched.size() > limit;
-        List<LedgerSessionRepository.ListedSession> page = more ? fetched.subList(0, limit) : fetched;
+                clock.instant(), order, SessionListing.key(after), bounded + 1);
+        boolean more = fetched.size() > bounded;
+        List<LedgerSessionRepository.ListedSession> page = more ? fetched.subList(0, bounded) : fetched;
         return new SessionPage(page.stream().map(SessionListing::row).toList(),
                 more ? SessionListing.key(page.getLast().keyIn(order)) : null);
     }

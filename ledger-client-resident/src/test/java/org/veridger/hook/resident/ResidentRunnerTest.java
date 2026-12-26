@@ -14,6 +14,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.mock.env.MockEnvironment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -33,9 +35,16 @@ class ResidentRunnerTest {
 
     /** A runner without a web server: the port that it publishes is one that nothing answers on. */
     private static ResidentRunner runner(HookExitCode exitCode) {
-        return new ResidentRunner(new ResidentLife(ResidentSecret.random(), new ResidentAccountProperties(""), new ResidentProcess(),
-                new ServerConnections(), new TrayNotice((_, _) -> false)),
-                new MockEnvironment().withProperty("local.server.port", "1"), exitCode);
+        return runner(life(), exitCode);
+    }
+
+    private static ResidentLife life() {
+        return new ResidentLife(ResidentSecret.random(), new ResidentAccountProperties(""), new ResidentProcess(),
+                new ServerConnections(), new TrayNotice((_, _) -> false));
+    }
+
+    private static ResidentRunner runner(ResidentLife life, HookExitCode exitCode) {
+        return new ResidentRunner(life, new MockEnvironment().withProperty("local.server.port", "1"), exitCode);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1870")
@@ -100,6 +109,32 @@ class ResidentRunnerTest {
         } finally {
             worker.interrupt();
             worker.join(2_000L);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8059")
+    @Test
+    @DisplayName("when the application closes, the address file has gone before the web server stops, and the life ends without a failure")
+    void theAddressIsWithdrawnWhenTheApplicationCloses(@TempDir Path home) throws Exception {
+        StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
+        ResidentLife life = life();
+        HookExitCode exitCode = new HookExitCode();
+        Thread program = new Thread(() -> runner(life, exitCode).run(new DefaultApplicationArguments(
+                ResidentRunner.START, state.directory().toString(), "build-close")), "resident-runner-close-test");
+        program.start();
+        try {
+            AddressFile address = AddressFile.of(state.addressFile());
+            Waits.untilOrFail("the resident address file", HANGS, () -> !program.isAlive() || address.read().isPresent());
+            assertThat(address.read()).as("the address of the running program").isPresent();
+
+            life.onApplicationEvent(new ContextClosedEvent(new StaticApplicationContext()));
+
+            assertThat(state.addressFile()).as("when the listeners of the end have run, and before the web server stops").doesNotExist();
+            program.join(HANGS);
+            assertThat(program.isAlive()).isFalse();
+            assertThat(exitCode.getExitCode()).isZero();
+        } finally {
+            program.interrupt();
         }
     }
 

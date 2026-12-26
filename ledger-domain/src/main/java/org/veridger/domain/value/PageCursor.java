@@ -2,6 +2,8 @@
 
 package org.veridger.domain.value;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
@@ -13,7 +15,8 @@ import org.veridger.domain.error.ValidationReason;
 /**
  * Position after the last row of a page: the sort key, if the row has one, and the id, for one kind of list. The
  * encoded form is opaque and carries a short checksum, so any damage is detected; it holds no more than a
- * position, so a hand-made cursor can only move the position of the reader who made it.
+ * position, so a hand-made cursor can only move the position of the reader who made it. A sort key and an id are texts of a stored
+ * row, which may be older than the rules on the characters of a text, so only the line feed that parts the fields is refused.
  */
 public record PageCursor(Kind kind, @Nullable String sortKey, String id) {
 
@@ -51,8 +54,10 @@ public record PageCursor(Kind kind, @Nullable String sortKey, String id) {
         }
         String payload;
         try {
-            payload = new String(Base64.getUrlDecoder().decode(token.substring(0, dot)), StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException e) {
+            // a new decoder reports a malformed byte, where a String would put U+FFFD in its place
+            payload = StandardCharsets.UTF_8.newDecoder()
+                    .decode(ByteBuffer.wrap(Base64.getUrlDecoder().decode(token.substring(0, dot)))).toString();
+        } catch (IllegalArgumentException | CharacterCodingException e) {
             throw ValidationException.invalid(PATH, ValidationReason.CURSOR_DAMAGED, e);
         }
         if (!Objects.equals(checksum(payload), token.substring(dot + 1))) {

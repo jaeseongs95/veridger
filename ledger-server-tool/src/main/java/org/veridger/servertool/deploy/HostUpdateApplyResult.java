@@ -4,6 +4,7 @@ package org.veridger.servertool.deploy;
 
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.veridger.release.UpdateState;
 
 /**
  * Outcome returned by {@link HostUpdateApplyService#apply(HostUpdateApplyOptions)}.
@@ -15,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  */
 public record HostUpdateApplyResult(
         Outcome outcome,
-        HostUpdateStatus.@Nullable State statusState,
+        @Nullable UpdateState statusState,
         String targetVersion,
         String detail) {
 
@@ -55,19 +56,19 @@ public record HostUpdateApplyResult(
     }
 
     static HostUpdateApplyResult succeeded(String targetVersion, String detail) {
-        return new HostUpdateApplyResult(Outcome.SUCCEEDED, HostUpdateStatus.State.SUCCEEDED, targetVersion, detail);
+        return new HostUpdateApplyResult(Outcome.SUCCEEDED, UpdateState.SUCCEEDED, targetVersion, detail);
     }
 
     static HostUpdateApplyResult failed(String targetVersion, String detail) {
-        return new HostUpdateApplyResult(Outcome.FAILED, HostUpdateStatus.State.FAILED, targetVersion, detail);
+        return new HostUpdateApplyResult(Outcome.FAILED, UpdateState.FAILED, targetVersion, detail);
     }
 
     static HostUpdateApplyResult rolledBack(String targetVersion, String detail) {
-        return new HostUpdateApplyResult(Outcome.ROLLED_BACK, HostUpdateStatus.State.ROLLED_BACK, targetVersion, detail);
+        return new HostUpdateApplyResult(Outcome.ROLLED_BACK, UpdateState.ROLLED_BACK, targetVersion, detail);
     }
 
     static HostUpdateApplyResult recoveryRequired(String targetVersion, String detail) {
         return new HostUpdateApplyResult(
-                Outcome.RECOVERY_REQUIRED, HostUpdateStatus.State.RECOVERY_REQUIRED, targetVersion, detail);
+                Outcome.RECOVERY_REQUIRED, UpdateState.RECOVERY_REQUIRED, targetVersion, detail);
     }
 }

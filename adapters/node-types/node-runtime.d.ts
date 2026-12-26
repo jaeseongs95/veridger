@@ -73,6 +73,7 @@ declare module 'node:child_process' {
   interface SpawnSyncReturns {
     status: number | null;
     stderr: string;
+    stdout: string;
   }
 
   function spawnSync(command: string, args: string[], options: SpawnSyncOptionsWithStringEncoding): SpawnSyncReturns;

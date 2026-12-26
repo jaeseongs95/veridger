@@ -363,7 +363,6 @@
       <th:block th:if="${syncForm != null and formErrorDetail != null}">
         <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
       </th:block>
-      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
       <div class="modal-summary-box">
         <dl class="facts">
@@ -375,8 +374,7 @@
         </dl>
       </div>
 
-      <th:block th:with="stored=${syncForm != null and sessionDetail != null ? sessionDetail.card().on(syncForm.project()) : null}">
-      <!--/*@thymesVar id="stored" type="org.veridger.admin.console.SessionAccessView.ProjectGrantRow"*/-->
+      <th:block th:with="stored=${sessionDetail?.card()?.on(syncForm?.project())}">
       <form id="edit-scopes-form" method="post" th:action="@{/grants/sync}" class="form-wide scope-matrix-form"
             data-scope-matrix
             th:attr="data-initial-scopes=${stored != null ? stored.initialScopesCsv() : ''},data-initial-expires=${stored != null ? stored.expiresAtIso() : ''},data-initial-note=${stored != null ? stored.note() : ''},data-msg-unchanged=#{grants.matrix.unchanged},data-msg-changed=#{grants.matrix.changed},data-msg-added=#{grants.matrix.added},data-msg-removed=#{grants.matrix.removed},data-msg-terms=#{grants.matrix.terms}">
@@ -439,7 +437,7 @@
         <div class="form-grid">
           <div class="form-field">
             <label for="edit-scopes-expires" th:text="#{grants.expires.short}">Expires (UTC, empty: never)</label>
-            <input id="edit-scopes-expires" name="expiresAt" type="text" autocomplete="off"
+            <input id="edit-scopes-expires" name="expiresAt" type="text" spellcheck="false" autocomplete="off"
                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('syncExpiresAt')} ? 'true'"
                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('syncExpiresAt')} ? 'edit-scopes-expires-error'"
                    th:value="${syncForm != null} ? ${syncForm.expiresAt()}">
@@ -496,7 +494,6 @@
       <th:block th:if="${authorGrantForm != null and formErrorDetail != null}">
         <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
       </th:block>
-      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
       <form id="add-project-form" method="post" th:action="@{/grants/author}" class="form-wide" data-scope-picker
             th:attr="data-refused-session=${authorGrantForm != null and authorGrantForm.sessionId() == null ? authorGrantForm.author() : null}">
@@ -519,13 +516,13 @@
           <div class="form-field" id="enrolled-custom-host-wrap"
                th:hidden="${split == null or !split.isCustom()}">
             <label for="enrolled-custom-host" th:text="#{grants.host.customLabel}">Custom host</label>
-            <input id="enrolled-custom-host" name="customHost" type="text" autocomplete="off"
+            <input id="enrolled-custom-host" name="customHost" type="text" spellcheck="false" autocomplete="off"
                    th:placeholder="#{grants.host.customPlaceholder}"
                    th:value="${split != null ? split.customHost() : ''}">
           </div>
           <div class="form-field">
             <label for="enrolled-session-id" th:text="#{grants.sessionId.label}">Session ID</label>
-            <input id="enrolled-session-id" name="sessionId" type="text" required autocomplete="off"
+            <input id="enrolled-session-id" name="sessionId" type="text" spellcheck="false" required autocomplete="off"
                    data-session-paste="enrolled"
                    th:placeholder="#{grants.sessionId.placeholder}"
                    th:value="${split != null ? split.sessionId() : ''}">
@@ -552,7 +549,7 @@
           </div>
           <div class="form-field">
             <label for="enrolled-expires" th:text="#{grants.expires.short}">Expires (UTC, empty: never)</label>
-            <input id="enrolled-expires" name="expiresAt" type="text" autocomplete="off"
+            <input id="enrolled-expires" name="expiresAt" type="text" spellcheck="false" autocomplete="off"
                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('authorExpiresAt')} ? 'true'"
                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('authorExpiresAt')} ? 'enrolled-expires-error'"
                    th:value="${authorGrantForm != null} ? ${authorGrantForm.expiresAt()}">
@@ -632,7 +629,6 @@
       <th:block th:if="${revokeGrantForm != null and formErrorDetail != null}">
         <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
       </th:block>
-      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box is-danger">
         <p id="modal-confirm-revoke-impact"
            th:attr="data-impact-session=#{grants.confirm.revokeSessionImpact},data-impact-project=#{grants.confirm.revokeProjectImpact}"
@@ -680,7 +676,6 @@
       <th:block th:if="${aliasForm != null and formErrorDetail != null}">
         <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
       </th:block>
-      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <form method="post" th:action="@{/grants/alias}" class="form-wide">
         <input type="hidden" id="session-alias-author" name="author"
                th:value="${aliasForm != null ? aliasForm.author() : ''}">
@@ -723,7 +718,6 @@
       <th:block th:if="${deleteSessionForm != null and formErrorDetail != null}">
         <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
       </th:block>
-      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box is-danger">
         <p id="delete-session-impact" th:text="#{grants.session.deleteHelp}">Revoke all permissions and remove the session from this list. Its alias stays in the ledger history.</p>
         <dl class="facts">
@@ -844,7 +838,6 @@
       <th:block th:if="${presetForm != null and formErrorDetail != null}">
         <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
       </th:block>
-      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
       <form id="preset-editor-form" method="post" class="form-wide" data-scope-picker
             th:action="${presetForm != null and presetForm.isEdit()} ? @{/grants/presets/edit} : @{/grants/presets}"
@@ -865,7 +858,7 @@
           </div>
           <div class="form-field">
             <label for="preset-editor-expiry" th:text="#{grants.presets.field.defaultExpiryDays}">Default expiry days (optional, 1–3650)</label>
-            <input id="preset-editor-expiry" name="defaultExpiryDays" type="number" min="1" max="3650" step="1"
+            <input id="preset-editor-expiry" name="defaultExpiryDays" type="number" inputmode="numeric" min="1" max="3650" step="1"
                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('presetExpiryDays')} ? 'true'"
                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('presetExpiryDays')} ? 'preset-editor-expiry-hint preset-editor-expiry-error' : 'preset-editor-expiry-hint'"
                    th:value="${presetForm != null ? presetForm.defaultExpiryDays() : ''}">
@@ -944,7 +937,6 @@
       <th:block th:if="${deletePresetForm != null and formErrorDetail != null}">
         <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
       </th:block>
-      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box is-danger">
         <p id="modal-delete-preset-impact" th:text="#{grants.presets.delete.impact}">Existing session grants are not modified or revoked when a preset is deleted.</p>
         <dl class="facts">

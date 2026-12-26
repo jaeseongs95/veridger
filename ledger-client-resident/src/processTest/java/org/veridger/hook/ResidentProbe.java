@@ -17,6 +17,7 @@ import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.ResidentException;
+import org.veridger.hookclient.ResidentProcess;
 import org.veridger.hookclient.Wire;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.Waits;
@@ -37,7 +38,7 @@ final class ResidentProbe implements AutoCloseable {
     @Getter(AccessLevel.PACKAGE)
     private final Path log;
     @Getter(AccessLevel.PACKAGE)
-    private final ResidentClient client = new ResidentClient(new Wire(), 10_000);
+    private final ResidentClient client = new ResidentClient(new Wire(), 10_000, new ResidentProcess()::isLive);
 
     /**
      * Starts the program for this state folder.

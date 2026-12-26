@@ -688,6 +688,35 @@ class TestsConsoleTest {
                 .doesNotContain(">" + gone + "</a>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10314")
+    @Test
+    @DisplayName("the list of the test cases has the ID in its first column, one line of the title, and of the milestones the newest by the order of the project with the number of the others")
+    void theListShowsTheIdFirstAndTheNewestMilestone() throws Exception {
+        Seeded project = testsProject(false);
+        String longTitle = "The export keeps its columns ".repeat(8).strip();
+        List<String> names = List.of("5.0.0", "9.0.0", "1.0.0", "8.0.0", "2.0.0", "4.0.0");
+        List<String> msIds = names.stream().map(name -> addMilestone(project, name)).toList();
+        String inAll = seeds.testCase(project, "UNIT", longTitle, names.getFirst());
+        String inOne = seeds.testCase(project, "UNIT", "Short title", names.getFirst());
+        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), msIds.stream().skip(1).<BatchOpInput>map(id ->
+                new BatchOpInput.Link("test_case_milestone", inAll, id, REASON, false)).toList());
+        Browser owner = Browser.signedIn(mvc);
+
+        String html = page(owner, "/tests?project=" + project.project());
+        List<String> headers = Pattern.compile("<th\\b[^>]*>([^<]*)</th>").matcher(html).results().map(r -> r.group(1)).toList();
+        assertThat(headers).containsExactly("ID", "Summary", "Kind", "Milestone", "State", "Registered");
+
+        String row = rowOf(html, inAll);
+        assertThat(row).contains("milestoneId=" + msIds.getLast() + "\"", ">4.0.0</a>", ">+5 more</span>",
+                "/tests/" + inAll + "?from=", "#case-milestones-heading\"", "title=\"" + longTitle + "\"")
+                .doesNotContain(names.subList(0, 5)).doesNotContain(">" + longTitle + "<");
+        assertThat(rowOf(html, inOne)).contains(">5.0.0</a>", ">Short title</a>").doesNotContain("more</span>");
+
+        String korean = owner.perform(owner.get("/tests?project=" + project.project()).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(rowOf(korean, inAll)).contains(">4.0.0</a>", ">외 5건</span>");
+    }
+
     /** The English page at {@code uri}. */
     private static String page(Browser browser, String uri) throws Exception {
         return browser.perform(browser.get(uri).header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk())

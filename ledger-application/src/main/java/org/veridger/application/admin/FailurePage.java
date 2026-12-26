@@ -10,7 +10,8 @@ import java.util.function.Supplier;
  * the service this one object with its single call, so the page the failure falls back to is the service's decision (it knows
  * what the screen shows) and not a second call of the handler to a service.
  *
- * <p>The page is read only if the operation fails, after the failure, so what it shows is the state after the refusal.
+ * <p>The page is read only if the operation fails, after the failure, so what it shows is the state after the refusal. The
+ * console reads it in a transaction that can only read ({@link RefusedPages}).
  *
  * @param <T> what the service answers for the screen the page is made from
  */

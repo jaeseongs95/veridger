@@ -17,6 +17,10 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.VisibleText;
 
 /**
@@ -30,8 +34,8 @@ import org.veridger.domain.value.VisibleText;
  * <li>{@value #CATEGORIES}: tab separated, a header line and one line per code: {@code code}, the Korean and the English name,
  * the Korean and the English description. The sort order is the position in the file (10, 20, ...), the group is
  * {@code ISSUE_CATEGORY}, the state {@code ACTIVE}.</li>
- * <li>{@value #DEFAULTS_FILE}: {@code name=value} lines, {@code #} starts a comment line; the defaults of the installation (the
- * instance name, the ports).</li>
+ * <li>{@value #DEFAULTS_FILE}: {@code name=value} lines, {@code #} starts a comment line, which may hold a tab and no other
+ * character that does not show; the defaults of the installation (the instance name, the ports).</li>
  * </ul>
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -40,22 +44,15 @@ public final class SeedSources {
     public static final String CATEGORIES = "issue-categories.tsv";
     public static final String DEFAULTS_FILE = "install-defaults.properties";
 
-    /** The group of the codes of {@value #CATEGORIES}: the code list of the issue categories of the ledger. */
-    static final String CATEGORY_GROUP = "ISSUE_CATEGORY";
-    /** The state of every code of the seed. */
-    static final String ACTIVE = "ACTIVE";
-
     /** The distance between two sort orders, so that the owner can put a code between two of the seed. */
     static final int SORT_STEP = 10;
 
     private static final String HEADER = "code\tname_ko\tname_en\tdescription_ko\tdescription_en";
     private static final int COLUMNS = 5;
     /** The lengths count characters (code points), as the text rules of the ledger count them. */
-    private static final int MAX_NAME = 200;
-    private static final int MAX_DESCRIPTION = 500;
+    private static final int MAX_NAME = TextRule.CODE_NAME.max();
+    private static final int MAX_DESCRIPTION = TextRule.CODE_DESCRIPTION.max();
     private static final int MAX_VALUE = 200;
-    /** The format of a code of the ledger ({@code CodeValue}). */
-    private static final Pattern CODE = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,31}");
     private static final Pattern DEFAULT_NAME = Pattern.compile("[a-z][a-z0-9-]{0,63}");
 
     /** The codes of {@value #CATEGORIES}, given as its bytes, in its order. */
@@ -86,7 +83,7 @@ public final class SeedSources {
                     throw problem(file, number, "a column is empty or has white space around it");
                 }
             }
-            if (!CODE.matcher(cells[0]).matches()) {
+            if (!CodeValue.FORMAT.matcher(cells[0]).matches()) {
                 throw problem(file, number, "the code must be a letter, then letters, digits or underscores, at most 32");
             }
             if (length(cells[1]) > MAX_NAME || length(cells[2]) > MAX_NAME || length(cells[3]) > MAX_DESCRIPTION
@@ -96,8 +93,8 @@ public final class SeedSources {
             if (!seen.add(cells[0])) {
                 throw problem(file, number, "the code is there twice");
             }
-            codes.add(new SeedCode(CATEGORY_GROUP, cells[0], cells[1], cells[2], cells[3], cells[4],
-                    SORT_STEP * (codes.size() + 1), ACTIVE));
+            codes.add(new SeedCode(CodeGroup.ISSUE_CATEGORY, cells[0], cells[1], cells[2], cells[3], cells[4],
+                    SORT_STEP * (codes.size() + 1), CodeState.ACTIVE));
         }
         if (codes.isEmpty()) {
             throw problem(file, 1, "the file has no code");
@@ -112,10 +109,16 @@ public final class SeedSources {
         Map<String, String> defaults = new LinkedHashMap<>();
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index);
-            if (isEmptyLine(line) || line.startsWith("#")) {
+            int number = index + 1;
+            if (isEmptyLine(line)) {
                 continue;
             }
-            int number = index + 1;
+            if (line.startsWith("#")) {
+                if (VisibleText.firstDisallowed(line, true) >= 0) {
+                    throw problem(file, number, "the comment holds a control character");
+                }
+                continue;
+            }
             int equals = line.indexOf('=');
             if (equals < 0) {
                 throw problem(file, number, "expected name=value");

@@ -2,6 +2,14 @@
 
 package org.veridger.testing;
 
+import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.ParenthesizedTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.util.TreeScanner;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -19,21 +27,18 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.testing.CaughtFailures.Caught;
 
 /**
- * Source scan for the catch and string rules of the development principles (3.3, 3.4). The catch rule reads the tree of the
- * parser. The string rule reads the text: comments are dropped and the content of every string literal is blanked ({@code ""})
- * before its patterns run, so a pattern never matches the text of a literal (this file included). One copy for every module; a
- * module names its own boundary files.
+ * Source scan for the catch and string rules of the development principles (3.3, 3.4). Both read the tree of the parser, in which
+ * the text of a literal and a comment are no code. One copy for every module; a module names its own boundary files.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CodingScan {
 
     /** Text block, string, char, block comment or line comment, in the order a Java lexer meets them. */
     public static final Pattern LEXEME = Pattern.compile(
-            "\"\"\"(?s:.*?)\"\"\"|\"(?:[^\"\\\\\\n]++|\\\\.)*+\"|'(?:[^'\\\\\\n]++|\\\\.)*+'|/\\*(?s:.*?)\\*/|//[^\\n]*");
+            "\"\"\"(?s:[^\"\\\\]++|\\\\.|\"(?!\"\"))*+\"\"\""
+                    + "|\"(?:[^\"\\\\\\n]++|\\\\.)*+\"|'(?:[^'\\\\\\n]++|\\\\.)*+'|/\\*(?s:.*?)\\*/|//[^\\n]*");
     private static final Set<String> BROAD = Set.of("Exception", "Throwable", "RuntimeException", "Error");
-    private static final Pattern STRING_EQUALS_ARGUMENT = Pattern.compile(
-            "[\\w)\\]](?<!\\bObjects)\\s*\\.\\s*equals(?:IgnoreCase)?\\s*\\(\\s*\"\"");
-    private static final Pattern STRING_IDENTITY = Pattern.compile("[=!]=\\s*\"\"|\"\"\\s*[=!]=");
+    private static final Set<String> TEXT_COMPARISONS = Set.of("equals", "equalsIgnoreCase");
 
     /**
      * ARC-036: no empty catch, no catch of SQLException (outside a directory named {@code sqlAllowedDirectory}, the
@@ -60,19 +65,21 @@ public final class CodingScan {
         List<String> problems = new ArrayList<>();
         for (JavaTrees.Source source : JavaTrees.parse(javaFiles(roots))) {
             Path file = source.file();
+            boolean broadAllowed = broadAllowedFiles.contains(file.getFileName().toString());
             for (Caught caught : CaughtFailures.in(source)) {
+                String place = file + ":" + caught.line();
                 if (caught.empty()) {
-                    problems.add(file + ": empty catch block");
+                    problems.add(place + ": empty catch block");
                 }
                 if (caught.passedOn()) {
                     continue;
                 }
                 for (String type : caught.types()) {
-                    if (BROAD.contains(type) && !broadAllowedFiles.contains(file.getFileName().toString())) {
-                        problems.add(file + ": catches " + type);
+                    if (BROAD.contains(type) && !broadAllowed) {
+                        problems.add(place + ": catches " + type);
                     }
                     if ("SQLException".equals(type) && !sqlAllowed.test(file, caught)) {
-                        problems.add(file + ": catches SQLException" + sqlAdvice);
+                        problems.add(place + ": catches SQLException" + sqlAdvice);
                     }
                 }
             }
@@ -86,18 +93,43 @@ public final class CodingScan {
      */
     public static List<String> stringProblems(Path... roots) {
         List<String> problems = new ArrayList<>();
-        for (Path file : javaFiles(roots)) {
-            String text = strip(file);
-            report(problems, file, STRING_EQUALS_ARGUMENT.matcher(text), "variable.equals(literal): write \"literal\".equals(variable)");
-            report(problems, file, STRING_IDENTITY.matcher(text), "string compared with == or !=");
+        for (JavaTrees.Source source : JavaTrees.parse(javaFiles(roots))) {
+            new TreeScanner<@Nullable Void, @Nullable Void>() {
+                @Override
+                public @Nullable Void visitMethodInvocation(MethodInvocationTree call, @Nullable Void unused) {
+                    if (call.getMethodSelect() instanceof MemberSelectTree method && call.getArguments().size() == 1
+                            && TEXT_COMPARISONS.contains(method.getIdentifier().toString())
+                            && isText(call.getArguments().getFirst()) && !isText(method.getExpression())) {
+                        report(call, "variable.equals(literal): write \"literal\".equals(variable)");
+                    }
+                    return super.visitMethodInvocation(call, unused);
+                }
+
+                @Override
+                public @Nullable Void visitBinary(BinaryTree compared, @Nullable Void unused) {
+                    if ((compared.getKind() == Tree.Kind.EQUAL_TO || compared.getKind() == Tree.Kind.NOT_EQUAL_TO)
+                            && (isText(compared.getLeftOperand()) || isText(compared.getRightOperand()))) {
+                        report(compared, "string compared with == or !=");
+                    }
+                    return super.visitBinary(compared, unused);
+                }
+
+                private void report(Tree place, String what) {
+                    problems.add(source.file() + ":" + source.line(place) + ": " + what);
+                }
+            }.scan(source.tree(), null);
         }
         return problems;
     }
 
-    private static void report(List<String> problems, Path file, Matcher matcher, String what) {
-        if (matcher.find()) {
-            problems.add(file + ": " + what);
-        }
+    /** Whether the expression is a string literal, or one that others are appended to. */
+    private static boolean isText(ExpressionTree expression) {
+        return switch (expression) {
+            case LiteralTree literal -> literal.getValue() instanceof String;
+            case ParenthesizedTree inner -> isText(inner.getExpression());
+            case BinaryTree sum when sum.getKind() == Tree.Kind.PLUS -> isText(sum.getLeftOperand());
+            default -> false;
+        };
     }
 
     private static boolean inDirectory(Path file, @Nullable String directory) {

@@ -372,6 +372,8 @@
       { "name": "characters a name may not hold", "input": "a\u0000b\u200bc\u202e", "expect": "abc" },
       { "name": "invisible edges", "input": "\u3164 adds\u00a0", "expect": "adds" },
       { "name": "no visible character", "input": "\u200b \u00a0\u3164", "expect": "(unnamed test)" },
+      { "name": "blank signs alone", "input": "\ud834\udd59 \ud80d\udc41\ud80d\udc42", "expect": "(unnamed test)" },
+      { "name": "a blank sign beside other text", "input": " \ud834\udd59 a", "expect": "\ud834\udd59 a" },
       { "name": "a number of the ledger", "input": "keeps SHOP-I-0001 fixed", "expect": "keeps SHOP-I-0001 fixed" },
       { "name": "512 bytes", "input": { "repeat": "k", "count": 512 }, "expect": { "repeat": "k", "count": 512 } },
       { "name": "513 bytes", "input": { "repeat": "k", "count": 513 }, "expect": { "repeat": "k", "count": 495, "then": "~45a7c7ef95c3417e" } },
@@ -409,6 +411,7 @@
     "cases": [
       { "name": "the first line that is not blank", "input": "\n  \nexpected 2 but was 1\n    at cart.test.js:9", "expect": "expected 2 but was 1" },
       { "name": "terminal colors", "input": "\u001b[31mexpected 2\u001b[0m", "expect": "expected 2" },
+      { "name": "a title and a link of a terminal", "input": "\u001b]0;tests\u0007see \u001b]8;;https://example.test\u001b\\the log\u001b]8;;\u001b\\", "expect": "see the log" },
       { "name": "numbers of the ledger", "input": "SHOP-TC-UNIT-0001 and SHOP-I-0007 failed", "expect": "[id] and [id] failed" },
       { "name": "an underscore before a number is a boundary, a letter or a digit is none", "input": "test_ACME-I-0001, test-ACME-I-0001 and testACME-I-0001", "expect": "test_[id], test-[id] and testACME-I-0001" },
       { "name": "characters a message may not hold", "input": "a\u0000b\u202ec", "expect": "abc" },

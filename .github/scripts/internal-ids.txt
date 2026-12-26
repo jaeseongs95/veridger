@@ -1,0 +1,16 @@
+# The ids and labels of internal audits, reviews and test catalogues, which no public text may name.
+#
+# The one list of them: commit_hygiene.py reads it for commit messages and branch names, PublicDocsLedgerIdsTest for the documents.
+# Each line is a category, a colon and a regular expression that Python and Java read alike. The readers say where an id may start
+# and end. The numbers of the ledger are not here: a commit names none, while a document may show those of a sample project.
+internal audit marker: (?i:(?:SEC|AUD)-\d+)
+internal audit marker: (?i:Wave\s*\d+)
+internal audit marker: (?i:R\d+-(?:D\d+(?:-[A-Z])?|F\d+|BLOCKING-\d+))
+internal audit marker: R\d+ F\d+
+internal audit marker: (?i:I\d{4}-\d+)
+internal audit marker: (?i:AGS-\d+|AGS\d+-[IDST]-\d{4})
+internal audit marker: (?i:BLOCKING-L\d+)
+internal audit marker: (?i:audit)\d* [A-Z]{1,2}\d+
+test-catalogue ID: (?i:(?:ARC|ADM|ATA|BLD|CLI|CMP|DOC|DOM|DRV|E2E|FUP|GUX|INS|LGN|M1X|OPK|PCS|PSK|REL|REM|RET|SET|SFR|SPL|SYS|TDB|TXD|TXF|TXP|UPD|UPG|VRF)-(?:[A-Z0-9]+-)?\d{2,3})
+test-catalogue ID: (?i:W\d+-(?:[A-Z0-9]+-)?\d+)
+test-catalogue ID: (?i:(?:UNIT|INT|E2E|UI|CLI|MIG|MANUAL)-\d{4,})

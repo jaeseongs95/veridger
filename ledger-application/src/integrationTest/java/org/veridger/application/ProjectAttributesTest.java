@@ -68,7 +68,7 @@ class ProjectAttributesTest {
         assertThat(after.attributes().get(ProjectAttrDef.KIND)).containsExactly("publishing", "software");
         assertThat(after.testsEnabled()).isTrue();
         assertThat(after.testGate()).isTrue();
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'PROJECT_EDITED' AND subject = ? AND detail LIKE '%test_cases=Y%'").param(s.projectId()).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'PROJECT_EDITED' AND subject = ? AND detail LIKE '%test_cases=\"Y\"%'").param(s.projectId()).query(Long.class).single()).isEqualTo(1);
 
         // the same values again change nothing: no version, no audit row
         assertThat(attributes.set(s.projectId(), List.of(attr("test_cases", "Y")), null, TestOwners.OWNER)).isFalse();

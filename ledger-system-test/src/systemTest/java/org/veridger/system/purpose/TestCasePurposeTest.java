@@ -259,6 +259,31 @@ class TestCasePurposeTest {
         assertUnmet(Unit.TASK, task);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0104")
+    @Test
+    @DisplayName("a detour through a project without test cases neither loses an unmet case nor makes work without one done")
+    void aDetourThroughAnotherProjectIsNoWayAround() {
+        String elsewhere = "untested";
+        ledger.project(elsewhere, Map.of());
+        ledger.withoutChecks(elsewhere);
+        ledger.grant(agent, elsewhere, Ledger.WORK);
+        String unmet = agent.does(Unit.TASK.saveTool(), with(Unit.TASK.fields(), Map.of("project_id", SHOP, "id", "unmet-total",
+                "milestone", MILESTONE, "reason", Session.REASON))).path("id").asString();
+        includes(Unit.TASK, unmet, testCase());
+        assertUnmet(Unit.TASK, unmet);
+
+        assertThat(agent.takesTask(unmet, elsewhere).refusal()).isEqualTo("VALIDATION_FAILED");
+        assertThat(agent.projectOf(unmet)).isEqualTo(SHOP);
+        assertUnmet(Unit.TASK, unmet);
+
+        String untested = agent.createsNamedTask("untested-total");
+        assertUnmet(Unit.TASK, untested);
+        agent.takesTask(untested, elsewhere).data();
+        report(Unit.TASK, untested, Map.of()).data();
+        assertThat(agent.takesTask(untested, SHOP).refusal()).isEqualTo("PROJECT_MOVE_FORBIDDEN");
+        assertThat(agent.projectOf(untested)).isEqualTo(elsewhere);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0106")
     @Test
     @DisplayName("only the owner completes work with unmet cases, and the work says so with the reason of the owner")

@@ -55,7 +55,7 @@
 
       <div class="form-field" th:with="authorError=${fieldErrors != null and fieldErrors.containsKey('author')}">
         <label for="oauth-author" th:text="#{oauth.consent.authorLabel}">Session author ID</label>
-        <input id="oauth-author" name="author" type="text" required
+        <input id="oauth-author" name="author" type="text" spellcheck="false" required
                th:value="${consentForm.author()}"
                th:aria-invalid="${authorError} ? 'true'"
                th:aria-describedby="${authorError} ? 'oauth-author-hint oauth-author-error' : 'oauth-author-hint'">
@@ -64,12 +64,14 @@
            th:text="${fieldErrors.get('author')}">Use an ID of the form oauth:name.</p>
       </div>
 
-      <div class="form-field">
+      <div class="form-field" th:with="noteError=${fieldErrors != null and fieldErrors.containsKey('note')}">
         <label for="oauth-note" th:text="#{oauth.consent.noteLabel}">Audit note (optional)</label>
         <input id="oauth-note" name="note" type="text" maxlength="500"
                th:value="${consentForm.note()}"
-               aria-describedby="oauth-note-hint">
+               th:aria-invalid="${noteError} ? 'true'"
+               th:aria-describedby="${noteError} ? 'oauth-note-hint oauth-note-error' : 'oauth-note-hint'">
         <p id="oauth-note-hint" class="hint" th:text="#{oauth.consent.noteHint}">Recorded in session grants and the owner audit trail.</p>
+        <p th:replace="~{fragments :: inputError('note', 'oauth-note-error')}">Not valid.</p>
       </div>
 
       <p th:if="${#lists.isEmpty(projects)}" class="hint" th:text="#{oauth.consent.projectsNone}">No active projects exist yet. You can approve the connection now (only ledger_whoami will work) and grant project scopes later from Grants.</p>
@@ -163,7 +165,6 @@
       <th:block th:if="${consentPreset != null and formErrorDetail != null}">
         <div th:replace="~{fragments :: refusal(null)}"></div>
       </th:block>
-      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <form id="consent-preset-form" method="post" th:action="@{/oauth/authorize/consent}" class="form-wide">
         <input type="hidden" name="decision" value="preset">
         <input type="hidden" id="consent-preset-project" name="presetProject" th:value="${consentPreset?.project()}">

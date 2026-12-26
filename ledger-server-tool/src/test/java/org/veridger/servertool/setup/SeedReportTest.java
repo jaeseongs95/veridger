@@ -10,6 +10,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
 import org.veridger.seed.SeedCode;
 
 /** SET-024: the comparison of the seed with the codes of the database, by counts and digest. */
@@ -17,7 +19,8 @@ import org.veridger.seed.SeedCode;
 class SeedReportTest {
 
     private static SeedCode code(String code, String name, int sort, String state) {
-        return new SeedCode("ISSUE_CATEGORY", code, name, name + " en", "설명 " + code, "Description " + code, sort, state);
+        return new SeedCode(CodeGroup.ISSUE_CATEGORY, code, name, name + " en", "설명 " + code, "Description " + code, sort,
+                CodeState.valueOf(state));
     }
 
     private static List<SeedCode> seed() {

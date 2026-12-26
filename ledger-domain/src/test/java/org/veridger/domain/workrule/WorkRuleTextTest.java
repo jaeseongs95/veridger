@@ -12,6 +12,7 @@ import org.veridger.attestation.ProductVersion;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /** The texts of a work rule. */
@@ -54,20 +55,25 @@ class WorkRuleTextTest {
     void textBounds() {
         assertThat(WorkRuleText.requiredTitle("a".repeat(200))).hasSize(200);
         assertThatThrownBy(() -> WorkRuleText.requiredTitle("a".repeat(201)))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("title", ValidationReason.MUST_BE_AT_MOST_CHARS, List.of("200"))));
         assertThat(WorkRuleText.requiredBody("b".repeat(4000))).hasSize(4000);
         assertThatThrownBy(() -> WorkRuleText.requiredBody("b".repeat(4001)))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("body", ValidationReason.MUST_BE_AT_MOST_CHARS, List.of("4000"))));
         assertThat(WorkRuleText.optionalSourceQuote("c".repeat(4000))).hasSize(4000);
         assertThatThrownBy(() -> WorkRuleText.optionalSourceQuote("c".repeat(4001)))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("source_quote", ValidationReason.MUST_BE_AT_MOST_CHARS, List.of("4000"))));
         assertThat(WorkRuleText.optionalAdrRef("DEMO-ADR-0001")).isEqualTo("DEMO-ADR-0001");
         assertThat(WorkRuleText.optionalAdrRef("  ")).isNull();
         assertThatThrownBy(() -> WorkRuleText.optionalAdrRef("not-an-adr"))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("adr_ref", ValidationReason.ADR_ID_FORMAT, List.of())));
         assertThat(WorkRuleText.requiredSetName("Shared Set")).isEqualTo("Shared Set");
         assertThatThrownBy(() -> WorkRuleText.requiredSetName("n".repeat(101)))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("name", ValidationReason.MUST_BE_AT_MOST_CHARS, List.of("100"))));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7844")
@@ -84,10 +90,14 @@ class WorkRuleTextTest {
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR));
         }
-        assertThatThrownBy(() -> WorkRuleText.requiredSetName("a\nb")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> WorkRuleText.requiredSetName("a\nb"))
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("name", ValidationReason.CONTAINS_CONTROL_CHAR, List.of("U+000A"))));
         assertThatThrownBy(() -> WorkRuleText.requiredBody("ok\u200Bok")).isInstanceOfSatisfying(ValidationException.class,
                 e -> assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+200B"));
-        assertThatThrownBy(() -> WorkRuleText.optionalSourceQuote("q\u0007")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> WorkRuleText.optionalSourceQuote("q\u0007"))
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("source_quote", ValidationReason.CONTAINS_CONTROL_CHAR, List.of("U+0007"))));
         assertThatThrownBy(() -> WorkRuleText.optionalAdrRef("DEMO-ADR-0001\u000B")).isInstanceOfSatisfying(ValidationException.class,
                 e -> assertSingleReason(e, "adr_ref", ValidationReason.CONTAINS_CONTROL_CHAR));
         assertThat(WorkRuleText.requiredTitle(hangulFiller + " Test first \u3000")).isEqualTo("Test first");

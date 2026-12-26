@@ -5,9 +5,14 @@ package org.veridger.archchecks;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
@@ -50,9 +56,10 @@ class ContainerHealthcheckTest {
     }
 
     /** Puts a process of the container that runs the JAR of the component into the folder that the check reads. */
-    private void running(int process, String component) throws IOException {
+    private void running(int process, String component, String... arguments) throws IOException {
         Path folder = Files.createDirectories(work.resolve("proc").resolve(String.valueOf(process)));
-        Files.writeString(folder.resolve("cmdline"), "java\0-jar\0/opt/veridger/lib/ledger-" + component + ".jar\0");
+        Files.writeString(folder.resolve("cmdline"), "java\0-jar\0/opt/veridger/lib/ledger-" + component + ".jar\0"
+                + String.join("", Stream.of(arguments).map(argument -> argument + "\0").toList()));
     }
 
     /** What was asked of the servers, what the check printed, and whether the component is healthy. */
@@ -160,6 +167,46 @@ class ContainerHealthcheckTest {
     @DisplayName("The CLI is healthy also when only the argument of the entry point chose it")
     void theRunningCliIsHealthy() throws IOException, InterruptedException {
         running(1, "cli");
+        assertThat(check(503, Map.of())).isEqualTo(new Outcome(List.of(), "", true));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8048")
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("Only the status 200 is healthy, with or without a reason, and no status that starts like it")
+    void onlyTheStatus200IsHealthy() throws IOException, InterruptedException {
+        for (Map.Entry<String, Boolean> answered : Map.of("HTTP/1.1 200 OK", true, "HTTP/1.1 200 ", true, "HTTP/1.0 200", true,
+                "HTTP/1.1 2000 Weird", false, "HTTP/1.1 200X Weird", false, "HTTP/2 200", false, "200 OK", false).entrySet()) {
+            try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+                Thread answering = Thread.ofPlatform().daemon().start(() -> answerOnce(server, answered.getKey()));
+                assertThat(check(200, Map.of("SERVER_PORT", String.valueOf(server.getLocalPort())))).as(answered.getKey())
+                        .isEqualTo(new Outcome(List.of(), "", answered.getValue()));
+                answering.join();
+            }
+        }
+    }
+
+    /** Reads one request to its end and answers with this status line, which the server of the JDK would not send. */
+    private static void answerOnce(ServerSocket server, String statusLine) {
+        try (Socket connection = server.accept()) {
+            BufferedReader request = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8));
+            String line = request.readLine();
+            while (line != null && !line.isEmpty()) {
+                line = request.readLine();
+            }
+            connection.getOutputStream().write((statusLine + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8049")
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("The arguments of a command name no component, whatever JAR they hold")
+    void theArgumentsOfACommandNameNoComponent() throws IOException, InterruptedException {
+        running(1, "cli", "--note=/ledger-mcp-server.jar", "/opt/veridger/lib/ledger-mcp-server.jar", "-jar",
+                "/opt/veridger/lib/ledger-admin-web.jar");
         assertThat(check(503, Map.of())).isEqualTo(new Outcome(List.of(), "", true));
     }
 }
