@@ -119,11 +119,11 @@
     </div>
     <p th:if="${milestone.closedUnverified() > 0}" class="hint milestone-unverified">
       <span th:text="#{milestones.unverified(${milestone.closedUnverified()})}">1 closed without verification:</span>
-      <a th:if="${milestone.unverifiedIssues() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='issue',view='unverified')}"
+      <a class="link-target" th:if="${milestone.unverifiedIssues() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='issue',view='unverified')}"
          th:text="#{milestones.unverified.issue(${milestone.unverifiedIssues()})}">issues 1</a>
-      <a th:if="${milestone.unverifiedTasks() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='task',view='unverified')}"
+      <a class="link-target" th:if="${milestone.unverifiedTasks() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='task',view='unverified')}"
          th:text="#{milestones.unverified.task(${milestone.unverifiedTasks()})}">tasks 1</a>
-      <a th:if="${milestone.unverifiedSpecs() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='spec',view='unverified')}"
+      <a class="link-target" th:if="${milestone.unverifiedSpecs() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='spec',view='unverified')}"
          th:text="#{milestones.unverified.spec(${milestone.unverifiedSpecs()})}">specs 1</a>
     </p>
   </section>
@@ -225,7 +225,7 @@
             <td th:if="${kind != 'criterion'}" role="cell" class="cell-menu" th:with="menuId=${'item-menu-' + row.index}">
               <button th:replace="~{milestone-parts :: menuButton(${menuId}, #{milestones.menu(${item.id()})})}"></button>
               <div th:id="${menuId}" class="menu" role="menu" popover th:attr="aria-label=#{milestones.menu(${item.id()})}">
-                <form method="post" th:action="@{/milestones/workspace/relationships}" data-spa-preserve-scroll
+                <form method="post" role="none" th:action="@{/milestones/workspace/relationships}" data-spa-preserve-scroll
                       th:attr="data-confirm-title=#{milestones.unlinkConfirm(${item.id()})},data-confirm-body=#{milestones.unlinkConfirm.body},
                                data-confirm-submit=#{milestones.unlinkConfirm.submit}">
                   <th:block th:replace="~{milestone-parts :: sentAlong(${shownParameters})}"></th:block>

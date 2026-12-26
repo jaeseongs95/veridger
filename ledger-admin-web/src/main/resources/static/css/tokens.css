@@ -49,11 +49,11 @@
     --accent-text: #ffffff;
     --focus-ring: #b45309;
 
-    /* Semantic states (bg / border >= 3:1 / text >= 4.5:1 / dot) */
+    /* Semantic states (bg / border >= 3:1 / text >= 4.5:1 / dot >= 3:1 on every surface it is drawn on) */
     --success-bg: #ecfdf5;
     --success-border: #15803d;
     --success-text: #065f46;
-    --success-dot: #10b981;
+    --success-dot: #15803d;
 
     --info-bg: #eff6ff;
     --info-border: #2563eb;
@@ -83,7 +83,7 @@
     --font-sans: "Pretendard Variable", "Pretendard", "Noto Sans KR", system-ui, -apple-system, "Segoe UI", Roboto;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas;
 
-    /* Type scale (10 steps, 12px .. 32px; minimum 12px) */
+    /* Type scale (9 steps, 12px .. 32px; minimum 12px) */
     --text-xs: 0.75rem;
     --text-sm: 0.8125rem;
     --text-md: 0.875rem;
@@ -92,7 +92,6 @@
     --text-lg: 1.125rem;
     --text-xl: 1.25rem;
     --text-2xl: 1.5rem;
-    --text-3xl: 1.75rem;
     --text-4xl: 2rem;
 
     /* Font weights (4 weights only) */
@@ -101,7 +100,7 @@
     --weight-semibold: 600;
     --weight-bold: 700;
 
-    /* Spacing scale (4px base, 10 steps) */
+    /* Spacing scale (4px base, 9 steps) */
     --space-1: 4px;
     --space-2: 8px;
     --space-3: 12px;
@@ -111,7 +110,6 @@
     --space-8: 32px;
     --space-10: 40px;
     --space-12: 48px;
-    --space-16: 64px;
 
     /* Control heights */
     --control-h: 40px;
@@ -143,6 +141,7 @@
     --sidebar-focus-ring: #fbbf24;
 
     /* Z-index layers */
+    /* what sticks inside a table, a list or a dialog: above what scrolls under it, below the page around it */
     --z-base: 1;
     --z-sticky: 10;
     --z-topbar: 20;

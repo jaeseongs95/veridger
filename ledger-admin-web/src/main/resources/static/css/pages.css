@@ -157,6 +157,7 @@
   .cockpit-sublink {
     display: inline-flex;
     align-items: center;
+    min-height: 24px;
     gap: 4px;
     padding: 3px var(--space-2);
     border-radius: var(--radius-pill);
@@ -295,15 +296,6 @@
     gap: var(--space-2);
     color: var(--text-secondary);
     font-size: var(--text-sm);
-  }
-
-  /* by the class of the cell, not its place: the columns of a grid can be moved */
-  .attention-table .cell-kind {
-    word-break: keep-all;
-  }
-
-  .attention-table .cell-id {
-    word-break: break-all;
   }
 
   /* ==========================================================================
@@ -588,7 +580,7 @@
   .milestone-selection {
     position: sticky;
     top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px));
-    z-index: 2;
+    z-index: var(--z-base);
   }
 
   .milestone-toolbar {
@@ -654,7 +646,7 @@
 
   .milestone-left {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
     gap: var(--space-2);
     margin-top: var(--space-3);
   }
@@ -754,7 +746,6 @@
     min-width: 13rem;
   }
 
-  .milestone-table .badge,
   .milestone-done > .muted,
   .milestone-table .cell-main > .code {
     white-space: nowrap;
@@ -820,7 +811,7 @@
   .menu {
     position: fixed;
     inset: auto;
-    min-width: 12rem;
+    min-width: min(12rem, 100% - 2 * var(--space-4));
     max-width: calc(100% - 2 * var(--space-4));
     margin: 0;
     padding: var(--space-1);
@@ -829,6 +820,9 @@
     background: var(--bg-surface);
     color: var(--text-primary);
     box-shadow: var(--shadow-md);
+    /* the script gives a menu the height of the room at its button at most */
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .menu form {
@@ -873,6 +867,15 @@
       grid-column: 1 / -1;
       padding: 0;
       border: 0;
+    }
+
+    .milestone-table :is(.cell-done, .cell-left) {
+      min-width: 0;
+    }
+
+    .milestone-done > .muted,
+    .milestone-table .cell-main > .code {
+      white-space: normal;
     }
 
     .milestone-table .cell-main {
@@ -991,23 +994,11 @@
     }
   }
 
-  .history-table .version-tag {
-    white-space: nowrap;
-  }
-
   .history-table .cell-reason a {
     display: block;
     margin-top: var(--space-1);
     overflow-wrap: anywhere;
     max-width: 100%;
-  }
-
-  .criterion-id-link,
-  .criterion-milestone-link {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
   }
 
   .criteria-table .table-text-preview:not([open]) > summary {
@@ -1144,7 +1135,6 @@
     margin: 0;
     min-width: 0;
     overflow-wrap: break-word;
-    word-break: break-word;
   }
 
   .deliverable-ref-row {
@@ -1436,6 +1426,12 @@
     margin: 0;
   }
 
+  /* the legend is no item of the row: the gap of the row does not keep it apart */
+  .attr-choices > legend {
+    padding: 0;
+    margin-bottom: var(--space-2);
+  }
+
   /* Work rules: a block that follows a form or a list of cards */
   .disclosure > form + div,
   .deliverable-list + h2 {
@@ -1622,6 +1618,7 @@
 
   .session-origin {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
     min-width: 0;
@@ -1644,17 +1641,13 @@
 
   .session-link .session-label {
     font-weight: var(--weight-semibold);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .session-link .session-id {
     font-family: var(--font-mono), monospace;
     font-size: var(--text-xs);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .session-row.is-selected > :is(th, td),
@@ -1814,7 +1807,7 @@
   .grant-matrix :is(th, td):first-child {
     position: sticky;
     left: 0;
-    z-index: 2;
+    z-index: var(--z-base);
     background: var(--bg-surface);
     text-align: left;
     box-shadow: var(--shadow-sticky-col-l);
@@ -1827,7 +1820,7 @@
   .grant-matrix :is(th, td):last-child {
     position: sticky;
     right: 0;
-    z-index: 2;
+    z-index: var(--z-base);
     background: var(--bg-surface);
     padding-inline: var(--space-2);
     border-left: 1px solid var(--border-subtle);
@@ -2224,11 +2217,6 @@
     font-size: var(--text-lg);
   }
 
-  .secret-once code {
-    overflow-wrap: anywhere;
-    word-break: break-all;
-  }
-
   .secret-once-actions {
     display: flex;
     flex-wrap: wrap;
@@ -2255,7 +2243,7 @@
 
   .oauth-table .badge,
   .projects-table .pill-list .badge {
-    white-space: normal;
+    width: auto;
     overflow-wrap: normal;
   }
 
@@ -2312,19 +2300,20 @@
     gap: 2px;
   }
 
-  .oauth-clients-table .col-name { width: 16%; }
-  .oauth-clients-table .col-id { width: 17%; }
-  .oauth-clients-table .col-kind { width: 17%; }
-  .oauth-clients-table .col-redirects { width: 19%; }
-  .oauth-clients-table .col-time { width: 12%; }
+  /* the shares leave the 8rem of the actions free where every column is shown */
+  .oauth-clients-table .col-name { width: 15%; }
+  .oauth-clients-table .col-id { width: 16%; }
+  .oauth-clients-table .col-kind { width: 16%; }
+  .oauth-clients-table .col-redirects { width: 17%; }
+  .oauth-clients-table .col-time { width: 11%; }
   .oauth-clients-table .col-status { width: 11%; }
   .oauth-clients-table .col-actions { width: 8rem; }
 
-  .oauth-families-table .col-id { width: 15%; }
-  .oauth-families-table .col-author { width: 15%; }
-  .oauth-families-table .col-client { width: 16%; }
-  .oauth-families-table .col-scopes { width: 11%; }
-  .oauth-families-table .col-time { width: 12%; }
+  .oauth-families-table .col-id { width: 14%; }
+  .oauth-families-table .col-author { width: 14%; }
+  .oauth-families-table .col-client { width: 15%; }
+  .oauth-families-table .col-scopes { width: 10%; }
+  .oauth-families-table .col-time { width: 11%; }
   .oauth-families-table .col-status { width: 11%; }
   .oauth-families-table .col-actions { width: 8rem; }
 
@@ -2572,7 +2561,7 @@
   }
 
   .settings-form-row > button {
-    flex: none;
+    flex: 0 1 auto;
     align-self: center;
   }
 
@@ -2775,7 +2764,7 @@
       text-decoration: underline;
     }
 
-    .project-toggle-btn:hover {
+    .project-toggle-btn:not(:disabled):hover {
       background: var(--bg-surface-subtle);
     }
 
@@ -2808,7 +2797,7 @@
       text-decoration: none;
     }
 
-    .ghost.attachment-action:not([aria-busy="true"]):hover {
+    .ghost.attachment-action:not(:disabled, [aria-busy="true"]):hover {
       color: var(--accent);
     }
   }
@@ -2830,7 +2819,9 @@
     .menu [role="menuitem"],
     .danger-zone > summary,
     .session-link,
-    .project-toggle-btn {
+    .project-toggle-btn,
+    .verification-targets-more {
+      min-width: var(--touch-min);
       min-height: var(--touch-min);
     }
   }
@@ -2855,6 +2846,11 @@
     .project-row-inactive {
       outline: 2px dashed CanvasText;
       outline-offset: -2px;
+    }
+
+    /* the transparent line of the other tabs would be drawn in the color of the text */
+    .tab-row > a:not([aria-current="page"]) {
+      border-bottom-color: Canvas;
     }
 
     .tab-row > a[aria-current="page"] {
