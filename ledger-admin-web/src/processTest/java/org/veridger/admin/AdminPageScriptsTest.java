@@ -793,12 +793,12 @@ class AdminPageScriptsTest {
     }
 
     @Test
-    @DisplayName("the bar of the chosen milestones, which stays at the top of the window, hides no control that takes the focus, "
-            + "forwards or backwards, on a laptop, on a phone and at a zoom of 200%")
+    @DisplayName("the bar of the chosen milestones, which stays at the top of the window, hides no part of a control that takes the "
+            + "focus, forwards or backwards, on a laptop, on a phone and at a zoom of 200%")
     void theBarOfTheChosenMilestonesHidesNoFocus() throws Exception {
         String body = """
-                <main id="main"><div class="milestone-page" data-milestone-list data-max-bulk="100" data-selected-pattern="{0} selected"
-                    data-limit-pattern="At most {0}">
+                <main id="main"><div class="milestone-page" data-milestone-list data-max-bulk="20" data-selected-pattern="{0} selected"
+                    data-limit-pattern="Only the first {0} milestones of this list were selected.">
                 <div class="card milestone-selection" data-milestone-selection hidden>
                   <strong role="status" data-milestone-selected-count></strong>
                   <button type="button" class="secondary btn-sm" data-milestone-bulk-action="CLOSED">Close</button>
@@ -829,7 +829,7 @@ class AdminPageScriptsTest {
                   el.focus();
                   const box = el.getBoundingClientRect();
                   if (bar.getBoundingClientRect().top < 100) { stuck++; }
-                  if (!el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))) {
+                  if (!el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + 2))) {
                     hidden.push(el.outerHTML.slice(0, 60) + " at " + Math.round(box.top)); }
                 }
                 window.t.done({ focused: controls.length, stuck, hidden });
@@ -1534,8 +1534,12 @@ class AdminPageScriptsTest {
                 </main>
                 """;
         String scenario = """
+                // what lies under an element without a background of its own, which looks like one with the same background
+                const ground = (el) => { const color = getComputedStyle(el).backgroundColor;
+                  return /^rgba.*, 0\\)$/.test(color) && el.parentElement ? ground(el.parentElement) : color; };
                 const look = (el) => { const s = getComputedStyle(el);
-                  return [s.outlineStyle, s.outlineWidth, s.borderTopStyle, s.borderTopWidth, s.borderTopColor, s.backgroundColor].join(" "); };
+                  const edge = s.borderTopStyle === "none" ? "" : s.borderTopColor; // the color of no edge is not seen
+                  return [s.outlineStyle, s.outlineWidth, s.borderTopStyle, s.borderTopWidth, edge, ground(el)].join(" "); };
                 const progress = getComputedStyle(document.getElementById("progress"));
                 window.t.done({ forced: matchMedia("(forced-colors: active)").matches,
                   cards: getComputedStyle(document.getElementById("project")).display !== "table-row",
