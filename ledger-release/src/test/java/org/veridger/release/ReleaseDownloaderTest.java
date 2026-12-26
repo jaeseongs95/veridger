@@ -175,15 +175,16 @@ class ReleaseDownloaderTest {
         }
     }
 
-    /** Redirects to the next address of the chain after 200 ms, or as soon as the test ends; {@code /slow-chain/0} leads to the file. */
+    /** Redirects to the next address of the chain after 200 ms, unless the test ends first; {@code /slow-chain/0} leads to the file. */
     private void sendSlowRedirect(com.sun.net.httpserver.HttpExchange ex) throws IOException {
         int hop = Integer.parseInt(ex.getRequestURI().getPath().substring("/slow-chain/".length()));
-        try {
-            testEnded.await(200, TimeUnit.MILLISECONDS);
+        try (ex) {
+            if (!testEnded.await(200, TimeUnit.MILLISECONDS)) {
+                sendRedirect(ex, 302, hop == 0 ? "/ok" : "/slow-chain/" + (hop - 1));
+            }
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
         }
-        sendRedirect(ex, 302, hop == 0 ? "/ok" : "/slow-chain/" + (hop - 1));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7962")

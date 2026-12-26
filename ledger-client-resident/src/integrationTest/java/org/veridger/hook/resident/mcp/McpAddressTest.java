@@ -4,10 +4,13 @@ package org.veridger.hook.resident.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.Reader;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -150,7 +153,7 @@ class McpAddressTest {
         assertThat(server.received().getFirst().method()).isEqualTo("DELETE");
         assertThat(answer.statusCode()).isEqualTo(204);
         // the HTTP client of Java leaves such a line out without a word, other clients refuse the answer
-        assertThat(rawAnswer("DELETE /mcp", List.of("Host: 127.0.0.1", "Authorization: Bearer " + agent.secret())))
+        assertThat(rawAnswer("DELETE /mcp", List.of("Host: 127.0.0.1", "Authorization: Bearer " + agent.secret()), Reader::readAllAsString))
                 .doesNotContain("\r\n:");
     }
 
@@ -379,10 +382,17 @@ class McpAddressTest {
 
     /** The status of a request without a body and with exactly these headers, at the port of the agents. */
     private int raw(String request, List<String> headers) throws IOException {
-        return Integer.parseInt(rawAnswer(request, headers).split(" ", 3)[1]);
+        // the first line alone: after a refusal the program may wait for the body that the request declared before it closes
+        return Integer.parseInt(rawAnswer(request, headers, BufferedReader::readLine).split(" ", 3)[1]);
     }
 
-    private String rawAnswer(String request, List<String> headers) throws IOException {
+    /** Reads what is asked for of an answer. */
+    @FunctionalInterface
+    private interface AnswerPart {
+        String of(BufferedReader answer) throws IOException;
+    }
+
+    private String rawAnswer(String request, List<String> headers, AnswerPart part) throws IOException {
         try (Socket socket = new Socket("127.0.0.1", agent.url().getPort())) {
             socket.setSoTimeout((int) RunningProgram.HANGS.toMillis());
             String text = request + " HTTP/1.1\r\n" + String.join("\r\n", headers)
@@ -390,7 +400,7 @@ class McpAddressTest {
                     + (headers.stream().anyMatch(header -> header.startsWith("Content-Length:")) ? "" : "\r\nContent-Length: 0")
                     + "\r\n\r\n";
             socket.getOutputStream().write(text.getBytes(StandardCharsets.UTF_8));
-            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            return part.of(new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8)));
         }
     }
 

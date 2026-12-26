@@ -10,6 +10,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AdminSessionRepository;
@@ -77,7 +78,13 @@ class EndTimeTest {
         void revoke(LedgerTestContext ctx, Object key, Instant at);
     }
 
-    private record Revocation(String table, String keyColumn, Begin begin, End end) {
+    /** The statement that reads the end of the row of {@code :key}. */
+    @FunctionalInterface
+    private interface Read {
+        JdbcClient.StatementSpec from(JdbcClient jdbc);
+    }
+
+    private record Revocation(String table, Read read, Begin begin, End end) {
         @Override
         public String toString() {
             return table;
@@ -86,25 +93,34 @@ class EndTimeTest {
 
     static Stream<Revocation> revocations() {
         return Stream.of(
-                new Revocation("admin_session_family", "family_id", EndTimeTest::adminSession,
+                new Revocation("admin_session_family",
+                        jdbc -> jdbc.sql("SELECT revoked_at FROM admin_session_family WHERE family_id = :key"), EndTimeTest::adminSession,
                         (ctx, key, at) -> ctx.bean(AdminSessionRepository.class).revokeFamily((String) key, at, "owner",
                                 AdminSessionRevocationReason.LOGOUT)),
-                new Revocation("session_grant", "id", EndTimeTest::grant,
+                new Revocation("session_grant",
+                        jdbc -> jdbc.sql("SELECT revoked_at FROM session_grant WHERE id = :key"), EndTimeTest::grant,
                         (ctx, key, at) -> ctx.bean(GrantStateRepository.class).revoke((Long) key, at)),
-                new Revocation("session_token", "id", EndTimeTest::sessionToken,
+                new Revocation("session_token",
+                        jdbc -> jdbc.sql("SELECT revoked_at FROM session_token WHERE id = :key"), EndTimeTest::sessionToken,
                         (ctx, key, at) -> ctx.bean(SessionTokenStateRepository.class).revoke((Long) key, at)),
-                new Revocation("session_key", "id", EndTimeTest::sessionKey,
+                new Revocation("session_key",
+                        jdbc -> jdbc.sql("SELECT revoked_at FROM session_key WHERE id = :key"), EndTimeTest::sessionKey,
                         (ctx, key, at) -> ctx.bean(SessionKeyStateRepository.class).close((Long) key, at)),
-                new Revocation("host_key", "id", EndTimeTest::hostKey,
+                new Revocation("host_key",
+                        jdbc -> jdbc.sql("SELECT revoked_at FROM host_key WHERE id = :key"), EndTimeTest::hostKey,
                         (ctx, key, at) -> ctx.bean(HostKeyStateRepository.class).close((Long) key, at)),
-                new Revocation("oauth_client", "client_id", EndTimeTest::client,
+                new Revocation("oauth_client",
+                        jdbc -> jdbc.sql("SELECT revoked_at FROM oauth_client WHERE client_id = :key"), EndTimeTest::client,
                         (ctx, key, at) -> ctx.bean(OAuthClientRepository.class).revoke((String) key, at, "owner")),
-                new Revocation("oauth_token_family", "family_id", EndTimeTest::tokenFamily,
+                new Revocation("oauth_token_family",
+                        jdbc -> jdbc.sql("SELECT revoked_at FROM oauth_token_family WHERE family_id = :key"), EndTimeTest::tokenFamily,
                         (ctx, key, at) -> ctx.bean(OAuthTokenRepository.class).revokeFamily((String) key, at, "owner",
                                 OAuthRevocationReason.OWNER_REVOKED)),
-                new Revocation("test_ci_token", "id", EndTimeTest::ciToken,
+                new Revocation("test_ci_token",
+                        jdbc -> jdbc.sql("SELECT revoked_at FROM test_ci_token WHERE id = :key"), EndTimeTest::ciToken,
                         (ctx, key, at) -> ctx.bean(CiTokenRepository.class).revoke((String) key, at, "owner")),
-                new Revocation("test_ci_exchange", "trust_id", EndTimeTest::exchangeToken,
+                new Revocation("test_ci_exchange",
+                        jdbc -> jdbc.sql("SELECT revoked_at FROM test_ci_exchange WHERE trust_id = :key"), EndTimeTest::exchangeToken,
                         (ctx, key, at) -> ctx.bean(CiExchangeTokenRepository.class).revokeByTrustId((String) key, at)));
     }
 
@@ -117,8 +133,8 @@ class EndTimeTest {
 
         ctx.txVoid(() -> revocation.end().revoke(ctx, key, BEGAN.minusSeconds(1)));
 
-        assertThat(ctx.jdbc().sql("SELECT revoked_at FROM " + revocation.table() + " WHERE " + revocation.keyColumn() + " = :key")
-                .param("key", key).query((rs, _) -> UtcTime.readPresent(rs, "revoked_at")).single()).isEqualTo(BEGAN);
+        assertThat(revocation.read().from(ctx.jdbc()).param("key", key)
+                .query((rs, _) -> UtcTime.readPresent(rs, "revoked_at")).single()).isEqualTo(BEGAN);
     }
 
     private static String unique() {

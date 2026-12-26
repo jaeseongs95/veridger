@@ -72,11 +72,7 @@ public final class TestDatabase {
                 + "current_setting('ledger.schema'), current_setting('ledger.table')); END $$"),
         GRANT_SCHEMA_USAGE("DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', "
                 + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$"),
-        REVOKE_SCHEMA_USAGE("DO $$ BEGIN EXECUTE format('REVOKE USAGE ON SCHEMA %I FROM %I', "
-                + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$"),
         GRANT_TABLE_SELECT("DO $$ BEGIN EXECUTE format('GRANT SELECT ON %I.%I TO %I', "
-                + "current_setting('ledger.schema'), current_setting('ledger.table'), current_setting('ledger.grantee')); END $$"),
-        REVOKE_TABLE_SELECT("DO $$ BEGIN EXECUTE format('REVOKE SELECT ON %I.%I FROM %I', "
                 + "current_setting('ledger.schema'), current_setting('ledger.table'), current_setting('ledger.grantee')); END $$");
 
         private final String sql;
@@ -414,21 +410,9 @@ public final class TestDatabase {
                 requireIdentifier("schema", schema), null, requireAccountName(account));
     }
 
-    /** Revokes {@code USAGE} on {@code schema} from {@code account} with the owner account. */
-    public void revokeSchemaUsage(String schema, String account) {
-        runDdl(SchemaDdl.REVOKE_SCHEMA_USAGE, "revoke usage on schema " + schema + " from " + account,
-                requireIdentifier("schema", schema), null, requireAccountName(account));
-    }
-
     /** Grants {@code SELECT} on {@code schema.table} to {@code account} with the owner account. */
     public void grantTableSelect(String schema, String table, String account) {
         runDdl(SchemaDdl.GRANT_TABLE_SELECT, "grant select on " + schema + "." + table + " to " + account,
-                requireIdentifier("schema", schema), requireIdentifier("table", table), requireAccountName(account));
-    }
-
-    /** Revokes {@code SELECT} on {@code schema.table} from {@code account} with the owner account. */
-    public void revokeTableSelect(String schema, String table, String account) {
-        runDdl(SchemaDdl.REVOKE_TABLE_SELECT, "revoke select on " + schema + "." + table + " from " + account,
                 requireIdentifier("schema", schema), requireIdentifier("table", table), requireAccountName(account));
     }
 

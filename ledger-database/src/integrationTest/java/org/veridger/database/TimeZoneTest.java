@@ -149,6 +149,7 @@ import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
 import org.veridger.testplatform.database.TestSql;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * REPO-029, REPO-030, SVC-TZ-01, SVC-TZ-02, SCH-019: every time value is UTC whatever the zone of the database session says, and
@@ -221,6 +222,7 @@ class TimeZoneTest {
                 org.springframework.jdbc.core.simple.JdbcClient.create(ctx.pool()));
         context.getBeanFactory().registerSingleton("jdbcTemplate", new JdbcTemplate(ctx.pool()));
         context.getBeanFactory().registerSingleton("clock", Clock.systemUTC());
+        context.getBeanFactory().registerSingleton("jsonMapper", JsonMapper.builder().build());
         context.register(LedgerSchemaGuardConfiguration.class);
         context.refresh();
         return context;

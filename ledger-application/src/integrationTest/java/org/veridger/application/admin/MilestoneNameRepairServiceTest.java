@@ -101,7 +101,7 @@ class MilestoneNameRepairServiceTest {
                 new Renamed(project, "ms-blank", "   ", "milestone"),
                 new Renamed(project, "ms-ideo", "2.0　", "2.0"),
                 new Renamed(project, "ms-long", LONG, cutLong),
-                new Renamed(project, "ms-nfd", "re\u0301sume\u0301", "r\u00E9sum\u00E9"),
+                new Renamed(project, "ms-nfd", "re\u0301sume\u0301", "résumé"),
                 new Renamed(project, "ms-trail", "1.0 ", "1.0 (2)"),
                 new Renamed(project, "ms-ws-lead", " 1.0", "1.0 (3)"));
         List<MilestoneRepository.Entry> all = milestones.list(List.of(project), true);
@@ -149,7 +149,7 @@ class MilestoneNameRepairServiceTest {
         assertThat(cut).isEqualTo("🚀".repeat(100));
         assertThat(MilestoneNameRepairService.normalized("A".repeat(99) + " B")).isEqualTo("A".repeat(99));
         String decomposed = MilestoneNameRepairService.normalized("e\u0301".repeat(100));
-        assertThat(decomposed).as("counted as it is stored, in NFC").isEqualTo("\u00E9".repeat(100));
+        assertThat(decomposed).as("counted as it is stored, in NFC").isEqualTo("é".repeat(100));
         assertThat(TextRule.MILESTONE_NAME.isNormalized(decomposed)).isTrue();
         assertThat(MilestoneNameRepairService.uniqueName("v", Set.of())).isEqualTo("v");
         assertThat(MilestoneNameRepairService.uniqueName("v", Set.of("v", "v (2)"))).isEqualTo("v (3)");

@@ -136,8 +136,8 @@ class ControlTextTest {
             + "the reader sees the state by the name that the page gives it everywhere else")
     void noSentenceHoldsAStoredState(String bundle) throws IOException {
         String states = Stream.of(CodeState.values(), OAuthKeyState.values(), OAuthOperationalState.values(), RulesEnforce.values())
-                .flatMap(Arrays::stream).map(Enum::name).distinct().collect(Collectors.joining("|"));
-        Pattern stored = Pattern.compile("(?<![A-Za-z_])(?:" + states + ")(?![A-Za-z_])");
+                .flatMap(Arrays::stream).map(Enum::name).distinct().collect(Collectors.joining("|", "(", ")"));
+        Pattern stored = Pattern.compile("(?<![A-Za-z_])" + states + "(?![A-Za-z_])");
         List<String> held = new ArrayList<>();
         messages(bundle).forEach((key, sentence) -> {
             if (stored.matcher((String) sentence).find()) {

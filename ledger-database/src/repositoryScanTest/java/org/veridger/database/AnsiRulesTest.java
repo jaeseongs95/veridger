@@ -391,7 +391,7 @@ class AnsiRulesTest {
                 .containsExactly("EndTime.java");
         String endTime = repositorySources().filter(s -> "EndTime.java".equals(s.name())).map(SqlText::stripped)
                 .collect(Collectors.joining());
-        Pattern neverBefore = Pattern.compile("(?:revoked|retired)_at = CASE WHEN (\\w+) > :at THEN \\1 ELSE :at END\"");
+        Pattern neverBefore = Pattern.compile("(?:revoked|retired)_at = CASE WHEN (\\w+) > :at THEN \\1 ELSE :at END(?=;|$)");
         assertThat(neverBefore.matcher(endTime).results().count()).as("the assignments that keep the beginning when it is later")
                 .isPositive().isEqualTo(assignment.matcher(endTime).results().count());
     }

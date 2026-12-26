@@ -271,7 +271,8 @@ class WorkRuleDraftConflictWebTest {
             String now = shownRevs(page(owner, page)).getFirst();
             owner.perform(owner.form(address, with(form, "expectedDraftRev", now), owner.csrfOf(set.page())))
                     .andExpect(redirectedUrl(set.page() + "?tab=" + (revert ? "publish" : "revisions")));
-            assertThat(draftTitles(set)).isEmpty();
+            assertThat(draftTitles(set)).as("the drafts that restore the revision, or none after a publication")
+                    .isEqualTo(revert ? List.of("Published") : List.of());
             assertThat(read.findSet(set.code()).latestRevNo()).isEqualTo(revert ? 1L : 2L);
         }
     }

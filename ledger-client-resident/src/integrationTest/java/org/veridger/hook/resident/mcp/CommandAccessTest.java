@@ -59,7 +59,8 @@ class CommandAccessTest {
     @DisplayName("every address that the program serves refuses a request without a secret (401), also one that is added later")
     void everyAddressAsksForASecret(@TempDir Path home) throws Exception {
         List<HttpRequest.Builder> requests = new ArrayList<>();
-        try (RunningProgram program = RunningProgram.start(RunningProgram.state(home)); HttpClient http = HttpClient.newHttpClient()) {
+        try (FakeServer server = new FakeServer(); RunningProgram program = RunningProgram.start(RunningProgram.state(home));
+                HttpClient http = HttpClient.newHttpClient()) {
             for (RequestMapping address : addresses()) {
                 for (String path : address.path()) {
                     requests.add(HttpRequest.newBuilder(at(program, path)).method(address.method()[0].name(),
@@ -67,7 +68,8 @@ class CommandAccessTest {
                 }
             }
             assertThat(requests).as("the addresses of the controllers were found").isNotEmpty();
-            requests.add(HttpRequest.newBuilder(at(program, AgentAccess.PATH)).POST(HttpRequest.BodyPublishers.noBody()));
+            requests.add(HttpRequest.newBuilder(program.connect(server.address("/mcp"), "the-token-of-the-server").url())
+                    .POST(HttpRequest.BodyPublishers.noBody()));
 
             for (HttpRequest.Builder request : requests) {
                 assertThat(statusOf(http, request)).as(request.build().toString()).isEqualTo(401);
@@ -75,7 +77,7 @@ class CommandAccessTest {
         }
     }
 
-    /** What the methods of the controllers of the program are mapped to; the MCP address is a servlet beside them. */
+    /** What the methods of the controllers of the program are mapped to; the MCP address is a servlet at the port of the agents. */
     private static List<RequestMapping> addresses() {
         ClassPathScanningCandidateComponentProvider controllers = new ClassPathScanningCandidateComponentProvider(false);
         controllers.addIncludeFilter(new AnnotationTypeFilter(Controller.class));

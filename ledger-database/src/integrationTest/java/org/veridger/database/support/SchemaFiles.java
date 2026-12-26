@@ -26,6 +26,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Directories of schema files for the tests of the schema migration and of the schema guard, and the guard started on
@@ -92,6 +93,7 @@ public final class SchemaFiles {
                     context.getBeanFactory().registerSingleton("jdbcClient", JdbcClient.create(pool));
                     context.getBeanFactory().registerSingleton("jdbcTemplate", new JdbcTemplate(pool));
                     context.getBeanFactory().registerSingleton("clock", clock);
+                    context.getBeanFactory().registerSingleton("jsonMapper", JsonMapper.builder().build());
                 }).run().close();
     }
 }

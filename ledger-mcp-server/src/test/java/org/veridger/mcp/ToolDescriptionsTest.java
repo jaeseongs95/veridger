@@ -880,7 +880,7 @@ class ToolDescriptionsTest {
     @Test
     @DisplayName("MCC-029: the descriptions use none of the words of earlier editions (REPORTED_DONE, report done, defect, reopen, and role except for the argument of that name)")
     void noWordOfAnEarlierEditionIsLeft() {
-        Set<String> aboutTheArgument = textsOfToolsThatTake("role");
+        Set<String> aboutTheArgument = textsOfToolsThatTakeARole();
         assertThat(aboutTheArgument).contains("tool.ledger_rules", "tool.ledger_rule_propose", "param.rules_format");
         for (String key : texts(EN)) {
             assertThat(en(key)).as(key).doesNotContainIgnoringCase("REPORTED_DONE").doesNotContainIgnoringCase("report done")
@@ -902,12 +902,12 @@ class ToolDescriptionsTest {
         }
     }
 
-    /** The keys of the texts of the tools with this argument: of each tool and of all its arguments. */
-    private static Set<String> textsOfToolsThatTake(String argument) {
+    /** The keys of the texts of the tools with an argument {@code role}: of each tool and of all its arguments. */
+    private static Set<String> textsOfToolsThatTakeARole() {
         Set<String> keys = new TreeSet<>();
         toolMethods().forEach((tool, method) -> {
             List<Parameter> parameters = List.of(method.getParameters());
-            if (parameters.stream().anyMatch(parameter -> argument.equals(parameter.getName()))) {
+            if (parameters.stream().anyMatch(parameter -> "role".equals(parameter.getName()))) {
                 keys.add("tool." + tool);
                 parameters.stream().map(parameter -> parameter.getAnnotation(McpToolParam.class)).filter(Objects::nonNull)
                         .forEach(described -> keys.add(described.description()));

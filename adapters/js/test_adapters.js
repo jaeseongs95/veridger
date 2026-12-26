@@ -199,7 +199,7 @@ function runJest(root, files, options, runResults) {
 }
 
 /** What the Vitest reporter makes of the files of a Vitest 2 run, each with a result unless it says otherwise, as after its end. */
-function runVitest2(root, files, errors, isCancelling = false) {
+function runVitest2(root, files, errors = /** @type {any} */ ([]), isCancelling = false) {
   return reported(root, (settings) => {
     const reporter = new VeridgerVitestReporter({ ...settings, projectRoot: undefined });
     reporter.onInit({ config: { root }, isCancelling });
