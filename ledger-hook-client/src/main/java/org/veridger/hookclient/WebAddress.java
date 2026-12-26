@@ -4,10 +4,10 @@ package org.veridger.hookclient;
 
 import java.net.InetAddress;
 import java.net.URI;
-import java.net.UnknownHostException;
 import java.util.Locale;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The one rule for an address that a program of the client side connects to or opens: {@code https}, or plain {@code http} for a
@@ -53,22 +53,28 @@ public final class WebAddress {
         if ("localhost".equalsIgnoreCase(name)) {
             return true;
         }
-        if (!isLiteral(name)) {
-            return false;
-        }
-        try {
-            return InetAddress.getByName(name).isLoopbackAddress();
-        } catch (UnknownHostException notALiteral) {
-            return false;
-        }
+        InetAddress address = literal(name);
+        return address != null && address.isLoopbackAddress();
+    }
+
+    /** An IPv4 address of four numbers or an IPv6 address without a zone. */
+    public static boolean isLiteral(String name) {
+        return literal(name) != null;
     }
 
     /**
-     * An IPv4 dotted quad or an IPv6 literal (hex digits and colons, maybe with an embedded IPv4): nothing that needs a
-     * lookup. One pass over the characters, so no input can make it slow.
+     * The address that the text is, or null when it is none. {@link InetAddress#ofLiteral} looks up no name; it also reads an IPv4
+     * address of fewer numbers and an IPv6 address in brackets or with a zone, which are no address here, so the form is judged first.
      */
-    public static boolean isLiteral(String name) {
-        return isDottedQuad(name) || isColonLiteral(name);
+    private static @Nullable InetAddress literal(String name) {
+        if (!isDottedQuad(name) && !isColonLiteral(name)) {
+            return null;
+        }
+        try {
+            return InetAddress.ofLiteral(name);
+        } catch (IllegalArgumentException noAddress) {
+            return null;
+        }
     }
 
     /** Four groups of one to three ASCII digits, separated by dots. */
