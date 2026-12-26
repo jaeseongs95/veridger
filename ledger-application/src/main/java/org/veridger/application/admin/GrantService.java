@@ -44,6 +44,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.UtcInstant;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,6 +62,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @RequiredArgsConstructor
 public class GrantService {
+
+    /** The most sessions of one page. */
+    private static final int MAX_PAGE = 100;
 
     /**
      * Who may do what: author, project, scopes (tokens), optional expiry (ISO-8601 with Z or an offset), note. Only an absent
@@ -249,7 +253,7 @@ public class GrantService {
         if (command.scopes() != null) {
             command.scopes().forEach(token -> desired.add(Tokens.parse("scopes", token, Scope.values())));
         }
-        Instant expiresAt = command.expiresAt() == null || command.expiresAt().isBlank() ? null
+        Instant expiresAt = VisibleText.isBlank("expires_at", command.expiresAt()) ? null
                 : UtcInstant.parse("expires_at", command.expiresAt()).value();
         Instant now = clock.instant();
         String note = TextRule.GRANT_NOTE.optional(command.note());
@@ -346,8 +350,8 @@ public class GrantService {
     /** Revokes the matching live grants, records who did it in the owner's audit trail, and returns how many. */
     public int revoke(RevokeCommand command, OwnerIdentity actor) {
         AuthorId author = Authors.of(command.author());
-        boolean hasProject = command.project() != null && !command.project().isBlank();
-        boolean hasScope = command.scope() != null && !command.scope().isBlank();
+        boolean hasProject = !VisibleText.token(command.project()).isEmpty();
+        boolean hasScope = !VisibleText.token(command.scope()).isEmpty();
         if (hasScope && !hasProject) {
             throw ValidationException.invalid("project", ValidationReason.REQUIRED_WITH_SCOPE);
         }
@@ -382,11 +386,12 @@ public class GrantService {
     @Transactional(readOnly = true)
     public SessionPage sessionPage(SessionListFilter filter, SessionListSort sort, @Nullable SessionListKey after,
             int limit) {
+        int bounded = Math.clamp(limit, 1, MAX_PAGE);
         SessionSort order = SessionListing.sort(sort);
         List<LedgerSessionRepository.ListedSession> fetched = sessions.listedPage(SessionListing.filter(filter),
-                clock.instant(), order, SessionListing.key(after), limit + 1);
-        boolean more = fetched.size() > limit;
-        List<LedgerSessionRepository.ListedSession> page = more ? fetched.subList(0, limit) : fetched;
+                clock.instant(), order, SessionListing.key(after), bounded + 1);
+        boolean more = fetched.size() > bounded;
+        List<LedgerSessionRepository.ListedSession> page = more ? fetched.subList(0, bounded) : fetched;
         return new SessionPage(page.stream().map(SessionListing::row).toList(),
                 more ? SessionListing.key(page.getLast().keyIn(order)) : null);
     }

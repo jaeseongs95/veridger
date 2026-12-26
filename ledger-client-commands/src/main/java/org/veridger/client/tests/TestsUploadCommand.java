@@ -3,7 +3,6 @@
 package org.veridger.client.tests;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -26,6 +25,7 @@ import org.veridger.commandline.FailureException;
 import org.veridger.commandline.NewTarget;
 import org.veridger.commandline.UsageException;
 import org.veridger.domain.rule.TestIngestFormat;
+import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PrivateTemp;
 import org.veridger.testformat.IngestFormatException;
 import org.veridger.testformat.IngestProblem;
@@ -260,7 +260,7 @@ public class TestsUploadCommand implements Command {
             return;
         }
         try {
-            Files.deleteIfExists(path);
+            PinnedDirectory.discard(path);
         } catch (IOException cleanupFailure) {
             LOG.warn("could not remove temporary file {}", path, cleanupFailure);
         }

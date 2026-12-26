@@ -190,20 +190,17 @@ class TestCaseV17Test {
         assertThat(first.milestoneIds()).isEmpty();
 
         // 3. Edit guards: missing expected_version, wrong expected_version, immutable kind, blank title
-        var missingVer = Expect.failure(() -> save(s, edit(s, manual.id(), null, null, "New title", null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(missingVer).reason()).isEqualTo(ValidationReason.REQUIRED);
+        Expect.refused(() -> save(s, edit(s, manual.id(), null, null, "New title", null)), "expected_version",
+                ValidationReason.REQUIRED);
 
         Expect.fails(() -> save(s, edit(s, manual.id(), 99L, null, "New title", null)), ConflictCode.VERSION_CONFLICT);
 
-        var immutableKind = Expect.failure(() -> save(s, edit(s, manual.id(), 0L, "UNIT", null, null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(immutableKind).reason()).isEqualTo(ValidationReason.NOT_AN_EDITABLE_FIELD_OF);
+        Expect.refused(() -> save(s, edit(s, manual.id(), 0L, "UNIT", null, null)), "kind",
+                ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case");
 
         // An edit checks the form of a given kind before it compares it, as a create does
-        var lowerKind = Expect.failure(() -> save(s, edit(s, manual.id(), 0L, "manual", null, null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(lowerKind).reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
+        Expect.refused(() -> save(s, edit(s, manual.id(), 0L, "manual", null, null)), "kind",
+                ValidationReason.TEST_CASE_KIND_FORMAT);
 
         var blankTitle = Expect.failure(() -> save(s, edit(s, manual.id(), 0L, null, "   ", null)),
                 ValidationCode.VALIDATION_FAILED);
@@ -373,40 +370,29 @@ class TestCaseV17Test {
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(failing.id());
 
         // 2. Control/Bidi characters in the framework or the path of a test are refused
-        for (TestInput bad : List.of(
-                new TestInput("critical::fail", "UNIT", List.of(failing.id()), "junit\u202Ebad", null, null),
-                new TestInput("critical::fail", "UNIT", List.of(failing.id()), null, "src/test/Bad\u0007Path.java", null))) {
-            var refused = Expect.failure(() -> TestRuns.sync(s, MS1, List.of(bad)), ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-        }
+        Expect.refused(() -> TestRuns.sync(s, MS1, List.of(
+                new TestInput("critical::fail", "UNIT", List.of(failing.id()), "junit\u202Ebad", null, null))),
+                "tests[0].framework", ValidationReason.CONTAINS_CONTROL_CHAR, "U+202E");
+        Expect.refused(() -> TestRuns.sync(s, MS1, List.of(
+                new TestInput("critical::fail", "UNIT", List.of(failing.id()), null, "src/test/Bad\u0007Path.java", null))),
+                "tests[0].path", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0007");
 
         // 3. TestCaseSaveOperation validation boundaries: expected_version/state/milestone_ids/tags
-        var versionOnCreate = Expect.failure(() -> save(s, unitCase(s, 1L, null, null, null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(versionOnCreate).path()).isEqualTo("expected_version");
-
-        var stateOnCreate = Expect.failure(() -> save(s, unitCase(s, null, null, "RETIRED", null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(stateOnCreate).path()).isEqualTo("state");
-
-        var negVersionOnEdit = Expect.failure(() -> save(s, edit(s, failing.id(), -1L, null, "T", "P")),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(negVersionOnEdit).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_NEGATIVE);
-
-        var msOnEdit = Expect.failure(() -> save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), failing.id(),
+        Expect.refused(() -> save(s, unitCase(s, 1L, null, null, null)), "expected_version", ValidationReason.EXISTS_ONLY_FOR,
+                "edit");
+        Expect.refused(() -> save(s, unitCase(s, null, null, "RETIRED", null)), "state", ValidationReason.EXISTS_ONLY_FOR, "edit");
+        Expect.refused(() -> save(s, edit(s, failing.id(), -1L, null, "T", "P")), "expected_version",
+                ValidationReason.MUST_NOT_BE_NEGATIVE);
+        Expect.refused(() -> save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), failing.id(),
                 0L, null, "T", "P", null, null, null, null, null, null, null, null, null, List.of(ms1Id), null, null,
-                Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(msOnEdit).path()).isEqualTo("milestone_ids");
-
-        var tooManyMs = Expect.failure(() -> save(s, unitCase(s, null, null, null,
-                Collections.nCopies(TestCaseSaveCommand.MAX_MILESTONES + 1, ms1Id))), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(tooManyMs).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
+                Scenario.REASON)), "milestone_ids", ValidationReason.EXISTS_ONLY_FOR, "create");
+        Expect.refused(() -> save(s, unitCase(s, null, null, null,
+                Collections.nCopies(TestCaseSaveCommand.MAX_MILESTONES + 1, ms1Id))), "milestone_ids",
+                ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(TestCaseSaveCommand.MAX_MILESTONES));
 
         // A blank tag is refused, never skipped
-        var blankTag = Expect.failure(() -> save(s, unitCase(s, null, Arrays.asList(" ", "", null), null, null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blankTag).path()).isEqualTo("tags[0]");
-        assertThat(Expect.firstIssue(blankTag).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
+        Expect.refused(() -> save(s, unitCase(s, null, Arrays.asList(" ", "", null), null, null)), "tags[0]",
+                ValidationReason.MUST_NOT_BE_BLANK);
         TestCaseSaveResult noTags = save(s, unitCase(s, null, List.of(), null, null));
         assertThat(TestRuns.tagsOf(s, noTags.id())).isEmpty();
 

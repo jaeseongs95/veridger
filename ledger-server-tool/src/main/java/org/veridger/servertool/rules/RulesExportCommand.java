@@ -27,6 +27,7 @@ import org.veridger.commandline.FailureException;
 import org.veridger.commandline.OperatorStepException;
 import org.veridger.commandline.UsageException;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.workrule.ExportLanguage;
 import org.veridger.domain.workrule.WorkRuleMarkdown;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
@@ -140,11 +141,8 @@ public class RulesExportCommand implements Command {
     }
 
     private static String parseLangOption(@Nullable String raw) {
-        if (raw == null) {
-            return WorkRuleMarkdown.LANG_EN;
-        }
         try {
-            return WorkRuleMarkdown.parseLang(raw);
+            return ExportLanguage.parseOrDefault("lang", raw).token();
         } catch (ValidationException unknown) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, unknown);
         }

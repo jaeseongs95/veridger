@@ -138,21 +138,18 @@ class _FileReader(vd.FileDiscovery):
         super()._add(func, owner, scopes)
         added = self.tests[-1]
         test = self.old_tests.setdefault(func, _OldTest(func, added.declaration.name))
-        around = [] if owner is None else [*self._around(self.classes.qualname[owner]), *self._around(scopes[-1].name)]
-        top = next((cls for cls in reversed(around) if self.classes.qualname[cls] == scopes[0].name), None)
+        around = [] if owner is None else [*self.classes.around[owner], *self.classes.around[scopes[-1].node]]
+        top = scopes[0].node if scopes else None
         for known, new in ((test.refs, [added.declaration.name, ".".join([vp.module_name(self.rel), *added.place])]),
                            (test.classes, around), (test.holders, [self._holder(top, added)])):
             known.extend(item for item in dict.fromkeys(new) if item not in known)
-
-    def _around(self, name: str) -> list[ast.ClassDef]:
-        """The class of that name and the ones it stands in, the outermost first."""
-        return [cls for cls, around in self.classes.qualname.items() if f"{name}.".startswith(f"{around}.")]
 
     def _holder(self, top: ast.ClassDef | None, added: vd.SourceTest) -> str:
         kind = added.declaration.kind
         if top is None or (self.has_functions and kind is None):
             return self._module_holder()
-        key = f"{self.rel}#{top.name}"
+        # a module may define several classes with one name, and each states its own kind
+        key = f"{self.rel}#{top.lineno}:{top.name}"
         self.holders.setdefault(key, {
             "key": key, "name": f"{vp.module_name(self.rel)}.{top.name}", "kind": kind,
             "edits": [self.places.above(top, f'@{_KIND}("$KIND")')], "refusal": None})

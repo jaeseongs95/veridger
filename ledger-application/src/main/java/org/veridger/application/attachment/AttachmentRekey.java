@@ -10,6 +10,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.AttachmentStorage;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.StorageKey;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
@@ -38,10 +39,10 @@ public class AttachmentRekey {
 
     public Result rekey(OwnerIdentity actor, @Nullable String fromKeyId) {
         String activeKeyId = properties.activeKeyId();
-        if (activeKeyId == null || activeKeyId.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(activeKeyId)) {
             throw new IllegalStateException("ledger.attachments.active-key-id is not set");
         }
-        if (fromKeyId == null || fromKeyId.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(fromKeyId)) {
             throw ValidationException.invalid("from", ValidationReason.REQUIRED);
         }
         if (Objects.equals(fromKeyId, activeKeyId)) {

@@ -45,7 +45,6 @@ export function connectStatusChange(signal) {
   if (statusForm) { sendOnce(statusForm, signal); }
   const statusTarget = document.getElementById("status-to");
   if (statusTarget) { connectCompletionNotes(statusForm, statusTarget, signal); }
-  document.getElementById("status-verification-refused")?.focus();
-  document.getElementById("status-tests-refused")?.focus();
-  document.getElementById("status-rules-refused")?.focus();
+  // the first gate that refused the completion; the others follow it on the page
+  document.querySelector("#status-verification-refused, #status-tests-refused, #status-rules-refused")?.focus();
 }

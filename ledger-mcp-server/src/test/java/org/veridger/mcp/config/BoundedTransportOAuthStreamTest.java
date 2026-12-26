@@ -164,6 +164,23 @@ class BoundedTransportOAuthStreamTest {
         verify(session, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8089")
+    @Test
+    @DisplayName("with the keep-alive pings off, the idle sweep releases the stream of a revoked family although nothing is sent to it")
+    void withoutPingsTheSweepReleasesTheStreamOfARevokedFamily() throws Exception {
+        // the sweep runs at a quarter of the idle timeout; the clock stands still, so no session is idle
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofMillis(200), 4L, CLOCK);
+        fixture.liveFamilies(transport, family -> !"fam-gone".equals(family));
+        McpStreamableServerSession revoked = listeningSession("s-silent");
+        McpStreamableServerSession live = listeningSession("s-silent-live");
+        installSequence(transport, live, revoked);
+        openListening(transport, "fam-live", 1);
+        openListening(transport, "fam-gone", 2);
+
+        verify(revoked, timeout(10_000)).releaseListeningStream();
+        verify(live, never()).releaseListeningStream();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6693")
     @Test
     @DisplayName("OAP-10: the family check is the isFamilyLive of the token service with the existing-token lifetime of the OAuth policy")

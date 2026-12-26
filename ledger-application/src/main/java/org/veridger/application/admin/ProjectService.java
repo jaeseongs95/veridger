@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
@@ -278,12 +279,16 @@ public class ProjectService {
             attributes.write(plan);
             attributes.refreshStandingsIfAffected(plan);
         }
-        String detail = action == OwnerAction.PROJECT_RENAMED ? name
-                : fields && values ? "name=" + name + ", description=" + title + ", active=" + active + ", "
-                        + String.join(", ", plan.details())
-                : fields ? "name=" + name + ", description=" + title + ", active=" + active
-                : String.join(", ", plan.details());
-        audit.record(actor, action, id.value(), detail);
+        List<String> details = new ArrayList<>();
+        if (fields) {
+            details.add("name=" + AuditDetail.quoted(name));
+            details.add("description=" + AuditDetail.quoted(title));
+            details.add("active=" + active);
+        }
+        if (values) {
+            details.addAll(plan.details());
+        }
+        audit.record(actor, action, id.value(), action == OwnerAction.PROJECT_RENAMED ? name : String.join(", ", details));
     }
 
     @Transactional(readOnly = true)

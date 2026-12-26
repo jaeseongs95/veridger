@@ -35,6 +35,8 @@ import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
+import org.veridger.domain.value.WholeNumber;
 
 /**
  * Application screen service for {@code /projects/{id}/ci}: project-scoped CI upload tokens and vendor-neutral OIDC
@@ -121,12 +123,12 @@ public class ProjectCiScreens {
                 preserved.refClaim(),
                 preserved.commitClaim(),
                 parsedState);
-        if (preserved.policyId() != null && !preserved.policyId().isBlank()) {
-            OidcTrustPolicy existing = trustService.findById(preserved.policyId())
+        String policyId = VisibleText.token(preserved.policyId());
+        if (!policyId.isEmpty()) {
+            OidcTrustPolicy existing = trustService.findById(policyId)
                     .filter(p -> Objects.equals(pid.value(), p.projectId()))
-                    .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
-                            List.of("oidc_trust", preserved.policyId())));
-            long version = parseVersion(preserved.version());
+                    .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("oidc_trust", policyId)));
+            long version = WholeNumber.required("version", preserved.version());
             return trustService.update(existing.id(), cmd, version, actor, stepUp::requireAndConsume);
         }
         return trustService.create(cmd, actor, stepUp::requireAndConsume);
@@ -151,7 +153,7 @@ public class ProjectCiScreens {
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
                         List.of("oidc_trust", policyId == null ? "" : policyId)));
         OidcTrustState next = parseRequiredState(stateText);
-        long version = parseVersion(versionText);
+        long version = WholeNumber.required("version", versionText);
         trustService.setState(existing.id(), next, version, actor, stepUp::requireAndConsume);
     }
 
@@ -198,20 +200,21 @@ public class ProjectCiScreens {
      * {@code <claim>~=<expected>} (glob), or {@code protected:<claim>=<expected>} (exact protected condition).
      */
     public static List<OidcClaimRule> parseClaimRules(@Nullable String rawText) {
-        if (rawText == null || rawText.isBlank()) {
+        // refuses a character that the field may not hold; the rules are read as they were written, so that they match the claims
+        if (rawText == null || VisibleText.text("claimRulesText", rawText, true, true) == null) {
             return List.of();
         }
         List<OidcClaimRule> out = new ArrayList<>();
         String[] lines = rawText.split("\\r\\n|\\r|\\n");
         for (String rawLine : lines) {
-            String line = rawLine.strip();
+            String line = VisibleText.stripEdges(rawLine);
             if (line.isEmpty() || line.startsWith("#")) {
                 continue;
             }
             boolean isProtected = false;
             if (line.startsWith("protected:")) {
                 isProtected = true;
-                line = line.substring("protected:".length()).strip();
+                line = VisibleText.stripEdges(line.substring("protected:".length()));
             }
             int globOp = line.indexOf("~=");
             int exactOp = line.indexOf('=');
@@ -220,12 +223,12 @@ public class ProjectCiScreens {
             String expected;
             if (globOp > 0 && (exactOp < 0 || globOp < exactOp)) {
                 match = OidcClaimMatch.GLOB;
-                claim = line.substring(0, globOp).strip();
-                expected = line.substring(globOp + 2).strip();
+                claim = VisibleText.stripEdges(line.substring(0, globOp));
+                expected = VisibleText.stripEdges(line.substring(globOp + 2));
             } else if (exactOp > 0) {
                 match = OidcClaimMatch.EXACT;
-                claim = line.substring(0, exactOp).strip();
-                expected = line.substring(exactOp + 1).strip();
+                claim = VisibleText.stripEdges(line.substring(0, exactOp));
+                expected = VisibleText.stripEdges(line.substring(exactOp + 1));
             } else {
                 throw ValidationException.invalid("claimRulesText", ValidationReason.CI_OIDC_CLAIM_RULE_INVALID);
             }
@@ -251,38 +254,26 @@ public class ProjectCiScreens {
     }
 
     private static Integer parseTtlDays(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        String days = VisibleText.token(raw);
+        if (days.isEmpty()) {
             return CiTokenService.DEFAULT_TTL_DAYS;
         }
         try {
-            return Integer.parseInt(raw.strip());
+            return Integer.parseInt(days);
         } catch (NumberFormatException bad) {
             throw ValidationException.invalid("ttlDays", ValidationReason.NOT_AN_INTEGER, bad);
         }
     }
 
-    private static long parseVersion(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
-            throw ValidationException.invalid("version", ValidationReason.REQUIRED);
-        }
-        try {
-            return Long.parseLong(raw.strip());
-        } catch (NumberFormatException bad) {
-            throw ValidationException.invalid("version", ValidationReason.NOT_AN_INTEGER, bad);
-        }
-    }
-
     private static OidcTrustState parseOptionalState(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
-            return OidcTrustState.ACTIVE;
-        }
-        return parseRequiredState(raw);
+        return VisibleText.hasVisibleGlyph(raw) ? parseRequiredState(raw) : OidcTrustState.ACTIVE;
     }
 
     private static OidcTrustState parseRequiredState(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        String state = VisibleText.token(raw);
+        if (state.isEmpty()) {
             throw ValidationException.invalid("state", ValidationReason.REQUIRED);
         }
-        return Tokens.parseName("state", raw.strip().toUpperCase(Locale.ROOT), OidcTrustState.values());
+        return Tokens.parseName("state", state.toUpperCase(Locale.ROOT), OidcTrustState.values());
     }
 }

@@ -27,7 +27,11 @@ import org.veridger.domain.error.InfrastructureException;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class RegisteredDriver implements AutoCloseable {
     private static final Pattern PASSWORD_PARAMETER = Pattern.compile("(?i)((?:password|pwd)=)[^&;]*");
-    private static final Pattern USER_INFO = Pattern.compile("(//[^/:@]+:)[^@/]*@");
+    /**
+     * What stands between a user name and the host: {@code //user:password@host}, or {@code jdbc:oracle:thin:user/password@host}. The
+     * password may hold an {@code @} or a slash of its own, so it ends at the last {@code @} of the URL.
+     */
+    private static final Pattern USER_INFO = Pattern.compile("(?s)(//[^/:]*:|^jdbc:[^/@]*:[^/@:]+/).*@");
 
     @Getter
     private final Driver driver;

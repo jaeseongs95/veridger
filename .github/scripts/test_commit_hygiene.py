@@ -24,6 +24,7 @@ class CommitHygieneTest(unittest.TestCase):
             "Merge branch 'fix/hardening' into develop",
             "release: prepare Veridger v12.3.0\n\nSchema V30, V31, CVE-2026-0001 verified; SHA-256 and UTF-8 checked.",
             "docs: document https://example.com/home/docs and /etc/veridger defaults",
+            "fix(admin-web): keep the audit of V27, SHA-256, ISO-8601 and a microwave3 as they are",
         ]
         for msg in clean_messages:
             self.assertEqual([], commit_hygiene.check_message(msg), msg)
@@ -49,6 +50,20 @@ class CommitHygieneTest(unittest.TestCase):
             ("test-catalogue ID", "test: cover INS-054 and W7-ADM-01"),
             ("test-catalogue ID", "test: cover W11-01 and w11-01"),
             ("test-catalogue ID", "chore: reword comments for ARC-1X-03"),
+            *(
+                ("internal audit marker", f"fix: {token}")
+                for token in ("SEC-7", "SEC-0001", "AUD-1", "R9-D0065", "R5-F2", "R2-BLOCKING-1", "I0130-01", "AGS-3446",
+                              "BLOCKING-L3", "audit F4", "R3 F1", "Wave3")
+            ),
+            *(
+                ("test-catalogue ID", f"fix: {token}")
+                for token in ("BLD-01", "CMP-01", "DOM-01", "REL-01", "SFR-01", "SPL-01", "TDB-01", "UPG-01", "VRF-01",
+                              "UNIT-6077", "E2E-0041", "CLI-1340")
+            ),
+            *(
+                ("static-analysis marker", f"chore: drop {token}")
+                for token in ("eslint-" + "disable", "@ts-" + "ignore", "#" + " noqa", "@Suppress" + "(x)", "no" + "inspection")
+            ),
             ("static-analysis marker", "chore: clear java:S1523 and " + "NO" + "SONAR or @SuppressWarnings"),
             ("static-analysis marker", "ci: clear python:S1234 and kotlin:S100"),
             ("static-analysis marker", "ci: drop " + "sonar." + "exclusions and " + "sonar.issue." + "ignore"),

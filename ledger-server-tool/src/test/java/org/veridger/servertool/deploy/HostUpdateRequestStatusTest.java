@@ -17,6 +17,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.release.UpdateState;
 
 @VeridgerKind("UNIT")
 class HostUpdateRequestStatusTest {
@@ -115,7 +116,7 @@ class HostUpdateRequestStatusTest {
     void statusMatchesAdminWebReaderContract() throws Exception {
         String rawDetail = "  Migration failed\r\nbackup: C:\\ProgramData\\veridger\\lib\\backup=1\tinfo  ";
         HostUpdateStatus status = HostUpdateStatus.of(
-                HostUpdateStatus.State.RECOVERY_REQUIRED,
+                UpdateState.RECOVERY_REQUIRED,
                 "17.2.0",
                 Instant.parse("2026-12-21T07:30:45.789Z"),
                 rawDetail);
@@ -140,7 +141,7 @@ class HostUpdateRequestStatusTest {
                 .isEqualTo("Migration failed  backup: C:\\ProgramData\\veridger\\lib\\backup=1 info");
 
         HostUpdateStatus roundTripped = HostUpdateStatus.parse(encoded);
-        assertThat(roundTripped.state()).isEqualTo(HostUpdateStatus.State.RECOVERY_REQUIRED);
+        assertThat(roundTripped.state()).isEqualTo(UpdateState.RECOVERY_REQUIRED);
         assertThat(roundTripped.targetVersion()).isEqualTo("17.2.0");
         assertThat(roundTripped.updatedAt()).isEqualTo("2026-12-21T07:30:45Z");
         assertThat(roundTripped.detail())
@@ -152,16 +153,16 @@ class HostUpdateRequestStatusTest {
     @DisplayName("status detail is truncated to 512 chars")
     void truncatesLongDetail() {
         HostUpdateStatus status = HostUpdateStatus.of(
-                HostUpdateStatus.State.FAILED, "17.2.0", Instant.parse("2026-12-21T07:30:00Z"), "x".repeat(700));
+                UpdateState.FAILED, "17.2.0", Instant.parse("2026-12-21T07:30:00Z"), "x".repeat(700));
         assertThat(status.detail()).hasSize(512);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7410")
     @ParameterizedTest
-    @EnumSource(HostUpdateStatus.State.class)
+    @EnumSource(UpdateState.class)
     @DisplayName("State.parse round-trips every defined token")
-    void stateParseRoundTrips(HostUpdateStatus.State state) {
-        assertThat(HostUpdateStatus.State.parse(state.name())).isEqualTo(state);
+    void stateParseRoundTrips(UpdateState state) {
+        assertThat(UpdateState.parse(state.name())).isEqualTo(state);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7411")
@@ -169,6 +170,6 @@ class HostUpdateRequestStatusTest {
     @ValueSource(strings = {"", "UPDATED", "BOGUS"})
     @DisplayName("State.parse maps unknown tokens to UNKNOWN")
     void stateParseDefaultsToUnknown(String raw) {
-        assertThat(HostUpdateStatus.State.parse(raw)).isEqualTo(HostUpdateStatus.State.UNKNOWN);
+        assertThat(UpdateState.parse(raw)).isEqualTo(UpdateState.UNKNOWN);
     }
 }

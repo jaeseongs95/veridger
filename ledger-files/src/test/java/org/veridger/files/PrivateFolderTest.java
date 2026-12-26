@@ -19,6 +19,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
@@ -38,6 +39,20 @@ import org.veridger.testing.files.InMemoryFileSystem;
  */
 @VeridgerKind("UNIT")
 class PrivateFolderTest {
+
+    /** The account of the process of these tests on a file system in memory: the one a new node belongs to. */
+    private static final Account ACCOUNT = new Account("user");
+    private static final Account ADMINISTRATORS = new Account("HOST\\Administrators");
+    private static final Account SYSTEM = new Account("HOST\\System");
+    private static final WellKnownAccounts WELL_KNOWN = account -> switch (account) {
+        case SYSTEM -> SYSTEM.name();
+        case ADMINISTRATORS -> ADMINISTRATORS.name();
+        default -> throw new IllegalArgumentException("not asked for: " + account);
+    };
+
+    private static Optional<Exposure> ensure(Path directory, PrivateFolder.AclEntries acl) throws IOException {
+        return PrivateFolder.ensure(directory, FileKind.of(directory), acl, ACCOUNT.name(), WELL_KNOWN);
+    }
 
     /** The ACL of the folder is its owner alone (the owner of {@code near} on the host); counts how often it is asked for. */
     private static PrivateFolder.AclEntries ownerOnly(Path near, AtomicInteger asked) {
@@ -66,10 +81,10 @@ class PrivateFolderTest {
             Path open = files.path("/etc/veridger/open");
             files.add(open, true).permissions = PosixFilePermissions.fromString("rwxr-xr-x");
 
-            assertThat(PrivateFolder.ensure(made, acl)).isEmpty();
+            assertThat(ensure(made, acl)).isEmpty();
             assertThat(PosixFilePermissions.toString(Objects.requireNonNull(files.node(made)).permissions)).isEqualTo("rwx------");
-            assertThat(PrivateFolder.ensure(made, acl)).isEmpty();
-            assertThat(PrivateFolder.ensure(open, acl)).contains(new Exposure.PosixMode("rwxr-xr-x"));
+            assertThat(ensure(made, acl)).isEmpty();
+            assertThat(ensure(open, acl)).contains(new Exposure.PosixMode("rwxr-xr-x"));
             assertThat(Objects.requireNonNull(files.node(open)).permissionChanges).isZero();
             assertThat(asked).hasValue(0);
         }
@@ -87,12 +102,57 @@ class PrivateFolderTest {
             Node node = files.add(existing, true);
             node.acl.add(fullControl(FilesFixtures.OTHER));
 
-            assertThat(PrivateFolder.ensure(made, counted(entries, asked))).isEmpty();
-            assertThat(PrivateFolder.ensure(existing, counted(entries, asked))).isEmpty();
+            assertThat(ensure(made, counted(entries, asked))).isEmpty();
+            assertThat(ensure(existing, counted(entries, asked))).isEmpty();
             assertThat(Objects.requireNonNull(files.node(made)).acl).isEqualTo(entries);
             assertThat(Objects.requireNonNull(files.node(made)).directory).isTrue();
             assertThat(node.acl).isEqualTo(entries);
             assertThat(asked).hasValue(2);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8076")
+    @Test
+    @DisplayName("an existing folder of another account is refused and nothing of it is changed, however closed it is and whatever it "
+            + "allows this account; no ACL is asked for")
+    void aFolderOfAnotherAccountIsRefused() {
+        try (InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
+                InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
+            AtomicInteger asked = new AtomicInteger();
+            Path closed = posix.path("/closed");
+            Node closedNode = posix.add(closed, true);
+            closedNode.owner = FilesFixtures.OTHER;
+            closedNode.permissions = PosixFilePermissions.fromString(FileModes.PRIVATE_DIRECTORY);
+            Path granted = acl.path("C:/granted");
+            Node grantedNode = acl.add(granted, true);
+            grantedNode.owner = FilesFixtures.OTHER;
+            grantedNode.acl.add(fullControl(ACCOUNT));
+
+            for (Path foreign : new Path[] {closed, granted}) {
+                assertThatThrownBy(() -> ensure(foreign, counted(List.of(fullControl(ACCOUNT)), asked)))
+                        .isInstanceOf(FileSystemException.class).hasMessageContaining("does not belong to the account");
+            }
+
+            assertThat(closedNode.permissionChanges + closedNode.ownerChanges).isZero();
+            assertThat(grantedNode.aclChanges + grantedNode.ownerChanges).isZero();
+            assertThat(asked).hasValue(0);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8077")
+    @Test
+    @DisplayName("ACL: an existing folder of the system or of the administrators gets the ACL of the caller, as one of the account does")
+    void aFolderOfAnAdministrativeAccountIsUsed() throws IOException {
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
+            List<AclEntry> entries = List.of(fullControl(ACCOUNT));
+            for (Account owner : new Account[] {SYSTEM, ADMINISTRATORS}) {
+                Path folder = files.path("C:/" + owner.name().substring("HOST\\".length()));
+                Node node = files.add(folder, true);
+                node.owner = owner;
+
+                assertThat(ensure(folder, counted(entries, new AtomicInteger()))).isEmpty();
+                assertThat(node.acl).isEqualTo(entries);
+            }
         }
     }
 
@@ -127,7 +187,8 @@ class PrivateFolderTest {
         Path folder = temp.resolve("schema-update");
         AtomicInteger asked = new AtomicInteger();
         try (InMemoryFileSystem neither = new InMemoryFileSystem(FileSystemWithViews.NEITHER)) {
-            assertThatThrownBy(() -> PrivateFolder.ensure(folder, FileKind.OTHER, ownerOnly(temp, asked))).isInstanceOf(IOException.class)
+            assertThatThrownBy(() -> PrivateFolder.ensure(folder, FileKind.OTHER, ownerOnly(temp, asked), ACCOUNT.name(), WELL_KNOWN))
+                    .isInstanceOf(IOException.class)
                     .hasMessageContaining("neither POSIX permissions nor ACLs");
             assertThatThrownBy(() -> PrivateFolder.ensure(neither.path("/f"), ownerOnly(temp, asked))).isInstanceOf(IOException.class)
                     .hasMessageContaining("neither POSIX permissions nor ACLs");
@@ -219,10 +280,24 @@ class PrivateFolderTest {
             Path existing = leaky.path("/existing");
             leaky.add(existing, true);
 
-            assertThat(PrivateFolder.ensure(leaky.path("/new"), owner)).contains(new Exposure.AclPrincipal("stranger"));
-            assertThat(PrivateFolder.ensure(existing, owner)).contains(new Exposure.AclPrincipal("stranger"));
+            assertThat(ensure(leaky.path("/new"), owner)).contains(new Exposure.AclPrincipal("stranger"));
+            assertThat(ensure(existing, owner)).contains(new Exposure.AclPrincipal("stranger"));
 
             assertThat(leaky.nodePaths()).containsExactly("/existing");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8078")
+    @Test
+    @DisplayName("a folder that stays open is not deleted through a link that has taken the place of the folder above it")
+    void aNewFolderIsNotDeletedThroughALink() {
+        try (InMemoryFileSystem leaky = new InMemoryFileSystem(InMemoryFileSystem.ACL).withPersistentExposure("stranger")) {
+            leaky.add(leaky.path("/above"), true).link = true;
+
+            assertThatThrownBy(() -> ensure(leaky.path("/above/new"), _ -> List.of(fullControl(ACCOUNT))))
+                    .isInstanceOf(PathGuards.LinkException.class);
+
+            assertThat(leaky.nodePaths()).containsExactlyInAnyOrder("/above", "/above/new");
         }
     }
 
@@ -235,9 +310,9 @@ class PrivateFolderTest {
             Path existing = closed.path("/existing");
             closed.add(existing, true);
 
-            assertThatThrownBy(() -> PrivateFolder.ensure(closed.path("/new"), owner)).isInstanceOf(IOException.class)
+            assertThatThrownBy(() -> ensure(closed.path("/new"), owner)).isInstanceOf(IOException.class)
                     .hasMessageContaining("has no ACLs");
-            assertThatThrownBy(() -> PrivateFolder.ensure(existing, owner)).isInstanceOf(IOException.class);
+            assertThatThrownBy(() -> ensure(existing, owner)).isInstanceOf(IOException.class);
 
             assertThat(closed.nodePaths()).containsExactly("/existing");
         }

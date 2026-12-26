@@ -3,6 +3,7 @@
 package org.veridger.domain.rule;
 
 import java.util.Collection;
+import java.util.Collections;
 
 /**
  * The count of the cases of a scope by their standing. A scope is satisfied when it holds at least one case and every case is met;
@@ -14,13 +15,10 @@ public record TestTally(int members, int met, int notRun, int failed, int errore
 
     /** The count of {@code standings}. */
     public static TestTally of(Collection<TestStanding> standings) {
-        int[] n = new int[TestStanding.values().length];
-        for (TestStanding standing : standings) {
-            n[standing.ordinal()]++;
-        }
-        return new TestTally(standings.size(), n[TestStanding.MET.ordinal()],
-                n[TestStanding.NOT_RUN.ordinal()], n[TestStanding.FAIL.ordinal()], n[TestStanding.ERROR.ordinal()],
-                n[TestStanding.SKIP.ordinal()], n[TestStanding.UNSTABLE.ordinal()]);
+        return new TestTally(standings.size(), Collections.frequency(standings, TestStanding.MET),
+                Collections.frequency(standings, TestStanding.NOT_RUN), Collections.frequency(standings, TestStanding.FAIL),
+                Collections.frequency(standings, TestStanding.ERROR), Collections.frequency(standings, TestStanding.SKIP),
+                Collections.frequency(standings, TestStanding.UNSTABLE));
     }
 
     /** The cases that are not met. */

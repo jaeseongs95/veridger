@@ -235,8 +235,8 @@ public class TestStandings {
 
     /** Refreshes stored milestone summaries for every milestone of {@code project} (e.g. when test_ci_gate changes). */
     public void refreshAllForProject(String project) {
-        for (MilestoneRepository.Entry m : milestones.list(List.of(project), true)) {
-            refreshSummary(project, m.id());
-        }
+        // the summary rows are locked by the ids of their milestones (LockOrder), not in the order that the owner gave them
+        milestones.list(List.of(project), true).stream().map(MilestoneRepository.Entry::id).sorted()
+                .forEach(milestoneId -> refreshSummary(project, milestoneId));
     }
 }

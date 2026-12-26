@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -108,7 +109,7 @@ public class WorkRulesController {
     }
 
     @PostMapping("/projects/{id}/rules/sets/reorder")
-    String reorderSets(@PathVariable("id") String id, @RequestParam("orderedCodes") String orderedCodes,
+    String reorderSets(@PathVariable("id") String id, @RequestParam(name = "orderedCodes", required = false) String orderedCodes,
             @RequestParam(name = "shown", required = false) String shown, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         rules.reorderProjectSets(id, new SetOrderForm(orderedCodes, shown), actor, pages.failure(request, PROJECT_VIEW));
@@ -138,10 +139,10 @@ public class WorkRulesController {
     }
 
     @PostMapping("/rule-sets/{code}/rename")
-    String renameSharedSet(@PathVariable("code") String code, @RequestParam("name") String name,
+    String renameSharedSet(@PathVariable("code") String code, @RequestParam(name = "name", required = false) String name,
             @RequestParam(name = "shown", required = false) String shown, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
-        rules.renameSharedSet(code, new RenameSetForm(name, shown), actor, request,
+        rules.renameSharedSet(code, new RenameSetForm(Objects.requireNonNullElse(name, ""), shown), actor, request,
                 pages.failure(request, SET_DETAIL_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.setRenamed", "/rule-sets/{code}");
     }

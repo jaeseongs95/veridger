@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.OAuthOperationalState;
 
 /** The OAuth settings. */
@@ -37,8 +39,10 @@ class OAuthSettingTest {
         assertThat(enabled.dcrRedirectHosts()).containsExactly("app.example");
 
         assertThatThrownBy(() -> new OAuthSetting(OAuthOperationalState.ON, 2, null, null, List.of(), null, null))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("dcr_enabled", ValidationReason.OUT_OF_RANGE, List.of("0", "1"))));
         assertThatThrownBy(() -> new OAuthSetting(OAuthOperationalState.ON, -1, null, null, List.of(), null, null))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("dcr_enabled", ValidationReason.OUT_OF_RANGE, List.of("0", "1"))));
     }
 }

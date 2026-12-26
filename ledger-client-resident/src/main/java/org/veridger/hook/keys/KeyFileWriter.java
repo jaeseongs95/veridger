@@ -11,6 +11,7 @@ import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Set;
+import org.veridger.files.PinnedDirectory;
 
 /**
  * Creates a key file that does not exist yet, atomically with respect to other hook processes: the file is created with
@@ -40,6 +41,7 @@ record KeyFileWriter(Protection protection) {
      */
     boolean createNew(Path file, byte[] content) throws IOException {
         boolean created = false;
+        Path made = PinnedDirectory.real(file);
         try (SeekableByteChannel channel = Files.newByteChannel(file, CREATE_NEW_FOR_WRITE, protection.fileAttributes())) {
             created = true;
             protection.settle(file);
@@ -53,7 +55,7 @@ record KeyFileWriter(Protection protection) {
             return false;
         } catch (IOException | HostKeyException failure) {
             if (created) {
-                deletePartialFile(file, failure);
+                deletePartialFile(made, failure);
             }
             throw failure;
         }
@@ -62,7 +64,7 @@ record KeyFileWriter(Protection protection) {
     /** Removes the file this process created and could not finish writing; it holds no complete key. */
     private static void deletePartialFile(Path file, Exception failure) {
         try {
-            Files.deleteIfExists(file);
+            PinnedDirectory.discard(file);
         } catch (IOException cleanup) {
             failure.addSuppressed(cleanup);
         }

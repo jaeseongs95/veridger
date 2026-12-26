@@ -38,9 +38,10 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * The headless Chrome or Edge of the script tests ({@link HeadlessBrowser}), driven over the Chrome DevTools Protocol with the
  * WebSocket client of the JDK: a page whose viewport, mobile/touch emulation, color scheme and reduced motion can be switched
- * deterministically without restarting the browser. Used by both the responsive viewport matrix tests and README screenshot
- * capture. {@link #start} opens the first page; {@link #page} and {@link #dumpDom} open more in the same browser, each with
- * cookies, storage and a cache of its own, so that the tests of a class need one browser and see nothing of each other. The
+ * deterministically without restarting the browser. A page shows its scroll bars as a person sees them. Used by both the
+ * responsive viewport matrix tests and README screenshot capture. {@link #start} opens the first page; {@link #page} and
+ * {@link #dumpDom} open more in the same browser, each with cookies, storage and a cache of its own, so that the tests of a
+ * class need one browser and see nothing of each other. The
  * browser and its profile are removed by {@link HeadlessBrowser#run} when the browser ends, which {@link #close} of the first
  * page asks for.
  */
@@ -54,8 +55,8 @@ public final class DevToolsBrowser implements AutoCloseable {
     private static final Duration DUMP = Duration.ofSeconds(120);
     private static final String LOCALE = "en-US";
     private static final String ACCEPT_LANGUAGE = "en-US,en;q=0.9";
-    /** The event of the browser that a page has loaded. */
-    private static final String LOADED = "Page.loadEventFired";
+    /** The event of the browser that a document has reached a step of its life, such as {@code load}, with the loader of the document. */
+    private static final String LIFECYCLE = "Page.lifecycleEvent";
     /** The event of the browser that the virtual time of a page is used up. */
     private static final String TIME_USED_UP = "Emulation.virtualTimeBudgetExpired";
     /** The lowest HTTP status of a refused request, and of a fault of the server. */
@@ -83,14 +84,19 @@ public final class DevToolsBrowser implements AutoCloseable {
     private final List<String> logErrors = new CopyOnWriteArrayList<>();
     private final List<String> runtimeExceptions = new CopyOnWriteArrayList<>();
     private final List<String> cspLogViolations = new CopyOnWriteArrayList<>();
+    /** The frame of the page itself: the documents of frames inside it are not waited for. */
+    private volatile String pageFrame = "";
     private int width;
     private boolean mobile;
     /** The HTTP status from which the document that is waited for fails; set before the page is asked for. */
     private volatile int failingStatus = SERVER_FAULT;
-    /** The address of the last document the server answered. */
+    /** The address of the last document the page asked for. */
     private volatile String documentUrl = "";
-    /** Whether the page that is waited for was answered: a load before that is the late one of the page before it. */
-    private volatile boolean answered;
+    /**
+     * The loader of the document that is waited for, empty until the page asks for it. The page before it can still tell of its own
+     * load after the new document was answered; each document has a loader of its own.
+     */
+    private volatile String awaitedLoader = "";
 
     private DevToolsBrowser(Running browser, URI page, @Nullable String storage, int width)
             throws InterruptedException, ExecutionException, TimeoutException {
@@ -107,8 +113,7 @@ public final class DevToolsBrowser implements AutoCloseable {
     }
 
     /**
-     * The same for pages in files of the test, whose script is a tree of modules ({@link HeadlessBrowser#dumpDom}). The pages
-     * of {@link #dumpDom} show their scroll bars in this browser, as those of {@link HeadlessBrowser#dumpDom} do.
+     * The same for pages in files of the test, whose script is a tree of modules ({@link HeadlessBrowser#dumpDom}).
      */
     public static DevToolsBrowser startForFiles(Path work, int width, int height) throws IOException, InterruptedException,
             ExecutionException, TimeoutException {
@@ -119,7 +124,7 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** Starts the browser with an explicit browser locale and {@code Accept-Language} header. */
     public static DevToolsBrowser start(Path work, int width, int height, String locale, String acceptLanguage)
             throws IOException, InterruptedException, ExecutionException, TimeoutException {
-        return start(work, width, height, locale, acceptLanguage, List.of("--hide-scrollbars"));
+        return start(work, width, height, locale, acceptLanguage, List.of());
     }
 
     private static DevToolsBrowser start(Path work, int width, int height, String locale, String acceptLanguage,
@@ -256,6 +261,8 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** Gives the page its size and has the browser tell what happens in it. */
     private void observe(int height) {
         call("Page.enable", JSON.createObjectNode());
+        call("Page.setLifecycleEventsEnabled", object().put("enabled", true));
+        pageFrame = call("Page.getFrameTree", JSON.createObjectNode()).path("frameTree").path("frame").path("id").asString();
         call("Page.bringToFront", JSON.createObjectNode());
         call("Runtime.enable", JSON.createObjectNode());
         call("Log.enable", JSON.createObjectNode());
@@ -265,7 +272,6 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     private void prepare(int height, String locale, String acceptLanguage) {
         observe(height);
-        call("Emulation.setScrollbarsHidden", object().put("hidden", true));
         call("Page.addScriptToEvaluateOnNewDocument", object().put("source", CSP_CAPTURE_INIT_SCRIPT));
         call("Emulation.setTimezoneOverride", object().put("timezoneId", "UTC"));
         call("Emulation.setLocaleOverride", object().put("locale", locale));
@@ -328,9 +334,12 @@ public final class DevToolsBrowser implements AutoCloseable {
         emulateMedia(scheme, "none");
     }
 
-    /** Draws the pages in the forced colors of a high contrast theme ({@code forced-colors: active}). */
-    public void forceColors() {
-        emulateMedia("light", "active");
+    /**
+     * Draws the pages in the forced colors of a high contrast theme ({@code forced-colors: active}) of a light or a dark
+     * system ({@code scheme}, as in {@link #setColorScheme}).
+     */
+    public void forceColors(String scheme) {
+        emulateMedia(scheme, "active");
     }
 
     private void emulateMedia(String scheme, String forcedColors) {
@@ -396,6 +405,20 @@ public final class DevToolsBrowser implements AutoCloseable {
             throw new IllegalStateException("the script failed: " + answer.get("exceptionDetails"));
         }
         return answer.path("result").path("value");
+    }
+
+    /**
+     * What the browser tells a screen reader about the elements that match {@code selector}, in the order of the page: the node of
+     * its accessibility tree, with the computed {@code name} and {@code role} and the {@code properties} such as {@code pressed}.
+     */
+    public List<JsonNode> accessibleNodes(String selector) {
+        int document = call("DOM.getDocument", object().put("depth", 0)).path("root").path("nodeId").asInt();
+        List<JsonNode> nodes = new ArrayList<>();
+        for (JsonNode element : call("DOM.querySelectorAll", object().put("nodeId", document).put("selector", selector)).path("nodeIds")) {
+            nodes.add(call("Accessibility.getPartialAXTree", object().put("nodeId", element.asInt()).put("fetchRelatives", false))
+                    .path("nodes").path(0));
+        }
+        return nodes;
     }
 
     /**
@@ -547,39 +570,63 @@ public final class DevToolsBrowser implements AutoCloseable {
     }
 
     /**
-     * Completes with the next {@code Page.loadEventFired} event, or fails as soon as the document is answered with the status
-     * {@code failsFrom} or a higher one, or cannot be read to its end (the browser may then never fire the event).
+     * Completes when the next document of the page has loaded, or fails as soon as it is answered with the status {@code failsFrom}
+     * or a higher one, or cannot be read to its end (the browser may then never tell of its load).
      */
     private CompletableFuture<JsonNode> nextLoad(int failsFrom) {
         CompletableFuture<JsonNode> future = new CompletableFuture<>();
         failingStatus = failsFrom;
-        answered = false;
-        events.put(LOADED, future);
+        awaitedLoader = "";
+        events.put(LIFECYCLE, future);
         return future;
     }
 
-    /** Fails the page that is waited for when its document is refused or breaks off; other requests are not looked at. */
-    private void checkDocument(String method, JsonNode params) {
-        if (!"Document".equals(params.path("type").asString(""))) {
-            return;
-        }
-        if ("Network.responseReceived".equals(method)) {
-            JsonNode response = params.path("response");
-            documentUrl = response.path("url").asString("");
-            answered = true;
-            int status = response.path("status").asInt();
-            if (status >= failingStatus) {
-                failLoad("HTTP " + status + " for " + documentUrl);
+    /** Follows the document that is waited for from its request to its load, its refusal or its end; nothing else is looked at. */
+    private void followDocument(String method, JsonNode params) {
+        String loader = params.path("loaderId").asString("");
+        switch (method) {
+            case "Network.requestWillBeSent" -> {
+                if ("Document".equals(params.path("type").asString("")) && pageFrame.equals(params.path("frameId").asString(""))) {
+                    documentUrl = params.path("request").path("url").asString("");
+                    awaitedLoader = loader;
+                }
             }
-        } else if ("Network.loadingFailed".equals(method) && !params.path("canceled").asBoolean(false)) {
-            failLoad(params.path("errorText").asString("") + " after the answer of " + documentUrl);
+            case "Network.responseReceived" -> {
+                int status = params.path("response").path("status").asInt();
+                if (isAwaited(params.path("requestId").asString("")) && status >= failingStatus) {
+                    failLoad("HTTP " + status + " for " + documentUrl);
+                }
+            }
+            case "Network.loadingFailed" -> {
+                if (isAwaited(params.path("requestId").asString("")) && !params.path("canceled").asBoolean(false)) {
+                    failLoad(params.path("errorText").asString("") + " for " + documentUrl);
+                }
+            }
+            case LIFECYCLE -> {
+                if (isAwaited(loader) && "load".equals(params.path("name").asString(""))) {
+                    complete(LIFECYCLE, params);
+                }
+            }
+            default -> complete(method, params);
         }
     }
 
+    /** Whether the loader is that of the document waited for. The request of a document has the id of its loader. */
+    private boolean isAwaited(String loader) {
+        return !loader.isEmpty() && loader.equals(awaitedLoader);
+    }
+
     private void failLoad(String reason) {
-        CompletableFuture<JsonNode> waiting = events.remove(LOADED);
+        CompletableFuture<JsonNode> waiting = events.remove(LIFECYCLE);
         if (waiting != null) {
             waiting.completeExceptionally(new IllegalStateException("the page did not load: " + reason));
+        }
+    }
+
+    private void complete(String event, JsonNode params) {
+        CompletableFuture<JsonNode> waiting = events.remove(event);
+        if (waiting != null) {
+            waiting.complete(params);
         }
     }
 
@@ -589,11 +636,7 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     private void receive(String method, JsonNode parameters) {
         recordObservedEvent(method, parameters);
-        checkDocument(method, parameters);
-        CompletableFuture<JsonNode> waiting = LOADED.equals(method) && !answered ? null : events.remove(method);
-        if (waiting != null) {
-            waiting.complete(parameters);
-        }
+        followDocument(method, parameters);
     }
 
     private static JsonNode await(CompletableFuture<JsonNode> future, Duration limit) {

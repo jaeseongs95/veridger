@@ -18,6 +18,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Fail-closed project-scoped read gate for all MCP read tools, resources, and prompts.
@@ -67,10 +68,11 @@ public class ReadGate {
      */
     public ReadSession openProjectRead(@Nullable String actor, @Nullable String rawProject) {
         AuthorId author = callerResolver.verify(actor, ToolCall.current(), "");
-        if (rawProject == null || rawProject.isBlank()) {
+        String project = VisibleText.text("project", rawProject, false, true);
+        if (project == null) {
             throw ValidationException.invalid("project", ValidationReason.REQUIRED);
         }
-        ProjectId projectId = ProjectId.of(rawProject.strip());
+        ProjectId projectId = ProjectId.of(project);
         if (!grants.hasLive(author, projectId, Scope.READ, clock.instant())) {
             throw notGranted(author, projectId.value());
         }
@@ -79,10 +81,11 @@ public class ReadGate {
 
     /**
      * Opens a read session for a tool with an optional {@code project} filter: enforces {@link #openProjectRead} when
-     * {@code optionalProject} is non-blank, otherwise {@link #openAnyRead}.
+     * {@code optionalProject} is given, otherwise {@link #openAnyRead}. A project with a control character is given: it is refused
+     * and never widens the read to every project.
      */
     public ReadSession openProjectsRead(@Nullable String actor, @Nullable String optionalProject) {
-        if (optionalProject != null && !optionalProject.isBlank()) {
+        if (!VisibleText.token(optionalProject).isEmpty()) {
             return openProjectRead(actor, optionalProject);
         }
         return openAnyRead(actor);

@@ -136,7 +136,7 @@ class WorkRulesWebTest {
                 .containsOnlyOnce("class=\"alert alert-danger\" role=\"alert\"")
                 .contains("href=\"/projects/" + p.project() + "/rules?tab=publish\" data-spa-bypass=\"true\">Load latest</a>",
                         "name=\"expectedDraftRev\" value=\"" + previewDraftRev + "\"");
-        assertThat(workRulesRead.readRules(p.project(), null, null, true, null, "json", "en", null).rulesRev())
+        assertThat(workRulesRead.readRules(p.project(), null, null, true, null, "json", "en").rulesRev())
                 .isZero();
 
         // Re-read updated draft_rev and publish cleanly
@@ -146,7 +146,7 @@ class WorkRulesWebTest {
                 "reason", "Publish initial project work rules cleanly"), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=revisions"));
 
-        RulesSnapshot snap = workRulesRead.readRules(p.project(), null, null, true, null, "json", "en", null);
+        RulesSnapshot snap = workRulesRead.readRules(p.project(), null, null, true, null, "json", "en");
         assertThat(snap.rulesRev()).isEqualTo(1L);
         assertThat(snap.rules()).hasSize(3);
 
@@ -322,7 +322,7 @@ class WorkRulesWebTest {
                 Form.of("decision", "ACCEPT", "expectedVersion", "0",
                         "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())), "reason", "Accepting into staged draft"), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=proposals"));
-        assertThat(workRulesRead.readRules(p.project(), null, null, true, null, "json", "en", null).rulesRev())
+        assertThat(workRulesRead.readRules(p.project(), null, null, true, null, "json", "en").rulesRev())
                 .isZero();
         assertThat(workRulesRead.draftsOfSet(projectSet.setCode())).hasSize(1);
 
@@ -373,9 +373,9 @@ class WorkRulesWebTest {
                 "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(redirectedUrl("/projects/" + p2.project() + "/rules?tab=rules"));
 
-        assertThat(workRulesRead.readRules(p1.project(), null, null, true, null, "json", "en", null).rulesRev())
+        assertThat(workRulesRead.readRules(p1.project(), null, null, true, null, "json", "en").rulesRev())
                 .isEqualTo(1L);
-        assertThat(workRulesRead.readRules(p2.project(), null, null, true, null, "json", "en", null).rulesRev())
+        assertThat(workRulesRead.readRules(p2.project(), null, null, true, null, "json", "en").rulesRev())
                 .isEqualTo(1L);
 
         // Project rules tab shows shared rule with link to /rule-sets/{code} and NO edit control for shared rule
@@ -402,9 +402,9 @@ class WorkRulesWebTest {
                 "expectedDraftRev", Long.toString(draftRev2),
                 "reason", "Publish second shared rule to both projects"), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=revisions"));
-        assertThat(workRulesRead.readRules(p1.project(), null, null, true, null, "json", "en", null).rulesRev())
+        assertThat(workRulesRead.readRules(p1.project(), null, null, true, null, "json", "en").rulesRev())
                 .isEqualTo(2L);
-        assertThat(workRulesRead.readRules(p2.project(), null, null, true, null, "json", "en", null).rulesRev())
+        assertThat(workRulesRead.readRules(p2.project(), null, null, true, null, "json", "en").rulesRev())
                 .isEqualTo(2L);
 
         // Unlink from p1 & p2 -> both bump to rev 3
@@ -412,9 +412,9 @@ class WorkRulesWebTest {
                 .andExpect(redirectedUrl("/projects/" + p1.project() + "/rules?tab=rules"));
         owner.perform(owner.form("/projects/" + p2.project() + "/rules/sets/unlink", Form.of("setCode", code), csrf))
                 .andExpect(redirectedUrl("/projects/" + p2.project() + "/rules?tab=rules"));
-        assertThat(workRulesRead.readRules(p1.project(), null, null, true, null, "json", "en", null).rulesRev())
+        assertThat(workRulesRead.readRules(p1.project(), null, null, true, null, "json", "en").rulesRev())
                 .isEqualTo(3L);
-        assertThat(workRulesRead.readRules(p2.project(), null, null, true, null, "json", "en", null).rulesRev())
+        assertThat(workRulesRead.readRules(p2.project(), null, null, true, null, "json", "en").rulesRev())
                 .isEqualTo(3L);
 
         // AC6: Enable all_projects WITHOUT passkey re-auth -> 403 REAUTH_REQUIRED

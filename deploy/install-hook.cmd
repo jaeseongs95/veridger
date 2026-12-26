@@ -18,7 +18,7 @@ set "VH_ICACLS=%VH_SYS32%\icacls.exe" & set "VH_WHOAMI=%VH_SYS32%\whoami.exe"
 set "VH_WHERE=%VH_SYS32%\where.exe" & set "VH_SSHKEYGEN=%VH_SYS32%\OpenSSH\ssh-keygen.exe"
 rem Pinned Ed25519 release signing public key (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk).
 set "RELEASE_SIGNING_KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing"
-set "VH_VER=v18.0.0" & set "VH_VERSION=" & set "VH_RELEASE-TAG=" & set "VH_RESOLVED_TAG="
+set "VH_VER=v18.1.0" & set "VH_VERSION=" & set "VH_RELEASE-TAG=" & set "VH_RESOLVED_TAG="
 set "VH_REPO=jaeseongs95/veridger" & set "VH_JARS=" & set "VH_JAVA=" & set "VH_HOSTS="
 set "VH_FORWARD=" & set "VH_KEY=" & set "VH_CHK=" & set "VH_RC=1"
 call :make_stage || exit /b 1
@@ -169,17 +169,20 @@ set /p "VH_JAVA=" < "%VH_STAGE%\java"
 exit /b 0
 
 :fetch
-"%VH_CURL%" -fsSL --proto =https --proto-redir =https --tlsv1.2 --max-redirs 5 "%VH_URL%/%~1" -o "%VH_STAGE%\%~1" || (echo install-hook.cmd: failed to download %~1& exit /b 1)
+rem Downloads the file %~1 into the stage. A connection gets 15 seconds, as in the Java commands. %2 is the most bytes that the file
+rem may have and %3 the most seconds that it may take: a minute for a list, a signature or a script of a few thousand bytes, and
+rem 20 minutes for a JAR, of which the largest has about 70 MB: that is a line of half a megabit a second.
+"%VH_CURL%" -fsSL --proto =https --proto-redir =https --tlsv1.2 --max-redirs 5 --connect-timeout 15 --max-filesize %2 --max-time %3 "%VH_URL%/%~1" -o "%VH_STAGE%\%~1" || (echo install-hook.cmd: failed to download %~1& exit /b 1)
 exit /b 0
 
 :do_download
 if not exist "%VH_CURL%" (echo install-hook.cmd: missing "%VH_CURL%"& exit /b 1)
 if "%VH_VER%"=="latest" (set "VH_URL=https://github.com/%VH_REPO%/releases/latest/download") else (set "VH_URL=https://github.com/%VH_REPO%/releases/download/%VH_VER%")
 echo install-hook.cmd: downloading Veridger hook JARs from %VH_URL% ...
-call :fetch SHA256SUMS || exit /b 1
-call :fetch SHA256SUMS.sig || exit /b 1
+call :fetch SHA256SUMS 1048576 60 || exit /b 1
+call :fetch SHA256SUMS.sig 16384 60 || exit /b 1
 call :verify_sig_and_tag "%VH_VER%" || exit /b 1
-for %%F in (ledger-client-hook.jar ledger-hook-resident.jar ledger-cli.jar) do (call :fetch "%%F" || exit /b 1 & call :verify_staged_hash "%%F" || exit /b 1)
+for %%F in (ledger-client-hook.jar ledger-hook-resident.jar ledger-cli.jar) do (call :fetch "%%F" 134217728 1200 || exit /b 1 & call :verify_staged_hash "%%F" || exit /b 1)
 exit /b 0
 
 :do_local
@@ -215,6 +218,10 @@ exit /b 0
 rem A line is empty, a comment (any character, so it is taken out first), or the digest and the plain name of one file; no two
 rem names differ only in case. The gaps in the brackets are a space and a tab. VH_CHK gets the release of the first line.
 set "VH_CHK="
+rem A carriage return inside a line would hide what follows it, also in a comment; "copy /z" writes one, which a variable of a
+rem "for" keeps. At the end of a line nothing follows it.
+for /f %%R in ('copy /z "%~f0" nul') do "%VH_FINDSTR%" /r /c:"%%R." "%VH_STAGE%\SHA256SUMS" >nul
+if not "%ERRORLEVEL%"=="1" (echo install-hook.cmd: SHA256SUMS has a malformed line& exit /b 1)
 "%VH_FINDSTR%" /n "^" "%VH_STAGE%\SHA256SUMS" > "%VH_STAGE%\lines"
 "%VH_FINDSTR%" /b /c:"1:# veridger-release v" "%VH_STAGE%\lines" > "%VH_STAGE%\first"
 for /f "usebackq tokens=2*" %%A in ("%VH_STAGE%\first") do set "VH_CHK=%%B"

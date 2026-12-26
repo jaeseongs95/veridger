@@ -5,6 +5,7 @@ package org.veridger.application.ci;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Linear-time non-backtracking wildcard matcher ({@code *} matches zero or more characters, {@code ?} matches one
@@ -48,15 +49,6 @@ public final class GlobMatcher {
 
     /** Returns {@code true} when {@code pattern} contains only wildcard characters ({@code *}, {@code ?}) and whitespace. */
     public static boolean isWildcardOnly(@Nullable String pattern) {
-        if (pattern == null || pattern.isBlank()) {
-            return true;
-        }
-        for (int i = 0; i < pattern.length(); i++) {
-            char c = pattern.charAt(i);
-            if (c != '*' && c != '?' && !Character.isWhitespace(c)) {
-                return false;
-            }
-        }
-        return true;
+        return pattern == null || pattern.codePoints().allMatch(cp -> cp == '*' || cp == '?' || VisibleText.isInvisibleEdge(cp));
     }
 }

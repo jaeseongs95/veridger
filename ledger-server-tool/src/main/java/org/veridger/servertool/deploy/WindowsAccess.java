@@ -40,7 +40,7 @@ import org.veridger.commandline.SystemProcessUser;
  * static functions ({@link #allow}, {@link #closed}, {@link #closedWith} ...) that touch nothing.
  */
 @Component
-final class WindowsAccess {
+public final class WindowsAccess {
 
     static final Set<AclEntryPermission> FULL = Collections.unmodifiableSet(EnumSet.allOf(AclEntryPermission.class));
     /** icacls {@code RX}. */
@@ -83,14 +83,23 @@ final class WindowsAccess {
     }
 
     /**
-     * A private folder of a host update: {@link #closed} and the account of this process with everything. The accounts are
-     * looked up on {@code fileSystem}, so this is asked for only where the file system has ACLs.
+     * A private folder of an installation or a host update: {@link #closed} and the account of this process with everything. The
+     * accounts are looked up on {@code fileSystem}, so this is asked for only where the file system has ACLs.
      */
-    static List<AclEntry> closedToThisProcess(FileSystem fileSystem) throws IOException {
+    public static List<AclEntry> closedToThisProcess(FileSystem fileSystem) throws IOException {
+        return closedToThisProcess(fileSystem, true);
+    }
+
+    /** As {@link #closedToThisProcess(FileSystem)}, for a file. */
+    static List<AclEntry> fileClosedToThisProcess(FileSystem fileSystem) throws IOException {
+        return closedToThisProcess(fileSystem, false);
+    }
+
+    private static List<AclEntry> closedToThisProcess(FileSystem fileSystem, boolean directory) throws IOException {
         HostAccounts accounts = new SystemHostAccounts();
-        UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
-        UserPrincipal administrators = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
-        return closedWith(system, administrators, SystemProcessUser.create().current(fileSystem), FULL);
+        return List.of(allow(accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM), FULL, directory),
+                allow(accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS), FULL, directory),
+                allow(SystemProcessUser.create().current(fileSystem), FULL, directory));
     }
 
     /**

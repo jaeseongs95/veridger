@@ -306,16 +306,18 @@ public record HistoryKey(HistoryEntity entity, String id) {
         }
         DeliverableTarget kind = target.orElseThrow();
         String rest = entityId.substring(colon + 1);
-        Optional<String> targetId;
+        return targetId(kind, rest, ownerKey).filter(id -> validTarget(kind, id)).map(id -> new DeliverableKey(kind, id));
+    }
+
+    private static Optional<String> targetId(DeliverableTarget kind, String rest, @Nullable String ownerKey) {
         if (ownerKey != null) {
-            targetId = rest.startsWith(ownerKey + DELIVERABLE_SEPARATOR) ? Optional.of(ownerKey) : Optional.empty();
-        } else if (kind == DeliverableTarget.ISSUE) {
-            int at = rest.indexOf(DELIVERABLE_SEPARATOR);
-            targetId = at <= 0 ? Optional.empty() : Optional.of(rest.substring(0, at));
-        } else {
-            targetId = soleFreeTargetId(kind, rest);
+            return rest.startsWith(ownerKey + DELIVERABLE_SEPARATOR) ? Optional.of(ownerKey) : Optional.empty();
         }
-        return targetId.filter(id -> validTarget(kind, id)).map(id -> new DeliverableKey(kind, id));
+        if (kind == DeliverableTarget.ISSUE) {
+            int at = rest.indexOf(DELIVERABLE_SEPARATOR);
+            return at <= 0 ? Optional.empty() : Optional.of(rest.substring(0, at));
+        }
+        return soleFreeTargetId(kind, rest);
     }
 
     // -------------------------------------------------------------------------------------------------------- helpers

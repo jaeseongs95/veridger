@@ -35,6 +35,7 @@ import org.veridger.attestation.PublicKeys;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.OAuthSigningKey;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.files.FileProtection;
 import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
@@ -271,11 +272,11 @@ public class OAuthKeyStore {
         String privB64 = null;
         String pubB64 = null;
         for (String rawLine : lines) {
-            String line = rawLine.strip();
+            String line = VisibleText.stripEdges(rawLine);
             if (line.startsWith(PRIVATE_LINE_PREFIX)) {
-                privB64 = line.substring(PRIVATE_LINE_PREFIX.length()).strip();
+                privB64 = VisibleText.stripEdges(line.substring(PRIVATE_LINE_PREFIX.length()));
             } else if (line.startsWith(PUBLIC_LINE_PREFIX)) {
-                pubB64 = line.substring(PUBLIC_LINE_PREFIX.length()).strip();
+                pubB64 = VisibleText.stripEdges(line.substring(PUBLIC_LINE_PREFIX.length()));
             }
         }
         if (privB64 == null || pubB64 == null) {

@@ -5,6 +5,7 @@ package org.veridger.archchecks;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import lombok.AccessLevel;
@@ -21,12 +22,15 @@ final class WorkflowScript {
     record Ran(int exit, List<String> output) {
     }
 
-    static Ran run(Path folder, String script, Map<String, String> environment)
+    static Ran run(Path folder, String script, Map<String, String> environment, String... arguments)
             throws IOException, InterruptedException {
-        Path shell = HostShells.findPosixShell().or(() -> HostShells.findOnPath("sh")).orElse(null);
-        Assumptions.assumeTrue(shell != null, "no POSIX shell on this host");
-        ProcessBuilder builder = new ProcessBuilder(shell.toString(),
-                BuildScriptRulesTest.repoRoot().resolve(".github/scripts").resolve(script).toString());
+        // the workflows start each script with Bash
+        Path shell = HostShells.findBash().orElse(null);
+        Assumptions.assumeTrue(shell != null, "no Bash on this host");
+        List<String> command = new ArrayList<>(List.of(shell.toString(),
+                BuildScriptRulesTest.repoRoot().resolve(".github/scripts").resolve(script).toString()));
+        command.addAll(List.of(arguments));
+        ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(folder.toFile()).redirectErrorStream(true);
         ChildEnvironment.putAll(builder.environment(), environment);
         Process process = builder.start();

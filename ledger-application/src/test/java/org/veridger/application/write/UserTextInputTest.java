@@ -135,11 +135,14 @@ class UserTextInputTest {
                 mock(VerificationRepository.class), mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), history,
                 attachments, CLOCK);
         String[] texts = {"what", "how", "expected", "actual"};
-        texts[position] = "0 \u202Edeliaf";
+        for (char hidden : new char[] {'\u202E', '\u000B', '\f', '\u001F', '\uD800'}) {
+            texts[position] = "0 " + hidden + "deliaf";
 
-        assertThatThrownBy(() -> operation.prepare(checked(
-                new RecordVerificationCommand.ItemInput(texts[0], texts[1], texts[2], texts[3], "PASS", null))))
-                .satisfies(refusal("items[0]." + field, ValidationReason.CONTAINS_CONTROL_CHAR, "U+202E"));
+            assertThatThrownBy(() -> operation.prepare(checked(
+                    new RecordVerificationCommand.ItemInput(texts[0], texts[1], texts[2], texts[3], "PASS", null))))
+                    .satisfies(refusal("items[0]." + field, ValidationReason.CONTAINS_CONTROL_CHAR,
+                            String.format("U+%04X", (int) hidden)));
+        }
     }
 
     private static RecordVerificationCommand checked(RecordVerificationCommand.ItemInput item) {

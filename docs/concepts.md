@@ -27,7 +27,9 @@
   `MET` and `NOT_MET` are set only through the reviewer tools `ledger_review` and `ledger_review_correct`, which need the scope
   `verify`. Every new deliverable and review decision requires the `attachment_id` of a server-archived file bundle. Upload the files and
   seal them with `artifact_finish` before recording. An issue requires at least one deliverable and an independent reviewer. A session that
-  only registered the issue can review another session's resolution. A session that contributed to the resolution or its evidence cannot. A
+  only registered the issue can review another session's resolution. A session that took part in the resolution or its evidence, that is one
+  that owned or edited the issue, reported it resolved, recorded a case, or recorded or changed a deliverable, cannot (the work on an
+  issue that was merged into it counts too). A
   specification or task is verified only by a session that did not create it, does not own it, never recorded a deliverable on it and
   never reported it completed; a milestone criterion is set `MET` or `NOT_MET` only by a session that did not register or complete it,
   did not link an item to it or unlink one from it, and did not take part in the work of the issues, specifications and tasks linked

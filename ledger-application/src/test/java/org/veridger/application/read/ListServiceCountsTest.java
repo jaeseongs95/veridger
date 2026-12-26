@@ -147,6 +147,9 @@ class ListServiceCountsTest {
         Cursors cursors = new Cursors();
 
         assertThat(cursors.decode("  ", PageCursor.Kind.TASKS, "f")).isEmpty();
+        assertThatThrownBy(() -> cursors.decode("\t", PageCursor.Kind.TASKS, "f"))
+                .as("a control character is not a cursor left out").isInstanceOfSatisfying(ValidationException.class,
+                        invalid -> assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
         String bare = new PageCursor(PageCursor.Kind.TASKS, null, "PRJ-T-0001").encode();
         assertThatThrownBy(() -> cursors.decode(bare, PageCursor.Kind.TASKS, "f"))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> assertThat(invalid.issues().getFirst()

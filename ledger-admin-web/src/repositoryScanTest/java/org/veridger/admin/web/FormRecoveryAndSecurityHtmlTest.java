@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -49,6 +50,8 @@ class FormRecoveryAndSecurityHtmlTest {
     private static final String SIGN_IN_ACTION = "<a class=\"button\" href=\"/login\">";
     private static final String START_ACTION = "<a class=\"button\" href=\"/\">";
     private static final Pattern DESTRUCTIVE = Pattern.compile("revoke|retire|prune|clear|delete|revert", Pattern.CASE_INSENSITIVE);
+    /** A number of characters that takes more than a stray key: ten or more. */
+    private static final Pattern LONG_ENOUGH = Pattern.compile("[1-9]\\d+");
     private static final List<String> CONFIRMATION = List.of("data-confirm-title", "data-confirm-body", "data-confirm-submit");
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5808")
@@ -279,8 +282,15 @@ class FormRecoveryAndSecurityHtmlTest {
             "<form action='/keys/retire' data-confirm-title='' data-confirm-body='b' data-confirm-submit='c'><button>Go</button></form>",
             "<form action='/keys/retire' data-confirm-title='a' data-confirm-body='b' data-confirm-submit=' '><button>Go</button></form>",
             "<form action='/keys/retire' th:attr='data-confirm-title=,data-confirm-body=#{b},data-confirm-submit=#{c}'></form>",
+            "<form action='/keys/retire' th:attr=\"data-confirm-title='',data-confirm-body=#{b},data-confirm-submit=#{c}\"></form>",
             "<form action='/keys/retire'><!-- data-confirm-title= data-confirm-body= data-confirm-submit= --><button>Go</button></form>",
-            "<dialog><form action='/keys/retire'><button type='button' data-modal-close>No</button><button>Go</button></form></dialog>"})
+            "<dialog><form action='/keys/retire'><button type='button' data-modal-close>No</button><button>Go</button></form></dialog>",
+            "<form action='/keys'><input type='submit' formaction='/keys/delete'></form>",
+            "<form action='/keys'><input type='image' class='danger'></form>",
+            "<form action='/keys/retire'><input type='hidden' name='reason' required minlength='10'><button>Go</button></form>",
+            "<form action='/keys/retire'><input name='reason' required minlength='ten'><button>Go</button></form>",
+            "<dialog><button data-modal-close data-initial-focus hidden>No</button><form action='/keys/retire'></form></dialog>",
+            "<dialog><form action='/keys/retire'></form><form><button data-modal-close data-initial-focus>No</button></form></dialog>"})
     @DisplayName("a form that destroys something without asking is found, wherever its address and its button stand")
     void theConfirmationCheckFindsAFormThatDoesNotAsk(String html) throws Exception {
         assertThat(unasked(html)).hasSize(1);
@@ -352,6 +362,26 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(dialogsWithAnAlertOfTheirOwn(elements(dialog.formatted(shared + status)))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8021")
+    @Test
+    @DisplayName("the alert of a refusal leads back to the tab, the filters and the place of the list that its form came from, on every "
+            + "page whose forms send them")
+    void theAlertLeadsBackToWhereTheFormCameFrom() throws Exception {
+        Pattern fixedPlace = Pattern.compile("fragments :: refusal\\((@\\{/[^)]*)\\)");
+        List<String> lost = new ArrayList<>();
+        try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
+            for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
+                String html = Files.readString(tpl, StandardCharsets.UTF_8);
+                if (html.contains("name=\"returnTo\"")) {
+                    fixedPlace.matcher(html).results().forEach(found -> lost.add(tpl.getFileName() + ": " + found.group(1)));
+                }
+            }
+        }
+        assertThat(lost).isEmpty();
+        assertThat("~{fragments :: refusal(@{/oauth})}").containsPattern(fixedPlace);
+        assertThat("~{fragments :: refusal(@{${returnTo}})}").doesNotContainPattern(fixedPlace);
+    }
+
     private static boolean opensOnLoad(Element element) {
         return named(element, "dialog") && (element.hasAttribute("data-open-on-load")
                 || Objects.requireNonNullElse(element.getAttributeValue("th:attr"), "").contains("data-open-on-load="));
@@ -371,8 +401,7 @@ class FormRecoveryAndSecurityHtmlTest {
 
     private static List<Element> destructiveForms(List<Element> all) {
         return all.stream().filter(element -> named(element, "form")).filter(form -> {
-            List<Element> submits = all.stream().filter(element -> named(element, "button")
-                    && !"button".equals(element.getAttributeValue("type"))
+            List<Element> submits = all.stream().filter(element -> submits(element)
                     && (inside(element, form) || element.hasAttribute("form")
                     && Objects.equals(element.getAttributeValue("form"), form.getAttributeValue("id")))).toList();
             return destroys(form, "action") || submits.stream().anyMatch(button -> destroys(button, "formaction")
@@ -388,10 +417,11 @@ class FormRecoveryAndSecurityHtmlTest {
         for (Element form : destructiveForms(all)) {
             boolean confirmed = CONFIRMATION.stream().allMatch(name -> says(form, name));
             boolean typed = all.stream().anyMatch(field -> inside(field, form)
-                    && "reason".equals(field.getAttributeValue("name")) && field.hasAttribute("required")
-                    && field.hasAttribute("minlength") && Integer.parseInt(field.getAttributeValue("minlength")) >= 10);
+                    && "reason".equals(field.getAttributeValue("name")) && field.hasAttribute("required") && shown(field)
+                    && LONG_ENOUGH.matcher(Objects.requireNonNullElse(field.getAttributeValue("minlength"), "")).matches());
             boolean dialog = all.stream().anyMatch(element -> named(element, "dialog") && inside(form, element)
                     && (form.hasAttribute("data-confirm-form") || all.stream().anyMatch(button -> inside(button, element)
+                    && shown(button) && !inAnotherForm(button, form, all)
                     && button.hasAttribute("data-modal-close") && button.hasAttribute("data-initial-focus"))));
             if (!confirmed && !typed && !dialog) {
                 unasked.add("form " + form.getAttributeMap());
@@ -404,7 +434,30 @@ class FormRecoveryAndSecurityHtmlTest {
     private static boolean says(Element form, String name) {
         String fixed = Objects.requireNonNullElse(form.getAttributeValue(name), "");
         String computed = Objects.requireNonNullElse(form.getAttributeValue("th:attr"), "");
-        return !fixed.isBlank() || Pattern.compile("(?:^|,)\\s*" + name + "=\\s*[^\\s,]").matcher(computed).find();
+        return !fixed.isBlank() || Pattern.compile("(?:^|,)\\s*" + name + "=\\s*(?!''\\s*(?:,|$))[^\\s,]").matcher(computed).find();
+    }
+
+    /** Whether the element sends its form: a button that is not said to be a plain one, or an input of such a type. */
+    private static boolean submits(Element element) {
+        String type = Objects.requireNonNullElse(element.getAttributeValue("type"), "").toLowerCase(Locale.ROOT);
+        return named(element, "button") && !Set.of("button", "reset").contains(type)
+                || named(element, "input") && Set.of("submit", "image").contains(type);
+    }
+
+    /** Whether the reader gets to see the element: neither it nor what it stands in is hidden. */
+    private static boolean shown(Element element) {
+        for (INode at = element; at != null; at = at.getParent()) {
+            if (at instanceof Element part && (part.hasAttribute("hidden")
+                    || named(part, "input") && "hidden".equalsIgnoreCase(part.getAttributeValue("type")))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Whether the button belongs to another form of the same dialog: it says nothing about {@code form}. */
+    private static boolean inAnotherForm(Element button, Element form, List<Element> all) {
+        return all.stream().anyMatch(other -> other != form && named(other, "form") && inside(button, other));
     }
 
     private static boolean destroys(Element element, String attribute) {

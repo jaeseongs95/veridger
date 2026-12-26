@@ -228,7 +228,8 @@ class PagesTest {
         seeds.dispute(seeds.issue(project, "i"), address);
         Browser browser = Browser.signedIn(mvc);
 
-        assertThat(page(browser, "/history?project=" + project.project())).contains("<a href=\"" + address + "\"");
+        assertThat(page(browser, "/history?project=" + project.project()))
+                .containsPattern("<a [^>]*href=\"" + Pattern.quote(address) + "\"");
     }
 
     static Stream<String> otherAddresses() {

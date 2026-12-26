@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -247,7 +248,7 @@ class TextRuleTest {
                 ValidationIssue issue = onlyIssue(Expect.invalid(() -> rule.optional(text)));
                 assertThat(issue.path()).as(rule + " " + cp).isEqualTo(rule.path());
                 assertThat(issue.reason()).as(rule + " " + cp).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                assertThat(issue.reasonArgs()).containsExactly(String.format("U+%04X", cp));
+                assertThat(issue.reasonArgs()).containsExactly(String.format(Locale.ROOT, "U+%04X", cp));
             }
         }
         // a field of one line refuses line breaks and tabs; a field of many lines keeps LF and TAB and stores CR LF and CR as LF
@@ -267,6 +268,25 @@ class TextRuleTest {
         assertThat(TextRule.TITLE.required("가나 e\u0301 " + new String(Character.toChars(0x1F600))))
                 .isEqualTo("가나 é " + new String(Character.toChars(0x1F600)));
         assertThat(TextRule.MILESTONE_NAME.isNormalized("Cafe\u0301")).isFalse();
+    }
+
+    @DisplayName("a text that may fit a field is refused for a character no field may hold, whatever its length, and is none when it "
+            + "is only too long or blank")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8073")
+    @Test
+    void aFittingTextIsRefusedForItsCharactersBeforeItsLength() {
+        int max = TextRule.MILESTONE_NAME.max();
+        for (String text : List.of("m".repeat(max - 1) + "\u202E", "m".repeat(max) + "\u202E", "\u202E" + "m".repeat(max + 1))) {
+            ValidationIssue issue = onlyIssue(Expect.invalid(() -> TextRule.MILESTONE_NAME.fitting("milestone", text)));
+            assertThat(issue.path()).isEqualTo("milestone");
+            assertThat(issue.reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+            assertThat(issue.reasonArgs()).containsExactly("U+202E");
+        }
+        assertThat(TextRule.MILESTONE_NAME.fitting("milestone", "m".repeat(max + 1))).isNull();
+        assertThat(TextRule.MILESTONE_NAME.fitting("milestone", " \u3000")).isNull();
+        assertThat(TextRule.MILESTONE_NAME.fitting("milestone", null)).isNull();
+        assertThat(TextRule.MILESTONE_NAME.fitting("milestone", " " + "m".repeat(max) + " ")).isEqualTo("m".repeat(max));
+        assertThat(TextRule.MILESTONE_NAME.fitting("milestone", "Cafe\u0301")).isEqualTo("Café");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7829")

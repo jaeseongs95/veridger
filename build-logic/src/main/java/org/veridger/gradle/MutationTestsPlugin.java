@@ -4,6 +4,7 @@ package org.veridger.gradle;
 
 import info.solidsoft.gradle.pitest.PitestPluginExtension;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import org.gradle.api.Buildable;
 import org.gradle.api.GradleException;
@@ -27,7 +28,7 @@ public class MutationTestsPlugin implements Plugin<Project> {
     public void apply(Project project) {
         project.getPluginManager().apply(JavaModulePlugin.class);
         boolean requested = project.getGradle().getStartParameter().getTaskNames().stream()
-                .anyMatch(name -> name.equals("pitest") || name.endsWith(":pitest"))
+                .anyMatch(name -> Objects.equals(name, "pitest") || name.endsWith(":pitest"))
                 || project.getProviders().gradleProperty("pitest").map(value -> value.equalsIgnoreCase("true")).getOrElse(false);
         if (!requested) {
             return;
@@ -87,7 +88,7 @@ public class MutationTestsPlugin implements Plugin<Project> {
             }));
             pitest.getFailWhenNoMutations().set(false);
         });
-        project.getTasks().matching(task -> task.getName().equals("pitest")).configureEach(task -> {
+        project.getTasks().matching(task -> Objects.equals(task.getName(), "pitest")).configureEach(task -> {
             task.notCompatibleWithConfigurationCache("PIT mutation testing executes dynamic mutant runs");
             // what the test tasks need first, such as the packaged program that a process test starts
             for (String suite : List.of("test", TestSuites.INTEGRATION, TestSuites.PROCESS)) {

@@ -39,7 +39,9 @@ import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
+import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueCaseRepository;
+import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
@@ -76,7 +78,8 @@ class ReviewReversalAndDetailScreensUnitTest {
         DeliverableRepository deliverables = mock(DeliverableRepository.class);
         IssueCaseRepository cases = mock(IssueCaseRepository.class);
         HistoryQueryRepository historyQueries = mock(HistoryQueryRepository.class);
-        ReviewReversals fast = new ReviewReversals(deliverables, cases, historyQueries);
+        ReviewReversals fast = new ReviewReversals(deliverables, cases, historyQueries,
+                mock(HistoryRepository.class), mock(VerificationRepository.class));
 
         String issueId = "PRJ-I-0001";
         // Missing transition -> empty

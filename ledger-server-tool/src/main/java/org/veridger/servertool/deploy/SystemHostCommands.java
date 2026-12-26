@@ -198,7 +198,7 @@ public final class SystemHostCommands implements HostCommands {
         }
     }
 
-    private static void sanitizeEnvironment(Map<String, String> environment, Set<String> strippedPrefixes,
+    static void sanitizeEnvironment(Map<String, String> environment, Set<String> strippedPrefixes,
             Map<String, String> overrides) {
         if (!strippedPrefixes.isEmpty()) {
             environment.keySet().removeIf(key -> matchesAnyPrefix(key, strippedPrefixes));

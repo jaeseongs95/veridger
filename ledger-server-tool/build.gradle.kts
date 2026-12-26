@@ -76,7 +76,7 @@ tasks.bootJar {
 }
 
 // The jar for the tests of another module that run the program.
-val programJar = configurations.consumable("programJar")
+val programJar = configurations.register("programJar") { isCanBeResolved = false }
 artifacts.add(programJar.name, tasks.bootJar)
 
 // The helpers of the small tests are used by the other suites too.
@@ -95,7 +95,6 @@ tasks.withType<Test>().configureEach {
 
 // The tests that read the repository get its root passed in, never guessed. The files each suite reads are its inputs, so a change of
 // one of them runs that suite again and a change of any other file does not.
-val repositoryRoot = rootProject.layout.projectDirectory
 val repositoryFiles = mapOf(
     // the build files of the programs, the sources of the commands and the two installers
     "integrationTest" to listOf("deploy/install.cmd", "deploy/install.sh", "ledger-*/build.gradle.kts",
@@ -105,21 +104,20 @@ val repositoryFiles = mapOf(
 )
 for ((suite, files) in repositoryFiles) {
     tasks.named<Test>(suite) {
-        systemProperty("ledger.docs.root", repositoryRoot.asFile.absolutePath)
-        inputs.files(rootProject.fileTree(repositoryRoot) { include(files) })
+        systemProperty("ledger.docs.root", rootDir.absolutePath)
+        inputs.files(fileTree(rootDir) { include(files) })
             .withPropertyName("repositoryFiles").withPathSensitivity(PathSensitivity.RELATIVE)
     }
 }
 
 // The host update migrates a database with the command line program of the new release, which this module does not build.
-val cliJar = configurations.dependencyScope("cliJar")
-val cliJarFiles = configurations.resolvable("cliJarFiles") { extendsFrom(cliJar.get()) }
+val cliJar = configurations.register("cliJar") { isCanBeConsumed = false }
 dependencies {
     cliJar(project(path = ":ledger-cli", configuration = "programJar"))
 }
 tasks.named<Test>("integrationTest") {
     jvmArgumentProviders.add(objects.newInstance<JarPathProperty>().apply {
-        jars.from(cliJarFiles)
+        jars.from(cliJar)
         propertyName = "ledger.test.cli-jar"
         filePrefix = "ledger-cli"
     })

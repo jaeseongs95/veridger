@@ -20,6 +20,10 @@ import org.mockito.InOrder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthPruneService.BatchPruneResult;
+import org.veridger.database.repository.OAuthAuthCodeRepository;
+import org.veridger.database.repository.OAuthClientRepository;
+import org.veridger.database.repository.OAuthPendingConsentRepository;
+import org.veridger.database.repository.OAuthTokenRepository;
 
 /** When another cleanup batch is run: while a kind of row, dynamic clients included, filled the batch, up to the cap. */
 @VeridgerKind("UNIT")
@@ -29,13 +33,14 @@ class OAuthPrunerBatchTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1136")
     @Test
-    @DisplayName("OAS-26: a batch is full when codes, token families or dynamic clients reach the batch size, not refresh tokens alone")
+    @DisplayName("OAS-26: a batch is full when pending consents, codes, token families or dynamic clients reach the batch size, not refresh tokens alone")
     void fullBatch() {
-        assertThat(new BatchPruneResult(BATCH, 0, 0, 0).full(BATCH)).isTrue();
-        assertThat(new BatchPruneResult(0, BATCH, 0, 0).full(BATCH)).isTrue();
-        assertThat(new BatchPruneResult(0, 0, 0, BATCH).full(BATCH)).isTrue();
-        assertThat(new BatchPruneResult(0, 0, BATCH * 10, 0).full(BATCH)).isFalse();
-        assertThat(new BatchPruneResult(BATCH - 1, BATCH - 1, 0, BATCH - 1).full(BATCH)).isFalse();
+        assertThat(new BatchPruneResult(BATCH, 0, 0, 0, 0).full(BATCH)).isTrue();
+        assertThat(new BatchPruneResult(0, BATCH, 0, 0, 0).full(BATCH)).isTrue();
+        assertThat(new BatchPruneResult(0, 0, BATCH, 0, 0).full(BATCH)).isTrue();
+        assertThat(new BatchPruneResult(0, 0, 0, 0, BATCH).full(BATCH)).isTrue();
+        assertThat(new BatchPruneResult(0, 0, 0, BATCH * 10, 0).full(BATCH)).isFalse();
+        assertThat(new BatchPruneResult(BATCH - 1, BATCH - 1, BATCH - 1, 0, BATCH - 1).full(BATCH)).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1137")
@@ -45,8 +50,8 @@ class OAuthPrunerBatchTest {
         Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
         Instant cutoff = Instant.parse("2025-12-31T23:45:00Z");
         OAuthPruneService service = mock(OAuthPruneService.class);
-        when(service.pruneCodesAndFamilies(any(), eq(BATCH))).thenReturn(new BatchPruneResult(1, 0, 2, 0),
-                new BatchPruneResult(0, 1, 0, 0));
+        when(service.pruneCodesAndFamilies(any(), eq(BATCH))).thenReturn(new BatchPruneResult(0, 1, 0, 2, 0),
+                new BatchPruneResult(0, 0, 1, 0, 0));
         when(service.pruneUnusedClients(any(), eq(BATCH))).thenReturn(BATCH, 1);
         OAuthPruner.Run done = new OAuthPruner(service, clock).prune(OAuthPruneService.MIN_RETENTION, BATCH, 5);
         assertThat(done).isEqualTo(new OAuthPruner.Run(1, 1, 2, BATCH + 1, 2, false));
@@ -59,10 +64,28 @@ class OAuthPrunerBatchTest {
         order.verifyNoMoreInteractions();
 
         OAuthPruneService busy = mock(OAuthPruneService.class);
-        when(busy.pruneCodesAndFamilies(any(), eq(BATCH))).thenReturn(new BatchPruneResult(0, 0, 0, 0));
+        when(busy.pruneCodesAndFamilies(any(), eq(BATCH))).thenReturn(new BatchPruneResult(0, 0, 0, 0, 0));
         when(busy.pruneUnusedClients(any(), eq(BATCH))).thenReturn(BATCH);
         OAuthPruner.Run capped = new OAuthPruner(busy, clock).prune(OAuthPruneService.MIN_RETENTION, BATCH, 2);
         assertThat(capped).isEqualTo(new OAuthPruner.Run(0, 0, 0, BATCH * 2, 2, true));
         verify(busy, times(2)).pruneUnusedClients(cutoff, BATCH);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8042")
+    @Test
+    @DisplayName("the cleanup runs another batch while the pending consents alone fill it, so that none of a backlog waits for the next run")
+    void batchesFollowThePendingConsents() {
+        OAuthAuthCodeRepository codes = mock(OAuthAuthCodeRepository.class);
+        OAuthTokenRepository tokens = mock(OAuthTokenRepository.class);
+        OAuthPendingConsentRepository consents = mock(OAuthPendingConsentRepository.class);
+        Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
+        when(tokens.pruneExpiredAndRevoked(any(), eq(BATCH))).thenReturn(new OAuthTokenRepository.PruneResult(0, 0));
+        when(consents.pruneExpiredOrConsumed(clock.instant(), BATCH)).thenReturn(BATCH, BATCH, 1);
+        OAuthPruneService service = new OAuthPruneService(codes, tokens, mock(OAuthClientRepository.class), consents, clock);
+
+        OAuthPruner.Run done = new OAuthPruner(service, clock).prune(OAuthPruneService.MIN_RETENTION, BATCH, 5);
+
+        assertThat(done).isEqualTo(new OAuthPruner.Run(0, 0, 0, 0, 3, false));
+        verify(consents, times(3)).pruneExpiredOrConsumed(clock.instant(), BATCH);
     }
 }

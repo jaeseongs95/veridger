@@ -345,9 +345,19 @@ class WriteConstraintsTest {
                 item("verification item: number", "no", 0, null, null),
                 item("verification item: the rule has its version", "rule_ver_no", 1, "P-R-0001", null),
                 item("verification item: version", "rule_ver_no", 1, "P-R-0001", 0L),
-                itemText("verification item: what was checked shows", "what", "\u200B", null),
-                itemText("verification item: no hidden character in what was checked", "what", "x\u0007y", null),
-                itemText("verification item: no hidden character in how it was checked", "how", "x", "x\u0007y"),
+                itemText("verification item: what was checked shows", "what", "\u200B", null, null, null),
+                itemText("verification item: no hidden character in what was checked", "what", "x\u0007y", null, null, null),
+                itemText("verification item: no hidden character in how it was checked", "how", "x", "x\u0007y", null, null),
+                itemText("verification item: no hidden character in what was expected", "expected", "x", null, "x\u0007y", null),
+                itemText("verification item: no hidden character in what was seen", "actual", "x", null, null, "x\u0007y"),
+                record("verification: how it was checked shows", "method_summary", "\u200B", null),
+                record("verification: no hidden character in how it was checked", "method_summary", "x\u0007y", null),
+                record("verification: no hidden character in its environment", "environment", "x", "x\u0007y"),
+                wrong("retraction: no hidden character in its reason", "reason", VerificationRepository.class,
+                        r -> r.insertRetraction(new VerificationRepository.Retraction("v", 1, "x\u0007y", "user:owner", T))),
+                wrong("verification waiver: no hidden character in its reason", "reason", VerificationRepository.class,
+                        r -> r.insertWaiver(new VerificationRepository.Waiver(1, "p", DeliverableTarget.ISSUE, ISSUE.value(),
+                                "RESOLVED", "x\u0007y", "user:owner", T))),
                 wrong("upload: position", "seq", UploadStagingRepository.class, r -> r.insert(upload(-1, 1, 0, 0, 0))),
                 wrong("upload: declared size", "declared_size", UploadStagingRepository.class, r -> r.insert(upload(0, -1, 0, 0, 0))),
                 wrong("upload: received size", "received_bytes", UploadStagingRepository.class, r -> r.insert(upload(0, 1, -1, 0, 0))),
@@ -368,11 +378,18 @@ class WriteConstraintsTest {
                                 ruleVerNo)), List.of()));
     }
 
-    private static Wrong itemText(String rule, String path, String what, @Nullable String how) {
+    private static Wrong itemText(String rule, String path, String what, @Nullable String how, @Nullable String expected,
+            @Nullable String actual) {
         return wrong(rule, path, VerificationRepository.class,
                 r -> r.insert(new VerificationRepository.Stored("v", "p", 1, VerificationVerdict.PASS, "x", null, T, T, "user:owner"),
-                        List.of(), List.of(new VerificationRepository.Item(1, what, how, null, null, CheckOutcome.PASS, null, null)),
-                        List.of()));
+                        List.of(), List.of(new VerificationRepository.Item(1, what, how, expected, actual, CheckOutcome.PASS, null,
+                                null)), List.of()));
+    }
+
+    private static Wrong record(String rule, String path, String methodSummary, @Nullable String environment) {
+        return wrong(rule, path, VerificationRepository.class,
+                r -> r.insert(new VerificationRepository.Stored("v", "p", 1, VerificationVerdict.PASS, methodSummary, environment, T, T,
+                        "user:owner"), List.of(), List.of(), List.of()));
     }
 
     private static List<Wrong> administration() {
@@ -571,7 +588,10 @@ class WriteConstraintsTest {
                                 TestSelectorMode.INCLUDE, TestPatternKind.CASE, "c", "user:owner", T))),
                 wrong("completion waiver: count", "not_run", TestCompletionWaiverRepository.class,
                         r -> r.insert(new TestCompletionWaiverRepository.Waiver(1, "p", DeliverableTarget.ISSUE, ISSUE.value(), "RESOLVED",
-                                null, 0, -1, 0, 0, 0, 0, "x", "user:owner", T))));
+                                null, 0, -1, 0, 0, 0, 0, "x", "user:owner", T))),
+                wrong("completion waiver: no hidden character in its reason", "reason", TestCompletionWaiverRepository.class,
+                        r -> r.insert(new TestCompletionWaiverRepository.Waiver(1, "p", DeliverableTarget.ISSUE, ISSUE.value(), "RESOLVED",
+                                null, 0, 0, 0, 0, 0, 0, "x\u0007y", "user:owner", T))));
     }
 
     /** A text of a test case that shows nothing (a Hangul filler; the characters of this kind are those of VisibleTextTest). */
@@ -606,6 +626,8 @@ class WriteConstraintsTest {
                         r -> r.insertAckIfAbsent("p", "user:owner", new RulesRevision(1, null), T)),
                 wrong("rule waiver: revision", "rules_rev", WorkRuleAckRepository.class, 0, (r, n) -> r.insertWaiver(1,
                         "p", DeliverableTarget.ISSUE, ISSUE.value(), "RESOLVED", n, "x", "x", "user:owner", T)),
+                wrong("rule waiver: no hidden character in its reason", "reason", WorkRuleAckRepository.class, r -> r.insertWaiver(1,
+                        "p", DeliverableTarget.ISSUE, ISSUE.value(), "RESOLVED", 1, "x", "x\u0007y", "user:owner", T)),
                 wrong("project revision: number", "rev_no", WorkRuleMutationRepository.class, 0,
                         (r, n) -> r.insertProjectRev("p", n, SHA, T)),
                 wrong("project revision: position", "pos", WorkRuleMutationRepository.class, -1,

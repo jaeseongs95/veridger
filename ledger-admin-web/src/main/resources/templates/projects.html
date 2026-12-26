@@ -40,8 +40,7 @@
         <label for="project-search" class="sr-only" th:text="#{projects.search.label}">Search projects</label>
         <input id="project-search" type="search" enterkeyhint="search" autocomplete="off"
                data-table-search="project-rows"
-               th:placeholder="#{projects.search.placeholder}"
-               placeholder="Search by project ID, name, or description...">
+               th:placeholder="#{projects.search.placeholder}">
       </div>
       <label class="toggle-switch project-active-filter" for="project-active-only">
         <input id="project-active-only" class="toggle-input" type="checkbox" role="switch"
@@ -93,7 +92,7 @@
               </div>
             </div>
           </td>
-          <td class="project-default-cell col-p2" role="cell">
+          <td class="project-default-cell col-p2" role="cell" th:data-sort-value="${p.defaultProject()}">
             <span class="cell-label" th:text="#{projects.default}">Default</span>
             <form method="post" th:action="@{/projects/default}" class="project-active-form">
               <input type="hidden" name="id" th:value="${p.id()}">
@@ -103,17 +102,17 @@
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:disabled="${!p.active() and !p.defaultProject()}"
                       th:attr="aria-pressed=${p.defaultProject()},title=${!p.active() and !p.defaultProject()} ? #{projects.default.inactiveHint} : (${p.defaultProject()} ? #{projects.default.clear} : #{projects.default.set})">
-                <!--/* the name says what the button switches on and stays the same; whether it is on is said by aria-pressed alone */-->
-                <span class="sr-only" th:text="|${p.displayName()} #{projects.default}|">Project Default</span>
+                <!--/* the text says what the button switches on and stays the same; aria-pressed and the track say whether it is on */-->
+                <span class="sr-only" th:text="${p.displayName()}">Project</span>
                 <span class="toggle-track toggle-track-sm" th:classappend="${p.defaultProject()} ? 'is-on'" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
-                <span aria-hidden="true" th:class="${p.defaultProject()} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
-                      th:text="${p.defaultProject()} ? #{projects.default.badge} : #{common.noneValue}">Default</span>
+                <span th:class="${p.defaultProject()} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
+                      th:text="#{projects.default}">Default</span>
               </button>
             </form>
           </td>
-          <td class="project-status-cell col-p2" role="cell">
+          <td class="project-status-cell col-p2" role="cell" th:data-sort-value="${p.active()}">
             <span class="cell-label" th:text="#{projects.status}">Usage status</span>
             <form method="post" th:action="@{/projects/active}" class="project-active-form">
               <input type="hidden" name="id" th:value="${p.id()}">
@@ -121,16 +120,16 @@
               <input type="hidden" name="active" th:value="${!p.active()}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:attr="aria-pressed=${p.active()},title=${p.active()} ? #{projects.action.deactivate} : #{projects.action.activate}">
-                <span class="sr-only" th:text="|${p.displayName()} #{projects.active}|">Project Active</span>
+                <span class="sr-only" th:text="${p.displayName()}">Project</span>
                 <span class="toggle-track toggle-track-sm" th:classappend="${p.active()} ? 'is-on'" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
-                <span aria-hidden="true" th:class="${p.active()} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
-                      th:text="${p.active()} ? #{projects.active} : #{projects.inactive}">Active</span>
+                <span th:class="${p.active()} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
+                      th:text="#{projects.activeToggle}">Active</span>
               </button>
             </form>
           </td>
-          <td class="project-verify-cell col-p2" role="cell">
+          <td class="project-verify-cell col-p2" role="cell" th:data-sort-value="${!verificationOff.contains(p.id())}">
             <span class="cell-label" th:text="#{projects.verifyColumn}">Verification</span>
             <form method="post" th:action="@{/projects/verification}" class="project-active-form project-verify-form"
                   th:with="required=${!verificationOff.contains(p.id())}">
@@ -139,12 +138,12 @@
               <input type="hidden" name="required" th:value="${!required}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:attr="aria-pressed=${required},title=#{projects.verifyRequired.hint}">
-                <span class="sr-only" th:text="|${p.displayName()} #{projects.verifyColumn} #{projects.verifyOn}|">Project Verification Required</span>
+                <span class="sr-only" th:text="|${p.displayName()} #{projects.verifyColumn}|">Project Verification</span>
                 <span class="toggle-track toggle-track-sm" th:classappend="${required} ? 'is-on'" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
-                <span aria-hidden="true" th:class="${required} ? 'badge badge-PASS' : 'badge badge-INACTIVE'"
-                      th:text="${required} ? #{projects.verifyOn} : #{projects.verifyOff}">Required</span>
+                <span th:class="${required} ? 'badge badge-PASS' : 'badge badge-INACTIVE'"
+                      th:text="#{projects.verifyOn}">Required</span>
               </button>
             </form>
           </td>
@@ -213,13 +212,12 @@
       <th:block th:if="${projectForm != null and formErrorDetail != null}">
         <div th:replace="~{fragments :: refusal(@{/projects})}"></div>
       </th:block>
-      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
       <form method="post" th:action="@{/projects}" class="form-wide">
         <div class="form-grid">
           <div class="form-field">
             <label for="id" th:text="#{projects.id.label}">Project id</label>
-            <input id="id" name="id" type="text" required autocomplete="off" maxlength="64" pattern="[A-Za-z0-9_\-]{1,64}"
+            <input id="id" name="id" type="text" spellcheck="false" required autocomplete="off" maxlength="64" pattern="[A-Za-z0-9_\-]{1,64}"
                    th:title="#{projects.id.hint}"
                    th:value="${projectForm != null} ? ${projectForm.id()}"
                    th:aria-invalid="${projectForm != null and fieldErrors != null and fieldErrors.containsKey('id')} ? 'true'"
@@ -230,7 +228,7 @@
           </div>
           <div class="form-field">
             <label for="code" th:text="#{projects.code.label}">Code (upper case, the prefix of issue, spec, and task ids)</label>
-            <input id="code" name="code" type="text" required autocomplete="off" maxlength="32" pattern="[A-Z][A-Z0-9_]{0,31}"
+            <input id="code" name="code" type="text" spellcheck="false" required autocomplete="off" maxlength="32" pattern="[A-Z][A-Z0-9_]{0,31}"
                    th:title="#{projects.code.hint}"
                    th:value="${projectForm != null} ? ${projectForm.code()}"
                    th:aria-invalid="${projectForm != null and fieldErrors != null and fieldErrors.containsKey('code')} ? 'true'"

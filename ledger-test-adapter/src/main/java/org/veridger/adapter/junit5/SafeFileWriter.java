@@ -182,6 +182,7 @@ final class SafeFileWriter {
             deleter.deleteIfExists(target);
         } catch (IOException notDeleted) {
             try {
+                rejectExistingLinksAlongAncestors(target.getParent());
                 Files.write(target, new byte[0], StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING,
                         LinkOption.NOFOLLOW_LINKS);
             } catch (IOException notEmptied) {
@@ -208,6 +209,8 @@ final class SafeFileWriter {
                     writer.write('\n');
                 }
             }
+            // the folders may have been replaced while the lines were written
+            rejectExistingLinksAlongAncestors(parent);
             rejectSymlinkOrDirectoryTarget(target);
             replacer.move(temp, target);
             guard.moved();
@@ -232,8 +235,13 @@ final class SafeFileWriter {
         void deleteIfExists(Path temp) throws IOException;
     }
 
+    /**
+     * A temporary file in a folder without links above it, which is removed at the end unless it was moved. When a link has taken
+     * the place of one of its folders, the path leads elsewhere and the file there is another one: nothing is removed then, and the
+     * failure names what is left.
+     */
     @RequiredArgsConstructor
-    private static final class TemporaryFile implements AutoCloseable {
+    static final class TemporaryFile implements AutoCloseable {
         private final Path path;
         private final TempCleaner cleaner;
         private boolean moved;
@@ -244,9 +252,15 @@ final class SafeFileWriter {
 
         @Override
         public void close() throws IOException {
-            if (!moved) {
-                cleaner.deleteIfExists(path);
+            if (moved) {
+                return;
             }
+            try {
+                rejectExistingLinksAlongAncestors(path.getParent());
+            } catch (IOException replaced) {
+                throw new IOException("the temporary file was not removed, for its folder was replaced: " + path, replaced);
+            }
+            cleaner.deleteIfExists(path);
         }
     }
 

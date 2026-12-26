@@ -87,6 +87,33 @@ class SecurityRepositoryTest {
         assertThat(repo.findLive(id)).get().extracting(OwnerPasskey::signatureCount).isEqualTo(8L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10300")
+    @Test
+    @DisplayName("a login without a counter that waits for a login that starts to count is refused, and two logins without a counter "
+            + "at the same time both pass")
+    void aLoginWithoutACounterIsJudgedAfterTheOneItWaitsFor() throws Exception {
+        PasskeyRepository repo = ctx.bean(PasskeyRepository.class);
+        String id = "Counterless-" + UUID.randomUUID().toString().replace("-", "");
+        Instant t0 = LedgerTestContext.START;
+        ctx.txVoid(() -> repo.insert(new OwnerPasskey(id, "UserHandle", "cHVibGljLWtleQ", 0L, 1, 0, 0, "internal",
+                "YXR0ZXN0", "phone", "AABB-CCDD-EEFF-0011", "cli:owner", t0)));
+
+        Future<Boolean> alike = ctx.tx(() -> {
+            assertThat(repo.advanceSignatureCount(id, 0L, t0.plusSeconds(10))).isTrue();
+            return Parallel.startBehind(ctx.jdbc(),
+                    () -> ctx.tx(() -> repo.advanceSignatureCount(id, 0L, t0.plusSeconds(10))));
+        });
+        assertThat(alike.get(60, TimeUnit.SECONDS)).isTrue();
+
+        Future<Boolean> behind = ctx.tx(() -> {
+            assertThat(repo.advanceSignatureCount(id, 1L, t0.plusSeconds(20))).isTrue();
+            return Parallel.startBehind(ctx.jdbc(),
+                    () -> ctx.tx(() -> repo.advanceSignatureCount(id, 0L, t0.plusSeconds(20))));
+        });
+        assertThat(behind.get(60, TimeUnit.SECONDS)).isFalse();
+        assertThat(repo.findLive(id)).get().extracting(OwnerPasskey::signatureCount).isEqualTo(1L);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9485")
     @Test
     @DisplayName("SEC-APP-03: EntityLookupRepository finds an issue among more than 500 IDs")

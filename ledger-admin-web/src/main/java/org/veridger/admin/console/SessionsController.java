@@ -28,7 +28,7 @@ import org.veridger.domain.value.OwnerIdentity;
 @RequiredArgsConstructor
 public class SessionsController {
 
-    private static final Map<String, String> POLICY_INPUTS = Map.of("ttlValue", "ttlValue", "ttlUnit", "ttlUnit");
+    static final Map<String, String> POLICY_INPUTS = Map.of("ttlValue", "ttlValue", "ttlUnit", "ttlUnit");
 
     private final SessionScreens screens;
     private final Pages pages;

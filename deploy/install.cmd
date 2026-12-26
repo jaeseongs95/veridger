@@ -122,7 +122,7 @@ goto :done
 
 :parsed
 set "VI_VER=%VI_VERSION%"
-if "%VI_VER%"=="" set "VI_VER=v18.0.0"
+if "%VI_VER%"=="" set "VI_VER=v18.1.0"
 if not defined VI_JAVA (echo install.cmd: pass --java ^<path-to-java.exe^>; PATH is not searched& goto :done)
 call :check_java || goto :done
 set "VI_CHK=%VI_REPO%"
@@ -176,21 +176,24 @@ call :check_path "staging directory" || (rmdir /s /q "%VI_OUTER%" & exit /b 1)
 exit /b 0
 
 :fetch
-"%VI_CURL%" -fsSL --proto =https --proto-redir =https --tlsv1.2 --max-redirs 5 "%VI_URL%/%~1" -o "%VI_STAGE%\%~1" || (echo install.cmd: failed to download %~1& exit /b 1)
+rem Downloads the file %~1 into the stage. A connection gets 15 seconds, as in the Java commands. %2 is the most bytes that the file
+rem may have and %3 the most seconds that it may take: a minute for a list, a signature or a script of a few thousand bytes, and
+rem 20 minutes for a JAR, of which the largest has about 70 MB: that is a line of half a megabit a second.
+"%VI_CURL%" -fsSL --proto =https --proto-redir =https --tlsv1.2 --max-redirs 5 --connect-timeout 15 --max-filesize %2 --max-time %3 "%VI_URL%/%~1" -o "%VI_STAGE%\%~1" || (echo install.cmd: failed to download %~1& exit /b 1)
 exit /b 0
 
 :do_download
 if not exist "%VI_CURL%" (echo install.cmd: missing "%VI_CURL%"& exit /b 1)
 if "%VI_VER%"=="latest" (set "VI_URL=https://github.com/%VI_REPO%/releases/latest/download") else (set "VI_URL=https://github.com/%VI_REPO%/releases/download/%VI_VER%")
 echo install.cmd: downloading Veridger release artifacts from %VI_URL% ...
-call :fetch SHA256SUMS || exit /b 1
-call :fetch SHA256SUMS.sig || exit /b 1
+call :fetch SHA256SUMS 1048576 60 || exit /b 1
+call :fetch SHA256SUMS.sig 16384 60 || exit /b 1
 call :verify_sig_and_tag "%VI_VER%" || exit /b 1
-for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (call :fetch "%%F" || exit /b 1 & call :verify_staged_hash "%%F" || exit /b 1)
+for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (call :fetch "%%F" 268435456 1200 || exit /b 1 & call :verify_staged_hash "%%F" || exit /b 1)
 rem A release before 18.1.0 has no ledger-server-tool.jar, and its SHA256SUMS does not name it.
-"%VI_FINDSTR%" /b /l /c:"VI_SUM_ledger-server-tool.jar=" "%VI_STAGE%\sums" >nul && (call :fetch ledger-server-tool.jar || exit /b 1 & call :verify_staged_hash ledger-server-tool.jar || exit /b 1)
+"%VI_FINDSTR%" /b /l /c:"VI_SUM_ledger-server-tool.jar=" "%VI_STAGE%\sums" >nul && (call :fetch ledger-server-tool.jar 268435456 1200 || exit /b 1 & call :verify_staged_hash ledger-server-tool.jar || exit /b 1)
 "%VI_FINDSTR%" /b /l /c:"VI_SUM_veridger-updater.cmd=" "%VI_STAGE%\sums" >nul || exit /b 0
-call :fetch veridger-updater.cmd || exit /b 1
+call :fetch veridger-updater.cmd 1048576 60 || exit /b 1
 call :verify_staged_hash veridger-updater.cmd
 exit /b %ERRORLEVEL%
 
@@ -232,6 +235,10 @@ exit /b 0
 rem A line is empty, a comment (any character, so it is taken out first), or the digest and the plain name of one file; no two
 rem names differ only in case. The gaps in the brackets are a space and a tab. VI_CHK gets the release of the first line.
 set "VI_CHK="
+rem A carriage return inside a line would hide what follows it, also in a comment; "copy /z" writes one, which a variable of a
+rem "for" keeps. At the end of a line nothing follows it.
+for /f %%R in ('copy /z "%~f0" nul') do "%VI_FINDSTR%" /r /c:"%%R." "%VI_STAGE%\SHA256SUMS" >nul
+if not "%ERRORLEVEL%"=="1" (echo install.cmd: SHA256SUMS has a malformed line& exit /b 1)
 "%VI_FINDSTR%" /n "^" "%VI_STAGE%\SHA256SUMS" > "%VI_STAGE%\lines"
 "%VI_FINDSTR%" /b /c:"1:# veridger-release v" "%VI_STAGE%\lines" > "%VI_STAGE%\first"
 for /f "usebackq tokens=2*" %%A in ("%VI_STAGE%\first") do set "VI_CHK=%%B"

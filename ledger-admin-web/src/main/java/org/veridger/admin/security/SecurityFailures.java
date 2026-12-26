@@ -119,7 +119,7 @@ public final class SecurityFailures implements AuthenticationEntryPoint, Authent
         }
         Exception problem;
         if (failure instanceof CsrfException) {
-            problem = new AdminException(AdminCode.CSRF_REJECTED, List.of());
+            problem = new AdminException(AdminCode.CSRF_REJECTED, List.of(), failure);
         } else if (mode == AdminMode.SETUP) {
             problem = new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of());
         } else {
@@ -138,7 +138,8 @@ public final class SecurityFailures implements AuthenticationEntryPoint, Authent
     }
 
     private static AdminException exception(AuthenticationException failure) {
-        return failure instanceof AdminAuthenticationException admin ? new AdminException(admin.code(), List.of())
-                : new AdminException(AdminCode.UNAUTHORIZED, List.of());
+        return failure instanceof AdminAuthenticationException admin
+                ? new AdminException(admin.code(), List.of(), failure)
+                : new AdminException(AdminCode.UNAUTHORIZED, List.of(), failure);
     }
 }

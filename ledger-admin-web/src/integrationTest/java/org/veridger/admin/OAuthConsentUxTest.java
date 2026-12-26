@@ -168,6 +168,27 @@ class OAuthConsentUxTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10279")
+    @Test
+    @DisplayName("a consent page whose consent is no longer open is shown again with a new one, and its answer is accepted")
+    void aRefusedConsentIsReplaced() throws Exception {
+        String clientId = registerDynamic("Replaced Consent");
+        Browser owner = Browser.signedIn(mvc);
+        String csrf = owner.csrfOf(consentUri(clientId));
+
+        String refused = owner.perform(owner.form("/oauth/authorize/consent", consent(clientId, "consent-gone"), csrf))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+        String replaced = extractConsentId(refused);
+        assertThat(replaced).isNotEqualTo("consent-gone");
+        owner.perform(owner.form("/oauth/authorize/consent", consent(clientId, replaced), csrf)).andExpect(status().isSeeOther());
+    }
+
+    private static MultiValueMap<String, String> consent(String clientId, String consentId) throws Exception {
+        return Form.of("clientId", clientId, "redirectUri", CALLBACK_URI, "responseType", "code", "state", "st",
+                "codeChallenge", challenge(), "codeChallengeMethod", "S256", "resource", RESOURCE_URI,
+                "scope", "mcp:tools offline_access", "consentId", consentId, "decision", "approve");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7788")
     @Test
     @DisplayName("OAW-09: the error page of a browser that is not signed in has no sidebar, no menu button and no sign-out; "

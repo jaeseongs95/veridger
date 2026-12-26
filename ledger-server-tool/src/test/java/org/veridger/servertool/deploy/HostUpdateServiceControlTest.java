@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -107,5 +108,22 @@ class HostUpdateServiceControlTest {
 
         assertThatThrownBy(() -> control.queryState("-evil")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> control.queryState("veridger")).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8100")
+    @Test
+    @DisplayName("the programs that control the services get no variable that puts code of the caller into them")
+    void theProgramsGetNoInjectedCode(@TempDir Path root) throws Exception {
+        Path lib = Files.createDirectories(root.resolve("lib"));
+        Files.writeString(lib.resolve("veridger.exe"), "stub");
+        List<Set<String>> stripped = new ArrayList<>();
+        SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(spec -> {
+            stripped.add(spec.strippedEnvPrefixes());
+            return new HostCommands.CommandResult(0, "Started", "", false);
+        }, lib, List.of());
+
+        control.queryState("veridger");
+
+        assertThat(stripped).containsExactly(HostCommands.CommandSpec.INJECTION_PREFIXES);
     }
 }

@@ -67,7 +67,7 @@ public class McpCatalogReadService {
             @Nullable String role, @Nullable Boolean includeText, @Nullable Long sinceRev, @Nullable String format,
             @Nullable String lang) {
         readGate.openProjectRead(actor, project);
-        return rules.readRules(project, phase, role, includeText, sinceRev, format, lang, null);
+        return rules.readRules(project, phase, role, includeText, sinceRev, format, lang);
     }
 
     public String renderRulesMarkdown(@Nullable String actor, String project, @Nullable String lang) {

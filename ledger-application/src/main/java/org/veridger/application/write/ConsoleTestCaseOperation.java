@@ -129,9 +129,7 @@ public class ConsoleTestCaseOperation {
             boolean remove, String operationKey) {
         Objects.requireNonNull(owner);
         linkOp.runAsConsole(owner, new LinkCommand(operationKey, "test_case_milestone",
-                rawCaseId == null ? null : rawCaseId.strip(),
-                rawMilestoneId == null ? null : rawMilestoneId.strip(),
-                REASON_LINK, remove));
+                VisibleText.token(rawCaseId), VisibleText.token(rawMilestoneId), REASON_LINK, remove));
     }
 
     /** Links or unlinks a case and a specification it checks from the owner console, as {@link #changeMilestoneLink} does. */
@@ -139,8 +137,7 @@ public class ConsoleTestCaseOperation {
             String operationKey) {
         Objects.requireNonNull(owner);
         linkOp.runAsConsole(owner, new LinkCommand(operationKey, LinkKind.TEST_CASE_SPEC.token(),
-                rawCaseId == null ? null : rawCaseId.strip(), rawSpecId == null ? null : rawSpecId.strip(),
-                REASON_SPEC_LINK, remove));
+                VisibleText.token(rawCaseId), VisibleText.token(rawSpecId), REASON_SPEC_LINK, remove));
     }
 
     /** Links every ACTIVE case of {@code projectId} not yet linked to {@code milestoneId}. */

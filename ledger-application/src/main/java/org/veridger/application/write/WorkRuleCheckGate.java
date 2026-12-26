@@ -155,7 +155,7 @@ public class WorkRuleCheckGate {
 
     /** The rules that a waiver names, with their titles in the revision it was decided on. */
     List<MissingRule> waivedRules(WaiverRow waiver) {
-        List<String> tokens = List.of(waiver.missingRules().split(","));
+        Set<String> tokens = Set.of(waiver.missingRules().split(","));
         return read.rulesOfProjectRev(waiver.projectId(), waiver.rulesRev()).stream()
                 .map(rule -> new MissingRule(rule.ruleId(), rule.verNo(), rule.title()))
                 .filter(rule -> tokens.contains(token(rule))).toList();

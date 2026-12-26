@@ -66,9 +66,18 @@ class PublicKeysTest {
         }
     }
 
+    /** The text of the key with another last character before the padding: the bits it changes are the ones a decoder leaves out. */
+    private static String withUnusedBits(String canonical) {
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        int last = canonical.indexOf('=') - 1;
+        return canonical.substring(0, last) + alphabet.charAt(alphabet.indexOf(canonical.charAt(last)) + 1) + "=";
+    }
+
     static Stream<String> invalidKeys() {
         byte[] valid = SIGNER.getPublic().getEncoded();
-        return Stream.of("", "not base64!", Base64.getEncoder().encodeToString(Arrays.copyOf(valid, valid.length + 1)),
+        String canonical = PublicKeys.encode(SIGNER.getPublic());
+        return Stream.of("", "not base64!", withUnusedBits(canonical), canonical.replace("=", ""),
+                Base64.getEncoder().encodeToString(Arrays.copyOf(valid, valid.length + 1)),
                 Base64.getEncoder().encodeToString(Arrays.copyOf(valid, valid.length - 1)),
                 Base64.getEncoder().encodeToString(SIGNER.getPrivate().getEncoded()),
                 Base64.getEncoder().encodeToString(AttestationFixtures.X25519.getPublic().getEncoded()),
@@ -79,7 +88,7 @@ class PublicKeysTest {
     @ParameterizedTest
     @MethodSource("invalidKeys")
     @DisplayName("ATT-012 anything that is not a canonical Ed25519 X.509 public key (private key, other algorithm, damaged or padded "
-            + "DER, bad base64) is KEY_INVALID")
+            + "DER, bad base64, base64 with unused bits set or without its padding) is KEY_INVALID")
     void invalidKeys(String text) {
         assertRefused(() -> PublicKeys.decode(text), Reason.KEY_INVALID);
     }

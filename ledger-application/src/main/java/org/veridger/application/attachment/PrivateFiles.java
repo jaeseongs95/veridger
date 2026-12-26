@@ -58,6 +58,9 @@ import org.springframework.stereotype.Component;
  * open) inside a folder that has to be a real folder (not a link, not a junction or other reparse point), checked before anything
  * is made or opened there.
  *
+ * <p><b>A followed link does not bring the keys into the storage.</b> That the keys are kept outside the storage folder holds for
+ * the places that the paths of the owner lead to ({@link #requireOutside}), not only for how the paths are written.
+ *
  * <p>Delegates POSIX/ACL protection and {@code NOFOLLOW_LINKS} settlement to the shared {@code ledger-files} module
  * ({@link FileProtection}).
  */
@@ -105,11 +108,12 @@ public class PrivateFiles {
      * take it for a file that was there, and write to it as it is.
      */
     private FileChannel createOwn(Path file) throws IOException {
+        Path made = PinnedDirectory.real(file);
         // a creation never follows a link: a link already at the path makes it fail as an existing file
         FileChannel channel = FileChannel.open(file,
                 Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.READ, StandardOpenOption.WRITE),
                 attributesFor(file, false));
-        try (Checked created = new Checked(channel, file)) {
+        try (Checked created = new Checked(channel, made)) {
             settle(file);
             requireOwnFile(file);
             return created.pass();
@@ -174,7 +178,7 @@ public class PrivateFiles {
             }
             try (channel) {
                 if (created != null) {
-                    Files.deleteIfExists(created);
+                    PinnedDirectory.discard(created);
                 }
             }
         }
@@ -313,11 +317,12 @@ public class PrivateFiles {
 
     /** Settles a folder that was just made; one that stays exposed is deleted again, so no later request uses it as it is. */
     private void settleNew(Path directory) throws IOException {
+        Path made = PinnedDirectory.real(directory);
         try {
             settle(directory);
         } catch (IOException | InfrastructureException failure) {
             try {
-                Files.deleteIfExists(directory);
+                PinnedDirectory.discard(made);
             } catch (IOException cleanup) {
                 failure.addSuppressed(cleanup);
             }
@@ -357,6 +362,24 @@ public class PrivateFiles {
     /** Requires an existing directory (a link is followed to the directory it points at). Who may reach it is not looked at. */
     public void requireDirectory(Path directory) {
         requireKind(directory, true);
+    }
+
+    /** The detail of the refusal of a key folder or a key file that is inside the storage. */
+    public static final String KEYS_IN_STORAGE = "the keys must be kept outside the folder of the files that they protect";
+
+    /**
+     * Requires {@code keys}, a key folder or a key file that exists, to be outside {@code storage} once the links of both paths are
+     * followed. A storage folder that is not there yet holds nothing.
+     */
+    public void requireOutside(Path keys, Path storage) {
+        try {
+            if (isPresent(storage) && keys.toRealPath().startsWith(storage.toRealPath())) {
+                throw unsafe(KEYS_IN_STORAGE);
+            }
+        } catch (IOException failure) {
+            throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
+                    List.of(failure.getClass().getSimpleName()), failure);
+        }
     }
 
     /** Requires an existing regular file (a link is followed to the file it points at). Who may reach it is not looked at. */

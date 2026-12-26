@@ -87,6 +87,7 @@ class MilestoneNameRepairServiceTest {
         insertMilestone(s, "ms-long", LONG, "legacy version", "ACTIVE");
         insertMilestone(s, "ms-nfd", "re\u0301sume\u0301", null, "ACTIVE");
         insertMilestone(s, "ms-trail", "1.0 ", null, "CLOSED");
+        insertMilestone(s, "ms-quote", " a\" new_name=\"b", null, "ACTIVE");
         insertMilestone(s, "ms-ws-lead", " 1.0", null, "ACTIVE");
         String carried = s.criterionId("carried");
         insertCriterion(s, carried);
@@ -102,10 +103,11 @@ class MilestoneNameRepairServiceTest {
                 new Renamed(project, "ms-ideo", "2.0　", "2.0"),
                 new Renamed(project, "ms-long", LONG, cutLong),
                 new Renamed(project, "ms-nfd", "re\u0301sume\u0301", "résumé"),
+                new Renamed(project, "ms-quote", " a\" new_name=\"b", "a\" new_name=\"b"),
                 new Renamed(project, "ms-trail", "1.0 ", "1.0 (2)"),
                 new Renamed(project, "ms-ws-lead", " 1.0", "1.0 (3)"));
         List<MilestoneRepository.Entry> all = milestones.list(List.of(project), true);
-        assertThat(all).hasSize(8).allSatisfy(row -> assertThat(TextRule.MILESTONE_NAME.isNormalized(row.name()))
+        assertThat(all).hasSize(9).allSatisfy(row -> assertThat(TextRule.MILESTONE_NAME.isNormalized(row.name()))
                 .as(row.id()).isTrue());
         Set<String> names = new HashSet<>();
         all.forEach(row -> assertThat(names.add(row.name())).as("unique " + row.name()).isTrue());
@@ -117,10 +119,11 @@ class MilestoneNameRepairServiceTest {
 
         List<OwnerAuditEntry> audit = s.bean(OwnerAuditRepository.class).findBySubjectOrderById(project).stream()
                 .filter(row -> row.operation() == OwnerAction.MILESTONE_RENAMED).toList();
-        assertThat(audit).hasSize(6).allSatisfy(row -> assertThat(row.actor()).isEqualTo(TestOwners.OWNER.value()));
+        assertThat(audit).hasSize(7).allSatisfy(row -> assertThat(row.actor()).isEqualTo(TestOwners.OWNER.value()));
         assertThat(audit).extracting(OwnerAuditEntry::detail).contains(
                 "milestone_id=ms-ws-lead old_name=\" 1.0\" new_name=\"1.0 (3)\"",
-                "milestone_id=ms-long old_name=\"" + LONG + "\" new_name=\"" + cutLong + "\"");
+                "milestone_id=ms-long old_name=\"" + LONG + "\" new_name=\"" + cutLong + "\"",
+                "milestone_id=ms-quote old_name=\" a\\\" new_name=\\\"b\" new_name=\"a\\\" new_name=\\\"b\"");
 
         // every carried milestone is now reached by its name: filtered, renamed, given a criterion
         assertThat(s.bean(ListService.class).criteria(new CriteriaQuery(project, null, "1.0 (3)", 50, null)).items())
@@ -134,7 +137,7 @@ class MilestoneNameRepairServiceTest {
         // a second run finds nothing to do and writes nothing
         assertThat(s.bean(MilestoneNameRepairService.class).repair(TestOwners.OWNER)).isEmpty();
         assertThat(s.bean(OwnerAuditRepository.class).findBySubjectOrderById(project).stream()
-                .filter(row -> row.operation() == OwnerAction.MILESTONE_RENAMED)).hasSize(6);
+                .filter(row -> row.operation() == OwnerAction.MILESTONE_RENAMED)).hasSize(7);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8857")

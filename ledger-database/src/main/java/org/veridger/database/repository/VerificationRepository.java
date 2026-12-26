@@ -52,8 +52,10 @@ import org.veridger.domain.validation.SelfConsistent;
 public class VerificationRepository {
 
     /** One record as it is stored. */
-    public record Stored(String id, String projectId, @Positive long verNo, VerificationVerdict verdict, String methodSummary,
-            @Nullable String environment, Instant performedAt, Instant recordedAt, String createdBy) implements SelfConsistent {
+    public record Stored(String id, String projectId, @Positive long verNo, VerificationVerdict verdict,
+            @HasVisibleText(multiLine = true) String methodSummary,
+            @HasVisibleText(multiLine = true, optional = true) @Nullable String environment, Instant performedAt, Instant recordedAt,
+            String createdBy) implements SelfConsistent {
 
         @Override
         public List<ValidationIssue> inconsistencies() {
@@ -86,12 +88,13 @@ public class VerificationRepository {
     }
 
     /** The retraction of a record: the correction row that retracted it, why, by whom and when. */
-    public record Retraction(String verificationId, long historyId, String reason, String retractedBy, Instant retractedAt) {
+    public record Retraction(String verificationId, long historyId, @HasVisibleText(multiLine = true) String reason,
+            String retractedBy, Instant retractedAt) {
     }
 
     /** A completion without a passing verification, with the reason the author gave. */
     public record Waiver(long historyId, String projectId, DeliverableTarget targetEntity, String targetId, String toState,
-            String reason, String waivedBy, Instant waivedAt) {
+            @HasVisibleText(multiLine = true) String reason, String waivedBy, Instant waivedAt) {
     }
 
     /** The latest standing record of a target ({@link #latestStanding(DeliverableTarget, String)}). */
@@ -209,7 +212,7 @@ public class VerificationRepository {
     }
 
     /** Writes the retraction of a record (a record has at most one: a second one fails on the primary key). */
-    public void insertRetraction(Retraction retraction) {
+    public void insertRetraction(@Valid Retraction retraction) {
         jdbc.sql("INSERT INTO verification_retraction (verification_id, history_id, reason, retracted_by, retracted_at) "
                 + "VALUES (:ver, :history, :reason, :by, :at)")
                 .param("ver", retraction.verificationId()).param("history", retraction.historyId())
@@ -218,7 +221,7 @@ public class VerificationRepository {
     }
 
     /** Writes the waiver of a completion, keyed by its transition history row. */
-    public void insertWaiver(Waiver waiver) {
+    public void insertWaiver(@Valid Waiver waiver) {
         jdbc.sql("INSERT INTO verification_waiver (history_id, project_id, target_entity, target_id, to_state, reason, waived_by, "
                 + "waived_at) VALUES (:history, :project, :entity, :target, :state, :reason, :by, :at)")
                 .param("history", waiver.historyId()).param("project", waiver.projectId())

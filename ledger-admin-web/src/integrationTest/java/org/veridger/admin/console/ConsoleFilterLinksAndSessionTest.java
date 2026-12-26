@@ -29,6 +29,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.release.UpdateState;
 
 /**
  * Verifies boundary and branch behavior of {@link SessionAuthorInput}, {@link ListDateFilter},
@@ -136,6 +137,19 @@ class ConsoleFilterLinksAndSessionTest {
         assertThatThrownBy(() -> new ListDateFilter(null, may3, may1, null, null, null).query(false))
                 .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                         .isEqualTo(ValidationReason.OUT_OF_RANGE));
+        LocalDate last = LocalDate.of(9999, 12, 31);
+        assertThat(new ListDateFilter(null, LocalDate.of(1, 1, 1), last, null, null, null).query(false).until())
+                .isEqualTo(Instant.parse("+10000-01-01T00:00:00Z"));
+        for (LocalDate outside : List.of(LocalDate.MIN, LocalDate.of(0, 12, 31), last.plusDays(1), LocalDate.MAX)) {
+            for (ListDateFilter filter : List.of(new ListDateFilter(null, outside, null, "Asia/Seoul", null, null),
+                    new ListDateFilter(null, null, outside, "Asia/Seoul", null, null))) {
+                assertThatThrownBy(() -> filter.query(false)).as("%s", filter)
+                        .isInstanceOfSatisfying(ValidationException.class, e -> {
+                            assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
+                            assertThat(e.issues().getFirst().path()).isEqualTo(filter.dateFrom() == null ? "dateTo" : "dateFrom");
+                        });
+            }
+        }
         assertThatThrownBy(() -> new ListDateFilter(null, null, null, null, "created", "sideways").query(false))
                 .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                         .isEqualTo(ValidationReason.UNKNOWN_VALUE));
@@ -199,12 +213,12 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(SortDirection.fromWireValue(null)).isEmpty();
         assertThat(SortDirection.fromWireValue("sideways")).isEmpty();
         assertThat(SortDirection.wireValues()).containsExactly("asc", "desc");
-        assertThat(org.veridger.admin.update.UpdateStatus.State.parse(null))
-                .isEqualTo(org.veridger.admin.update.UpdateStatus.State.UNKNOWN);
-        assertThat(org.veridger.admin.update.UpdateStatus.State.parse("BOGUS"))
-                .isEqualTo(org.veridger.admin.update.UpdateStatus.State.UNKNOWN);
-        for (org.veridger.admin.update.UpdateStatus.State state : org.veridger.admin.update.UpdateStatus.State.values()) {
-            assertThat(org.veridger.admin.update.UpdateStatus.State.parse(state.name())).isEqualTo(state);
+        assertThat(UpdateState.parse(null))
+                .isEqualTo(UpdateState.UNKNOWN);
+        assertThat(UpdateState.parse("BOGUS"))
+                .isEqualTo(UpdateState.UNKNOWN);
+        for (UpdateState state : UpdateState.values()) {
+            assertThat(UpdateState.parse(state.name())).isEqualTo(state);
         }
     }
 
@@ -270,6 +284,11 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(links.isHttp("HTTPS://EXAMPLE.TEST/b")).isTrue();
         assertThat(links.isHttp("ftp://example.test/c")).isFalse();
         assertThat(links.isHttp("javascript:alert(1)")).isFalse();
+        for (String unusable : List.of("https:///a", "https://", "https://:443", "https:/example.test/a", "https://user:pw@example.test/a",
+                "https://example.test\\@other.test/a", "https://example.test/\u0007bell", "https://[::1/a")) {
+            assertThat(links.isHttp(unusable)).as(unusable).isFalse();
+            assertThat(SafeMarkdown.isAllowedHref(unusable)).as("%s in a Markdown text", unusable).isFalse();
+        }
 
         // every kind of row: the five with a page of their own have one, every other kind has none
         Set<HistoryEntity> withPage = EnumSet.of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK,
@@ -357,6 +376,8 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(links.statHref("demo", "/issues", "", "OPEN")).isEqualTo("/issues?project=demo");
         assertThat(links.projectHref("/tasks", "demo")).isEqualTo("/tasks?project=demo");
         assertThat(links.projectHref("/tasks", "  ")).isEqualTo("/tasks");
+        assertThat(links.projectHref("/tasks", "a+b c&d")).isEqualTo("/tasks?project=a%2Bb%20c%26d");
+        assertThat(links.statHref("demo", "/issues", "category", "C++")).isEqualTo("/issues?project=demo&category=C%2B%2B");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0007")

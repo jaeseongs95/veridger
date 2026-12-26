@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -280,15 +281,32 @@ class OAuthServicesBoundaryTest {
         assertThat(service.narrowOperationalState(OAuthOperationalState.PAUSED, ACTOR).opState())
                 .isEqualTo(OAuthOperationalState.PAUSED);
 
-        // changesDcrSettings across all combinations
-        OAuthSetting base = new OAuthSetting(OAuthOperationalState.ON, 0, 20, null, List.of("a.example"), null, null);
-        assertThat(OAuthSettingService.changesDcrSettings(null, new UpdateSettingCommand(OAuthOperationalState.ON, false, 20, null, List.of()))).isTrue();
-        assertThat(OAuthSettingService.changesDcrSettings(base, null)).isTrue();
-        assertThat(OAuthSettingService.changesDcrSettings(base, new UpdateSettingCommand(OAuthOperationalState.PAUSED, false, 20, null, List.of("a.example")))).isFalse();
-        assertThat(OAuthSettingService.changesDcrSettings(base, new UpdateSettingCommand(OAuthOperationalState.ON, true, 20, null, List.of("a.example")))).isTrue();
-        assertThat(OAuthSettingService.changesDcrSettings(base, new UpdateSettingCommand(OAuthOperationalState.ON, null, 20, null, List.of("a.example")))).isTrue();
-        assertThat(OAuthSettingService.changesDcrSettings(base, new UpdateSettingCommand(OAuthOperationalState.ON, false, 30, null, List.of("a.example")))).isTrue();
-        assertThat(OAuthSettingService.changesDcrSettings(base, new UpdateSettingCommand(OAuthOperationalState.ON, false, 20, null, null))).isTrue();
+        // which updates need a re-authentication: those after which another setting of the dynamic registration is stored
+        when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 0, 20, null,
+                JsonDocument.of("[\"a.example\",\"b.example\"]"), null, null));
+        String base = OAuthSettingService.shown(service.readStored());
+        List<String> hosts = List.of("a.example", "b.example");
+        // the hosts as another person writes them: capitals, blanks at the edges, a host named twice, blank lines, another order
+        List<@Nullable String> sameHosts = Arrays.asList(" B.Example ", "a.example", "", "A.EXAMPLE", null, "  ");
+        for (UpdateSettingCommand unchanged : List.of(
+                new UpdateSettingCommand(OAuthOperationalState.ON, false, 20, null, hosts),
+                new UpdateSettingCommand(OAuthOperationalState.PAUSED, false, 20, "2d", hosts),
+                new UpdateSettingCommand(OAuthOperationalState.ON, false, 20, null, sameHosts))) {
+            spent.set(0);
+            service.update(unchanged, base, ceiling, ACTOR, spent::incrementAndGet);
+            assertThat(spent).as(unchanged.toString()).hasValue(0);
+        }
+        for (UpdateSettingCommand changed : List.of(
+                new UpdateSettingCommand(OAuthOperationalState.ON, true, 20, null, hosts),
+                new UpdateSettingCommand(OAuthOperationalState.ON, null, 20, null, hosts),
+                new UpdateSettingCommand(OAuthOperationalState.ON, false, 30, null, hosts),
+                new UpdateSettingCommand(OAuthOperationalState.ON, false, null, null, hosts),
+                new UpdateSettingCommand(OAuthOperationalState.ON, false, 20, null, List.of("a.example")),
+                new UpdateSettingCommand(OAuthOperationalState.ON, false, 20, null, null))) {
+            spent.set(0);
+            service.update(changed, base, ceiling, ACTOR, spent::incrementAndGet);
+            assertThat(spent).as(changed.toString()).hasValue(1);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1011")
@@ -343,6 +361,8 @@ class OAuthServicesBoundaryTest {
         AtomicInteger spent = new AtomicInteger();
         assertThatThrownBy(() -> full.revokeAllFamilies(" ", ACTOR, spent::incrementAndGet))
                 .satisfies(refusal("reason", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> full.revokeAllFamilies("\u000B", ACTOR, spent::incrementAndGet))
+                .satisfies(refusal("reason", ValidationReason.CONTAINS_CONTROL_CHAR, "U+000B"));
         assertThat(spent).as("a refused reason keeps the re-authentication").hasValue(0);
         full.revokeAllFamilies("Quarterly key rotation", ACTOR, spent::incrementAndGet);
         assertThat(spent).hasValue(1);
@@ -426,6 +446,8 @@ class OAuthServicesBoundaryTest {
                 .satisfies(refusal("note", ValidationReason.MUST_BE_AT_MOST_CHARS, "400"));
         when(keyRequests.findPending()).thenReturn(List.of());
         when(keyRequests.latestRequestedAt()).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> fullAdmin.requestRotation("planned\u202E", ACTOR))
+                .satisfies(refusal("note", ValidationReason.CONTAINS_CONTROL_CHAR, "U+202E"));
         assertThat(fullAdmin.requestRotation("   ", ACTOR).note()).isNull();
         assertThat(fullAdmin.requestRotation(null, ACTOR).note()).isNull();
         assertThat(fullAdmin.requestRotation("planned", ACTOR).note()).isEqualTo("planned");

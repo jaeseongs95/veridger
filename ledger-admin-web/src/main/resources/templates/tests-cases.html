@@ -162,7 +162,7 @@
               <span class="cell-label" th:text="#{milestones.column}">Milestones</span>
               <span th:if="${#lists.isEmpty(c.milestones())}" class="muted" th:text="#{common.noneValue}">—</span>
               <span th:unless="${#lists.isEmpty(c.milestones())}" class="version-tags">
-                <a th:each="m : ${c.milestones()}" class="version-tag"
+                <a th:each="m : ${c.milestones()}" class="version-tag link-target"
                    th:href="@{/tests(project=${choice.selected()}, milestoneId=${m.milestoneId()})}"
                    th:text="${m.milestoneName()}">1.0.0</a>
               </span>
@@ -210,7 +210,6 @@
       </th:block>
       <p th:if="${tagsOpen and flashKey != null}" class="alert alert-success" role="status"
          th:text="${flashArgs != null} ? ${#messages.msgWithParams(flashKey, flashArgs)} : #{${flashKey}}">Saved.</p>
-      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
       <form method="post" th:action="@{/tests/tags}" class="form-wide"
             th:with="codeWrong=${newTag.failed() and ((taken and newTag.codeTaken()) or (fieldErrors != null and fieldErrors.containsKey('code')))},

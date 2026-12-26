@@ -26,8 +26,8 @@ import org.veridger.servertool.secret.SecretFolder;
  * installing user owns it and the service account reads it, and nobody else has access). Everything an instance owns
  * (the service names, the user, the jar directory, the settings and secret directory, the WinSW ids) follows the name, so two
  * instances can live on one host. The jar names are constants, and so is the rule that makes the name; a name is only accepted
- * through {@link DeployParameters}. {@code deploy/install.sh} and {@code deploy/install.cmd}, which create the directories,
- * compose the same paths from the name, and a test compares them with these.
+ * through {@link DeployParameters}. The directories are created by {@code prepare-host} ({@link ServicePlatform}), which the command
+ * {@code install} runs; {@code deploy/install.sh} and {@code deploy/install.cmd} only start that command.
  *
  * <p>Paths are written with {@code /} on both platforms (Java and Spring Boot accept it on Windows, and the text of a file is
  * the same wherever it is rendered).

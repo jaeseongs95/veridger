@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -54,13 +56,22 @@ public interface HostCommands {
             @Nullable Path logFile,
             @Nullable Path stdinFile) {
 
-        /** Environment variables through which JVM options can be injected into child Java processes. */
-        public static final Set<String> JAVA_OPTION_PREFIXES = Set.of(
-                "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS");
+        /**
+         * Environment variables that put code of the caller's choice into any program. {@code LD_LIBRARY_PATH} is none of them: the
+         * operator of a host can need it for a {@code pg_dump} that is installed in a folder of its own.
+         */
+        public static final Set<String> INJECTION_PREFIXES = Set.of("LD_PRELOAD", "LD_AUDIT", "DYLD_INSERT_LIBRARIES");
+
+        /** Environment variables through which JVM options or classes can be injected into child Java processes. */
+        public static final Set<String> JAVA_OPTION_PREFIXES = union(INJECTION_PREFIXES,
+                Set.of("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH"));
 
         /** Environment variable prefixes stripped before running database migration subprocesses. */
-        public static final Set<String> MIGRATION_STRIPPED_PREFIXES = Set.of(
-                "LEDGER_", "SPRING_", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS");
+        public static final Set<String> MIGRATION_STRIPPED_PREFIXES = union(JAVA_OPTION_PREFIXES, Set.of("LEDGER_", "SPRING_"));
+
+        static Set<String> union(Set<String> some, Set<String> others) {
+            return Stream.concat(some.stream(), others.stream()).collect(Collectors.toUnmodifiableSet());
+        }
 
         public CommandSpec {
             Objects.requireNonNull(arguments, "arguments");

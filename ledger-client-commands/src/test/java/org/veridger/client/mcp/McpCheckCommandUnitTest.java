@@ -25,8 +25,8 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientCommand;
+import org.veridger.client.ClientCommands;
 import org.veridger.client.ClientErrorCode;
-import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
@@ -49,14 +49,13 @@ class McpCheckCommandUnitTest {
 
     private static McpCheckCommand command() {
         return new McpCheckCommand(new InstallDefaults(new PackagedSeed()),
-                new JacksonMcpJsonMapper(JsonMapper.builder().build()), mock(OAuthAccessTokenProvider.class), _ -> Optional.empty(),
-                HttpConnections.ofThisProcess());
+                new JacksonMcpJsonMapper(JsonMapper.builder().build()), mock(OAuthAccessTokenProvider.class), _ -> Optional.empty());
     }
 
     private static CommandCall callWith(Map<String, Object> settings, RecordingOutput output) {
         StandardEnvironment environment = new StandardEnvironment();
         environment.getPropertySources().addFirst(new MapPropertySource("test", settings));
-        return Calls.with(environment, output, mock(CliMessages.class));
+        return Calls.with(environment, output, CliMessages.of(ClientCommands.BASENAMES));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6346")
@@ -160,11 +159,12 @@ class McpCheckCommandUnitTest {
     @DisplayName("MCHK-03 callTool translates authorization, unreachable, and generic failures without leaking messages")
     void callToolExceptionTranslation() {
         McpCheckCommand cmd = command();
+        CommandCall call = callWith(Map.of(), new RecordingOutput());
         String shown = "http://127.0.0.1:8080/mcp";
 
-        assertThat(cmd.callTool(shown, new RecordingOutput(), () -> "ok")).isEqualTo("ok");
+        assertThat(cmd.callTool(shown, call, () -> "ok")).isEqualTo("ok");
 
-        assertThatThrownBy(() -> cmd.callTool(shown, new RecordingOutput(), () -> {
+        assertThatThrownBy(() -> cmd.callTool(shown, call, () -> {
             throw new RuntimeException("outer Bearer secret-xyz",
                     new McpHttpClientTransportAuthorizationException("401 Bearer secret-xyz", null, null));
         })).isInstanceOfSatisfying(FailureException.class, e -> {
@@ -173,21 +173,21 @@ class McpCheckCommandUnitTest {
             assertThat(e.arguments()).doesNotContain("secret-xyz");
         });
 
-        assertThatThrownBy(() -> cmd.callTool(shown, new RecordingOutput(), () -> {
+        assertThatThrownBy(() -> cmd.callTool(shown, call, () -> {
             throw new RuntimeException("outer", new IOException("connection refused"));
         })).isInstanceOfSatisfying(FailureException.class, e -> {
             assertThat(e.code()).isEqualTo(ClientErrorCode.MCP_UNREACHABLE);
             assertThat(e.getCause()).isNull();
         });
 
-        assertThatThrownBy(() -> cmd.callTool(shown, new RecordingOutput(), () -> {
+        assertThatThrownBy(() -> cmd.callTool(shown, call, () -> {
             throw new RuntimeException("outer", new UnresolvedAddressException());
         })).isInstanceOfSatisfying(FailureException.class, e -> {
             assertThat(e.code()).isEqualTo(ClientErrorCode.MCP_UNREACHABLE);
             assertThat(e.getCause()).isNull();
         });
 
-        assertThatThrownBy(() -> cmd.callTool(shown, new RecordingOutput(), () -> {
+        assertThatThrownBy(() -> cmd.callTool(shown, call, () -> {
             throw new IllegalStateException("Bearer secret-must-not-appear");
         })).isInstanceOfSatisfying(FailureException.class, e -> {
             assertThat(e.code()).isEqualTo(ClientErrorCode.MCP_FAILED);

@@ -103,7 +103,7 @@ dependencies {
 }
 
 // The jar of the resident program for ledger-cli.jar, which carries the same file: the two then have the same build (ResidentJar).
-val residentJar = configurations.consumable("residentJar")
+val residentJar = configurations.register("residentJar") { isCanBeResolved = false }
 artifacts.add(residentJar.name, tasks.bootJar)
 
 // Plugin directories for the three hosts: manifests and README of clients/<client> plus lib/<both jars>.
@@ -113,7 +113,7 @@ val stageTasks = stagedClients.map { client ->
     tasks.register<Copy>("stage${client.replaceFirstChar { it.uppercase() }}Plugin") {
         group = "distribution"
         description = "Stages the $client plugin directory with lib/$clientJarName and lib/$residentJarName."
-        from(rootProject.layout.projectDirectory.dir("clients/$client"))
+        from(rootDir.resolve("clients/$client"))
         from(tasks.bootJar) { into("lib") }
         from(hookClientJar) { into("lib") }
         into(layout.buildDirectory.dir("client-plugins/$client"))
@@ -128,6 +128,10 @@ val stageHookRuntime = tasks.register<Copy>("stageHookRuntime") {
     from(tasks.bootJar)
     from(hookClientJar)
     into(layout.buildDirectory.dir("hook-runtime"))
+}
+val hookRuntime = configurations.register("hookRuntime") { isCanBeResolved = false }
+for (jar in listOf(clientJarName, residentJarName)) {
+    artifacts.add(hookRuntime.name, stageHookRuntime.map { it.destinationDir.resolve(jar) })
 }
 val stageClientPlugins = tasks.register("stageClientPlugins") {
     group = "distribution"
@@ -158,8 +162,8 @@ tasks.withType<Test>().matching { it.name in setOf("integrationTest", "processTe
     inputs.files(tasks.bootJar).withPropertyName("residentJar").withPathSensitivity(PathSensitivity.NONE)
     inputs.files(hookClientJar).withPropertyName("clientJar").withPathSensitivity(PathSensitivity.NONE)
     inputs.dir(layout.buildDirectory.dir("client-plugins")).withPropertyName("stagedPlugins").withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.dir(rootProject.layout.projectDirectory.dir("clients")).withPropertyName("clients").withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.dir(rootProject.layout.projectDirectory.dir("deploy")).withPropertyName("deploy").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootDir.resolve("clients")).withPropertyName("clients").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootDir.resolve("deploy")).withPropertyName("deploy").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("olderJava", providers.environmentVariable("LEDGER_HOOK_OLDER_JAVA").orElse(""))
     // The tests start the real jar and read the manifests; the paths are passed in, never guessed.
     // ledger.hook.jar is the light client that a host runs, in a staged plugin folder with the resident program next to it
@@ -170,9 +174,9 @@ tasks.withType<Test>().matching { it.name in setOf("integrationTest", "processTe
         listOf("-Dledger.hook.resident.jar=${residentJarFile.get().asFile.absolutePath}")
     })
     systemProperty("ledger.hook.staging", layout.buildDirectory.dir("client-plugins").get().asFile.absolutePath)
-    systemProperty("ledger.hook.clients", rootProject.layout.projectDirectory.dir("clients").asFile.absolutePath)
+    systemProperty("ledger.hook.clients", rootDir.resolve("clients").absolutePath)
     // The installers of deploy/ run for real in a test home folder.
-    systemProperty("ledger.deploy.dir", rootProject.layout.projectDirectory.dir("deploy").asFile.absolutePath)
+    systemProperty("ledger.deploy.dir", rootDir.resolve("deploy").absolutePath)
 }
 
 tasks.named<Test>("integrationTest") {

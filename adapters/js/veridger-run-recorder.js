@@ -4,6 +4,8 @@
 const manifest = require('./veridger-manifest.js');
 const discover = require('./veridger-js-discover.js');
 
+const { Outcome } = manifest;
+
 /** The part of a test that a failure around it makes: a hook, or the file itself. */
 const OUTSIDE_PART = '(outside the test)';
 
@@ -14,6 +16,28 @@ const RunFailure = Object.freeze({ STOPPED: 'stopped', OWN: 'own', OF_TESTS: 'of
 const INTERRUPTED = 'the run was interrupted';
 /** What the reporters say of a test that the run left before it had a result: it is an ERROR, and no test that was skipped. */
 const NOT_FINISHED = 'the test did not finish';
+
+/** The names of the errors that JavaScript itself throws: the code is broken, and no assertion says so. */
+const RUNTIME_ERROR_NAMES = Object.freeze(['ReferenceError', 'TypeError', 'SyntaxError', 'RangeError']);
+const RUNTIME_ERROR_RE = new RegExp(`^(?:${RUNTIME_ERROR_NAMES.join('|')}):`);
+
+/** The outcome of a test that failed with an error of this name and message: ERROR for one that JavaScript itself throws. */
+function outcomeOfError(name, message) {
+  return RUNTIME_ERROR_NAMES.includes(name) || RUNTIME_ERROR_RE.test(manifest.sanitizeMessage(message) || '')
+    ? Outcome.ERROR : Outcome.FAIL;
+}
+
+/** The errors that a runner gives as a list, as one alone, or not at all. */
+function errorList(errors) {
+  if (Array.isArray(errors)) {
+    return errors;
+  }
+  return errors ? [errors] : [];
+}
+
+function isFailure({ outcome }) {
+  return outcome === Outcome.FAIL || outcome === Outcome.ERROR;
+}
 
 function hasNumber(entry) {
   return entry.caseIds.length > 0;
@@ -119,20 +143,31 @@ class RunRecorder {
   }
 
   /**
-   * Records that a test ran, or was skipped, under these titles; answers its entry. A test that the source does not show (its
-   * title is computed) is known by its titles and has no number. `disabled`: the runner did not run it. A runner says the same of
-   * a test that decides to skip, or that a filter leaves out, so a test is off only when its source says so too.
+   * Records one run of a test, or that it was skipped: `attempt` as the runner folded it. `partTitles` name the part of the test
+   * that ran, when it is a subtest. A test that the source does not show (its title is computed) is known by its titles and has
+   * no number. A test is off when its source says so, whatever the runner reports; `isSkipped`, that the runner did not run it,
+   * decides only for a test that the source does not show, since a runner says the same of a test that decides to skip.
+   *
+   * Answers the name of the test and whether it is off. No result may hold the failure of a test that is off, so such a failure
+   * counts as one outside the tests, and it does not explain why the file or the suite around the test failed.
    */
-  addTest(rawFile, titles, disabled) {
+  addTest(rawFile, titles, isSkipped, attempt, partTitles = titles) {
     const known = this.declared(rawFile, titles);
     const source = this.sourceOf(rawFile);
     const file = source === null ? manifest.relativePath(rawFile, this._projectRoot) : source.file;
-    return this._add(source, {
+    const isOff = known === null ? isSkipped : known.disabled;
+    const entry = this._add(source, {
       name: known ? known.name : discover.testName(file, titles.map((title) => title.trim())),
       caseIds: known ? known.caseIds : [],
       path: manifest.sanitizePath(file),
-      disabled: disabled && (known === null || known.disabled)
+      disabled: isOff
     }, rawFile, titles);
+    this._addRun(entry, partTitles, attempt);
+    if (isOff && isFailure(attempt)) {
+      this._loseFailure(attempt.message);
+      warnOfLost(attempt.message, rawFile);
+    }
+    return { name: entry.name, isOff };
   }
 
   _add(source, test, rawFile, titles) {
@@ -145,8 +180,7 @@ class RunRecorder {
     return entry;
   }
 
-  /** Records one run of a test: `attempt` as the runner folded it, under the titles that name this part of the test. */
-  addRun(entry, titles, attempt) {
+  _addRun(entry, titles, attempt) {
     if (this._runCount >= manifest.MAX_TESTS) {
       throw new Error(`test result count exceeds limit ${manifest.MAX_TESTS}`);
     }
@@ -176,12 +210,12 @@ class RunRecorder {
         }
       }
     }
-    const isSkipped = ({ runs }) => runs.length > 0 && runs.every(({ outcome }) => outcome === 'SKIP');
+    const isSkipped = ({ runs }) => runs.length > 0 && runs.every(({ outcome }) => outcome === Outcome.SKIP);
     const enabled = Array.from(new Set(reached)).filter((entry) => !entry.disabled);
     const ran = enabled.filter((entry) => !isSkipped(this._runs.get(entry)));
     const failed = ran.some(hasNumber) ? ran : enabled;
-    if (failed.length === 0 && this._lostFailure === null) {
-      this._lostFailure = message || 'a failure outside the tests';
+    if (failed.length === 0) {
+      this._loseFailure(message);
     }
     this._addErrors(failed, message, durationMs);
     if (!failed.some(hasNumber)) {
@@ -189,11 +223,18 @@ class RunRecorder {
     }
   }
 
+  /** Keeps a failure that no test can take for the end of the run. */
+  _loseFailure(message) {
+    if (this._lostFailure === null) {
+      this._lostFailure = message || 'a failure outside the tests';
+    }
+  }
+
   _addErrors(entries, message, durationMs) {
     for (const entry of entries) {
       this._runs.get(entry).runs.push({
         part: OUTSIDE_PART,
-        outcome: 'ERROR',
+        outcome: Outcome.ERROR,
         flaky: false,
         attempts: 0,
         durationMs: durationMs === null ? null : Math.round(durationMs),
@@ -207,7 +248,8 @@ class RunRecorder {
    * runner says of the run as a whole, or null:
    *  - RunFailure.STOPPED: the run is not complete, so every test that did not fail is an ERROR,
    *  - RunFailure.OWN: the run itself failed, so the same holds unless a test with a number failed,
-   *  - RunFailure.OF_TESTS: something in the run failed, which any failed test explains, also one without a number.
+   *  - RunFailure.OF_TESTS: something in the run failed, which any failed test explains, also one without a number. A reporter
+   *    says so only when the runner gives no sign of another failure: it records each of those by itself.
    * A failure that reached no test counts as one of the run itself.
    * @param {?{kind: string, message: string}} failure
    */
@@ -221,7 +263,7 @@ class RunRecorder {
     }
     const { kind, message } = ending;
     const enabled = Array.from(this._runs.keys()).filter((entry) => !entry.disabled);
-    const hasFailed = (entry) => this._runs.get(entry).runs.some(({ outcome }) => outcome === 'FAIL' || outcome === 'ERROR');
+    const hasFailed = (entry) => this._runs.get(entry).runs.some(isFailure);
     const isExplained = enabled.some((entry) => hasFailed(entry) && (kind === RunFailure.OF_TESTS || hasNumber(entry)));
     if (kind === RunFailure.STOPPED || !isExplained) {
       this._addErrors(enabled.filter((entry) => !hasFailed(entry)), message, null);
@@ -243,7 +285,7 @@ class RunRecorder {
     const source = this.sourceOf(rawFile);
     for (const declared of source === null ? [] : source.tests) {
       if (titles.every((title, k) => title.trim() === declared.titles[k])) {
-        this.addRun(this.addTest(rawFile, declared.titles, true), declared.titles, { outcome: 'SKIP', message });
+        this.addTest(rawFile, declared.titles, true, { outcome: Outcome.SKIP, message });
       }
     }
   }
@@ -292,4 +334,6 @@ function writeRun(recorder, settings) {
   }
 }
 
-module.exports = { INTERRUPTED, NOT_FINISHED, RunFailure, RunRecorder, reporterSettings, durationOf, writeRun };
+module.exports = {
+  INTERRUPTED, NOT_FINISHED, RunFailure, RunRecorder, reporterSettings, durationOf, errorList, outcomeOfError, writeRun
+};

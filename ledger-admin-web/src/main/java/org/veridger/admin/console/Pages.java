@@ -18,9 +18,10 @@ import org.springframework.web.servlet.ModelAndView;
 
 /**
  * How a console handler hands what its screen service answered to the template, and how it names the page that a refusal falls
- * back to. This class calls no service: the handler makes one call, to the service of its screen, and gives the answer here. The
- * display names of the sessions that the answer carries are given to the page ({@link SessionNames}) on both ways, so a page that
- * is shown again after a refusal labels its authors as the page itself does.
+ * back to. The handler makes one call, to the service of its screen, and gives the answer here; the page of a refusal is read
+ * later, in one transaction ({@link AdminHttpExceptionAdvice}). The display names of the sessions that the answer carries are given to the
+ * page ({@link SessionNames}) on both ways, so a page that is shown again after a refusal labels its authors as the page itself
+ * does.
  */
 @Component
 @RequiredArgsConstructor
@@ -65,6 +66,14 @@ public class Pages {
     }
 
     /**
+     * As {@link #failure(HttpServletRequest, String, Map)} for a page that saves what its form needs to be sent again, as the
+     * consent page does with the consent that its answer is bound to.
+     */
+    public FailurePage<PageModel> failureThatSaves(HttpServletRequest request, String view, Map<String, String> inputs) {
+        return page -> AdminHttpExceptionAdvice.recoverHtmlAndSave(request, view, () -> attributes(page.get()), inputs);
+    }
+
+    /**
      * As {@link #failure(HttpServletRequest, String)} for a form whose input may have failed before the service was called:
      * {@code pending} raises that failure, and it runs when the service has registered the page, so the page shows it.
      */
@@ -104,13 +113,18 @@ public class Pages {
     private <T> FailurePage<T> failure(HttpServletRequest request, String view, @Nullable Map<String, String> inputs,
             Runnable pending, Function<T, PageModel> present) {
         return page -> {
-            Supplier<Map<String, @Nullable Object>> model = () -> attributes(present.apply(page.get()));
-            if (inputs == null) {
-                AdminHttpExceptionAdvice.recoverHtml(request, view, model);
-            } else {
-                AdminHttpExceptionAdvice.recoverHtml(request, view, model, inputs);
-            }
+            register(request, view, inputs, () -> present.apply(page.get()));
             pending.run();
         };
+    }
+
+    private void register(HttpServletRequest request, String view, @Nullable Map<String, String> inputs,
+            Supplier<PageModel> page) {
+        Supplier<Map<String, @Nullable Object>> model = () -> attributes(page.get());
+        if (inputs == null) {
+            AdminHttpExceptionAdvice.recoverHtml(request, view, model);
+        } else {
+            AdminHttpExceptionAdvice.recoverHtml(request, view, model, inputs);
+        }
     }
 }

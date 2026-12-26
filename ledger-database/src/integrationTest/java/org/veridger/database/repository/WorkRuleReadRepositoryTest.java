@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,7 +20,10 @@ import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
+import org.veridger.domain.model.SessionGrant;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.workrule.RulesRevision;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
@@ -259,12 +263,61 @@ class WorkRuleReadRepositoryTest {
 
         assertThat(rules.hasAck(pid, "claude:alice", 2)).isTrue();
         assertThat(rules.hasAck(pid, "codex:bob", 2)).isFalse();
-        assertThat(rules.ackedAuthorsAtRev(pid, 1)).containsExactlyInAnyOrder("claude:alice", "codex:bob");
         assertThat(rules.findAck(pid, "codex:bob", 1)).contains(new WorkRuleReadRepository.AckRow(pid, "codex:bob", 1,
                 Sha256.ofText("r1").hex(), T0.plusSeconds(1)));
         assertThat(rules.latestAckRev(pid, "claude:alice")).hasValue(2);
         assertThat(rules.latestAckRev(pid, "user:nobody")).isEmpty();
         assertThat(rules.latestAcksOfProject(pid)).extracting(WorkRuleReadRepository.AckRow::authorId, WorkRuleReadRepository.AckRow::revNo)
                 .containsExactly(tuple("claude:alice", 2L), tuple("codex:bob", 1L));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10304")
+    @Test
+    @DisplayName("the authors who have yet to acknowledge the present rules are counted for every project in one read: each author once, "
+            + "by a live grant only, and none for a project whose revision holds no rule")
+    void unacknowledgedAuthorsOfEveryProject() {
+        String rule = shared + "-WR-0001";
+        rule(rule, shared, 1, 1, List.of(WorkRulePhase.GENERAL));
+        revision(shared, 1, Map.of(rule, 1L));
+        revision(everywhere, 1, Map.of());
+        String acknowledged = seed.project().id().value();
+        String behind = seed.project().id().value();
+        String withoutRules = seed.project().id().value();
+        String unpublished = seed.project().id().value();
+        present(pid, 1, shared);
+        present(acknowledged, 1, shared);
+        present(behind, 2, shared);
+        present(withoutRules, 1, everywhere);
+        Instant ended = T0.plusSeconds(5);
+        for (String project : List.of(pid, acknowledged, behind, withoutRules, unpublished)) {
+            grant(Seed.ALICE, project, Scope.READ, null);
+            grant(Seed.ALICE, project, Scope.ISSUE_CREATE, null);
+            grant(Seed.BOB, project, Scope.READ, ended);
+        }
+        WorkRuleAckRepository acks = ctx.bean(WorkRuleAckRepository.class);
+        ctx.txVoid(() -> List.of(acknowledged, behind).forEach(project -> acks.insertAckIfAbsent(project, Seed.ALICE.value(),
+                new RulesRevision(1, Sha256.ofText("r1").hex()), T0)));
+
+        assertThat(rules.unackedAuthorCounts(T0.plusSeconds(1))).as("both grants are live")
+                .containsEntry(pid, 2).containsEntry(acknowledged, 1).containsEntry(behind, 2)
+                .doesNotContainKeys(withoutRules, unpublished);
+        assertThat(rules.unackedAuthorCounts(ended)).as("the grant of one author has ended")
+                .containsEntry(pid, 1).containsEntry(behind, 1).doesNotContainKeys(acknowledged, withoutRules, unpublished);
+    }
+
+    /** Makes {@code revNo} the present revision of the project, of the first revision of one set. */
+    private void present(String project, long revNo, String setCode) {
+        String sha = Sha256.ofText(project + revNo).hex();
+        ctx.txVoid(() -> {
+            write.insertHead(project, new RulesRevision(revNo, sha));
+            write.insertProjectRev(project, revNo, sha, T0);
+            write.insertProjectRevSet(project, revNo, 0, setCode, 1, Sha256.ofText(setCode + 1).hex());
+        });
+    }
+
+    private void grant(AuthorId author, String project, Scope scope, @Nullable Instant expiresAt) {
+        ctx.txVoid(() -> ctx.bean(SessionGrantRepository.class).insert(SessionGrant.issue(
+                ctx.bean(IdAllocator.class).next(Counter.SESSION_GRANT), author, ProjectId.of(project), scope, AuthorId.OWNER, T0,
+                expiresAt, null)));
     }
 }

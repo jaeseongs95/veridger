@@ -26,6 +26,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HostKey;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -118,7 +119,7 @@ public class HostKeyService {
         if (command.fingerprint() == null) {
             throw ValidationException.invalid("fingerprint", ValidationReason.REQUIRED);
         }
-        if (!Objects.equals(key.fingerprint(), command.fingerprint().strip().toLowerCase(Locale.ROOT))) {
+        if (!Objects.equals(key.fingerprint(), VisibleText.stripEdges(command.fingerprint()).toLowerCase(Locale.ROOT))) {
             throw ValidationException.invalid("fingerprint", ValidationReason.KEY_FINGERPRINT_DIFFERS, key.fingerprint());
         }
         Registered registered = register(new RegisterCommand(command.label(), key.publicKey(), null), actor);
@@ -157,10 +158,10 @@ public class HostKeyService {
      * @throws LookupException NOT_FOUND when no live key has that fingerprint or label
      */
     public Revoked revoke(@Nullable String reference, OwnerIdentity actor) {
-        if (reference == null || reference.isBlank()) {
+        String text = VisibleText.token(reference);
+        if (text.isEmpty()) {
             throw ValidationException.invalid("host_key", ValidationReason.REQUIRED);
         }
-        String text = reference.strip();
         Optional<HostKey> live = isFingerprint(text.toLowerCase(Locale.ROOT))
                 ? state.findLiveByFingerprint(text.toLowerCase(Locale.ROOT)) : state.findLiveByLabel(text);
         HostKey open = live.orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("host key", text)));
@@ -209,7 +210,7 @@ public class HostKeyService {
     }
 
     private static String requireLabel(@Nullable String label) {
-        if (label == null || label.isBlank()) {
+        if (label == null || VisibleText.isBlank("label", label)) {
             throw ValidationException.invalid("label", ValidationReason.REQUIRED);
         }
         if (!HostKey.isLabel(label)) {
@@ -223,7 +224,7 @@ public class HostKeyService {
     }
 
     private static PublicKey key(@Nullable String text) {
-        if (text == null || text.isBlank()) {
+        if (text == null || VisibleText.token(text).isEmpty()) {
             throw ValidationException.invalid("public_key", ValidationReason.REQUIRED);
         }
         try {

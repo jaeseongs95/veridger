@@ -26,7 +26,8 @@ encoded() {
   done
 }
 
-# The runner hides the secrets as they are, and not a part or another form of one, so those are named to it. It reads %25 as %.
+# The runner hides the secrets as they are, and not another form of one, so the encoded login is named to it, as the other script
+# names the parts of the address. It reads %25 as %.
 hide() {
   printf '::add-mask::%s\n' "$(printf '%s' "$1" | sed 's/%/%25/g')"
 }
@@ -42,9 +43,7 @@ esac
 address="$(printf '%s' "${url#https://}" | sed 's:/*$::')"
 user="$(encoded "$(trimmed "$NEXUS_MIRROR_USER")")"
 password="$(encoded "$(trimmed "$NEXUS_MIRROR_PASSWORD")")"
-authority="${address%%/*}"
-hide "$authority"
-hide "${authority%%:*}"
+sh "$(dirname "$0")/hide-nexus-mirror.sh"
 hide "$user"
 hide "$password"
 

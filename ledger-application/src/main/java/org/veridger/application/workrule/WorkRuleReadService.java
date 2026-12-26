@@ -60,6 +60,8 @@ import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
+import org.veridger.domain.workrule.ExportLanguage;
 import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleCanonical;
 import org.veridger.domain.workrule.WorkRuleCheckStatus;
@@ -94,17 +96,16 @@ public class WorkRuleReadService {
      * Drafts are never exposed. Overridden rules remain included in the list.
      */
     public RulesSnapshot readRules(String projectId, @Nullable String phase, @Nullable String role,
-            @Nullable Boolean includeText, @Nullable Long sinceRev, @Nullable String format, @Nullable String lang,
-            @Nullable List<String> fields) {
+            @Nullable Boolean includeText, @Nullable Long sinceRev, @Nullable String format, @Nullable String lang) {
         ProjectId id = ProjectId.of(projectId);
         if (!projects.existsById(id)) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value()));
         }
         WorkRuleFormat fmt = WorkRuleFormat.parseOrDefault("format", format);
-        String language = WorkRuleMarkdown.parseLang(lang);
-        boolean hasFilter = (phase != null && !phase.isBlank()) || (role != null && !role.isBlank())
-                || sinceRev != null || (fields != null && !fields.isEmpty());
-        if (fmt == WorkRuleFormat.MARKDOWN && hasFilter) {
+        ExportLanguage language = ExportLanguage.parseOrDefault("lang", lang);
+        boolean ofOnePhase = !VisibleText.isBlank("phase", phase);
+        boolean ofOneRole = !VisibleText.isBlank("role", role);
+        if (fmt == WorkRuleFormat.MARKDOWN && (ofOnePhase || ofOneRole || sinceRev != null)) {
             throw ValidationException.invalid("format", ValidationReason.WORK_RULES_MARKDOWN_CONFLICT);
         }
 
@@ -126,10 +127,8 @@ public class WorkRuleReadService {
                     md);
         }
 
-        WorkRulePhase filterPhase = phase == null || phase.isBlank() ? null
-                : Tokens.parse("phase", phase, WorkRulePhase.values());
-        WorkRuleRole filterRole = role == null || role.isBlank() ? null
-                : Tokens.parse("role", role, WorkRuleRole.values());
+        WorkRulePhase filterPhase = ofOnePhase ? Tokens.parse("phase", phase, WorkRulePhase.values()) : null;
+        WorkRuleRole filterRole = ofOneRole ? Tokens.parse("role", role, WorkRuleRole.values()) : null;
         boolean withText = Boolean.TRUE.equals(includeText) || filterPhase != null;
 
         List<RuleVerRow> filtered = filterRules(allRules, filterPhase, filterRole);
@@ -155,9 +154,9 @@ public class WorkRuleReadService {
 
     /** The published rules of {@code projectId} as the document that {@code rules-export} writes, with the revision it shows. */
     public RulesExport exportRules(String projectId, @Nullable String lang) {
-        RulesSnapshot rules = readRules(projectId, null, null, true, null, WorkRuleFormat.MARKDOWN.token(), lang, null);
-        return new RulesExport(rules.projectId(), rules.rulesRev(), rules.rulesSha256(), WorkRuleMarkdown.parseLang(lang),
-                Objects.requireNonNull(rules.markdown(), "markdown"));
+        RulesSnapshot rules = readRules(projectId, null, null, true, null, WorkRuleFormat.MARKDOWN.token(), lang);
+        return new RulesExport(rules.projectId(), rules.rulesRev(), rules.rulesSha256(),
+                ExportLanguage.parseOrDefault("lang", lang).token(), Objects.requireNonNull(rules.markdown(), "markdown"));
     }
 
     /**
@@ -165,7 +164,8 @@ public class WorkRuleReadService {
      * header names, or in {@code lang} when it has no such header.
      */
     public ExportComparison compareExport(String projectId, byte[] document, @Nullable String lang) {
-        RulesExport expected = exportRules(projectId, WorkRuleMarkdown.headerLang(document).orElse(lang));
+        RulesExport expected = exportRules(projectId,
+                WorkRuleMarkdown.headerLang(document).map(ExportLanguage::token).orElse(lang));
         int line = WorkRuleMarkdown.firstDiffLine(expected.content().getBytes(StandardCharsets.UTF_8), document);
         return new ExportComparison(expected.projectId(), expected.lang(), line == 0, line);
     }
@@ -328,24 +328,12 @@ public class WorkRuleReadService {
         return List.copyOf(out);
     }
 
-    /** Counts distinct live-grant authors on {@code projectId} who have not acknowledged the current rules revision. */
-    public int unackedAuthorCount(String projectId) {
-        long currentRev = read.findHead(projectId).map(HeadRow::revNo).orElse(0L);
-        if (currentRev <= 0 || read.countActiveRulesInProjectRev(projectId, currentRev) == 0) {
-            return 0;
-        }
-        Set<String> liveAuthors = grants.liveAuthorsOfProject(ProjectId.of(projectId), clock.instant());
-        if (liveAuthors.isEmpty()) {
-            return 0;
-        }
-        Set<String> ackedAuthors = read.ackedAuthorsAtRev(projectId, currentRev);
-        int unacked = 0;
-        for (String author : liveAuthors) {
-            if (!ackedAuthors.contains(author)) {
-                unacked++;
-            }
-        }
-        return unacked;
+    /**
+     * How many authors with a live grant have not acknowledged the current rules revision, by project; a project without such an
+     * author, or without a published rule, is absent.
+     */
+    public Map<String, Integer> unackedAuthorCounts() {
+        return read.unackedAuthorCounts(clock.instant());
     }
 
     /** Whether {@code projectId} currently has any live {@link Scope#RULE_PUBLISH} grant. */
@@ -412,9 +400,8 @@ public class WorkRuleReadService {
             for (WaiverRow waiver : read.waiversOfTarget(targetEntity, targetId)) {
                 if (waiver.rulesRev() == revNo) {
                     for (String token : waiver.missingRules().split(",")) {
-                        String trimmed = token.trim();
-                        int at = trimmed.indexOf('@');
-                        waivedRuleIds.add(at >= 0 ? trimmed.substring(0, at) : trimmed);
+                        int at = token.indexOf('@');
+                        waivedRuleIds.add(at >= 0 ? token.substring(0, at) : token);
                     }
                 }
             }

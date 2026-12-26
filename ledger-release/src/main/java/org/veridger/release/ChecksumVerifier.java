@@ -3,12 +3,11 @@
 package org.veridger.release;
 
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashSet;
@@ -21,7 +20,6 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
-import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 
 /**
@@ -30,10 +28,13 @@ import org.veridger.files.PinnedDirectory;
  */
 public final class ChecksumVerifier {
 
-    private static final int BUFFER_SIZE = 16_384;
     private static final Pattern HEX_64 = Pattern.compile("^[0-9a-fA-F]{64}$");
+
+    /** The end of a line, the same for every reader of the manifest: a line feed, also after a carriage return, or the end. */
     private static final Pattern LINE_END = Pattern.compile("\\r?(?:\\n|\\z)");
-    private static final Pattern BLANK_OR_COMMENT = Pattern.compile("[ \\t]*(?:#.*)?", Pattern.DOTALL);
+
+    /** A comment holds none of the characters that another reader takes for the end of a line, so that none sees an entry in it. */
+    private static final Pattern BLANK_OR_COMMENT = Pattern.compile("[ \\t]*(?:#\\V*)?");
     private static final Pattern ENTRY = Pattern.compile("[ \\t]*([0-9a-fA-F]{64})[ \\t]+\\*?([A-Za-z0-9._-]+)[ \\t]*");
 
     private static final String RELEASE_LINE = "# veridger-release ";
@@ -68,7 +69,7 @@ public final class ChecksumVerifier {
      * @throws IOException when the line is missing or names another release
      */
     public void verifyManifestRelease(String manifest, String expectedTag) throws IOException {
-        String first = manifest.split("\\R", 2)[0];
+        String first = LINE_END.split(manifest, 2)[0];
         if (!Objects.equals(RELEASE_LINE + expectedTag, first)) {
             throw new IOException("SHA256SUMS does not name release " + expectedTag + " in its first line");
         }
@@ -83,7 +84,7 @@ public final class ChecksumVerifier {
      * @throws IOException when the second line is missing or is not {@code # veridger-required-schema V<n>}
      */
     public int requiredSchema(String manifest) throws IOException {
-        String[] lines = manifest.split("\\R", 3);
+        String[] lines = LINE_END.split(manifest, 3);
         Matcher matcher = REQUIRED_SCHEMA_LINE.matcher(lines.length > 1 ? lines[1] : "");
         if (!matcher.matches()) {
             throw new IOException("SHA256SUMS does not name the schema version of the release in its second line");
@@ -126,26 +127,18 @@ public final class ChecksumVerifier {
         }
     }
 
-    /** Computes the lowercase SHA-256 hex digest of {@code file}, a regular file that is no link. */
+    /**
+     * Computes the lowercase SHA-256 hex digest of {@code file}, a regular file that is no link and is reached through none. The
+     * bytes are those of one file, however its path changes meanwhile ({@link PinnedDirectory#copyTo}).
+     */
     public String sha256(Path file) throws IOException {
         MessageDigest digest = sha256Digest();
-        byte[] buffer = new byte[BUFFER_SIZE];
-        requireRegularFile(file);
-        try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            // Windows opens a link itself instead of refusing it, so the kind is read again once the file is open
-            requireRegularFile(file);
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                digest.update(buffer, 0, read);
-            }
+        Path absolute = file.toAbsolutePath();
+        try (PinnedDirectory folder = PinnedDirectory.open(absolute.getParent())) {
+            folder.copyTo(absolute.getFileName().toString(), Long.MAX_VALUE,
+                    new DigestOutputStream(OutputStream.nullOutputStream(), digest));
         }
         return HexFormat.of().formatHex(digest.digest());
-    }
-
-    private static void requireRegularFile(Path file) throws IOException {
-        if (!PathGuards.requireNotLink(file).isRegularFile()) {
-            throw new IOException("not a regular file: " + file.getFileName());
-        }
     }
 
     /**

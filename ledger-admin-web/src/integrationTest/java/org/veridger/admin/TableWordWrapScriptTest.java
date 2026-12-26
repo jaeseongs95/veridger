@@ -115,8 +115,8 @@ class TableWordWrapScriptTest {
               tabulatorGrids: document.querySelectorAll(".table-wrap .veridger-grid.tabulator").length,
               split: split,
               outside: outside,
-              pageWider: document.documentElement.scrollWidth > window.innerWidth + 1,
-              framesWider: frames.filter((f) => f.getBoundingClientRect().right > window.innerWidth + 1).length,
+              pageWider: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+              framesWider: frames.filter((f) => f.getBoundingClientRect().right > document.documentElement.clientWidth + 1).length,
               scrolling: frames.filter((f) => f.classList.contains("results-table") && f.scrollWidth > f.clientWidth + 1)
                 .map((f) => f.clientWidth + " < " + f.scrollWidth + ": "
                   + [...f.querySelectorAll("thead th, .tabulator-col")]

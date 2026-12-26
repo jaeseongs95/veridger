@@ -156,7 +156,8 @@
     *, *::before, *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      /* a short transition would still start every change, a width that a script sets included, from the old value */
+      transition-property: none !important;
       scroll-behavior: auto !important;
     }
   }

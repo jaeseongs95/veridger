@@ -41,6 +41,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -186,7 +187,7 @@ public class ProjectAttributeService {
         if (next.isEmpty()) {
             return Optional.of(rulesPolicy.defaultAfterProjectLock());
         }
-        return Optional.of(Optional.ofNullable(next.getFirst().code()).map(CodeValue::value).map(rulesPolicy::parseCandidate)
+        return Optional.of(Optional.ofNullable(next.getFirst().code()).map(CodeValue::value).map(RulesEnforce::parseStored)
                 .orElse(RulesEnforce.NONE));
     }
 
@@ -219,7 +220,7 @@ public class ProjectAttributeService {
             List<ProjectAttrValue> next = input.rows(def, catalog, held);
             if (Objects.equals(ProjectAttrDef.RULES_ENFORCE, def.name())) {
                 String code = next.isEmpty() || next.getFirst().code() == null ? null : next.getFirst().code().value();
-                rulesPolicy.parseCandidate(code);
+                RulesEnforce.parseStored(code);
             }
             if (!sameRows(held, next)) {
                 rows.put(def.name(), next);
@@ -327,11 +328,11 @@ public class ProjectAttributeService {
     }
 
     private ProjectAttrDef build(DefinitionCommand command, String name, @Nullable ProjectAttrDef current) {
-        AttributeFormat type = command.type() == null || command.type().isBlank()
+        AttributeFormat type = VisibleText.isBlank("val_type", command.type())
                 ? (current != null ? current.type() : AttributeFormat.TEXT)
                 : Tokens.parse("val_type", command.type(), AttributeFormat.values());
         CodeGroup group = type != AttributeFormat.CODE ? null
-                : command.codeGroup() == null || command.codeGroup().isBlank()
+                : VisibleText.isBlank("code_group", command.codeGroup())
                         ? (current != null ? current.codeGroup() : null)
                         : Tokens.parse("code_group", command.codeGroup(), CodeGroup.values());
         boolean multi = command.multi() != null ? command.multi() : current != null && current.multi();
@@ -341,7 +342,7 @@ public class ProjectAttributeService {
                 : current != null && current.multi() == multi ? current.maxCount() : multi ? DEFAULT_MULTI_MAX : 1;
         int sort = command.sortOrder() != null ? command.sortOrder()
                 : current != null ? current.sortOrder() : DEFAULT_SORT_ORDER;
-        CodeState state = command.state() == null || command.state().isBlank()
+        CodeState state = VisibleText.isBlank("state", command.state())
                 ? (current != null ? current.state() : CodeState.ACTIVE)
                 : Tokens.parse("state", command.state(), CodeState.values());
         String nameKo = command.nameKo() != null ? command.nameKo() : current != null ? current.nameKo() : null;
@@ -376,7 +377,7 @@ public class ProjectAttributeService {
         }
         List<String> values = new ArrayList<>();
         for (ProjectAttrValue row : rows.stream().sorted((a, b) -> Boolean.compare(b.isMainCode(), a.isMainCode())).toList()) {
-            values.add(row.display());
+            values.add(row.code() == null ? AuditDetail.quoted(row.display()) : row.display());
         }
         return String.join(",", values);
     }

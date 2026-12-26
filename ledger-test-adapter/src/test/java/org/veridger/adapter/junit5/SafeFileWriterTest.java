@@ -7,9 +7,14 @@ import static org.assertj.core.api.Assertions.assertThatIOException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.AbstractList;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -150,5 +155,78 @@ class SafeFileWriterTest {
             throw cleanup;
         })).isSameAs(primary).satisfies(thrown -> assertThat(thrown.getSuppressed()).containsExactly(cleanup));
         assertThat(out).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8109")
+    @Test
+    @DisplayName("A folder that a link replaces while the lines are written gets no output, and neither the file of the same name behind the link nor the way to the temporary file is lost")
+    void aFolderReplacedDuringTheWriteIsNotFollowed() throws IOException {
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        AtomicReference<@Nullable String> name = new AtomicReference<>();
+        List<String> lines = new AbstractList<>() {
+            @Override
+            public String get(int index) {
+                name.set(replacedByALink(out));
+                return "x";
+            }
+
+            @Override
+            public int size() {
+                return 1;
+            }
+        };
+
+        assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(), lines))
+                .isInstanceOf(IOException.class).hasMessageContaining("refusing to traverse")
+                .satisfies(refused -> assertLeft(out.resolve(Objects.requireNonNull(name.get())), refused));
+        assertThat(tmp.resolve("outside")).as("only the file that was there").isDirectoryNotContaining("glob:**/results.ndjson");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8110")
+    @Test
+    @DisplayName("When a link replaces the folder of a failed write, the file of the same name behind the link stays, and the failure names the temporary file that is left")
+    void theCleaningDoesNotFollowAReplacedFolder() throws IOException {
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        AtomicReference<@Nullable String> name = new AtomicReference<>();
+        IOException primary = new IOException("the move failed");
+
+        assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(), List.of("x"),
+                (_, _) -> {
+                    name.set(replacedByALink(out));
+                    throw primary;
+                }, Files::deleteIfExists)).isSameAs(primary)
+                .satisfies(failed -> assertLeft(out.resolve(Objects.requireNonNull(name.get())), failed));
+    }
+
+    /**
+     * Puts the temporary file of the folder aside and a link in the place of the folder; behind the link is a file of the same name.
+     * The file goes first, for Windows does not rename a folder in which a file is open. Answers the name of the file.
+     */
+    private String replacedByALink(Path folder) {
+        try {
+            Path temporary = fileIn(folder);
+            String name = temporary.getFileName().toString();
+            Files.move(temporary, Files.createDirectory(tmp.resolve("aside")).resolve(name));
+            Path outside = Files.createDirectory(tmp.resolve("outside"));
+            Files.writeString(outside.resolve(name), "of someone else");
+            Files.move(folder, tmp.resolve("emptied"));
+            DirectoryLinks.createDirectoryLink(folder, outside);
+            return name;
+        } catch (IOException failed) {
+            throw new UncheckedIOException(failed);
+        }
+    }
+
+    private static Path fileIn(Path folder) throws IOException {
+        try (Stream<Path> files = Files.list(folder)) {
+            return files.findFirst().orElseThrow();
+        }
+    }
+
+    private void assertLeft(Path temporary, Throwable failure) {
+        assertThat(tmp.resolve("outside").resolve(temporary.getFileName())).hasContent("of someone else");
+        assertThat(tmp.resolve("aside").resolve(temporary.getFileName())).hasContent("x");
+        assertThat(failure.getSuppressed()).singleElement().satisfies(
+                left -> assertThat(left).hasMessageContaining(temporary.toString()).hasMessageContaining("not removed"));
     }
 }

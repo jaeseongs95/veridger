@@ -38,6 +38,7 @@ import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -281,7 +282,7 @@ public class CatalogService {
     }
 
     public Page<CodeView> codes(CodesQuery q) {
-        CodeGroup group = q.group() == null || q.group().isBlank() ? null
+        CodeGroup group = VisibleText.isBlank("group", q.group()) ? null
                 : Tokens.parse("group", q.group(), CodeGroup.values());
         boolean inactive = q.includeInactive() != null && q.includeInactive();
         MaxRows maxRows = cursors.maxRows(q.maxRows());

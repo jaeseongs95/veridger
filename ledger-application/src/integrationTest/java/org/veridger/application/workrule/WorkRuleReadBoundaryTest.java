@@ -4,6 +4,7 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
 import java.util.Map;
@@ -95,42 +96,45 @@ class WorkRuleReadBoundaryTest {
     @DisplayName("readRules validates format/lang/markdown-conflicts/since_rev and filters by phase, role, and revision diffs")
     void readRulesValidationFiltersAndSinceRevDiff(Scenario s) {
         // Unknown project -> NOT_FOUND
-        assertThatThrownBy(() -> read.readRules("no-such-project", null, null, null, null, "json", "en", null))
+        assertThatThrownBy(() -> read.readRules("no-such-project", null, null, null, null, "json", "en"))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
         assertThatThrownBy(() -> read.findProjectSet("no-such-project"))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
         // Invalid format & lang
-        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, null, null, "xml", "en", null))
+        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, null, null, "xml", "en"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
-        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, null, null, "json", "fr", null))
+        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, null, null, "json", "fr"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
 
         // Blank format/lang default cleanly
-        assertThat(read.readRules(s.projectId(), "  ", "  ", null, null, "  ", "  ", List.of()).rules()).isEmpty();
+        assertThat(read.readRules(s.projectId(), "  ", "  ", null, null, "  ", "  ").rules()).isEmpty();
 
         // The language is read by the one parser of the export: Unicode white space around it is stripped, and an unknown
         // language names the value without its white space
         assertThat(read.renderMarkdown(s.projectId(), "\u3000ko\u2003")).contains("lang=ko").contains("# 작업 규칙: ");
-        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, null, null, "json", "\u3000fr ", null))
+        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, null, null, "json", "\u3000fr "))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reasonArgs()).containsExactly("fr"));
 
-        // Markdown conflict with phase, role, sinceRev, and fields
-        assertThatThrownBy(() -> read.readRules(s.projectId(), "GENERAL", null, null, null, "markdown", "en", null))
+        // Markdown conflict with phase, role and sinceRev
+        assertThatThrownBy(() -> read.readRules(s.projectId(), "GENERAL", null, null, null, "markdown", "en"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.WORK_RULES_MARKDOWN_CONFLICT));
-        assertThatThrownBy(() -> read.readRules(s.projectId(), null, "AUTHOR", null, null, "markdown", "en", null))
+        assertThatThrownBy(() -> read.readRules(s.projectId(), null, "AUTHOR", null, null, "markdown", "en"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.WORK_RULES_MARKDOWN_CONFLICT));
-        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, null, 0L, "markdown", "en", null))
+        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, null, 0L, "markdown", "en"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.WORK_RULES_MARKDOWN_CONFLICT));
-        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, null, null, "markdown", "en", List.of("id")))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.WORK_RULES_MARKDOWN_CONFLICT));
+
+        // a control character is no filter left out
+        assertThatThrownBy(() -> read.readRules(s.projectId(), "\t", null, null, null, "json", "en"))
+                .satisfies(refusal("phase", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> read.readRules(s.projectId(), null, "\t", null, null, "json", "en"))
+                .satisfies(refusal("role", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
 
         // Publish rev 1 with AUTHOR, REVIEWER, ALL rules across different phases
         DraftItemView rAuthor = s.stageDraft(s.code(),
@@ -142,32 +146,31 @@ class WorkRuleReadBoundaryTest {
         publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
 
         // Role filtering: ALL matches only ALL; AUTHOR matches AUTHOR+ALL; REVIEWER matches REVIEWER+ALL
-        assertThat(read.readRules(s.projectId(), null, "ALL", false, null, "json", "en", null).rules())
+        assertThat(read.readRules(s.projectId(), null, "ALL", false, null, "json", "en").rules())
                 .extracting(RuleItemView::ruleId)
                 .containsExactly(rAll.ruleId());
-        assertThat(read.readRules(s.projectId(), null, "AUTHOR", false, null, "json", "en", null).rules())
+        assertThat(read.readRules(s.projectId(), null, "AUTHOR", false, null, "json", "en").rules())
                 .extracting(RuleItemView::ruleId)
                 .containsExactly(rAuthor.ruleId(), rAll.ruleId());
-        assertThat(read.readRules(s.projectId(), null, "REVIEWER", false, null, "json", "en", null).rules())
+        assertThat(read.readRules(s.projectId(), null, "REVIEWER", false, null, "json", "en").rules())
                 .extracting(RuleItemView::ruleId)
                 .containsExactly(rReviewer.ruleId(), rAll.ruleId());
 
         // Phase filter automatically includes body text even when includeText=false
-        RulesSnapshot byPhase = read.readRules(s.projectId(), "BEFORE_COMPLETE", "AUTHOR", false, null, "json", "en",
-                null);
+        RulesSnapshot byPhase = read.readRules(s.projectId(), "BEFORE_COMPLETE", "AUTHOR", false, null, "json", "en");
         assertThat(byPhase.rules()).extracting(RuleItemView::ruleId).containsExactly(rAuthor.ruleId(), rAll.ruleId());
         assertThat(byPhase.rules()).allSatisfy(r -> assertThat(r.body()).isNotBlank());
 
         // since_rev out of range (< 0 and > head.revNo)
-        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, false, -1L, "json", "en", null))
+        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, false, -1L, "json", "en"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.OUT_OF_RANGE));
-        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, false, 2L, "json", "en", null))
+        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, false, 2L, "json", "en"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.OUT_OF_RANGE));
 
         // since_rev = 0 reports all current rules as added
-        RulesSnapshot fromZero = read.readRules(s.projectId(), null, null, true, 0L, "json", "en", null);
+        RulesSnapshot fromZero = read.readRules(s.projectId(), null, null, true, 0L, "json", "en");
         assertThat(Objects.requireNonNull(fromZero.changes()).added()).hasSize(3);
         assertThat(fromZero.changes().changed()).isEmpty();
         assertThat(fromZero.changes().retired()).isEmpty();
@@ -183,7 +186,7 @@ class WorkRuleReadBoundaryTest {
                 addRule("SHOULD", List.of("GENERAL"), "ALL", "New rule", "New body", null, 40));
         publish.publishAsOwner(s.code(), "update and retire rules for diff test", null, TestOwners.OWNER);
 
-        RulesSnapshot diff12 = read.readRules(s.projectId(), null, null, true, 1L, "json", "en", null);
+        RulesSnapshot diff12 = read.readRules(s.projectId(), null, null, true, 1L, "json", "en");
         assertThat(Objects.requireNonNull(diff12.changes()).added()).extracting(RuleItemView::ruleId)
                 .containsExactly(rNew.ruleId());
         assertThat(diff12.changes().changed()).singleElement().satisfies(c -> {
@@ -202,7 +205,7 @@ class WorkRuleReadBoundaryTest {
 
     /** The author and the reviewer acknowledge the rules as they are now; answers those rules. */
     private RulesSnapshot acknowledgedByBoth(Scenario s) {
-        RulesSnapshot rules = read.readRules(s.projectId(), null, null, false, null, "json", "en", null);
+        RulesSnapshot rules = read.readRules(s.projectId(), null, null, false, null, "json", "en");
         for (String actor : List.of(Scenario.AUTHOR, Scenario.REVIEWER)) {
             s.bean(WorkRuleWriteService.class).ack(actor, new RulesAckCommand(Scenario.uuid(), s.projectId(),
                     rules.rulesRev(), rules.rulesSha256()));
@@ -220,7 +223,7 @@ class WorkRuleReadBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8891")
     @Test
-    @DisplayName("noticesFor, headSummaries, acks, unackedAuthorCount, violations, beforeReleaseChecklist, and proposal enrichment")
+    @DisplayName("noticesFor, headSummaries, acks, unackedAuthorCounts, violations, beforeReleaseChecklist, and proposal enrichment")
     void noticesAcksViolationsChecklistAndProposalEnrichment(Scenario s) {
         WorkRuleWriteService writes = s.bean(WorkRuleWriteService.class);
         ProjectService projects = s.bean(ProjectService.class);
@@ -234,7 +237,7 @@ class WorkRuleReadBoundaryTest {
         assertThat(read.noticesFor(AuthorId.of(Scenario.AUTHOR), List.of())).isEmpty();
         assertThat(read.noticesFor(AuthorId.of(Scenario.AUTHOR), List.of("missing-proj", s.projectId()))).isEmpty();
         assertThat(read.beforeReleaseChecklist(s.projectId())).isEmpty();
-        assertThat(read.unackedAuthorCount(s.projectId())).isZero();
+        assertThat(read.unackedAuthorCounts()).doesNotContainKey(s.projectId());
 
         // Create two shared sets: one unpublished (linked), one published (linked)
         String unpubShared = "UNP" + s.code();
@@ -270,16 +273,18 @@ class WorkRuleReadBoundaryTest {
                 .containsExactly(projOverride.ruleId());
 
         // Ack at rev 2 by AUTHOR, then publish rev 3 and ack rev 3 by REVIEWER -> AUTHOR behind=true, REVIEWER behind=false
-        RulesSnapshot snap2 = read.readRules(s.projectId(), null, null, false, null, "json", "en", null);
+        RulesSnapshot snap2 = read.readRules(s.projectId(), null, null, false, null, "json", "en");
+        int before = read.unackedAuthorCounts().get(s.projectId());
+        assertThat(before).as("AUTHOR and REVIEWER at least").isGreaterThan(1);
         writes.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap2.rulesRev(),
                 snap2.rulesSha256()));
-        assertThat(read.unackedAuthorCount(s.projectId())).isGreaterThan(0);
+        assertThat(read.unackedAuthorCounts()).containsEntry(s.projectId(), before - 1);
 
         s.stageDraft(s.code(),
                 new DraftInput(projGeneral.ruleId(), WorkRuleDraftAction.CHANGE, "SHOULD", List.of("GENERAL"),
                         "ALL", "PROCESS", null, null, null, 20, "General rule v2", "General body v2"));
         publish.publishAsOwner(s.code(), "advance project to rev 3", null, TestOwners.OWNER);
-        RulesSnapshot snap3 = read.readRules(s.projectId(), null, null, false, null, "json", "en", null);
+        RulesSnapshot snap3 = read.readRules(s.projectId(), null, null, false, null, "json", "en");
         writes.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap3.rulesRev(),
                 snap3.rulesSha256()));
 
@@ -298,7 +303,7 @@ class WorkRuleReadBoundaryTest {
                 .containsExactly(new RuleNotice(s.projectId(), 3L, 2L));
         assertThat(read.noticesFor(AuthorId.of(Scenario.REVIEWER), List.of(s.projectId()))).isEmpty();
 
-        // Project at rev > 0 with 0 active rules is omitted from noticesFor and has unackedAuthorCount = 0
+        // Project at rev > 0 with 0 active rules is omitted from noticesFor and no unacknowledged author is counted
         String emptyAfterRetireProj = s.projectId() + "-empty";
         String emptyCode = s.code() + "EMP";
         projects.add(new ProjectCommand(emptyAfterRetireProj, emptyCode, "Empty After Retire"), TestOwners.OWNER);
@@ -309,7 +314,8 @@ class WorkRuleReadBoundaryTest {
                 List.of("GENERAL"), "ALL", "PROCESS", null, null, null, null, null, null));
         publish.publishAsOwner(emptyCode, "retire sole rule", null, TestOwners.OWNER);
         assertThat(read.noticesFor(AuthorId.of(Scenario.AUTHOR), List.of(emptyAfterRetireProj))).isEmpty();
-        assertThat(read.unackedAuthorCount(emptyAfterRetireProj)).isZero();
+        grants.grant(new GrantCommand(Scenario.AUTHOR, emptyAfterRetireProj, List.of("read"), null, null), TestOwners.OWNER);
+        assertThat(read.unackedAuthorCounts()).doesNotContainKey(emptyAfterRetireProj);
 
         // Violations: link an issue to projGeneral -> only projGeneral appears in violationsOfProject
         SaveResult issue = saves.save(Scenario.AUTHOR,

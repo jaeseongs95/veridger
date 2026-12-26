@@ -8,6 +8,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * How the files of the attachments reach the server ({@code ledger.attachments.transfer.*}). The files go with
@@ -34,12 +35,12 @@ public record AttachmentTransferProperties(@Nullable String url, @DefaultValue("
 
     /** {@code scheme://authority} of the setting, or null when there is none. */
     private static @Nullable String normalized(@Nullable String text) {
-        if (text == null || text.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(text)) {
             return null;
         }
         URI uri;
         try {
-            uri = URI.create(text.strip());
+            uri = URI.create(VisibleText.stripEdges(text));
         } catch (IllegalArgumentException notAUri) {
             throw invalid(notAUri);
         }

@@ -30,7 +30,7 @@ import org.springframework.web.HttpRequestHandler;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.client.ResourceAccessException;
 import org.veridger.hook.WriteTool;
-import org.veridger.hook.resident.CallMemory;
+import org.veridger.hookclient.CallMemory;
 import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.Wire;
 import tools.jackson.core.JacksonException;
@@ -39,10 +39,10 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.MissingNode;
 
 /**
- * The MCP address of the agents of this PC ({@link ResidentClient#MCP_PATH}), which their light client sends to. A request goes on to the server with the token of the server,
- * and what the server answers is the answer of the request, as it comes: the tools, the notifications and the sessions are the
- * server's. The {@code _hostAttestation} of a call says who asks; the hook has signed it before the agent sent the call. The one
- * thing that this program adds is the two tools for the files of this PC ({@link FileTools}).
+ * The MCP address of the agents of this PC ({@link ResidentClient#MCP_PATH}), which their light client sends to. A request goes on to the
+ * server with the token of the server, and what the server answers is the answer of the request, as it comes: the tools, the
+ * notifications and the sessions are the server's. The {@code _hostAttestation} of a call says who asks; the hook has signed it before
+ * the agent sent the call. The one thing that this program adds is the two tools for the files of this PC ({@link FileTools}).
  *
  * <p>It has a servlet of its own ({@link McpConfiguration}) and is not a controller: when the answer of the server breaks off, the
  * one thing that tells the agent is a connection that ends too early. Spring MVC takes some of these failures for a client that has
@@ -75,44 +75,33 @@ final class McpAddress implements HttpRequestHandler, ApplicationListener<Contex
         if (!METHODS.contains(request.getMethod())) {
             throw new HttpRequestMethodNotSupportedException(request.getMethod(), METHODS);
         }
-        long most = mostBytes(request);
-        if (most == 0) {
+        long declared = request.getContentLengthLong();
+        if (declared < 0 && request.getHeader(HttpHeaders.TRANSFER_ENCODING) != null) {
+            // like a hook call and a command: the share of the memory comes from the length, and the light client always declares one
+            response.setStatus(HttpStatus.LENGTH_REQUIRED.value());
+            return;
+        }
+        if (declared <= 0) {
             // a stream of events lasts for hours and needs no memory for a body
             forward(request, new byte[0], response);
             return;
         }
-        if (most > Wire.MAX_REQUEST_BYTES) {
+        // the limit is the one of the hook calls: the hook cannot sign a larger call
+        if (declared > Wire.MAX_REQUEST_BYTES) {
             response.setStatus(HttpStatus.CONTENT_TOO_LARGE.value());
             return;
         }
-        int share = memory.shareOf(most);
+        int share = memory.shareOf(declared);
         if (!memory.enter(share)) {
             LOG.warn("a request of an agent was refused, because other large calls hold the memory of the program");
             response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
             return;
         }
         try {
-            byte[] message = request.getInputStream().readNBytes(Wire.MAX_REQUEST_BYTES + 1);
-            if (message.length > Wire.MAX_REQUEST_BYTES) {
-                response.setStatus(HttpStatus.CONTENT_TOO_LARGE.value());
-            } else {
-                forward(request, message, response);
-            }
+            forward(request, request.getInputStream().readAllBytes(), response);
         } finally {
             memory.leave(share);
         }
-    }
-
-    /**
-     * The most bytes that the body of the request can have, before it is read. The limit is the one of the hook calls
-     * ({@link Wire#MAX_REQUEST_BYTES}): the hook cannot sign a larger call. A body in chunks declares no length and counts as the largest.
-     */
-    private static long mostBytes(HttpServletRequest request) {
-        long declared = request.getContentLengthLong();
-        if (declared >= 0) {
-            return declared;
-        }
-        return request.getHeader(HttpHeaders.TRANSFER_ENCODING) == null ? 0 : Wire.MAX_REQUEST_BYTES;
     }
 
     /** The program ends: the calls get the time to finish, but a stream that only listens would use that time up for nothing. */

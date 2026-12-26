@@ -380,7 +380,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             return Optional.empty();
         }
         ChangeSet parsed = json.read(origin.changes(), ChangeSet.class);
-        return Optional.ofNullable(parsed.entries().get("merged_into")).map(Change::after).filter(v -> !v.isBlank())
+        return Optional.ofNullable(parsed.entries().get("merged_into")).map(Change::after)
                 .flatMap(IssueId::parse);
     }
 

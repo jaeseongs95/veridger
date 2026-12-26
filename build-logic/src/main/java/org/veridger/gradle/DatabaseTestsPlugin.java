@@ -4,6 +4,7 @@ package org.veridger.gradle;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -62,7 +63,7 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
         // (src/integrationTest) do. Until a module is split, its built-in suite holds its database tests.
         project.getTasks().withType(Test.class).configureEach(test -> {
             if (TestSuites.DATABASE_FREE.contains(test.getName())
-                    || test.getName().equals("test") && project.file("src/" + TestSuites.INTEGRATION + "/java").isDirectory()) {
+                    || Objects.equals(test.getName(), "test") && project.file("src/" + TestSuites.INTEGRATION + "/java").isDirectory()) {
                 return;
             }
             TEST_DATABASE.forEach((name, fallback) ->

@@ -4,6 +4,7 @@
 // dialog closes), and a light status poll while the update is staged or waits for the host updater; the page reloads when
 // the state changes. The poll ends with the page.
 
+import { UPDATE_STATE } from "./states.js";
 import { sendOnce } from "./modal.js";
 
 const POLL_MS = 2000;
@@ -36,7 +37,7 @@ async function readSnapshot(res) {
 function connectStatusPoll(updateCard, signal) {
   const initialState = updateCard.dataset.updateState || "";
   const initialVersion = updateCard.dataset.updateVersion || "";
-  if (initialState !== "STAGING" && initialState !== "PENDING") { return; }
+  if (!Object.values(UPDATE_STATE).includes(initialState)) { return; }
   const statusUrl = updateCard.dataset.updateStatusUrl;
   const progressText = updateCard.querySelector("[data-update-progress] p");
   const waitingText = progressText?.textContent ?? "";

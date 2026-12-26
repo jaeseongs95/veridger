@@ -187,7 +187,7 @@
       <div class="version-readiness-grid">
         <article class="version-readiness" th:each="m : ${milestoneReadiness}">
           <div class="milestone-card-head">
-            <a th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${overview.project()})}" th:text="${m.name()}">1.0.0</a>
+            <a class="link-target" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${overview.project()})}" th:text="${m.name()}">1.0.0</a>
             <span class="badge" th:data-state="${m.readinessState().name()}"
                   th:text="${@labels.milestoneReadiness(m.readinessState().name())}">Ready</span>
           </div>
@@ -265,7 +265,7 @@
         </div>
       </div>
       <div id="attention-table-wrap" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{overview.attention}">
-        <table class="attention-table adaptive-table" role="table">
+        <table class="adaptive-table" role="table">
           <caption class="sr-only" th:text="#{overview.attention}">Needs attention</caption>
           <thead role="rowgroup">
             <tr role="row">
@@ -280,7 +280,7 @@
           </thead>
           <tbody role="rowgroup">
             <tr th:each="item : ${console.attentionItems()}" role="row">
-              <td class="cell-kind col-p1" role="cell"><span class="cell-label" th:text="#{col.kind}">Kind</span><span th:text="${@labels.attention(item.kind())}">kind</span></td>
+              <td class="col-p1" role="cell"><span class="cell-label" th:text="#{col.kind}">Kind</span><span th:text="${@labels.attention(item.kind())}">kind</span></td>
               <td class="cell-title col-p1" role="cell">
                 <span class="cell-label" th:text="#{col.title}">Title</span>
                 <a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:title="${item.title()}"><th:block th:replace="~{fragments :: linkTextPreview(${item.title()}, 96)}"></th:block></a>
@@ -308,7 +308,7 @@
       <div class="breakdown-grid">
         <article class="breakdown-card">
           <div class="breakdown-card-head">
-            <h3><a th:with="href=${@links.projectHref('/issues', overview.project())}" th:href="${href}" th:text="#{overview.kpi.issues}">Issues</a></h3>
+            <h3><a class="link-target" th:with="href=${@links.projectHref('/issues', overview.project())}" th:href="${href}" th:text="#{overview.kpi.issues}">Issues</a></h3>
             <span class="muted num" th:text="${overview.stats().issues()}">0</span>
           </div>
           <div th:if="${!#maps.isEmpty(console.nonZeroIssuesByStatus())}" class="breakdown-sub">
@@ -336,7 +336,7 @@
 
         <article class="breakdown-card">
           <div class="breakdown-card-head">
-            <h3><a th:with="href=${@links.projectHref('/specs', overview.project())}" th:href="${href}" th:text="#{overview.kpi.specs}">Specifications</a></h3>
+            <h3><a class="link-target" th:with="href=${@links.projectHref('/specs', overview.project())}" th:href="${href}" th:text="#{overview.kpi.specs}">Specifications</a></h3>
             <span class="muted num" th:text="${overview.stats().specs()}">0</span>
           </div>
           <div th:if="${!#maps.isEmpty(console.nonZeroSpecsByStatus())}" class="pill-list">
@@ -351,7 +351,7 @@
 
         <article class="breakdown-card">
           <div class="breakdown-card-head">
-            <h3><a th:with="href=${@links.projectHref('/tasks', overview.project())}" th:href="${href}" th:text="#{overview.kpi.tasks}">Tasks</a></h3>
+            <h3><a class="link-target" th:with="href=${@links.projectHref('/tasks', overview.project())}" th:href="${href}" th:text="#{overview.kpi.tasks}">Tasks</a></h3>
             <span class="muted num" th:text="${overview.stats().tasks()}">0</span>
           </div>
           <div th:if="${!#maps.isEmpty(console.nonZeroTasksByState())}" class="pill-list">
@@ -366,7 +366,7 @@
 
         <article class="breakdown-card" th:if="${overview.stats().criteria() > 0}">
           <div class="breakdown-card-head">
-            <h3><a th:with="href=${@links.projectHref('/criteria', overview.project())}" th:href="${href}" th:text="#{overview.kpi.criteria}">Release gates</a></h3>
+            <h3><a class="link-target" th:with="href=${@links.projectHref('/criteria', overview.project())}" th:href="${href}" th:text="#{overview.kpi.criteria}">Release gates</a></h3>
             <span class="muted num" th:text="${overview.stats().criteria()}">0</span>
           </div>
           <div th:if="${!#maps.isEmpty(console.nonZeroCriteriaByState())}" class="pill-list">

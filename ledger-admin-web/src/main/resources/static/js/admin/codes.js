@@ -4,9 +4,14 @@
 // of the attribute slots of the group, the confirmation of a change to an operational attribute and of a reactivation), the
 // deactivate/reactivate confirmation, the attribute definition editor, and the search with group and state filters.
 
+import { CODE_STATE } from "./states.js";
 import { formatCount, onSettledInput, parseJsonObject, setField, setText } from "./dom.js";
 import { onModalOpen, setDialogTitle, setUnreadable } from "./modal.js";
 import { applyWrapFilter, hasWrap, redrawWrap } from "./grid.js";
+
+// The group whose codes have a direction, and the choice of every group and every state in the filters.
+const RELATION_KIND = "RELATION_KIND";
+const EVERY = "ALL";
 
 const byId = (id) => document.getElementById(id);
 
@@ -50,7 +55,7 @@ function fillCodeAttributes(json) {
 // Whether an operational attribute slot of the group differs from the stored value.
 function operationalChanged(codeEditorForm, opSlots, origAttrs) {
   return opSlots.some((col) => {
-    const input = codeEditorForm.querySelector(`input[data-slot-column="${col}"]`);
+    const input = codeEditorForm.querySelector(`input[data-slot-column="${CSS.escape(col)}"]`);
     if (!input) { return false; }
     const orig = typeof origAttrs[col] === "string" ? origAttrs[col].trim() : "";
     return (input.value || "").trim() !== orig;
@@ -72,15 +77,15 @@ function syncCodeFormState() {
 
   syncCodeSlotLabels(codeGroupSelect);
   if (codeDirectionWrap) {
-    const isRelation = codeGroupSelect.value === "RELATION_KIND";
+    const isRelation = codeGroupSelect.value === RELATION_KIND;
     codeDirectionWrap.classList.toggle("form-field-muted", !isRelation);
     if (!isRelation && codeDirectionSelect) {
       codeDirectionSelect.value = "";
     }
   }
   if (codeStateSelect && codeReactivationWrap && codeEditorForm) {
-    const wasInactive = codeEditorForm.dataset.originalState === "INACTIVE";
-    const reactivating = wasInactive && codeStateSelect.value === "ACTIVE";
+    const wasInactive = codeEditorForm.dataset.originalState === CODE_STATE.INACTIVE;
+    const reactivating = wasInactive && codeStateSelect.value === CODE_STATE.ACTIVE;
     codeReactivationWrap.classList.toggle("alert-warning", reactivating);
     codeReactivationWrap.hidden = !wasInactive;
   }
@@ -122,20 +127,20 @@ onModalOpen("modal-code-editor", (trigger) => {
   if (!edit) {
     if (codeEditorForm) {
       codeEditorForm.reset();
-      codeEditorForm.dataset.originalState = "ACTIVE";
+      codeEditorForm.dataset.originalState = CODE_STATE.ACTIVE;
       codeEditorForm.dataset.codeAction = "add";
       codeEditorForm.dataset.originalAttrs = "{}";
       codeEditorForm.dataset.affectedProjects = "0";
     }
     lockCode(false);
     setField("code-version", "");
-    setField("state", "ACTIVE");
+    setField("state", CODE_STATE.ACTIVE);
     setField("direction", "");
     fillCodeAttributes("");
   } else {
     // what is stored comes first: each field that is filled compares itself with it
     if (codeEditorForm) {
-      codeEditorForm.dataset.originalState = trigger.dataset.state || "ACTIVE";
+      codeEditorForm.dataset.originalState = trigger.dataset.state || CODE_STATE.ACTIVE;
       codeEditorForm.dataset.codeAction = "edit";
       codeEditorForm.dataset.originalAttrs = trigger.dataset.attrs || "{}";
       codeEditorForm.dataset.affectedProjects = trigger.dataset.affectedProjects || "0";
@@ -149,7 +154,7 @@ onModalOpen("modal-code-editor", (trigger) => {
     setField("descriptionKo", trigger.dataset.descriptionKo || "");
     setField("descriptionEn", trigger.dataset.descriptionEn || "");
     setField("sortOrder", trigger.dataset.sortOrder || "");
-    setField("state", trigger.dataset.state || "ACTIVE");
+    setField("state", trigger.dataset.state || CODE_STATE.ACTIVE);
     setField("direction", trigger.dataset.direction || "");
     fillCodeAttributes(trigger.dataset.attrs || "");
   }
@@ -180,7 +185,7 @@ onModalOpen("modal-attr-def", (trigger) => {
   setField("attr-def-defaultValue", value(d.defaultValue, ""));
   setField("attr-def-showWhen", value(d.showWhen, ""));
   setField("attr-def-sortOrder", value(d.sortOrder, ""));
-  setField("attr-def-state", value(d.state, "ACTIVE"));
+  setField("attr-def-state", value(d.state, CODE_STATE.ACTIVE));
   lockDefinition(editing, d.system === "true");
 });
 
@@ -203,7 +208,7 @@ function lockDefinition(stored, system) {
 function lockChoice(el, fixed) {
   if (!el || !el.form) { return; }
   el.disabled = fixed;
-  let mirror = el.form.querySelector(`input[type="hidden"][data-locked-mirror="${el.id}"]`);
+  let mirror = el.form.querySelector(`input[type="hidden"][data-locked-mirror="${CSS.escape(el.id)}"]`);
   if (!fixed) {
     mirror?.remove();
     return;
@@ -246,7 +251,7 @@ onModalOpen("modal-code-state", (trigger, dialog) => {
   setField("code-state-descriptionEn", trigger.dataset.descriptionEn || "");
   setField("code-state-sortOrder", trigger.dataset.sortOrder || "");
   setField("code-state-direction", trigger.dataset.direction || "");
-  setField("code-state-target", isDeactivate ? "INACTIVE" : "ACTIVE");
+  setField("code-state-target", isDeactivate ? CODE_STATE.INACTIVE : CODE_STATE.ACTIVE);
 
   setText("code-state-summary-group", trigger.dataset.groupLabel || trigger.dataset.group || "—");
   setText("code-state-summary-code", trigger.dataset.code || "—");
@@ -304,12 +309,12 @@ export function connectCodeFilters() {
   const emptyNotice = byId("code-filter-empty");
   const resetBtn = byId("code-filter-reset");
   const countEl = byId("code-filter-count");
-  let activeGroup = "ALL";
-  let activeState = "ALL";
+  let activeGroup = EVERY;
+  let activeState = EVERY;
 
   const matches = (text, group, state, q) => (!q || text.includes(q))
-    && (activeGroup === "ALL" || group === activeGroup)
-    && (activeState === "ALL" || state === activeState);
+    && (activeGroup === EVERY || group === activeGroup)
+    && (activeState === EVERY || state === activeState);
 
   function applyCodeFilters() {
     const q = (searchInput ? searchInput.value : "").trim().toLowerCase();
@@ -341,18 +346,18 @@ export function connectCodeFilters() {
   }
 
   const press = (buttons, chosen, attribute) => buttons.forEach((b) =>
-    b.setAttribute("aria-pressed", (chosen ? b === chosen : b.dataset[attribute] === "ALL") ? "true" : "false"));
+    b.setAttribute("aria-pressed", (chosen ? b === chosen : b.dataset[attribute] === EVERY) ? "true" : "false"));
   if (searchInput) { onSettledInput(searchInput, applyCodeFilters); }
   groupButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
-      activeGroup = btn.dataset.filterGroup || "ALL";
+      activeGroup = btn.dataset.filterGroup || EVERY;
       press(groupButtons, btn, "filterGroup");
       applyCodeFilters();
     });
   });
   stateButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
-      activeState = btn.dataset.filterState || "ALL";
+      activeState = btn.dataset.filterState || EVERY;
       press(stateButtons, btn, "filterState");
       applyCodeFilters();
     });
@@ -360,8 +365,8 @@ export function connectCodeFilters() {
   if (resetBtn) {
     resetBtn.addEventListener("click", () => {
       if (searchInput) { searchInput.value = ""; }
-      activeGroup = "ALL";
-      activeState = "ALL";
+      activeGroup = EVERY;
+      activeState = EVERY;
       press(groupButtons, null, "filterGroup");
       press(stateButtons, null, "filterState");
       applyCodeFilters();

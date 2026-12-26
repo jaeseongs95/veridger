@@ -666,7 +666,7 @@ class AttachmentsUploadCommandsTest {
             assertThat(mapper.readValue(sent.info(), UploadClient.Sent.class).seq()).isZero();
 
             // COMPLETED without a count, and a status without a size
-            fake.override = _ -> Reply.json(200, statusJson(Map.of("state", "COMPLETED")));
+            fake.override = _ -> Reply.json(200, statusJson(Map.of("state", "COMPLETED", "size", content.length, "sha256", sha)));
             RecordingOutput completed = new RecordingOutput();
             assertThat(send(program, completed, data, upload.id, TICKET_A, server.url()).exitCode()).isZero();
             assertThat(mapper.readValue(completed.info(), UploadClient.Sent.class).received()).isZero();
@@ -688,6 +688,34 @@ class AttachmentsUploadCommandsTest {
                             : Reply.json(200, statusJson(Map.of("seq", 0, "state", "STAGING", "received",
                                     content.length, "sequence", 1)));
             assertThat(send(program, new RecordingOutput(), data, upload.id, TICKET_A, server.url()).exitCode()).isZero();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10288")
+    @Test
+    @DisplayName("a single file whose staged upload is of another file, or reports an impossible position, is refused before any chunk, also when the server calls the upload complete")
+    void aSingleFileThatContradictsTheServerIsRefusedBeforeAnyChunk(OpenCli program) throws Exception {
+        byte[] content = "payload".getBytes(StandardCharsets.UTF_8);
+        Path file = write("data.bin", content);
+        Map<String, Object> good = Map.of("attachmentId", "A", "seq", 0, "fileName", "data.bin", "state", "STAGING", "size",
+                content.length, "sha256", Sha256.ofBytes(content).hex(), "received", 0, "sequence", 0);
+        List<Map<String, Object>> bad = List.of(with(good, "size", content.length + 1), without(good, "size"),
+                with(good, "sha256", "b".repeat(64)), without(good, "sha256"), with(good, "received", content.length + 1),
+                with(good, "received", -1), with(good, "sequence", -1));
+
+        AtomicReference<Map<String, Object>> answer = new AtomicReference<>(good);
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, statusJson(answer.get())))) {
+            for (Map<String, Object> status : bad) {
+                for (String state : List.of("STAGING", "COMPLETED")) {
+                    answer.set(with(status, "state", state));
+                    RecordingOutput output = new RecordingOutput();
+                    assertThat(send(program, output, file, UUID.randomUUID().toString(), TICKET_A, server.url()).code())
+                            .as("%s", answer).contains(ClientErrorCode.ATTACHMENTS_FILE_INVALID);
+                    assertThat(output.info()).as("%s", answer).isEmpty();
+                    assertThat(server.requests()).as("%s", answer).isNotEmpty()
+                            .noneMatch(request -> "POST".equals(request.method()));
+                }
+            }
         }
     }
 
