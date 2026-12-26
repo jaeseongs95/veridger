@@ -247,10 +247,10 @@ final class TemplateFragmentCalls {
                 text = text.substring(2, text.length() - 2).trim();
             }
             Matcher hint = HINT.matcher(text);
-            if (!hint.matches()) {
-                return declared;
+            // an ordinary comment between the hints explains one of them, it does not end them
+            if (hint.matches()) {
+                declared.add(hint.group(1));
             }
-            declared.add(hint.group(1));
             i = end + 3;
         }
     }

@@ -195,7 +195,7 @@ class ProjectFormErrorsTest {
         assertThat(field(html, "edit-project-name")).doesNotContain("aria-invalid");
         String pageAlerts = html.substring(html.indexOf("class=\"global-alerts\""), html.indexOf("id=\"passkey-status\""));
         assertThat(pageAlerts).as("the alerts of the page above the dialog").doesNotContain("role=\"alert\"");
-        assertThat(html.split("data-project-edit-error", -1)).as("one alert in the edit dialog").hasSize(2);
+        assertThat(html.split("data-refusal", -1)).as("one alert in the edit dialog").hasSize(2);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7847")

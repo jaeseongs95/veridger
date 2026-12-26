@@ -2130,19 +2130,20 @@ class ResponsiveViewportMatrixScriptTest {
         waitForPage(browser, () -> browser.evaluate(send.formatted(quoted("   "), quoted(typed))));
         JsonNode refused = browser.evaluate(shown);
         assertThat(refused.path("invalid").asString()).as("the refused field").isEqualTo("title");
-        assertRefusedEdit(refused, typed);
+        assertRefusedEdit(refused, typed, false);
 
         jdbc.sql("UPDATE test_case SET version = version + 1 WHERE id = :id").param("id", data.testCaseId()).update();
         waitForPage(browser, () -> browser.evaluate(send.formatted(quoted("Title typed before the conflict"), quoted(typed))));
         JsonNode conflict = browser.evaluate(shown);
         assertThat(conflict.path("title").asString()).as("the typed title").isEqualTo("Title typed before the conflict");
-        assertRefusedEdit(conflict, typed);
+        assertRefusedEdit(conflict, typed, true);
     }
 
-    private static void assertRefusedEdit(JsonNode shown, String purpose) {
+    /** {@code changed} says whether the stored case changed meanwhile: only then is there a later version to load. */
+    private static void assertRefusedEdit(JsonNode shown, String purpose, boolean changed) {
         assertThat(shown.path("open").asBoolean()).as("the dialog is open again (%s)", shown).isTrue();
         assertThat(shown.path("alert").asInt()).as("one alert tells the refusal").isEqualTo(1);
-        assertThat(shown.path("latest").asBoolean()).as("the alert offers the latest version").isTrue();
+        assertThat(shown.path("latest").asBoolean()).as("the alert offers the latest version").isEqualTo(changed);
         assertThat(shown.path("purpose").asString()).as("the typed purpose").isEqualTo(purpose);
         assertThat(shown.path("locked").asBoolean()).as("the form can be sent again").isFalse();
     }

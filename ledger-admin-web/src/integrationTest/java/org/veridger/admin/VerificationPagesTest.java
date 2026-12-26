@@ -251,7 +251,7 @@ class VerificationPagesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7925")
     @Test
-    @DisplayName("VER-30: the owner retracts a record with a reason: it reads retracted with the reason, offers no second retraction, and the history keeps the correction by the owner; a short reason is refused and changes nothing")
+    @DisplayName("VER-30: the owner retracts a record with a reason: it reads retracted with the reason, offers no second retraction, and the history keeps the correction by the owner; a short reason is refused and changes nothing, and a second retraction is told to be refused")
     void ownerRetracts() throws Exception {
         Seeded project = project();
         String task = seeds.task(project, "Task to check");
@@ -282,6 +282,12 @@ class VerificationPagesTest {
         assertThat(after).contains("id=\"verification-retracted\"").contains("Recorded against the wrong task by mistake.")
                 .containsPattern("id=\"verification-retracted\"[\\s\\S]*?<time datetime=\"[^\"]+\"")
                 .contains("The verification record was retracted.").doesNotContain("id=\"verification-retract-open\"");
+
+        // a page that was opened before the retraction still has the form; the record has no dialog that could show the refusal
+        String again = post(browser, uri, uri + "/retract", "reason", "Retracted from a page opened before.",
+                "operationKey", UUID.randomUUID().toString()).andExpect(status().isConflict())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(again).containsOnlyOnce("data-refusal").contains("id=\"verification-retracted\"");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7926")

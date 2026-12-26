@@ -47,6 +47,16 @@ function connectCopy(signal) {
   }, { signal });
 }
 
+/**
+ * The whole text of the choice in the tooltip of a list that may be too narrow for it (select[data-choice-title]): paths that
+ * differ only at their end look the same when the end is cut off.
+ */
+export function connectChoiceTitle(select, signal) {
+  const show = () => { select.title = select.selectedOptions[0]?.text ?? ""; };
+  select.addEventListener("change", show, { signal });
+  show();
+}
+
 /** Connects the back buttons and the copy buttons of the page. */
 export function connectCommon(signal) {
   connectBackButtons();

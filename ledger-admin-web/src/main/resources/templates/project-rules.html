@@ -4,6 +4,7 @@
 <!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
 <!--/*@thymesVar id="addDraftKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="availableSharedSets" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleSetView>"*/-->
+<!--/*@thymesVar id="changeDraft" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
 <!--/*@thymesVar id="changeDraftKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
 <!--/*@thymesVar id="draftCount" type="java.lang.Integer"*/-->
@@ -11,6 +12,8 @@
 <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="drafts" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.DraftItemView>"*/-->
 <!--/*@thymesVar id="filter" type="org.veridger.application.admin.WorkRuleScreens.RuleFilter"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="formOutdated" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="fromRev" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="hasLiveRulePublishGrant" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="kinds" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
@@ -37,7 +40,12 @@
 <!--/*@thymesVar id="violations" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleViolationView>"*/-->
 <head th:replace="~{fragments :: head(#{rules.project.title(${project.displayName()})})}"><title>Ledger admin</title></head>
 <body th:with="latestHref=@{/projects/{id}/rules(id=${project.id()},tab=${activeTab})}">
-<th:block th:replace="~{fragments :: header('projects')}"></th:block>
+<!--/* a refused publication comes back with the preview of the present drafts already: there is nothing newer to load */-->
+<th:block th:with="publishOutdated=${activeTab == 'publish' and #bools.isTrue(formOutdated)},
+                   formErrorDetail=${publishOutdated} ? #{rules.publish.outdated} : ${formErrorDetail},
+                   latestHref=${publishOutdated ? null : latestHref}">
+  <th:block th:replace="~{fragments :: header('projects')}"></th:block>
+</th:block>
 <main id="main" class="record-page">
   <nav class="breadcrumb" th:attr="aria-label=#{nav.projects}">
     <a th:href="@{/projects}" th:text="#{nav.projects}">Projects</a>
@@ -52,7 +60,7 @@
       <h1 th:text="#{rules.project.title(${project.displayName()})}">Work rules</h1>
       <div class="form-actions">
         <span class="badge" th:text="#{rules.summary.rev(${snapshot.rulesRev()})}">Rev 0</span>
-        <span class="badge" th:text="${@labels.ruleEnforce(snapshot.rulesEnforce().name())}">NONE</span>
+        <span class="badge" th:text="${@labels.ruleEnforce(snapshot.rulesEnforce().name())}">Enforcement: None</span>
         <span class="badge" th:text="#{rules.summary.activeCount(${snapshot.rules().size()})}">0 rules</span>
       </div>
     </div>
@@ -124,7 +132,7 @@
               <code th:text="${r.overridesRuleId()}">OTHER-1</code>
             </p>
             <th:block th:if="${grp.projectOwned()}">
-              <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, draftRev=${draftRev}, changeKey=${changeDraftKeys[r.ruleId()]}, retireKey=${retireDraftKeys[r.ruleId()]}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+              <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, draftRev=${draftRev}, changeKey=${changeDraftKeys[r.ruleId()]}, retireKey=${retireDraftKeys[r.ruleId()]}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds}, changeDraft=${changeDraft})}"></th:block>
             </th:block>
             <p th:unless="${grp.projectOwned()}" class="hint">
               <span th:text="#{rules.set.editInSharedHint}">Edit in shared set:</span>

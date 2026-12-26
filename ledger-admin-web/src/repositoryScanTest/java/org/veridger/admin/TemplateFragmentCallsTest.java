@@ -19,7 +19,7 @@ class TemplateFragmentCallsTest {
     private static final String FRAGMENTS = """
             <html xmlns:th="http://www.thymeleaf.org"><body>
             <nav th:fragment="pager" class="pager" th:attr="aria-label=${a > b}">
-              <!--/*@thymesVar id="pages" type="org.example.Paging"*/-->
+              <!--/*@thymesVar id="pages" type="org.example.Paging"*/--> <!--/* read out */--><!-- short -->
               <!--/*@thymesVar id="label" type="java.lang.String"*/-->
               <p th:text="${pages.number()}">1</p>
               <!--/*@thymesVar id="inner" type="java.lang.String"*/-->
@@ -98,7 +98,7 @@ class TemplateFragmentCallsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7054")
     @Test
-    @DisplayName("only the hints that open the fragment are its contract; a fragment with no hints takes no arguments")
+    @DisplayName("only the hints that open the fragment are its contract, also when an ordinary comment stands between them; a fragment with no hints takes no arguments")
     void contractIsTheOpeningHints() {
         assertThat(TemplateFragmentCalls.fragments("fragments", FRAGMENTS))
                 .containsExactly(new TemplateFragmentCalls.Fragment("fragments", "pager", List.of("pages", "label")),

@@ -101,11 +101,12 @@
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:disabled="${!p.active() and !p.defaultProject()}"
                       th:attr="aria-pressed=${p.defaultProject()},title=${!p.active() and !p.defaultProject()} ? #{projects.default.inactiveHint} : (${p.defaultProject()} ? #{projects.default.clear} : #{projects.default.set})">
-                <span class="sr-only" th:text="|${p.displayName()} #{projects.default}: |">Project Default: </span>
+                <!--/* the name says what the button switches on and stays the same; whether it is on is said by aria-pressed alone */-->
+                <span class="sr-only" th:text="|${p.displayName()} #{projects.default}|">Project Default</span>
                 <span class="toggle-track toggle-track-sm" th:classappend="${p.defaultProject()} ? 'is-on'" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
-                <span th:class="${p.defaultProject()} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
+                <span aria-hidden="true" th:class="${p.defaultProject()} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
                       th:text="${p.defaultProject()} ? #{projects.default.badge} : #{common.noneValue}">Default</span>
               </button>
             </form>
@@ -118,11 +119,11 @@
               <input type="hidden" name="active" th:value="${!p.active()}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:attr="aria-pressed=${p.active()},title=${p.active()} ? #{projects.action.deactivate} : #{projects.action.activate}">
-                <span class="sr-only" th:text="|${p.displayName()} #{projects.status}: |">Project Usage status: </span>
+                <span class="sr-only" th:text="|${p.displayName()} #{projects.active}|">Project Active</span>
                 <span class="toggle-track toggle-track-sm" th:classappend="${p.active()} ? 'is-on'" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
-                <span th:class="${p.active()} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
+                <span aria-hidden="true" th:class="${p.active()} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
                       th:text="${p.active()} ? #{projects.active} : #{projects.inactive}">Active</span>
               </button>
             </form>
@@ -135,11 +136,11 @@
               <input type="hidden" name="required" th:value="${!required}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:attr="aria-pressed=${required},title=#{projects.verifyRequired.hint}">
-                <span class="sr-only" th:text="|${p.displayName()} #{projects.verifyColumn}: |">Project Verification: </span>
+                <span class="sr-only" th:text="|${p.displayName()} #{projects.verifyColumn} #{projects.verifyOn}|">Project Verification Required</span>
                 <span class="toggle-track toggle-track-sm" th:classappend="${required} ? 'is-on'" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
-                <span th:class="${required} ? 'badge badge-PASS' : 'badge badge-INACTIVE'"
+                <span aria-hidden="true" th:class="${required} ? 'badge badge-PASS' : 'badge badge-INACTIVE'"
                       th:text="${required} ? #{projects.verifyOn} : #{projects.verifyOff}">Required</span>
               </button>
             </form>
@@ -278,8 +279,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <p th:if="${editForm != null and formErrorDetail != null}" class="alert alert-danger"
-         data-project-edit-error role="alert" th:text="${formErrorDetail}">Could not edit the project.</p>
+      <th:block th:if="${editForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{/projects})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <form method="post" th:action="@{/projects/edit}" class="form-wide">
         <input id="edit-project" name="id" type="hidden" th:value="${editForm != null} ? ${editForm.id()}">

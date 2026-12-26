@@ -138,7 +138,7 @@ class StepUpReauthPolicyTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7333")
     @Test
-    @DisplayName("one proof is spent once: the same step-up state cannot authorize two actions, and two requests of one session that both saw the proof spend it only once")
+    @DisplayName("one proof is spent once: the same step-up state cannot authorize two actions, and two requests of one session that both saw the proof spend it only once; only the request that spent it says so")
     void oneProofIsSpentOnce() {
         OwnerIdentity owner = OwnerIdentity.of("oidc:https://idp.example#owner");
         MockHttpSession session = new MockHttpSession();
@@ -157,6 +157,8 @@ class StepUpReauthPolicyTest {
         assertRefused(firstState::requireAndConsume);
         assertRefused(secondState::requireAndConsume);
         assertThat(session.getAttribute(ReauthSession.PROOF_ATTR)).isNull();
+        assertThat(ReauthSession.spentIn(first)).isTrue();
+        assertThat(ReauthSession.spentIn(second)).as("the request that found the proof spent").isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7334")

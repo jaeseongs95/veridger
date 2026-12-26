@@ -81,7 +81,7 @@ public class AttachmentConsole {
      * is the fingerprint of the place that the page showed; {@code failure} gets the page that keeps it.
      */
     public Change selectStorage(String directory, @Nullable String shown, OwnerIdentity owner, FailurePage<PageModel> failure) {
-        failure.show(() -> refused("rejectedStorageShown", shown, "storageRejectedName", null));
+        failure.show(() -> refused("rejectedStorageShown", shown, "storageRejectedPath", directory));
         AttachmentLocations storage = locations.getIfAvailable();
         return storage == null ? Change.UNAVAILABLE : storage.select(directory, shown, owner);
     }

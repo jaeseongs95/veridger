@@ -2,6 +2,7 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
 <!--/*@thymesVar id="addDraftKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="changeDraft" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
 <!--/*@thymesVar id="changeDraftKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
 <!--/*@thymesVar id="draftCount" type="java.lang.Integer"*/-->
@@ -10,6 +11,8 @@
 <!--/*@thymesVar id="drafts" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.DraftItemView>"*/-->
 <!--/*@thymesVar id="filter" type="org.veridger.application.admin.WorkRuleScreens.RuleFilter"*/-->
 <!--/*@thymesVar id="formErrorCode" type="java.lang.Object"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="formOutdated" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="fromRev" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="kinds" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
 <!--/*@thymesVar id="levels" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
@@ -35,7 +38,12 @@
 <!--/*@thymesVar id="togglePreview" type="org.veridger.application.workrule.WorkRuleSetService.TogglePreview"*/-->
 <head th:replace="~{fragments :: head(${ruleSet.setCode() + ' — ' + ruleSet.name()})}"><title>Ledger admin</title></head>
 <body th:with="latestHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab=${activeTab})}">
-<th:block th:replace="~{fragments :: header('rule-sets')}"></th:block>
+<!--/* a refused publication comes back with the preview of the present drafts already: there is nothing newer to load */-->
+<th:block th:with="publishOutdated=${activeTab == 'publish' and #bools.isTrue(formOutdated)},
+                   formErrorDetail=${publishOutdated} ? #{rules.publish.outdated} : ${formErrorDetail},
+                   latestHref=${publishOutdated ? null : latestHref}">
+  <th:block th:replace="~{fragments :: header('rule-sets')}"></th:block>
+</th:block>
 <main id="main" class="record-page">
   <nav class="breadcrumb" th:attr="aria-label=#{nav.rule-sets}">
     <a th:href="@{/rule-sets}" th:text="#{nav.rule-sets}">Shared rule sets</a>
@@ -152,7 +160,7 @@
           <h3 th:text="${r.title()}">Rule title</h3>
           <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 3)}">Rule body</div>
           <th:block th:if="${ruleSet.state().name() == 'ACTIVE'}">
-            <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, draftRev=${draftRev}, changeKey=${changeDraftKeys[r.ruleId()]}, retireKey=${retireDraftKeys[r.ruleId()]}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+            <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, draftRev=${draftRev}, changeKey=${changeDraftKeys[r.ruleId()]}, retireKey=${retireDraftKeys[r.ruleId()]}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds}, changeDraft=${changeDraft})}"></th:block>
           </th:block>
         </article>
       </div>
