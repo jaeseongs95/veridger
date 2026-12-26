@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.veridger.admin.console.OAuthUiProperties;
+import org.veridger.admin.reauth.ReauthSession;
 import org.veridger.admin.reauth.StepUpRefusal;
 import org.veridger.admin.web.ViewMode;
 import org.veridger.admin.web.ViewModeService;
@@ -90,6 +91,12 @@ public class Ui {
     public @Nullable String reauthErrorKey() {
         HttpServletRequest request = currentRequest();
         return request == null ? null : StepUpRefusal.messageKeyOf(request.getParameter(StepUpRefusal.PARAMETER));
+    }
+
+    /** Whether the current request spent the re-authentication of its session, so the next attempt needs a new one. */
+    public boolean reauthSpent() {
+        HttpServletRequest request = currentRequest();
+        return request != null && ReauthSession.spentIn(request);
     }
 
     private ViewModeService.Resolution currentResolution() {

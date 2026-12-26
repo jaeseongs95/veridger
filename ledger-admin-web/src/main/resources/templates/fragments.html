@@ -312,10 +312,11 @@
   </nav>
 </th:block>
 
-<!-- why a form was refused; when its content changed meanwhile, latestHref opens the present content -->
+<!-- why a form was refused, and whether that used up the re-authentication; when its content changed meanwhile, latestHref opens the present content -->
 <div th:fragment="refusal(latestHref)" class="alert alert-danger" role="alert" data-refusal>
   <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
   <p th:text="${formErrorDetail}">Validation failed.</p>
+  <p th:if="${@ui.reauthSpent()}" th:text="#{reauth.spent}">This attempt used up your re-authentication.</p>
   <div th:if="${#bools.isTrue(formOutdated) and latestHref != null}" class="form-actions">
     <a class="button secondary btn-sm" th:href="${latestHref}" data-spa-bypass="true" th:text="#{status.reloadLatest}">Load latest</a>
   </div>
