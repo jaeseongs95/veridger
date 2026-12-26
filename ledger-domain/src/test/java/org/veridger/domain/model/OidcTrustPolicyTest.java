@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.AuthorId;
@@ -46,15 +48,19 @@ class OidcTrustPolicyTest {
 
         assertThatThrownBy(() -> new OidcTrustPolicy("tp_bad", "DEMO", "Bad", "https://idp.example", "veridger:demo",
                 "repo:acme/*", List.of(), 2, 0, null, null, OidcTrustState.ACTIVE, 0L, "owner", T0, "owner", T0))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("allow_sync", ValidationReason.OUT_OF_RANGE, List.of("0", "1"))));
         assertThatThrownBy(() -> new OidcTrustPolicy("tp_bad", "DEMO", "Bad", "https://idp.example", "veridger:demo",
                 "repo:acme/*", List.of(), -1, 0, null, null, OidcTrustState.ACTIVE, 0L, "owner", T0, "owner", T0))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("allow_sync", ValidationReason.OUT_OF_RANGE, List.of("0", "1"))));
         assertThatThrownBy(() -> new OidcTrustPolicy("tp_bad", "DEMO", "Bad", "https://idp.example", "veridger:demo",
                 "repo:acme/*", List.of(), 0, 2, null, null, OidcTrustState.ACTIVE, 0L, "owner", T0, "owner", T0))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("allow_private_jwks", ValidationReason.OUT_OF_RANGE, List.of("0", "1"))));
         assertThatThrownBy(() -> new OidcTrustPolicy("tp_bad", "DEMO", "Bad", "https://idp.example", "veridger:demo",
                 "repo:acme/*", List.of(), 0, -1, null, null, OidcTrustState.ACTIVE, 0L, "owner", T0, "owner", T0))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("allow_private_jwks", ValidationReason.OUT_OF_RANGE, List.of("0", "1"))));
     }
 }
