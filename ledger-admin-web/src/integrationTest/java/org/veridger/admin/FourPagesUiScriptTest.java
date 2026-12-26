@@ -211,8 +211,8 @@ class FourPagesUiScriptTest {
             JsonNode res = run(html, size[0], size[1], """
                     const grid = document.querySelector(".projects-table.veridger-grid.tabulator");
                     const headers = grid ? [...grid.querySelectorAll(".tabulator-col")].map((c) => c.textContent.trim()) : [];
-                    const statusButtons = grid ? [...grid.querySelectorAll(".project-status-cell .project-toggle-btn")] : [];
-                    const verifyButtons = grid ? [...grid.querySelectorAll(".project-verify-cell .project-toggle-btn")] : [];
+                    const statusButtons = grid ? [...grid.querySelectorAll("form[action$='/projects/active'] .project-toggle-btn")] : [];
+                    const verifyButtons = grid ? [...grid.querySelectorAll("form[action$='/projects/verification'] .project-toggle-btn")] : [];
                     const maxToggleHeight = Math.max(...statusButtons.concat(verifyButtons).map((b) => Math.round(b.getBoundingClientRect().height)));
                     const editBtn = grid ? grid.querySelector(".project-actions > button[data-modal-open='modal-project-edit']") : null;
                     const quickBtn = grid ? grid.querySelector(".project-actions > button[data-open-project-links]") : null;
@@ -453,7 +453,7 @@ class FourPagesUiScriptTest {
                 window.uip.done({
                   activeSwitch: getComputedStyle(document.querySelector("label.toggle-switch")).cursor,
                   rowToggle: getComputedStyle(document.querySelector(".project-toggle-btn")).cursor,
-                  verifyToggle: getComputedStyle(document.querySelector(".project-verify-cell .project-toggle-btn")).cursor,
+                  verifyToggle: getComputedStyle(document.querySelector("form[action$='/projects/verification'] .project-toggle-btn")).cursor,
                   quickLinksSummary: getComputedStyle(document.querySelector(".project-actions > button[data-open-project-links]")).cursor,
                   editActiveSelect: getComputedStyle(document.getElementById("edit-project-active")).cursor
                 });

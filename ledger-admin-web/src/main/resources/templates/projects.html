@@ -112,7 +112,7 @@
               </button>
             </form>
           </td>
-          <td class="project-status-cell col-p2" role="cell" th:data-sort-value="${p.active()}">
+          <td class="col-p2" role="cell" th:data-sort-value="${p.active()}">
             <span class="cell-label" th:text="#{projects.status}">Usage status</span>
             <form method="post" th:action="@{/projects/active}" class="project-active-form">
               <input type="hidden" name="id" th:value="${p.id()}">
@@ -129,7 +129,7 @@
               </button>
             </form>
           </td>
-          <td class="project-verify-cell col-p2" role="cell" th:data-sort-value="${!verificationOff.contains(p.id())}">
+          <td class="col-p2" role="cell" th:data-sort-value="${!verificationOff.contains(p.id())}">
             <span class="cell-label" th:text="#{projects.verifyColumn}">Verification</span>
             <form method="post" th:action="@{/projects/verification}" class="project-active-form project-verify-form"
                   th:with="required=${!verificationOff.contains(p.id())}">
