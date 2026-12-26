@@ -38,7 +38,7 @@ class TestCodeRulesTest {
 
     /** A pause of a fixed time by {@code Thread}, {@code TimeUnit} or {@code LockSupport}, called or handed on. */
     private static final Pattern PAUSE = Pattern.compile(
-            "(?:.*\\.)?(?:Thread\\.sleep|TimeUnit\\..+\\.sleep|LockSupport\\.park(?:Nanos|Until)?)");
+            "(?:.*\\.)?(?:Thread\\.sleep|TimeUnit\\.[^.]+\\.sleep|LockSupport\\.park(?:Nanos|Until)?)");
 
     /** A change of state that the whole JVM shares. */
     private static final Pattern JVM_STATE = Pattern.compile(
