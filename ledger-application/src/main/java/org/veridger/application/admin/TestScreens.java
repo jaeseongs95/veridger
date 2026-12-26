@@ -60,6 +60,7 @@ import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.TestRunId;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Screen application service for the "Tests" console tabs: project-owned test cases
@@ -328,7 +329,7 @@ public class TestScreens {
     /** Single test case detail ({@code GET /tests/{id}}); redirects 302 to the canonical v17 id if queried by pre-v17 {@code prior_id}. */
     @Transactional(readOnly = true)
     public CaseDetailResult caseDetail(@Nullable String id, int limit, @Nullable String cursor) {
-        String raw = id == null ? null : id.strip();
+        String raw = id == null ? null : VisibleText.token(id);
         if (TestCaseId.isPreV17Format(raw)) {
             return new CaseDetailResult(null, numberOfPriorId(raw));
         }
@@ -368,7 +369,7 @@ public class TestScreens {
 
     /** The number of a case from its number or from the id that it had before release 17. */
     private String resolveMutableCaseId(@Nullable String rawId) {
-        String raw = rawId == null ? null : rawId.strip();
+        String raw = rawId == null ? null : VisibleText.token(rawId);
         return TestCaseId.isPreV17Format(raw) ? numberOfPriorId(raw) : TestCaseId.of(raw).value();
     }
 
@@ -615,7 +616,7 @@ public class TestScreens {
     /** Single test run detail ({@code GET /tests/runs/{id}}) with shards, ingest error, and keyset-paged results. */
     @Transactional(readOnly = true)
     public PageModel runDetail(RunDetailRequest req) {
-        String runId = TestRunId.of(req.id() == null ? null : req.id().strip()).value();
+        String runId = TestRunId.of(req.id() == null ? null : VisibleText.token(req.id())).value();
         TestRunRepository.Run run = runs.run(runId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_run", runId)));
         TestOutcome outcome = parseOutcome(req.outcome());
@@ -685,8 +686,8 @@ public class TestScreens {
 
     private ProjectChoice selectProject(@Nullable String requested) {
         List<ProjectView> all = ChoiceLists.orderDefaultFirst(choices.projects());
-        if (requested != null && !requested.isBlank()) {
-            return ChoiceLists.activeOf(all, requested.strip());
+        if (!VisibleText.token(requested).isEmpty()) {
+            return ChoiceLists.activeOf(all, VisibleText.token(requested));
         }
         Optional<ProjectView> firstEnabled = all.stream().filter(p -> p.active() && p.testsEnabled()).findFirst();
         if (firstEnabled.isPresent()) {
@@ -754,10 +755,10 @@ public class TestScreens {
 
     /** The text that a list is searched for, without the space around it; null when there is none. */
     static @Nullable String cleanQuery(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        String value = VisibleText.token(raw);
+        if (value.isEmpty()) {
             return null;
         }
-        String value = raw.strip();
         if (value.length() > MAX_QUERY_LEN) {
             throw ValidationException.invalid("q", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(MAX_QUERY_LEN));
@@ -766,50 +767,50 @@ public class TestScreens {
     }
 
     private static @Nullable String cleanOptional(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        String value = VisibleText.token(raw);
+        if (value.isEmpty()) {
             return null;
         }
-        String value = raw.strip();
         return value.length() > MAX_FILTER_ID ? value.substring(0, MAX_FILTER_ID) : value;
     }
 
     private static @Nullable String parseKindFilter(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (VisibleText.token(raw).isEmpty()) {
             return null;
         }
         return TestCaseText.requiredKindCode(raw, "kind");
     }
 
     private static @Nullable TestCaseState parseCaseState(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (VisibleText.token(raw).isEmpty()) {
             return null;
         }
         return TestCaseState.parse("state", raw);
     }
 
     private static @Nullable TestCasePriority parsePriority(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (VisibleText.token(raw).isEmpty()) {
             return null;
         }
         return Tokens.parse("priority", raw, TestCasePriority.values());
     }
 
     private static @Nullable TestRunState parseRunState(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (VisibleText.token(raw).isEmpty()) {
             return null;
         }
         return Tokens.parse("state", raw, TestRunState.values());
     }
 
     private static @Nullable TestRunSource parseRunSource(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (VisibleText.token(raw).isEmpty()) {
             return null;
         }
         return Tokens.parse("source", raw, TestRunSource.values());
     }
 
     private static @Nullable TestOutcome parseOutcome(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (VisibleText.token(raw).isEmpty()) {
             return null;
         }
         return Tokens.parse("outcome", raw, TestOutcome.values());

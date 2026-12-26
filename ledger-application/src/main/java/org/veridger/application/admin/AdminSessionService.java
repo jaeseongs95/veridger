@@ -35,6 +35,7 @@ import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Manages configurable absolute expiration policies, server-revocable admin session families, and single-use rotating
@@ -277,7 +278,7 @@ public class AdminSessionService {
      * an unknown family on the next request anyway.
      */
     public boolean hasEnded(@Nullable String familyId) {
-        if (familyId == null || familyId.isBlank()) {
+        if (familyId == null || !VisibleText.hasVisibleGlyph(familyId)) {
             return false;
         }
         Instant now = clock.instant();
@@ -288,7 +289,7 @@ public class AdminSessionService {
     }
 
     public VerifyResult verifyAndTouch(@Nullable String familyId, @Nullable String clientFamily) {
-        if (familyId == null || familyId.isBlank()) {
+        if (familyId == null || !VisibleText.hasVisibleGlyph(familyId)) {
             return new VerifyResult(VerifyStatus.EXPIRED_OR_REVOKED, null);
         }
         Optional<FamilyRow> found = repository.findFamily(familyId);
@@ -378,7 +379,7 @@ public class AdminSessionService {
 
     public void revokeOnLogout(@Nullable String familyId, @Nullable String rawToken) {
         Instant now = clock.instant();
-        if (familyId != null && !familyId.isBlank()) {
+        if (familyId != null && VisibleText.hasVisibleGlyph(familyId)) {
             repository.revokeFamily(familyId, now, "self", AdminSessionRevocationReason.LOGOUT);
             return;
         }
@@ -391,10 +392,10 @@ public class AdminSessionService {
     }
 
     public void revokeFamily(@Nullable String familyId, OwnerIdentity actor) {
-        if (familyId == null || familyId.isBlank()) {
+        String trimmed = VisibleText.token(familyId);
+        if (trimmed.isEmpty()) {
             throw ValidationException.invalid("familyId", ValidationReason.REQUIRED);
         }
-        String trimmed = familyId.strip();
         if (repository.findFamily(trimmed).filter(family -> family.revokedAt() == null).isEmpty()) {
             return;
         }
@@ -542,7 +543,7 @@ public class AdminSessionService {
     }
 
     private static String normalizeClientFamily(@Nullable String clientFamily) {
-        return clientFamily == null || clientFamily.isBlank() ? "Other / Other" : clientFamily.strip();
+        return VisibleText.hasVisibleGlyph(clientFamily) ? VisibleText.stripEdges(clientFamily) : "Other / Other";
     }
 
     private static String shortId(String familyId) {

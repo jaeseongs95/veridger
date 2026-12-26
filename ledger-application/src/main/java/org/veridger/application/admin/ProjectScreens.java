@@ -25,6 +25,7 @@ import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.domain.workrule.WorkRuleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -104,10 +105,10 @@ public class ProjectScreens {
         }
         java.util.Set<String> seen = new java.util.LinkedHashSet<>();
         for (String name : names) {
-            if (name.isBlank() || !seen.add(name.strip())) {
+            String attr = VisibleText.token(name);
+            if (attr.isEmpty() || !seen.add(attr)) {
                 continue;
             }
-            String attr = name.strip();
             String[] values = parameters.get(VALUE_PARAM + attr);
             String[] main = parameters.get(MAIN_PARAM + attr);
             inputs.add(new ProjectAttrInput(attr, values == null ? List.of() : List.of(values),
