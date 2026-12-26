@@ -435,9 +435,13 @@ PYTHONPATH=adapters/pytest pytest -p veridger_pytest \
   pkg/test_cart.py
 ```
 
-With pytest-xdist the manifest and the results are the same with and without `-n`. With `--dist=each` the run of a test on each worker counts as an attempt. A test that ended its worker is recorded as `ERROR`, even when another worker then passes it. If a run with workers stops before every test ran (`-x`, or too many crashed workers), its manifest holds only the tests that a worker reported; write the manifest with `--collect-only` instead.
+With pytest-xdist the manifest and the results are the same as without it, apart from the times and the order of the parts of a test. The tests of the adapter compare them for `-n0`, `-n <number>` and `-n auto`, and for `--dist` with `load` (the default), `loadfile`, `loadscope`, `loadgroup` and `worksteal`. With `--dist=each` the manifest is the same too, and the run of a test on each worker counts as an attempt. A test that ended its worker is recorded as `ERROR`, even when another worker then passes it. If a run with workers stops before every test ran (`-x`, or too many crashed workers), its manifest holds only the tests that a worker reported; write the manifest with `--collect-only` instead.
 
 A test that pytest-rerunfailures runs again (`--reruns`) is a flaky `PASS` when its last attempt passes. The tests of the adapter run both plugins: pytest-xdist 3.9.0 and pytest-rerunfailures 16.7.
+
+When a file or a folder cannot be collected, the plugin reads its tests from the source. It reads only files below both the root folder of pytest and the project root; for any other file it writes nothing and says why.
+
+When a folder skips itself and one of its files cannot be read, a run that writes only results names the file in a warning. A run that writes a manifest is refused.
 
 Add `--collect-only` to write the manifest without running the tests.
 
