@@ -159,7 +159,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                         (() => {
                           const mode = document.documentElement.getAttribute("data-view-mode");
                           const headerCount = document.querySelectorAll("header.topbar").length;
-                          const overflow = document.documentElement.scrollWidth - window.innerWidth;
+                          const overflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
                           const bottomNav = document.getElementById("bottom-nav");
                           const bottomNavVisible = Boolean(bottomNav && getComputedStyle(bottomNav).display !== "none");
                           const cells = [...document.querySelectorAll(".veridger-grid .tabulator-cell")];
@@ -382,7 +382,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                         (() => ({
                           mode: document.documentElement.getAttribute("data-view-mode"),
                           headerCount: document.querySelectorAll("header.topbar").length,
-                          overflow: document.documentElement.scrollWidth - window.innerWidth,
+                          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                           bottomNavVisible: getComputedStyle(document.getElementById("bottom-nav")).display !== "none",
                           gridCount: document.querySelectorAll(".veridger-grid").length
                         }))()""");

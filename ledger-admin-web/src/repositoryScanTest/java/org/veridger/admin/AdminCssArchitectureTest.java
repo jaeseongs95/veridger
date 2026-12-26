@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.MatchResult;
@@ -84,13 +85,21 @@ class AdminCssArchitectureTest {
             "#[0-9a-fA-F]{3,8}\\b|(?<![\\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|device-cmyk)\\(",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern RULE = Pattern.compile("([^{};]+)\\{([^{}]*)}");
-    /** A color or a background with its value; that of a system color, which is there for forced colors only, is none. */
-    private static final Pattern PAINT = Pattern.compile("(?:^|;)\\s*(color|background)(?:-color)?\\s*:\\s*+([^;A-Z][^;]*)");
-    private static final Pattern TOKEN = Pattern.compile("var\\(\\s*(--[a-z0-9-]+)");
+    /** The system colors that the style sheets use, which are there for forced colors only. */
+    private static final String SYSTEM_COLOR = "(?:ButtonText|Canvas|CanvasText|Highlight|HighlightText)\\s*(?:;|$)";
+    /**
+     * A color or a background with its value; that of a system color is none, and a picture counts when it is a gradient. The
+     * names of CSS are the same in capitals.
+     */
+    private static final Pattern PAINT = Pattern.compile("(?:^|;)\\s*(color(?=\\s*:)|background)(?:-color|-image(?=[^;]*gradient))?\\s*:"
+            + "\\s*+(?!" + SYSTEM_COLOR + ")([^;]+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TOKEN = Pattern.compile("var\\(\\s*(--[a-z0-9-]+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern IS = Pattern.compile(":is\\(((?:[^()]|\\([^()]*\\))*)\\)");
     private static final Pattern WHERE = Pattern.compile(":where\\(((?:[^()]|\\([^()]*\\))*)\\)");
     /** A negation, which counts as much as what it excludes: group 1 is the first of that. */
     private static final Pattern NOT = Pattern.compile(":not\\(([^(),]+)[^()]*\\)");
+    /** What an element has inside, which counts as much as that: group 1 is the first of it. */
+    private static final Pattern HAS = Pattern.compile(":has\\(([^(),]+)[^()]*\\)");
     private static final Pattern SIMPLE_SELECTOR = Pattern.compile(
             "::?[\\w-]+(?:\\((?:[^()]|\\([^()]*\\))*\\))?|\\[[^]]*]|[.#][\\w-]+|[\\w-]+");
     private static final Pattern OPACITY = Pattern.compile("(?:^|;)\\s*opacity\\s*:\\s*([0-9.]+)(%?)");
@@ -106,10 +115,16 @@ class AdminCssArchitectureTest {
     private static final Pattern CSS_COMMENT = Pattern.compile("/\\*(?s:.*?)\\*/");
     private static final Pattern WIDTH_CLAUSE = Pattern.compile("\\((?:min|max)?-?width\\s*:[^)]+\\)");
     private static final Pattern MATCH_MEDIA = Pattern.compile("matchMedia\\s*\\(\\s*[\"']([^\"']+)[\"']\\s*\\)");
+    private static final Pattern UNREADABLE_BREAKPOINT = Pattern.compile("matchMedia\\s*\\((?!\\s*[\"'])|\\b(?:inner|outer)Width\\b");
     private static final Pattern RGBA = Pattern.compile(
             "rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([0-9.]+))?\\s*\\)");
-    private static final Pattern FONT_SIZE_PX = Pattern.compile("font-size\\s*:\\s*([0-9.]+)px");
-    private static final Pattern FONT_SIZE_REM = Pattern.compile("font-size\\s*:\\s*([0-9.]+)rem");
+    private static final Pattern FONT_SIZE = Pattern.compile("(?:^|;)\\s*font-size\\s*:([^;]+)");
+    /** A length in a size of a text, also one that is a part of {@code clamp()}: group 1 is the number, group 2 the unit. */
+    private static final Pattern FONT_LENGTH = Pattern.compile("(?<![\\w.-])([0-9.]+)(px|pt|rem|em)\\b");
+    /** The smallest text, 12px, in each unit; {@code em} is taken on the text of the page. */
+    private static final Map<String, Double> SMALLEST_TEXT = Map.of("px", 12.0, "pt", 9.0, "rem", 0.75, "em", 0.75);
+    private static final Pattern WHOLE_VIEWPORT_WIDTH = Pattern.compile("\\b100[dsl]?vw\\b");
+    private static final Pattern MIN_WIDTH = Pattern.compile("(?:^|;)\\s*min-width\\s*:\\s*+(?!0)");
     private static final Pattern FONT_WEIGHT_NUM = Pattern.compile("font-weight\\s*:\\s*(\\d{3})\\b");
     private static final Pattern CSS_CLASS_DECL = Pattern.compile("\\.([a-zA-Z_][a-zA-Z0-9_-]*)");
     private static final Pattern HTML_CLASS_ATTR = Pattern.compile("(?<![:\\-])\\bclass=\"([^\"]+)\"");
@@ -128,6 +143,8 @@ class AdminCssArchitectureTest {
     /** A selector of a data attribute: group 1 is its name, group 2 the rest of the brackets (an operator and a value). */
     private static final Pattern CSS_DATA_SELECTOR = Pattern.compile("\\[\\s*(data-[a-zA-Z0-9-]+)([^]]*)]");
     private static final Pattern CSS_FIXED_VALUE = Pattern.compile("\\s*=\\s*\"([^\"]*)\"\\s*");
+    /** A style for a current item: group 1 is the class around the item, group 2 its own, group 3 the value it names. */
+    private static final Pattern CURRENT_STYLE = Pattern.compile("(\\.[\\w-]+ )?(\\.[\\w-]+)\\[aria-current(?:=\"([a-z]+)\")?]");
     /** A comment of a template, but not one whose content Thymeleaf reads as a part of the template. */
     private static final Pattern HTML_COMMENT = Pattern.compile("<!--(?!/\\*/).*?-->", Pattern.DOTALL);
     private static final Pattern HTML_TAG = Pattern.compile("<[a-zA-Z][\\w:-]*((?:\"[^\"]*\"|'[^']*'|[^>\"'])*)>");
@@ -234,28 +251,42 @@ class AdminCssArchitectureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5984")
     @Test
-    @DisplayName("JavaScript has exactly one width matchMedia boundary: (min-width: 75rem) in admin/shell.js and zero innerWidth breakpoints")
+    @DisplayName("JavaScript has exactly one width matchMedia boundary: (min-width: 75rem) in admin/shell.js, no media query that is "
+            + "put together or kept elsewhere, and no width of the window")
     void jsUsesSingleWidthMatchMediaBoundary() throws IOException {
         List<String> widthQueries = new ArrayList<>();
-        List<String> innerWidthChecks = new ArrayList<>();
-        Pattern innerWidthCompare = Pattern.compile("\\binnerWidth\\s*(?:<=|>=|<|>|===|!==|==|!=)");
+        List<String> unreadable = new ArrayList<>();
         for (Path file : appScripts()) {
             String name = JS_DIR.relativize(file).toString().replace('\\', '/');
             String js = read(file);
-            Matcher matcher = MATCH_MEDIA.matcher(js);
-            while (matcher.find()) {
-                String query = matcher.group(1).strip();
-                if (query.contains("width")) {
-                    widthQueries.add(name + ":" + query);
-                }
-            }
-            if (innerWidthCompare.matcher(js).find()) {
-                innerWidthChecks.add(name);
-            }
+            mediaQueries(js).stream().filter(query -> query.contains("width")).forEach(query -> widthQueries.add(name + ":" + query));
+            unreadableBreakpoints(js).forEach(found -> unreadable.add(name + ": " + found));
         }
         assertThat(widthQueries).containsExactly("admin/shell.js:(min-width: 75rem)");
-        assertThat(innerWidthChecks).as("JS files must share the matchMedia of admin/shell.js instead of innerWidth comparisons")
-                .isEmpty();
+        assertThat(unreadable).as("JS files must share the matchMedia of admin/shell.js").isEmpty();
+    }
+
+    @Test
+    @DisplayName("the check of breakpoints in scripts reads a media query in either quotes and refuses a template, a variable and the "
+            + "width of the window")
+    void theBreakpointCheckKnowsWhatItCannotRead() {
+        assertThat(mediaQueries("matchMedia('(min-width: 1px)'); window.matchMedia( \"print\" )"))
+                .containsExactly("(min-width: 1px)", "print");
+        assertThat(unreadableBreakpoints("window.matchMedia && matchMedia('print')")).isEmpty();
+        for (String script : List.of("matchMedia(`(min-width: ${x}px)`)", "matchMedia(QUERY)", "if (600 < innerWidth) {}",
+                "const { innerWidth: w } = window;", "window.outerWidth > 9")) {
+            assertThat(unreadableBreakpoints(script)).as(script).hasSize(1);
+        }
+    }
+
+    /** The media queries that {@code js} asks for as plain text. */
+    private static List<String> mediaQueries(String js) {
+        return MATCH_MEDIA.matcher(js).results().map(found -> found.group(1).strip()).toList();
+    }
+
+    /** What {@code js} asks of the window that is no media query in plain text. */
+    private static List<String> unreadableBreakpoints(String js) {
+        return UNREADABLE_BREAKPOINT.matcher(js).results().map(MatchResult::group).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5985")
@@ -322,6 +353,7 @@ class AdminCssArchitectureTest {
                 :where(.late, .state) { background: var(--paper); }
                 .late { color: var(--ink); }
                 .forced { color: var(--ink); background: Highlight; }
+                .capitals { COLOR: VAR(--ink); Background-Image: Linear-Gradient(red, VAR(--shade)); }
                 .important { background: var(--paper); }
                 """), tokens).forEach((selector, pairs) -> shown.put(selector, pairs.stream().map(pair -> String.join(" on ", pair))
                         .collect(Collectors.joining(", "))));
@@ -335,7 +367,8 @@ class AdminCssArchitectureTest {
                 ".parent .clear", "--ink on --paper",
                 ".one:not(:disabled, .off)", "--ink on --paper",
                 ".two:not(:disabled, .off)", "--ink on --paper",
-                ".late", "--ink on --paper"));
+                ".late", "--ink on --paper",
+                ".capitals", "--ink on --shade"));
     }
 
     /**
@@ -373,7 +406,7 @@ class AdminCssArchitectureTest {
                     for (String selector : choices(rule.selector(), IS)) {
                         long rank = (place * 1_000_000L + weight(selector)) * 1_000_000L + paints.size();
                         choices(selector, WHERE).forEach(one ->
-                                paints.add(new Paint(found.group(1), one, path(one), rank, tokens)));
+                                paints.add(new Paint(found.group(1).toLowerCase(Locale.ROOT), one, path(one), rank, tokens)));
                     }
                 }
             }
@@ -418,7 +451,7 @@ class AdminCssArchitectureTest {
 
     /** The weight of a selector: 10000 for each id, 100 for each class, attribute and pseudo-class, 1 for each element. */
     private static long weight(String selector) {
-        String counted = NOT.matcher(WHERE.matcher(selector).replaceAll("")).replaceAll("$1");
+        String counted = HAS.matcher(NOT.matcher(WHERE.matcher(selector).replaceAll("")).replaceAll("$1")).replaceAll("$1");
         return SIMPLE_SELECTOR.matcher(counted).results().map(MatchResult::group).mapToLong(simple -> {
             if (simple.startsWith("#")) {
                 return 10_000;
@@ -463,21 +496,42 @@ class AdminCssArchitectureTest {
     void onlyUnusableElementsAreFaded() throws IOException {
         List<String> faded = new ArrayList<>();
         for (String name : LAYER_FILES) {
-            for (Rule rule : rules(stripComments(read(CSS_DIR.resolve(name))))) {
-                Matcher opacity = OPACITY.matcher(rule.body());
-                while (opacity.find()) {
-                    double value = Double.parseDouble(opacity.group(1)) / (opacity.group(2).isEmpty() ? 1 : 100);
-                    // the input of a switch is there for the keyboard and drawn by its track
-                    boolean hiddenInput = value == 0 && ".toggle-input".equals(rule.selector());
-                    boolean unusable = Stream.of(rule.selector().split(",")).allMatch(
-                            selector -> FADED_SELECTOR.matcher(selector).find());
-                    if (value < 1 && !hiddenInput && !unusable) {
-                        faded.add(name + ": " + rule.selector());
-                    }
-                }
-            }
+            faded(stripComments(read(CSS_DIR.resolve(name)))).forEach(selector -> faded.add(name + ": " + selector));
         }
         assertThat(faded).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the check for faded elements tells an element that cannot be used from one that is not such an element")
+    void theFadeCheckKnowsANegation() {
+        assertThat(faded("""
+                button:disabled, a:is(.x, [aria-disabled="true"]) { opacity: 0.5; }
+                .toggle-input { opacity: 0; }
+                .shown { opacity: 1; }
+                """)).isEmpty();
+        assertThat(faded("""
+                button:not(:disabled) { opacity: 0.2; }
+                button:not(.a, :disabled) { opacity: 20%; }
+                button:disabled, .hint { opacity: .5 }
+                """)).containsExactly("button:not(:disabled)", "button:not(.a, :disabled)", "button:disabled, .hint");
+    }
+
+    /** The selectors of the rules of {@code css} that fade an element that can be used. */
+    private static List<String> faded(String css) {
+        List<String> faded = new ArrayList<>();
+        for (Rule rule : rules(css)) {
+            boolean unusable = parts(rule.selector(), ',').stream().allMatch(
+                    selector -> FADED_SELECTOR.matcher(NOT.matcher(selector).replaceAll("")).find());
+            OPACITY.matcher(rule.body()).results().forEach(found -> {
+                double value = Double.parseDouble(found.group(1)) / (found.group(2).isEmpty() ? 1 : 100);
+                // the input of a switch is there for the keyboard and drawn by its track
+                boolean hiddenInput = value == 0 && ".toggle-input".equals(rule.selector());
+                if (value < 1 && !hiddenInput && !unusable) {
+                    faded.add(rule.selector());
+                }
+            });
+        }
+        return faded;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7033")
@@ -501,23 +555,7 @@ class AdminCssArchitectureTest {
         List<String> failures = new ArrayList<>();
         for (String name : LAYER_FILES) {
             String css = stripComments(read(CSS_DIR.resolve(name)));
-            if (css.contains("100vw")) {
-                failures.add(name + ": uses 100vw");
-            }
-            Matcher px = FONT_SIZE_PX.matcher(css);
-            while (px.find()) {
-                double value = Double.parseDouble(px.group(1));
-                if (value < 12.0) {
-                    failures.add(name + ": font-size below 12px (" + value + "px)");
-                }
-            }
-            Matcher rem = FONT_SIZE_REM.matcher(css);
-            while (rem.find()) {
-                double value = Double.parseDouble(rem.group(1));
-                if (value < 0.75) {
-                    failures.add(name + ": font-size below 0.75rem (" + value + "rem)");
-                }
-            }
+            unfit(css).forEach(found -> failures.add(name + ": " + found));
             Matcher weight = FONT_WEIGHT_NUM.matcher(css);
             while (weight.find()) {
                 int value = Integer.parseInt(weight.group(1));
@@ -527,11 +565,45 @@ class AdminCssArchitectureTest {
             }
         }
 
-        // Only matrix tables (.grant-matrix / .table-wrap--matrix) may declare a min-width on tables.
-        String components = stripComments(read(CSS_DIR.resolve("components.css")));
-        assertThat(components).doesNotContainPattern("table\\.adaptive-table\\s*\\{[^}]*min-width");
-        assertThat(components).doesNotContainPattern("\\.table-wrap\\s*>\\s*table\\s*\\{[^}]*min-width");
         assertThat(failures).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the check of text sizes and widths finds a small text in every unit and in clamp(), the whole width of the window in "
+            + "every kind and a table with a width it does not go below")
+    void theSizeCheckKnowsEveryNotation() {
+        for (String rule : List.of(".a { font-size: 11px }", ".a { font-size: clamp(8px, 1vw, 20px); }", ".a { font-size: 8pt; }",
+                ".a { color: red; font-size: 0.5em; }", ".a { width: 100vw; }", ".a { width: 100dvw; }",
+                ".a { width: calc(100svw - 1px); }",
+                ".table-wrap > table.session-table { min-width: 900px; }", ".a, .b .history-table { min-width: 40rem; }")) {
+            assertThat(unfit(rule)).as(rule).hasSize(1);
+        }
+        assertThat(unfit("""
+                .a { font-size: clamp(var(--text-2xl), 1.5rem + 1.1vw, var(--text-4xl)); min-width: 40rem; }
+                .grant-matrix, .adaptive-table { min-width: 0; font-size: 0.875em; }
+                .table-wrap--matrix > table { min-width: 900px; }
+                .milestone-table .cell-left { min-width: 13rem; }
+                """)).isEmpty();
+    }
+
+    /** What the rules of {@code css} set that does not fit a small screen or cannot be read. */
+    private static List<String> unfit(String css) {
+        List<String> unfit = new ArrayList<>();
+        for (Rule rule : rules(css)) {
+            FONT_SIZE.matcher(rule.body()).results().flatMap(size -> FONT_LENGTH.matcher(size.group(1)).results())
+                    .filter(length -> Double.parseDouble(length.group(1)) < SMALLEST_TEXT.get(length.group(2)))
+                    .forEach(length -> unfit.add(rule.selector() + ": text of " + length.group()));
+            if (WHOLE_VIEWPORT_WIDTH.matcher(rule.body()).find()) {
+                unfit.add(rule.selector() + ": the width of the window, scroll bar included");
+            }
+            // only the grant matrix scrolls sideways
+            boolean ofATable = parts(rule.selector(), ',').stream().filter(selector -> !selector.contains("matrix"))
+                    .map(selector -> parts(selector, ' ').getLast()).anyMatch(last -> last.matches("table\\b.*|.*-table\\b(?!-).*"));
+            if (ofATable && MIN_WIDTH.matcher(rule.body()).find()) {
+                unfit.add(rule.selector() + ": a table with a min-width");
+            }
+        }
+        return unfit;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5988")
@@ -541,13 +613,10 @@ class AdminCssArchitectureTest {
         Set<String> defined = new TreeSet<>();
         for (String name : LAYER_FILES) {
             String css = stripComments(read(CSS_DIR.resolve(name)));
-            String withoutValues = css.replaceAll(":[^;{}]+;", ";");
+            String withoutValues = css.replaceAll(":[^;{}]+(?=[;}])", "");
             Matcher decl = CSS_CLASS_DECL.matcher(withoutValues);
             while (decl.find()) {
-                String cls = decl.group(1);
-                if (!"5rem".equals(cls) && !cls.matches("\\d.*")) {
-                    defined.add(cls);
-                }
+                defined.add(decl.group(1));
             }
         }
 
@@ -795,34 +864,71 @@ class AdminCssArchitectureTest {
     @DisplayName("a style for the current item of a class (aria-current, the forced-colors one included) names the value "
             + "the templates give that class: a style for \"page\" on items marked \"true\" never applies")
     void currentItemStylesNameTheValueTheTemplatesUse() throws IOException {
-        Pattern currentStyle = Pattern.compile("(\\.[a-zA-Z0-9_-]+|:is\\([^()]*\\))\\[aria-current=\"([a-z]+)\"]");
-        Pattern lastClass = Pattern.compile("\\.([a-zA-Z0-9_-]+)\\s*(?=[,)]|$)");
-        Pattern tag = Pattern.compile("<[a-z]+\\b[^>]*>", Pattern.DOTALL);
-        List<String> templateTags = new ArrayList<>();
-        try (Stream<Path> templates = Files.list(TEMPLATES_DIR)) {
-            for (Path file : templates.filter(path -> path.toString().endsWith(".html")).toList()) {
-                tag.matcher(read(file)).results().forEach(found -> templateTags.add(found.group()));
+        List<String> templates = new ArrayList<>();
+        try (Stream<Path> files = Files.list(TEMPLATES_DIR)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".html")).toList()) {
+                templates.add(HTML_COMMENT.matcher(read(file)).replaceAll(""));
             }
         }
         Set<String> styles = new TreeSet<>();
         for (String name : LAYER_FILES) {
-            currentStyle.matcher(stripComments(read(CSS_DIR.resolve(name)))).results()
-                    .forEach(found -> lastClass.matcher(found.group(1)).results()
-                            .forEach(cls -> styles.add(cls.group(1) + "=" + found.group(2))));
+            styles.addAll(currentItemStyles(stripComments(read(CSS_DIR.resolve(name)))));
         }
-        assertThat(styles).as("styles of current items").contains("count-pill=true", "tab-btn=page");
-        List<String> neverApplied = new ArrayList<>();
-        for (String style : styles) {
-            String cls = style.substring(0, style.indexOf('='));
-            String value = style.substring(style.indexOf('=') + 1);
-            Pattern hasClass = Pattern.compile("class=\"[^\"]*(?<![\\w-])" + Pattern.quote(cls) + "(?![\\w-])");
-            boolean marked = templateTags.stream().anyMatch(t -> hasClass.matcher(t).find()
-                    && (t.contains("aria-current=\"" + value + "\"") || t.matches("(?s).*aria-current=[^\"]*'" + value + "'.*")));
-            if (!marked) {
-                neverApplied.add("." + cls + "[aria-current=\"" + value + "\"]");
+        assertThat(styles).as("styles of current items").contains(".count-pill=true", ".tab-btn=page", ".view-switch .button=page",
+                ".version-kinds .button=page", ".bottom-nav-item=");
+        assertThat(styles.stream().filter(style -> templates.stream().noneMatch(html -> isMarked(html, style)))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the check of current items reads a tag to its end, tells the items of one row of links from those of another, and "
+            + "reads a style that names no value")
+    void theCurrentItemCheckKnowsItsRow() {
+        assertThat(currentItemStyles("""
+                :is(.tab, .row .button)[aria-current="page"], .item[aria-current]:focus-visible { color: Highlight; }
+                """)).containsExactlyInAnyOrder(".tab=page", ".row .button=page", ".item=");
+        String html = """
+                <a class="tab" th:if="${count > 0}" th:attr="aria-current=${x} ? 'page'">Tab</a>
+                <nav class="row"><a class="button">One</a></nav><nav class="other"><a class="button" aria-current="page">Two</a></nav>
+                """;
+        assertThat(isMarked(html, ".tab=page")).isTrue();
+        assertThat(isMarked(html, ".tab=")).isTrue();
+        assertThat(isMarked(html, ".tab=true")).isFalse();
+        assertThat(isMarked(html, ".other .button=page")).isTrue();
+        assertThat(isMarked(html, ".row .button=page")).as("the current link is in the other row").isFalse();
+    }
+
+    /** The styles for a current item that end in a class: the class, with the one around it, and the value of aria-current. */
+    private static Set<String> currentItemStyles(String css) {
+        Set<String> styles = new TreeSet<>();
+        for (Rule rule : rules(css)) {
+            for (String selector : choices(rule.selector(), IS)) {
+                CURRENT_STYLE.matcher(selector).results().forEach(found -> styles.add(
+                        Objects.requireNonNullElse(found.group(1), "") + found.group(2) + "="
+                                + Objects.requireNonNullElse(found.group(3), "")));
             }
         }
-        assertThat(neverApplied).isEmpty();
+        return styles;
+    }
+
+    /** Whether a tag of {@code html} has the class of {@code style} (inside the one around it) and its value of aria-current. */
+    private static boolean isMarked(String html, String style) {
+        String value = style.substring(style.indexOf('=') + 1);
+        List<String> classes = List.of(style.substring(0, style.indexOf('=')).split(" "));
+        if (classes.size() > 1) {
+            return HTML_TAG.matcher(html).results().filter(tag -> hasClass(tag.group(), classes.getFirst())).anyMatch(tag -> {
+                String name = tag.group().substring(1).split("[\\s>]", 2)[0];
+                int end = html.indexOf("</" + name + ">", tag.end());
+                return end > 0 && isMarked(html.substring(tag.end(), end), classes.getLast() + "=" + value);
+            });
+        }
+        return HTML_TAG.matcher(html).results().map(MatchResult::group).filter(tag -> hasClass(tag, classes.getFirst()))
+                .anyMatch(tag -> value.isEmpty() ? tag.contains("aria-current=")
+                        : tag.contains("aria-current=\"" + value + "\"") || tag.matches("(?s).*aria-current=[^\"]*'" + value + "'.*"));
+    }
+
+    private static boolean hasClass(String tag, String cls) {
+        return HTML_CLASS_ATTR.matcher(tag).results().flatMap(found -> Stream.of(found.group(1).split("\\s+")))
+                .anyMatch(cls.substring(1)::equals);
     }
 
     /** The classes the style sheets define that no template or script uses, beside those of the grid. */
@@ -886,6 +992,13 @@ class AdminCssArchitectureTest {
                 new String[]{"--danger-border", "--bg-surface"},
                 new String[]{"--info-border", "--bg-surface"},
                 new String[]{"--neutral-border", "--bg-surface"},
+                new String[]{"--success-dot", "--success-bg"},
+                new String[]{"--success-dot", "--bg-surface"},
+                new String[]{"--success-dot", "--bg-surface-subtle"},
+                new String[]{"--warning-dot", "--warning-bg"},
+                new String[]{"--danger-dot", "--danger-bg"},
+                new String[]{"--info-dot", "--info-bg"},
+                new String[]{"--neutral-dot", "--neutral-bg"},
                 new String[]{"--toggle-thumb", "--toggle-track-off"},
                 new String[]{"--toggle-thumb-on", "--accent"},
                 new String[]{"--toggle-track-off", "--bg-surface"},
@@ -901,7 +1014,10 @@ class AdminCssArchitectureTest {
         Map<String, String> light = parseBlockTokens(tokens, ":root {");
         Map<String, String> dark = new LinkedHashMap<>(light);
         dark.putAll(parseBlockTokens(tokens, ":root[data-theme=\"dark\"] {"));
-        return Map.of("light", light, "dark", dark);
+        Map<String, Map<String, String>> themes = new LinkedHashMap<>();
+        themes.put("light", light);
+        themes.put("dark", dark);
+        return themes;
     }
 
     private static boolean isColor(String value) {
@@ -910,14 +1026,16 @@ class AdminCssArchitectureTest {
 
     /**
      * Adds a failure for each pair (foreground token, background token) whose contrast is below {@code minimum}. A translucent
-     * background is taken on each of the surfaces it can lie on: a card, a shaded box and a row under the pointer.
+     * background is taken on each of the surfaces it can lie on: the page, a card, a shaded box, a row under the pointer and a
+     * selected row (which is translucent itself and lies on a card).
      */
     private static void checkContrast(String theme, String kind, double minimum, List<String[]> pairs,
             Map<String, String> tokens, List<String> failures) {
         for (String[] pair : pairs) {
-            for (String under : List.of("--bg-surface", "--bg-surface-subtle", "--bg-surface-hover")) {
+            for (String under : List.of("--bg-canvas", "--bg-surface", "--bg-surface-subtle", "--bg-surface-hover", "--accent-soft")) {
                 assertThat(tokens).as(theme + " tokens").containsKeys(pair[0], pair[1], under);
-                Rgb bg = parseRgb(tokens.get(pair[1]), parseRgb(tokens.get(under), new Rgb(255, 255, 255)));
+                Rgb card = parseRgb(tokens.get("--bg-surface"), new Rgb(255, 255, 255));
+                Rgb bg = parseRgb(tokens.get(pair[1]), parseRgb(tokens.get(under), card));
                 double ratio = contrastRatio(parseRgb(tokens.get(pair[0]), bg), bg);
                 if (ratio < minimum) {
                     failures.add(String.format(Locale.ROOT, "%s %s contrast %s on %s over %s = %.2f (< %.1f)",
@@ -950,10 +1068,8 @@ class AdminCssArchitectureTest {
         Map<String, String> map = new LinkedHashMap<>();
         int pos = 0;
         while (pos < body.length()) {
-            int semi = body.indexOf(';', pos);
-            if (semi < 0) {
-                break;
-            }
+            // the last declaration of a block needs no semicolon
+            int semi = body.indexOf(';', pos) < 0 ? body.length() : body.indexOf(';', pos);
             String declaration = body.substring(pos, semi);
             pos = semi + 1;
             int colon = declaration.indexOf(':');

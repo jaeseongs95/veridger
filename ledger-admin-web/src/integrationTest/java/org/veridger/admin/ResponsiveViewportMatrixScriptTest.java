@@ -96,10 +96,10 @@ import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Automated real-browser verification across fourteen responsive viewports (Compact 360/390/412, Medium 768/820,
+ * Automated real-browser verification across fifteen responsive viewports (Compact 320/360/390/412, Medium 768/820,
  * Expanded 1024, Desktop 1280x720, 1280x800, 1366x768, 1440x900, 1536x864, 1920x930, 1920x1080, 2560x1440) and every
  * admin screen: horizontal overflow, non-matrix table scroll, text cut off in table cells, desktop sidebar/topbar
- * alignment, coarse-pointer 44px touch targets, 24px id and button links on a desktop, 16px form inputs, first-fold
+ * alignment, touch targets of 44px on a coarse pointer and of 24px on a desktop, 16px form inputs, first-fold
  * detail visibility, drawer/bottom-nav transitions, full-screen compact dialogs, top-layer toasts, dirty-close & IME
  * guards, 200% text zoom, focus non-obscuration, dark-theme first paint, strict CSP violation detection, and Tabulator
  * v6 interactive behavior.
@@ -122,6 +122,7 @@ class ResponsiveViewportMatrixScriptTest {
     private static final Viewport PHONE = new Viewport("390x844", 390, 844, true);
     private static final Viewport LAPTOP = new Viewport("1280x800", 1280, 800, false);
     private static final List<Viewport> VIEWPORTS = List.of(
+            new Viewport("320x568", 320, 568, true),
             new Viewport("360x780", 360, 780, true),
             PHONE,
             new Viewport("412x915", 412, 915, true),
@@ -140,10 +141,12 @@ class ResponsiveViewportMatrixScriptTest {
     /**
      * The function {@code cutText(root, right)}: the texts shown in {@code root} that a person cannot read to their end,
      * because they reach past {@code right} or an element up to {@code root} cuts them off. A text that can be scrolled to is
-     * readable, and so is one shortened on purpose by an element inside {@code root} (an ellipsis or a number of lines).
+     * readable, and so is one shortened on purpose by an element inside {@code root} (an ellipsis or a number of lines) when a
+     * person without a mouse gets to the whole text, too: it is a link or the summary that leads to it, or a button beside it
+     * copies it. For the body of a function: each check has the function for itself.
      */
     private static final String CUT_TEXT = """
-            var cutText = (root, right) => {
+            const cutText = (root, right) => {
               const cut = [];
               const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
               for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -164,7 +167,8 @@ class ResponsiveViewportMatrixScriptTest {
                   const scrolls = [style.overflowX, style.overflowY].some((value) => value === "auto" || value === "scroll");
                   const shortened = el !== root && style.display !== "inline"
                       && (style.textOverflow === "ellipsis" || style.webkitLineClamp !== "none");
-                  if (scrolls || shortened) { readable = true; break; }
+                  const reached = el.closest("a[href], button, summary") || el.parentElement.querySelector("[data-copy]");
+                  if (scrolls || shortened && reached) { readable = true; break; }
                   if (style.display !== "inline" && ["hidden", "clip"].includes(style.overflowX)) {
                     over = Math.max(over, end - box.right);
                   }
@@ -182,10 +186,42 @@ class ResponsiveViewportMatrixScriptTest {
             };
             """;
 
-    private static final String AUDIT_SCRIPT = CUT_TEXT + """
+    /**
+     * The function {@code smallTargets(least)}: the links and controls of the page that are smaller than {@code least} in either
+     * direction. A click on its label ticks a box, so the label is the target of the box. A link in a sentence has the height of
+     * its line (WCAG 2.2, 2.5.8). For the body of a function.
+     */
+    private static final String SMALL_TARGETS = """
+            const smallTargets = (least) => {
+              const inSentence = (el) => {
+                if (!el.matches("a") || getComputedStyle(el).display !== "inline") return false;
+                let block = el.parentElement;
+                while (getComputedStyle(block).display === "inline") block = block.parentElement;
+                const rest = block.cloneNode(true);
+                for (const other of rest.querySelectorAll("a, button, .cell-label, .sr-only")) other.remove();
+                return /[\\p{L}\\p{N}]/u.test(rest.textContent);
+              };
+              const small = [];
+              for (const el of document.querySelectorAll("a[href], button, summary, select, textarea, input:not([type=hidden]), "
+                  + "[role=menuitem], [tabindex='0'][role]:not([role=region])")) {
+                if (!el.checkVisibility({ visibilityProperty: true }) || el.closest(".sr-only")) continue;
+                const box = el.matches("[type=checkbox], [type=radio]") && el.labels[0] || el;
+                const rect = box.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0 || inSentence(el)) continue;
+                if (rect.height < least - 0.5 || rect.width < least - 0.5) {
+                  small.push(el.outerHTML.replace(/\\s+/g, " ").slice(0, 100) + " " + Math.round(rect.width) + "x"
+                      + Math.round(rect.height));
+                }
+              }
+              return small;
+            };
+            """;
+
+    private static final String AUDIT_SCRIPT = """
             ((mobile, isDetail, isOverview) => {
+            """ + CUT_TEXT + SMALL_TARGETS + """
               const problems = [];
-              const vw = window.innerWidth;
+              const vw = document.documentElement.clientWidth;
               const vh = window.innerHeight;
               const docOverflow = document.documentElement.scrollWidth - vw;
               if (docOverflow > 1) {
@@ -204,7 +240,7 @@ class ResponsiveViewportMatrixScriptTest {
                   }
                 }
                 problems.push("doc-overflow: scrollWidth=" + document.documentElement.scrollWidth
-                    + " > innerWidth=" + vw + (culprit ? " culprit=" + culprit + " right=" + Math.round(maxRight) : ""));
+                    + " > clientWidth=" + vw + (culprit ? " culprit=" + culprit + " right=" + Math.round(maxRight) : ""));
               }
 
               // Non-matrix .table-wrap must never scroll horizontally and must use adaptive-table (or session-table)
@@ -256,30 +292,12 @@ class ResponsiveViewportMatrixScriptTest {
                 }
               }
 
-              // Coarse pointer touch targets >= 44px; links that are an id or look like a button >= 24px on a desktop
+              // Every link and control is large enough for the pointer
               if (mobile && !window.matchMedia("(pointer: coarse)").matches) {
                 problems.push("coarse-emulation-inactive");
               }
-              const least = mobile ? 44 : 24;
-              const links = "a.button, summary.button, a.code, .cell-id > a, .oauth-id-row > a, "
-                  + ".history-table .cell-target > a, .pager a[rel]";
-              const controls = document.querySelectorAll(!mobile ? links : links
-                  + ", button, .btn, summary, .nav-list a, .bottom-nav-item, [data-filter-chip], .rollup-chip, "
-                  + "input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea");
-              for (const el of controls) {
-                if (el.closest(".sr-only, [hidden], dialog:not([open])")) continue;
-                const closedDetails = el.closest("details:not([open])");
-                if (closedDetails && !(el.tagName === "SUMMARY" && el.parentElement === closedDetails)) continue;
-                const style = getComputedStyle(el);
-                if (style.display === "none" || style.visibility === "hidden") continue;
-                const rect = el.getBoundingClientRect();
-                if (rect.width === 0 || rect.height === 0) continue;
-                if (rect.height < least - 0.5 || rect.width < least - 0.5) {
-                  const desc = el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")
-                      + (el.className && typeof el.className === "string"
-                          ? "." + el.className.trim().split(/\\s+/).slice(0, 2).join(".") : "");
-                  problems.push("target-small: " + desc + " " + Math.round(rect.width) + "x" + Math.round(rect.height));
-                }
+              for (const target of smallTargets(mobile ? 44 : 24)) {
+                problems.push("target-small: " + target);
               }
 
               // Compact 390x844 checks: first-fold h1, detail status button, adaptive table ARIA + cell labels
@@ -656,7 +674,7 @@ class ResponsiveViewportMatrixScriptTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9774")
     @Test
-    @DisplayName("the sign-in page passes the fourteen-viewport checks for a visitor who is not signed in")
+    @DisplayName("the sign-in page passes the fifteen-viewport checks for a visitor who is not signed in")
     void theSignInPagePassesTheViewportMatrix() throws Exception {
         try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             String base = "http://127.0.0.1:" + port;
@@ -667,7 +685,7 @@ class ResponsiveViewportMatrixScriptTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7863")
     @Test
-    @DisplayName("all admin screens pass the fourteen-viewport responsive, CSP, accessibility, zoom, and Tabulator interaction checks")
+    @DisplayName("all admin screens pass the fifteen-viewport responsive, CSP, accessibility, zoom, and Tabulator interaction checks")
     void allScreensPassViewportMatrixCspAndInteractions() throws Exception {
         SeededData data = allScreens();
         String base = "http://127.0.0.1:" + port;
@@ -760,7 +778,10 @@ class ResponsiveViewportMatrixScriptTest {
             steps.add(step(browser, "compact filter sheet", () -> verifyCompactFilterSheetAndChips(browser, base, project)));
 
             // 8. WCAG 2.4.11 focus not obscured by sticky topbar or bottom tab bar
-            steps.add(step(browser, "focus not obscured", () -> verifyFocusNotObscured(browser, base, data.issueId())));
+            steps.add(step(browser, "focus not obscured", () -> verifyFocusNotObscured(browser, base, project, data.issueId())));
+
+            // 8b. The focus after a dialog that was opened from a row of a long page
+            steps.add(step(browser, "focus after a dialog", () -> verifyFocusReturnsToTheRow(browser, base)));
 
             // 9. Dark theme first-paint without white flash (localStorage and system prefers-color-scheme)
             steps.add(step(browser, "dark theme", () -> verifyDarkThemeFirstPaint(browser, base, project)));
@@ -776,8 +797,15 @@ class ResponsiveViewportMatrixScriptTest {
             // 12. Tabulator v6 interactions under strict CSP: sort row order & keyboard sort, column move & resize,
             //     responsive collapse/re-show preserving live CSRF forms, hidden-grid unhide redraw, default project
             //     selection, overview inline attention drilldown & error recovery, and safe internal href validation
-            steps.add(step(browser, "Tabulator and inline attention",
-                    () -> verifyTabulatorDefaultProjectAndInlineAttention(browser, base, data)));
+            steps.add(step(browser, "Tabulator and inline attention", () -> {
+                boolean unset;
+                try {
+                    verifyTabulatorDefaultProjectAndInlineAttention(browser, base, data);
+                } finally {
+                    unset = unsetDefaultProject(browser, base, project);
+                }
+                assertThat(unset).as("the project was the default one and is no longer").isTrue();
+            }));
 
             // 12b. Additional regression depth: SPA active nav scroll visibility, the linking of all cases to a milestone with the mouse, 80+ char unbroken title wrapping at 390px/200% zoom, and
             //      a <select> changed with the keyboard, which keeps its value and the typed values without reloading
@@ -880,12 +908,13 @@ class ResponsiveViewportMatrixScriptTest {
         String query = "?project=" + project.project();
         String milestone = "/milestones/workspace" + query + "&kind=test_case&milestoneId="
                 + encode(seeds.milestoneId(project, "2026.12"));
+        Viewport wide = new Viewport("1920x930", 1920, 930, false);
+        Viewport zoomed = new Viewport("640x400 (200% zoom)", 640, 400, false);
         List<Executable> lists = new ArrayList<>(sideBySide(() -> chrome.get().page(1440, 900), base,
-                Stream.of(PHONE, LAPTOP, new Viewport("1920x930", 1920, 930, false),
-                        new Viewport("640x400 (200% zoom)", 640, 400, false)).<ThrowingConsumer<DevToolsBrowser>>map(
-                                viewport -> page -> auditFullLists(page, base, query, milestone, viewport)).toList()));
+                Stream.of(PHONE, LAPTOP, wide, zoomed).<ThrowingConsumer<DevToolsBrowser>>map(
+                        viewport -> page -> auditFullLists(page, base, query, milestone, viewport)).toList()));
         lists.addAll(sideBySide(this::koreanPage, base,
-                Stream.of(PHONE, LAPTOP).<ThrowingConsumer<DevToolsBrowser>>map(viewport -> page -> {
+                Stream.of(PHONE, LAPTOP, wide, zoomed).<ThrowingConsumer<DevToolsBrowser>>map(viewport -> page -> {
                     auditFullLists(page, base, query, milestone, viewport);
                     assertThat(page.evaluate("document.documentElement.lang").asString()).as("the language").isEqualTo("ko");
                 }).toList()));
@@ -916,9 +945,11 @@ class ResponsiveViewportMatrixScriptTest {
                 failures.add(label + ": " + problem.asString());
             }
         }
-        browser.open(base + "/" + query);
-        for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, true))) {
-            failures.add("/ @ " + vp.name() + ": " + problem.asString());
+        for (String page : List.of("/", "/deliverables", "/verifications", "/adrs", "/milestones", "/grants", "/oauth")) {
+            browser.open(base + page + query);
+            for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, "/".equals(page)))) {
+                failures.add(page + " @ " + vp.name() + ": " + problem.asString());
+            }
         }
         assertThat(failures).as("layout of the lists of a full project").isEmpty();
         browser.open(base + milestone);
@@ -929,28 +960,46 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(browser.consoleErrors()).as("console errors").isEmpty();
     }
 
+    /** A name as long as the names of releases get, one word of it longer than a column of a phone. */
+    private static final String LONG_MILESTONE = "2026.12 확장 승인 검증 관문 파이프라인 "
+            + "release-candidate-verification-and-publication-pipeline";
+
     /** A project with more records of each kind than a page holds, whose titles have the lengths and languages of real ones. */
     private Seeded seedProjectOfRealisticSize() {
         Seeded project = seeds.project();
         attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
                 TestOwners.OWNER);
-        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "verification_record", "adr_create"),
+                null, null), TestOwners.OWNER);
         List<String> titles = List.of("Fix login", "검수 반려된 작업의 완료 조건을 다시 확인하고 산출물과 검증 기록을 연결한다",
                 "The nightly import stops after the first unreadable row and leaves the remaining rows of the file without a "
                         + "result, so the person who started it cannot tell which ones to send again",
                 "org.example.ledger.application.write.ConcurrentTransitionServiceIntegrationTest#keepsTheFirstFailure",
                 "릴리스 노트 링크 오류", "Rename the export column");
         seeds.milestone(project, "2026.12");
+        seeds.milestone(project, LONG_MILESTONE);
         List<BatchOpInput> records = new ArrayList<>();
         for (int number = 1; number <= Paging.DEFAULT_LIMIT + 1; number++) {
             String title = titles.get(number % titles.size()) + " " + number;
             records.add(Seeds.newIssue(project, title));
             records.add(Seeds.newSpec(project, title));
             records.add(Seeds.newTask(project, title));
-            records.add(Seeds.newCriterion(project, "%04d".formatted(number), "2026.12", "GATE-%03d".formatted(number)));
+            records.add(Seeds.newCriterion(project, "%04d".formatted(number), number % 2 == 0 ? "2026.12" : LONG_MILESTONE,
+                    "GATE-%03d".formatted(number)));
             records.add(Seeds.newTestCase(project, "UNIT", title, "2026.12"));
         }
         seeds.saveAll(records);
+        String issue = seeds.issue(project, titles.get(1));
+        String unbroken = titles.get(3);
+        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(), "issue", issue,
+                "code_change", "b".repeat(40), Seeds.REASON, "https://example.org/commits/2", titles.get(2), "https://example.org/ci/2",
+                "passed", null, false, seeds.archivedAttachment()));
+        verifications.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(UUID.randomUUID().toString(), project.project(),
+                List.of(new TargetInput("issue", issue)), titles.get(2),
+                List.of(new ItemInput(titles.get(1), unbroken, unbroken, unbroken, "PASS")), "PASS", Seeds.REASON, null,
+                titles.get(1), null));
+        adrs.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(), unbroken, titles.get(1),
+                titles.get(1), titles.get(1), titles.get(1), Seeds.AUTHOR, null, "ACCEPTED", null, null, null, Seeds.REASON));
         return project;
     }
 
@@ -1521,20 +1570,27 @@ class ResponsiveViewportMatrixScriptTest {
                 .isNotEqualTo(gridInteract.get("fieldsBeforeMove").toString());
         assertThat(browser.cspViolations()).as("/issues Tabulator interactions CSP violations").isEmpty();
 
-        // Clean up default project designation (submitted via SPA navigation)
+    }
+
+    /**
+     * Takes the default from the project again (submitted via SPA navigation), so that the other steps and tests start without a
+     * default project; answers whether the page offered it.
+     */
+    private static boolean unsetDefaultProject(DevToolsBrowser browser, String base, String project) {
+        browser.setViewport(1440, 900, false);
         browser.open(base + "/projects");
-        browser.evaluate("""
-                new Promise((resolve, reject) => {
+        return browser.evaluate("""
+                new Promise((resolve) => {
                   const forms = [...document.querySelectorAll("form[action='/projects/default']")];
                   const target = forms.find((f) => f.querySelector("input[name='id']")?.value === %s);
-                  if (!target) { reject(new Error("default project unset form not found")); return; }
+                  if (!target) { resolve(false); return; }
                   document.addEventListener("veridger:page", () => {
                     (document.documentElement.dataset.vgGridsReady === "false"
                       ? new Promise((done) => document.addEventListener("veridger:grids-ready", done, { once: true }))
                       : Promise.resolve()).then(() => resolve(true));
                   }, { once: true });
                   target.requestSubmit();
-                })""".formatted(quoted(data.project().project())));
+                })""".formatted(quoted(project))).asBoolean();
     }
 
     private void verifyCspViolationDetectorCatchesBlockedScript(DevToolsBrowser browser, String base) {
@@ -1882,6 +1938,11 @@ class ResponsiveViewportMatrixScriptTest {
                 auditContrastThemes(browser, path + " [filters-open]", failures);
             }
         }
+        for (String path : paths) {
+            browser.open(base + path, PHONE.width(), PHONE.height(), PHONE.mobile());
+            auditContrastThemes(browser, path + " @ " + PHONE.name(), failures);
+        }
+        browser.setViewport(1280, 800, false);
         browser.open(base + "/project-attributes?project=" + data.project().project());
         browser.evaluate("document.querySelector('[data-attr-def-action=\"edit\"][data-system=\"true\"]').click()");
         assertThat(browser.evaluate("document.querySelectorAll('#attr-def-form :is(input[readonly], select:disabled)').length").asInt())
@@ -1978,6 +2039,7 @@ class ResponsiveViewportMatrixScriptTest {
                 "/milestones/workspace?milestoneId=" + encode(data.milestoneId()) + "&project=" + data.project().project(),
                 "/criteria?project=" + data.project().project(),
                 "/deliverables/" + data.deliverableId(),
+                "/tests?manageTags=true&project=" + data.project().project(),
                 "/tests/runs/" + encode(data.testRunId()),
                 "/grants?author=" + encode(Seeds.AUTHOR),
                 "/oauth",
@@ -1987,8 +2049,9 @@ class ResponsiveViewportMatrixScriptTest {
 
     /** Opens every fold of the pages on a laptop and on a phone, in the normal size of the text and in twice that size. */
     private static void verifyExpandedDetailsNoClipping(DevToolsBrowser browser, String base, List<String> paths) {
-        String script = CUT_TEXT + """
+        String script = """
                 (() => {
+                """ + CUT_TEXT + """
                   const problems = [];
                   const main = document.querySelector("main");
                   const mr = main ? main.getBoundingClientRect() : null;
@@ -1996,8 +2059,8 @@ class ResponsiveViewportMatrixScriptTest {
                     d.open = true;
                   }
                   void document.documentElement.offsetHeight;
-                  if (document.documentElement.scrollWidth > window.innerWidth + 1) {
-                    problems.push("doc-overflow=" + document.documentElement.scrollWidth + ">" + window.innerWidth);
+                  if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1) {
+                    problems.push("doc-overflow=" + document.documentElement.scrollWidth + ">" + document.documentElement.clientWidth);
                   }
                   for (const d of document.querySelectorAll("details.disclosure")) {
                     if (d.scrollWidth > d.clientWidth + 1) {
@@ -2018,10 +2081,10 @@ class ResponsiveViewportMatrixScriptTest {
                     const wasOpen = d.open;
                     d.open = true;
                     const name = d.querySelector("summary").textContent.trim().replace(/\\s+/g, " ").slice(0, 40);
-                    if (document.documentElement.scrollWidth > window.innerWidth + 1) {
+                    if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1) {
                       problems.push("fold-overflow: " + name + " " + document.documentElement.scrollWidth);
                     }
-                    for (const text of cutText(d, window.innerWidth)) {
+                    for (const text of cutText(d, document.documentElement.clientWidth)) {
                       problems.push("fold-text-cut: " + name + ": " + text);
                     }
                     d.open = wasOpen;
@@ -2042,6 +2105,45 @@ class ResponsiveViewportMatrixScriptTest {
             }
         }
         assertThat(failures).as("expanded <details> clipping checks").isEmpty();
+    }
+
+    /**
+     * On a page that is long enough to scroll, a dialog opened from a row takes the scroll bar of the window away. The page keeps
+     * its width, and the focus goes back to the button of the row when the dialog closes.
+     */
+    private static void verifyFocusReturnsToTheRow(DevToolsBrowser browser, String base) {
+        browser.setViewport(1280, 600, false);
+        for (String path : List.of("/codes", "/oauth")) {
+            browser.open(base + path);
+            String look = """
+                    (() => ({ width: document.documentElement.clientWidth, window: window.innerWidth,
+                      dialogs: document.querySelectorAll("dialog[open]").length,
+                      focused: document.activeElement === window.rowButton }))()""";
+            for (String close : List.of("Escape", "Cancel")) {
+                browser.evaluate("""
+                        (() => {
+                          window.rowButton = [...document.querySelectorAll(".tabulator-row [data-modal-open]")]
+                            .find((button) => button.checkVisibility() && !button.disabled);
+                          window.rowButton.focus();
+                          window.rowButton.click();
+                        })()""");
+                browser.settle();
+                JsonNode open = browser.evaluate(look);
+                assertThat(open.path("dialogs").asInt()).as("%s: the button of the row opens its dialog", path).isEqualTo(1);
+                if ("Escape".equals(close)) {
+                    browser.press(DevToolsBrowser.Key.ESCAPE);
+                } else {
+                    clickOn(browser, "dialog[open] .modal-footer [data-modal-close]");
+                }
+                JsonNode closed = browser.evaluate(look);
+                assertThat(closed.path("window").asInt()).as("%s: the window shows a scroll bar", path)
+                        .isGreaterThan(closed.path("width").asInt());
+                assertThat(open.path("width").asInt()).as("%s: the width of the page while the dialog is open", path)
+                        .isEqualTo(closed.path("width").asInt());
+                assertThat(closed.path("dialogs").asInt()).as("%s: %s closes the dialog", path, close).isZero();
+                assertThat(closed.path("focused").asBoolean()).as("%s: the focus after %s", path, close).isTrue();
+            }
+        }
     }
 
     /** The page of a milestone opens the dialog that links every active case with the mouse, on a laptop and on a phone. */
@@ -2102,6 +2204,24 @@ class ResponsiveViewportMatrixScriptTest {
         JsonNode conflict = browser.evaluate(shown);
         assertThat(conflict.path("title").asString()).as("the typed title").isEqualTo("Title typed before the conflict");
         assertRefusedEdit(conflict, typed, true);
+
+        // the typed values are not saved: neither Escape nor the close button drops them without a question
+        for (Runnable leave : List.<Runnable>of(() -> browser.press(DevToolsBrowser.Key.ESCAPE),
+                () -> clickOn(browser, "#modal-test-case-edit .modal-header [data-modal-close]"))) {
+            leave.run();
+            JsonNode asked = browser.evaluate("""
+                    (() => {
+                      const dialog = document.getElementById("modal-test-case-edit");
+                      const question = dialog.querySelector("[data-dirty-confirm]");
+                      const result = { open: dialog.open, asked: Boolean(question?.checkVisibility()),
+                        title: dialog.querySelector("form").elements.title.value };
+                      question?.querySelector("[data-dirty-keep]").click();
+                      return result;
+                    })()""");
+            assertThat(asked.path("open").asBoolean()).as("the dialog stays open").isTrue();
+            assertThat(asked.path("asked").asBoolean()).as("the dialog asks before it drops the typed values").isTrue();
+            assertThat(asked.path("title").asString()).isEqualTo("Title typed before the conflict");
+        }
     }
 
     /** {@code changed} says whether the stored case changed meanwhile: only then is there a later version to load. */
@@ -2159,7 +2279,7 @@ class ResponsiveViewportMatrixScriptTest {
                         ((title) => {
                           const main = document.querySelector("main");
                           const mr = main ? main.getBoundingClientRect() : null;
-                          const overflow = document.documentElement.scrollWidth - window.innerWidth;
+                          const overflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
                           const walker = document.createTreeWalker(main || document.body, NodeFilter.SHOW_TEXT);
                           let found = false;
                           let wraps = false;
@@ -2205,7 +2325,10 @@ class ResponsiveViewportMatrixScriptTest {
             JsonNode before = browser.evaluate("""
                     ((isNew) => {
                       const select = document.querySelector("main select[data-project-reload]");
-                      if (isNew) { select.form.elements.title.value = "Title typed before the switch"; }
+                      if (isNew) {
+                        select.form.elements.title.value = "Title typed before the switch";
+                        select.form.elements.kind.selectedIndex = 1;
+                      }
                       window.samePage = true;
                       select.focus();
                       return { value: select.value, last: select.selectedIndex === select.options.length - 1 };
@@ -2216,7 +2339,8 @@ class ResponsiveViewportMatrixScriptTest {
                       const select = document.querySelector("main select[data-project-reload]");
                       return { value: select.value, focused: document.activeElement === select,
                         same: window.samePage === true, address: location.pathname + location.search,
-                        title: select.form.elements.title ? select.form.elements.title.value : "" };
+                        title: select.form.elements.title ? select.form.elements.title.value : "",
+                        kind: select.form.elements.kind ? select.form.elements.kind.selectedIndex : -1 };
                     })()""";
             JsonNode changed = browser.evaluate(read);
             assertThat(changed.path("value").asString()).as("the key changes the project on %s", path)
@@ -2236,6 +2360,7 @@ class ResponsiveViewportMatrixScriptTest {
                         .isEqualTo(changed.path("value").asString());
                 assertThat(reloaded.path("title").asString()).as("the typed title after the switch")
                         .isEqualTo("Title typed before the switch");
+                assertThat(reloaded.path("kind").asInt()).as("the chosen kind after the switch").isEqualTo(1);
             }
         }
     }
@@ -2389,38 +2514,41 @@ class ResponsiveViewportMatrixScriptTest {
     }
 
     private void verify200PercentZoom(DevToolsBrowser browser, String base, SeededData data) {
-        List<String> pages = List.of(
-                "/?project=" + data.project().project(),
-                "/issues?project=" + data.project().project(),
-                "/issues/" + encode(data.issueId()),
-                "/projects",
-                "/grants",
-                "/oauth");
+        String project = data.project().project();
+        List<String> pages = List.of("/?project=" + project, "/issues?project=" + project, "/issues/" + encode(data.issueId()),
+                "/projects", "/grants", "/oauth", "/criteria?project=" + project, "/history?project=" + project,
+                "/tests?project=" + project, "/milestones?project=" + project,
+                "/milestones/workspace?project=" + project + "&milestoneId=" + encode(data.milestoneId()),
+                "/verifications?project=" + project, "/deliverables?project=" + project, "/adrs?project=" + project);
+        String script = """
+                ((least) => {
+                """ + CUT_TEXT + SMALL_TARGETS + """
+                  const over = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+                  const problems = over > 1 ? ["overflow=" + over + "px"] : [];
+                  for (const cell of document.querySelectorAll(".table-wrap :is(td, th, .tabulator-cell, .tabulator-col)")) {
+                    if (!cell.checkVisibility({ visibilityProperty: true })) continue;
+                    for (const text of cutText(cell, cell.getBoundingClientRect().right)) { problems.push("cell-text-cut: " + text); }
+                  }
+                  return problems.concat(smallTargets(least).map((target) => "target-small: " + target));
+                })(%s)""";
         List<String> failures = new ArrayList<>();
         for (String path : pages) {
-            browser.open(base + path);
-            for (Viewport vp : List.of(new Viewport("1280x800@200%", 1280, 800, false),
-                    new Viewport("390x844@200%", 390, 844, true))) {
-                browser.setViewport(vp.width(), vp.height(), vp.mobile());
-                browser.evaluate("document.documentElement.style.fontSize = '32px'");
-                browser.settle();
-                int overflow = browser.evaluate("document.documentElement.scrollWidth - window.innerWidth").asInt();
-                if (overflow > 1) {
-                    failures.add(path + " @ " + vp.name() + ": overflow=" + overflow + "px");
+            // twice the size of the text, and 1280x800 at 200% browser zoom (a window of 640x400), which reflows
+            for (Viewport vp : List.of(LAPTOP, PHONE, new Viewport("640x400 (200% zoom)", 640, 400, false))) {
+                browser.open(base + path, vp.width(), vp.height(), vp.mobile());
+                if (vp.width() != 640) {
+                    browser.evaluate("document.documentElement.style.fontSize = '32px'");
+                    browser.settle();
+                }
+                for (JsonNode problem : browser.evaluate(script.formatted(vp.mobile() ? 44 : 24))) {
+                    failures.add(path + " @ " + vp.name() + ", 200%: " + problem.asString());
                 }
             }
-            browser.evaluate("document.documentElement.style.fontSize = ''");
-            // Also verify 1280px at 200% browser zoom (640x400 CSS viewport reflow)
-            browser.setViewport(640, 400, false);
-            int reflowOverflow = browser.evaluate("document.documentElement.scrollWidth - window.innerWidth").asInt();
-            if (reflowOverflow > 1) {
-                failures.add(path + " @ 640x400(200% zoom): overflow=" + reflowOverflow + "px");
-            }
         }
-        assertThat(failures).as("200% text zoom overflow").isEmpty();
+        assertThat(failures).as("layout at 200%").isEmpty();
     }
 
-    private void verifyFocusNotObscured(DevToolsBrowser browser, String base, String issueId) {
+    private void verifyFocusNotObscured(DevToolsBrowser browser, String base, String project, String issueId) {
         browser.setViewport(390, 844, true);
         browser.open(base + "/issues/" + encode(issueId));
         JsonNode result = browser.evaluate("""
@@ -2440,6 +2568,13 @@ class ResponsiveViewportMatrixScriptTest {
                 .isGreaterThanOrEqualTo(result.path("bottomH").asDouble());
 
         verifyFocusStaysInSight(browser, "/issues/" + issueId);
+        // the screens with parts that stay in sight: the actions of the chosen milestones, the columns of the grants, the grids
+        for (Viewport vp : List.of(PHONE, new Viewport("640x400 (200% zoom)", 640, 400, false))) {
+            for (String path : List.of("/milestones?project=" + project, "/grants?author=" + encode(Seeds.AUTHOR), "/oauth", "/codes")) {
+                browser.open(base + path, vp.width(), vp.height(), vp.mobile());
+                verifyFocusStaysInSight(browser, path + " @ " + vp.name());
+            }
+        }
     }
 
     /** Moves the focus over every control of the open page, down and up again as Tab and Shift+Tab do; no fixed bar hides one. */
@@ -2454,7 +2589,8 @@ class ResponsiveViewportMatrixScriptTest {
                     while (bar && !["fixed", "sticky"].includes(getComputedStyle(bar).position)) { bar = bar.parentElement; }
                     return bar;
                   };
-                  const controls = [...document.querySelectorAll("#main :is(a[href], button, input, select, textarea, summary)")];
+                  const controls = [...document.querySelectorAll(
+                    "#main :is(a[href], button, input, select, textarea, summary, [tabindex='0'])")];
                   for (const el of [...controls, ...controls.toReversed()]) {
                     if (el.disabled || el.type === "hidden" || !el.checkVisibility({ visibilityProperty: true })) continue;
                     el.focus();
@@ -2464,7 +2600,10 @@ class ResponsiveViewportMatrixScriptTest {
                     const nav = document.getElementById("bottom-nav");
                     const bottom = nav.checkVisibility() ? nav.getBoundingClientRect().top : window.innerHeight;
                     const box = el.getBoundingClientRect();
-                    const bar = barOf(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+                    // of a part that is higher than the room between the bars, the middle of what is in that room
+                    const middle = box.height < bottom - top ? (box.top + box.bottom) / 2
+                      : (Math.max(box.top, top) + Math.min(box.bottom, bottom)) / 2;
+                    const bar = barOf(document.elementFromPoint(box.left + box.width / 2, middle));
                     if (box.bottom <= top || box.top >= bottom || bar && !bar.contains(el)) {
                       covered.push(el.outerHTML.slice(0, 120));
                     }
@@ -2540,6 +2679,11 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(projResult.path("hasKoreanLeak").asBoolean()).as("English /projects modal has zero Korean attribute leak")
                 .isFalse();
 
+        // projects of other tests in the same database use the code too
+        long softwareProjects = jdbc.sql("""
+                SELECT COUNT(DISTINCT project_id) FROM project_attr WHERE val_group = 'PROJECT_KIND' AND val_code = 'software'""")
+                .query(Long.class).single();
+        assertThat(softwareProjects).as("projects that use the code").isPositive();
         browser.open(base + "/codes");
         JsonNode codesResult = browser.evaluate("""
                 (() => {
@@ -2553,7 +2697,7 @@ class ResponsiveViewportMatrixScriptTest {
                   const initial = {
                     noticeVisible: !notice.hidden,
                     noticeText: notice.textContent.trim(),
-                    noticeExpected: notice.dataset.noticePattern.replace("{0}", "1"),
+                    noticeExpected: notice.dataset.noticePattern.replace("{0}", "%1$d"),
                     impactHidden: impactField.hidden,
                     confirmRequired: confirmBox.required
                   };
@@ -2563,7 +2707,7 @@ class ResponsiveViewportMatrixScriptTest {
                     impactHidden: impactField.hidden,
                     confirmRequired: confirmBox.required,
                     summaryText: impactSummary.textContent.trim(),
-                    summaryExpected: impactSummary.dataset.summaryPattern.replace("{0}", "1")
+                    summaryExpected: impactSummary.dataset.summaryPattern.replace("{0}", "%1$d")
                   };
                   atrb1.value = "Y";
                   atrb1.dispatchEvent(new Event("input", { bubbles: true }));
@@ -2573,10 +2717,10 @@ class ResponsiveViewportMatrixScriptTest {
                   };
                   document.querySelector('#modal-code-editor [data-modal-close]').click();
                   return { initial, changed, reverted };
-                })()""");
+                })()""".formatted(softwareProjects));
         assertThat(codesResult.path("initial").path("noticeVisible").asBoolean())
                 .as("affected projects notice shown on operational code edit").isTrue();
-        assertThat(codesResult.path("initial").path("noticeText").asString()).as("the one affected project, counted")
+        assertThat(codesResult.path("initial").path("noticeText").asString()).as("the affected projects, counted")
                 .isEqualTo(codesResult.path("initial").path("noticeExpected").asString());
         assertThat(codesResult.path("initial").path("impactHidden").asBoolean())
                 .as("impact confirm hidden when operational slot unchanged").isTrue();
@@ -2584,7 +2728,7 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(codesResult.path("changed").path("impactHidden").asBoolean())
                 .as("impact confirm shown when atrb01 changed").isFalse();
         assertThat(codesResult.path("changed").path("confirmRequired").asBoolean()).isTrue();
-        assertThat(codesResult.path("changed").path("summaryText").asString()).as("the one affected project, counted")
+        assertThat(codesResult.path("changed").path("summaryText").asString()).as("the affected projects, counted")
                 .isEqualTo(codesResult.path("changed").path("summaryExpected").asString());
         assertThat(codesResult.path("reverted").path("impactHidden").asBoolean())
                 .as("impact confirm hidden again when atrb01 reverted").isTrue();
@@ -2628,7 +2772,7 @@ class ResponsiveViewportMatrixScriptTest {
                 UUID.randomUUID().toString(), project.project(), List.of(new TargetInput("issue", issueId)),
                 "Checked nine viewports in headless Chromium.",
                 List.of(new ItemInput("No horizontal overflow", "Inspect scrollWidth across 9 viewports",
-                        "scrollWidth <= innerWidth", "0 overflow across all screens", "PASS")),
+                        "scrollWidth <= clientWidth", "0 overflow across all screens", "PASS")),
                 "PASS", Seeds.REASON, null, "Headless Chromium", null)).id();
         // the tests of the class share a database, and a name is added once
         attributes.define(new DefinitionCommand("deploy_env_" + project.project(), "배포 환경", "Deploy environment", "TEXT", null,

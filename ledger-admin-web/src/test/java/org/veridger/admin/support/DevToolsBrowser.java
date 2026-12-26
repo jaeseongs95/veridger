@@ -38,9 +38,10 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * The headless Chrome or Edge of the script tests ({@link HeadlessBrowser}), driven over the Chrome DevTools Protocol with the
  * WebSocket client of the JDK: a page whose viewport, mobile/touch emulation, color scheme and reduced motion can be switched
- * deterministically without restarting the browser. Used by both the responsive viewport matrix tests and README screenshot
- * capture. {@link #start} opens the first page; {@link #page} and {@link #dumpDom} open more in the same browser, each with
- * cookies, storage and a cache of its own, so that the tests of a class need one browser and see nothing of each other. The
+ * deterministically without restarting the browser. A page shows its scroll bars as a person sees them. Used by both the
+ * responsive viewport matrix tests and README screenshot capture. {@link #start} opens the first page; {@link #page} and
+ * {@link #dumpDom} open more in the same browser, each with cookies, storage and a cache of its own, so that the tests of a
+ * class need one browser and see nothing of each other. The
  * browser and its profile are removed by {@link HeadlessBrowser#run} when the browser ends, which {@link #close} of the first
  * page asks for.
  */
@@ -107,8 +108,7 @@ public final class DevToolsBrowser implements AutoCloseable {
     }
 
     /**
-     * The same for pages in files of the test, whose script is a tree of modules ({@link HeadlessBrowser#dumpDom}). The pages
-     * of {@link #dumpDom} show their scroll bars in this browser, as those of {@link HeadlessBrowser#dumpDom} do.
+     * The same for pages in files of the test, whose script is a tree of modules ({@link HeadlessBrowser#dumpDom}).
      */
     public static DevToolsBrowser startForFiles(Path work, int width, int height) throws IOException, InterruptedException,
             ExecutionException, TimeoutException {
@@ -119,7 +119,7 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** Starts the browser with an explicit browser locale and {@code Accept-Language} header. */
     public static DevToolsBrowser start(Path work, int width, int height, String locale, String acceptLanguage)
             throws IOException, InterruptedException, ExecutionException, TimeoutException {
-        return start(work, width, height, locale, acceptLanguage, List.of("--hide-scrollbars"));
+        return start(work, width, height, locale, acceptLanguage, List.of());
     }
 
     private static DevToolsBrowser start(Path work, int width, int height, String locale, String acceptLanguage,
@@ -265,7 +265,6 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     private void prepare(int height, String locale, String acceptLanguage) {
         observe(height);
-        call("Emulation.setScrollbarsHidden", object().put("hidden", true));
         call("Page.addScriptToEvaluateOnNewDocument", object().put("source", CSP_CAPTURE_INIT_SCRIPT));
         call("Emulation.setTimezoneOverride", object().put("timezoneId", "UTC"));
         call("Emulation.setLocaleOverride", object().put("locale", locale));
@@ -328,9 +327,12 @@ public final class DevToolsBrowser implements AutoCloseable {
         emulateMedia(scheme, "none");
     }
 
-    /** Draws the pages in the forced colors of a high contrast theme ({@code forced-colors: active}). */
-    public void forceColors() {
-        emulateMedia("light", "active");
+    /**
+     * Draws the pages in the forced colors of a high contrast theme ({@code forced-colors: active}) of a light or a dark
+     * system ({@code scheme}, as in {@link #setColorScheme}).
+     */
+    public void forceColors(String scheme) {
+        emulateMedia(scheme, "active");
     }
 
     private void emulateMedia(String scheme, String forcedColors) {
