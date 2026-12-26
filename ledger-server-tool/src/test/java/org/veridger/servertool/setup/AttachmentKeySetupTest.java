@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -289,5 +290,18 @@ class AttachmentKeySetupTest {
 
     private static void createDirectoryLink(Path link, Path target) throws IOException {
         DirectoryLinks.createDirectoryLink(link, target);
+    }
+
+    @Test
+    @DisplayName("local settings that are no UTF-8 are refused and keep their bytes: no character is replaced by another one")
+    void settingsThatAreNoUtf8KeepTheirBytes(@TempDir Path temp) throws IOException {
+        byte[] latin1 = "# caf\u00e9\n".getBytes(StandardCharsets.ISO_8859_1);
+        Path local = Files.write(temp.resolve(AttachmentKeySetup.LOCAL_FILE), latin1);
+
+        assertThatThrownBy(() -> AttachmentKeySetup.write(local, "key-aaaaaaaaaaaaaaaa"))
+                .isInstanceOf(IOException.class).hasMessageContaining("not valid UTF-8");
+
+        assertThat(local).hasBinaryContent(latin1);
+        assertThat(temp).isDirectoryNotContaining(path -> !path.equals(local));
     }
 }

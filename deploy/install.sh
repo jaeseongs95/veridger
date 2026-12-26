@@ -168,7 +168,7 @@ copy_regular_no_link() {
   dst=$2
   label=$3
   [ ! -L "$src" ] && [ -f "$src" ] || die "$label is missing or not a regular file: $src"
-  cp -R -P -- "$src" "$dst" || die "cannot copy $label"
+  cp -P -- "$src" "$dst" || die "cannot copy $label"
   [ ! -L "$dst" ] && [ -f "$dst" ] || die "$label is not a regular file after staging"
 }
 
@@ -191,6 +191,15 @@ verify_staged_release() {
   fi
 }
 
+# Downloads "$base_url/$1" into the stage. A connection gets 15 seconds, as in the Java commands. $2 is the most bytes that the file may
+# have and $3 the most seconds that it may take: 1 MiB and a minute for a list, a signature or a script of a few thousand bytes,
+# 256 MiB (the limit of the host updater) and 20 minutes for a JAR, of which the largest has about
+# 70 MB: that is a line of half a megabit a second. A file that fails is not used, whatever part of it is there.
+fetch() {
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 --connect-timeout 15 --max-filesize "$2" --max-time "$3" \
+    "$base_url/$1" -o "$TMP_STAGE/$1" || die "failed to download $1 from $base_url"
+}
+
 download_release_jars() {
   command -v curl >/dev/null 2>&1 || die "curl is required when --jars is omitted"
   if [ "$VERSION" = "latest" ]; then
@@ -199,24 +208,23 @@ download_release_jars() {
     base_url="https://github.com/$REPO/releases/download/$VERSION"
   fi
   echo "install.sh: downloading Veridger release artifacts from $base_url ..."
-  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 "$base_url/SHA256SUMS" -o "$TMP_STAGE/SHA256SUMS" \
-    || die "failed to download SHA256SUMS from $base_url"
-  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 "$base_url/SHA256SUMS.sig" -o "$TMP_STAGE/SHA256SUMS.sig" \
-    || die "failed to download SHA256SUMS.sig from $base_url"
+  fetch SHA256SUMS 1048576 60
+  fetch SHA256SUMS.sig 16384 60
   verify_release_signature "$TMP_STAGE/SHA256SUMS" "$TMP_STAGE/SHA256SUMS.sig"
   verify_release_version "$TMP_STAGE/SHA256SUMS" "$VERSION"
   echo "install.sh: signature verified for release $RESOLVED_TAG"
   for asset in ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar; do
-    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 "$base_url/$asset" -o "$TMP_STAGE/$asset" \
-      || die "failed to download $asset from $base_url"
+    fetch "$asset" 268435456 1200
     verify_sha256_entry "$TMP_STAGE/SHA256SUMS" "$TMP_STAGE/$asset" "$asset"
   done
   # the files that only some releases have
   for asset in ledger-server-tool.jar veridger-updater.sh; do
     digest=$(sums_entry "$TMP_STAGE/SHA256SUMS" "$asset") || exit 1
     [ -n "$digest" ] || continue
-    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 "$base_url/$asset" -o "$TMP_STAGE/$asset" \
-      || die "failed to download $asset from $base_url"
+    case $asset in
+      *.jar) fetch "$asset" 268435456 1200 ;;
+      *) fetch "$asset" 1048576 60 ;;
+    esac
     verify_sha256_entry "$TMP_STAGE/SHA256SUMS" "$TMP_STAGE/$asset" "$asset"
   done
   verify_staged_release "$RESOLVED_TAG"

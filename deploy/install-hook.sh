@@ -7,6 +7,8 @@
 # ledger-hook-resident.jar install-hook.
 set -eu
 umask 077
+# PATH and TMPDIR stay those of the user, unlike in install.sh, which root runs: a version manager puts the Java of the user into
+# that PATH, and TMPDIR can name a temporary folder that is the user's alone.
 
 VERSION=v18.0.0
 VERSION_GIVEN=
@@ -17,7 +19,6 @@ RESOLVED_TAG=
 TMP_STAGE=
 SIG_DIR=
 HOSTS_SEEN=
-EXTRA_COUNT=0
 
 # Pinned Ed25519 release signing public key (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk).
 RELEASE_SIGNING_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing'
@@ -164,7 +165,7 @@ copy_regular_no_link() {
   dst=$2
   label=$3
   [ ! -L "$src" ] && [ -f "$src" ] || die "$label is missing or not a regular file: $src"
-  cp -R -P -- "$src" "$dst" || die "cannot copy $label"
+  cp -P -- "$src" "$dst" || die "cannot copy $label"
   [ ! -L "$dst" ] && [ -f "$dst" ] || die "$label is not a regular file after staging"
 }
 
@@ -181,6 +182,15 @@ verify_staged_release() {
   fi
 }
 
+# Downloads "$base_url/$1" into the stage. A connection gets 15 seconds, as in the Java commands. $2 is the most bytes that the file may
+# have and $3 the most seconds that it may take: 1 MiB and a minute for a list, a signature or a script of a few thousand bytes,
+# 128 MiB (the limit of the hook installer) and 20 minutes for a JAR, of which the largest has about
+# 70 MB: that is a line of half a megabit a second. A file that fails is not used, whatever part of it is there.
+fetch() {
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 --connect-timeout 15 --max-filesize "$2" --max-time "$3" \
+    "$base_url/$1" -o "$TMP_STAGE/$1" || die "failed to download $1 from $base_url"
+}
+
 download_release_jars() {
   command -v curl >/dev/null 2>&1 || die "curl is required when --jars is omitted"
   if [ "$VERSION" = "latest" ]; then
@@ -189,16 +199,13 @@ download_release_jars() {
     base_url="https://github.com/$REPO/releases/download/$VERSION"
   fi
   echo "install-hook.sh: downloading Veridger hook JARs from $base_url ..."
-  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 "$base_url/SHA256SUMS" -o "$TMP_STAGE/SHA256SUMS" \
-    || die "failed to download SHA256SUMS"
-  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 "$base_url/SHA256SUMS.sig" -o "$TMP_STAGE/SHA256SUMS.sig" \
-    || die "failed to download SHA256SUMS.sig"
+  fetch SHA256SUMS 1048576 60
+  fetch SHA256SUMS.sig 16384 60
   verify_release_signature "$TMP_STAGE/SHA256SUMS" "$TMP_STAGE/SHA256SUMS.sig"
   verify_release_version "$TMP_STAGE/SHA256SUMS" "$VERSION"
   echo "install-hook.sh: signature verified for release $RESOLVED_TAG"
   for f in ledger-client-hook.jar ledger-hook-resident.jar ledger-cli.jar; do
-    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 "$base_url/$f" -o "$TMP_STAGE/$f" \
-      || die "failed to download $f"
+    fetch "$f" 134217728 1200
     verify_sha256_entry "$TMP_STAGE/SHA256SUMS" "$TMP_STAGE/$f" "$f"
   done
   verify_staged_release "$RESOLVED_TAG"
@@ -269,8 +276,7 @@ for arg in "$@"; do
       if [ -z "$HOSTS_SEEN" ]; then
         die "unknown option: $arg"
       fi
-      set -- "$@" "$arg"
-      EXTRA_COUNT=$((EXTRA_COUNT + 1)) ;;
+      set -- "$@" "$arg" ;;
   esac
 done
 [ -z "$PENDING_OPT" ] || die "missing value for option: --$PENDING_OPT"

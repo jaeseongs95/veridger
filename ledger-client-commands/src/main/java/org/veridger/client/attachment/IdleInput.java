@@ -42,10 +42,12 @@ final class IdleInput implements AutoCloseable {
             Thread.currentThread().interrupt();
             throw closedAfter(new IOException("interrupted", interrupted));
         } catch (ExecutionException failed) {
-            if (failed.getCause() instanceof IOException io) {
-                throw io;
+            switch (failed.getCause()) {
+                case IOException io -> throw io;
+                // an error of the JVM is no failure of the stream
+                case Error fatal -> throw fatal;
+                default -> throw new IOException(failed.getCause());
             }
-            throw new IOException(failed.getCause());
         }
     }
 

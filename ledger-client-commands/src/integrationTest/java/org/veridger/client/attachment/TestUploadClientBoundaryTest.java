@@ -21,6 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.client.HttpConnections;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.PackagedSeed;
@@ -41,12 +42,12 @@ class TestUploadClientBoundaryTest {
 
     private TestUploadClient client() {
         return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                TransferHttp.create(JsonMapper.builder().build(), TransferHttp.client()));
+                TransferHttp.create(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess()));
     }
 
     private static TestUploadClient recordingClient(List<Duration> waits) {
         return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), TransferHttp.client(), waits::add));
+                new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(), waits::add));
     }
 
     private static TestUploadClient.Staging stagingFor(String id, byte[] content, String sha) {

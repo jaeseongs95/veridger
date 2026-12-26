@@ -95,4 +95,23 @@ class BackupOfForeignFileTest {
         SwappedFile.assertNeverInstalled(host, folder -> files.copy(source, folder.resolve("copied.jar")),
                 () -> assertThat(host.resolve("copied.jar")).hasContent("jar"));
     }
+
+    @Test
+    @DisplayName("a file far larger than a rendered one was not rendered, whatever it says: it is kept as the backup, and one with the same bytes that is there already stays")
+    void aLargeFileIsForeign() throws IOException {
+        Path unit = tmp.resolve("etc/systemd/system/veridger.service");
+        Path backup = unit.resolveSibling("veridger.service" + DeployFiles.BACKUP_SUFFIX);
+        Files.createDirectories(unit.getParent());
+        String large = "x".repeat(2 * 1024 * 1024) + RENDERED;
+        List<DeployFiles.Backup> how = new ArrayList<>();
+
+        for (int run = 0; run < 2; run++) {
+            Files.writeString(unit, large, StandardCharsets.UTF_8);
+            files.write(linux, tmp, List.of(new RenderedFile(UNIT, RENDERED)), (_, made) -> how.add(made));
+        }
+
+        assertThat(how).containsExactly(DeployFiles.Backup.MOVED, DeployFiles.Backup.KEPT);
+        assertThat(backup).hasContent(large);
+        assertThat(unit).hasContent(RENDERED);
+    }
 }

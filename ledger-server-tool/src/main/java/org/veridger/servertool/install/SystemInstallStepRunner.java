@@ -10,8 +10,6 @@ import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.GroupPrincipal;
-import java.nio.file.attribute.UserPrincipal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,16 +19,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.veridger.commandline.FailureException;
-import org.veridger.files.FileKind;
-import org.veridger.files.FileModes;
-import org.veridger.files.PosixAccess;
 import org.veridger.files.PrivateTemp;
+import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.ServerErrorCode;
 import org.veridger.servertool.deploy.DeployOptions;
 import org.veridger.servertool.deploy.HostCommands;
@@ -110,7 +104,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
                     "secret-set ledger.jdbc.password");
             return;
         }
-        withSecretFile(plan, platform.requiresServiceUser(),
+        withSecretFile(plan,
                 "Database application account password (ledger.jdbc.password): ", secretFile -> {
                     List<String> args = serviceSecretsArgs(plan);
                     args.add("secret-set");
@@ -171,7 +165,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
     @Override
     public void hostUpdateProvision(InstallPlan plan) throws IOException, InterruptedException {
         Path pgDump = Objects.requireNonNull(plan.pgDump(), "pgDump");
-        withSecretFile(plan, false,
+        withSecretFile(plan,
                 "PostgreSQL owner password (stored for host schema updates): ", secretFile -> {
                     List<String> args = List.of(
                             "host-update", "provision",
@@ -197,7 +191,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
                     platform.requiresServiceUser()), "setup");
             return;
         }
-        withSecretFile(plan, platform.requiresServiceUser(),
+        withSecretFile(plan,
                 "Database DDL owner password (" + plan.options().ownerAccount() + "): ", secretFile ->
                         requireSuccess(runJar(plan, plan.installedServerCommands(), args, secretFile,
                                 platform.requiresServiceUser()), "setup"));
@@ -238,7 +232,6 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     private void waitUntilUp(HostUpdateHealthProbe probe, int port, String label, Instant deadline)
             throws IOException, InterruptedException {
-        Semaphore sleeper = new Semaphore(0);
         while (true) {
             HostUpdateHealthProbe.ProbeResult answer = probe.probe(port);
             if (answer.up()) {
@@ -248,13 +241,19 @@ final class SystemInstallStepRunner implements InstallStepRunner {
                 throw new IOException(label + " server at http://127.0.0.1:" + port
                         + "/healthz did not report UP before timeout: " + answer.detail());
             }
-            if (sleeper.tryAcquire(HEALTH_POLL_INTERVAL.toMillis(), TimeUnit.MILLISECONDS)) {
-                return;
-            }
+            pause();
         }
     }
 
-    private void withSecretFile(InstallPlan plan, boolean readableByServiceUser, String prompt, StdinAction action)
+    private static void pause() throws InterruptedException {
+        Thread.sleep(HEALTH_POLL_INTERVAL);
+    }
+
+    /**
+     * Runs {@code action} with a file that holds the secret and is this account's alone, as its folder is, also when the command runs as
+     * the service account: this program opens the file and hands the open file on as the standard input of the command.
+     */
+    private void withSecretFile(InstallPlan plan, String prompt, StdinAction action)
             throws IOException, InterruptedException {
         SecretInput input = secretInputs.apply(plan.options().stdin());
         char[] secret = input.read(prompt);
@@ -273,13 +272,6 @@ final class SystemInstallStepRunner implements InstallStepRunner {
                     plan.lib().resolve(".install-stdin-" + UUID.randomUUID()));
             secretFile = PrivateTemp.file(tempDir, "secret-", ".tmp");
             InstallFiles.writeSecretLine(secretFile, secret);
-            if (readableByServiceUser && FileKind.of(secretFile) == FileKind.POSIX) {
-                var lookup = secretFile.getFileSystem().getUserPrincipalLookupService();
-                UserPrincipal owner = lookup.lookupPrincipalByName(plan.serviceAccount());
-                GroupPrincipal group = lookup.lookupPrincipalByGroupName(plan.serviceAccount());
-                PosixAccess.give(tempDir, "rwx------", owner, group);
-                PosixAccess.give(secretFile, FileModes.PRIVATE, owner, group);
-            }
             action.run(secretFile);
         } finally {
             Arrays.fill(secret, '\0');
@@ -287,7 +279,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
                 InstallFiles.wipeAndDelete(secretFile);
             }
             if (tempDir != null) {
-                InstallFiles.deleteDirectoryNoFollow(tempDir);
+                FolderRemoval.remove(tempDir);
             }
         }
     }

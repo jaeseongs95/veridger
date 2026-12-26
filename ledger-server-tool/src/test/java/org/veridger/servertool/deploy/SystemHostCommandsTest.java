@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -402,5 +403,21 @@ class SystemHostCommandsTest {
             release.countDown();
             throw new IOException("close failure");
         }
+    }
+
+    @Test
+    @DisplayName("a program of the updater gets no variable that puts code into it, in any case of its name; the library path of the operator stays, and a value that is given stands for the one of the caller")
+    void variablesThatInjectCodeAreTakenOut() {
+        Map<String, String> caller = Map.of("LD_PRELOAD", "a.so", "ld_audit", "b.so", "DYLD_INSERT_LIBRARIES", "c.dylib",
+                "ClassPath", "d.jar", "JAVA_TOOL_OPTIONS", "-javaagent:e.jar", "LEDGER_X", "f", "Path", "/bin",
+                "LD_LIBRARY_PATH", "/pg/lib");
+        Map<String, String> migration = new HashMap<>(caller);
+        Map<String, String> program = new HashMap<>(caller);
+
+        SystemHostCommands.sanitizeEnvironment(migration, CommandSpec.MIGRATION_STRIPPED_PREFIXES, Map.of("PATH", "/usr/bin"));
+        SystemHostCommands.sanitizeEnvironment(program, CommandSpec.INJECTION_PREFIXES, Map.of());
+
+        assertThat(migration).containsOnly(Map.entry("PATH", "/usr/bin"), Map.entry("LD_LIBRARY_PATH", "/pg/lib"));
+        assertThat(program).containsOnlyKeys("ClassPath", "JAVA_TOOL_OPTIONS", "LEDGER_X", "Path", "LD_LIBRARY_PATH");
     }
 }

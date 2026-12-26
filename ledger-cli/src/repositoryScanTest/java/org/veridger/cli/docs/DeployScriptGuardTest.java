@@ -233,7 +233,7 @@ class DeployScriptGuardTest {
                         .map(function -> Arguments.of(function, List.of("deploy/install.cmd", "deploy/install-hook.cmd",
                                 "deploy/veridger-updater.cmd"))),
                 Stream.of("is_release_tag", "compute_sha256", "sums_entry", "verify_sha256_entry", "verify_release_version",
-                        "check_no_symlink_ancestors", "copy_regular_no_link").map(function -> Arguments.of(function, posix)),
+                        "check_no_symlink_ancestors", "copy_regular_no_link", "fetch").map(function -> Arguments.of(function, posix)),
                 Stream.of(Arguments.of("is_repo", List.of("deploy/install.sh", "deploy/install-hook.sh",
                         "deploy/veridger-updater.sh")))).flatMap(functions -> functions);
     }

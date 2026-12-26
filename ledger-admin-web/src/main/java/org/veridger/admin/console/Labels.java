@@ -13,7 +13,6 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.update.UpdateService;
-import org.veridger.admin.update.UpdateStatus;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.CriterionVersionLinkService;
 import org.veridger.application.admin.SessionListSort;
@@ -73,6 +72,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
+import org.veridger.release.UpdateState;
 
 /**
  * Resolves localized display names for closed domain enums (from the message bundles) and common codes (from each
@@ -401,14 +401,14 @@ public class Labels {
             UpdateService.Availability.CHECK_FAILED.name(), "updates.availability.CHECK_FAILED");
 
     private static final Map<String, String> UPDATE_QUEUE_KEYS = Map.of(
-            UpdateStatus.State.IDLE.name(), "updates.queue.IDLE",
-            UpdateStatus.State.STAGING.name(), "updates.queue.STAGING",
-            UpdateStatus.State.PENDING.name(), "updates.queue.PENDING",
-            UpdateStatus.State.SUCCEEDED.name(), "updates.queue.SUCCEEDED",
-            UpdateStatus.State.ROLLED_BACK.name(), "updates.queue.ROLLED_BACK",
-            UpdateStatus.State.RECOVERY_REQUIRED.name(), "updates.queue.RECOVERY_REQUIRED",
-            UpdateStatus.State.FAILED.name(), "updates.queue.FAILED",
-            UpdateStatus.State.UNKNOWN.name(), "updates.queue.UNKNOWN");
+            UpdateState.IDLE.name(), "updates.queue.IDLE",
+            UpdateState.STAGING.name(), "updates.queue.STAGING",
+            UpdateState.PENDING.name(), "updates.queue.PENDING",
+            UpdateState.SUCCEEDED.name(), "updates.queue.SUCCEEDED",
+            UpdateState.ROLLED_BACK.name(), "updates.queue.ROLLED_BACK",
+            UpdateState.RECOVERY_REQUIRED.name(), "updates.queue.RECOVERY_REQUIRED",
+            UpdateState.FAILED.name(), "updates.queue.FAILED",
+            UpdateState.UNKNOWN.name(), "updates.queue.UNKNOWN");
 
     private static final Map<String, String> VERIFICATION_CARD_STATUS_KEYS = Map.of(
             VerificationTargetStatus.PASSED.name(), "verificationCard.status.PASSED",
