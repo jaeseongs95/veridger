@@ -8,14 +8,18 @@
 
 Docker Compose 기반 컨테이너 배포의 볼륨 백업 분리, 상태 확인, 업그레이드, 롤백은 [Docker 및 Compose로 Veridger 실행](docker.ko.md)을 참조합니다.
 
-아래 Linux 명령은 시스템 상태만 조회합니다. 실제 설치에서 사용 중인 인스턴스 이름과 포트에 맞춰 실행합니다.
+아래 Linux 명령은 장부를 바꾸지 않고 상태만 확인합니다. 실제 설치에서 사용 중인 인스턴스 이름과 포트에 맞춰 실행합니다.
 
 ```sh
 systemctl is-active veridger.service veridger-admin.service
 systemctl is-active veridger-updater.path
 curl -fsS --max-time 5 http://127.0.0.1:8765/healthz
 curl -fsS --max-time 5 http://127.0.0.1:8865/healthz
+sudo -u veridger java -Duser.home=/var/lib/veridger -jar /opt/veridger/ledger-cli.jar \
+  --ledger.secrets.instance=veridger mcp-check --url=http://127.0.0.1:8765/mcp
 ```
+
+마지막 명령은 MCP 도구에 접근할 수 있는지 확인합니다. 홈 폴더가 없는 서비스 계정으로 실행하며, 파일은 다른 계정이 들어갈 수 없는 설치의 데이터 폴더에 둡니다.
 
 Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두 개를 확인하고 동일한 상태 확인 주소를 조회합니다. 인스턴스 설정으로 `ledger-cli mcp-check`를 실행해 도구 목록에 접근할 수 있는지 확인합니다. 관리자 화면에 로그인해 프로젝트가 열리는지도 확인합니다.
 
