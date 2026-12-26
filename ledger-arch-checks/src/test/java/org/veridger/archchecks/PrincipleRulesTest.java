@@ -11,7 +11,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -19,11 +18,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.transaction.annotation.Transactional;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The rules that hold in the main code of every module, whatever the module does. They are applied here once, to every module that
@@ -115,25 +116,36 @@ class PrincipleRulesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7936")
     @Test
-    @DisplayName("no class, neither of the product nor of the tests, is given its parts by @Autowired or @Inject")
+    @DisplayName("no class, neither of the product nor of the tests or the build logic, is given its parts by @Autowired or @Inject")
     void partsComeThroughTheOneConstructor() throws IOException {
-        // as an annotation, however it was imported; in a text or a comment the words are allowed
-        Pattern injected = Pattern.compile("(?m)^[^\"*/]*@(?:[\\w.]+\\.)?(?:Autowired|Inject)\\b");
-        List<String> problems = new ArrayList<>();
-        for (Path sources : modules().map(module -> module.resolve("src")).filter(Files::isDirectory).toList()) {
-            for (Path file : SourceRules.javaFiles(sources)) {
-                if (injected.matcher(Files.readString(file)).find()) {
-                    problems.add(file.toString());
-                }
-            }
-        }
-        assertThat(problems).isEmpty();
+        Path[] sources = Stream.concat(modules(), Stream.of(BuildScriptRulesTest.repoRoot().resolve("build-logic")))
+                .map(module -> module.resolve("src")).filter(Files::isDirectory).toArray(Path[]::new);
+
+        assertThat(sources).as("the sources of the modules and of the build logic").hasSizeGreaterThan(20)
+                .contains(BuildScriptRulesTest.repoRoot().resolve("build-logic/src"));
+        assertThat(SourceRules.injectionAnnotations(sources)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7937")
     @Test
-    @DisplayName("a class of the product that Spring makes a bean of has one constructor")
+    @DisplayName("a class of the product that Spring makes a bean of has one constructor, also one that a bean method answers as an interface")
     void aBeanHasOneConstructor() {
         ArchitectureRules.beansHaveOneConstructor(ALL_MAIN).check(ALL_MAIN);
+    }
+
+    @Test
+    @DisplayName("@Transactional stands on a @Service or on a method of one, in every module")
+    void onlyServicesOpenTransactions() {
+        assertThat(ALL_MAIN.stream().filter(type -> type.isAnnotatedWith(Transactional.class))).as("the rule is not vacuous").isNotEmpty();
+        ArchitectureRules.transactionalOnlyOnServiceClasses().check(ALL_MAIN);
+        ArchitectureRules.transactionalOnlyOnServiceMethods().check(ALL_MAIN);
+    }
+
+    @Test
+    @DisplayName("no module makes a JsonMapper of its own: the one of Spring Boot is injected")
+    void noModuleMakesAJsonMapper() {
+        assertThat(ALL_MAIN.stream().filter(type -> type.getDirectDependenciesFromSelf().stream()
+                .anyMatch(dependency -> dependency.getTargetClass().isEquivalentTo(JsonMapper.class)))).as("the rule is not vacuous").isNotEmpty();
+        ArchitectureRules.noOwnJsonMapper().check(ALL_MAIN);
     }
 }

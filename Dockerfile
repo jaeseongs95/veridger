@@ -12,7 +12,7 @@ FROM ${JDK_IMAGE} AS builder
 
 WORKDIR /src
 
-COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties ./
+COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties lombok.config ./
 COPY gradle ./gradle
 COPY build-logic ./build-logic
 COPY adapters ./adapters

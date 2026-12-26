@@ -81,7 +81,9 @@ class CiWorkflowTest {
         assertThat(gradle.replace("\\\n", " ").strip().split("\\s+")).filteredOn(word -> !word.startsWith("-"))
                 .as("the tasks of the build job").hasSizeGreaterThan(1).startsWith("./gradlew")
                 .filteredOn(word -> !"./gradlew".equals(word))
-                .allSatisfy(task -> assertThat(task).matches("classes|\\w+Classes"));
+                .allSatisfy(task -> assertThat(task).matches("(?::build-logic:)?(?:classes|\\w+Classes)"))
+                .as("what the lifecycle tasks above do not compile, and every group would compile again")
+                .contains("startClasses", "aotClasses", "aotTestClasses", ":build-logic:testClasses");
         Map<?, ?> uploaded = handedOver(build, "actions/upload-artifact@", "compiled-modules", compile);
         assertThat(uploaded.get("path")).isEqualTo("~" + cache);
         Map<?, ?> libraries = handedOver(build, "actions/cache/save@", "libraries-${{ github.run_id }}", collect);
@@ -98,8 +100,14 @@ class CiWorkflowTest {
             // the set-up restores the Gradle home, so what is downloaded before it would be lost
             int setUp = only(steps, "uses", "gradle/actions/setup-gradle@");
             int checks = only(steps, "run", "--no-daemon");
+            assertThat(text(steps.get(checks), "run")).as("%s runs its later suites when an earlier one fails", name)
+                    .contains(" --continue ");
             List<Map<?, ?>> before = steps.subList(0, checks);
-            assertThat(handedOver(before, "actions/download-artifact@", "compiled-modules", setUp).get("path"))
+            // what the set-up restores holds the test results of an earlier run, which would stand for the tests of this one
+            int emptied = only(steps, "run", "rm -rf \"$HOME" + cache + "\"");
+            assertThat(emptied).as(name).isGreaterThan(setUp);
+            assertThat(steps.get(emptied).get("if")).as(name).isNull();
+            assertThat(handedOver(before, "actions/download-artifact@", "compiled-modules", emptied).get("path"))
                     .as(name).isEqualTo("~" + cache);
             Map<?, ?> taken = handedOver(before, "actions/cache/restore@", "libraries-${{ github.run_id }}", setUp);
             assertThat(taken.get("path")).as(name).isEqualTo(libraries.get("path"));
@@ -353,6 +361,53 @@ class CiWorkflowTest {
                           python -B .github/scripts/sonar_quality_criteria.py --project veridger \
                         --report-task build/sonar/report-task.txt --revision (git rev-parse HEAD)
                         """);
+    }
+
+    private static final Pattern PIP = Pattern.compile("(?m)(?:^|[\\s\"&|;(])pip3?(?:\\.exe)?\\s+\\S");
+    private static final String PIP_MIRROR = "bash .github/scripts/configure-nexus-pip-mirror.sh";
+
+    @Test
+    @DisplayName("every job that sets up Python or calls pip has pip take its packages from the mirror first, under no other condition and with the three secrets, and no file of requirements goes around the index")
+    void everyJobWithPipTakesThePackagesFromTheMirror() {
+        List<String> withPip = new ArrayList<>();
+        for (String name : workflowNames()) {
+            String path = ".github/workflows/" + name;
+            stepsOfEveryJob(path).forEach((job, steps) -> {
+                String place = name + ":" + job;
+                // the action that sets up Python updates pip by itself when it installs a version
+                List<Integer> users = IntStream.range(0, steps.size()).filter(i -> PIP.matcher(text(steps.get(i), "run")).find()
+                        || text(steps.get(i), "uses").startsWith("actions/setup-python@")).boxed().toList();
+                if (users.isEmpty()) {
+                    return;
+                }
+                withPip.add(place);
+                int mirror = only(steps, "run", PIP_MIRROR);
+                assertThat(mirror).as("the mirror comes first in %s", place).isLessThan(users.getFirst());
+                Object condition = steps.get(mirror).get("if");
+                assertThat(users).as(place).allSatisfy(user -> assertThat(condition).isIn(null, steps.get(user).get("if")));
+                Map<String, Object> env = new TreeMap<>();
+                for (Map<?, ?> holder : List.of(job(path, job), steps.get(mirror))) {
+                    if (holder.get("env") instanceof Map<?, ?> values) {
+                        values.forEach((key, value) -> env.put(String.valueOf(key), value));
+                    }
+                }
+                assertThat(env).as(place).contains(Map.entry("NEXUS_MIRROR_URL", "${{ secrets.NEXUS_MIRROR_URL }}"),
+                        Map.entry("NEXUS_MIRROR_USER", "${{ secrets.NEXUS_MIRROR_USER }}"),
+                        Map.entry("NEXUS_MIRROR_PASSWORD", "${{ secrets.NEXUS_MIRROR_PASSWORD }}"));
+            });
+        }
+        assertThat(withPip).containsExactlyInAnyOrder("main-checks.yml:badges", "release-candidate-verification.yml:sonar",
+                "repository-checks.yml:sonar", "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
+        assertThat(Repository.files(".github/scripts", "-requirements.txt")).hasSize(2).allSatisfy(file -> assertThat(
+                Repository.read(".github/scripts/" + file.getFileName())).contains("--hash=sha256:").doesNotContain("://", "index-url"));
+    }
+
+    @Test
+    @DisplayName("a call of pip is found as a module, as a program and in a virtual environment, and the word in another name is none")
+    void theCallsOfPipAreFound() {
+        assertThat(List.of("python -m pip install x", "\"$python\" -m pip --version", "a && pip3 install x", "pip.exe download x"))
+                .allMatch(run -> PIP.matcher(run).find());
+        assertThat(List.of(PIP_MIRROR, "pipx-like run", "echo recipe", "./gradlew pipeline x")).noneMatch(run -> PIP.matcher(run).find());
     }
 
     /** Whether a run saves the Gradle dependency cache: read-only except on main. */
@@ -644,6 +699,8 @@ class CiWorkflowTest {
         assertThat(hygieneCount).isEqualTo(1);
         assertThat(workflow)
                 .contains(".github/scripts/commit_hygiene.py --range")
+                .contains("python3 -B .github/scripts/commit_hygiene.py --branch=\"$BRANCH_NAME\"")
+                .contains("BRANCH_NAME: ${{ github.head_ref || github.ref_name }}")
                 .contains("EVENT_NAME: ${{ github.event_name }}")
                 .contains("PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}")
                 .contains("PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}");

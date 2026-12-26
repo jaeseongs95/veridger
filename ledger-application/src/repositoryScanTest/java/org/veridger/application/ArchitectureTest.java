@@ -70,8 +70,6 @@ class ArchitectureTest {
                         .haveFullyQualifiedName("org.springframework.transaction.support.TransactionTemplate")),
                 new Rule("TXF-001 no TransactionAspectSupport and no hand-made savepoint (principle 4.4: no nested write "
                         + "either, see TXP-001)", ArchitectureRules.noHandMadeTransactionControl()),
-                new Rule("ARC-013 @Transactional only on services", noClasses().that().areNotAnnotatedWith(
-                        Service.class).should().beAnnotatedWith(Transactional.class)),
                 new Rule("ARC-011 only the history writer inserts history rows", noClasses().that()
                         .doNotHaveFullyQualifiedName(HistoryWriter.class.getName()).should()
                         .callMethodWhere(INSERTS_HISTORY)),

@@ -9,10 +9,12 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.AccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaCodeUnit;
+import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
-import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -21,9 +23,9 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import java.time.Clock;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.TimeZone;
-import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -162,13 +164,19 @@ public final class ArchitectureRules {
         return fields().that().areStatic().should().beFinal();
     }
 
+    /** What starts a virtual thread, or turns them on in a builder or an executor, by name: some are methods of Spring. */
+    private static final Set<String> VIRTUAL_THREADS = Set.of("ofVirtual", "startVirtualThread", "newVirtualThreadPerTaskExecutor",
+            "setVirtualThreads", "virtualThreads");
+
     /**
      * No virtual threads: one that loads a class cannot leave its carrier while it waits for a lock (JDK 25). When such threads
-     * hold every carrier and the owner of the lock is a virtual thread too, the program stops for good.
+     * hold every carrier and the owner of the lock is a virtual thread too, the program stops for good. A method reference
+     * starts them like a call, and the executor of Spring that has no other threads is refused as a class.
      */
     public static ArchRule noVirtualThreads() {
-        return noClasses().should().callMethodWhere(DescribedPredicate.describe("starts virtual threads",
-                (JavaMethodCall call) -> VIRTUAL_THREADS.contains(call.getTarget().getName())));
+        return noClasses().should().accessTargetWhere(DescribedPredicate.describe("starts virtual threads",
+                (JavaAccess<?> access) -> VIRTUAL_THREADS.contains(access.getTarget().getName())))
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("org.springframework.core.task.VirtualThreadTaskExecutor");
     }
 
     private static final String COMPONENT = "org.springframework.stereotype.Component";
@@ -176,33 +184,54 @@ public final class ArchitectureRules {
 
     /**
      * A bean has one constructor, whether its class is a component or a {@code @Bean} method makes it: the container builds it in one
-     * way only, and a second constructor would be there for the tests alone.
+     * way only, and a second constructor would be there for the tests alone. A {@code @Bean} method that answers an interface is
+     * followed to the class that it makes.
      */
     public static ArchRule beansHaveOneConstructor(JavaClasses all) {
-        Set<JavaClass> made = all.stream().flatMap(type -> type.getMethods().stream())
-                .filter(method -> method.isAnnotatedWith(BEAN)).map(JavaMethod::getRawReturnType).collect(Collectors.toSet());
+        Set<JavaClass> made = new HashSet<>();
+        all.stream().flatMap(type -> type.getMethods().stream()).filter(method -> method.isAnnotatedWith(BEAN))
+                .forEach(method -> addMade(method, method.getRawReturnType(), made, new HashSet<>()));
         return classes().that(DescribedPredicate.describe("are beans",
                 type -> type.isAnnotatedWith(COMPONENT) || type.isMetaAnnotatedWith(COMPONENT) || made.contains(type)))
                 .should(ArchCondition.from(DescribedPredicate.describe("have one constructor at most",
                         type -> type.getConstructors().size() <= 1)));
     }
 
-    private static final Set<String> VIRTUAL_THREADS = Set.of("ofVirtual", "startVirtualThread", "newVirtualThreadPerTaskExecutor",
-            "setVirtualThreads");
+    /** Adds the type and each of its implementations that the method makes, itself or in a method that answers one. */
+    private static void addMade(JavaCodeUnit unit, JavaClass type, Set<JavaClass> made, Set<JavaCodeUnit> visited) {
+        made.add(type);
+        if (!visited.add(unit)) {
+            return;
+        }
+        for (JavaAccess<?> access : unit.getAccessesFromSelf()) {
+            if (access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target) {
+                boolean constructor = JavaConstructor.CONSTRUCTOR_NAME.equals(target.getName());
+                JavaClass answered = constructor ? target.getOwner() : target.getRawReturnType();
+                if (!answered.isAssignableTo(type.getName())) {
+                    continue;
+                }
+                if (constructor) {
+                    made.add(answered);
+                } else {
+                    target.resolveMember().ifPresent(factory -> addMade(factory, answered, made, visited));
+                }
+            }
+        }
+    }
 
-    private static final String JSON_MAPPER = "tools.jackson.databind.json.JsonMapper";
+    private static final Set<String> JSON_MAPPERS = Set.of("tools.jackson.databind.json.JsonMapper",
+            "tools.jackson.databind.ObjectMapper");
+    private static final Set<String> MAKES_A_MAPPER = Set.of("builder", "shared", JavaConstructor.CONSTRUCTOR_NAME);
 
     /**
      * TXD-007 (principle 3.7 and 2.2 category 2): a Spring module makes no {@code JsonMapper} of its own, no
-     * {@code JsonMapper.builder()} and no {@code new JsonMapper()}: the Spring Boot bean is injected, so that every JSON is
-     * written and read with the same settings.
+     * {@code JsonMapper.builder()}, no {@code JsonMapper.shared()} and no {@code new JsonMapper()}: the Spring Boot bean is
+     * injected, so that every JSON is written and read with the same settings.
      */
     public static ArchRule noOwnJsonMapper() {
-        DescribedPredicate<JavaMethodCall> builder = DescribedPredicate.describe("calls JsonMapper.builder(..)",
-                call -> JSON_MAPPER.equals(call.getTargetOwner().getName()) && "builder".equals(call.getTarget().getName()));
-        DescribedPredicate<JavaConstructorCall> constructor = DescribedPredicate.describe("calls a constructor of JsonMapper",
-                call -> JSON_MAPPER.equals(call.getTargetOwner().getName()));
-        return noClasses().should().callMethodWhere(builder).orShould().callConstructorWhere(constructor);
+        return noClasses().should().accessTargetWhere(DescribedPredicate.describe("makes a JsonMapper",
+                (JavaAccess<?> access) -> JSON_MAPPERS.contains(access.getTargetOwner().getName())
+                        && MAKES_A_MAPPER.contains(access.getTarget().getName())));
     }
 
     private static final String TRANSACTIONAL = "org.springframework.transaction.annotation.Transactional";

@@ -45,6 +45,14 @@ jobs:
           path: develop-tree
           persist-credentials: false
 
+      - name: Configure pip Nexus mirror
+        env:
+          NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+          NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+          NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+        shell: bash
+        run: bash .github/scripts/configure-nexus-pip-mirror.sh
+
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

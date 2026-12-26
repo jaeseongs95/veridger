@@ -9,17 +9,20 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.testing.CaughtFailures.Caught;
 
 /**
- * Source scan for the catch and string rules of the development principles (3.3, 3.4). Comments are dropped and
- * the content of every string literal is blanked ({@code ""}) before the patterns run, so a pattern never matches
- * the text of a literal (this file included). One copy for every module; a module names its own boundary files.
+ * Source scan for the catch and string rules of the development principles (3.3, 3.4). The catch rule reads the tree of the
+ * parser. The string rule reads the text: comments are dropped and the content of every string literal is blanked ({@code ""})
+ * before its patterns run, so a pattern never matches the text of a literal (this file included). One copy for every module; a
+ * module names its own boundary files.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CodingScan {
@@ -27,8 +30,6 @@ public final class CodingScan {
     /** Text block, string, char, block comment or line comment, in the order a Java lexer meets them. */
     public static final Pattern LEXEME = Pattern.compile(
             "\"\"\"(?s:.*?)\"\"\"|\"(?:[^\"\\\\\\n]++|\\\\.)*+\"|'(?:[^'\\\\\\n]++|\\\\.)*+'|/\\*(?s:.*?)\\*/|//[^\\n]*");
-    /** The types that are caught, the name of the caught one, and the end of the block when the block is empty. */
-    private static final Pattern CATCH = Pattern.compile("catch\\s*\\(([^)]*?)\\s(\\w+)\\s*\\)\\s*\\{(\\s*})?");
     private static final Set<String> BROAD = Set.of("Exception", "Throwable", "RuntimeException", "Error");
     private static final Pattern STRING_EQUALS_ARGUMENT = Pattern.compile(
             "[\\w)\\]](?<!\\bObjects)\\s*\\.\\s*equals(?:IgnoreCase)?\\s*\\(\\s*\"\"");
@@ -37,29 +38,41 @@ public final class CodingScan {
     /**
      * ARC-036: no empty catch, no catch of SQLException (outside a directory named {@code sqlAllowedDirectory}, the
      * driver boundary) and no catch of Exception, Throwable, RuntimeException or Error outside the named boundary files.
-     * A block that throws what it caught again, or adds it to the failure that goes on, hides nothing: it may catch any of these.
+     * A block that throws what it caught again on every way through it, or keeps it in the failure that the method throws, hides
+     * nothing: it may catch any of these ({@link CaughtFailures}).
      */
     public static List<String> catchProblems(Set<String> broadAllowedFiles, @Nullable String sqlAllowedDirectory, Path... roots) {
+        return catchProblems(broadAllowedFiles, (file, _) -> inDirectory(file, sqlAllowedDirectory),
+                " (catch the Spring DataAccessException hierarchy)", roots);
+    }
+
+    /**
+     * ARC-036 for the code of tests, which prepares and reads a test database over JDBC itself. The same rule, but SQLException may
+     * be caught anywhere to say in another failure what the statement was for: with the caught one as its cause nothing is hidden.
+     */
+    public static List<String> catchProblemsOfTests(Set<String> broadAllowedFiles, Path... roots) {
+        return catchProblems(broadAllowedFiles, (_, caught) -> caught.told(), " and does not throw a failure with it on every way",
+                roots);
+    }
+
+    private static List<String> catchProblems(Set<String> broadAllowedFiles, BiPredicate<Path, Caught> sqlAllowed, String sqlAdvice,
+            Path... roots) {
         List<String> problems = new ArrayList<>();
-        for (Path file : javaFiles(roots)) {
-            String text = strip(file);
-            Matcher matcher = CATCH.matcher(text);
-            while (matcher.find()) {
-                if (matcher.group(3) != null) {
+        for (JavaTrees.Source source : JavaTrees.parse(javaFiles(roots))) {
+            Path file = source.file();
+            for (Caught caught : CaughtFailures.in(source)) {
+                if (caught.empty()) {
                     problems.add(file + ": empty catch block");
                 }
-                String block = blockAt(text, matcher.end());
-                String caught = matcher.group(2);
-                if (block.contains("throw " + caught + ";") || block.contains(".addSuppressed(" + caught + ");")) {
+                if (caught.passedOn()) {
                     continue;
                 }
-                for (String type : matcher.group(1).split("\\|")) {
-                    String name = simpleName(type);
-                    if (BROAD.contains(name) && !broadAllowedFiles.contains(file.getFileName().toString())) {
-                        problems.add(file + ": catches " + name);
+                for (String type : caught.types()) {
+                    if (BROAD.contains(type) && !broadAllowedFiles.contains(file.getFileName().toString())) {
+                        problems.add(file + ": catches " + type);
                     }
-                    if ("SQLException".equals(name) && !inDirectory(file, sqlAllowedDirectory)) {
-                        problems.add(file + ": catches SQLException (catch the Spring DataAccessException hierarchy)");
+                    if ("SQLException".equals(type) && !sqlAllowed.test(file, caught)) {
+                        problems.add(file + ": catches SQLException" + sqlAdvice);
                     }
                 }
             }
@@ -81,31 +94,10 @@ public final class CodingScan {
         return problems;
     }
 
-    /** The text of the block whose opening brace is just before {@code start}. */
-    private static String blockAt(String text, int start) {
-        int depth = 1;
-        int end = start;
-        while (end < text.length() && depth > 0) {
-            char c = text.charAt(end++);
-            if (c == '{') {
-                depth++;
-            } else if (c == '}') {
-                depth--;
-            }
-        }
-        return text.substring(start, end);
-    }
-
     private static void report(List<String> problems, Path file, Matcher matcher, String what) {
         if (matcher.find()) {
             problems.add(file + ": " + what);
         }
-    }
-
-    private static String simpleName(String type) {
-        String trimmed = type.strip();
-        String last = trimmed.substring(trimmed.lastIndexOf(' ') + 1);
-        return last.substring(last.lastIndexOf('.') + 1);
     }
 
     private static boolean inDirectory(Path file, @Nullable String directory) {

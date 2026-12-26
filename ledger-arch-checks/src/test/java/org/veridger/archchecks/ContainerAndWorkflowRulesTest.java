@@ -186,6 +186,38 @@ class ContainerAndWorkflowRulesTest {
         return modules;
     }
 
+    /** A file of the root directory that the build logic makes an input of a task or applies. */
+    private static final Pattern ROOT_FILE = Pattern.compile("\\broot\\.file\\(\"([^\"]+)\"\\)");
+
+    /** What the stage that builds copies from the build context, by the first part of the path. */
+    static Set<String> copiedToTheBuild(String dockerfile) {
+        Set<String> copied = new TreeSet<>();
+        String builder = dockerfile.substring(dockerfile.indexOf(" AS builder"), dockerfile.indexOf(" AS runtime"));
+        Pattern.compile("(?m)^COPY (?!--from)(.+) \\S+$").matcher(builder).results()
+                .forEach(copy -> copied.addAll(List.of(copy.group(1).split(" +"))));
+        return copied;
+    }
+
+    @Test
+    @DisplayName("The image is built from every module and from every file of the root directory that the build logic reads, and the build context leaves none of them out")
+    void theImageBuildHasEveryInputOfTheBuild() throws IOException {
+        Set<String> needed = new TreeSet<>(modulesOfTheBuild());
+        needed.addAll(List.of("gradlew", "settings.gradle.kts", "build.gradle.kts", "gradle.properties", "gradle", "build-logic"));
+        Set<String> declared = new TreeSet<>();
+        try (Stream<Path> sources = Files.walk(ROOT.resolve("build-logic/src/main/java"))) {
+            for (Path source : sources.filter(file -> file.toString().endsWith(".java")).toList()) {
+                ROOT_FILE.matcher(Files.readString(source)).results()
+                        .forEach(file -> declared.add(file.group(1).replaceAll("/.*", "")));
+            }
+        }
+        assertThat(declared).as("the inputs were found").contains("lombok.config");
+        needed.addAll(declared);
+
+        assertThat(needed).allMatch(name -> Files.exists(ROOT.resolve(name)));
+        assertThat(copiedToTheBuild(read("Dockerfile"))).containsAll(needed);
+        assertThat(read(".dockerignore").lines().map(String::strip)).doesNotContainAnyElementsOf(needed);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7004")
     @ParameterizedTest
     @ValueSource(strings = {"ubuntu-group", "windows-group"})

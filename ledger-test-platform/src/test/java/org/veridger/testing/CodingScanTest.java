@@ -3,6 +3,7 @@
 package org.veridger.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -40,8 +41,17 @@ class CodingScanTest {
         "try { a(); } catch (RuntimeException\n            | IOException e) { log(e); }",
         "try { a(); } catch (SQLException e) { throw new IllegalStateException(e); }",
         "try { a(); } catch (IOException e) { }",
-        "try { a(); } catch (IOException e) { /* nothing */ }"})
-    @DisplayName("the catch rule reports an empty block, and a broad type or SQLException that is caught and not passed on")
+        "try { a(); } catch (IOException e) { /* nothing */ }",
+        "try { a(); } catch (final\tException e) { log(e); }",
+        "try { a(); } catch (@Marked(\"\") Exception e) { log(e); }",
+        "try { a(); } catch (Exception e) { if (b) { throw e; } }",
+        "try { a(); } catch (Exception e) { if (b) throw e; return; }",
+        "try { a(); } catch (Exception e) { while (b) { return; } throw e; }",
+        "try { a(); } catch (Exception e) { try { throw e; } catch (IOException again) { log(again); } }",
+        "try { a(); } catch (Exception e) { throw new IllegalStateException(e); }",
+        "try { a(); } catch (Exception e) { other.addSuppressed(e); }",
+        "try { b(); throw other; } catch (Exception e) { other.addSuppressed(e); }"})
+    @DisplayName("the catch rule reports an empty block, and a broad type or SQLException that is not passed on on every way through the block, however the catch is written")
     void aCatchThatHidesAFailureIsReported(String tryStatement) throws IOException {
         assertThat(problemsOf("service", tryStatement)).hasSize(1);
     }
@@ -51,9 +61,12 @@ class CodingScanTest {
     @ValueSource(strings = {
         "try { a(); } catch (IOException e) { log(e); }",
         "try { a(); } catch (IOException | RuntimeException e) { if (x) { close(); } throw e; }",
-        "try { a(); } catch (SQLException e) { failure.addSuppressed(e); }",
+        "try { a(); } catch (SQLException e) { failure.addSuppressed(e); } throw failure;",
+        "try { a(); } catch (Exception e) { if (b) { throw e; } else { failure.addSuppressed(e); } } throw failure;",
+        "try { a(); } catch (Error e) { if (first == null) { first = e; } else { first.addSuppressed(e); } } if (first != null) { throw first; }",
+        "try { a(); } catch (Exception e) { for (Part part : parts) { if (part == null) { continue; } close(part); } throw e; }",
         "log(\"catch (Exception e) { }\"); // catch (Exception e) { }"})
-    @DisplayName("the catch rule accepts a named type, a cleanup that throws the same failure again, and the text of a literal or comment")
+    @DisplayName("the catch rule accepts a named type, a cleanup that throws the same failure again or keeps it in the one that is thrown, and the text of a literal or comment")
     void aCatchThatHidesNothingIsAccepted(String tryStatement) throws IOException {
         assertThat(problemsOf("service", tryStatement)).isEmpty();
     }
@@ -66,6 +79,42 @@ class CodingScanTest {
         Files.writeString(root.resolve("Boundary.java"), "class Boundary { void run() { try { a(); } catch (Exception e) { log(e); } } }");
         assertThat(CodingScan.catchProblems(Set.of("Boundary.java"), "driver", root)).isEmpty();
         assertThat(CodingScan.catchProblems(Set.of(), "driver", root)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("an empty block of a broad type is reported for both, also when the code behind it throws a failure of the same name")
+    void anEmptyBlockEndsAtItsOwnBrace() throws IOException {
+        assertThat(problemsOf("service", "try { a(); } catch (Exception e) {} throw e;"))
+                .satisfiesExactly(empty -> assertThat(empty).contains("empty catch block"),
+                        broad -> assertThat(broad).contains("catches Exception"));
+    }
+
+    @Test
+    @DisplayName("in the code of tests SQLException may be the cause of the failure that is thrown on every way, and nothing less")
+    void testsMaySayWhatAStatementWasFor() throws IOException {
+        Path file = root.resolve("Sample.java");
+        Files.writeString(file, """
+                class Sample {
+                    void told() { try { a(); } catch (SQLException e) { throw new IllegalStateException("cannot read", e); } }
+                    void asked() { try { a(); } catch (SQLException e) { if (b) { throw failureOf(e); } throw e; } }
+                }
+                """);
+        assertThat(CodingScan.catchProblemsOfTests(Set.of(), root)).isEmpty();
+        Files.writeString(file, """
+                class Sample {
+                    boolean hidden() { try { a(); } catch (SQLException e) { if (b) { return false; } throw new IllegalStateException(e); } }
+                    void causeless() { try { a(); } catch (SQLException e) { throw new IllegalStateException("cannot read"); } }
+                }
+                """);
+        assertThat(CodingScan.catchProblemsOfTests(Set.of(), root)).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("a source that the parser refuses is an error of the scan and not a file without problems")
+    void aSourceThatIsNoJavaIsAnError() throws IOException {
+        Files.writeString(root.resolve("Broken.java"), "class Broken { void run() { try { } catch ( } }");
+        assertThatThrownBy(() -> CodingScan.catchProblems(Set.of(), null, root)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Broken.java");
     }
 
     private List<String> stringProblemsOf(String condition) throws IOException {

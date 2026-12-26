@@ -8,11 +8,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -273,16 +275,6 @@ class SqlRulesTest {
             "ledger-system-test", Set.of("PackagedProductSystemTest.java", "SharedInstallation.java"),
             "ledger-test-platform", Set.of("TestDatabases.java"));
 
-    /**
-     * What the code of the tests of a module may do besides: the classes that speak JDBC themselves, as the driver boundary of the
-     * product does.
-     */
-    private static final Map<String, Set<String>> ACCEPTED_IN_TESTS = Map.of(
-            "ledger-database", Set.of("TestDatabase.java: catches SQLException"),
-            "ledger-server-tool", Set.of("TestLedgerDatabase.java: catches SQLException"),
-            "ledger-system-test", Set.of("OwnerDatabase.java: catches SQLException"),
-            "ledger-test-platform", Set.of("TestDatabases.java: catches SQLException"));
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1704")
     @Test
     @DisplayName("Every source set of every module in settings.gradle.kts, the main code and the tests, passes the shared CodingScan string and catch rules")
@@ -292,11 +284,14 @@ class SqlRulesTest {
         for (String module : parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts")))) {
             Path[] sources = javaRoots(root.resolve(module));
             assertThat(sources).as("the Java sources of %s", module).isNotEmpty();
-            Set<String> accepted = ACCEPTED_IN_TESTS.getOrDefault(module, Set.of());
+            Path main = root.resolve(module).resolve("src/main/java");
+            Set<String> boundaries = BROAD_BOUNDARIES.getOrDefault(module, Set.of());
             // the one driver boundary of the product is a package of the database module
             String driverBoundary = "ledger-database".equals(module) ? "driver" : null;
-            CodingScan.catchProblems(BROAD_BOUNDARIES.getOrDefault(module, Set.of()), driverBoundary, sources).stream()
-                    .filter(problem -> accepted.stream().noneMatch(problem::contains)).forEach(problems::add);
+            problems.addAll(CodingScan.catchProblems(boundaries, driverBoundary,
+                    Arrays.stream(sources).filter(main::equals).toArray(Path[]::new)));
+            problems.addAll(CodingScan.catchProblemsOfTests(boundaries,
+                    Arrays.stream(sources).filter(source -> !Objects.equals(main, source)).toArray(Path[]::new)));
             problems.addAll(CodingScan.stringProblems(sources));
         }
         assertThat(problems).isEmpty();
