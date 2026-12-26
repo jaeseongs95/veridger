@@ -288,7 +288,7 @@ class SuppressionRulesTest {
     @DisplayName("The test task has every file of the repository as input but the folders the scan skips, so a cached result is never reused after a change of a scanned file")
     void theInputsOfTheTaskAreTheScannedFiles() {
         String script = read(BuildScriptRulesTest.repoRoot().resolve("ledger-arch-checks/build.gradle.kts"));
-        int start = script.indexOf("rootProject.fileTree(");
+        int start = script.indexOf("fileTree(rootDir)");
         assertThat(start).as("the input tree of the repository").isNotNegative();
         String tree = script.substring(start, script.indexOf("withPropertyName(\"repoWideArchInputs\")", start));
 

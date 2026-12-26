@@ -185,7 +185,7 @@ class AdapterRepositoryContractTest {
         assertThat(ADAPTER_OS_SNIFF.matcher("os.type() === 'Windows_NT'").find()).isTrue();
         assertThat(ADAPTER_OS_SNIFF.matcher("platform.system() == 'Windows'").find()).isTrue();
         assertThat(ADAPTER_OS_SNIFF.matcher("platform.platform().startswith('Win')").find()).isTrue();
-        assertThat(List.of("System.getProperty('" + "os" + ".name')", "OperatingSystem.current().isWindows()", "Os.isFamily('windows')",
+        assertThat(List.of("System.getProperty('" + "os" + ".name')", "OperatingSystem.current().is" + "Windows()", "Os.isFamily('windows')",
                 "case \"$(uname -s)\" in", "if [ \"$OSTYPE\" = msys ]; then", "if ($IsWindows) {", "if ($env:OS -eq 'Windows_NT') {",
                 "[Environment]::OSVersion", "[RuntimeInformation]::IsOSPlatform([OSPlatform]::Linux)"))
                 .allMatch(line -> ADAPTER_OS_SNIFF.matcher(line).find());

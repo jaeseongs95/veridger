@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -47,7 +48,7 @@ public final class PrivateFolders {
         Path missing = there.relativize(folder);
         for (Path above = path; above != null; above = above.getParent()) {
             if (Files.exists(above) && Files.isSameFile(there, above)
-                    && (there.equals(folder) || above.relativize(path).normalize().startsWith(missing))) {
+                    && (Objects.equals(there, folder) || above.relativize(path).normalize().startsWith(missing))) {
                 return true;
             }
         }

@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -305,8 +306,8 @@ class OAuthScreensAndPolicyBoundaryTest {
             assertThatThrownBy(() -> screens.setCiTrustState(none, "paused", "4", CEILING, "https://mcp.example/mcp",
                     ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).satisfies(refusal("policyId", ValidationReason.REQUIRED));
         }
-        when(oidcTrustService.setState(eq("tp_missing"), any(), anyLong(), any(), any()))
-                .thenThrow(new LookupException(LookupCode.NOT_FOUND, List.of("oidc_trust", "tp_missing")));
+        doThrow(new LookupException(LookupCode.NOT_FOUND, List.of("oidc_trust", "tp_missing")))
+                .when(oidcTrustService).setState(eq("tp_missing"), any(), anyLong(), any(), any());
         assertThatThrownBy(() -> screens.setCiTrustState("tp_missing", "paused", "4", CEILING, "https://mcp.example/mcp",
                 ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", "tp_missing"));

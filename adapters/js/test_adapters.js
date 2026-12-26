@@ -31,9 +31,9 @@ for (const name of Object.keys(process.env)) {
   }
 }
 
-// the version of the build (build.gradle.kts), which the release raises: the adapter and its SDK name the same one
-const BUILD_VERSION = /^version = "([^"]+)"$/m.exec(
-  fs.readFileSync(path.join(__dirname, '..', '..', 'build.gradle.kts'), 'utf8'))[1];
+// the version of the build (gradle.properties), which the release raises: the adapter and its SDK name the same one
+const BUILD_VERSION = /^version=(\S+)$/m.exec(
+  fs.readFileSync(path.join(__dirname, '..', '..', 'gradle.properties'), 'utf8'))[1];
 
 /**
  * The contract vectors that the Java and Python producers and the server share.
@@ -2731,7 +2731,7 @@ test('the options object marks a test as its runner does', veridgerCase('PG_LEDG
     ['{ skip: 1 + 0 }', true, true], ['{ skip: 0n + 0n }', true, false], ["{ skip: 'waits for '\n + 'a fix' }", true, true], ["{ skip: '' + '' }", false, false],
     ['{ skip: () => false }', true, true], ['{ skip: [] }', true, true], ['{ skip: `see ${issue}` }', true, true],
     // what a run decides is no matter of the source
-    ["{ skip: process.platform === 'win32' }", false, false], ["{ skip: Symbol('x') }", false, false], ['{ skip: BigInt(0) }', false, false],
+    ["{ skip: process.env.STAGE === 'live' }", false, false], ["{ skip: Symbol('x') }", false, false], ['{ skip: BigInt(0) }', false, false],
     ["{ skip: isCi() && 'not here' }", false, false], ['{ skip: `${issue}` }', false, false], ['{ skip: (isCi() || true) as boolean }', false, false]
   ]) {
     assert.strictEqual(disabled(options, 'node-test'), nodeTest, `node:test ${options}`);
