@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Pattern;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
@@ -36,8 +37,10 @@ import org.veridger.domain.rule.TransferLimits;
  * @param uploadTtl             how long an upload lives after its last chunk
  * @param orphanGrace           how long a file without a row waits before the check moves it away
  * @param reaperInterval        how often the reaper runs
- * @param allowedDirectories    absolute directories an administrator can select for new uploads
+ * @param allowedDirectories    absolute directories an administrator can select for new uploads; an entry that is not absolute names no
+ *                              directory of the server, is left out and is logged
  */
+@Slf4j
 @Validated
 @ConfigurationProperties(prefix = "ledger.attachments")
 public record AttachmentProperties(Path directory, Path keyDirectory,
@@ -65,8 +68,13 @@ public record AttachmentProperties(Path directory, Path keyDirectory,
             @DefaultValue("64MB") DataSize diskMarginBytes, @DefaultValue("10m") Duration uploadTtl,
             @DefaultValue("24h") Duration orphanGrace, @DefaultValue("1m") Duration reaperInterval,
             @Nullable List<Path> allowedDirectories) {
-        this.allowedDirectories = allowedDirectories == null ? List.of()
-                : allowedDirectories.stream().filter(Path::isAbsolute).map(Path::normalize).distinct().toList();
+        List<Path> selectable = allowedDirectories == null ? List.of() : allowedDirectories;
+        for (int entry = 0; entry < selectable.size(); entry++) {
+            if (!selectable.get(entry).isAbsolute()) {
+                LOG.warn("ledger.attachments.allowed-directories[{}] is not an absolute path and is left out", entry);
+            }
+        }
+        this.allowedDirectories = selectable.stream().filter(Path::isAbsolute).map(Path::normalize).distinct().toList();
         this.directory = absolute(directory, "directory");
         this.keyDirectory = absolute(keyDirectory, "key-directory");
         if (this.keyDirectory.startsWith(this.directory)) {

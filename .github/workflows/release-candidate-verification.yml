@@ -62,6 +62,23 @@ jobs:
           # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
           # configuration and the build of build-logic; the action saves it only encrypted, with this key.
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+          # The key encrypts the configuration cache alone, so the downloaded libraries stay out of the entry: they go from job to
+          # job and from run to run encrypted (hand-over-libraries.sh).
+          gradle-home-cache-excludes: caches/modules-2
+
+      - name: Take the libraries of the build job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/libraries.sealed
+          key: libraries-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+
+      - name: Open the libraries
+        shell: bash
+        env:
+          GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+        run: bash .github/scripts/hand-over-libraries.sh open
 
       - name: Configure pip Nexus mirror
         shell: bash
@@ -87,6 +104,8 @@ jobs:
           path: build/jacoco-ci/windows
 
       - name: Generate Dual-OS Aggregated JaCoCo Report
+        env:
+          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
         run: |
           ./gradlew --no-daemon --max-workers=1 jacocoAggregateReport
 
@@ -103,6 +122,7 @@ jobs:
       - name: Run SonarQube Analysis
         id: analysis
         env:
+          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
           SONAR_TOKEN: ${{ secrets.SONAR_RELEASE_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         run: |

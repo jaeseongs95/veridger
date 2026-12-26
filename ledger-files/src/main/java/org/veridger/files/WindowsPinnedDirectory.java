@@ -15,6 +15,7 @@ import java.nio.ByteOrder;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.ClosedDirectoryStreamException;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -101,6 +102,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     static final int ERROR_NOT_SUPPORTED = 50;
     static final int ERROR_FILE_EXISTS = 80;
     static final int ERROR_INVALID_PARAMETER = 87;
+    static final int ERROR_DIR_NOT_EMPTY = 145;
     static final int ERROR_ALREADY_EXISTS = 183;
 
     /**
@@ -836,7 +838,11 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
             try (Memory disposition = new Memory(1)) {
                 disposition.setByte(0, (byte) 1);
                 if (kernel.SetFileInformationByHandle(pointer, FILE_DISPOSITION_INFO, disposition, 1) == 0) {
-                    throw failure("SetFileInformationByHandle (delete)", Native.getLastError(), target);
+                    int error = Native.getLastError();
+                    if (error == ERROR_DIR_NOT_EMPTY) {
+                        throw new DirectoryNotEmptyException(target);
+                    }
+                    throw failure("SetFileInformationByHandle (delete)", error, target);
                 }
             }
         }

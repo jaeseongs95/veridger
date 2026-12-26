@@ -17,7 +17,6 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.util.StringUtils;
 import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.release.RepositorySlug;
 import org.veridger.web.RequestBodyLimit;
 
@@ -126,6 +125,15 @@ public record LedgerAdminProperties(@Nullable String token, @Nullable String age
     public record Lockout(@DefaultValue("60s") Duration window, @DefaultValue("50") @Min(1) int globalMaxFailures,
             @DefaultValue("1s") Duration globalDelay) {
 
+        /** The longest time the monotonic clock can count ({@link System#nanoTime} is a long of nanoseconds, about 292 years). */
+        private static final Duration LONGEST_WINDOW = Duration.ofNanos(Long.MAX_VALUE);
+
+        /** The window lasts: checks are only counted together within one, so an empty window would never delay anything. */
+        @AssertTrue(message = "ledger.admin.lockout.window must be positive and at most 106751d")
+        public boolean isWindowUsable() {
+            return window.isPositive() && window.compareTo(LONGEST_WINDOW) <= 0;
+        }
+
         /** The delay is zero or more (a negative delay would not slow anything down). */
         @AssertTrue(message = "ledger.admin.lockout.global-delay must not be negative")
         public boolean isGlobalDelayUsable() {
@@ -168,19 +176,19 @@ public record LedgerAdminProperties(@Nullable String token, @Nullable String age
     public record Mcp(@Nullable String healthUrl, @DefaultValue("2s") Duration timeout) {
 
         /**
-         * The URL is an http or https URL with a host and without user information: a password in a URL would be
-         * written to the logs (the check is a boolean, so the failure never prints the URL).
+         * The URL is an http or https URL with a host and without user information that a request can be sent to
+         * ({@link WebAddress#requestTarget}): a password in a URL would be written to the logs (the check is a boolean, so
+         * the failure never prints the URL).
          */
         @AssertTrue(message = "ledger.admin.mcp.health-url must be an http or https URL with a host and without "
                 + "user information")
         public boolean isHealthUrlUsable() {
-            if (!StringUtils.hasText(healthUrl)) {
-                return true;
-            }
-            var url = UriComponentsBuilder.fromUriString(healthUrl).build();
-            String scheme = url.getScheme();
-            boolean web = "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
-            return web && StringUtils.hasText(url.getHost()) && url.getUserInfo() == null;
+            return !StringUtils.hasText(healthUrl) || WebAddress.requestTarget(healthUrl).isPresent();
+        }
+
+        @AssertTrue(message = "ledger.admin.mcp.timeout must be positive")
+        public boolean isTimeoutUsable() {
+            return timeout.isPositive();
         }
     }
 
@@ -211,22 +219,12 @@ public record LedgerAdminProperties(@Nullable String token, @Nullable String age
         @AssertTrue(message = "ledger.admin.update.api-base-url must be an http or https URL with a host and without "
                 + "user information")
         public boolean isApiBaseUrlUsable() {
-            if (!StringUtils.hasText(apiBaseUrl)) {
-                return false;
-            }
-            try {
-                var url = UriComponentsBuilder.fromUriString(apiBaseUrl).build();
-                String scheme = url.getScheme();
-                boolean web = "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
-                return web && StringUtils.hasText(url.getHost()) && url.getUserInfo() == null;
-            } catch (IllegalArgumentException invalid) {
-                return false;
-            }
+            return WebAddress.requestTarget(apiBaseUrl).isPresent();
         }
 
         @AssertTrue(message = "ledger.admin.update.timeout must be positive")
         public boolean isTimeoutUsable() {
-            return !timeout.isNegative() && !timeout.isZero();
+            return timeout.isPositive();
         }
     }
 }

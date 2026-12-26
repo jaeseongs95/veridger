@@ -63,9 +63,9 @@ public class AttachmentKeys {
      * The key of a key id (the name of its file).
      *
      * @throws InfrastructureException ARTIFACT_KEY_MISSING when there is no usable key: the file is not there, is empty or has not
-     *         the length of a key; ARTIFACT_STORAGE_UNSAFE when the path is not a regular file (a link is followed) or the key
-     *         folder is not a directory; ARTIFACT_STORAGE_IO_ERROR when the file cannot be looked at or read, which says nothing of
-     *         whether it is there. Who else may reach the file or its folder is not looked at.
+     *         the length of a key; ARTIFACT_STORAGE_UNSAFE when the path is not a regular file (a link is followed), the key
+     *         folder is not a directory or the file lies in the attachment directory; ARTIFACT_STORAGE_IO_ERROR when the file cannot be
+     *         looked at or read, which says nothing of whether it is there. Who else may reach the file or its folder is not looked at.
      */
     public Key byId(@Nullable String keyId) {
         Path file = fileOf(keyId);
@@ -74,6 +74,7 @@ public class AttachmentKeys {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(validKeyId));
         }
         files.requireDirectory(properties.keyDirectory());
+        files.requireOutside(file, properties.directory());
         byte[] bytes = new byte[KEY_BYTES];
         try (FileChannel channel = files.openKeyFile(file)) {
             // no usable key (edition 11 of the design): an empty file or a file that has not the length of a key is a missing key
@@ -101,6 +102,7 @@ public class AttachmentKeys {
      */
     public String create() {
         files.ensureDirectory(properties.keyDirectory());
+        files.requireOutside(properties.keyDirectory(), properties.directory());
         byte[] bytes = new byte[KEY_BYTES];
         random.nextBytes(bytes);
         String keyId = PREFIX + HexFormat.of().formatHex(keyIdRandom());

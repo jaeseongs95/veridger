@@ -4,7 +4,6 @@ package org.veridger.application.workrule;
 
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.ProjectAttrRepository;
@@ -28,15 +27,6 @@ public class WorkRuleEnforcementPolicy {
 
     private final ProjectAttrRepository attrs;
     private final VerificationRepository verifications;
-
-    /** Validates a candidate {@code rules_enforce} code against the closed set. */
-    @Transactional(readOnly = true)
-    public RulesEnforce parseCandidate(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
-            return RulesEnforce.NONE;
-        }
-        return RulesEnforce.parseStored(raw);
-    }
 
     /**
      * Reads the {@code rules_enforce} setting in effect for a project, its own value or else the default of the definition,
@@ -77,7 +67,7 @@ public class WorkRuleEnforcementPolicy {
      */
     public RulesEnforce defaultAfterProjectLock() {
         attrs.holdDefinition(ProjectAttrDef.RULES_ENFORCE);
-        return parseCandidate(attrs.findDefinition(ProjectAttrDef.RULES_ENFORCE).map(ProjectAttrDef::defaultValue).orElse(null));
+        return RulesEnforce.parseStored(attrs.findDefinition(ProjectAttrDef.RULES_ENFORCE).map(ProjectAttrDef::defaultValue).orElse(null));
     }
 
     /**

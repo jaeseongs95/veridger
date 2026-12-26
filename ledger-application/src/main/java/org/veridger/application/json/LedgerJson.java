@@ -2,6 +2,9 @@
 
 package org.veridger.application.json;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -13,6 +16,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.JsonDocument;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -28,10 +32,14 @@ public final class LedgerJson {
 
     /**
      * Derives the mapper of the ledger from the {@code JsonMapper} bean of Spring Boot: the stored form is
-     * snake_case whatever the application configures for its own responses.
+     * snake_case whatever the application configures for its own responses. An object that names a member twice is refused: which
+     * of the two values counts would depend on the reader, and the ledger writes no such text.
      */
     public LedgerJson(JsonMapper boot) {
-        this.mapper = boot.rebuild().propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE).build();
+        this.mapper = boot.rebuild()
+                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                .build();
     }
 
     public JsonDocument write(Object value) {
@@ -44,6 +52,17 @@ public final class LedgerJson {
 
     public <T> T read(JsonDocument document, Class<T> type) {
         return read(document.text(), type);
+    }
+
+    /** {@link #read(String, Class)} of a text that came as bytes: bytes that are not UTF-8 are refused, not replaced. */
+    public <T> T read(byte[] utf8, Class<T> type) {
+        String text;
+        try {
+            text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(utf8)).toString();
+        } catch (CharacterCodingException e) {
+            throw new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of(), e);
+        }
+        return read(text, type);
     }
 
     /**

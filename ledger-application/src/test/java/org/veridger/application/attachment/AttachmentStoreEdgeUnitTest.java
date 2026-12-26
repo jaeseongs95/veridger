@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +27,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore.Page;
+import org.veridger.application.support.ServiceAccounts;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.application.support.StoreFixture.Written;
 import org.veridger.domain.error.ConflictCode;
@@ -82,6 +84,23 @@ class AttachmentStoreEdgeUnitTest {
         assertThat(AttachmentStore.encryptedBytesUpperBound(Long.MAX_VALUE - 5L, 1)).isEqualTo(Long.MAX_VALUE);
         assertThat(AttachmentStore.encryptedBytesUpperBound(Long.MAX_VALUE - 4000L, 1)).isEqualTo(Long.MAX_VALUE);
         assertThat(AttachmentStore.encryptedBytesUpperBound(4097L, 1)).isEqualTo(4097L + 3 * SegmentCipher.OVERHEAD);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8037")
+    @Test
+    @DisplayName("a write has room only when the margin stays free after it, for every size of the disk and of the write")
+    void roomIsLeftForEverySize() {
+        assertThat(AttachmentStore.hasRoom(100L, 36L, 64L)).as("just the margin is left").isTrue();
+        assertThat(AttachmentStore.hasRoom(100L, 37L, 64L)).isFalse();
+        assertThat(AttachmentStore.hasRoom(63L, 0L, 64L)).isFalse();
+        assertThat(AttachmentStore.hasRoom(0L, 0L, 0L)).isTrue();
+        assertThat(AttachmentStore.hasRoom(Long.MAX_VALUE, Long.MAX_VALUE, 0L)).isTrue();
+        assertThat(AttachmentStore.hasRoom(Long.MAX_VALUE, Long.MAX_VALUE, 1L)).isFalse();
+        // a file system that answers a size below zero has no room, however large the write is
+        for (long unknown : new long[] {-1L, -2L, Long.MIN_VALUE}) {
+            assertThat(AttachmentStore.hasRoom(unknown, Long.MAX_VALUE, 64L)).as("%d", unknown).isFalse();
+            assertThat(AttachmentStore.hasRoom(unknown, 0L, 0L)).as("%d", unknown).isFalse();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0467")
@@ -229,7 +248,7 @@ class AttachmentStoreEdgeUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7968")
     @ParameterizedTest
-    @ValueSource(ints = {1, SegmentCipher.LENGTH_BYTES, SegmentCipher.OVERHEAD - 1})
+    @ValueSource(ints = {1, 4, 31, 32})
     @DisplayName("a finish that was stopped while it wrote the end of the file is finished by the next one, whether the bytes had arrived or the file had only grown")
     void aFinishThatWasStoppedIsFinishedByTheNextOne(int written) throws IOException {
         byte[] chunk = "payload-123".getBytes(StandardCharsets.UTF_8);
@@ -245,6 +264,34 @@ class AttachmentStoreEdgeUnitTest {
 
             assertThat(store.verify(key, fixture.keyId())).isEqualTo(new AttachmentStore.Content(chunk.length, chunkSha));
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8038")
+    @Test
+    @DisplayName("a closed file whose end is changed between the first look at it and the lock is damaged, and the finish does not answer for it")
+    void aFinishLooksAtTheEndAgainInsideTheLock() throws IOException {
+        byte[] chunk = "payload-123".getBytes(StandardCharsets.UTF_8);
+        Written closed = fixture.write(fixture.keyId(), chunk);
+        Path file = fixture.fileOf(closed.key());
+        long stored = Files.size(file) - SegmentCipher.OVERHEAD;
+        AtomicInteger looks = new AtomicInteger();
+        PrivateFiles changedAfterTheFirstLook = new PrivateFiles(ServiceAccounts.DEFAULT) {
+            @Override
+            public FileChannel openRead(Path opened) throws IOException {
+                if (looks.incrementAndGet() == 2) {
+                    FileModes.makeWritable(opened);
+                    leaveTail(opened, stored, new byte[SegmentCipher.OVERHEAD]);
+                }
+                return super.openRead(opened);
+            }
+        };
+        AttachmentStore other = AttachmentStore.create(fixture.properties(), changedAfterTheFirstLook, fixture.keys(),
+                fixture.cipher());
+
+        assertThatThrownBy(() -> other.finish(closed.key(), fixture.keyId(), stored, 1L, chunk.length, Sha256.ofBytes(chunk)))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
+        assertThat(looks).as("the first look and the one under the lock").hasValue(2);
     }
 
     /** Puts these bytes, and nothing else, behind the recorded ones. */

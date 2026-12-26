@@ -97,10 +97,7 @@ jobs:
           NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
           NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
           NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
-        run: |
-          set -euo pipefail
-          bash .github/scripts/hide-nexus-mirror.sh
-          bash .github/scripts/configure-nexus-gradle-mirror.sh
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
 
       - name: Build the release jars
         env:

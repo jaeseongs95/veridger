@@ -4,11 +4,15 @@ package org.veridger.admin.console;
 
 import java.net.URI;
 import java.net.http.HttpTimeoutException;
+import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.app.LedgerAdminProperties;
+import org.veridger.admin.app.WebAddress;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.health.contributor.Status;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -33,7 +37,9 @@ public class McpHealthClient {
     public McpHealthClient(LedgerAdminProperties properties,
             @Qualifier("mcpHealthRestClient") RestClient client) {
         String configured = properties.mcp().healthUrl();
-        this.url = configured == null || configured.isBlank() ? null : URI.create(configured);
+        // the settings are checked at the start; a failure here names the setting and never the address
+        this.url = StringUtils.hasText(configured) ? WebAddress.requestTarget(configured)
+                .orElseThrow(() -> new IllegalArgumentException("ledger.admin.mcp.health-url is not usable")) : null;
         this.client = client;
     }
 
@@ -43,7 +49,7 @@ public class McpHealthClient {
         }
         try {
             HealthBody body = client.get().uri(url).retrieve().body(HealthBody.class);
-            return body != null && "UP".equals(body.status())
+            return body != null && Objects.equals(Status.UP.getCode(), body.status())
                     ? new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE)
                     : new McpStatus(McpStatus.State.DOWN, McpStatus.Reason.REPORTS_DOWN);
         } catch (ResourceAccessException e) {

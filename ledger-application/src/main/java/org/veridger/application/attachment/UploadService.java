@@ -54,6 +54,7 @@ import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -218,7 +219,7 @@ public class UploadService {
             throw ValidationException.invalid("request", ValidationReason.REQUIRED);
         }
         String operationKey = command.operationKey();
-        if (operationKey == null || operationKey.isBlank()) {
+        if (operationKey == null || !VisibleText.hasVisibleGlyph(operationKey)) {
             issues.add(new ValidationIssue("operationKey", ValidationReason.REQUIRED, List.of()));
         } else if (operationKey.length() > MAX_OPERATION_KEY) {
             issues.add(new ValidationIssue("operationKey", ValidationReason.MUST_BE_AT_MOST_CHARS,
@@ -662,7 +663,7 @@ public class UploadService {
 
     private String activeKeyId() {
         String keyId = properties.activeKeyId();
-        if (keyId == null || keyId.isBlank()) {
+        if (keyId == null || !VisibleText.hasVisibleGlyph(keyId)) {
             throw new IllegalStateException("ledger.attachments.active-key-id is not set");
         }
         return keyId;
@@ -721,7 +722,7 @@ public class UploadService {
             issues.add(new ValidationIssue(prefix, ValidationReason.REQUIRED, List.of()));
             return;
         }
-        if (file.fileName() == null || file.fileName().isBlank()) {
+        if (file.fileName() == null || !VisibleText.hasVisibleGlyph(file.fileName())) {
             issues.add(new ValidationIssue(prefix + ".fileName", ValidationReason.REQUIRED, List.of()));
         } else if (file.fileName().length() > MAX_FILE_NAME || hasControlOrBackslash(file.fileName())) {
             issues.add(new ValidationIssue(prefix + ".fileName", ValidationReason.MUST_BE_AT_MOST_CHARS,

@@ -74,7 +74,10 @@ final class WindowsAccountNames implements WellKnownAccounts {
         return new IOException(function + " failed with the status " + status + " for the SID " + sid);
     }
 
-    /** The advapi32 functions bound on first use by JNA without requiring restricted JDK FFM access. */
+    /**
+     * The advapi32 functions, bound on first use by JNA. JNA loads a native library, which is a restricted method of the JDK, so
+     * the program needs native access enabled ({@code Enable-Native-Access} in its manifest) as with the FFM API of the JDK.
+     */
     interface Advapi32 extends StdCallLibrary {
 
         Advapi32 INSTANCE = Native.load("advapi32", Advapi32.class);
