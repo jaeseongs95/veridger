@@ -196,6 +196,13 @@ IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없
 GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGNING_SSH_KEY`로만 존재합니다. 설치기, 호스트 업데이터, 관리 웹의 업데이트 확인은 각자 내장한 공개키로
 `SHA256SUMS`의 서명을 검증합니다(설치 안내의 릴리스 검증 참조).
 
+두 발행 워크플로(`release-publish.yml`, `docker-publish.yml`)의 Gradle 라이브러리·플러그인과 이미지의 apt 패키지는 패키지
+미러에서만 받습니다. 미러의 주소와 읽기 로그인은 저장소 비밀 `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER`,
+`NEXUS_MIRROR_PASSWORD`이며, `docker-publish.yml`에는 미러에서 Ubuntu 아카이브를 맡는 apt 프록시 저장소의 이름인
+`NEXUS_MIRROR_APT_REPOSITORY`도 필요합니다. 비밀은 내려받는 단계에만 전달합니다. 워크플로가 `NEXUS_MIRROR_REQUIRED=true`를
+지정하므로, 비밀이 없거나 Gradle이 미러에 없는 저장소를 만나면 빌드가 멈춥니다. `Dockerfile`의 베이스 이미지, Gradle 배포판,
+`release-publish.yml`의 JDK는 미러가 제공하지 않아 배포처에서 받으며, 앞의 둘은 저장소에 고정한 SHA-256으로 확인합니다.
+
 `release/**` 또는 `hotfix/**`에서 `main`으로 가는 릴리스·핫픽스 풀 리퀘스트는 `.github/workflows/repository-checks.yml` 한 번의 실행으로 검증합니다
 (`.github/workflows/release-candidate-verification.yml`은 PR 전에 필요할 때 수동 `workflow_dispatch`로만 실행하며 `push` 중복 실행을 하지 않습니다). 이 워크플로는
 저장소의 Ubuntu·Windows 검사를 실행하고, 커밋을 SonarQube로 분석해 Quality Gate를 기다린 다음, 처리가 끝난 분석을
@@ -241,7 +248,7 @@ README는 직전 릴리스의 분석을 보여 줍니다.
    않으므로 풀 리퀘스트의 필수 검사가 다시 실행되지 않습니다.
 3. `main`에서 태그만 입력으로 워크플로를 실행합니다. `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    `main`에 없는 태그, 빌드와 설치기 네 개의 버전과 다른 태그, 릴리스 노트가 없는 태그는 거부합니다. 잡 두 개가 돕니다. `build`는
-   비밀이 없고 `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
+   서명 키가 없고 패키지 미러의 읽기 로그인만 받으며, `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
    `# veridger-required-schema V<n>`, 이어서 jar 다섯 개와 스크립트 여섯 개)를
    만들어 아티팩트로 넘깁니다. `sign`은 Environment `release`를 쓰며 저장소 코드를 실행하지 않습니다. 파일에서 `SHA256SUMS`를 다시
    계산해 같은 바이트인지 확인하고, `ssh-keygen -Y sign -n veridger-release`로 서명하고, 스크립트가 내장한 키로 서명을 확인한 뒤 모든

@@ -89,6 +89,9 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // PackageMirrorTest runs the init script that this one writes
+    inputs.file("../.github/scripts/configure-nexus-gradle-mirror.sh").withPropertyName("mirrorScript")
+        .withPathSensitivity(PathSensitivity.NONE)
 }
 
 gradlePlugin {

@@ -25,6 +25,20 @@ docker build \
 
 The `Dockerfile` pins the digest of both base images, so the same commit always builds on the same layers. To take a newer patch of a base image, read its current digest with `docker buildx imagetools inspect eclipse-temurin:25-jre-noble` and replace the default in the `Dockerfile`, or pass it for one build with `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>` and `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>`.
 
+The build downloads the packages of Gradle and apt from the public repositories. To take them from a Nexus mirror of your own, set the variables below in your shell and pass them as build secrets, which no layer and no history of the image holds. Gradle uses the repositories `maven-public` and `gradle-plugins` of the mirror. `NEXUS_MIRROR_APT_REPOSITORY` is the name of its apt proxy repository for the Ubuntu archive; without it, apt keeps the public one. Add `--build-arg NEXUS_MIRROR_REQUIRED=true` to stop a build that would go around the mirror. The base images and the Gradle distribution do not come from the mirror.
+
+```sh
+docker build \
+  --build-arg VERIDGER_VERSION=18.0.0 \
+  --build-arg VERIDGER_REVISION="$(git rev-parse HEAD)" \
+  --build-arg VERIDGER_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --secret id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
+  --secret id=NEXUS_MIRROR_USER,env=NEXUS_MIRROR_USER \
+  --secret id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
+  --secret id=NEXUS_MIRROR_APT_REPOSITORY,env=NEXUS_MIRROR_APT_REPOSITORY \
+  -t veridger:18.0.0 .
+```
+
 **Check:** confirm the image user is `10001:10001` and all four JARs are present and read-only (`0444`).
 
 ```sh

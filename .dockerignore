@@ -2,6 +2,9 @@
 .gitignore
 .gitattributes
 .github
+# the image build runs these two
+!.github/scripts/configure-nexus-gradle-mirror.sh
+!.github/scripts/configure-nexus-apt-mirror.sh
 .githooks
 .claude-plugin
 .gradle

@@ -210,6 +210,15 @@ that the private signing key exists only as the secret `RELEASE_SIGNING_SSH_KEY`
 the update check of the admin web verify the signature of `SHA256SUMS` with the public key that they pin (see Verifying a release
 in the installation guide).
 
+The libraries and plugins of Gradle in both publishing workflows, `release-publish.yml` and `docker-publish.yml`, and the apt
+packages of the image come from the package mirror alone. Its address and read login are the repository secrets
+`NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER` and `NEXUS_MIRROR_PASSWORD`; `docker-publish.yml` also needs
+`NEXUS_MIRROR_APT_REPOSITORY`, the name of the apt proxy repository of the mirror for the Ubuntu archive. Only the steps that
+download get them. The workflows set `NEXUS_MIRROR_REQUIRED=true`, so a build stops when a secret is missing or when Gradle
+meets a repository that is not on the mirror. The mirror serves neither the base images of the `Dockerfile` nor the
+Gradle distribution nor the JDK of `release-publish.yml`: these come from their publishers, the first two checked against the
+SHA-256 that the repository pins.
+
 A release or hotfix pull request from `release/**` or `hotfix/**` to `main` is verified in a single run of `.github/workflows/repository-checks.yml`
 (while `.github/workflows/release-candidate-verification.yml` remains available for manual `workflow_dispatch` runs on `release/**` before opening a pull request, without duplicating runs on `push`). It runs
 the Ubuntu and Windows checks of the repository, analyzes the commit with SonarQube and waits for the Quality Gate, and then
@@ -259,7 +268,7 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    the release branch after its verification, so the required checks of the pull request do not run again.
 3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
-   note. Two jobs run: `build` has no secret; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is
+   note. Two jobs run: `build` has no signing key, only the read login of the package mirror; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is
    `# veridger-release vX.Y.Z`, its second line `# veridger-required-schema V<n>` with the highest schema file
    `V<n>__*.sql` of the tag, then the five jars and the six scripts) and hands the files over as an artifact. `sign` uses the
    Environment `release` and runs no code of the repository: it computes `SHA256SUMS` again from the files and requires the same
