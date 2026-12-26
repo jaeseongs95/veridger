@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.NullUnmarked;
@@ -30,6 +32,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.HostShells;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The Maven wrappers (adapters/maven) run with a stand-in for Maven that writes the named files or not, and ends as told: a
@@ -234,6 +238,103 @@ class MavenWrapperProcessTest {
                 assertThat(run.mavenRan()).isFalse();
                 assertThat(manifest).hasContent(STALE);
             }
+        }
+    }
+
+    /**
+     * One shell runs the wrapper on every path, each time with a function in the place of Maven, for a start of a shell takes most
+     * of the time. A path stands in the script as the numbers of its characters or bytes: no console and no command line changes it.
+     */
+    @ParameterizedTest
+    @EnumSource(MavenWrapper.class)
+    @DisplayName("the wrapper refuses every path of the shared vectors that the adapter refuses before it deletes a file, and takes the "
+            + "others")
+    void thePathsOfTheVectorsAreJudgedAsTheAdapterDoes(MavenWrapper wrapper) throws Exception {
+        JsonNode vectors = JsonMapper.builder().build().readTree(Files.readString(
+                Path.of(System.getProperty("veridger.repo.root"), "adapters/contract/manifest-vectors.json"), StandardCharsets.UTF_8))
+                .required("givenPaths");
+        List<String> refused = paths(vectors.required("refused"));
+        List<String> paths = Stream.concat(refused.stream(), paths(vectors.required("accepted")).stream()).toList();
+        Path script = tmp.resolve("every-path" + (wrapper == MavenWrapper.POSIX ? ".sh" : ".ps1"));
+        Files.writeString(script, wrapper == MavenWrapper.POSIX ? posixCalls(paths) : powerShellCalls(paths), StandardCharsets.UTF_8);
+        Path folder = Files.createDirectory(tmp.resolve("run"));
+        Path other = tmp.resolve("other.ndjson");
+
+        MavenWrapper.Run run = wrapper.start(folder, tmp.resolve("every-path.out"), Stream.concat(wrapper.shell().stream(),
+                Stream.of(wrapper.text(script), wrapper.text(wrapper.script()), wrapper.text(other))).toList(), Map.of());
+
+        List<String> expected = paths.stream().map(path -> refused.contains(path) ? "refused, kept" : "ran, gone").toList();
+        List<String> seen = run.output().lines().filter(line -> line.startsWith("SEEN ")).map(line -> line.substring(5)).toList();
+        assertThat(seen).as("whether Maven ran and the file of the other output, for %s:%n%s", paths, run.output()).isEqualTo(expected);
+    }
+
+    /** The paths that a command line can hold: none has the character NUL. */
+    private static List<String> paths(JsonNode texts) {
+        List<String> paths = texts.valueStream().map(JsonNode::asString).filter(path -> path.indexOf('\0') < 0).toList();
+        assertThat(paths).isNotEmpty();
+        return paths;
+    }
+
+    private static String posixCalls(List<String> paths) {
+        // the x keeps a line break at the end, which a command substitution takes away
+        return paths.stream().map(path -> {
+            StringBuilder octal = new StringBuilder();
+            for (byte unit : path.getBytes(StandardCharsets.UTF_8)) {
+                octal.append("\\%03o".formatted(unit & 0xFF));
+            }
+            return "check '" + octal + "x'\n";
+        }).collect(Collectors.joining("", """
+                wrapper="$1"
+                other="$2"
+                stand_in() { echo "MAVEN RAN"; }
+                check() {
+                  path="$(printf "$1")"
+                  path="${path%x}"
+                  echo stale > "$other"
+                  said="$( (set -- "--manifest-out=$path" "--results-out=$other" --mvn=stand_in; . "$wrapper") 2>&1)"
+                  case "$said" in *"MAVEN RAN"*) maven=ran ;; *) maven=refused ;; esac
+                  if [ -f "$other" ]; then echo "SEEN $maven, kept"; else echo "SEEN $maven, gone"; fi
+                  echo "$said"
+                }
+                """, ""));
+    }
+
+    private static String powerShellCalls(List<String> paths) {
+        return paths.stream().map(path -> "Check (-join [char[]](%s))\n".formatted(
+                path.chars().mapToObj(Integer::toString).collect(Collectors.joining(",")))).collect(Collectors.joining("", """
+                param([string]$Wrapper, [string]$Other)
+                function Skip-Maven { $global:maven = 'ran'; $global:LASTEXITCODE = 0 }
+                function Check([string]$Path) {
+                    Set-Content -LiteralPath $Other -Value stale
+                    $global:maven = 'refused'
+                    $said = ''
+                    try { & $Wrapper -ManifestOut $Path -ResultsOut $Other -Maven Skip-Maven } catch { $said = $_.Exception.Message }
+                    $file = if (Test-Path -LiteralPath $Other) { 'kept' } else { 'gone' }
+                    "SEEN $global:maven, $file"
+                    $said
+                }
+                """, ""));
+    }
+
+    @ParameterizedTest
+    @EnumSource(MavenWrapper.class)
+    @DisplayName("an output whose path steps out of a file, or goes on after a link with a separator, is refused before Maven runs")
+    void anOutputThroughAFileIsRefused(MavenWrapper wrapper) throws Exception {
+        Path manifest = Files.writeString(tmp.resolve("manifest.ndjson"), STALE, StandardCharsets.UTF_8);
+        Path folder = Files.createDirectory(tmp.resolve("kept"));
+        Path link = tmp.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, folder);
+        Files.writeString(tmp.resolve("file"), "kept", StandardCharsets.UTF_8);
+
+        for (Map.Entry<String, String> refused : Map.of("file/../manifest.ndjson", "goes through a file",
+                "link/", "goes through a link").entrySet()) {
+            Run run = run(wrapper, tmp, refused.getKey(), wrapper.text(tmp.resolve("results.ndjson")), true, 0);
+
+            assertThat(run.exit()).as("exit of the wrapper for %s:%n%s", refused.getKey(), run.output()).isNotZero();
+            assertThat(run.output()).contains(refused.getValue());
+            assertThat(run.mavenRan()).isFalse();
+            assertThat(manifest).hasContent(STALE);
+            assertThat(link).isDirectory();
         }
     }
 
